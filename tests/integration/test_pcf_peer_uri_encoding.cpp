@@ -202,6 +202,19 @@ TEST(PcfPeerUriEncoding, UePolicySupiWithAmpersandIsOneServiceParamDataQueryValu
     udr.start();
     IoContextThread udr_thread(udr_ioc);
 
+    // The PCF pushes the PC5 policy to the AMF (N1N2MessageTransfer) before it delivers the UE
+    // policy; a failed push marks the association not authorized and the serviceParamData read
+    // never happens. The stand-in accepts every transfer.
+    boost::asio::io_context amf_ioc;
+    sbi_core::http2::Server amf(amf_ioc, "127.0.0.1", 7778, test_tls());
+    amf.add_route("POST",
+                  "/namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages",
+                  [](const sbi_core::http2::Request&) {
+                      return json_response(200, json{{"cause", "N1_N2_TRANSFER_INITIATED"}});
+                  });
+    amf.start();
+    IoContextThread amf_thread(amf_ioc);
+
     nf_test::SpawnedProcess nrf(NRF_PATH);
     ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
     std::this_thread::sleep_for(200ms);
