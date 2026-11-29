@@ -1467,10 +1467,10 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
     // (e.g. no eBPF privileges, see datapath.hpp's own comment) just means no real total to
     // report -- PFCP-level deletion still succeeds, same "control-plane works with or without a
     // datapath" pattern this file already follows elsewhere.
-    const std::optional<std::uint64_t> total_octets =
+    const std::optional<upf::usage::Volumes> volumes =
         datapath != nullptr ? datapath->remove_teid(*teid) : std::nullopt;
 
-    if (total_octets.has_value() && session_info.has_value()) {
+    if (volumes.has_value() && session_info.has_value()) {
         const auto report_info = teid_session_store.get_and_advance_seqn(*teid);
         // TS 29.244 Table 7.5.7.2-1's own narrower field set (URR ID, UR-SEQN, Usage Report
         // Trigger, Volume Measurement) -- see ie.hpp's own UsageReportSessionDeletion comment for
@@ -1487,16 +1487,21 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportTrigger),
                              pfcp_core::encode_usage_report_trigger_termr());
+        // TS 29.244 5.2.2.2: all three counters, uplink and downlink (ADR-0646).
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
-                             pfcp_core::encode_volume_total(*total_octets));
+                             pfcp_core::encode_volume_measurement(
+                                 volumes->total, volumes->uplink, volumes->downlink));
         pfcp_core::encode_ie(
             result.ies,
             static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionDeletion),
             usage_report);
-        spdlog::info("upf: Session Deletion for TEID {:#x} reporting final usage: {} octets",
+        spdlog::info("upf: Session Deletion for TEID {:#x} reporting final usage: {} octets "
+                     "({} uplink, {} downlink)",
                      *teid,
-                     *total_octets);
+                     volumes->total,
+                     volumes->uplink,
+                     volumes->downlink);
     }
 
     teid_session_store.remove(*teid);
@@ -1787,7 +1792,7 @@ int main() {
 
     auto usage_report_handler = [&teid_session_store, &report_sender, &next_pfcp_sequence_number](
                                     std::uint32_t teid,
-                                    std::uint64_t total_octets,
+                                    const upf::usage::Volumes& volumes,
                                     bool quota_exhausted) {
         const auto info = teid_session_store.get_and_advance_seqn(teid);
         if (!info.has_value()) {
@@ -1812,9 +1817,11 @@ int main() {
                              static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportTrigger),
                              quota_exhausted ? pfcp_core::encode_usage_report_trigger_volqu()
                                              : pfcp_core::encode_usage_report_trigger_volth());
-        pfcp_core::encode_ie(usage_report,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
-                             pfcp_core::encode_volume_total(total_octets));
+        // TS 29.244 5.2.2.2: all three counters, uplink and downlink (ADR-0646).
+        pfcp_core::encode_ie(
+            usage_report,
+            static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
+            pfcp_core::encode_volume_measurement(volumes.total, volumes.uplink, volumes.downlink));
 
         std::vector<std::uint8_t> ies;
         pfcp_core::encode_ie(ies,
@@ -1836,11 +1843,13 @@ int main() {
         auto bytes = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
         bytes.insert(bytes.end(), ies.begin(), ies.end());
         report_sender.send(session.smf_endpoint, bytes);
-        spdlog::info("upf: sent Sx Session Report Request to {} for TEID {:#x}: total={} octets, "
-                     "trigger={}",
+        spdlog::info("upf: sent Sx Session Report Request to {} for TEID {:#x}: total={} octets "
+                     "(uplink={}, downlink={}), trigger={}",
                      session.smf_endpoint.address().to_string(),
                      teid,
-                     total_octets,
+                     volumes.total,
+                     volumes.uplink,
+                     volumes.downlink,
                      quota_exhausted ? "VOLQU" : "VOLTH");
     };
 

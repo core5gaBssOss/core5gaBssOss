@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- UPF: the URR counts downlink octets. Threshold and quota crossings are decided on uplink +
+  downlink, and Session Report Request and Session Deletion Response carry the Total, Uplink and
+  Downlink Volume (TS 29.244 5.2.2.2). The volume the SMF charges now includes the downlink
+  ([ADR-0646](docs/decisions/ADR-0646-upf-counts-downlink-octets-in-the-urr-and-reports-uplink.md)).
 - `pfcp_core::encode_volume_measurement`: a Volume Measurement IE with the Total, Uplink and
   Downlink Volume, the three counters TS 29.244 V19.6.0 5.2.2.2 requires in a usage report
   (Figure 8.2.44-1). `decode_volume_total` now also reads the Total Volume from such an IE, so the

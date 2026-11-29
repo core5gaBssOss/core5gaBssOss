@@ -91,6 +91,7 @@ TEST(UpfDownlink, PacketForTheUeIpGoesToTheGnbTunnelWithTheSessionQfi) {
     ASSERT_TRUE(fwd.has_value());
     EXPECT_EQ(fwd->gnb_ipv4, kGnb);
     EXPECT_EQ(fwd->gtpu, upf::downlink::encapsulate(kGnbTeid, 9, pkt));
+    EXPECT_EQ(fwd->session_teid, kSessionTeid); // the URR that counts it (ADR-0646)
 }
 
 TEST(UpfDownlink, NothingIsSentWithoutAMatchingRuleOrWithTheGateClosed) {

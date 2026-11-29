@@ -24,16 +24,19 @@
 // signalling (Stages 1-3) works identically with or without a datapath, exactly as it did before
 // this stage existed.
 
+#include "usage_meter.hpp"
+
 namespace upf {
 
 class Datapath {
 public:
-    // ADR-0050 Stage 2: invoked (on the datapath's own ring-buffer-polling thread -- callers
-    // needing more than quick, non-blocking work should hand off to their own thread) whenever
-    // the real in-kernel per-TEID byte counter crosses a provisioned URR's Volume Threshold or
-    // Volume Quota. quota_exhausted distinguishes which.
-    using UsageReportHandler =
-        std::function<void(std::uint32_t teid, std::uint64_t total_octets, bool quota_exhausted)>;
+    // ADR-0050 Stage 2, ADR-0646: invoked whenever a session's measured volume, uplink (counted
+    // in the kernel) plus downlink (counted in userspace, usage_meter.hpp), crosses a provisioned
+    // URR's Volume Threshold or Volume Quota; quota_exhausted distinguishes which. Called on the
+    // ring-buffer-polling thread or on the downlink thread, so it must be thread-safe; callers
+    // needing more than quick, non-blocking work should hand off to their own thread.
+    using UsageReportHandler = std::function<void(
+        std::uint32_t teid, const usage::Volumes& volumes, bool quota_exhausted)>;
 
     // LI stage 4 (ADR-0484): invoked (same ring-buffer-polling thread as above) for every
     // decapsulated uplink T-PDU, not just ones a warrant targets -- filtering by TEID is the
@@ -126,10 +129,11 @@ public:
 
     // ADR-0071: real Session Deletion (TS 29.244 §7.5.6/§7.5.7) support -- removes ALL per-TEID
     // state (teid_map, urr_map, qer_map) for a real, full session teardown. Returns the real
-    // cumulative total_octets the URR (if any) had counted at deletion time, for a real Usage
-    // Report in the Session Deletion Response (Table 7.5.7.1-1's own real Conditional field) --
-    // std::nullopt if no URR was registered for this TEID (not an error).
-    std::optional<std::uint64_t> remove_teid(std::uint32_t teid);
+    // cumulative volumes the URR (if any) had counted at deletion time, uplink and downlink
+    // (ADR-0646), for a real Usage Report in the Session Deletion Response (Table 7.5.7.1-1's own
+    // real Conditional field) -- std::nullopt if no URR was registered for this TEID (not an
+    // error).
+    std::optional<usage::Volumes> remove_teid(std::uint32_t teid);
 
     // v0.3.0 item 1 (ADR-0645): userspace downlink, N6 to N3. Opens a UDP socket on `n3_ipv4` (the
     // address the UPF puts in its F-TEIDs, so the gNB knows it as the UPF's N3 endpoint) and starts

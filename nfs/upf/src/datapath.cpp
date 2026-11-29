@@ -17,6 +17,7 @@
 
 #include "datapath_internal.hpp"
 #include "downlink.hpp"
+#include "usage_meter.hpp"
 
 // Deliberately NOT including <net/if.h>: glibc's <net/if.h> and the kernel's <linux/if.h> (which
 // <linux/if_tun.h> above already needs for IFF_TUN/struct ifreq) both define struct ifreq/ifmap/
@@ -272,6 +273,8 @@ struct Datapath::Impl {
     PacketHandler on_packet; // ADR-0484
     // ADR-0645: userspace downlink, N6 (TUN) to N3 (UDP 2152).
     downlink::RuleTable downlink_rules;
+    // ADR-0646: the downlink count and the both-directions threshold/quota decision.
+    usage::Meter usage_meter;
     int n3_udp_fd = -1;
     std::thread downlink_thread;
     std::atomic<bool> stop_downlink{false};
@@ -310,7 +313,29 @@ struct Datapath::Impl {
                        reinterpret_cast<const sockaddr*>(&to),
                        sizeof(to)) < 0) {
                 spdlog::warn("upf-datapath: downlink sendto failed: {}", std::strerror(errno));
+                continue;
             }
+            // ADR-0646: the forwarded T-PDU counts toward the session's URR, as the XDP program
+            // counts an uplink T-PDU (the IP packet, without the GTP-U encapsulation).
+            if (usage_meter.add_downlink(fwd->session_teid, static_cast<std::uint64_t>(n))) {
+                report_if_crossed(fwd->session_teid);
+            }
+        }
+    }
+
+    // ADR-0646: reads the session's uplink count from urr_map and reports a threshold or quota
+    // crossing of uplink + downlink, once (the meter latches it).
+    void report_if_crossed(std::uint32_t teid) {
+        UrrState state{};
+        if (bpf_map_lookup_elem(urr_map_fd, &teid, &state) != 0) {
+            return; // no URR: not measured
+        }
+        report(teid, usage_meter.check(teid, state.total_octets));
+    }
+
+    void report(std::uint32_t teid, const std::optional<usage::Crossing>& crossing) {
+        if (crossing.has_value() && on_usage_report) {
+            on_usage_report(teid, crossing->volumes, crossing->quota_exhausted);
         }
     }
 
@@ -323,8 +348,13 @@ struct Datapath::Impl {
                          data_sz);
             return 0;
         }
-        detail::process_tpdu_record(
-            *static_cast<const TpduRecord*>(data), data_sz, impl->tun_fd, impl->on_packet);
+        const auto& rec = *static_cast<const TpduRecord*>(data);
+        detail::process_tpdu_record(rec, data_sz, impl->tun_fd, impl->on_packet);
+        // ADR-0646: the kernel only sees the uplink, so once the session has downlink octets an
+        // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.
+        if (impl->usage_meter.downlink(rec.teid).value_or(0) > 0) {
+            impl->report_if_crossed(rec.teid);
+        }
         return 0;
     }
 
@@ -340,10 +370,10 @@ struct Datapath::Impl {
                          data_sz);
             return 0;
         }
+        // ADR-0646: the kernel's event is for the uplink alone crossing; the meter adds the
+        // downlink and drops the event when a userspace check already reported the crossing.
         const auto* rec = static_cast<const UsageReportEventRecord*>(data);
-        if (impl->on_usage_report) {
-            impl->on_usage_report(rec->teid, rec->total_octets, rec->quota_exhausted != 0);
-        }
+        impl->report(rec->teid, impl->usage_meter.check(rec->teid, rec->total_octets));
         return 0;
     }
 
@@ -525,6 +555,7 @@ bool Datapath::register_urr(std::uint32_t teid,
                      teid);
         return false;
     }
+    impl_->usage_meter.provision(teid, volume_threshold_octets, volume_quota_octets); // ADR-0646
     return true;
 }
 
@@ -547,6 +578,7 @@ bool Datapath::update_urr_thresholds(std::uint32_t teid,
         spdlog::warn("upf-datapath: failed to update URR thresholds for TEID {:#x}", teid);
         return false;
     }
+    impl_->usage_meter.update(teid, new_volume_threshold_octets, new_volume_quota_octets);
     return true;
 }
 
@@ -606,18 +638,21 @@ bool Datapath::remove_qer(std::uint32_t teid) {
     return true;
 }
 
-std::optional<std::uint64_t> Datapath::remove_teid(std::uint32_t teid) {
-    std::optional<std::uint64_t> total_octets;
+std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
+    std::optional<usage::Volumes> volumes;
     UrrState urr_state{};
+    // ADR-0646: the uplink from the kernel, the downlink from the meter. The downlink entry goes
+    // first, so a T-PDU the downlink thread forwards after this point is not counted.
+    impl_->downlink_rules.remove(teid);
+    const std::uint64_t downlink = impl_->usage_meter.remove(teid).value_or(0);
     if (bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) == 0) {
-        const std::uint64_t counted = urr_state.total_octets;
-        total_octets = counted;
+        const std::uint64_t uplink = urr_state.total_octets;
+        volumes = usage::Volumes{uplink + downlink, uplink, downlink};
     }
     bpf_map_delete_elem(impl_->urr_map_fd, &teid);
     bpf_map_delete_elem(impl_->qer_map_fd, &teid);
     bpf_map_delete_elem(impl_->teid_map_fd, &teid);
-    impl_->downlink_rules.remove(teid); // ADR-0645
-    return total_octets;
+    return volumes;
 }
 
 bool Datapath::enable_downlink(std::array<std::uint8_t, 4> n3_ipv4) {

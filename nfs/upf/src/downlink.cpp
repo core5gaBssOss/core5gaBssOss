@@ -109,7 +109,8 @@ Outcome RuleTable::route(std::span<const std::uint8_t> packet, std::optional<For
         return Outcome::GateClosed;
     }
     out = Forward{s->second.target->gnb_ipv4,
-                  encapsulate(s->second.target->gnb_teid, s->second.qfi, packet)};
+                  encapsulate(s->second.target->gnb_teid, s->second.qfi, packet),
+                  by_ip->second};
     return Outcome::Forwarded;
 }
 

@@ -147,3 +147,8 @@ sends them to the gNB's tunnel as G-PDUs with the PDU Session Container. Item 1 
 it: the XDP uplink is still attached to the lab veth, so the end-to-end ping through a UERANSIM
 UE needs an uplink receive path on the advertised N3 address first (a follow-up decision), and
 whether the URR counts downlink octets is open for the user.
+
+Update 2026-11-29, v0.3.0 item 1, UPF usage: the user decided the downlink is counted for
+charging and approved the uplink receive path on the advertised N3 address. ADR-0646 (open PR,
+stacked on the pfcp-core Volume Measurement PR #99, itself on #98) counts downlink octets in the
+URR and reports Total, Uplink and Downlink Volume. The uplink receive path is the next PR.

@@ -604,6 +604,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0633](decisions/ADR-0633-5g-eir-problemdetails-carry-invalidparams-sbi-03-step-2.md) 5G-EIR ProblemDetails carry invalidParams (SBI-03 step 2)
 - [0632](decisions/ADR-0632-smsf-problemdetails-carry-invalidparams-sbi-03-step-2-smsf.md) SMSF ProblemDetails carry invalidParams (SBI-03 step 2, SMSF)
 - [0645](decisions/ADR-0645-upf-userspace-downlink-n6-to-n3-gtp-u-with-the-pdu-session.md) UPF userspace downlink: N6 to N3 GTP-U with the PDU Session Container
+- [0646](decisions/ADR-0646-upf-counts-downlink-octets-in-the-urr-and-reports-uplink.md) UPF counts downlink octets in the URR and reports uplink, downlink and total volume
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
