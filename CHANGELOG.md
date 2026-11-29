@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- `pfcp_core::decode_ue_ip_address_ipv4`: the IPv4 address and S/D flag of a PFCP UE IP Address
+  IE, TS 29.244 V19.6.0 8.2.62. Prerequisite of the UPF downlink datapath (v0.3.0 item 1, next
+  PR), which matches downlink packets on the PDR's UE IP; split out because a PR may touch one
+  area only. IPv6 fields are not read.
 - `pfcp_core::encode_qfi`/`decode_qfi` and `IeType::Qfi` (124): the PFCP QFI IE, TS 29.244 V19.6.0
   8.2.89. Prerequisite of the SMF downlink QER (ADR-0642, next PR); split out because a PR may
   touch one area only.

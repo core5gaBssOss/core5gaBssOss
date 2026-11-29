@@ -96,6 +96,15 @@ std::vector<std::uint8_t> encode_ue_ip_address_ipv4(std::array<std::uint8_t, 4> 
             ipv4[3]};
 }
 
+std::optional<UeIpAddressIpv4> decode_ue_ip_address_ipv4(const std::vector<std::uint8_t>& value) {
+    constexpr std::uint8_t kV4 = 0x02; // bit 2
+    constexpr std::uint8_t kSd = 0x04; // bit 3, S/D
+    if (value.size() < 5 || (value[0] & kV4) == 0) {
+        return std::nullopt;
+    }
+    return UeIpAddressIpv4{{value[1], value[2], value[3], value[4]}, (value[0] & kSd) != 0};
+}
+
 std::vector<std::uint8_t> encode_f_teid_allocated_ipv4(std::uint32_t teid,
                                                        std::array<std::uint8_t, 4> ipv4) {
     std::vector<std::uint8_t> out;
