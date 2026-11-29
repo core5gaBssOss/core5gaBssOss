@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- UPF: a userspace downlink. IP packets for a UE address, read from the N6-facing TUN device,
+  are matched on the downlink PDR's UE IP and sent to the gNB as GTP-U G-PDUs with the PDU
+  Session Container carrying the session QER's QFI (TS 29.281 5.2.2.7, TS 38.415 5.5.2.1); a
+  closed DL gate drops them. Downlink half only: no end-to-end ping yet, no downlink usage
+  counting ([ADR-0645](docs/decisions/ADR-0645-upf-userspace-downlink-n6-to-n3-gtp-u-with-the-pdu-session.md)).
 - `pfcp_core::decode_ue_ip_address_ipv4`: the IPv4 address and S/D flag of a PFCP UE IP Address
   IE, TS 29.244 V19.6.0 8.2.62. Prerequisite of the UPF downlink datapath (v0.3.0 item 1, next
   PR), which matches downlink packets on the PDR's UE IP; split out because a PR may touch one
