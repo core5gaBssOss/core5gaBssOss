@@ -606,6 +606,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0640](decisions/ADR-0640-nssf-nsselection-answers-failed-selection-with-an-error-and.md) NSSF NSSelection answers failed selection with an error and consults the NSSAI availability store
 - [0645](decisions/ADR-0645-upf-userspace-downlink-n6-to-n3-gtp-u-with-the-pdu-session.md) UPF userspace downlink: N6 to N3 GTP-U with the PDU Session Container
 - [0646](decisions/ADR-0646-upf-counts-downlink-octets-in-the-urr-and-reports-uplink.md) UPF counts downlink octets in the URR and reports uplink, downlink and total volume
+- [0647](decisions/ADR-0647-upf-userspace-n3-uplink-g-pdus-on-the-advertised-address.md) UPF userspace N3 uplink: G-PDUs on the advertised address, UDP 2152, to N6
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

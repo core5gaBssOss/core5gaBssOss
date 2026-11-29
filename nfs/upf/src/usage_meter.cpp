@@ -6,7 +6,7 @@ void Meter::provision(std::uint32_t teid,
                       std::uint64_t volume_threshold,
                       std::uint64_t volume_quota) {
     std::lock_guard lock(mutex_);
-    sessions_[teid] = State{volume_threshold, volume_quota, 0, false, false};
+    sessions_[teid] = State{volume_threshold, volume_quota, 0, 0, false, false};
 }
 
 bool Meter::update(std::uint32_t teid, std::uint64_t volume_threshold, std::uint64_t volume_quota) {
@@ -32,14 +32,25 @@ bool Meter::add_downlink(std::uint32_t teid, std::uint64_t octets) {
     return true;
 }
 
-std::optional<Crossing> Meter::check(std::uint32_t teid, std::uint64_t uplink_octets) {
+bool Meter::add_uplink(std::uint32_t teid, std::uint64_t octets) {
+    std::lock_guard lock(mutex_);
+    const auto it = sessions_.find(teid);
+    if (it == sessions_.end()) {
+        return false;
+    }
+    it->second.uplink_octets += octets;
+    return true;
+}
+
+std::optional<Crossing> Meter::check(std::uint32_t teid, std::uint64_t kernel_uplink_octets) {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(teid);
     if (it == sessions_.end()) {
         return std::nullopt;
     }
     State& s = it->second;
-    const Volumes v{uplink_octets + s.downlink_octets, uplink_octets, s.downlink_octets};
+    const std::uint64_t uplink = kernel_uplink_octets + s.uplink_octets;
+    const Volumes v{uplink + s.downlink_octets, uplink, s.downlink_octets};
     // Same order as gtpu_decap.bpf.c: the quota first, else the threshold.
     if (s.volume_quota != 0 && v.total >= s.volume_quota && !s.quota_reported) {
         s.quota_reported = true;
@@ -52,24 +63,24 @@ std::optional<Crossing> Meter::check(std::uint32_t teid, std::uint64_t uplink_oc
     return std::nullopt;
 }
 
-std::optional<std::uint64_t> Meter::downlink(std::uint32_t teid) const {
+std::optional<Counts> Meter::counts(std::uint32_t teid) const {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(teid);
     if (it == sessions_.end()) {
         return std::nullopt;
     }
-    return it->second.downlink_octets;
+    return Counts{it->second.uplink_octets, it->second.downlink_octets};
 }
 
-std::optional<std::uint64_t> Meter::remove(std::uint32_t teid) {
+std::optional<Counts> Meter::remove(std::uint32_t teid) {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(teid);
     if (it == sessions_.end()) {
         return std::nullopt;
     }
-    const std::uint64_t dl = it->second.downlink_octets;
+    const Counts c{it->second.uplink_octets, it->second.downlink_octets};
     sessions_.erase(it);
-    return dl;
+    return c;
 }
 
 } // namespace upf::usage

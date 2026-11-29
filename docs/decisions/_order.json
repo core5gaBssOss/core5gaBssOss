@@ -604,7 +604,8 @@
   "ADR-0640-nssf-nsselection-answers-failed-selection-with-an-error-and.md",
   "ADR-0645-upf-userspace-downlink-n6-to-n3-gtp-u-with-the-pdu-session.md",
   "ADR-0645-upf-userspace-downlink-n6-to-n3-gtp-u-with-the-pdu-session.md",
-  "ADR-0646-upf-counts-downlink-octets-in-the-urr-and-reports-uplink.md"
+  "ADR-0646-upf-counts-downlink-octets-in-the-urr-and-reports-uplink.md",
+  "ADR-0647-upf-userspace-n3-uplink-g-pdus-on-the-advertised-address.md"
  ],
  "split_commit": "0530e4f"
 }

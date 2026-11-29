@@ -61,7 +61,7 @@ TEST(UpfUsageMeter, ASessionWithoutAUrrIsNotMeasured) {
     EXPECT_FALSE(meter.add_downlink(kTeid, 100));
     EXPECT_FALSE(meter.check(kTeid, 100).has_value());
     EXPECT_FALSE(meter.update(kTeid, 1, 1));
-    EXPECT_FALSE(meter.downlink(kTeid).has_value());
+    EXPECT_FALSE(meter.counts(kTeid).has_value());
 }
 
 TEST(UpfUsageMeter, ZeroMeansNotProvisioned) {
@@ -69,7 +69,7 @@ TEST(UpfUsageMeter, ZeroMeansNotProvisioned) {
     meter.provision(kTeid, 0, 0);
     meter.add_downlink(kTeid, 1'000'000);
     EXPECT_FALSE(meter.check(kTeid, 1'000'000).has_value());
-    EXPECT_EQ(meter.downlink(kTeid), 1'000'000u);
+    EXPECT_EQ(meter.counts(kTeid)->downlink, 1'000'000u);
 }
 
 TEST(UpfUsageMeter, DeletionReturnsTheDownlinkCountAndForgetsTheSession) {
@@ -77,9 +77,23 @@ TEST(UpfUsageMeter, DeletionReturnsTheDownlinkCountAndForgetsTheSession) {
     meter.provision(kTeid, 0, 0);
     meter.add_downlink(kTeid, 70);
     meter.add_downlink(kTeid, 30);
-    EXPECT_EQ(meter.remove(kTeid), 100u);
+    EXPECT_EQ(meter.remove(kTeid), (upf::usage::Counts{0, 100}));
     EXPECT_FALSE(meter.remove(kTeid).has_value());
     // A new Create URR for a reused TEID starts from zero.
     meter.provision(kTeid, 0, 0);
-    EXPECT_EQ(meter.downlink(kTeid), 0u);
+    EXPECT_EQ(meter.counts(kTeid), (upf::usage::Counts{0, 0}));
+}
+
+TEST(UpfUsageMeter, TheUserspaceUplinkAddsToTheKernelUplink) {
+    // ADR-0647: T-PDUs received on the userspace N3 socket never pass the XDP program.
+    upf::usage::Meter meter;
+    meter.provision(kTeid, 1000, 0);
+    ASSERT_TRUE(meter.add_uplink(kTeid, 300));
+    meter.add_downlink(kTeid, 200);
+    EXPECT_FALSE(meter.check(kTeid, 400).has_value()); // 400 + 300 + 200 = 900
+    const auto c = meter.check(kTeid, 500);
+    ASSERT_TRUE(c.has_value());
+    EXPECT_EQ(c->volumes, (upf::usage::Volumes{1000, 800, 200}));
+    EXPECT_EQ(meter.remove(kTeid), (upf::usage::Counts{300, 200}));
+    EXPECT_FALSE(meter.add_uplink(kTeid, 1));
 }

@@ -1906,6 +1906,11 @@ int main() {
         spdlog::warn("upf: userspace downlink not started (see preceding error) -- no downlink "
                      "packet will be sent to a gNB");
     }
+    if (datapath.has_value() && !datapath->enable_uplink(*advertised_ipv4)) {
+        // ADR-0647: the gNB sends its G-PDUs to the address in the UPF's F-TEIDs, UDP 2152.
+        spdlog::warn("upf: userspace N3 uplink not started (see preceding error) -- only the "
+                     "XDP uplink on the lab veth decapsulates");
+    }
 
     std::thread(run_nrf_lifecycle, upf_instance_id, nrf_base_url, advertised_ipv4_str).detach();
     // ADR-0394 (extended): NOT detached -- run_sbi_server holds a reference to event_subs, which
