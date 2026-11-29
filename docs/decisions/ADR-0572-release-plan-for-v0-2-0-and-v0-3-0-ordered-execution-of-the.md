@@ -141,6 +141,12 @@ Update 2026-11-23 (user decisions 2026-11-22/23): `5gc-lab-host` (007, labels `5
 Update 2026-11-27: `mastermind-073-small` carries `5gc-lab` + `5gc-lab-small` again (`5gc-lab` re-added at the user's request; seen on the runner list 2026-11-27), so build and sanitize jobs run on 007 and 073 side by side again; the master is unchanged (`5gc-master` only, fallback). B10 stays open: both runners are still the developer's own machines.
 B9 has changed in part: the libFuzzer targets now have a nightly workflow, but coverage is still not measured.
 
+Update 2026-11-27, v0.3.0 item 1 (UPF downlink): started after the v0.2.0 batch. Tracing it found the
+gap is upstream of the UPF: at PDU Session Establishment the SMF sent no N2 SM information and the
+AMF sent no NGAP PDU Session Resource Setup Request (TS 23.502 4.3.2.2.1 steps 11-15), so the gNB
+never received the N3 tunnel. The user approved three PRs in this order: SMF (ADR-0642, open: N2 SM
+information, downlink PDR with UE IP and QFI), AMF (steps 12-15), UPF (userspace downlink
+datapath first, user decision 2026-11-27). Item 1 is therefore larger than "kernel-side work" alone.
 Update 2026-11-29, v0.3.0 item 1, UPF part: ADR-0645 (open PR, stacked on the pfcp-core UE IP
 Address decoder PR #97, itself on #94). The UPF reads downlink packets from its TUN device and
 sends them to the gNB's tunnel as G-PDUs with the PDU Session Container. Item 1 is not closed by
