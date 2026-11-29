@@ -60,6 +60,14 @@ std::vector<std::uint8_t> encode_f_teid_choose_ipv4();
 // S/D flag of a PDI: false = the address is the packets' source (uplink), true = destination.
 std::vector<std::uint8_t> encode_ue_ip_address_ipv4(std::array<std::uint8_t, 4> ipv4,
                                                     bool destination);
+// TS 29.244 V19.6.0 8.2.62, Figure 8.2.62-1: the IPv4 address of a UE IP Address IE with V4 set.
+// std::nullopt when V4 is unset (an IPv6-only or CHV4 "choose" IE) or the value is shorter than
+// the flags octet plus four address octets. The IPv6 fields that may follow are not read.
+struct UeIpAddressIpv4 {
+    std::array<std::uint8_t, 4> ipv4;
+    bool destination; // S/D (bit 3): true = destination address (downlink PDI)
+};
+std::optional<UeIpAddressIpv4> decode_ue_ip_address_ipv4(const std::vector<std::uint8_t>& value);
 std::vector<std::uint8_t> encode_f_teid_allocated_ipv4(std::uint32_t teid,
                                                        std::array<std::uint8_t, 4> ipv4);
 struct FTeidAllocated {

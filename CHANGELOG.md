@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- `pfcp_core::decode_ue_ip_address_ipv4`: the IPv4 address and S/D flag of a PFCP UE IP Address
+  IE, TS 29.244 V19.6.0 8.2.62. Prerequisite of the UPF downlink datapath (v0.3.0 item 1, next
+  PR), which matches downlink packets on the PDR's UE IP; split out because a PR may touch one
+  area only. IPv6 fields are not read.
 - AMF: at PDU Session Establishment, when the SMF's N1N2MessageTransfer carries N2 SM information,
   the AMF sends NGAP PDU Session Resource Setup Request (TS 38.413 9.2.1.1) instead of a Downlink
   NAS Transport and forwards the gNB's Response to the SMF in UpdateSMContext (TS 23.502 4.3.2.2.1
@@ -324,6 +328,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   and in the `smContextStatusUri` it gives the SMF, so a SUPI with `?` or `/` (the AMF's NAS
   decoder writes `?` for an invalid BCD digit) can no longer reach another subscriber's resource
   ([ADR-0605](docs/decisions/ADR-0605-amf-encodes-the-supi-as-one-path-segment-in-the-uris-it.md)).
+- PCF encodes the SUPI from the SmPolicyCreate body as one path segment in the UDR
+  `policy-data/ues/{ueId}/sm-data` URI, and as a query value (not a path segment) in the UDR
+  `serviceParamData?supis=` query, so a `?` or `&` in it can no longer reach another UE's data
+  ([ADR-0641](docs/decisions/ADR-0641-pcf-encodes-the-supi-in-the-udr-sm-data-path-and-the.md)).
 - NRF: the 400s whose cause TS 29.500 Table 5.2.7.2-1 NOTE 1 covers now carry `invalidParams`:
   the absent required members of a RetrieveKeyReq, NFProfile or SubscriptionData body as JSON
   Pointers (only the absent ones), `query target-nf-type` for a discovery without it, or the

@@ -605,6 +605,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0632](decisions/ADR-0632-smsf-problemdetails-carry-invalidparams-sbi-03-step-2-smsf.md) SMSF ProblemDetails carry invalidParams (SBI-03 step 2, SMSF)
 - [0640](decisions/ADR-0640-nssf-nsselection-answers-failed-selection-with-an-error-and.md) NSSF NSSelection answers failed selection with an error and consults the NSSAI availability store
 - [0644](decisions/ADR-0644-runner-topology-four-runners-the-master-machine-rejoins-the.md) Runner topology: four runners, the master machine rejoins the CI pool
+- [0641](decisions/ADR-0641-pcf-encodes-the-supi-in-the-udr-sm-data-path-and-the.md) PCF encodes the SUPI in the UDR sm-data path and the serviceParamData query (ADR-0570 class, PCF part)
 - [0642](decisions/ADR-0642-smf-sends-n2-sm-information-at-pdu-session-establishment.md) SMF sends N2 SM information at PDU session establishment, and the downlink PDR matches the UE IP and carries the QFI
 - [0643](decisions/ADR-0643-amf-sends-ngap-pdu-session-resource-setup-request-and.md) AMF sends NGAP PDU Session Resource Setup Request and forwards the Response to the SMF
 

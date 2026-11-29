@@ -565,3 +565,29 @@ TEST(PfcpQfi, EncodesTheSixBitValueAndIgnoresSpareBitsOnDecode) {
     EXPECT_FALSE(pfcp_core::decode_qfi({}).has_value());
     EXPECT_EQ(static_cast<std::uint16_t>(pfcp_core::IeType::Qfi), 124);
 }
+
+TEST(PfcpUeIpAddress, DecodesTheIpv4AddressAndTheSdFlag) {
+    // TS 29.244 V19.6.0 Figure 8.2.62-1: octet 5 flags (bit 2 V4, bit 3 S/D), then the IPv4
+    // address.
+    const auto dl = pfcp_core::decode_ue_ip_address_ipv4(
+        pfcp_core::encode_ue_ip_address_ipv4({10, 45, 0, 7}, /*destination=*/true));
+    ASSERT_TRUE(dl.has_value());
+    EXPECT_EQ(dl->ipv4, (std::array<std::uint8_t, 4>{10, 45, 0, 7}));
+    EXPECT_TRUE(dl->destination);
+    const auto ul = pfcp_core::decode_ue_ip_address_ipv4({0x02, 10, 45, 0, 8});
+    ASSERT_TRUE(ul.has_value());
+    EXPECT_FALSE(ul->destination);
+    // V4 and V6 both set: the IPv4 address comes first and is the one decoded.
+    std::vector<std::uint8_t> dual = {0x07, 10, 45, 0, 9};
+    dual.resize(dual.size() + 16, 0x20);
+    ASSERT_TRUE(pfcp_core::decode_ue_ip_address_ipv4(dual).has_value());
+    EXPECT_EQ(pfcp_core::decode_ue_ip_address_ipv4(dual)->ipv4[3], 9);
+}
+
+TEST(PfcpUeIpAddress, RejectsAnIeWithoutAnIpv4Address) {
+    EXPECT_FALSE(pfcp_core::decode_ue_ip_address_ipv4({}).has_value());
+    EXPECT_FALSE(pfcp_core::decode_ue_ip_address_ipv4({0x02, 10, 45, 0}).has_value()); // short
+    EXPECT_FALSE(pfcp_core::decode_ue_ip_address_ipv4({0x10}).has_value()); // CHV4, no address
+    EXPECT_FALSE(
+        pfcp_core::decode_ue_ip_address_ipv4({0x01, 0x20, 0x01, 0x0d, 0xb8}).has_value()); // V6
+}
