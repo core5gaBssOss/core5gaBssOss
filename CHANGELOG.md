@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- `pfcp_core::decode_ue_ip_address_ipv4`: the IPv4 address and S/D flag of a PFCP UE IP Address
+  IE, TS 29.244 V19.6.0 8.2.62. Prerequisite of the UPF downlink datapath (v0.3.0 item 1, next
+  PR), which matches downlink packets on the PDR's UE IP; split out because a PR may touch one
+  area only. IPv6 fields are not read.
 - SMF: PDU Session Establishment's N1N2MessageTransfer now carries the N2 SM information (PDU
   Session Resource Setup Request Transfer, TS 38.413 9.3.4.1) next to the NAS Accept (TS 23.502
   4.3.2.2.1 step 11). The downlink PDR matches the UE's IPv4 address as destination and references
