@@ -185,9 +185,9 @@ Three machines are registered (ADR-0580, ADR-0581, ADR-0582, ADR-0596):
   with the machine's own containers. Spawned NFs use fixed ports, though, so local integration
   tests on this machine run only while runner 23 is idle (the 2026-11-21/22 port contention).
 
-### Update 2026-11-28 (ADR-0643)
+### Update 2026-11-28 (ADR-0644)
 
-- ADR-0643 records the 2026-11-27 change and supersedes ADR-0596's *Decision* and *Fallback rule*. The
+- ADR-0644 records the 2026-11-27 change and supersedes ADR-0596's *Decision* and *Fallback rule*. The
   user's reason: the queue was too long for two runners. There is no standing guard for local
   development on the master (user's choice).
 - Fourth runner: `5gc-lab-mastermindAI-small` (runner 24, on mastermindAI beside runner 23) carries

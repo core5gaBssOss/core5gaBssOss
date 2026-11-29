@@ -464,7 +464,7 @@ under TSan (ADR-0617, #68).
 Update 2026-11-27: mastermind-073 carries `5gc-lab` again (re-added at the user's request), so
 MASTERMIND-007 and mastermind-073 share the build and sanitize jobs again; the master machine is
 unchanged (`5gc-master` only, fallback).
-Update 2026-11-28 (ADR-0643, supersedes ADR-0596's fallback rule): the master machine rejoined the CI
+Update 2026-11-28 (ADR-0644, supersedes ADR-0596's fallback rule): the master machine rejoined the CI
 pool on 2026-11-27 because two runners could not keep up with the queue. Its runner
 `5gc-lab-mastermindAI` carries `5gc-lab` + `5gc-lab-small` beside `5gc-master`. A second runner on
 the same machine, `5gc-lab-mastermindAI-small`, carries only `5gc-lab-small` (lint and docs jobs), so

@@ -1,4 +1,4 @@
-## ADR-0643: Runner topology: four runners, the master machine rejoins the CI pool
+## ADR-0644: Runner topology: four runners, the master machine rejoins the CI pool
 
 **Date:** 2026-11-28. **Status:** Accepted (user, 2026-11-27: "make use of" all laptops; 2026-11-28: the queue was too long for two runners).
 It supersedes the *Decision* and *Fallback rule* of ADR-0596.
