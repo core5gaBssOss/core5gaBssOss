@@ -604,6 +604,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0633](decisions/ADR-0633-5g-eir-problemdetails-carry-invalidparams-sbi-03-step-2.md) 5G-EIR ProblemDetails carry invalidParams (SBI-03 step 2)
 - [0632](decisions/ADR-0632-smsf-problemdetails-carry-invalidparams-sbi-03-step-2-smsf.md) SMSF ProblemDetails carry invalidParams (SBI-03 step 2, SMSF)
 - [0640](decisions/ADR-0640-nssf-nsselection-answers-failed-selection-with-an-error-and.md) NSSF NSSelection answers failed selection with an error and consults the NSSAI availability store
+- [0644](decisions/ADR-0644-runner-topology-four-runners-the-master-machine-rejoins-the.md) Runner topology: four runners, the master machine rejoins the CI pool
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
