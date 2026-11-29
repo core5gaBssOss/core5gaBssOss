@@ -202,6 +202,8 @@ constexpr std::uint8_t kMeasurementMethodVolumBit = 0x02; // bit 2 - VOLUM
 constexpr std::uint8_t kReportingTriggersVolth = 0x02;    // octet 5, bit 2 - VOLTH
 constexpr std::uint8_t kReportingTriggersVolqu = 0x01;    // octet 6, bit 1 - VOLQU
 constexpr std::uint8_t kVolumeTovolBit = 0x01;          // octet 5, bit 1 - TOVOL (all 3 volume IEs)
+constexpr std::uint8_t kVolumeUlvolBit = 0x02;          // octet 5, bit 2 - ULVOL
+constexpr std::uint8_t kVolumeDlvolBit = 0x04;          // octet 5, bit 3 - DLVOL
 constexpr std::uint8_t kReportTypeUsar = 0x02;          // bit 2 - USAR
 constexpr std::uint8_t kUsageReportTriggerVolth = 0x02; // octet 5, bit 2 - VOLTH
 constexpr std::uint8_t kUsageReportTriggerVolqu = 0x01; // octet 6, bit 1 - VOLQU
@@ -226,7 +228,8 @@ std::vector<std::uint8_t> encode_volume_total(std::uint64_t total_octets) {
 }
 
 std::optional<std::uint64_t> decode_volume_total(const std::vector<std::uint8_t>& value) {
-    if (value.size() != 9 || (value[0] & kVolumeTovolBit) == 0) {
+    // Figure 8.2.44-1: Total Volume, when present, is octets 6 to 13, before any other field.
+    if (value.size() < 9 || (value[0] & kVolumeTovolBit) == 0) {
         return std::nullopt;
     }
     std::uint64_t total = 0;
@@ -234,6 +237,20 @@ std::optional<std::uint64_t> decode_volume_total(const std::vector<std::uint8_t>
         total = (total << 8) | value[static_cast<std::size_t>(1 + i)];
     }
     return total;
+}
+
+std::vector<std::uint8_t> encode_volume_measurement(std::uint64_t total_octets,
+                                                    std::uint64_t uplink_octets,
+                                                    std::uint64_t downlink_octets) {
+    std::vector<std::uint8_t> out;
+    out.reserve(25);
+    out.push_back(kVolumeTovolBit | kVolumeUlvolBit | kVolumeDlvolBit);
+    for (const std::uint64_t field : {total_octets, uplink_octets, downlink_octets}) {
+        for (int shift = 56; shift >= 0; shift -= 8) {
+            out.push_back(static_cast<std::uint8_t>((field >> shift) & 0xFF));
+        }
+    }
+    return out;
 }
 
 bool decode_report_type_has_usage_report(const std::vector<std::uint8_t>& value) {

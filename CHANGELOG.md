@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- `pfcp_core::encode_volume_measurement`: a Volume Measurement IE with the Total, Uplink and
+  Downlink Volume, the three counters TS 29.244 V19.6.0 5.2.2.2 requires in a usage report
+  (Figure 8.2.44-1). `decode_volume_total` now also reads the Total Volume from such an IE, so the
+  SMF keeps reading it once the UPF sends all three. Prerequisite of the UPF's downlink usage
+  counting (next PR); split out because a PR may touch one area only.
 - UPF: a userspace downlink. IP packets for a UE address, read from the N6-facing TUN device,
   are matched on the downlink PDR's UE IP and sent to the gNB as GTP-U G-PDUs with the PDU
   Session Container carrying the session QER's QFI (TS 29.281 5.2.2.7, TS 38.415 5.5.2.1); a
