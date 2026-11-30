@@ -166,3 +166,8 @@ Update 2026-11-29, v0.3.0 item 1, UPF usage: the user decided the downlink is co
 charging and approved the uplink receive path on the advertised N3 address. ADR-0646 (open PR,
 stacked on the pfcp-core Volume Measurement PR #99, itself on #98) counts downlink octets in the
 URR and reports Total, Uplink and Downlink Volume. The uplink receive path is the next PR.
+
+Update 2026-11-29, v0.3.0 item 1, UPF uplink: ADR-0647 (open PR, stacked on #100) receives the
+gNB's G-PDUs on the advertised N3 address, UDP 2152, and answers Echo Requests. Item 1 is still
+not closed: the lab sets up no N6 route of the UE pool to `upf-tun0` and no NAT, which is a
+`deploy/` change (next PR), and the end-to-end ping has not been run.

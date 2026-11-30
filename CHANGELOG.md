@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- UPF: a userspace N3 uplink. G-PDUs a gNB sends to the advertised address, UDP 2152, with or
+  without extension headers (PDU Session Container), are matched on the session TEID and the UL
+  gate, written to N6, fed to the LI CC-POI and counted in the URR; Echo Requests are answered
+  (TS 29.281 7.2.1). The end-to-end ping still needs the lab's N6 route and NAT
+  ([ADR-0647](docs/decisions/ADR-0647-upf-userspace-n3-uplink-g-pdus-on-the-advertised-address.md)).
 - UPF: the URR counts downlink octets. Threshold and quota crossings are decided on uplink +
   downlink, and Session Report Request and Session Deletion Response carry the Total, Uplink and
   Downlink Volume (TS 29.244 5.2.2.2). The volume the SMF charges now includes the downlink

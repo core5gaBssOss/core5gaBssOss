@@ -15,6 +15,9 @@
 // whichever side noticed it, so a crossing is reported once even when both the kernel event and a
 // userspace check see it.
 //
+// ADR-0647 adds a second uplink path, the userspace N3 receive socket, whose T-PDUs the kernel
+// never sees: the meter counts those too, and Uplink = the kernel's count + this userspace count.
+//
 // Pure logic, no BPF map: the caller passes the uplink count it read from urr_map.
 namespace upf::usage {
 
@@ -24,6 +27,13 @@ struct Volumes {
     std::uint64_t uplink = 0;
     std::uint64_t downlink = 0;
     bool operator==(const Volumes&) const = default;
+};
+
+// What the meter itself counted for a session.
+struct Counts {
+    std::uint64_t uplink = 0; // userspace N3 receive path only (ADR-0647)
+    std::uint64_t downlink = 0;
+    bool operator==(const Counts&) const = default;
 };
 
 struct Crossing {
@@ -45,19 +55,23 @@ public:
     // One forwarded downlink T-PDU. False when the session has no URR: its traffic is not
     // measured, as for the uplink.
     bool add_downlink(std::uint32_t teid, std::uint64_t octets);
-    // Total = `uplink_octets` + the downlink count against the session's threshold and quota. The
+    // One uplink T-PDU received on the userspace N3 path (ADR-0647). False without a URR.
+    bool add_uplink(std::uint32_t teid, std::uint64_t octets);
+    // Total = `kernel_uplink_octets` + the meter's own uplink and downlink counts against the
+    // session's threshold and quota. The
     // quota is checked first and each is reported once until update() re-arms it, mirroring the
     // kernel's urr_state latches.
-    std::optional<Crossing> check(std::uint32_t teid, std::uint64_t uplink_octets);
-    std::optional<std::uint64_t> downlink(std::uint32_t teid) const;
-    // Session Deletion: forgets the session and returns its downlink count.
-    std::optional<std::uint64_t> remove(std::uint32_t teid);
+    std::optional<Crossing> check(std::uint32_t teid, std::uint64_t kernel_uplink_octets);
+    std::optional<Counts> counts(std::uint32_t teid) const;
+    // Session Deletion: forgets the session and returns what the meter counted.
+    std::optional<Counts> remove(std::uint32_t teid);
 
 private:
     struct State {
         std::uint64_t volume_threshold = 0;
         std::uint64_t volume_quota = 0;
         std::uint64_t downlink_octets = 0;
+        std::uint64_t uplink_octets = 0; // userspace N3 path only
         bool threshold_reported = false;
         bool quota_reported = false;
     };

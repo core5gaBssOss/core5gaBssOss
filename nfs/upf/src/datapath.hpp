@@ -142,6 +142,14 @@ public:
     // downlink.hpp). Returns false if the socket cannot be opened or bound. Call once.
     bool enable_downlink(std::array<std::uint8_t, 4> n3_ipv4);
 
+    // ADR-0647: userspace N3 uplink. Opens a UDP socket on `n3_ipv4`, port 2152 (TS 29.281
+    // 4.4.2.3), the endpoint the UPF advertises in its F-TEIDs, and starts a thread that answers
+    // Echo Requests and, for each G-PDU whose TEID is a registered session with an open UL gate,
+    // writes the T-PDU to the TUN device (N6), feeds the CC-POI the G-PDU and counts it in the
+    // URR. The XDP program on the lab veth stays as it is. Returns false if the socket cannot be
+    // opened or bound (for example when the address is not on this host). Call once.
+    bool enable_uplink(std::array<std::uint8_t, 4> n3_ipv4);
+
     // The downlink Create PDR's UE IP (PDI, S/D = 1) and its FAR's Outer Header Creation (gNB TEID
     // and IPv4) for the session whose uplink TEID is `teid`. A later call replaces both.
     void set_downlink_target(std::uint32_t teid,
