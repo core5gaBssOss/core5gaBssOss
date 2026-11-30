@@ -609,6 +609,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0642](decisions/ADR-0642-smf-sends-n2-sm-information-at-pdu-session-establishment.md) SMF sends N2 SM information at PDU session establishment, and the downlink PDR matches the UE IP and carries the QFI
 - [0643](decisions/ADR-0643-amf-sends-ngap-pdu-session-resource-setup-request-and.md) AMF sends NGAP PDU Session Resource Setup Request and forwards the Response to the SMF
 - [0645](decisions/ADR-0645-upf-userspace-downlink-n6-to-n3-gtp-u-with-the-pdu-session.md) UPF userspace downlink: N6 to N3 GTP-U with the PDU Session Container
+- [0646](decisions/ADR-0646-upf-counts-downlink-octets-in-the-urr-and-reports-uplink.md) UPF counts downlink octets in the URR and reports uplink, downlink and total volume
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

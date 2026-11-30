@@ -19,8 +19,9 @@
 // a PDU Session Container (5.2.2.7) with DL PDU SESSION INFORMATION (TS 38.415 V19.1.0 5.5.2.1).
 //
 // Scope (disclosed in ADR-0645): one downlink PDR per session, IPv4 only, exact destination match
-// (no SDF filters, no precedence between several PDRs); the DL MBR is not enforced; no URR counts
-// downlink octets; no buffering (a session without a downlink target drops).
+// (no SDF filters, no precedence between several PDRs); the DL MBR is not enforced; no buffering
+// (a session without a downlink target drops). The URR counts downlink octets since ADR-0646
+// (usage_meter.hpp).
 namespace upf::downlink {
 
 using Ipv4 = std::array<std::uint8_t, 4>;
@@ -39,10 +40,12 @@ std::optional<Ipv4> ipv4_destination(std::span<const std::uint8_t> packet);
 std::vector<std::uint8_t>
 encapsulate(std::uint32_t teid, std::uint8_t qfi, std::span<const std::uint8_t> tpdu);
 
-// Where one downlink packet goes: the gNB's N3 GTP-U endpoint and the bytes to send it.
+// Where one downlink packet goes: the gNB's N3 GTP-U endpoint and the bytes to send it, and the
+// session (its uplink TEID) whose URR counts it (ADR-0646).
 struct Forward {
     Ipv4 gnb_ipv4;
     std::vector<std::uint8_t> gtpu;
+    std::uint32_t session_teid = 0;
 };
 
 enum class Outcome {
