@@ -1164,43 +1164,58 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                 }
             }
         }
-        if (!new_pdr_id.has_value() || !new_far_id_from_pdr.has_value() ||
-            !new_far_id.has_value() || !new_ohc.has_value()) {
+        const bool create_pdr_valid = new_pdr_id.has_value() && new_far_id_from_pdr.has_value() &&
+                                      new_far_id.has_value() && new_ohc.has_value();
+        if (!create_pdr_valid) {
             spdlog::warn("upf: Session Modification Request's Create PDR/Create FAR for TEID "
                          "{:#x} is malformed or missing Outer Header Creation, ignoring",
                          *teid);
             failed = true;
-        } else if (!new_ue_ip.has_value() || !new_ue_ip->destination) {
-            // ADR-0645: the userspace downlink matches on the PDR's destination UE IP (TS 29.244
-            // 8.2.62, S/D = 1). Without one the rule is acknowledged, as before ADR-0645, but no
-            // packet can be matched to it.
-            spdlog::warn("upf: Create PDR {} / Create FAR {} for TEID {:#x}: the PDI has no "
-                         "destination UE IP Address, so no downlink packet is matched to it",
-                         *new_pdr_id,
-                         *new_far_id,
-                         *teid);
-        } else if (datapath == nullptr) {
-            spdlog::warn("upf: accepted downlink Create PDR {} / Create FAR {} for TEID {:#x} but "
-                         "NO datapath exists -- control plane only, no downlink packet is sent",
-                         *new_pdr_id,
-                         *new_far_id,
-                         *teid);
         } else {
-            datapath->set_downlink_target(*teid, new_ue_ip->ipv4, new_ohc->teid, new_ohc->ipv4);
-            spdlog::info("upf: downlink Create PDR {} / Create FAR {} for TEID {:#x}: UE "
-                         "{}.{}.{}.{} -> GTP-U TEID {:#x} at {}.{}.{}.{}",
+            // The gNB's downlink tunnel as received, logged whatever the datapath can do with it.
+            spdlog::info("upf: Create PDR {} / Create FAR {} for TEID {:#x}: downlink Outer Header "
+                         "Creation GTP-U/UDP/IPv4, peer TEID={:#x}, peer IPv4={}.{}.{}.{}",
                          *new_pdr_id,
                          *new_far_id,
                          *teid,
-                         new_ue_ip->ipv4[0],
-                         new_ue_ip->ipv4[1],
-                         new_ue_ip->ipv4[2],
-                         new_ue_ip->ipv4[3],
                          new_ohc->teid,
                          new_ohc->ipv4[0],
                          new_ohc->ipv4[1],
                          new_ohc->ipv4[2],
                          new_ohc->ipv4[3]);
+            if (!new_ue_ip.has_value() || !new_ue_ip->destination) {
+                // ADR-0645: the userspace downlink matches on the PDR's destination UE IP
+                // (TS 29.244 8.2.62, S/D = 1). Without one the rule is acknowledged, as before
+                // ADR-0645, but no packet can be matched to it.
+                spdlog::warn("upf: Create PDR {} / Create FAR {} for TEID {:#x}: the PDI has no "
+                             "destination UE IP Address, so no downlink packet is matched to it",
+                             *new_pdr_id,
+                             *new_far_id,
+                             *teid);
+            } else if (datapath == nullptr) {
+                spdlog::warn(
+                    "upf: accepted downlink Create PDR {} / Create FAR {} for TEID {:#x} but "
+                    "NO datapath exists -- control plane only, no downlink packet is sent",
+                    *new_pdr_id,
+                    *new_far_id,
+                    *teid);
+            } else {
+                datapath->set_downlink_target(*teid, new_ue_ip->ipv4, new_ohc->teid, new_ohc->ipv4);
+                spdlog::info("upf: downlink Create PDR {} / Create FAR {} for TEID {:#x}: UE "
+                             "{}.{}.{}.{} -> GTP-U TEID {:#x} at {}.{}.{}.{}",
+                             *new_pdr_id,
+                             *new_far_id,
+                             *teid,
+                             new_ue_ip->ipv4[0],
+                             new_ue_ip->ipv4[1],
+                             new_ue_ip->ipv4[2],
+                             new_ue_ip->ipv4[3],
+                             new_ohc->teid,
+                             new_ohc->ipv4[0],
+                             new_ohc->ipv4[1],
+                             new_ohc->ipv4[2],
+                             new_ohc->ipv4[3]);
+            }
         }
     }
 

@@ -47,6 +47,13 @@ a rule or with the gate closed, target replacement and deletion. The 6 tests pas
 ASan/UBSan build of `downlink.cpp` plus the test file; `datapath.cpp` and `main.cpp` pass a
 syntax-only compile. The `upf` binary and the CI targets were not built locally.
 
+Update 2026-11-30: CI on this PR, merged with main after ADR-0643, failed
+`AmfNgapTestGnb.PduSessionResourceSetupCarriesTheSmfTransferAndTheGnbTunnelReachesTheUpf`. The test
+reads the gNB's tunnel from the UPF log (`peer TEID=..., peer IPv4=...`), and CI runs the UPF without
+a datapath, where this PR's warning had dropped those fields. The UPF now logs the received Outer
+Header Creation (peer TEID and IPv4) for every well-formed downlink Create PDR, before the
+UE-IP / datapath branches; the test is unchanged.
+
 **Rejected alternatives.**
 
 - *Kernel/XDP encapsulation now.* The user chose userspace first (2026-11-27); XDP encapsulation
