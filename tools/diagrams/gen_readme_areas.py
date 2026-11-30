@@ -33,7 +33,7 @@ AREAS = [
     ("Security (AAnF · NSSAAF)", [], ["aanf", "nssaaf"], "—", None),
     ("Lawful interception", [], ["li"], "—", None),
     ("V2X · A2X", ["r19-v2x"], [], "ADR-0540 · 0542 · 0551",
-     "🚧 In progress (PCF V2X, PR #80) + 🕒 Already in Pipeline"),
+     "✅ PCF V2X/A2X UE policy built (ADR-0551 · 0555 · 0563; P6b and P7 re-delivery deferred) + 🕒 rest Already in Pipeline"),
     ("UAS — drones · UAE", ["r19-uas"], [], "ADR-0541", None),
     ("Ambient IoT", ["r19-aiot"], [], "ADR-0543", None),
     ("Edge (EES/ECS · EASDF)", ["r19-edge"], [], "ADR-0544", None),

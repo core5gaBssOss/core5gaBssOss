@@ -171,3 +171,23 @@ Update 2026-11-29, v0.3.0 item 1, UPF uplink: ADR-0647 (open PR, stacked on #100
 gNB's G-PDUs on the advertised N3 address, UDP 2152, and answers Echo Requests. Item 1 is still
 not closed: the lab sets up no N6 route of the UE pool to `upf-tun0` and no NAT, which is a
 `deploy/` change (next PR), and the end-to-end ping has not been run.
+
+Update 2026-11-30 (`main` 344dea81). v0.2.0 items 2 and 4 are complete:
+
+- SBI-03 step 2 merged for the SMF, ADRF, NWDAF, PCF, AUSF, BSF, NSSF, CHF, SMSF and EIR (#72,
+  #75-#83).
+- BSS PRs 4 and 6 merged (#71, #70).
+- The PCF part of the ADR-0570 class merged (ADR-0641, #92), so no site is deferred any more.
+
+Only item 6, the release PR, remains for v0.2.0.
+
+Runners: all four self-hosted runners take CI (ADR-0644, #96). B10 stays open, because they are
+still the developer's own machines.
+
+v0.3.0 item 1:
+
+- Merged: the SMF part (ADR-0642, #93) and the AMF part (ADR-0643, #95).
+- Merged the same day: the UPF userspace downlink (ADR-0645, #98), the Volume Measurement IE (#99),
+  downlink usage counting (ADR-0646, #100) and the userspace N3 uplink (ADR-0647, #101).
+- Not done: the lab N6 route, IP forwarding and NAT for the end-to-end ping, and the ping itself.
+- The architecture diagram and status docs were brought up to date in ADR-0648.
