@@ -8,6 +8,35 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
+The second tagged release. It records the month after v0.1.0 (2026-11-01 to 2026-11-30) and
+closes the v0.2.0 plan of
+[ADR-0572](docs/decisions/ADR-0572-release-plan-for-v0-2-0-and-v0-3-0-ordered-execution-of-the.md),
+which came from the 2026-11-10 in-depth evaluation. It targets 3GPP Release 19.
+
+Highlights:
+
+- **Spec-exact errors.** Every NF that answers a TS 29.500 Table 5.2.7.2-1 cause now sends it, and
+  `invalidParams` for the NOTE 1 causes. Every BSS TM Forum server answers the TM Forum `Error`
+  through `libs/tmf-core`.
+- **Request values in peer URIs.** They are encoded as one path segment in every NF that builds
+  them (ADR-0570 class closed).
+- **PDU session setup reaches the gNB.**
+  - The SMF sends the N2 SM information.
+  - The AMF sends NGAP PDU Session Resource Setup Request and forwards the gNB's tunnel to the SMF
+    (TS 23.502 4.3.2.2.1 steps 11-15).
+  - The UPF has a userspace downlink and a userspace N3 uplink on its advertised address.
+  - The URR counts both directions toward charging.
+- **BSS.** TMF640 Service Activation (create, patch, delete, notifications); PCF V2X/A2X UE policy.
+- **CI and docs.** Nightly fuzzing. Four self-hosted CI runners. An architecture diagram and status
+  docs brought up to the code (ADR-0648).
+
+Still **not deployable in production** (see [`docs/COMPLIANCE_P1_P15.md`](docs/COMPLIANCE_P1_P15.md)).
+Not measured in this release: an end-to-end user-plane round trip (UE ping through the UPF). The
+lab has no N6 route or NAT yet. The NWDAF serves all its R19 services, but 3 of the 23 R19
+analytics IDs; analytics coverage is the v0.3.0 headline.
+
 ### Added
 
 - UPF: a userspace N3 uplink. G-PDUs a gNB sends to the advertised address, UDP 2152, with or
@@ -486,5 +515,6 @@ and is **not deployable in production yet** (see
 - GitHub private vulnerability reporting, code scanning (CodeQL), Dependabot alerts and secret
   scanning with push protection are enabled ([`.github/SECURITY.md`](.github/SECURITY.md)).
 
-[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/core5gaBssOss/core5gaBssOss/releases/tag/v0.1.0
