@@ -1,17 +1,24 @@
 #include "datapath.hpp"
 
+#include <arpa/inet.h> // htons
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <fcntl.h>
-#include <linux/if.h>       // struct ifreq, IFNAMSIZ
-#include <linux/if_link.h>  // XDP_FLAGS_SKB_MODE
-#include <linux/if_tun.h>   // IFF_TUN/IFF_NO_PI, TUNSETIFF
+#include <linux/if.h>      // struct ifreq, IFNAMSIZ
+#include <linux/if_link.h> // XDP_FLAGS_SKB_MODE
+#include <linux/if_tun.h>  // IFF_TUN/IFF_NO_PI, TUNSETIFF
+#include <netinet/in.h>    // sockaddr_in
+#include <poll.h>
 #include <sys/capability.h> // libcap -- CAP_NET_ADMIN and cap_set_flag/cap_set_proc
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include "datapath_internal.hpp"
+#include "downlink.hpp"
+#include "uplink.hpp"
+#include "usage_meter.hpp"
 
 // Deliberately NOT including <net/if.h>: glibc's <net/if.h> and the kernel's <linux/if.h> (which
 // <linux/if_tun.h> above already needs for IFF_TUN/struct ifreq) both define struct ifreq/ifmap/
@@ -24,6 +31,8 @@ extern "C" unsigned int if_nametoindex(const char* ifname);
 #include <spdlog/spdlog.h>
 
 #include <array>
+#include <atomic>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <span>
@@ -263,6 +272,137 @@ struct Datapath::Impl {
     bool stop_polling = false;
     UsageReportHandler on_usage_report;
     PacketHandler on_packet; // ADR-0484
+    // ADR-0645: userspace downlink, N6 (TUN) to N3 (UDP 2152).
+    downlink::RuleTable downlink_rules;
+    // ADR-0646: the downlink count and the both-directions threshold/quota decision.
+    usage::Meter usage_meter;
+    int n3_udp_fd = -1;
+    std::thread downlink_thread;
+    std::atomic<bool> stop_downlink{false};
+    // ADR-0647: userspace N3 uplink, UDP 2152 on the advertised address to the TUN device.
+    uplink::SessionTable uplink_sessions;
+    int n3_rx_fd = -1;
+    std::thread uplink_thread;
+    std::atomic<bool> stop_uplink{false};
+
+    // Reads G-PDUs from the N3 socket until stop_uplink is set (bounded poll(), as the downlink).
+    void run_uplink() {
+        std::vector<std::uint8_t> buf(65535);
+        uplink::Message msg;
+        while (!stop_uplink.load()) {
+            pollfd pfd{n3_rx_fd, POLLIN, 0};
+            const int ready = poll(&pfd, 1, 200);
+            if (ready <= 0 || (pfd.revents & POLLIN) == 0) {
+                continue;
+            }
+            sockaddr_in from{};
+            socklen_t from_len = sizeof(from);
+            const ssize_t n = recvfrom(
+                n3_rx_fd, buf.data(), buf.size(), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
+            if (n <= 0) {
+                continue;
+            }
+            const std::span<const std::uint8_t> datagram(buf.data(), static_cast<std::size_t>(n));
+            const auto outcome = uplink_sessions.route(datagram, msg);
+            if (outcome == uplink::Outcome::EchoRequest) {
+                // TS 29.281 7.2.1 "shall reply"; 4.4.2.2: from the request's destination port
+                // (this socket, 2152) to its source port.
+                const auto response = uplink::echo_response(*msg.sequence);
+                sendto(n3_rx_fd,
+                       response.data(),
+                       response.size(),
+                       0,
+                       reinterpret_cast<const sockaddr*>(&from),
+                       from_len);
+                continue;
+            }
+            if (outcome != uplink::Outcome::Forwarded) {
+                spdlog::debug("upf-datapath: N3 datagram of {} octets not forwarded ({})",
+                              n,
+                              static_cast<int>(outcome));
+                continue;
+            }
+            const auto tpdu = datagram.subspan(msg.payload_offset, msg.end - msg.payload_offset);
+            const ssize_t written = write(tun_fd, tpdu.data(), tpdu.size());
+            // The CC-POI gets the G-PDU as received, header and extension headers included
+            // (X3 payload format "GTP-U message", ADR-0484), whether or not N6 delivery worked.
+            if (on_packet) {
+                on_packet(msg.teid, datagram.first(msg.end));
+            }
+            if (written < 0 || static_cast<std::size_t>(written) != tpdu.size()) {
+                spdlog::warn("upf-datapath: short/failed write of N3 uplink T-PDU ({} octets) to "
+                             "{}: {}",
+                             tpdu.size(),
+                             kTunIface,
+                             std::strerror(errno));
+                continue;
+            }
+            // ADR-0646/0647: a T-PDU forwarded to N6 counts toward the session's URR.
+            if (usage_meter.add_uplink(msg.teid, tpdu.size())) {
+                report_if_crossed(msg.teid);
+            }
+        }
+    }
+
+    // Reads the TUN device until stop_downlink is set. poll() with a bounded timeout so the
+    // destructor's join returns; a packet the rule table does not forward is dropped.
+    void run_downlink() {
+        std::vector<std::uint8_t> buf(65535);
+        std::optional<downlink::Forward> fwd;
+        while (!stop_downlink.load()) {
+            pollfd pfd{tun_fd, POLLIN, 0};
+            const int ready = poll(&pfd, 1, 200);
+            if (ready <= 0 || (pfd.revents & POLLIN) == 0) {
+                continue;
+            }
+            const ssize_t n = read(tun_fd, buf.data(), buf.size());
+            if (n <= 0) {
+                continue;
+            }
+            const auto outcome = downlink_rules.route(
+                std::span<const std::uint8_t>(buf.data(), static_cast<std::size_t>(n)), fwd);
+            if (outcome != downlink::Outcome::Forwarded) {
+                spdlog::debug("upf-datapath: downlink packet of {} octets not forwarded ({})",
+                              n,
+                              static_cast<int>(outcome));
+                continue;
+            }
+            sockaddr_in to{};
+            to.sin_family = AF_INET;
+            to.sin_port = htons(downlink::kGtpuPort);
+            std::memcpy(&to.sin_addr.s_addr, fwd->gnb_ipv4.data(), 4); // already network order
+            if (sendto(n3_udp_fd,
+                       fwd->gtpu.data(),
+                       fwd->gtpu.size(),
+                       0,
+                       reinterpret_cast<const sockaddr*>(&to),
+                       sizeof(to)) < 0) {
+                spdlog::warn("upf-datapath: downlink sendto failed: {}", std::strerror(errno));
+                continue;
+            }
+            // ADR-0646: the forwarded T-PDU counts toward the session's URR, as the XDP program
+            // counts an uplink T-PDU (the IP packet, without the GTP-U encapsulation).
+            if (usage_meter.add_downlink(fwd->session_teid, static_cast<std::uint64_t>(n))) {
+                report_if_crossed(fwd->session_teid);
+            }
+        }
+    }
+
+    // ADR-0646: reads the session's uplink count from urr_map and reports a threshold or quota
+    // crossing of uplink + downlink, once (the meter latches it).
+    void report_if_crossed(std::uint32_t teid) {
+        UrrState state{};
+        if (bpf_map_lookup_elem(urr_map_fd, &teid, &state) != 0) {
+            return; // no URR: not measured
+        }
+        report(teid, usage_meter.check(teid, state.total_octets));
+    }
+
+    void report(std::uint32_t teid, const std::optional<usage::Crossing>& crossing) {
+        if (crossing.has_value() && on_usage_report) {
+            on_usage_report(teid, crossing->volumes, crossing->quota_exhausted);
+        }
+    }
 
     // Trampoline for ring_buffer__new's C callback signature -- unpacks ctx (an Impl*) and
     // forwards to process_tpdu_record, the directly unit-tested logic above.
@@ -273,8 +413,14 @@ struct Datapath::Impl {
                          data_sz);
             return 0;
         }
-        detail::process_tpdu_record(
-            *static_cast<const TpduRecord*>(data), data_sz, impl->tun_fd, impl->on_packet);
+        const auto& rec = *static_cast<const TpduRecord*>(data);
+        detail::process_tpdu_record(rec, data_sz, impl->tun_fd, impl->on_packet);
+        // ADR-0646: the kernel only sees the uplink, so once the session has downlink octets an
+        // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.
+        const auto counted = impl->usage_meter.counts(rec.teid);
+        if (counted.has_value() && (counted->downlink > 0 || counted->uplink > 0)) {
+            impl->report_if_crossed(rec.teid);
+        }
         return 0;
     }
 
@@ -290,14 +436,28 @@ struct Datapath::Impl {
                          data_sz);
             return 0;
         }
+        // ADR-0646: the kernel's event is for the uplink alone crossing; the meter adds the
+        // downlink and drops the event when a userspace check already reported the crossing.
         const auto* rec = static_cast<const UsageReportEventRecord*>(data);
-        if (impl->on_usage_report) {
-            impl->on_usage_report(rec->teid, rec->total_octets, rec->quota_exhausted != 0);
-        }
+        impl->report(rec->teid, impl->usage_meter.check(rec->teid, rec->total_octets));
         return 0;
     }
 
     ~Impl() {
+        stop_uplink.store(true);
+        if (uplink_thread.joinable()) {
+            uplink_thread.join(); // before tun_fd is closed below
+        }
+        if (n3_rx_fd >= 0) {
+            close(n3_rx_fd);
+        }
+        stop_downlink.store(true);
+        if (downlink_thread.joinable()) {
+            downlink_thread.join(); // before tun_fd is closed below
+        }
+        if (n3_udp_fd >= 0) {
+            close(n3_udp_fd);
+        }
         stop_polling = true;
         if (poll_thread.joinable()) {
             // ring_buffer__poll below runs with a bounded timeout specifically so this join
@@ -446,6 +606,7 @@ std::optional<Datapath> Datapath::create(UsageReportHandler on_usage_report,
 }
 
 bool Datapath::register_teid(std::uint32_t teid) {
+    impl_->uplink_sessions.add(teid); // ADR-0647: the userspace N3 path needs no BPF map
     constexpr std::uint32_t kDummyValue = 1;
     if (bpf_map_update_elem(impl_->teid_map_fd, &teid, &kDummyValue, BPF_ANY) != 0) {
         spdlog::warn("upf-datapath: failed to register TEID {:#x} with the XDP program", teid);
@@ -468,6 +629,7 @@ bool Datapath::register_urr(std::uint32_t teid,
                      teid);
         return false;
     }
+    impl_->usage_meter.provision(teid, volume_threshold_octets, volume_quota_octets); // ADR-0646
     return true;
 }
 
@@ -490,6 +652,7 @@ bool Datapath::update_urr_thresholds(std::uint32_t teid,
         spdlog::warn("upf-datapath: failed to update URR thresholds for TEID {:#x}", teid);
         return false;
     }
+    impl_->usage_meter.update(teid, new_volume_threshold_octets, new_volume_quota_octets);
     return true;
 }
 
@@ -503,6 +666,8 @@ bool Datapath::register_qer(std::uint32_t teid,
     state.mbr_ul_kbps = mbr_ul_kbps;
     state.bucket_bytes = 0;
     state.last_refill_ns = 0;
+    impl_->downlink_rules.set_gate_closed(teid, dl_gate_closed);  // ADR-0645
+    impl_->uplink_sessions.set_gate_closed(teid, ul_gate_closed); // ADR-0647
     if (bpf_map_update_elem(impl_->qer_map_fd, &teid, &state, BPF_ANY) != 0) {
         spdlog::warn("upf-datapath: failed to register QER for TEID {:#x} with the XDP program",
                      teid);
@@ -522,9 +687,11 @@ bool Datapath::update_qer(std::uint32_t teid,
     }
     if (ul_gate_closed.has_value()) {
         state.ul_gate_closed = *ul_gate_closed ? 1 : 0;
+        impl_->uplink_sessions.set_gate_closed(teid, *ul_gate_closed); // ADR-0647
     }
     if (dl_gate_closed.has_value()) {
         state.dl_gate_closed = *dl_gate_closed ? 1 : 0;
+        impl_->downlink_rules.set_gate_closed(teid, *dl_gate_closed); // ADR-0645
     }
     if (mbr_ul_kbps.has_value()) {
         state.mbr_ul_kbps = *mbr_ul_kbps;
@@ -539,6 +706,8 @@ bool Datapath::update_qer(std::uint32_t teid,
 }
 
 bool Datapath::remove_qer(std::uint32_t teid) {
+    impl_->downlink_rules.set_gate_closed(teid, false);  // ADR-0645: no QER, no gate
+    impl_->uplink_sessions.set_gate_closed(teid, false); // ADR-0647
     if (bpf_map_delete_elem(impl_->qer_map_fd, &teid) != 0) {
         spdlog::warn("upf-datapath: no QER registered for TEID {:#x}, cannot remove", teid);
         return false;
@@ -546,17 +715,105 @@ bool Datapath::remove_qer(std::uint32_t teid) {
     return true;
 }
 
-std::optional<std::uint64_t> Datapath::remove_teid(std::uint32_t teid) {
-    std::optional<std::uint64_t> total_octets;
+std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
+    std::optional<usage::Volumes> volumes;
     UrrState urr_state{};
+    // ADR-0646: the uplink from the kernel, the downlink from the meter. The downlink entry goes
+    // first, so a T-PDU the downlink thread forwards after this point is not counted.
+    impl_->downlink_rules.remove(teid);
+    impl_->uplink_sessions.remove(teid); // ADR-0647
+    const usage::Counts counted = impl_->usage_meter.remove(teid).value_or(usage::Counts{});
     if (bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) == 0) {
-        const std::uint64_t counted = urr_state.total_octets;
-        total_octets = counted;
+        const std::uint64_t uplink = urr_state.total_octets + counted.uplink;
+        volumes = usage::Volumes{uplink + counted.downlink, uplink, counted.downlink};
     }
     bpf_map_delete_elem(impl_->urr_map_fd, &teid);
     bpf_map_delete_elem(impl_->qer_map_fd, &teid);
     bpf_map_delete_elem(impl_->teid_map_fd, &teid);
-    return total_octets;
+    return volumes;
+}
+
+bool Datapath::enable_downlink(std::array<std::uint8_t, 4> n3_ipv4) {
+    if (impl_->n3_udp_fd >= 0) {
+        return true;
+    }
+    const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        spdlog::error("upf-datapath: downlink socket() failed: {}", std::strerror(errno));
+        return false;
+    }
+    // Source port left to the kernel: TS 29.281 4.4.2.3 fixes only the destination port, and
+    // binding 2152 here would take the port without reading uplink G-PDUs from it (ADR-0645).
+    sockaddr_in local{};
+    local.sin_family = AF_INET;
+    local.sin_port = 0;
+    std::memcpy(&local.sin_addr.s_addr, n3_ipv4.data(), 4);
+    if (bind(fd, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0) {
+        spdlog::error("upf-datapath: downlink bind to {}.{}.{}.{} failed: {}",
+                      n3_ipv4[0],
+                      n3_ipv4[1],
+                      n3_ipv4[2],
+                      n3_ipv4[3],
+                      std::strerror(errno));
+        close(fd);
+        return false;
+    }
+    impl_->n3_udp_fd = fd;
+    impl_->downlink_thread = std::thread([impl = impl_.get()] { impl->run_downlink(); });
+    spdlog::info("upf-datapath: userspace downlink active, {} to GTP-U from {}.{}.{}.{}",
+                 kTunIface,
+                 n3_ipv4[0],
+                 n3_ipv4[1],
+                 n3_ipv4[2],
+                 n3_ipv4[3]);
+    return true;
+}
+
+bool Datapath::enable_uplink(std::array<std::uint8_t, 4> n3_ipv4) {
+    if (impl_->n3_rx_fd >= 0) {
+        return true;
+    }
+    const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        spdlog::error("upf-datapath: N3 uplink socket() failed: {}", std::strerror(errno));
+        return false;
+    }
+    sockaddr_in local{};
+    local.sin_family = AF_INET;
+    local.sin_port = htons(downlink::kGtpuPort);
+    std::memcpy(&local.sin_addr.s_addr, n3_ipv4.data(), 4);
+    if (bind(fd, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0) {
+        spdlog::error("upf-datapath: N3 uplink bind to {}.{}.{}.{}:{} failed: {}",
+                      n3_ipv4[0],
+                      n3_ipv4[1],
+                      n3_ipv4[2],
+                      n3_ipv4[3],
+                      downlink::kGtpuPort,
+                      std::strerror(errno));
+        close(fd);
+        return false;
+    }
+    impl_->n3_rx_fd = fd;
+    impl_->uplink_thread = std::thread([impl = impl_.get()] { impl->run_uplink(); });
+    spdlog::info("upf-datapath: userspace N3 uplink active, GTP-U on {}.{}.{}.{}:{} to {}",
+                 n3_ipv4[0],
+                 n3_ipv4[1],
+                 n3_ipv4[2],
+                 n3_ipv4[3],
+                 downlink::kGtpuPort,
+                 kTunIface);
+    return true;
+}
+
+void Datapath::set_downlink_target(std::uint32_t teid,
+                                   std::array<std::uint8_t, 4> ue_ipv4,
+                                   std::uint32_t gnb_teid,
+                                   std::array<std::uint8_t, 4> gnb_ipv4) {
+    impl_->downlink_rules.set_target(teid, ue_ipv4, gnb_teid, gnb_ipv4);
+}
+
+void Datapath::set_downlink_qfi(std::uint32_t teid, std::uint8_t qfi) {
+    impl_->downlink_rules.set_qfi(teid, qfi);
 }
 
 } // namespace upf

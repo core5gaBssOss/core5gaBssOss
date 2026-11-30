@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -23,16 +24,19 @@
 // signalling (Stages 1-3) works identically with or without a datapath, exactly as it did before
 // this stage existed.
 
+#include "usage_meter.hpp"
+
 namespace upf {
 
 class Datapath {
 public:
-    // ADR-0050 Stage 2: invoked (on the datapath's own ring-buffer-polling thread -- callers
-    // needing more than quick, non-blocking work should hand off to their own thread) whenever
-    // the real in-kernel per-TEID byte counter crosses a provisioned URR's Volume Threshold or
-    // Volume Quota. quota_exhausted distinguishes which.
-    using UsageReportHandler =
-        std::function<void(std::uint32_t teid, std::uint64_t total_octets, bool quota_exhausted)>;
+    // ADR-0050 Stage 2, ADR-0646: invoked whenever a session's measured volume, uplink (counted
+    // in the kernel) plus downlink (counted in userspace, usage_meter.hpp), crosses a provisioned
+    // URR's Volume Threshold or Volume Quota; quota_exhausted distinguishes which. Called on the
+    // ring-buffer-polling thread or on the downlink thread, so it must be thread-safe; callers
+    // needing more than quick, non-blocking work should hand off to their own thread.
+    using UsageReportHandler = std::function<void(
+        std::uint32_t teid, const usage::Volumes& volumes, bool quota_exhausted)>;
 
     // LI stage 4 (ADR-0484): invoked (same ring-buffer-polling thread as above) for every
     // decapsulated uplink T-PDU, not just ones a warrant targets -- filtering by TEID is the
@@ -125,10 +129,38 @@ public:
 
     // ADR-0071: real Session Deletion (TS 29.244 §7.5.6/§7.5.7) support -- removes ALL per-TEID
     // state (teid_map, urr_map, qer_map) for a real, full session teardown. Returns the real
-    // cumulative total_octets the URR (if any) had counted at deletion time, for a real Usage
-    // Report in the Session Deletion Response (Table 7.5.7.1-1's own real Conditional field) --
-    // std::nullopt if no URR was registered for this TEID (not an error).
-    std::optional<std::uint64_t> remove_teid(std::uint32_t teid);
+    // cumulative volumes the URR (if any) had counted at deletion time, uplink and downlink
+    // (ADR-0646), for a real Usage Report in the Session Deletion Response (Table 7.5.7.1-1's own
+    // real Conditional field) -- std::nullopt if no URR was registered for this TEID (not an
+    // error).
+    std::optional<usage::Volumes> remove_teid(std::uint32_t teid);
+
+    // v0.3.0 item 1 (ADR-0645): userspace downlink, N6 to N3. Opens a UDP socket on `n3_ipv4` (the
+    // address the UPF puts in its F-TEIDs, so the gNB knows it as the UPF's N3 endpoint) and starts
+    // a thread that reads IP packets from the TUN device, matches each destination against the
+    // sessions' downlink PDRs and sends the G-PDU to the gNB on UDP port 2152 (nfs/upf/src/
+    // downlink.hpp). Returns false if the socket cannot be opened or bound. Call once.
+    bool enable_downlink(std::array<std::uint8_t, 4> n3_ipv4);
+
+    // ADR-0647: userspace N3 uplink. Opens a UDP socket on `n3_ipv4`, port 2152 (TS 29.281
+    // 4.4.2.3), the endpoint the UPF advertises in its F-TEIDs, and starts a thread that answers
+    // Echo Requests and, for each G-PDU whose TEID is a registered session with an open UL gate,
+    // writes the T-PDU to the TUN device (N6), feeds the CC-POI the G-PDU and counts it in the
+    // URR. The XDP program on the lab veth stays as it is. Returns false if the socket cannot be
+    // opened or bound (for example when the address is not on this host). Call once.
+    bool enable_uplink(std::array<std::uint8_t, 4> n3_ipv4);
+
+    // The downlink Create PDR's UE IP (PDI, S/D = 1) and its FAR's Outer Header Creation (gNB TEID
+    // and IPv4) for the session whose uplink TEID is `teid`. A later call replaces both.
+    void set_downlink_target(std::uint32_t teid,
+                             std::array<std::uint8_t, 4> ue_ipv4,
+                             std::uint32_t gnb_teid,
+                             std::array<std::uint8_t, 4> gnb_ipv4);
+
+    // The QFI of the session's Create QER (TS 29.244 8.2.89), sent in the PDU Session Container.
+    // The QER's DL gate needs no call of its own: register_qer / update_qer / remove_qer above set
+    // it for the downlink as well as for the XDP program.
+    void set_downlink_qfi(std::uint32_t teid, std::uint8_t qfi);
 
 private:
     Datapath();
