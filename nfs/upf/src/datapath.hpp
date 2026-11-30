@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -129,6 +130,25 @@ public:
     // Report in the Session Deletion Response (Table 7.5.7.1-1's own real Conditional field) --
     // std::nullopt if no URR was registered for this TEID (not an error).
     std::optional<std::uint64_t> remove_teid(std::uint32_t teid);
+
+    // v0.3.0 item 1 (ADR-0645): userspace downlink, N6 to N3. Opens a UDP socket on `n3_ipv4` (the
+    // address the UPF puts in its F-TEIDs, so the gNB knows it as the UPF's N3 endpoint) and starts
+    // a thread that reads IP packets from the TUN device, matches each destination against the
+    // sessions' downlink PDRs and sends the G-PDU to the gNB on UDP port 2152 (nfs/upf/src/
+    // downlink.hpp). Returns false if the socket cannot be opened or bound. Call once.
+    bool enable_downlink(std::array<std::uint8_t, 4> n3_ipv4);
+
+    // The downlink Create PDR's UE IP (PDI, S/D = 1) and its FAR's Outer Header Creation (gNB TEID
+    // and IPv4) for the session whose uplink TEID is `teid`. A later call replaces both.
+    void set_downlink_target(std::uint32_t teid,
+                             std::array<std::uint8_t, 4> ue_ipv4,
+                             std::uint32_t gnb_teid,
+                             std::array<std::uint8_t, 4> gnb_ipv4);
+
+    // The QFI of the session's Create QER (TS 29.244 8.2.89), sent in the PDU Session Container.
+    // The QER's DL gate needs no call of its own: register_qer / update_qer / remove_qer above set
+    // it for the downlink as well as for the XDP program.
+    void set_downlink_qfi(std::uint32_t teid, std::uint8_t qfi);
 
 private:
     Datapath();

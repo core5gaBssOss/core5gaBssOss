@@ -154,3 +154,10 @@ Response item to the SMF (TS 23.502 4.3.2.2.1 steps 12-15). An end-to-end test n
 downlink tunnel reaching the UPF's PFCP Session Modification. Remaining for item 1: the UPF
 userspace downlink datapath (the third PR). The pfcp-core QFI IE was split out of ADR-0642's PR
 into its own PR (#94) on the user's decision, because a PR may touch one area only.
+
+Update 2026-11-29, v0.3.0 item 1, UPF part: ADR-0645 (open PR, stacked on the pfcp-core UE IP
+Address decoder PR #97, itself on #94). The UPF reads downlink packets from its TUN device and
+sends them to the gNB's tunnel as G-PDUs with the PDU Session Container. Item 1 is not closed by
+it: the XDP uplink is still attached to the lab veth, so the end-to-end ping through a UERANSIM
+UE needs an uplink receive path on the advertised N3 address first (a follow-up decision), and
+whether the URR counts downlink octets is open for the user.
