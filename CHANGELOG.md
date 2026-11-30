@@ -16,6 +16,56 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   Nnwdaf_EventsSubscription (with `loadLevelThreshold`). Statistics only
   ([ADR-0649](docs/decisions/ADR-0649-nwdaf-slice-load-level-analytics-from-the-nsacf-slice.md)).
 
+## [0.2.0] - 2026-11-30
+
+The second tagged release. It records the month after v0.1.0 (2026-11-01 to 2026-11-30) and
+closes the v0.2.0 plan of
+[ADR-0572](docs/decisions/ADR-0572-release-plan-for-v0-2-0-and-v0-3-0-ordered-execution-of-the.md),
+which came from the 2026-11-10 in-depth evaluation. It targets 3GPP Release 19.
+
+Highlights:
+
+- **Spec-exact errors.** Every NF that answers a TS 29.500 Table 5.2.7.2-1 cause now sends it, and
+  `invalidParams` for the NOTE 1 causes. Every BSS TM Forum server answers the TM Forum `Error`
+  through `libs/tmf-core`.
+- **Request values in peer URIs.** They are encoded as one path segment in every NF that builds
+  them (ADR-0570 class closed).
+- **PDU session setup reaches the gNB.**
+  - The SMF sends the N2 SM information.
+  - The AMF sends NGAP PDU Session Resource Setup Request and forwards the gNB's tunnel to the SMF
+    (TS 23.502 4.3.2.2.1 steps 11-15).
+  - The UPF has a userspace downlink and a userspace N3 uplink on its advertised address.
+  - The URR counts both directions toward charging.
+- **BSS.** TMF640 Service Activation (create, patch, delete, notifications); PCF V2X/A2X UE policy.
+- **CI and docs.** Nightly fuzzing. Four self-hosted CI runners. An architecture diagram and status
+  docs brought up to the code (ADR-0648).
+
+Still **not deployable in production** (see [`docs/COMPLIANCE_P1_P15.md`](docs/COMPLIANCE_P1_P15.md)).
+Not measured in this release: an end-to-end user-plane round trip (UE ping through the UPF). The
+lab has no N6 route or NAT yet. The NWDAF serves all its R19 services, but 3 of the 23 R19
+analytics IDs; analytics coverage is the v0.3.0 headline.
+
+### Added
+
+- UPF: a userspace N3 uplink. G-PDUs a gNB sends to the advertised address, UDP 2152, with or
+  without extension headers (PDU Session Container), are matched on the session TEID and the UL
+  gate, written to N6, fed to the LI CC-POI and counted in the URR; Echo Requests are answered
+  (TS 29.281 7.2.1). The end-to-end ping still needs the lab's N6 route and NAT
+  ([ADR-0647](docs/decisions/ADR-0647-upf-userspace-n3-uplink-g-pdus-on-the-advertised-address.md)).
+- UPF: the URR counts downlink octets. Threshold and quota crossings are decided on uplink +
+  downlink, and Session Report Request and Session Deletion Response carry the Total, Uplink and
+  Downlink Volume (TS 29.244 5.2.2.2). The volume the SMF charges now includes the downlink
+  ([ADR-0646](docs/decisions/ADR-0646-upf-counts-downlink-octets-in-the-urr-and-reports-uplink.md)).
+- `pfcp_core::encode_volume_measurement`: a Volume Measurement IE with the Total, Uplink and
+  Downlink Volume, the three counters TS 29.244 V19.6.0 5.2.2.2 requires in a usage report
+  (Figure 8.2.44-1). `decode_volume_total` now also reads the Total Volume from such an IE, so the
+  SMF keeps reading it once the UPF sends all three. Prerequisite of the UPF's downlink usage
+  counting (next PR); split out because a PR may touch one area only.
+- UPF: a userspace downlink. IP packets for a UE address, read from the N6-facing TUN device,
+  are matched on the downlink PDR's UE IP and sent to the gNB as GTP-U G-PDUs with the PDU
+  Session Container carrying the session QER's QFI (TS 29.281 5.2.2.7, TS 38.415 5.5.2.1); a
+  closed DL gate drops them. Downlink half only: no end-to-end ping yet, no downlink usage
+  counting ([ADR-0645](docs/decisions/ADR-0645-upf-userspace-downlink-n6-to-n3-gtp-u-with-the-pdu-session.md)).
 - `pfcp_core::decode_ue_ip_address_ipv4`: the IPv4 address and S/D flag of a PFCP UE IP Address
   IE, TS 29.244 V19.6.0 8.2.62. Prerequisite of the UPF downlink datapath (v0.3.0 item 1, next
   PR), which matches downlink packets on the PDR's UE IP; split out because a PR may touch one
@@ -102,6 +152,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   ([ADR-0607](docs/decisions/ADR-0607-sbi-core-problemdetails-carry-invalidparams-sbi-03-step-1.md)).
 
 ### Changed
+
+- Architecture diagram brought up to the repository's state: NWDAF MTLF, PCF V2X/A2X UE policy
+  and BSS provisioning are solid tiles; N20 (AMF→SMSF), N84 (TSCTSF→PCF), AnLF→MTLF and MTLF→ADRF
+  are drawn; other wired calls are listed in an "also wired, not drawn" note; the README "R19 at a
+  glance" table now counts 49 built and 44 in pipeline; status docs no longer call merged PRs open
+  ([ADR-0648](docs/decisions/ADR-0648-architecture-diagram-refresh-nwdaf-mtlf-pcf-v2x-and-bss.md)).
 
 - `bss/roaming-interconnect` (TMF651 Agreement Management) answers its handler errors, a store
   rejection (400), a bad `POST /agreement` body (400) and an unknown agreement id (404), as the TM
@@ -467,5 +523,6 @@ and is **not deployable in production yet** (see
 - GitHub private vulnerability reporting, code scanning (CodeQL), Dependabot alerts and secret
   scanning with push protection are enabled ([`.github/SECURITY.md`](.github/SECURITY.md)).
 
-[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/core5gaBssOss/core5gaBssOss/releases/tag/v0.1.0

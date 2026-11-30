@@ -15,6 +15,9 @@ sees first. This file is the rulebook for keeping them true.
   (Gy, CAP, TMF620). No edge is drawn for a call that does not happen in code; a call that has no
   3GPP reference point (SMF reading `influenceData` from the UDR directly) is labelled with the
   ADR that discloses it.
+- **"Also wired in code, not drawn" note** (SBI area): a call that exists in code but has no
+  clean route in the fixed layout is listed there with the same naming as an edge label, so every
+  wired call is either drawn or listed (ADR-0648).
 - **Chip**: the number of services the NF serves from generated R19 YAML.
 - **Datastore tiles** list their clients instead of receiving a line from each -- the lines drawn
   to datastores are the ones that carry a pipeline (CHF → Kafka → Doris → feature store).

@@ -18,14 +18,14 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | # | Component | Status |
 |---|---|---|
 | 1 | NRF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0613) |
-| 2 | AMF | ✅ Built (2026-11-27: SUPI encoded as one path segment in the SMSF and smContextStatus URIs, ADR-0605; N1N2MessageTransfer's NOTE 1 answer carries `invalidParams`, ADR-0635; 2026-11-28: NGAP PDU Session Resource Setup Request/Response at PDU session establishment, TS 23.502 4.3.2.2.1 steps 12-15, ADR-0643, open PR) |
-| 3 | SMF | ✅ Built (2026-11-23: SUPI encoded as one path segment in the AMF N1N2MessageTransfer URI, ADR-0604; 2026-11-27: N2 SM information at PDU session establishment, downlink PDR with UE IP and QFI, ADR-0642, open PR) |
-| 4 | UPF | ✅ Built |
-| 5 | PCF | ✅ Built |
+| 2 | AMF | ✅ Built (2026-11-27: SUPI encoded as one path segment in the SMSF and smContextStatus URIs, ADR-0605; N1N2MessageTransfer's NOTE 1 answer carries `invalidParams`, ADR-0635; 2026-11-28: NGAP PDU Session Resource Setup Request/Response at PDU session establishment, TS 23.502 4.3.2.2.1 steps 12-15, ADR-0643, merged #95 on 2026-11-30) |
+| 3 | SMF | ✅ Built (2026-11-23: SUPI encoded as one path segment in the AMF N1N2MessageTransfer URI, ADR-0604; 2026-11-27: N2 SM information at PDU session establishment, downlink PDR with UE IP and QFI, ADR-0642, merged #93 on 2026-11-30) |
+| 4 | UPF | ✅ Built (2026-11-29: userspace downlink, N6 to N3 GTP-U with the PDU Session Container, ADR-0645, merged #98; no end-to-end ping yet, see the ADR; the URR counts downlink octets and reports Total, Uplink and Downlink Volume, ADR-0646, merged #100; a userspace N3 uplink on the advertised address, UDP 2152, with Echo Response, ADR-0647, merged #101; the lab still sets up no N6 route) |
+| 5 | PCF | ✅ Built (2026-11-30: SUPI encoded in the UDR sm-data path and the serviceParamData query, ADR-0641, #92; V2X/A2X UE policy, ADR-0551/0555/0563) |
 | 6 | UDM | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0614) |
 | 7 | UDR | ✅ Built (2026-11-23: NOTE 1 answers carry `invalidParams`; Subs To Notify collection GET reachable again, ADR-0609) |
 | 8 | AUSF | ✅ Built |
-| 9 | NSSF | ✅ Built |
+| 9 | NSSF | ✅ Built (2026-11-29: NSSelection answers 403 SNSSAI_NOT_SUPPORTED and checks NSSAI availability per TA, ADR-0640, #91) |
 | 10 | NEF | ✅ Built (2026-11-23: traffic-influence id and UE ids encoded in UDR/UDM URIs, ADR-0606; 2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0623) |
 | 11 | SCP | ✅ Built |
 | 12 | BSF | ✅ Built |
