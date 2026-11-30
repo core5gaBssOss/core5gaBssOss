@@ -154,3 +154,7 @@ Response item to the SMF (TS 23.502 4.3.2.2.1 steps 12-15). An end-to-end test n
 downlink tunnel reaching the UPF's PFCP Session Modification. Remaining for item 1: the UPF
 userspace downlink datapath (the third PR). The pfcp-core QFI IE was split out of ADR-0642's PR
 into its own PR (#94) on the user's decision, because a PR may touch one area only.
+
+Update 2026-11-30, v0.3.0 item 1, lab part: the UPF container's N6 route, IP forwarding and NAT
+(ADR-0650, open PR). With the UPF PRs #98-#101 this is everything the end-to-end ping needs; the
+ping is not run yet.

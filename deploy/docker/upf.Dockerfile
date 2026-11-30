@@ -93,7 +93,7 @@ FROM ubuntu:26.04 AS runtime
 # libxml2-16 (26.04 package name for libxml2): the UPF links li_core (its LI POI, config/upf.json li_poi), which validates X1 documents
 # with libxml2 at runtime -- same as the AMF image.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    openssl ca-certificates libbpf1 libelf1t64 libcap2 iproute2 libxml2-16 \
+    openssl ca-certificates libbpf1 libelf1t64 libcap2 iproute2 libxml2-16 iptables \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
@@ -115,4 +115,7 @@ COPY --from=builder /build/build/nfs/upf/gtpu_decap.bpf.o /build/build/nfs/upf/g
 # li_poi X1 listener (7810) is off by default and is not exposed here.
 EXPOSE 7796/tcp 8805/udp 9471/tcp
 
-ENTRYPOINT ["/build/upf"]
+# ADR-0650: the entrypoint adds the N6 route and source NAT for UPF_N6_UE_POOL once upf-tun0
+# exists (iptables above is for that); without the variable it execs /build/upf unchanged.
+COPY deploy/docker/upf-entrypoint.sh /build/upf-entrypoint.sh
+ENTRYPOINT ["/build/upf-entrypoint.sh"]

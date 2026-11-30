@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Lab N6 for the UPF: the container routes the UE pool to `upf-tun0`, forwards IP and source-NATs
+  on egress (`deploy/docker/upf-entrypoint.sh`, `UPF_N6_UE_POOL`), so a UE's traffic can leave and
+  return. The end-to-end ping is not measured yet
+  ([ADR-0650](docs/decisions/ADR-0650-lab-n6-for-the-upf-ue-pool-routed-to-upf-tun0-ip-forwarding.md)).
+
 - `pfcp_core::decode_ue_ip_address_ipv4`: the IPv4 address and S/D flag of a PFCP UE IP Address
   IE, TS 29.244 V19.6.0 8.2.62. Prerequisite of the UPF downlink datapath (v0.3.0 item 1, next
   PR), which matches downlink packets on the PDR's UE IP; split out because a PR may touch one
