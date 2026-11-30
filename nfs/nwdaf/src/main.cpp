@@ -155,6 +155,12 @@ constexpr const char* kNrfSource = "nrf";
 // ADR-0379 slice 2: the collection timeline for the SMF Nsmf_EventExposure QOS_MON feed, which the
 // SERVICE_EXPERIENCE analytic aggregates per S-NSSAI.
 constexpr const char* kSmfQosMonSource = "smf_qos_mon";
+// ADR-0649: the NSACF's TS 29.536 slice reports (NUM_OF_REGD_UES, NUM_OF_ESTD_PDU_SESSIONS),
+// collected through the DCCF as two collections, one per SACEventType (a SACEvent names one), both
+// appended to one timeline the SLICE_LOAD_LEVEL analytic reads.
+constexpr const char* kNsacfSource = "nsacf";
+constexpr const char* kNsacfUesCollection = "nsacf_ues";
+constexpr const char* kNsacfPduCollection = "nsacf_pdu";
 
 // ADR-0381: state the energy-efficiency observable gauge's callback reads on each scrape. The
 // callback is a captureless function pointer (OTel AddCallback takes void* state), so what it
@@ -331,6 +337,12 @@ struct Analytics {
     // operator adds a type without a rebuild.
     std::vector<std::string> default_nf_types;
     nwdaf::AbnormalBehaviourThresholds thresholds;
+    // ADR-0649: the admission quota of each slice SLICE_LOAD_LEVEL measures against, keyed by
+    // nwdaf::slice_key. Empty: no NSACF collection and no slice load analytics.
+    std::map<std::string, nwdaf::SliceQuota> slice_quotas;
+    std::vector<sbi_gen::Snssai> quota_slices; // the same slices, for the NSACF eventFilter
+    // TS 29.536 SACEvent.notificationPeriod for those collections; required with slice_quotas.
+    std::int64_t nsacf_report_period_seconds = 0;
 };
 
 // One collected NRF NotificationData (TS 29.510 6.1.6.2.x) as an NF-status observation: the
@@ -543,6 +555,25 @@ compute(const std::string& event_id,
         }
         if (!svc.empty()) {
             data.svcExps = std::move(svc);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL) {
+        // TS 23.288 6.3 (ADR-0649): the NSACF's slice reports in the window against the quotas.
+        const auto now = std::chrono::system_clock::now();
+        const auto window_start = now - collected.window();
+        std::vector<json> reports;
+        for (const auto& e : collected.events(kNsacfSource, window_start, now)) {
+            reports.push_back(e.event);
+        }
+        std::optional<std::vector<sbi_gen::Snssai>> wanted;
+        if (filter && filter->snssais && !filter->snssais->empty()) {
+            wanted = *filter->snssais;
+        }
+        auto infos = nwdaf::slice_load_level(reports, cfg.slice_quotas, wanted);
+        if (!infos.empty()) {
+            data.sliceLoadLevelInfos = std::move(infos);
         }
         return data;
     }
@@ -841,6 +872,31 @@ int main() {
         nf_config::require<std::int64_t>(config, "abnormal_max_exception_level");
     analytics.thresholds.confidence_full_at_sessions =
         nf_config::require<std::int64_t>(config, "abnormal_confidence_full_at_sessions");
+    // ADR-0649: data_collection.slice_quotas -- the slices SLICE_LOAD_LEVEL covers and their
+    // admission quotas, in the NSACF config's own shape ({sst, sd?, max_ues, max_pdus}). Optional:
+    // absent, the NWDAF opens no NSACF collection and answers SLICE_LOAD_LEVEL with no slices.
+    if (const auto dc = config.find("data_collection");
+        dc != config.end() && dc->contains("slice_quotas")) {
+        for (const auto& q : dc->at("slice_quotas")) {
+            sbi_gen::Snssai s;
+            s.sst = q.at("sst").get<std::int64_t>();
+            if (q.contains("sd")) {
+                s.sd = q.at("sd").get<std::string>();
+            }
+            nwdaf::SliceQuota quota;
+            quota.max_ues = q.value("max_ues", std::int64_t{0});
+            quota.max_pdu_sessions = q.value("max_pdus", std::int64_t{0});
+            if (quota.max_ues <= 0 && quota.max_pdu_sessions <= 0) {
+                throw std::runtime_error("data_collection.slice_quotas: slice " +
+                                         nwdaf::slice_key(s) +
+                                         " has neither max_ues nor max_pdus above 0");
+            }
+            analytics.slice_quotas[nwdaf::slice_key(s)] = quota;
+            analytics.quota_slices.push_back(s);
+        }
+        analytics.nsacf_report_period_seconds = nf_config::require<std::int64_t>(
+            *dc, "nsacf_report_period_seconds", "NWDAF_NSACF_REPORT_PERIOD_SECONDS");
+    }
 
     // ADR-0381: the energy-efficiency KPI's disclosed power model (a stand-in for TS 28.552
     // PEE.Energy -- the 5G SBI carries no energy telemetry). Both terms come from config, never a
@@ -1231,7 +1287,7 @@ int main() {
                           "or failing its queries"
                         : "analytics ID '" + ev->second +
                               "' is not computed by this NWDAF (NF_LOAD, "
-                              "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE)";
+                              "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL)";
                 return sbi_core::http2::problem_response(404, "Not Found", why, std::nullopt);
             }
             analytics_counter->Add(1);
@@ -1448,7 +1504,8 @@ int main() {
         std::string(kInboundPrefix) + "/notifications/{source}",
         [&](const sbi_core::http2::Request& req) {
             const auto source = req.path_params.at("source");
-            if (source != kNrfSource) {
+            const bool from_nsacf = source == kNsacfUesCollection || source == kNsacfPduCollection;
+            if (source != kNrfSource && !from_nsacf) {
                 return problem(400,
                                "Bad Request",
                                "no NWDAF collection for source " + source,
@@ -1464,6 +1521,29 @@ int main() {
             // NmfafDataRetrievalNotification (TS 29.576): dataAnaNotif.dataNotif.nrfEventNotifs.
             const json dan = body.value("dataAnaNotif", json::object());
             const json dn = dan.value("dataNotif", json::object());
+            if (from_nsacf) {
+                // ADR-0649: TS 29.575 NotificationData.nsacfEventNotifs, each a TS 29.536
+                // SACEventReport, onto the one NSACF timeline SLICE_LOAD_LEVEL reads.
+                std::size_t n = 0;
+                if (dn.contains("nsacfEventNotifs") && dn.at("nsacfEventNotifs").is_array()) {
+                    try {
+                        for (const auto& r : dn.at("nsacfEventNotifs")) {
+                            collected.append(kNsacfSource, r);
+                            ++n;
+                        }
+                    } catch (const std::exception& e) {
+                        return sbi_core::http2::problem_response(
+                            500, "Internal Server Error", e.what(), "SYSTEM_FAILURE");
+                    }
+                }
+                collected_counter->Add(n);
+                if (n > 0) {
+                    spdlog::info("nwdaf: collected {} NSACF slice report(s) via the DCCF", n);
+                }
+                sbi_core::http2::Response resp;
+                resp.status = 204;
+                return resp;
+            }
             if (!dn.contains("nrfEventNotifs")) {
                 if (body.contains("fetchInstruction")) {
                     spdlog::warn("nwdaf: the MFAF delivered a fetch instruction; this NWDAF "
@@ -1951,7 +2031,6 @@ int main() {
     // shutdown of the holder unsubscribes at the DCCF (which, as the last consumer, unsubscribes
     // the NRF and deconfigures the MFAF) and releases the record.
     std::atomic<bool> running{true};
-    std::atomic<bool> holding{false};
     const auto pause = [&](std::int64_t seconds) {
         for (std::int64_t i = 0; i < seconds * 5 && running; ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -1990,107 +2069,143 @@ int main() {
             return out;
         };
     // Subscribes at the DCCF and records the collection; true when this replica now holds it.
-    const auto take_collection = [&](const json& body) {
-        const auto r = dccf_call("POST",
-                                 dccf_base + kDccfDataManagementRoot + "/data-subscriptions",
-                                 std::optional<json>(body));
-        if (r.status != 201) {
-            return std::make_pair(false, r.status > 0 ? std::to_string(r.status) : r.error);
+    const auto take_collection =
+        [&](const std::string& source, const std::string& label, const json& body, bool& holding) {
+            const auto r = dccf_call("POST",
+                                     dccf_base + kDccfDataManagementRoot + "/data-subscriptions",
+                                     std::optional<json>(body));
+            if (r.status != 201) {
+                return std::make_pair(false, r.status > 0 ? std::to_string(r.status) : r.error);
+            }
+            std::string location = r.location;
+            if (!location.starts_with("http")) {
+                location = dccf_base + location;
+            }
+            if (collected.open_collection(source,
+                                          json{{"resourceUri", location},
+                                               {"replica", instance_id},
+                                               {"selfBase", self_base}})) {
+                collected.touch_holder(
+                    source, std::chrono::milliseconds(collector_heartbeat_seconds * 3000));
+                holding = true;
+                spdlog::info("nwdaf: collecting {} via the DCCF ({})", label, location);
+                return std::make_pair(true, std::string());
+            }
+            // Lost the race to another replica: release ours, keep theirs.
+            static_cast<void>(dccf_call("DELETE", location, std::nullopt));
+            return std::make_pair(false, std::string("another replica opened it first"));
+        };
+    // One DCCF collection per source (ADR-0368: the NRF; ADR-0649: the NSACF's two slice events).
+    // Each runs the same hold / heartbeat / take-over loop under its own nwdaf:coll:<source>
+    // record.
+    const auto run_collection = [&](std::string source, std::string label, json body) {
+        bool holding = false;
+        while (!g_registered_with_nrf && running) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
-        std::string location = r.location;
-        if (!location.starts_with("http")) {
-            location = dccf_base + location;
+        int attempt = 0;
+        do {
+            try {
+                if (holding) {
+                    collected.touch_holder(
+                        source, std::chrono::milliseconds(collector_heartbeat_seconds * 3000));
+                    continue;
+                }
+                const auto held = collected.get_collection(source);
+                if (held && collected.holder_alive(source)) {
+                    if (attempt++ == 0) {
+                        spdlog::info("nwdaf: {} collection held by replica {} -- reading its "
+                                     "timeline",
+                                     label,
+                                     held->value("replica", "?"));
+                    }
+                    continue;
+                }
+                if (held) {
+                    // The holder died: its subscription at the DCCF delivers to nobody.
+                    spdlog::info("nwdaf: {} collection holder {} is gone -- taking over",
+                                 label,
+                                 held->value("replica", "?"));
+                    static_cast<void>(
+                        dccf_call("DELETE", held->value("resourceUri", ""), std::nullopt));
+                    collected.close_collection(source);
+                }
+                const auto [ok, why] = take_collection(source, label, body, holding);
+                if (!ok && attempt++ % 12 == 0) {
+                    spdlog::warn("nwdaf: DCCF subscription for {} not accepted yet ({}), retrying",
+                                 label,
+                                 why);
+                }
+            } catch (const std::exception& e) {
+                spdlog::warn("nwdaf: {} collector: {}", label, e.what());
+            }
+        } while (pause(collector_heartbeat_seconds));
+        if (holding) {
+            try {
+                if (const auto held = collected.get_collection(source)) {
+                    static_cast<void>(
+                        dccf_call("DELETE", held->value("resourceUri", ""), std::nullopt));
+                }
+                collected.close_collection(source);
+                spdlog::info("nwdaf: {} collection released at the DCCF on shutdown", label);
+            } catch (const std::exception& e) {
+                spdlog::warn("nwdaf: could not release the {} collection: {}", label, e.what());
+            }
         }
-        if (collected.open_collection(kNrfSource,
-                                      json{{"resourceUri", location},
-                                           {"replica", instance_id},
-                                           {"selfBase", self_base}})) {
-            collected.touch_holder(kNrfSource,
-                                   std::chrono::milliseconds(collector_heartbeat_seconds * 3000));
-            holding = true;
-            spdlog::info("nwdaf: collecting NRF NF-status data via the DCCF ({})", location);
-            return std::make_pair(true, std::string());
-        }
-        // Lost the race to another replica: release ours, keep theirs.
-        static_cast<void>(dccf_call("DELETE", location, std::nullopt));
-        return std::make_pair(false, std::string("another replica opened it first"));
     };
-    std::thread collector;
+    std::vector<std::thread> collectors;
     if (!is_anlf) {
         spdlog::info("nwdaf: role mtlf -- no data collection here; the MTLF trains on what the "
                      "ADRF holds (ADR-0369)");
     } else if (collect_via_dccf) {
-        collector = std::thread([&, collect_nrf_nf_types]() {
-            while (!g_registered_with_nrf && running) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        json nrf_sub{{"nfStatusNotificationUri",
+                      self_base + kInboundPrefix + "/notifications/" + kNrfSource}};
+        if (!collect_nrf_nf_types.empty()) {
+            // TS 29.510 SubscriptionData.subscrCond: one NF type per subscription; the first
+            // configured type is subscribed here, the rest are disclosed as not applied (this
+            // project's NRF fans every status change out regardless, ADR-0079).
+            nrf_sub["subscrCond"] = json{{"nfType", collect_nrf_nf_types.front()}};
+            if (collect_nrf_nf_types.size() > 1) {
+                spdlog::warn("nwdaf: data_collection.nrf_status_nf_types names {} types; one NRF "
+                             "subscription carries one subscrCond -- subscribing {} only",
+                             collect_nrf_nf_types.size(),
+                             collect_nrf_nf_types.front());
             }
-            json nrf_sub{{"nfStatusNotificationUri",
-                          self_base + kInboundPrefix + "/notifications/" + kNrfSource}};
-            if (!collect_nrf_nf_types.empty()) {
-                // TS 29.510 SubscriptionData.subscrCond: one NF type per subscription; the first
-                // configured type is subscribed here, the rest are disclosed as not applied
-                // (this project's NRF fans every status change out regardless, ADR-0079).
-                nrf_sub["subscrCond"] = json{{"nfType", collect_nrf_nf_types.front()}};
-                if (collect_nrf_nf_types.size() > 1) {
-                    spdlog::warn("nwdaf: data_collection.nrf_status_nf_types names {} types; one "
-                                 "NRF subscription carries one subscrCond -- subscribing {} only",
-                                 collect_nrf_nf_types.size(),
-                                 collect_nrf_nf_types.front());
-                }
+        }
+        collectors.emplace_back(
+            run_collection,
+            std::string(kNrfSource),
+            std::string("NRF NF-status data"),
+            json{{"dataSub", json{{"nrfDataSub", nrf_sub}}},
+                 {"dataNotifUri", self_base + kInboundPrefix + "/notifications/" + kNrfSource},
+                 {"dataNotifCorrId", kNrfSource}});
+        // ADR-0649: the NSACF's slice counts for SLICE_LOAD_LEVEL (TS 23.288 Table 6.3.2A-2), one
+        // collection per SACEventType, PERIODIC over the slices that have a quota. The DCCF fills
+        // in eventNotifyUri and nfId (TS 29.536 SACEventSubscription) when it subscribes.
+        if (!analytics.quota_slices.empty()) {
+            for (const auto& [collection, event_type] :
+                 {std::pair{kNsacfUesCollection, sbi_gen::SACEventType::NUM_OF_REGD_UES},
+                  std::pair{kNsacfPduCollection,
+                            sbi_gen::SACEventType::NUM_OF_ESTD_PDU_SESSIONS}}) {
+                const json nsacf_sub{
+                    {"event",
+                     {{"eventType", event_type},
+                      {"eventTrigger", sbi_gen::SACEventTrigger::PERIODIC},
+                      {"eventFilter", json(analytics.quota_slices)},
+                      {"notificationPeriod", analytics.nsacf_report_period_seconds}}}};
+                collectors.emplace_back(
+                    run_collection,
+                    std::string(collection),
+                    std::string("NSACF ") + event_type,
+                    json{{"dataSub", json{{"nsacfDataSub", nsacf_sub}}},
+                         {"dataNotifUri",
+                          self_base + kInboundPrefix + "/notifications/" + collection},
+                         {"dataNotifCorrId", collection}});
             }
-            const json body{
-                {"dataSub", json{{"nrfDataSub", nrf_sub}}},
-                {"dataNotifUri", self_base + kInboundPrefix + "/notifications/" + kNrfSource},
-                {"dataNotifCorrId", kNrfSource}};
-            int attempt = 0;
-            do {
-                try {
-                    if (holding) {
-                        collected.touch_holder(
-                            kNrfSource,
-                            std::chrono::milliseconds(collector_heartbeat_seconds * 3000));
-                        continue;
-                    }
-                    const auto held = collected.get_collection(kNrfSource);
-                    if (held && collected.holder_alive(kNrfSource)) {
-                        if (attempt++ == 0) {
-                            spdlog::info("nwdaf: NRF collection held by replica {} -- reading its "
-                                         "timeline",
-                                         held->value("replica", "?"));
-                        }
-                        continue;
-                    }
-                    if (held) {
-                        // The holder died: its subscription at the DCCF delivers to nobody.
-                        spdlog::info("nwdaf: NRF collection holder {} is gone -- taking over",
-                                     held->value("replica", "?"));
-                        static_cast<void>(
-                            dccf_call("DELETE", held->value("resourceUri", ""), std::nullopt));
-                        collected.close_collection(kNrfSource);
-                    }
-                    const auto [ok, why] = take_collection(body);
-                    if (!ok && attempt++ % 12 == 0) {
-                        spdlog::warn("nwdaf: DCCF subscription for NRF data not accepted yet ({}), "
-                                     "retrying",
-                                     why);
-                    }
-                } catch (const std::exception& e) {
-                    spdlog::warn("nwdaf: collector: {}", e.what());
-                }
-            } while (pause(collector_heartbeat_seconds));
-            if (holding) {
-                try {
-                    if (const auto held = collected.get_collection(kNrfSource)) {
-                        static_cast<void>(
-                            dccf_call("DELETE", held->value("resourceUri", ""), std::nullopt));
-                    }
-                    collected.close_collection(kNrfSource);
-                    spdlog::info("nwdaf: NRF collection released at the DCCF on shutdown");
-                } catch (const std::exception& e) {
-                    spdlog::warn("nwdaf: could not release the NRF collection: {}", e.what());
-                }
-            }
-        });
+        } else {
+            spdlog::info("nwdaf: no data_collection.slice_quotas -- no NSACF collection, "
+                         "SLICE_LOAD_LEVEL reports no slices");
+        }
     } else {
         spdlog::info("nwdaf: data_collection.via_dccf is false -- NF_LOAD from NRF discovery "
                      "snapshots only");
@@ -2133,10 +2248,11 @@ int main() {
                     std::vector<sbi_gen::EventNotification_Nnwdaf_EventsSubscription>();
                 for (const auto& es : sub.eventSubscriptions) {
                     std::optional<sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo> filter;
-                    if (es.nfTypes || es.nfInstanceIds) {
+                    if (es.nfTypes || es.nfInstanceIds || es.snssaia) {
                         filter = sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo{};
                         filter->nfTypes = es.nfTypes;
                         filter->nfInstanceIds = es.nfInstanceIds;
+                        filter->snssais = es.snssaia; // TS 29.520 EventSubscription's own spelling
                     }
                     std::optional<sbi_gen::AnalyticsData_Nnwdaf_AnalyticsInfo> data;
                     {
@@ -2154,10 +2270,39 @@ int main() {
                                        collected,
                                        ml);
                     }
+                    if (es.event.value == sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL && data &&
+                        data->sliceLoadLevelInfos) {
+                        // ADR-0649: EventNotification.sliceLoadLevelInfo holds one entry, so each
+                        // slice is its own EventNotification. With loadLevelThreshold (TS 29.520:
+                        // report "where the load level ... is reached") only slices at or above it
+                        // are reported; none reached is no entry, not a failure.
+                        for (const auto& info : *data->sliceLoadLevelInfos) {
+                            if (es.loadLevelThreshold &&
+                                info.loadLevelInformation < *es.loadLevelThreshold) {
+                                continue;
+                            }
+                            sbi_gen::EventNotification_Nnwdaf_EventsSubscription sl;
+                            sl.event = es.event;
+                            sl.timeStampGen =
+                                sbi_core::format_rfc3339(std::chrono::system_clock::now());
+                            sl.sliceLoadLevelInfo = info;
+                            note.eventNotifications->push_back(std::move(sl));
+                        }
+                        continue;
+                    }
+                    if (es.event.value == sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL && data &&
+                        es.loadLevelThreshold) {
+                        continue; // no slice data yet, and a threshold cannot have been reached
+                    }
                     sbi_gen::EventNotification_Nnwdaf_EventsSubscription en;
                     en.event = es.event;
                     en.timeStampGen = sbi_core::format_rfc3339(std::chrono::system_clock::now());
-                    if (data) {
+                    if (data && es.event.value == sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL) {
+                        // No slice reported in the window (or no quota configured): say so.
+                        sbi_gen::NwdafFailureCode fc;
+                        fc.value = sbi_gen::NwdafFailureCode::UNAVAILABLE_DATA;
+                        en.failNotifyCode = fc;
+                    } else if (data) {
                         en.nfLoadLevelInfos = data->nfLoadLevelInfos;
                         en.abnorBehavrs = data->abnorBehavrs;
                         en.svcExps = data->svcExps;
@@ -2168,6 +2313,9 @@ int main() {
                         en.failNotifyCode = fc;
                     }
                     note.eventNotifications->push_back(std::move(en));
+                }
+                if (note.eventNotifications->empty()) {
+                    continue; // e.g. no slice reached its loadLevelThreshold: nothing to notify
                 }
                 sbi_core::http2::ClientRequest req;
                 req.method = "POST";
@@ -2301,7 +2449,8 @@ int main() {
     if (is_anlf) {
         nwdaf_info["eventIds"] = json::array({sbi_gen::NwdafEvent::NF_LOAD,
                                               sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR,
-                                              sbi_gen::NwdafEvent::SERVICE_EXPERIENCE});
+                                              sbi_gen::NwdafEvent::SERVICE_EXPERIENCE,
+                                              sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL});
     }
     if (is_mtlf) {
         nwdaf_info.update(mtlf.nrf_profile_info());
@@ -2384,8 +2533,8 @@ int main() {
     ml_thread.join(); // unsubscribes at the MTLF when this replica holds the subscription
     accuracy_thread.join();
     mtlf_thread.join(); // a training in flight finishes or times out before the stores go
-    if (collector.joinable()) {
-        collector.join(); // releases the collection at the DCCF before the stores go away
+    for (auto& c : collectors) {
+        c.join(); // each releases its collection at the DCCF before the stores go away
     }
     if (qos_mon_sub_thread.joinable()) {
         qos_mon_sub_thread.join();

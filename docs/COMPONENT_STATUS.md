@@ -35,7 +35,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 
 | # | Component | Status |
 |---|---|---|
-| 14 | NWDAF (AnLF + MTLF) | ✅ Built |
+| 14 | NWDAF (AnLF + MTLF) | ✅ Built (2026-11-30: SLICE_LOAD_LEVEL from the NSACF slice counts via the DCCF, statistics only, ADR-0649, open PR) |
 | 15 | DCCF | ✅ Built |
 | 16 | ADRF | ✅ Built |
 | 17 | MFAF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0637) |

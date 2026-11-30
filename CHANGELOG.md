@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: SLICE_LOAD_LEVEL analytics (TS 23.288 6.3). The NSACF's per-slice counts of registered
+  UEs and established PDU sessions are collected through the DCCF; the load level is the mean
+  percentage of the slice's configured quota, exposed over Nnwdaf_AnalyticsInfo and
+  Nnwdaf_EventsSubscription (with `loadLevelThreshold`). Statistics only
+  ([ADR-0649](docs/decisions/ADR-0649-nwdaf-slice-load-level-analytics-from-the-nsacf-slice.md)).
+
 - `pfcp_core::decode_ue_ip_address_ipv4`: the IPv4 address and S/D flag of a PFCP UE IP Address
   IE, TS 29.244 V19.6.0 8.2.62. Prerequisite of the UPF downlink datapath (v0.3.0 item 1, next
   PR), which matches downlink packets on the PDR's UE IP; split out because a PR may touch one

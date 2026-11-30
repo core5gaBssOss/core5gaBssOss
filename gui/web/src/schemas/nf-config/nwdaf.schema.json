@@ -143,6 +143,41 @@
         },
         "holder_heartbeat_seconds": {
           "type": "integer"
+        },
+        "nsacf_report_period_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "TS 29.536 SACEvent.notificationPeriod for the NSACF slice-count collections (ADR-0649); required with slice_quotas"
+        },
+        "slice_quotas": {
+          "type": "array",
+          "description": "Slices SLICE_LOAD_LEVEL covers and their admission quotas, in the NSACF config's shape (ADR-0649)",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sst"
+            ],
+            "properties": {
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$"
+              },
+              "max_ues": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_pdus": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
         }
       }
     },

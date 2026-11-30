@@ -154,3 +154,10 @@ Response item to the SMF (TS 23.502 4.3.2.2.1 steps 12-15). An end-to-end test n
 downlink tunnel reaching the UPF's PFCP Session Modification. Remaining for item 1: the UPF
 userspace downlink datapath (the third PR). The pfcp-core QFI IE was split out of ADR-0642's PR
 into its own PR (#94) on the user's decision, because a PR may touch one area only.
+
+Update 2026-11-30 (user decision): v0.2.0 is cut from `main` plus the UPF PRs #98-#101 once green,
+and published for the media. NWDAF analytics coverage becomes the v0.3.0 headline, ahead of the
+items above. The NWDAF serves 3 of the 23 R19 analytics IDs. The first one added is
+SLICE_LOAD_LEVEL (ADR-0649), because its NSACF input is already delivered. The next NWDAF-enabling
+PR makes the AMF deliver its Namf_EventExposure notifications, which UE_MOBILITY and
+UE_COMMUNICATION need.
