@@ -83,7 +83,9 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/udr/src/stores.cpp
     test_smf_handover_n2sminfo.cpp
     test_smf_n2sminfo_dispatch.cpp
+    test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
     test_amf_ngap_handover.cpp
+    test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
     test_amf_deregistration.cpp
     test_ngap_codec_presence.cpp
     test_nsacf_slice_admission.cpp
@@ -162,10 +164,18 @@ add_executable(integration_tests
     test_nef_invalid_params.cpp test_gmlc_invalid_params.cpp test_amf_invalid_params.cpp test_lmf_invalid_params.cpp test_mfaf_invalid_params.cpp test_tsctsf_invalid_params.cpp test_bsf_invalid_params.cpp
     test_nef_invalid_params.cpp test_gmlc_invalid_params.cpp test_amf_invalid_params.cpp test_lmf_invalid_params.cpp test_mfaf_invalid_params.cpp test_tsctsf_invalid_params.cpp test_eir_invalid_params.cpp
     test_nef_invalid_params.cpp test_gmlc_invalid_params.cpp test_amf_invalid_params.cpp test_lmf_invalid_params.cpp test_mfaf_invalid_params.cpp test_tsctsf_invalid_params.cpp test_smsf_invalid_params.cpp
+    test_pcf_peer_uri_encoding.cpp
 )
 # ADR-0605: the AMF's own URI builders (header-only nfs/amf/src/peer_uris.hpp), for this one file
 # only, so no other test in the target can pick up an AMF-private header by accident.
 set_source_files_properties(test_amf_peer_uri_encoding.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+# ADR-0642: the SMF's N2 transfer builder (nfs/smf/src/n2_sm_info.{hpp,cpp}), for this one test
+# file only, so no other test in the target can pick up an SMF-private header by accident.
+set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+# ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
+set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
 # ngap_core/ngap_generated (ADR-0260): test_smf_n2sminfo_dispatch.cpp builds REAL PER-encoded
 # NGAP transfers to drive SMF's N2SmInfoType branches. Asserting on bytes SMF returns is not
