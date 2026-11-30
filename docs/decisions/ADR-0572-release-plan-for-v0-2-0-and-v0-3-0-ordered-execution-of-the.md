@@ -154,3 +154,23 @@ Response item to the SMF (TS 23.502 4.3.2.2.1 steps 12-15). An end-to-end test n
 downlink tunnel reaching the UPF's PFCP Session Modification. Remaining for item 1: the UPF
 userspace downlink datapath (the third PR). The pfcp-core QFI IE was split out of ADR-0642's PR
 into its own PR (#94) on the user's decision, because a PR may touch one area only.
+
+Update 2026-11-30 (`main` 344dea81). v0.2.0 items 2 and 4 are complete:
+
+- SBI-03 step 2 merged for the SMF, ADRF, NWDAF, PCF, AUSF, BSF, NSSF, CHF, SMSF and EIR (#72,
+  #75-#83).
+- BSS PRs 4 and 6 merged (#71, #70).
+- The PCF part of the ADR-0570 class merged (ADR-0641, #92), so no site is deferred any more.
+
+Only item 6, the release PR, remains for v0.2.0.
+
+Runners: all four self-hosted runners take CI (ADR-0644, #96). B10 stays open, because they are
+still the developer's own machines.
+
+v0.3.0 item 1:
+
+- Merged: the SMF part (ADR-0642, #93) and the AMF part (ADR-0643, #95).
+- Open PRs: the UPF userspace downlink (ADR-0645, #98), the Volume Measurement IE (#99), downlink
+  usage counting (ADR-0646, #100) and the userspace N3 uplink (ADR-0647, #101).
+- Not done: the lab N6 route, IP forwarding and NAT for the end-to-end ping, and the ping itself.
+- The architecture diagram and status docs were brought up to date in ADR-0648.

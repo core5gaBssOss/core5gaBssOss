@@ -264,14 +264,22 @@
  "texts": [
   {
    "x": 1314,
-   "y": 480,
+   "y": 452,
    "size": 9.5,
    "lines": [
     "Every NF registers with the NRF (PUT nf-instances, heartbeat PATCH),",
     "discovers peers (Nnrf_NFDiscovery) and fetches OAuth2 tokens",
     "(Nnrf_AccessToken, ES256-signed JWT verified per request).",
     "SCP: Nscp_EventExposure served; indirect routing is not on the",
-    "wired path today. SEPP: N32-c/N32-f with TLS (no PRINS). AKMA: AAnF built. NSSAA: not built."
+    "wired path today. SEPP: N32-c/N32-f with TLS (no PRINS).",
+    "AKMA: AAnF built. NSSAA: not built.",
+    "",
+    "Also wired in code, not drawn (no clear route in this layout):",
+    "N85 NEF→TSCTSF · N87 TSCTSF→UDM · Nbsf_Management PCF→BSF,",
+    "TSCTSF→BSF · Naanf_AKMA AUSF→AAnF, NEF→AAnF · Nudm_SDM/EE",
+    "AAnF→UDM · Nsmf_EventExposure NWDAF→SMF · Ndccf_DataManagement",
+    "NWDAF→DCCF · Namf_EventExposure, Nnsacf_SliceEventExposure and",
+    "Nnwdaf_EventsSubscription DCCF→AMF, NSACF, NWDAF."
    ]
   },
   {
@@ -972,8 +980,8 @@
     "TS 33.127 · TS 33.128"
    ],
    "svc": [
-    "ADMF · MDF2/3 · AMF/SMF POI · UPF capture pending",
-    "production blocker #0"
+    "ADMF · MDF2 · MDF3 · POI code in 8 NFs",
+    "partial: still a deployment blocker"
    ],
    "glyph": "eye",
    "color": "#0f766e",
@@ -1077,6 +1085,26 @@
    "glyph": "globe",
    "color": "#0f766e",
    "source": "bss/roaming-interconnect"
+  },
+  {
+   "id": "prov",
+   "area": "bss",
+   "col": 0,
+   "row": 1,
+   "acronym": "Provisioning",
+   "name": [
+    "order → activation saga"
+   ],
+   "ts": [
+    "TMF640 · ADR-0382"
+   ],
+   "svc": [
+    "BSS SID chain, then UDR",
+    "via its OAM provisioning API"
+   ],
+   "glyph": "tree",
+   "color": "#b45309",
+   "source": "bss/provisioning"
   },
   {
    "id": "mfaf",
@@ -1229,7 +1257,7 @@
    "area": "ai",
    "col": 5,
    "row": 0,
-   "acronym": "NWDAF · AnLF + MTLF",
+   "acronym": "NWDAF · AnLF",
    "name": [
     "Network Data Analytics"
    ],
@@ -1237,8 +1265,8 @@
     "TS 29.520 · TS 23.288"
    ],
    "svc": [
-    "Nnwdaf_AnalyticsInfo · DataManagement",
-    "Nnwdaf_EventsSubscription · MLModelProvision · MLModelMonitor",
+    "Nnwdaf_AnalyticsInfo · EventsSubscription",
+    "DataManagement · VFLTraining · VFLInference",
     "NF_LOAD (via DCCF, ONNX) · ABNORMAL_BEHAVIOUR"
    ],
    "glyph": "chart",
@@ -1259,12 +1287,14 @@
     "TS 29.520 · TS 23.288 §7.5"
    ],
    "svc": [
-    "Nnwdaf_MLModelProvision",
-    "MLModelTraining · MLModelMonitor"
+    "Nnwdaf_MLModelProvision · MLModelTraining",
+    "MLModelMonitor · trains via the sidecar",
+    "same binary, role = mtlf (ADR-0369)"
    ],
    "glyph": "flask",
    "color": "#059669",
-   "planned": true
+   "source": "nfs/nwdaf/src/mtlf.cpp",
+   "chip": "3 svc"
   },
   {
    "id": "agents",
@@ -1320,11 +1350,12 @@
     "TS 29.525"
    ],
    "svc": [
-    "Npcf_UEPolicyControl"
+    "Npcf_UEPolicyControl V2XP/A2XP",
+    "P6b, P7 re-delivery deferred"
    ],
    "glyph": "sliders",
    "color": "#1d4ed8",
-   "planned": true
+   "source": "nfs/pcf/src/v2x.cpp"
   },
   {
    "id": "v2x-amf",
@@ -2699,12 +2730,14 @@
    "label_at": 0.5
   },
   {
-   "from": "mtlf",
-   "to": "nwdaf",
+   "from": "nwdaf",
+   "to": "mtlf",
    "route": "s",
-   "planned": true,
-   "label": null,
-   "label_dx": 6
+   "label": [
+    "Nnwdaf_MLModelProvision · MLModelMonitor"
+   ],
+   "label_at": 0.9,
+   "label_dx": -222
   },
   {
    "from": "nwdaf",
@@ -2725,6 +2758,51 @@
     "Management"
    ],
    "label_at": 0.5
+  },
+  {
+   "from": "mtlf",
+   "to": "adrf",
+   "route": "s",
+   "label": [
+    "Nadrf_MLModelManagement",
+    "DataManagement · TS 29.575"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "amf",
+   "to": "smsf",
+   "via": [
+    [
+     766,
+     452
+    ],
+    [
+     470,
+     452
+    ]
+   ],
+   "from_side": "bottom",
+   "from_off": 14,
+   "to_side": "top",
+   "to_off": 14,
+   "label": [
+    "N20",
+    "Nsmsf_SMService · Namf_MT",
+    "TS 29.540 / 29.518"
+   ],
+   "label_at": 0.33
+  },
+  {
+   "from": "tsctsf",
+   "to": "pcf",
+   "route": "s",
+   "label": [
+    "N84"
+   ],
+   "label_at": 0.0,
+   "label_dx": -70,
+   "label_dy": 2
   }
  ]
 }

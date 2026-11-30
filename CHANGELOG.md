@@ -97,6 +97,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Changed
 
+- Architecture diagram brought up to the repository's state: NWDAF MTLF, PCF V2X/A2X UE policy
+  and BSS provisioning are solid tiles; N20 (AMF→SMSF), N84 (TSCTSF→PCF), AnLF→MTLF and MTLF→ADRF
+  are drawn; other wired calls are listed in an "also wired, not drawn" note; the README "R19 at a
+  glance" table now counts 49 built and 44 in pipeline; status docs no longer call merged PRs open
+  ([ADR-0648](docs/decisions/ADR-0648-architecture-diagram-refresh-nwdaf-mtlf-pcf-v2x-and-bss.md)).
+
 - `bss/roaming-interconnect` (TMF651 Agreement Management) answers its handler errors, a store
   rejection (400), a bad `POST /agreement` body (400) and an unknown agreement id (404), as the TM
   Forum `Error` via `libs/tmf-core` instead of 3GPP ProblemDetails. Statuses are unchanged; the

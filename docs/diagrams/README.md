@@ -20,7 +20,7 @@ that is not built is a roadmap slide, and would be labelled as one.
 
 | # | Diagram | What it must be drawn from | Blocked on |
 |---|---|---|---|
-| D1 | **Deployment diagram** | `deploy/docker/docker-compose.yml` (32 services, 6 Postgres, Doris, Kafka, Valkey) and `deploy/helm/` (7 of 18 NFs) | nothing -- can be drawn now |
+| D1 | **Deployment diagram** | `deploy/docker/docker-compose.yml` (32 services, 6 Postgres, Doris, Kafka, Valkey) and `deploy/helm/` (7 of 18 NFs) -- update 2026-11-30: `deploy/helm/` now has 35 charts, re-count compose before drawing | nothing -- can be drawn now |
 | D2 | **ERD -- charging & BSS** | `nfs/chf/schema.doris.sql`, `schema.postgres.sql`, `schema.features.doris.sql`, `bss/*/schema.sql` | nothing -- can be drawn now |
 | D3 | **ERD -- subscriber & policy** | UDR, subscriber-management, PCF policy data | nothing |
 | D4 | **Object diagram -- a charging session** | one real N40 Create/Update/Release with its Valkey refs, RatingDecision rows, CDR rows and Kafka events, taken from a live run | nothing |
