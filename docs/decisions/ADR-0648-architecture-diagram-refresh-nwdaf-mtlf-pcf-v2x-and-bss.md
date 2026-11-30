@@ -80,4 +80,6 @@ test in this PR.
   29 NFs under `nfs/` excluding `hello-nf`, and 472 REL-19 YAML files.
 - Not drawn and not listed: calls to the NRF (covered by the existing "every NF" note), and SBI
   callbacks and notifications (consumer to producer only).
-- The open UPF PRs (#98-#101) are not in the diagram. The UPF tile changes when they merge.
+- Update 2026-11-30: the UPF PRs #98-#101 merged before this PR, so the UPF tile now reads "XDP +
+  userspace GTP-U · UL and DL" (ADR-0645, ADR-0647). The lab N6 route and NAT (ADR-0650) are not
+  drawn, because they are deployment, not the NF.

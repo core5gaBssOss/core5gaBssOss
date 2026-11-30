@@ -125,7 +125,19 @@ std::vector<std::uint8_t> encode_reporting_triggers_volume();
 // This project only ever uses the Total Volume (TOVOL) field -- one shared codec for all three IE
 // types, since the byte layout is identical.
 std::vector<std::uint8_t> encode_volume_total(std::uint64_t total_octets);
+// The Total Volume field of any of the three IEs. It is the first field whenever TOVOL is set, so
+// an IE that also carries Uplink/Downlink Volume (or, for Volume Measurement, packet counts) after
+// it decodes too; std::nullopt when TOVOL is unset or the field is truncated.
 std::optional<std::uint64_t> decode_volume_total(const std::vector<std::uint8_t>& value);
+
+// TS 29.244 V19.6.0 5.2.2.2: "For the volume-based measurement method, the UP function shall
+// include all the counters (Total, Uplink and Downlink) of the URR in the Volume Measurement IE".
+// Figure 8.2.44-1 with TOVOL, ULVOL and DLVOL set: the flag octet, then Total, Uplink and Downlink
+// Volume as Unsigned64, in that order (25 octets). No packet counts (TONOP/ULNOP/DLNOP: the MNOP
+// feature is not supported).
+std::vector<std::uint8_t> encode_volume_measurement(std::uint64_t total_octets,
+                                                    std::uint64_t uplink_octets,
+                                                    std::uint64_t downlink_octets);
 
 // TS 29.244 §8.2.21: Report Type -- this project only ever needs to recognize USAR (bit 2, Usage
 // Report present).

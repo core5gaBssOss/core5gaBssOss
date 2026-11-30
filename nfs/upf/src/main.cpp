@@ -881,9 +881,15 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
         pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateQer));
     std::optional<pfcp_core::GateStatus> qer_gate_status;
     std::uint32_t qer_mbr_ul_kbps = 0;
+    std::optional<std::uint8_t> qer_qfi; // ADR-0645: the downlink PDU Session Container's QFI
     if (create_qer_ie != nullptr) {
         const auto qer_ies = pfcp_core::decode_ies(create_qer_ie->value);
         if (qer_ies.has_value()) {
+            if (const auto* qfi_ie = pfcp_core::find_ie(
+                    *qer_ies, static_cast<std::uint16_t>(pfcp_core::IeType::Qfi));
+                qfi_ie != nullptr) {
+                qer_qfi = pfcp_core::decode_qfi(qfi_ie->value);
+            }
             const auto* gate_status_ie = pfcp_core::find_ie(
                 *qer_ies, static_cast<std::uint16_t>(pfcp_core::IeType::GateStatus));
             const auto* mbr_ie =
@@ -983,6 +989,9 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                         allocated_teid,
                         *urr_volume_threshold,
                         *urr_volume_quota);
+                }
+                if (qer_qfi.has_value()) {
+                    datapath->set_downlink_qfi(allocated_teid, *qer_qfi); // ADR-0645
                 }
                 if (qer_gate_status.has_value()) {
                     datapath->register_qer(allocated_teid,
@@ -1091,8 +1100,25 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     if (mod_create_pdr_ie != nullptr || mod_create_far_ie != nullptr) {
         std::optional<std::uint32_t> new_pdr_id;
         std::optional<std::uint32_t> new_far_id_from_pdr;
+        std::optional<pfcp_core::UeIpAddressIpv4> new_ue_ip; // ADR-0645: the PDI's UE IP Address
         if (mod_create_pdr_ie != nullptr) {
             const auto new_pdr_ies = pfcp_core::decode_ies(mod_create_pdr_ie->value);
+            if (const auto* pdi_ie =
+                    new_pdr_ies.has_value()
+                        ? pfcp_core::find_ie(*new_pdr_ies,
+                                             static_cast<std::uint16_t>(pfcp_core::IeType::Pdi))
+                        : nullptr;
+                pdi_ie != nullptr) {
+                const auto pdi_ies = pfcp_core::decode_ies(pdi_ie->value);
+                const auto* ue_ip_ie =
+                    pdi_ies.has_value()
+                        ? pfcp_core::find_ie(
+                              *pdi_ies, static_cast<std::uint16_t>(pfcp_core::IeType::UeIpAddress))
+                        : nullptr;
+                if (ue_ip_ie != nullptr) {
+                    new_ue_ip = pfcp_core::decode_ue_ip_address_ipv4(ue_ip_ie->value);
+                }
+            }
             const auto* pdr_id_ie =
                 new_pdr_ies.has_value()
                     ? pfcp_core::find_ie(*new_pdr_ies,
@@ -1138,27 +1164,58 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                 }
             }
         }
-        if (!new_pdr_id.has_value() || !new_far_id_from_pdr.has_value() ||
-            !new_far_id.has_value() || !new_ohc.has_value()) {
+        const bool create_pdr_valid = new_pdr_id.has_value() && new_far_id_from_pdr.has_value() &&
+                                      new_far_id.has_value() && new_ohc.has_value();
+        if (!create_pdr_valid) {
             spdlog::warn("upf: Session Modification Request's Create PDR/Create FAR for TEID "
                          "{:#x} is malformed or missing Outer Header Creation, ignoring",
                          *teid);
             failed = true;
         } else {
-            spdlog::info(
-                "upf: real Create PDR {} / Create FAR {} for TEID {:#x} -- downlink Outer Header "
-                "Creation decoded (GTP-U/UDP/IPv4, peer TEID={:#x}, peer IPv4={}.{}.{}.{}) and "
-                "acknowledged at the PFCP control-plane level; NOT yet wired into the real "
-                "eBPF/XDP datapath (no downlink GTP-U encapsulation path exists there, a real, "
-                "disclosed gap -- see this branch's own comment)",
-                *new_pdr_id,
-                *new_far_id,
-                *teid,
-                new_ohc->teid,
-                new_ohc->ipv4[0],
-                new_ohc->ipv4[1],
-                new_ohc->ipv4[2],
-                new_ohc->ipv4[3]);
+            // The gNB's downlink tunnel as received, logged whatever the datapath can do with it.
+            spdlog::info("upf: Create PDR {} / Create FAR {} for TEID {:#x}: downlink Outer Header "
+                         "Creation GTP-U/UDP/IPv4, peer TEID={:#x}, peer IPv4={}.{}.{}.{}",
+                         *new_pdr_id,
+                         *new_far_id,
+                         *teid,
+                         new_ohc->teid,
+                         new_ohc->ipv4[0],
+                         new_ohc->ipv4[1],
+                         new_ohc->ipv4[2],
+                         new_ohc->ipv4[3]);
+            if (!new_ue_ip.has_value() || !new_ue_ip->destination) {
+                // ADR-0645: the userspace downlink matches on the PDR's destination UE IP
+                // (TS 29.244 8.2.62, S/D = 1). Without one the rule is acknowledged, as before
+                // ADR-0645, but no packet can be matched to it.
+                spdlog::warn("upf: Create PDR {} / Create FAR {} for TEID {:#x}: the PDI has no "
+                             "destination UE IP Address, so no downlink packet is matched to it",
+                             *new_pdr_id,
+                             *new_far_id,
+                             *teid);
+            } else if (datapath == nullptr) {
+                spdlog::warn(
+                    "upf: accepted downlink Create PDR {} / Create FAR {} for TEID {:#x} but "
+                    "NO datapath exists -- control plane only, no downlink packet is sent",
+                    *new_pdr_id,
+                    *new_far_id,
+                    *teid);
+            } else {
+                datapath->set_downlink_target(*teid, new_ue_ip->ipv4, new_ohc->teid, new_ohc->ipv4);
+                spdlog::info("upf: downlink Create PDR {} / Create FAR {} for TEID {:#x}: UE "
+                             "{}.{}.{}.{} -> GTP-U TEID {:#x} at {}.{}.{}.{}",
+                             *new_pdr_id,
+                             *new_far_id,
+                             *teid,
+                             new_ue_ip->ipv4[0],
+                             new_ue_ip->ipv4[1],
+                             new_ue_ip->ipv4[2],
+                             new_ue_ip->ipv4[3],
+                             new_ohc->teid,
+                             new_ohc->ipv4[0],
+                             new_ohc->ipv4[1],
+                             new_ohc->ipv4[2],
+                             new_ohc->ipv4[3]);
+            }
         }
     }
 
@@ -1320,6 +1377,13 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                          "enforce it -- control plane only, traffic is NOT rate-limited",
                          *teid);
         } else {
+            if (const auto* qfi_ie = pfcp_core::find_ie(
+                    *create_qer_ies, static_cast<std::uint16_t>(pfcp_core::IeType::Qfi));
+                qfi_ie != nullptr) {
+                if (const auto qfi = pfcp_core::decode_qfi(qfi_ie->value); qfi.has_value()) {
+                    datapath->set_downlink_qfi(*teid, *qfi); // ADR-0645
+                }
+            }
             datapath->register_qer(*teid, gate->ul_closed, gate->dl_closed, new_mbr_ul_kbps);
             spdlog::info("upf: applied Create QER for TEID {:#x}: ul_gate={} dl_gate={} "
                          "mbr_ul_kbps={}",
@@ -1418,10 +1482,10 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
     // (e.g. no eBPF privileges, see datapath.hpp's own comment) just means no real total to
     // report -- PFCP-level deletion still succeeds, same "control-plane works with or without a
     // datapath" pattern this file already follows elsewhere.
-    const std::optional<std::uint64_t> total_octets =
+    const std::optional<upf::usage::Volumes> volumes =
         datapath != nullptr ? datapath->remove_teid(*teid) : std::nullopt;
 
-    if (total_octets.has_value() && session_info.has_value()) {
+    if (volumes.has_value() && session_info.has_value()) {
         const auto report_info = teid_session_store.get_and_advance_seqn(*teid);
         // TS 29.244 Table 7.5.7.2-1's own narrower field set (URR ID, UR-SEQN, Usage Report
         // Trigger, Volume Measurement) -- see ie.hpp's own UsageReportSessionDeletion comment for
@@ -1438,16 +1502,21 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportTrigger),
                              pfcp_core::encode_usage_report_trigger_termr());
+        // TS 29.244 5.2.2.2: all three counters, uplink and downlink (ADR-0646).
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
-                             pfcp_core::encode_volume_total(*total_octets));
+                             pfcp_core::encode_volume_measurement(
+                                 volumes->total, volumes->uplink, volumes->downlink));
         pfcp_core::encode_ie(
             result.ies,
             static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionDeletion),
             usage_report);
-        spdlog::info("upf: Session Deletion for TEID {:#x} reporting final usage: {} octets",
+        spdlog::info("upf: Session Deletion for TEID {:#x} reporting final usage: {} octets "
+                     "({} uplink, {} downlink)",
                      *teid,
-                     *total_octets);
+                     volumes->total,
+                     volumes->uplink,
+                     volumes->downlink);
     }
 
     teid_session_store.remove(*teid);
@@ -1738,7 +1807,7 @@ int main() {
 
     auto usage_report_handler = [&teid_session_store, &report_sender, &next_pfcp_sequence_number](
                                     std::uint32_t teid,
-                                    std::uint64_t total_octets,
+                                    const upf::usage::Volumes& volumes,
                                     bool quota_exhausted) {
         const auto info = teid_session_store.get_and_advance_seqn(teid);
         if (!info.has_value()) {
@@ -1763,9 +1832,11 @@ int main() {
                              static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportTrigger),
                              quota_exhausted ? pfcp_core::encode_usage_report_trigger_volqu()
                                              : pfcp_core::encode_usage_report_trigger_volth());
-        pfcp_core::encode_ie(usage_report,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
-                             pfcp_core::encode_volume_total(total_octets));
+        // TS 29.244 5.2.2.2: all three counters, uplink and downlink (ADR-0646).
+        pfcp_core::encode_ie(
+            usage_report,
+            static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
+            pfcp_core::encode_volume_measurement(volumes.total, volumes.uplink, volumes.downlink));
 
         std::vector<std::uint8_t> ies;
         pfcp_core::encode_ie(ies,
@@ -1787,11 +1858,13 @@ int main() {
         auto bytes = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
         bytes.insert(bytes.end(), ies.begin(), ies.end());
         report_sender.send(session.smf_endpoint, bytes);
-        spdlog::info("upf: sent Sx Session Report Request to {} for TEID {:#x}: total={} octets, "
-                     "trigger={}",
+        spdlog::info("upf: sent Sx Session Report Request to {} for TEID {:#x}: total={} octets "
+                     "(uplink={}, downlink={}), trigger={}",
                      session.smf_endpoint.address().to_string(),
                      teid,
-                     total_octets,
+                     volumes.total,
+                     volumes.uplink,
+                     volumes.downlink,
                      quota_exhausted ? "VOLQU" : "VOLTH");
     };
 
@@ -1843,6 +1916,15 @@ int main() {
         spdlog::warn("upf: eBPF/XDP datapath not started (see preceding error) -- PFCP "
                      "control-plane signalling still works, but no uplink packet will actually "
                      "be decapsulated/forwarded");
+    } else if (!datapath->enable_downlink(*advertised_ipv4)) {
+        // ADR-0645: the downlink sends from the address the UPF advertises in its F-TEIDs.
+        spdlog::warn("upf: userspace downlink not started (see preceding error) -- no downlink "
+                     "packet will be sent to a gNB");
+    }
+    if (datapath.has_value() && !datapath->enable_uplink(*advertised_ipv4)) {
+        // ADR-0647: the gNB sends its G-PDUs to the address in the UPF's F-TEIDs, UDP 2152.
+        spdlog::warn("upf: userspace N3 uplink not started (see preceding error) -- only the "
+                     "XDP uplink on the lab veth decapsulates");
     }
 
     std::thread(run_nrf_lifecycle, upf_instance_id, nrf_base_url, advertised_ipv4_str).detach();

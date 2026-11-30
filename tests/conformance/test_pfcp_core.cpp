@@ -304,6 +304,28 @@ TEST(PfcpSessionIes, VolumeTotalDecodeRejectsMissingTovolBit) {
     EXPECT_FALSE(pfcp_core::decode_volume_total(bytes).has_value());
 }
 
+TEST(PfcpSessionIes, VolumeMeasurementCarriesTotalUplinkAndDownlink) {
+    // TS 29.244 V19.6.0 5.2.2.2 (all three counters) and Figure 8.2.44-1: flags TOVOL (bit 1),
+    // ULVOL (bit 2), DLVOL (bit 3), then Total, Uplink and Downlink Volume as Unsigned64.
+    const auto bytes = pfcp_core::encode_volume_measurement(0x0102030405060708ULL, 0x10, 0x0200);
+    ASSERT_EQ(bytes.size(), 25u);
+    EXPECT_EQ(bytes[0], 0x07);
+    const std::vector<std::uint8_t> total(bytes.begin() + 1, bytes.begin() + 9);
+    EXPECT_EQ(total, (std::vector<std::uint8_t>{1, 2, 3, 4, 5, 6, 7, 8}));
+    EXPECT_EQ(bytes[16], 0x10); // Uplink Volume, last octet
+    EXPECT_EQ(bytes[23], 0x02); // Downlink Volume, octets 7-8 of the field
+    EXPECT_EQ(bytes[24], 0x00);
+}
+
+TEST(PfcpSessionIes, VolumeTotalDecodesFromAMeasurementWithAllCounters) {
+    // The SMF reads the Total Volume out of the UPF's Volume Measurement; the Uplink and Downlink
+    // fields after it must not make the decode fail.
+    EXPECT_EQ(pfcp_core::decode_volume_total(pfcp_core::encode_volume_measurement(300, 100, 200)),
+              300u);
+    std::vector<std::uint8_t> truncated = {0x07, 0, 0, 0, 0, 0, 0, 1};
+    EXPECT_FALSE(pfcp_core::decode_volume_total(truncated).has_value());
+}
+
 TEST(PfcpSessionIes, ReportTypeDetectsUsageReportBit) {
     EXPECT_TRUE(pfcp_core::decode_report_type_has_usage_report({0x02}));  // bit 2 - USAR
     EXPECT_FALSE(pfcp_core::decode_report_type_has_usage_report({0x01})); // bit 1 - DLDR only

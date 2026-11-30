@@ -10,6 +10,25 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- UPF: a userspace N3 uplink. G-PDUs a gNB sends to the advertised address, UDP 2152, with or
+  without extension headers (PDU Session Container), are matched on the session TEID and the UL
+  gate, written to N6, fed to the LI CC-POI and counted in the URR; Echo Requests are answered
+  (TS 29.281 7.2.1). The end-to-end ping still needs the lab's N6 route and NAT
+  ([ADR-0647](docs/decisions/ADR-0647-upf-userspace-n3-uplink-g-pdus-on-the-advertised-address.md)).
+- UPF: the URR counts downlink octets. Threshold and quota crossings are decided on uplink +
+  downlink, and Session Report Request and Session Deletion Response carry the Total, Uplink and
+  Downlink Volume (TS 29.244 5.2.2.2). The volume the SMF charges now includes the downlink
+  ([ADR-0646](docs/decisions/ADR-0646-upf-counts-downlink-octets-in-the-urr-and-reports-uplink.md)).
+- `pfcp_core::encode_volume_measurement`: a Volume Measurement IE with the Total, Uplink and
+  Downlink Volume, the three counters TS 29.244 V19.6.0 5.2.2.2 requires in a usage report
+  (Figure 8.2.44-1). `decode_volume_total` now also reads the Total Volume from such an IE, so the
+  SMF keeps reading it once the UPF sends all three. Prerequisite of the UPF's downlink usage
+  counting (next PR); split out because a PR may touch one area only.
+- UPF: a userspace downlink. IP packets for a UE address, read from the N6-facing TUN device,
+  are matched on the downlink PDR's UE IP and sent to the gNB as GTP-U G-PDUs with the PDU
+  Session Container carrying the session QER's QFI (TS 29.281 5.2.2.7, TS 38.415 5.5.2.1); a
+  closed DL gate drops them. Downlink half only: no end-to-end ping yet, no downlink usage
+  counting ([ADR-0645](docs/decisions/ADR-0645-upf-userspace-downlink-n6-to-n3-gtp-u-with-the-pdu-session.md)).
 - `pfcp_core::decode_ue_ip_address_ipv4`: the IPv4 address and S/D flag of a PFCP UE IP Address
   IE, TS 29.244 V19.6.0 8.2.62. Prerequisite of the UPF downlink datapath (v0.3.0 item 1, next
   PR), which matches downlink packets on the PDR's UE IP; split out because a PR may touch one

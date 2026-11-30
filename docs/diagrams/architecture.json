@@ -347,7 +347,7 @@
    "svc": [
     "Nupf_EventExposure",
     "Nupf_GetUEPrivateIPaddr",
-    "eBPF/XDP GTP-U datapath"
+    "XDP + userspace GTP-U · UL and DL"
    ],
    "glyph": "tree",
    "color": "#6f42c1",
