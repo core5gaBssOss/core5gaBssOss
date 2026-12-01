@@ -1,6 +1,7 @@
 #include "analytics.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <map>
 #include <set>
@@ -474,6 +475,124 @@ energy_efficiency(const std::vector<nlohmann::json>& qos_mon_reports,
         ee.efficiency_bit_per_joule =
             ee.energy_joules > 0.0 ? ee.data_volume_bits / ee.energy_joules : 0.0;
         out.push_back(std::move(ee));
+    }
+    return out;
+}
+
+std::string slice_key(const sbi_gen::Snssai& snssai) {
+    std::string key = std::to_string(snssai.sst);
+    if (snssai.sd.has_value() && !snssai.sd->empty()) {
+        std::string sd = *snssai.sd;
+        std::transform(sd.begin(), sd.end(), sd.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        key += "-" + sd;
+    }
+    return key;
+}
+
+std::vector<sbi_gen::SliceLoadLevelInformation>
+slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
+                 const std::map<std::string, SliceQuota>& quotas,
+                 const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter) {
+    std::set<std::string> wanted;
+    if (snssai_filter.has_value()) {
+        for (const auto& s : *snssai_filter) {
+            wanted.insert(slice_key(s));
+        }
+    }
+    struct State {
+        sbi_gen::Snssai snssai;
+        std::optional<std::int64_t> ues;
+        std::optional<std::int64_t> pdu_sessions;
+        double load_sum = 0.0;
+        std::size_t samples = 0;
+    };
+    std::map<std::string, State> by_slice;
+
+    // A report item that does not parse is skipped, never guessed at.
+    const auto take_item = [&](const nlohmann::json& item) {
+        if (!item.is_object() || !item.contains("eventFilter") ||
+            !item.contains("sliceStautsInfo")) {
+            return;
+        }
+        sbi_gen::Snssai snssai;
+        try {
+            snssai = item.at("eventFilter").get<sbi_gen::Snssai>();
+        } catch (const nlohmann::json::exception&) {
+            return;
+        }
+        const auto key = slice_key(snssai);
+        if (!wanted.empty() && !wanted.contains(key)) {
+            return;
+        }
+        const auto quota = quotas.find(key);
+        if (quota == quotas.end() ||
+            (quota->second.max_ues <= 0 && quota->second.max_pdu_sessions <= 0)) {
+            return; // no maximum to measure against: no load level
+        }
+        const auto& status = item.at("sliceStautsInfo");
+        const auto number = [&](const char* group,
+                                const char* field) -> std::optional<std::int64_t> {
+            if (status.contains(group) && status.at(group).is_object() &&
+                status.at(group).contains(field) &&
+                status.at(group).at(field).is_number_integer()) {
+                return status.at(group).at(field).get<std::int64_t>();
+            }
+            return std::nullopt;
+        };
+        const auto ues = number("reachedNumUes", "numericValNumUes");
+        const auto pdus = number("reachedNumPduSess", "numericValNumPduSess");
+        if (!ues.has_value() && !pdus.has_value()) {
+            return;
+        }
+        auto [it, inserted] = by_slice.try_emplace(key);
+        State& st = it->second;
+        if (inserted) {
+            st.snssai = snssai;
+        }
+        if (ues.has_value()) {
+            st.ues = *ues;
+        }
+        if (pdus.has_value()) {
+            st.pdu_sessions = *pdus;
+        }
+        double load = 0.0;
+        if (st.ues.has_value() && quota->second.max_ues > 0) {
+            load = std::max(load, static_cast<double>(*st.ues) / quota->second.max_ues);
+        }
+        if (st.pdu_sessions.has_value() && quota->second.max_pdu_sessions > 0) {
+            load = std::max(load,
+                            static_cast<double>(*st.pdu_sessions) / quota->second.max_pdu_sessions);
+        }
+        st.load_sum += std::min(load, 1.0) * 100.0;
+        ++st.samples;
+    };
+
+    for (const auto& report : sac_event_reports) {
+        if (!report.is_object()) {
+            continue;
+        }
+        if (report.contains("report")) {
+            take_item(report.at("report"));
+        }
+        if (report.contains("additionReports") && report.at("additionReports").is_array()) {
+            for (const auto& item : report.at("additionReports")) {
+                take_item(item);
+            }
+        }
+    }
+
+    std::vector<sbi_gen::SliceLoadLevelInformation> out;
+    for (auto& [key, st] : by_slice) {
+        if (st.samples == 0) {
+            continue;
+        }
+        sbi_gen::SliceLoadLevelInformation info;
+        info.loadLevelInformation =
+            static_cast<std::int64_t>(std::lround(st.load_sum / static_cast<double>(st.samples)));
+        info.snssais = {st.snssai};
+        out.push_back(std::move(info));
     }
     return out;
 }

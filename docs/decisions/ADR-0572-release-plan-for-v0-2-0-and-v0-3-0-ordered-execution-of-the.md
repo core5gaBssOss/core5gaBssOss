@@ -192,8 +192,15 @@ v0.3.0 item 1:
 - Not done: the lab N6 route, IP forwarding and NAT for the end-to-end ping, and the ping itself.
 - The architecture diagram and status docs were brought up to date in ADR-0648.
 
+Update 2026-11-30 (user decision): v0.2.0 was cut from `main` with the UPF PRs #98-#101
+and published for the media the same day (tag v0.2.0, #103). NWDAF analytics coverage becomes the v0.3.0 headline, ahead of the
+items above. The NWDAF serves 3 of the 23 R19 analytics IDs. The first one added is
+SLICE_LOAD_LEVEL (ADR-0649), because its NSACF input is already delivered. The next NWDAF-enabling
+PR makes the AMF deliver its Namf_EventExposure notifications, which UE_MOBILITY and
+UE_COMMUNICATION need.
+
 Update 2026-11-30, v0.3.0 item 1, lab part: the UPF container's N6 route, IP forwarding and NAT
-(ADR-0650, open PR). With the UPF PRs #98-#101 (merged, in v0.2.0) this is everything the end-to-end ping needs; the
+(ADR-0650, #105, merged). With the UPF PRs #98-#101 (merged, in v0.2.0) this is everything the end-to-end ping needs; the
 ping is not run yet.
 
 Update 2026-12-01, v0.3.0 NWDAF headline: the AMF now delivers its Namf_EventExposure notifications
