@@ -109,6 +109,7 @@
 #include "TS29518_Namf_MBSBroadcast.hpp"
 #include "TS29518_Namf_MBSCommunication.hpp"
 #include "TS29518_Namf_MT.hpp"
+#include "event_exposure.hpp"
 #include "li_poi.hpp"
 #include "nas_alg_provider/loader.hpp"
 #include "nf_config/nf_config.hpp"
@@ -1463,6 +1464,21 @@ int main() {
         li_poi = std::make_unique<amf::LiPoi>(std::move(poi_cfg));
         li_poi->start();
     }
+    // Namf_EventExposure_Notify (ADR-0651): delivers to the subscriptions in amf_event_subs and
+    // amf_set_event_subs from the NGAP registration/deregistration/mobility paths. Declared before
+    // ngap_thread and destroyed after its join below. The queue bound is a resource limit, not
+    // operator policy (REVIEW-5ae0ef1 SUS-02): a full queue drops the event with a warning.
+    constexpr std::size_t kEventNotifyQueueCapacity = 1024;
+    amf::EventExposureNotifier event_notifier(amf_event_subs,
+                                              amf_set_event_subs,
+                                              sbi_core::http2::TlsConfig{
+                                                  .cert_path = CERTS_DIR "/amf/cert.pem",
+                                                  .key_path = CERTS_DIR "/amf/key.pem",
+                                                  .ca_path = CERTS_DIR "/ca/ca.crt",
+                                              },
+                                              amf_instance_id,
+                                              kEventNotifyQueueCapacity);
+
     // NGAP/N2 (SCTP), its own dedicated thread -- see docs/DECISIONS.md ADR-0030/ADR-0031.
     // ngap_bind_address/ngap_bind_port default (config/amf.json) to 127.0.0.5:38412, matching
     // simulators/ransim/config/gnb.yaml's pre-agreed AMF target exactly (ADR-0016) -- now a real
@@ -1494,7 +1510,8 @@ int main() {
                             amf_region_id,
                             amf_set_id,
                             amf_pointer,
-                            li_poi.get());
+                            li_poi.get(),
+                            &event_notifier);
 
     server.start();
     spdlog::info("amf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

@@ -1,0 +1,108 @@
+#pragma once
+
+// Namf_EventExposure_Notify (TS 23.502 V19.9.0 5.2.2.3.4, TS 29.518 V19.8.0 5.3.2.4.1; callback
+// onEventReport of TS29518_Namf_EventExposure.yaml, body AmfEventNotification, 204 expected).
+// ADR-0651. Until this, the AMF stored Namf_EventExposure subscriptions and never notified them
+// (subscriptions.hpp's disclosed gap). Three UE events are delivered, from the NGAP paths that
+// already host the LI hooks:
+//   - registration (REGISTRATION ACCEPT sent): REGISTRATION_STATE_REPORT (rmState REGISTERED) and
+//     LOCATION_REPORT (the UplinkNASTransport's UserLocationInformation);
+//   - deregistration (UE-originated, ADR-0393): REGISTRATION_STATE_REPORT (DEREGISTERED);
+//   - location change (PathSwitchRequest acknowledged, HandoverNotify): LOCATION_REPORT.
+// They are the AMF inputs of TS 23.288 V19.7.0 Table 6.7.2.2-1 (UE mobility: SUPI, the TA or cell
+// the UE enters, timestamp) and the MM registration state the NWDAF and DCCF consume.
+//
+// Disclosed, not implemented (each listed in ADR-0651):
+//   - targets: anyUE, supi and includeSupiList are matched; groupId is not (needs the UDM's group
+//     membership), gpsi/pei-only subscriptions are not; excludeSupiList is honoured.
+//   - triggers: ONE_TIME (also when options is absent, TS 29.518 6.2.6.2.2 options: "absence ...
+//   shall be
+//     interpreted as ONE_TIME") and CONTINUOUS. PERIODIC is stored and never reported.
+//   - immediateFlag / the ONE_TIME LOCATION_REPORT "current location after the subscription" are
+//     not sent: the AMF keeps no per-UE last-known location outside the LI POI.
+//   - event filters (areaList, locationFilterList, ...) are ignored: every matching event reports.
+//   - NR location only; an E-UTRA or non-3GPP location is not reported.
+//   - subscription-change notifications (SUBSCRIPTION_ID_CHANGE/ADDITION) need a second AMF.
+
+#include "sbi_core/http2_client.hpp"
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#include "TS26510_CommonData_grp.hpp"
+#include "li_core/xiri.hpp"
+#include "subscriptions.hpp"
+
+namespace amf {
+
+struct UeEvent {
+    enum class Kind { Registered, Deregistered, LocationChanged };
+    Kind kind = Kind::Registered;
+    std::string supi;
+    std::optional<sbi_gen::UserLocation> location; // NR only, see to_sbi_user_location
+    std::chrono::system_clock::time_point at;
+};
+
+// TS 29.571 NrLocation from the NGAP UserLocationInformation the LI code already decodes
+// (li_location.hpp). nullopt for an E-UTRA-only location (not reported, disclosed above).
+std::optional<sbi_gen::UserLocation> to_sbi_user_location(const li_core::xiri::UserLocation& uli);
+
+// What one subscription produces for one event. `reports_sent` is how many reports this
+// subscription has already produced; `last` is set when this report exhausts it (ONE_TIME, or
+// CONTINUOUS reaching maxReports), which the caller turns into removing the subscription.
+// nullopt when the subscription does not cover this UE or this event, or has expired.
+std::optional<sbi_gen::AmfEventNotification>
+build_notification(const sbi_gen::AmfEventSubscription& sub,
+                   const UeEvent& event,
+                   std::int64_t reports_sent,
+                   const std::string& amf_instance_id,
+                   bool& last);
+
+// Delivers notifications off the NGAP threads: one worker thread, bounded queue (REVIEW-5ae0ef1
+// SUS-02). A full queue drops the event with a warning, never blocks the NGAP procedure. The
+// notification carries no access token: TS 33.501 13.4.1.0 exempts notifications.
+class EventExposureNotifier {
+public:
+    EventExposureNotifier(AmfEventSubscriptionStore& subscriptions,
+                          AmfEventSubscriptionStore& set_subscriptions,
+                          sbi_core::http2::TlsConfig client_tls,
+                          std::string amf_instance_id,
+                          std::size_t queue_capacity);
+    EventExposureNotifier(const EventExposureNotifier&) = delete;
+    EventExposureNotifier& operator=(const EventExposureNotifier&) = delete;
+    ~EventExposureNotifier();
+
+    void on_event(UeEvent event);
+
+private:
+    void run(std::stop_token st);
+    void deliver(const UeEvent& event);
+    void deliver_from(AmfEventSubscriptionStore& store, const UeEvent& event);
+
+    AmfEventSubscriptionStore& subscriptions_;
+    AmfEventSubscriptionStore& set_subscriptions_;
+    sbi_core::http2::Client client_;
+    const std::string amf_instance_id_;
+    const std::size_t capacity_;
+    // Reports already sent per subscription id (ids are unique across the two stores: their
+    // prefixes differ). Touched only on the worker thread.
+    std::unordered_map<std::string, std::int64_t> reports_sent_;
+
+    std::mutex mutex_;
+    std::condition_variable_any cv_;
+    std::deque<UeEvent> queue_;
+    std::jthread thread_; // last member: started after, and joined before, the others
+};
+
+} // namespace amf

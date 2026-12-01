@@ -1,0 +1,176 @@
+// ADR-0651: the AMF's Namf_EventExposure_Notify report builder (nfs/amf/src/event_exposure.cpp),
+// checked against TS 29.518 V19.8.0 6.2.6.2.2-6.2.6.2.8 and the TS29518_Namf_EventExposure.yaml
+// AmfEventNotification shape. The delivery path (NGAP registration -> POST to eventNotifyUri) is
+// tested end to end in tests/integration/test_amf_ngap_handover.cpp
+// (AmfNgapTestGnb.RegistrationIsNotifiedToNamfEventExposureSubscribers).
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+
+#include "event_exposure.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using nlohmann::json;
+
+constexpr const char* kSupi = "imsi-999700000000001";
+constexpr const char* kAmfId = "00000000-0000-4000-8000-0000000000aa";
+
+sbi_gen::AmfEventSubscription subscription(const json& extra) {
+    json j = {{"eventList",
+               json::array({json{{"type", "REGISTRATION_STATE_REPORT"}},
+                            json{{"type", "LOCATION_REPORT"}}})},
+              {"eventNotifyUri", "https://127.0.0.1:19996/amf-ee"},
+              {"notifyCorrelationId", "corr-1"},
+              {"nfId", "00000000-0000-4000-8000-0000000000bb"}};
+    j.update(extra);
+    return j.get<sbi_gen::AmfEventSubscription>();
+}
+
+amf::UeEvent registered(bool with_location) {
+    amf::UeEvent ev;
+    ev.kind = amf::UeEvent::Kind::Registered;
+    ev.supi = kSupi;
+    ev.at = std::chrono::system_clock::now();
+    if (with_location) {
+        li_core::xiri::UserLocation uli;
+        li_core::xiri::NrLocation nr;
+        nr.tai.plmn = {"999", "70"};
+        nr.tai.tac = {0x00, 0x00, 0x01};
+        nr.ncgi.plmn = {"999", "70"};
+        nr.ncgi.nr_cell_id = 0x000000010;
+        uli.nr = nr;
+        ev.location = amf::to_sbi_user_location(uli);
+    }
+    return ev;
+}
+
+TEST(AmfEventExposure, RegistrationOfASubscribedUeReportsRmStateAndNrLocation) {
+    bool last = false;
+    const auto n = amf::build_notification(
+        subscription({{"supi", kSupi}, {"options", {{"trigger", "CONTINUOUS"}}}}),
+        registered(true),
+        0,
+        kAmfId,
+        last);
+    ASSERT_TRUE(n.has_value());
+    EXPECT_FALSE(last);
+    const json j = *n;
+    EXPECT_EQ(j.at("notifyCorrelationId"), "corr-1");
+    EXPECT_EQ(j.at("amfId"), kAmfId);
+    ASSERT_EQ(j.at("reportList").size(), 2U);
+    const auto& rm = j.at("reportList").at(0);
+    EXPECT_EQ(rm.at("type"), "REGISTRATION_STATE_REPORT");
+    EXPECT_EQ(rm.at("supi"), kSupi);
+    EXPECT_TRUE(rm.at("state").at("active").get<bool>());
+    EXPECT_EQ(rm.at("rmInfoList").at(0).at("rmState"), "REGISTERED");
+    EXPECT_EQ(rm.at("rmInfoList").at(0).at("accessType"), "3GPP_ACCESS");
+    EXPECT_FALSE(rm.contains("anyUe")) << "anyUe is only for bulk subscriptions";
+    const auto& loc = j.at("reportList").at(1);
+    EXPECT_EQ(loc.at("type"), "LOCATION_REPORT");
+    const auto& nr = loc.at("location").at("nrLocation");
+    EXPECT_EQ(nr.at("tai").at("plmnId").at("mcc"), "999");
+    EXPECT_EQ(nr.at("tai").at("plmnId").at("mnc"), "70");
+    EXPECT_EQ(nr.at("tai").at("tac"), "000001");
+    EXPECT_EQ(nr.at("ncgi").at("nrCellId"), "000000010");
+    EXPECT_FALSE(j.at("reportList").at(0).contains("subscriptionId"))
+        << "subscriptionId is only for an AMF-change notification (Table 6.2.6.2.5-1)";
+}
+
+TEST(AmfEventExposure, AbsentOptionsMeansOneTimeAndEndsTheSubscription) {
+    bool last = false;
+    const auto n = amf::build_notification(
+        subscription({{"supi", kSupi}}), registered(false), 0, kAmfId, last);
+    ASSERT_TRUE(n.has_value());
+    EXPECT_TRUE(last);
+    const json j = *n;
+    ASSERT_EQ(j.at("reportList").size(), 1U) << "no location, so no LOCATION_REPORT";
+    EXPECT_FALSE(j.at("reportList").at(0).at("state").at("active").get<bool>());
+}
+
+TEST(AmfEventExposure, AnyUeSubscriptionMarksTheReportAndHonoursTheExcludeList) {
+    bool last = false;
+    auto n = amf::build_notification(
+        subscription({{"anyUE", true}, {"options", {{"trigger", "CONTINUOUS"}}}}),
+        registered(false),
+        0,
+        kAmfId,
+        last);
+    ASSERT_TRUE(n.has_value());
+    EXPECT_TRUE(json(*n).at("reportList").at(0).at("anyUe").get<bool>());
+
+    n = amf::build_notification(subscription({{"anyUE", true},
+                                              {"excludeSupiList", json::array({kSupi})},
+                                              {"options", {{"trigger", "CONTINUOUS"}}}}),
+                                registered(false),
+                                0,
+                                kAmfId,
+                                last);
+    EXPECT_FALSE(n.has_value());
+}
+
+TEST(AmfEventExposure, OtherUeAndUnsupportedTriggersProduceNothing) {
+    bool last = false;
+    EXPECT_FALSE(
+        amf::build_notification(
+            subscription({{"supi", "imsi-999700000000099"}}), registered(true), 0, kAmfId, last)
+            .has_value());
+    EXPECT_FALSE(amf::build_notification(
+                     subscription({{"supi", kSupi},
+                                   {"options", {{"trigger", "PERIODIC"}, {"repPeriod", 60}}}}),
+                     registered(true),
+                     0,
+                     kAmfId,
+                     last)
+                     .has_value());
+}
+
+TEST(AmfEventExposure, MaxReportsCountsDownAndTheLastReportIsInactive) {
+    const auto sub = subscription(
+        {{"supi", kSupi}, {"options", {{"trigger", "CONTINUOUS"}, {"maxReports", 2}}}});
+    bool last = false;
+    auto n = amf::build_notification(sub, registered(false), 0, kAmfId, last);
+    ASSERT_TRUE(n.has_value());
+    EXPECT_FALSE(last);
+    EXPECT_EQ(json(*n).at("reportList").at(0).at("state").at("remainReports"), 1);
+    n = amf::build_notification(sub, registered(false), 1, kAmfId, last);
+    ASSERT_TRUE(n.has_value());
+    EXPECT_TRUE(last);
+    EXPECT_EQ(json(*n).at("reportList").at(0).at("state").at("remainReports"), 0);
+    EXPECT_FALSE(json(*n).at("reportList").at(0).at("state").at("active").get<bool>());
+}
+
+TEST(AmfEventExposure, ExpiredSubscriptionIsReportedForRemoval) {
+    bool last = false;
+    const auto n = amf::build_notification(
+        subscription(
+            {{"supi", kSupi},
+             {"options", {{"trigger", "CONTINUOUS"}, {"expiry", "2020-01-01T00:00:00Z"}}}}),
+        registered(false),
+        0,
+        kAmfId,
+        last);
+    EXPECT_FALSE(n.has_value());
+    EXPECT_TRUE(last);
+}
+
+TEST(AmfEventExposure, DeregistrationReportsOnlyTheRmState) {
+    amf::UeEvent ev = registered(true);
+    ev.kind = amf::UeEvent::Kind::Deregistered;
+    bool last = false;
+    const auto n = amf::build_notification(
+        subscription({{"supi", kSupi}, {"options", {{"trigger", "CONTINUOUS"}}}}),
+        ev,
+        0,
+        kAmfId,
+        last);
+    ASSERT_TRUE(n.has_value());
+    const json j = *n;
+    ASSERT_EQ(j.at("reportList").size(), 1U);
+    EXPECT_EQ(j.at("reportList").at(0).at("rmInfoList").at(0).at("rmState"), "DEREGISTERED");
+}
+
+} // namespace

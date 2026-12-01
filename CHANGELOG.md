@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- AMF: Namf_EventExposure_Notify. Subscribers of REGISTRATION_STATE_REPORT and LOCATION_REPORT
+  are notified at registration, UE-originated deregistration, path switch and handover, with the
+  NR TAI and cell (TS 23.502 4.15.4.2, TS 29.518 5.3.2.4). This is the AMF input of NWDAF UE
+  mobility analytics. groupId targets, PERIODIC and the other event types are not done yet
+  ([ADR-0651](docs/decisions/ADR-0651-amf-namf-eventexposure-notify-registration-deregistration.md)).
 - NWDAF: SLICE_LOAD_LEVEL analytics (TS 23.288 6.3). The NSACF's per-slice counts of registered
   UEs and established PDU sessions are collected through the DCCF; the load level is the mean
   percentage of the slice's configured quota, exposed over Nnwdaf_AnalyticsInfo and

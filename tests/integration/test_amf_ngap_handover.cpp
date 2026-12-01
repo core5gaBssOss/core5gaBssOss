@@ -937,6 +937,144 @@ TEST(AmfNgapTestGnb, RegistrationAndPduSessionReachNsacf) {
         << "the report must count the UE this test registered";
 }
 
+// ADR-0651: Namf_EventExposure_Notify (TS 23.502 5.2.2.3.4, TS 29.518 5.3.2.4.1). A consumer that
+// subscribed to REGISTRATION_STATE_REPORT and LOCATION_REPORT for this SUPI is notified when the
+// UE registers over NGAP, at the eventNotifyUri it gave, with an AmfEventNotification carrying its
+// notifyCorrelationId, rmState REGISTERED and the NR location from the UplinkNASTransport. Until
+// ADR-0651 the AMF stored such subscriptions and never notified them. This is the AMF input of
+// TS 23.288 Table 6.7.2.2-1 (UE mobility analytics).
+TEST(AmfNgapTestGnb, RegistrationIsNotifiedToNamfEventExposureSubscribers) {
+    boost::asio::io_context receiver_ioc;
+    sbi_core::http2::TlsConfig receiver_tls{
+        .cert_path = CERTS_DIR "/hello-nf/cert.pem",
+        .key_path = CERTS_DIR "/hello-nf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    };
+    sbi_core::http2::Server receiver(receiver_ioc, "127.0.0.1", 19996, receiver_tls);
+
+    std::mutex notifications_mutex;
+    std::vector<json> notifications;
+    receiver.add_route("POST",
+                       "/amf-ee",
+                       [&notifications_mutex, &notifications](const sbi_core::http2::Request& req) {
+                           std::lock_guard<std::mutex> lock(notifications_mutex);
+                           notifications.push_back(json::parse(req.body));
+                           sbi_core::http2::Response resp;
+                           resp.status = 204;
+                           return resp;
+                       });
+    receiver.start();
+    std::thread receiver_thread([&receiver_ioc] { receiver_ioc.run(); });
+    // ADR-0617: see RegistrationAndPduSessionReachNsacf.
+    struct StopReceiver {
+        boost::asio::io_context& ioc;
+        std::thread& thread;
+        ~StopReceiver() {
+            ioc.stop();
+            if (thread.joinable()) {
+                thread.join();
+            }
+        }
+    } stop_receiver{receiver_ioc, receiver_thread};
+
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_GT(nrf.pid(), 0);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    ASSERT_GT(udr.pid(), 0);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    ASSERT_GT(udm.pid(), 0);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    ASSERT_GT(ausf.pid(), 0);
+    nf_test::SpawnedProcess amf(AMF_PATH);
+    ASSERT_GT(amf.pid(), 0);
+
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe}));
+
+    // Subscribe before the UE registers. Retried until the AMF's SBI server answers (it starts
+    // after the NGAP listener; ADR-0617 deadline style, 30 s).
+    {
+        auto client = make_client();
+        nf_test::attach_test_tokens(client);
+        sbi_core::http2::ClientRequest sub_req;
+        sub_req.method = "POST";
+        sub_req.url = "https://127.0.0.1:7778/namf-evts/v1/subscriptions";
+        sub_req.headers.emplace("content-type", "application/json");
+        sub_req.body =
+            json{{"subscription",
+                  json{{"eventList",
+                        json::array({json{{"type", "REGISTRATION_STATE_REPORT"}},
+                                     json{{"type", "LOCATION_REPORT"}}})},
+                       {"eventNotifyUri", "https://127.0.0.1:19996/amf-ee"},
+                       {"notifyCorrelationId", "nwdaf-ue-mobility-1"},
+                       {"nfId", "00000000-0000-4000-8000-0000000000bb"},
+                       {"supi", nf_test::kTestSupi},
+                       {"options", json{{"trigger", "CONTINUOUS"}, {"maxReports", 10}}}}}}
+                .dump();
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        long status = 0;
+        std::string body;
+        while (std::chrono::steady_clock::now() < deadline) {
+            auto sub_resp = client.send(sub_req);
+            if (sub_resp.has_value()) {
+                status = sub_resp->status;
+                body = sub_resp->body;
+                if (status == 201) {
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+        ASSERT_EQ(status, 201) << body;
+    }
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kSourceGnbId));
+
+    constexpr std::uint32_t kUeRanId = 1;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kUeRanId, ue));
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::chrono::steady_clock::now() < deadline) {
+        {
+            std::lock_guard<std::mutex> lock(notifications_mutex);
+            if (!notifications.empty()) {
+                break;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    std::lock_guard<std::mutex> lock(notifications_mutex);
+    ASSERT_FALSE(notifications.empty())
+        << "the AMF never sent Namf_EventExposure_Notify for the registration";
+    const auto& n = notifications.front();
+    EXPECT_EQ(n.at("notifyCorrelationId").get<std::string>(), "nwdaf-ue-mobility-1");
+    EXPECT_TRUE(n.contains("amfId"));
+    const auto& reports = n.at("reportList");
+    bool saw_rm = false;
+    bool saw_location = false;
+    for (const auto& r : reports) {
+        EXPECT_EQ(r.at("supi").get<std::string>(), nf_test::kTestSupi);
+        EXPECT_TRUE(r.at("state").at("active").get<bool>());
+        EXPECT_TRUE(r.contains("timeStamp"));
+        if (r.at("type") == "REGISTRATION_STATE_REPORT") {
+            saw_rm = true;
+            EXPECT_EQ(r.at("rmInfoList").at(0).at("rmState").get<std::string>(), "REGISTERED");
+        } else if (r.at("type") == "LOCATION_REPORT") {
+            saw_location = true;
+            const auto& nr = r.at("location").at("nrLocation");
+            EXPECT_TRUE(nr.at("tai").contains("tac"));
+            EXPECT_EQ(nr.at("ncgi").at("nrCellId").get<std::string>().size(), 9U);
+        }
+    }
+    EXPECT_TRUE(saw_rm) << n.dump();
+    EXPECT_TRUE(saw_location) << "the test gNB's UplinkNASTransport carries an NR "
+                                 "UserLocationInformation; "
+                              << n.dump();
+}
+
 // ADR-0278: NSAC is now ENFORCED, not just reported. A UE whose slice NSACF refuses is sent a real
 // RegistrationReject instead of a RegistrationAccept, and is never counted as registered.
 //
