@@ -63,10 +63,12 @@ Specs, local copies: TS 23.288 V19.7.0 clause 6.3; TS 29.520 (REL-19 YAML)
     sent: `eventNotifications` has `minItems: 1`.
   - Without a threshold, a tick with no slice data says `UNAVAILABLE_DATA`.
   - The NWDAF profile's `eventIds` lists SLICE_LOAD_LEVEL.
-- **Config.** `slice_quotas` and `nsacf_report_period_seconds` are added to `config/nwdaf.json`,
-  the compose lab and the Helm chart, with the NSACF's own two lab slices. The GUI schema is
-  updated, since it rejects unknown keys. Both keys are optional: without quotas, no NSACF
-  collection is opened. With quotas, the period is required.
+- **Config.** `data_collection.slice_quotas` and `data_collection.nsacf_report_period_seconds`
+  are both optional: without quotas, no NSACF collection is opened and SLICE_LOAD_LEVEL answers
+  404 as before. With quotas, the period is required. This PR ships the code with the feature off
+  in every shipped config, because CONTRIBUTING.md allows one area per PR. Two follow-up PRs turn
+  it on: the GUI config schema (`area/gui`, which rejects unknown keys), then `config/nwdaf.json`,
+  the compose lab and the Helm chart with the NSACF's own two lab slices (`area/automation-deploy`).
 
 **Verification.**
 
