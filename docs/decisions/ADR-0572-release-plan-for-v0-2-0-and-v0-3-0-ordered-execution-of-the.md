@@ -195,3 +195,7 @@ v0.3.0 item 1:
 Update 2026-11-30, v0.3.0 item 1, lab part: the UPF container's N6 route, IP forwarding and NAT
 (ADR-0650, open PR). With the UPF PRs #98-#101 (merged, in v0.2.0) this is everything the end-to-end ping needs; the
 ping is not run yet.
+
+Update 2026-12-01, v0.3.0 NWDAF headline: the AMF now delivers its Namf_EventExposure notifications
+(ADR-0651, open PR): registration state and NR location, the AMF input UE_MOBILITY needs (TS 23.288
+Table 6.7.2.2-1). The NWDAF UE_MOBILITY analytic itself is the next PR, with its own procedure list.

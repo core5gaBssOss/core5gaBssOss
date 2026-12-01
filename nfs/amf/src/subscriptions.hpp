@@ -5,6 +5,8 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29518_Namf_MBSBroadcast.hpp"
@@ -37,6 +39,10 @@
 // changes this lab build cannot produce (no NGAP/N2, no multi-AMF deployment). Subscriptions are
 // stored and can be created/removed correctly; nothing notifies them. Not silently omitted -- there
 // is currently no honest way to test delivery without fabricating a trigger.
+//
+// Update (ADR-0651): the Namf_EventExposure subscriptions (both stores) are now notified, from
+// the NGAP registration, deregistration, PathSwitchRequest and HandoverNotify paths -- see
+// event_exposure.hpp for what is and is not covered. The other three stores still only store.
 
 namespace amf {
 
@@ -69,6 +75,13 @@ public:
         }
         it->second = std::move(value);
         return true;
+    }
+
+    // A copy of every (id, value), for the Namf_EventExposure notifier (event_exposure.hpp), which
+    // must not hold the store's lock across an outbound HTTP call.
+    std::vector<std::pair<std::string, T>> snapshot() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return {items_.begin(), items_.end()};
     }
 
     bool remove(const std::string& id) {

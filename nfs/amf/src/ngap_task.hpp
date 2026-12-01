@@ -24,8 +24,9 @@
 // ADR-0030's libs/ngap-core.
 
 namespace amf {
+class EventExposureNotifier; // src/event_exposure.hpp (ADR-0651)
 class LiPoi; // src/li_poi.hpp -- the AMF's LI IRI-POI (ADR-0377); nullptr when LI is disabled
-}
+} // namespace amf
 
 namespace amf::ngap {
 
@@ -152,11 +153,16 @@ void run_ngap_lifecycle(const std::string& bind_address,
                         std::uint8_t amf_region_id,
                         std::uint16_t amf_set_id,
                         std::uint8_t amf_pointer,
-                        LiPoi* li_poi);
+                        LiPoi* li_poi,
+                        EventExposureNotifier* event_notifier);
 
 // The process's LI IRI-POI as published by run_ngap_lifecycle (nullptr when LI is disabled), for
 // the NGAP handlers outside ngap_task.cpp that host an LI hook (ngap_handover.cpp's
 // HandoverNotify, ADR-0440). Read-only after run_ngap_lifecycle entry.
 LiPoi* li_poi();
+
+// The process's Namf_EventExposure notifier (ADR-0651), published the same way as li_poi() for
+// ngap_handover.cpp's HandoverNotify hook. Never nullptr once run_ngap_lifecycle has started.
+EventExposureNotifier* event_notifier();
 
 } // namespace amf::ngap

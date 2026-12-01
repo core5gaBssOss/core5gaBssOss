@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- AMF: Namf_EventExposure_Notify. Subscribers of REGISTRATION_STATE_REPORT and LOCATION_REPORT
+  are notified at registration, UE-originated deregistration, path switch and handover, with the
+  NR TAI and cell (TS 23.502 4.15.4.2, TS 29.518 5.3.2.4). This is the AMF input of NWDAF UE
+  mobility analytics. groupId targets, PERIODIC and the other event types are not done yet
+  ([ADR-0651](docs/decisions/ADR-0651-amf-namf-eventexposure-notify-registration-deregistration.md)).
 - Lab N6 for the UPF: the container routes the UE pool to `upf-tun0`, forwards IP and source-NATs
   on egress (`deploy/docker/upf-entrypoint.sh`, `UPF_N6_UE_POOL`), so a UE's traffic can leave and
   return. The end-to-end ping is not measured yet

@@ -23,6 +23,7 @@
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "amf_ue_id_index_store.hpp"
+#include "event_exposure.hpp"
 #include "gnb_association_registry.hpp"
 #include "li_location.hpp"
 #include "li_poi.hpp"
@@ -175,6 +176,28 @@ std::atomic<unsigned long> g_next_amf_ue_ngap_id{1};
 // pattern: the POI is process-lifetime singleton state, exactly like that allocator. Read only on
 // the NGAP task thread(s); set before any association is accepted.
 LiPoi* g_li_poi = nullptr;
+
+// ADR-0651: the Namf_EventExposure notifier, published like g_li_poi above. Its on_event only
+// queues (bounded), so calling it from an NGAP procedure never waits on a consumer.
+EventExposureNotifier* g_event_notifier = nullptr;
+
+// Queues one UE event for the Namf_EventExposure subscribers. `uli` is the message's decoded
+// UserLocationInformation, if any (only an NR location is reported).
+void notify_ue_event(UeEvent::Kind kind,
+                     const std::string& supi,
+                     const std::optional<li_core::xiri::UserLocation>& uli) {
+    if (g_event_notifier == nullptr || supi.empty()) {
+        return;
+    }
+    UeEvent event;
+    event.kind = kind;
+    event.supi = supi;
+    event.at = std::chrono::system_clock::now();
+    if (uli.has_value()) {
+        event.location = to_sbi_user_location(*uli);
+    }
+    g_event_notifier->on_event(std::move(event));
+}
 
 // ADR-0394: real, coordinated shutdown for the NGAP task's own detached-thread-per-association
 // model (ADR-0030/ADR-0095). Found while testing ADR-0393: this AMF's per-association threads had
@@ -1271,6 +1294,11 @@ void handle_path_switch_request(ngap_core::SctpSocket& assoc,
                 g_li_poi->note_location(ctx->supi, *location);
             }
         }
+        // ADR-0651: Namf_EventExposure LOCATION_REPORT, the target cell after the path switch.
+        if (g_event_notifier != nullptr) {
+            notify_ue_event(
+                UeEvent::Kind::LocationChanged, ctx->supi, user_location_from_ies(container));
+        }
         if (g_li_poi != nullptr && g_li_poi->is_target(ctx->supi)) {
             if (const auto location = user_location_from_ies(container)) {
                 g_li_poi->report_location_update(ctx->supi, *location);
@@ -1792,9 +1820,12 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     //    AMFStartOfInterceptionWithRegisteredUE (6.2.2.2.5), and ordering it first means a warrant
     //    activated concurrently is caught by at least one of the two paths.
     const auto registration_location =
-        g_li_poi != nullptr
+        g_li_poi != nullptr || g_event_notifier != nullptr
             ? user_location_from_ies(msg.value.choice.UplinkNASTransport.protocolIEs)
             : std::nullopt;
+    // ADR-0651: Namf_EventExposure REGISTRATION_STATE_REPORT (REGISTERED) and LOCATION_REPORT, at
+    // the same point as the LI Registration hook (REGISTRATION ACCEPT sent).
+    notify_ue_event(UeEvent::Kind::Registered, auth_state.supi, registration_location);
     if (g_li_poi != nullptr) {
         g_li_poi->note_registered(auth_state.supi, guti, registration_location);
     }
@@ -2593,6 +2624,9 @@ void handle_uplink_nas_transport_deregistration(const PeerEndpoints& peers,
         g_li_poi->note_deregistered(auth_state.supi);
     }
 
+    // ADR-0651: Namf_EventExposure REGISTRATION_STATE_REPORT (DEREGISTERED).
+    notify_ue_event(UeEvent::Kind::Deregistered, auth_state.supi, std::nullopt);
+
     // LI IRI-POI hooks. No-op unless LI is enabled and this SUPI is a provisioned target.
     if (g_li_poi != nullptr && g_li_poi->is_target(auth_state.supi)) {
         const auto location =
@@ -3211,6 +3245,10 @@ LiPoi* li_poi() {
     return g_li_poi;
 }
 
+EventExposureNotifier* event_notifier() {
+    return g_event_notifier;
+}
+
 void run_ngap_lifecycle(const std::string& bind_address,
                         unsigned short bind_port,
                         const std::string& amf_instance_id,
@@ -3224,10 +3262,12 @@ void run_ngap_lifecycle(const std::string& bind_address,
                         std::uint8_t amf_region_id,
                         std::uint16_t amf_set_id,
                         std::uint8_t amf_pointer,
-                        LiPoi* li_poi) {
+                        LiPoi* li_poi,
+                        EventExposureNotifier* event_notifier) {
     // Publish the POI for the SMC-complete handler's Registration hook. Set before the accept
     // loop, so it is visible to every association thread. nullptr when LI is disabled.
     g_li_poi = li_poi;
+    g_event_notifier = event_notifier;
 
     ngap_core::SctpSocket listener;
     listener.bind_and_listen(bind_address, bind_port);

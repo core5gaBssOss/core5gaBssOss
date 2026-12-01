@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "aka_crypto/kdf.hpp"
+#include "event_exposure.hpp"
 #include "li_location.hpp"
 #include "li_poi.hpp"
 #include "ngap_core/ngap_codec.hpp"
@@ -1198,6 +1199,19 @@ void handle_handover_notify(ngap_core::SctpSocket& target_assoc,
         // ADR-0461: keep the POI's last-known location current for every UE.
         if (const auto location = user_location_from_ies(container)) {
             poi->note_location(ctx->supi, *location);
+        }
+    }
+    // ADR-0651: Namf_EventExposure LOCATION_REPORT, the target cell after HandoverNotify.
+    if (EventExposureNotifier* notifier = event_notifier(); notifier != nullptr) {
+        if (const auto location = user_location_from_ies(container)) {
+            if (auto sbi_location = to_sbi_user_location(*location)) {
+                UeEvent event;
+                event.kind = UeEvent::Kind::LocationChanged;
+                event.supi = ctx->supi;
+                event.location = std::move(sbi_location);
+                event.at = std::chrono::system_clock::now();
+                notifier->on_event(std::move(event));
+            }
         }
     }
     if (LiPoi* poi = li_poi(); poi != nullptr && poi->is_target(ctx->supi)) {
