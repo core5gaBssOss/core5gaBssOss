@@ -191,3 +191,7 @@ v0.3.0 item 1:
   downlink usage counting (ADR-0646, #100) and the userspace N3 uplink (ADR-0647, #101).
 - Not done: the lab N6 route, IP forwarding and NAT for the end-to-end ping, and the ping itself.
 - The architecture diagram and status docs were brought up to date in ADR-0648.
+
+Update 2026-11-30, v0.3.0 item 1, lab part: the UPF container's N6 route, IP forwarding and NAT
+(ADR-0650, open PR). With the UPF PRs #98-#101 (merged, in v0.2.0) this is everything the end-to-end ping needs; the
+ping is not run yet.

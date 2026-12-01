@@ -8,6 +8,13 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- Lab N6 for the UPF: the container routes the UE pool to `upf-tun0`, forwards IP and source-NATs
+  on egress (`deploy/docker/upf-entrypoint.sh`, `UPF_N6_UE_POOL`), so a UE's traffic can leave and
+  return. The end-to-end ping is not measured yet
+  ([ADR-0650](docs/decisions/ADR-0650-lab-n6-for-the-upf-ue-pool-routed-to-upf-tun0-ip-forwarding.md)).
+
 ## [0.2.0] - 2026-11-30
 
 The second tagged release. It records the month after v0.1.0 (2026-11-01 to 2026-11-30) and
