@@ -51,8 +51,17 @@
     "holder_heartbeat_seconds": 5,
     "nsacf_report_period_seconds": 60,
     "slice_quotas": [
-      {"sst": 1, "sd": "000001", "max_ues": 100, "max_pdus": 200},
-      {"sst": 2, "max_ues": 10, "max_pdus": 20}
+      {
+        "sst": 1,
+        "sd": "000001",
+        "max_ues": 100,
+        "max_pdus": 200
+      },
+      {
+        "sst": 2,
+        "max_ues": 10,
+        "max_pdus": 20
+      }
     ]
   },
   "fetch_buffer_ttl_seconds": 300,

@@ -198,3 +198,7 @@ items above. The NWDAF serves 3 of the 23 R19 analytics IDs. The first one added
 SLICE_LOAD_LEVEL (ADR-0649), because its NSACF input is already delivered. The next NWDAF-enabling
 PR makes the AMF deliver its Namf_EventExposure notifications, which UE_MOBILITY and
 UE_COMMUNICATION need.
+
+Update 2026-11-30, v0.3.0 item 1, lab part: the UPF container's N6 route, IP forwarding and NAT
+(ADR-0650, #105, merged). With the UPF PRs #98-#101 (merged, in v0.2.0) this is everything the end-to-end ping needs; the
+ping is not run yet.
