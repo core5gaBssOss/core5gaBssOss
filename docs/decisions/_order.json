@@ -610,6 +610,7 @@
   "ADR-0646-upf-counts-downlink-octets-in-the-urr-and-reports-uplink.md",
   "ADR-0647-upf-userspace-n3-uplink-g-pdus-on-the-advertised-address.md",
   "ADR-0648-architecture-diagram-refresh-nwdaf-mtlf-pcf-v2x-and-bss.md",
+  "ADR-0649-nwdaf-slice-load-level-analytics-from-the-nsacf-slice.md",
   "ADR-0650-lab-n6-for-the-upf-ue-pool-routed-to-upf-tun0-ip-forwarding.md"
  ],
  "split_commit": "0530e4f"

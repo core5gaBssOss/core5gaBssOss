@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: SLICE_LOAD_LEVEL analytics (TS 23.288 6.3). The NSACF's per-slice counts of registered
+  UEs and established PDU sessions are collected through the DCCF; the load level is the mean
+  percentage of the slice's configured quota, exposed over Nnwdaf_AnalyticsInfo and
+  Nnwdaf_EventsSubscription (with `loadLevelThreshold`). Statistics only; off until
+  `data_collection.slice_quotas` is configured
+  ([ADR-0649](docs/decisions/ADR-0649-nwdaf-slice-load-level-analytics-from-the-nsacf-slice.md)).
 - Lab N6 for the UPF: the container routes the UE pool to `upf-tun0`, forwards IP and source-NATs
   on egress (`deploy/docker/upf-entrypoint.sh`, `UPF_N6_UE_POOL`), so a UE's traffic can leave and
   return. The end-to-end ping is not measured yet

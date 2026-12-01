@@ -42,6 +42,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -156,5 +157,35 @@ energy_efficiency(const std::vector<nlohmann::json>& qos_mon_reports,
                   const std::optional<nlohmann::json>& snssai_filter,
                   const EnergyModel& model,
                   double window_seconds);
+
+// Slice load level analytics (TS 23.288 V19.7.0 clause 6.3, ADR-0649), statistics only.
+//
+// Input (Table 6.3.2A-2): "Current number of UEs registered in a NW slice -- NSACF" and "Current
+// number of PDU Sessions established in a NW slice -- NSACF", i.e. the NSACF's TS 29.536
+// SACEventReport notifications (NUM_OF_REGD_UES / NUM_OF_ESTD_PDU_SESSIONS) as the DCCF delivers
+// them. Each report carries `report` and optional `additionReports`; an item's `eventFilter` is the
+// S-NSSAI and its `sliceStautsInfo` (the spec's own spelling) carries
+// `reachedNumUes.numericValNumUes` or `reachedNumPduSess.numericValNumPduSess`.
+//
+// Output (TS 29.520 SliceLoadLevelInformation): one entry per S-NSSAI, `snssais` = [that S-NSSAI].
+// TS 29.520 defines LoadLevelInformation only as an integer; how it is derived is left to the
+// implementation, so here it is DEFINED as: after each report in the window, the slice's load is
+// max(UEs / maximum UEs, PDU sessions / maximum PDU sessions) x 100, using the latest UE and PDU
+// counts seen so far; the output is the mean of those values, rounded, capped at 100. The maxima
+// are the slice's admission quotas, configured on the NWDAF (the same numbers the NSACF enforces);
+// no NSACF API carries them. A slice with no configured quota, or no report in the window, is
+// omitted rather than reported as zero.
+struct SliceQuota {
+    std::int64_t max_ues = 0;          // 0: not configured
+    std::int64_t max_pdu_sessions = 0; // 0: not configured
+};
+
+// Key for a quota and for grouping: the S-NSSAI as "sst" or "sst-sd" (sd lower-case hex).
+std::string slice_key(const sbi_gen::Snssai& snssai);
+
+std::vector<sbi_gen::SliceLoadLevelInformation>
+slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
+                 const std::map<std::string, SliceQuota>& quotas,
+                 const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter);
 
 } // namespace nwdaf
