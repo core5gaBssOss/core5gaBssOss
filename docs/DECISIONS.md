@@ -616,6 +616,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0650](decisions/ADR-0650-lab-n6-for-the-upf-ue-pool-routed-to-upf-tun0-ip-forwarding.md) Lab N6 for the UPF: UE pool routed to upf-tun0, IP forwarding and source NAT in the UPF container
 - [0651](decisions/ADR-0651-amf-namf-eventexposure-notify-registration-deregistration.md) AMF Namf_EventExposure_Notify: registration, deregistration and location reports delivered to subscribers (NWDAF UE mobility input)
 - [0652](decisions/ADR-0652-nwdaf-ue-mobility-statistics-for-one-supi-from-the-amf-s.md) NWDAF UE_MOBILITY statistics for one SUPI from the AMF's location reports collected through the DCCF
+- [0657](decisions/ADR-0657-pfcp-ue-ip-address-ie-in-full-ipv6-address-ipv4v6-and-the.md) PFCP UE IP Address IE in full: IPv6 address, IPv4v6 and the prefix delegation and prefix length octets
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

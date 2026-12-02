@@ -210,3 +210,7 @@ Table 6.7.2.2-1). The NWDAF UE_MOBILITY analytic itself is the next PR, with its
 Update 2026-12-02, v0.3.0 NWDAF headline: the AMF event delivery merged (ADR-0651, #107). The NWDAF
 UE_MOBILITY analytic (ADR-0652, open PR) collects those location reports through the DCCF and
 serves statistics for one SUPI, so the NWDAF serves 5 of the 23 R19 analytics IDs once it merges.
+
+Update 2026-12-02, v0.3.0 item 2: the PFCP UE IP Address IE now carries IPv6 and IPv4v6 addresses
+(ADR-0657, open PR, `libs/pfcp-core` only). The SMF sending it and the UPF's IPv6 datapath are the
+next PRs; IPv6 user plane is still not usable.
