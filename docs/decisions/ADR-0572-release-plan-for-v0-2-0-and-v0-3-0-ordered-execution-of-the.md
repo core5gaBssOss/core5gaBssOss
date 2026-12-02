@@ -206,3 +206,7 @@ ping is not run yet.
 Update 2026-12-01, v0.3.0 NWDAF headline: the AMF now delivers its Namf_EventExposure notifications
 (ADR-0651, open PR): registration state and NR location, the AMF input UE_MOBILITY needs (TS 23.288
 Table 6.7.2.2-1). The NWDAF UE_MOBILITY analytic itself is the next PR, with its own procedure list.
+
+Update 2026-12-02, v0.3.0 NWDAF headline: the AMF event delivery merged (ADR-0651, #107). The NWDAF
+UE_MOBILITY analytic (ADR-0652, open PR) collects those location reports through the DCCF and
+serves statistics for one SUPI, so the NWDAF serves 5 of the 23 R19 analytics IDs once it merges.
