@@ -35,7 +35,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 
 | # | Component | Status |
 |---|---|---|
-| 14 | NWDAF (AnLF + MTLF) | ✅ Built (2026-11-30: SLICE_LOAD_LEVEL from the NSACF slice counts via the DCCF, statistics only, ADR-0649, open PR, since merged as #104; 2026-12-02: UE_MOBILITY for one SUPI from the AMF location reports via the DCCF, statistics only, ADR-0652, open PR) |
+| 14 | NWDAF (AnLF + MTLF) | ✅ Built (2026-11-30: SLICE_LOAD_LEVEL from the NSACF slice counts via the DCCF, statistics only, ADR-0649, open PR, since merged as #104; 2026-12-02: UE_MOBILITY for one SUPI from the AMF location reports via the DCCF, statistics only, ADR-0652, open PR; NETWORK_PERFORMANCE number of UEs per TA from the same reports, ADR-0653, open PR) |
 | 15 | DCCF | ✅ Built |
 | 16 | ADRF | ✅ Built |
 | 17 | MFAF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0637) |

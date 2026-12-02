@@ -1,4 +1,5 @@
-// ADR-0652: NWDAF UE_MOBILITY (TS 23.288 V19.7.0 6.7.2) end to end through the real NWDAF binary.
+// ADR-0652/ADR-0653: NWDAF UE_MOBILITY and NETWORK_PERFORMANCE (number of UEs) (TS 23.288
+// V19.7.0 6.7.2) end to end through the real NWDAF binary.
 //
 // The DCCF collection delivers the AMF's TS 29.518 AmfEventNotification bodies to the NWDAF's
 // inbound URI as a TS 29.576 NmfafDataRetrievalNotification, with dataAnaNotif.dataNotif
@@ -206,5 +207,68 @@ TEST_F(NwdafUeMobility, SubscriptionForAGroupIsRejectedNamingTgtUe) {
     const auto problem = json::parse(got->body);
     EXPECT_EQ(problem.value("cause", ""), "OPTIONAL_IE_INCORRECT") << problem.dump();
     EXPECT_EQ(problem.at("invalidParams").at(0).at("param"), "/eventSubscriptions/0/tgtUe")
+        << problem.dump();
+}
+
+// ADR-0653: NETWORK_PERFORMANCE NUM_OF_UE (TS 23.288 6.6, Table 6.6.2-2) from the same collected
+// AMF location reports: two UEs in a TA unique to this run, for 20 s and 10 s of a 30 s period,
+// average one UE.
+TEST_F(NwdafUeMobility, NumberOfUesPerTaFromTheSameCollection) {
+    const auto unique = std::chrono::duration_cast<std::chrono::microseconds>(
+                            std::chrono::system_clock::now().time_since_epoch())
+                            .count();
+    char tac[8];
+    std::snprintf(tac, sizeof(tac), "%06llX", static_cast<unsigned long long>(unique & 0xFFFFFF));
+    char supi_a[32];
+    char supi_b[32];
+    std::snprintf(
+        supi_a, sizeof(supi_a), "imsi-99971%010lld", static_cast<long long>(unique % 1000000000));
+    std::snprintf(
+        supi_b, sizeof(supi_b), "imsi-99972%010lld", static_cast<long long>(unique % 1000000000));
+    const auto now = std::chrono::system_clock::now();
+    auto in_tac = [&](const char* supi, std::chrono::system_clock::time_point at) {
+        json n = amf_location_notification(supi, at, "000000010");
+        n["reportList"][0]["location"]["nrLocation"]["tai"]["tac"] = tac;
+        return n;
+    };
+    const json delivery{
+        {"dataAnaNotif",
+         {{"dataNotif",
+           {{"amfEventNotifs",
+             json::array({in_tac(supi_a, now - 20s), in_tac(supi_b, now - 10s)})}}}}}};
+    const auto posted = send("POST", "/nwdaf-inbound/v1/notifications/amf", delivery.dump());
+    ASSERT_TRUE(posted.has_value());
+    ASSERT_EQ(posted->status, 204) << posted->body;
+
+    const json tai{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", tac}};
+    const std::string filter = url_encode(json{
+        {"networkArea", {{"tais", json::array({tai})}}},
+        {"nwPerfTypes",
+         json::array({"NUM_OF_UE"})}}.dump());
+    const std::string tgt = url_encode(json{{"anyUe", true}}.dump());
+    const std::string ana =
+        url_encode(json{{"startTs", sbi_core::format_rfc3339(now - 30s)}}.dump());
+    const auto got = send("GET",
+                          "/nnwdaf-analyticsinfo/v1/analytics?event-id=NETWORK_PERFORMANCE"
+                          "&event-filter=" +
+                              filter + "&tgt-ue=" + tgt + "&ana-req=" + ana);
+    ASSERT_TRUE(got.has_value());
+    ASSERT_EQ(got->status, 200) << got->body;
+    const auto body = json::parse(got->body);
+    ASSERT_TRUE(body.contains("nwPerfs")) << body.dump();
+    ASSERT_EQ(body.at("nwPerfs").size(), 1U) << body.dump();
+    const auto& perf = body.at("nwPerfs").at(0);
+    EXPECT_EQ(perf.at("nwPerfType"), "NUM_OF_UE");
+    EXPECT_EQ(perf.at("networkArea").at("tais").at(0).at("tac"), tac);
+    EXPECT_EQ(perf.at("absoluteNum"), 1) << perf.dump();
+}
+
+TEST_F(NwdafUeMobility, NetworkPerformanceWithoutAnAreaIsRejectedNamingTheFilter) {
+    const auto got = send("GET", "/nnwdaf-analyticsinfo/v1/analytics?event-id=NETWORK_PERFORMANCE");
+    ASSERT_TRUE(got.has_value());
+    ASSERT_EQ(got->status, 400) << got->body;
+    const auto problem = json::parse(got->body);
+    EXPECT_EQ(problem.value("cause", ""), "OPTIONAL_QUERY_PARAM_INCORRECT") << problem.dump();
+    EXPECT_EQ(problem.at("invalidParams").at(0).at("param"), "query event-filter")
         << problem.dump();
 }
