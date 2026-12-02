@@ -15,6 +15,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types
   need OAM data and are not done
   ([ADR-0653](docs/decisions/ADR-0653-nwdaf-network-performance-number-of-ues-per-ta-from-the-amf.md)).
+- AMF: paging and the AMF part of the network triggered service request (TS 23.502 4.2.3.3). An
+  N1N2MessageTransfer for a CM-IDLE UE is answered 202 ATTEMPTING_TO_REACH_UE with a Location
+  header, the N1/N2 information is stored and an NGAP PAGING goes to the connected gNBs; the UE's
+  Service Request gets the stored information, and T3513 expiry sends N1N2MsgTxfrFailureNotification
+  UE_NOT_RESPONDING. The SMF/UPF downlink-data trigger is not built and no end-to-end paging run
+  has been done ([ADR-0656](docs/decisions/ADR-0656-amf-paging-and-the-network-triggered-service-request-ngap.md)).
 - PFCP: the whole TS 29.244 8.2.62 UE IP Address IE (IPv6 address, IPv4v6, IPv6 Prefix Delegation
   Bits and Prefix Length, the CHOOSE flags) in `libs/pfcp-core`, with the clause's flag rules
   enforced. The SMF and UPF do not use it yet

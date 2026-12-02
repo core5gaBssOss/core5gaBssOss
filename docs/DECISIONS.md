@@ -617,6 +617,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0651](decisions/ADR-0651-amf-namf-eventexposure-notify-registration-deregistration.md) AMF Namf_EventExposure_Notify: registration, deregistration and location reports delivered to subscribers (NWDAF UE mobility input)
 - [0652](decisions/ADR-0652-nwdaf-ue-mobility-statistics-for-one-supi-from-the-amf-s.md) NWDAF UE_MOBILITY statistics for one SUPI from the AMF's location reports collected through the DCCF
 - [0653](decisions/ADR-0653-nwdaf-network-performance-number-of-ues-per-ta-from-the-amf.md) NWDAF NETWORK_PERFORMANCE number of UEs per TA from the AMF location reports
+- [0656](decisions/ADR-0656-amf-paging-and-the-network-triggered-service-request-ngap.md) AMF paging and the network triggered service request: NGAP Paging, 202 ATTEMPTING_TO_REACH_UE, stored N1/N2 delivery on Service Request
 - [0657](decisions/ADR-0657-pfcp-ue-ip-address-ie-in-full-ipv6-address-ipv4v6-and-the.md) PFCP UE IP Address IE in full: IPv6 address, IPv4v6 and the prefix delegation and prefix length octets
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
