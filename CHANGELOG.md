@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: UE_MOBILITY analytics for one SUPI (TS 23.288 6.7.2). The AMF's LOCATION_REPORT
+  notifications are collected through the DCCF, and each stay in a TAI + NR cell becomes a time
+  slot in TS 29.520 `ueMobs`, over Nnwdaf_AnalyticsInfo and Nnwdaf_EventsSubscription. Statistics
+  only; groups, predictions and the AOI filters are not done yet
+  ([ADR-0652](docs/decisions/ADR-0652-nwdaf-ue-mobility-statistics-for-one-supi-from-the-amf-s.md)).
 - AMF: Namf_EventExposure_Notify. Subscribers of REGISTRATION_STATE_REPORT and LOCATION_REPORT
   are notified at registration, UE-originated deregistration, path switch and handover, with the
   NR TAI and cell (TS 23.502 4.15.4.2, TS 29.518 5.3.2.4). This is the AMF input of NWDAF UE

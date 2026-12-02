@@ -48,6 +48,13 @@
 //     (AMF/SMF/UPF UE events, 6.7.5.2) cannot flow through the DCCF today -- this AMF stores event
 //     subscriptions but never fires them, UPF/SMF event exposure is not built -- and CHF usage is
 //     the only real per-UE data in the lab. Recorded in ADR-0368 as a deviation, not hidden.
+//     (Update, ADR-0651/ADR-0652: the AMF now sends LOCATION_REPORT and REGISTRATION_STATE_REPORT,
+//     and the NWDAF collects LOCATION_REPORT through the DCCF for UE_MOBILITY. The other AMF event
+//     types that ABNORMAL_BEHAVIOUR needs are still not generated.)
+//   * UE_MOBILITY (ADR-0652) is statistics for exactly one SUPI, from the AMF's NR location
+//     reports only: no predictions, groups, anyUe, GPSI targets, OAM/MDT, LCS or AF input, no
+//     visited-AOI, linear-distance or direction filters. The AMF collection is for every UE
+//     (anyUE), and the Nudm_SDM user-consent check (TS 23.288 6.7.1) is not built.
 //   * Nnwdaf_DataManagement serves what this NWDAF collects: nrfDataSub, or an anaSub whose
 //     events are NF_LOAD (the collected NRF data is that analytic's input). Anything else is
 //     answered 400 SUBSCRIPTION_CANNOT_BE_SERVED (TS 29.520 4.4.2.2.2), never accepted unserved.
@@ -161,6 +168,9 @@ constexpr const char* kSmfQosMonSource = "smf_qos_mon";
 constexpr const char* kNsacfSource = "nsacf";
 constexpr const char* kNsacfUesCollection = "nsacf_ues";
 constexpr const char* kNsacfPduCollection = "nsacf_pdu";
+// ADR-0652: the AMF's TS 29.518 LOCATION_REPORT notifications (Namf_EventExposure, ADR-0651),
+// collected through the DCCF for every UE (anyUE) onto one timeline the UE_MOBILITY analytic reads.
+constexpr const char* kAmfSource = "amf";
 
 // ADR-0381: state the energy-efficiency observable gauge's callback reads on each scrape. The
 // callback is a captureless function pointer (OTel AddCallback takes void* state), so what it
@@ -382,6 +392,19 @@ std::optional<nwdaf::NfStatusObservation> observation_from_nrf(const nwdaf::Coll
     return o;
 }
 
+// ADR-0652: UE_MOBILITY is computed for one UE. TS 29.520 UeMobility carries no SUPI, so a result
+// for several UEs could not say whose slots are whose, and the group statistics (ratio, UE
+// distribution) are not built. The reason when the target is anything but exactly one SUPI.
+std::optional<std::string>
+ue_mobility_target_error(const std::optional<sbi_gen::TargetUeInformation>& target) {
+    if (!target || !target->supis || target->supis->size() != 1 || target->gpsis ||
+        target->intGroupIds || target->anyUe.value_or(false)) {
+        return "UE_MOBILITY is computed for one UE: the target must be exactly one SUPI "
+               "(supis); anyUe, GPSIs and internal group ids are not served (ADR-0652)";
+    }
+    return std::nullopt;
+}
+
 // The one function both Nnwdaf_AnalyticsInfo and the subscription notifier call, so a request
 // and a notification for the same analytic cannot disagree.
 std::optional<sbi_gen::AnalyticsData_Nnwdaf_AnalyticsInfo>
@@ -574,6 +597,44 @@ compute(const std::string& event_id,
         auto infos = nwdaf::slice_load_level(reports, cfg.slice_quotas, wanted);
         if (!infos.empty()) {
             data.sliceLoadLevelInfos = std::move(infos);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::UE_MOBILITY) {
+        // TS 23.288 6.7.2 (ADR-0652): the AMF's location reports for the one SUPI, as time slots
+        // over the Analytics target period. The period is the request's startTs/endTs, clipped to
+        // what was collected (the observation window) and to now: a period in the future asks for
+        // predictions (Table 6.7.2.3-2), which are not built.
+        if (ue_mobility_target_error(target)) {
+            return data; // the callers answer 400 before computing; nothing to report here
+        }
+        const auto now = std::chrono::system_clock::now();
+        const auto window_start = now - collected.window();
+        auto from = window_start;
+        auto to = now;
+        std::optional<std::int64_t> max_objects;
+        if (report_req) {
+            if (report_req->startTs) {
+                if (const auto t = sbi_core::parse_rfc3339(*report_req->startTs)) {
+                    from = std::max(*t, window_start);
+                }
+            }
+            if (report_req->endTs) {
+                if (const auto t = sbi_core::parse_rfc3339(*report_req->endTs)) {
+                    to = std::min(*t, now);
+                }
+            }
+            max_objects = report_req->maxObjectNbr;
+        }
+        std::vector<json> notifications;
+        for (const auto& e : collected.events(kAmfSource, window_start, now)) {
+            notifications.push_back(e.event);
+        }
+        auto slots =
+            nwdaf::ue_mobility(notifications, target->supis->front(), from, to, max_objects);
+        if (!slots.empty()) {
+            data.ueMobs = std::move(slots);
         }
         return data;
     }
@@ -1262,6 +1323,16 @@ int main() {
                 return sbi_core::http2::problem_response(
                     400, "Bad Request", err, "UNSPECIFIED_MSG_FAILURE");
             }
+            if (ev->second == sbi_gen::NwdafEvent::UE_MOBILITY) {
+                if (const auto why = ue_mobility_target_error(target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        *why,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param("tgt-ue", *why)});
+                }
+            }
             std::optional<sbi_gen::AnalyticsData_Nnwdaf_AnalyticsInfo> data;
             {
                 const std::lock_guard<std::mutex> lock(client_mutex);
@@ -1287,7 +1358,8 @@ int main() {
                           "or failing its queries"
                         : "analytics ID '" + ev->second +
                               "' is not computed by this NWDAF (NF_LOAD, "
-                              "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL)";
+                              "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
+                              "UE_MOBILITY)";
                 return sbi_core::http2::problem_response(404, "Not Found", why, std::nullopt);
             }
             analytics_counter->Add(1);
@@ -1311,6 +1383,27 @@ int main() {
                      });
 
     // ---- Nnwdaf_EventsSubscription -----------------------------------------------------------
+    // ADR-0652: a UE_MOBILITY subscription whose target is not one SUPI could never be notified.
+    const auto ue_mobility_subscription_error = [](const sbi_gen::NnwdafEventsSubscription& sub)
+        -> std::optional<sbi_core::http2::Response> {
+        for (std::size_t i = 0; i < sub.eventSubscriptions.size(); ++i) {
+            const auto& es = sub.eventSubscriptions[i];
+            if (es.event.value != sbi_gen::NwdafEvent::UE_MOBILITY) {
+                continue;
+            }
+            if (const auto why = ue_mobility_target_error(es.tgtUe)) {
+                return sbi_core::http2::problem_response(
+                    400,
+                    "Bad Request",
+                    *why,
+                    "OPTIONAL_IE_INCORRECT",
+                    {sbi_core::invalid_body_ie(
+                        json::json_pointer("/eventSubscriptions/" + std::to_string(i) + "/tgtUe"),
+                        *why)});
+            }
+        }
+        return std::nullopt;
+    };
     server.add_route(
         "POST",
         std::string(kEventsSubscriptionRoot) + "/subscriptions",
@@ -1326,6 +1419,9 @@ int main() {
                                                          "Bad Request",
                                                          "eventSubscriptions must not be empty",
                                                          "UNSPECIFIED_MSG_FAILURE");
+            }
+            if (auto bad = ue_mobility_subscription_error(*body)) {
+                return std::move(*bad);
             }
             const auto id = store.create_subscription(*body);
             sbi_core::http2::Response resp;
@@ -1346,6 +1442,9 @@ int main() {
                 sbi_core::http2::parse_json_body<sbi_gen::NnwdafEventsSubscription>(req, err);
             if (!body) {
                 return err;
+            }
+            if (auto bad = ue_mobility_subscription_error(*body)) {
+                return std::move(*bad);
             }
             const auto id = req.path_params.at("subscriptionId");
             if (!store.replace_subscription(id, *body)) {
@@ -1505,7 +1604,8 @@ int main() {
         [&](const sbi_core::http2::Request& req) {
             const auto source = req.path_params.at("source");
             const bool from_nsacf = source == kNsacfUesCollection || source == kNsacfPduCollection;
-            if (source != kNrfSource && !from_nsacf) {
+            const bool from_amf = source == kAmfSource;
+            if (source != kNrfSource && !from_nsacf && !from_amf) {
                 return problem(400,
                                "Bad Request",
                                "no NWDAF collection for source " + source,
@@ -1521,6 +1621,29 @@ int main() {
             // NmfafDataRetrievalNotification (TS 29.576): dataAnaNotif.dataNotif.nrfEventNotifs.
             const json dan = body.value("dataAnaNotif", json::object());
             const json dn = dan.value("dataNotif", json::object());
+            if (from_amf) {
+                // ADR-0652: TS 29.575 NotificationData.amfEventNotifs, each a TS 29.518
+                // AmfEventNotification, onto the AMF timeline UE_MOBILITY reads.
+                std::size_t n = 0;
+                if (dn.contains("amfEventNotifs") && dn.at("amfEventNotifs").is_array()) {
+                    try {
+                        for (const auto& r : dn.at("amfEventNotifs")) {
+                            collected.append(kAmfSource, r);
+                            ++n;
+                        }
+                    } catch (const std::exception& e) {
+                        return sbi_core::http2::problem_response(
+                            500, "Internal Server Error", e.what(), "SYSTEM_FAILURE");
+                    }
+                }
+                collected_counter->Add(n);
+                if (n > 0) {
+                    spdlog::info("nwdaf: collected {} AMF event notification(s) via the DCCF", n);
+                }
+                sbi_core::http2::Response resp;
+                resp.status = 204;
+                return resp;
+            }
             if (from_nsacf) {
                 // ADR-0649: TS 29.575 NotificationData.nsacfEventNotifs, each a TS 29.536
                 // SACEventReport, onto the one NSACF timeline SLICE_LOAD_LEVEL reads.
@@ -2206,6 +2329,20 @@ int main() {
             spdlog::info("nwdaf: no data_collection.slice_quotas -- no NSACF collection, "
                          "SLICE_LOAD_LEVEL reports no slices");
         }
+        // ADR-0652: the AMF's location reports for UE_MOBILITY (TS 23.288 Table 6.7.2.2-1), every
+        // UE, CONTINUOUS. The DCCF fills in eventNotifyUri, notifyCorrelationId and nfId (TS 29.518
+        // AmfEventSubscription) when it subscribes.
+        const json amf_sub{
+            {"eventList", json::array({json{{"type", sbi_gen::AmfEventType::LOCATION_REPORT}}})},
+            {"anyUE", true},
+            {"options", json{{"trigger", sbi_gen::AmfEventTrigger::CONTINUOUS}}}};
+        collectors.emplace_back(
+            run_collection,
+            std::string(kAmfSource),
+            std::string("AMF location reports"),
+            json{{"dataSub", json{{"amfDataSub", amf_sub}}},
+                 {"dataNotifUri", self_base + kInboundPrefix + "/notifications/" + kAmfSource},
+                 {"dataNotifCorrId", kAmfSource}});
     } else {
         spdlog::info("nwdaf: data_collection.via_dccf is false -- NF_LOAD from NRF discovery "
                      "snapshots only");
@@ -2302,7 +2439,14 @@ int main() {
                         sbi_gen::NwdafFailureCode fc;
                         fc.value = sbi_gen::NwdafFailureCode::UNAVAILABLE_DATA;
                         en.failNotifyCode = fc;
+                    } else if (data && es.event.value == sbi_gen::NwdafEvent::UE_MOBILITY &&
+                               !data->ueMobs) {
+                        // ADR-0652: no location report for the UE in the period.
+                        sbi_gen::NwdafFailureCode fc;
+                        fc.value = sbi_gen::NwdafFailureCode::UNAVAILABLE_DATA;
+                        en.failNotifyCode = fc;
                     } else if (data) {
+                        en.ueMobs = data->ueMobs;
                         en.nfLoadLevelInfos = data->nfLoadLevelInfos;
                         en.abnorBehavrs = data->abnorBehavrs;
                         en.svcExps = data->svcExps;
@@ -2450,7 +2594,8 @@ int main() {
         nwdaf_info["eventIds"] = json::array({sbi_gen::NwdafEvent::NF_LOAD,
                                               sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR,
                                               sbi_gen::NwdafEvent::SERVICE_EXPERIENCE,
-                                              sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL});
+                                              sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL,
+                                              sbi_gen::NwdafEvent::UE_MOBILITY});
     }
     if (is_mtlf) {
         nwdaf_info.update(mtlf.nrf_profile_info());
