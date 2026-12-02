@@ -216,6 +216,12 @@ open PR, stacked on ADR-0652's) is computed from the same AMF location reports. 
 serves 6 of the 23 R19 analytics IDs. The same day the user approved three v0.3.0 tracks to run in
 parallel: item 2 (SMF IPv6/IPv4v6), item 3 (paging and network-triggered service request) and item 5
 (TS 28.552 UPF/SMF measurements).
+Update 2026-12-02, v0.3.0 item 3: the AMF part of paging and the network triggered service request
+(ADR-0656, open PR). An N1N2MessageTransfer for a CM-IDLE UE now gets 202 ATTEMPTING_TO_REACH_UE
+and an NGAP Paging; the stored N1/N2 information goes out on the UE's Service Request, or the
+consumer is notified UE_NOT_RESPONDING when T3513 expires. A2 stays open for the trigger: the UPF's
+downlink buffering and the SMF's Data Notification handling (4.2.3.3 steps 1-2c) are not built,
+and no end-to-end paging run has been done yet.
 Update 2026-12-02, v0.3.0 item 5: the UPF exports its TS 28.552 V19.9.0 N3 (5.4.1.1-5.4.1.4), N6
 (5.4.2.1-5.4.2.2) and N4 (5.4.3.1.1) measurements from the datapath (ADR-0654, open PR); the SMF
 already had 5.3.1.3-5.3.1.5 (ADR-0262). The first UPF throughput number is still to be measured.
