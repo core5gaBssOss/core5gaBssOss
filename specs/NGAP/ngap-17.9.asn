@@ -2571,7 +2571,7 @@ DownlinkRANStatusTransferIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 Paging ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PagingIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PagingIEs below, ADR-0031/ADR-0656
 	...
 }
 
