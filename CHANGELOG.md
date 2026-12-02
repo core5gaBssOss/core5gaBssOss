@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
+  the Area of Interest over the target period is computed from the same AMF location reports
+  UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types
+  need OAM data and are not done
+  ([ADR-0653](docs/decisions/ADR-0653-nwdaf-network-performance-number-of-ues-per-ta-from-the-amf.md)).
 - PFCP: the whole TS 29.244 8.2.62 UE IP Address IE (IPv6 address, IPv4v6, IPv6 Prefix Delegation
   Bits and Prefix Length, the CHOOSE flags) in `libs/pfcp-core`, with the clause's flag rules
   enforced. The SMF and UPF do not use it yet

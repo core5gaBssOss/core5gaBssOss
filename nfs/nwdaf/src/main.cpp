@@ -55,6 +55,8 @@
 //     reports only: no predictions, groups, anyUe, GPSI targets, OAM/MDT, LCS or AF input, no
 //     visited-AOI, linear-distance or direction filters. The AMF collection is for every UE
 //     (anyUE), and the Nudm_SDM user-consent check (TS 23.288 6.7.1) is not built.
+//   * NETWORK_PERFORMANCE (ADR-0653) computes NUM_OF_UE only, per TA of the Area of Interest, from
+//     the same AMF reports. The gNB, session and handover types need OAM data; no predictions.
 //   * Nnwdaf_DataManagement serves what this NWDAF collects: nrfDataSub, or an anaSub whose
 //     events are NF_LOAD (the collected NRF data is that analytic's input). Anything else is
 //     answered 400 SUBSCRIPTION_CANNOT_BE_SERVED (TS 29.520 4.4.2.2.2), never accepted unserved.
@@ -405,6 +407,59 @@ ue_mobility_target_error(const std::optional<sbi_gen::TargetUeInformation>& targ
     return std::nullopt;
 }
 
+// ADR-0653: NETWORK_PERFORMANCE (number of UEs) is computed per TA of the Area of Interest, for any
+// UE or a list of SUPIs. Which input is wrong ("area" or "target") and why, or nothing.
+std::optional<std::pair<std::string, std::string>> network_perf_request_error(
+    const std::optional<sbi_gen::NetworkAreaInfo_Npcf_BDTPolicyControl>& area,
+    const std::optional<sbi_gen::TargetUeInformation>& target) {
+    if (target && (target->gpsis || target->intGroupIds)) {
+        return std::pair{std::string("target"),
+                         std::string("NETWORK_PERFORMANCE is computed for any UE or a list of "
+                                     "SUPIs; GPSIs and internal group ids are not served "
+                                     "(ADR-0653)")};
+    }
+    if (!area || !area->tais || area->tais->empty()) {
+        return std::pair{std::string("area"),
+                         std::string("NETWORK_PERFORMANCE is computed per TA: the Area of "
+                                     "Interest (networkArea) must list tais; ncgis, ecgis and "
+                                     "gRanNodeIds are not served (ADR-0653)")};
+    }
+    return std::nullopt;
+}
+
+// The Analytics target period of a statistics request: the request's startTs/endTs, clipped to
+// what was collected (the observation window) and to now. A period in the future asks for
+// predictions, which these analytics do not build.
+struct TargetPeriod {
+    std::chrono::system_clock::time_point window_start;
+    std::chrono::system_clock::time_point now;
+    std::chrono::system_clock::time_point from;
+    std::chrono::system_clock::time_point to;
+    std::optional<std::int64_t> max_objects;
+};
+TargetPeriod target_period(const std::optional<sbi_gen::EventReportingRequirement>& report_req,
+                           std::chrono::seconds window) {
+    TargetPeriod p;
+    p.now = std::chrono::system_clock::now();
+    p.window_start = p.now - window;
+    p.from = p.window_start;
+    p.to = p.now;
+    if (report_req) {
+        if (report_req->startTs) {
+            if (const auto t = sbi_core::parse_rfc3339(*report_req->startTs)) {
+                p.from = std::max(*t, p.window_start);
+            }
+        }
+        if (report_req->endTs) {
+            if (const auto t = sbi_core::parse_rfc3339(*report_req->endTs)) {
+                p.to = std::min(*t, p.now);
+            }
+        }
+        p.max_objects = report_req->maxObjectNbr;
+    }
+    return p;
+}
+
 // The one function both Nnwdaf_AnalyticsInfo and the subscription notifier call, so a request
 // and a notification for the same analytic cannot disagree.
 std::optional<sbi_gen::AnalyticsData_Nnwdaf_AnalyticsInfo>
@@ -609,32 +664,53 @@ compute(const std::string& event_id,
         if (ue_mobility_target_error(target)) {
             return data; // the callers answer 400 before computing; nothing to report here
         }
-        const auto now = std::chrono::system_clock::now();
-        const auto window_start = now - collected.window();
-        auto from = window_start;
-        auto to = now;
-        std::optional<std::int64_t> max_objects;
-        if (report_req) {
-            if (report_req->startTs) {
-                if (const auto t = sbi_core::parse_rfc3339(*report_req->startTs)) {
-                    from = std::max(*t, window_start);
-                }
-            }
-            if (report_req->endTs) {
-                if (const auto t = sbi_core::parse_rfc3339(*report_req->endTs)) {
-                    to = std::min(*t, now);
-                }
-            }
-            max_objects = report_req->maxObjectNbr;
-        }
+        const auto p = target_period(report_req, collected.window());
         std::vector<json> notifications;
-        for (const auto& e : collected.events(kAmfSource, window_start, now)) {
+        for (const auto& e : collected.events(kAmfSource, p.window_start, p.now)) {
             notifications.push_back(e.event);
         }
         auto slots =
-            nwdaf::ue_mobility(notifications, target->supis->front(), from, to, max_objects);
+            nwdaf::ue_mobility(notifications, target->supis->front(), p.from, p.to, p.max_objects);
         if (!slots.empty()) {
             data.ueMobs = std::move(slots);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE) {
+        // TS 23.288 6.6 (ADR-0653): the number of UEs per TA of the Area of Interest, from the
+        // same AMF location reports UE_MOBILITY reads (Table 6.6.2-2). The other network
+        // performance types need OAM data (Table 6.6.2-1) and are not built.
+        const std::optional<sbi_gen::NetworkAreaInfo_Npcf_BDTPolicyControl> area =
+            filter ? filter->networkArea : std::nullopt;
+        if (network_perf_request_error(area, target)) {
+            return data; // the callers answer 400 before computing; nothing to report here
+        }
+        if (filter && filter->nwPerfTypes &&
+            std::none_of(filter->nwPerfTypes->begin(),
+                         filter->nwPerfTypes->end(),
+                         [](const sbi_gen::NetworkPerfType& t) {
+                             return t.value == sbi_gen::NetworkPerfType::NUM_OF_UE;
+                         })) {
+            return data; // only types this NWDAF does not compute were asked for
+        }
+        std::optional<std::vector<std::string>> supis;
+        if (target && !target->anyUe.value_or(false) && target->supis) {
+            supis = *target->supis;
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> notifications;
+        for (const auto& e : collected.events(kAmfSource, p.window_start, p.now)) {
+            notifications.push_back(e.event);
+        }
+        std::vector<json> tais;
+        for (const auto& t : *area->tais) {
+            tais.push_back(json(t));
+        }
+        auto perfs =
+            nwdaf::num_of_ue_per_ta(notifications, tais, supis, p.from, p.to, p.max_objects);
+        if (!perfs.empty()) {
+            data.nwPerfs = std::move(perfs);
         }
         return data;
     }
@@ -1333,6 +1409,18 @@ int main() {
                         {sbi_core::invalid_query_param("tgt-ue", *why)});
                 }
             }
+            if (ev->second == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE) {
+                if (const auto bad = network_perf_request_error(
+                        filter ? filter->networkArea : std::nullopt, target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "area" ? "event-filter" : "tgt-ue", bad->second)});
+                }
+            }
             std::optional<sbi_gen::AnalyticsData_Nnwdaf_AnalyticsInfo> data;
             {
                 const std::lock_guard<std::mutex> lock(client_mutex);
@@ -1359,7 +1447,7 @@ int main() {
                         : "analytics ID '" + ev->second +
                               "' is not computed by this NWDAF (NF_LOAD, "
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
-                              "UE_MOBILITY)";
+                              "UE_MOBILITY, NETWORK_PERFORMANCE)";
                 return sbi_core::http2::problem_response(404, "Not Found", why, std::nullopt);
             }
             analytics_counter->Add(1);
@@ -1388,6 +1476,21 @@ int main() {
         -> std::optional<sbi_core::http2::Response> {
         for (std::size_t i = 0; i < sub.eventSubscriptions.size(); ++i) {
             const auto& es = sub.eventSubscriptions[i];
+            if (es.event.value == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE) {
+                // ADR-0653: per TA of the Area of Interest, any UE or SUPIs.
+                if (const auto bad = network_perf_request_error(es.networkArea, es.tgtUe)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(
+                            json::json_pointer("/eventSubscriptions/" + std::to_string(i) +
+                                               (bad->first == "area" ? "/networkArea" : "/tgtUe")),
+                            bad->second)});
+                }
+                continue;
+            }
             if (es.event.value != sbi_gen::NwdafEvent::UE_MOBILITY) {
                 continue;
             }
@@ -2385,11 +2488,20 @@ int main() {
                     std::vector<sbi_gen::EventNotification_Nnwdaf_EventsSubscription>();
                 for (const auto& es : sub.eventSubscriptions) {
                     std::optional<sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo> filter;
-                    if (es.nfTypes || es.nfInstanceIds || es.snssaia) {
+                    if (es.nfTypes || es.nfInstanceIds || es.snssaia || es.networkArea ||
+                        es.nwPerfRequs) {
                         filter = sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo{};
                         filter->nfTypes = es.nfTypes;
                         filter->nfInstanceIds = es.nfInstanceIds;
                         filter->snssais = es.snssaia; // TS 29.520 EventSubscription's own spelling
+                        filter->networkArea = es.networkArea;
+                        if (es.nwPerfRequs) {
+                            // ADR-0653: the requested types; the thresholds are not applied.
+                            filter->nwPerfTypes = std::vector<sbi_gen::NetworkPerfType>{};
+                            for (const auto& r : *es.nwPerfRequs) {
+                                filter->nwPerfTypes->push_back(r.nwPerfType);
+                            }
+                        }
                     }
                     std::optional<sbi_gen::AnalyticsData_Nnwdaf_AnalyticsInfo> data;
                     {
@@ -2439,14 +2551,18 @@ int main() {
                         sbi_gen::NwdafFailureCode fc;
                         fc.value = sbi_gen::NwdafFailureCode::UNAVAILABLE_DATA;
                         en.failNotifyCode = fc;
-                    } else if (data && es.event.value == sbi_gen::NwdafEvent::UE_MOBILITY &&
-                               !data->ueMobs) {
+                    } else if (data &&
+                               ((es.event.value == sbi_gen::NwdafEvent::UE_MOBILITY &&
+                                 !data->ueMobs) ||
+                                (es.event.value == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE &&
+                                 !data->nwPerfs))) {
                         // ADR-0652: no location report for the UE in the period.
                         sbi_gen::NwdafFailureCode fc;
                         fc.value = sbi_gen::NwdafFailureCode::UNAVAILABLE_DATA;
                         en.failNotifyCode = fc;
                     } else if (data) {
                         en.ueMobs = data->ueMobs;
+                        en.nwPerfs = data->nwPerfs;
                         en.nfLoadLevelInfos = data->nfLoadLevelInfos;
                         en.abnorBehavrs = data->abnorBehavrs;
                         en.svcExps = data->svcExps;
@@ -2595,7 +2711,8 @@ int main() {
                                               sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR,
                                               sbi_gen::NwdafEvent::SERVICE_EXPERIENCE,
                                               sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL,
-                                              sbi_gen::NwdafEvent::UE_MOBILITY});
+                                              sbi_gen::NwdafEvent::UE_MOBILITY,
+                                              sbi_gen::NwdafEvent::NETWORK_PERFORMANCE});
     }
     if (is_mtlf) {
         nwdaf_info.update(mtlf.nrf_profile_info());

@@ -599,26 +599,34 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
     return out;
 }
 
-std::vector<sbi_gen::UeMobility>
-ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
-            const std::string& supi,
-            std::chrono::system_clock::time_point from,
-            std::chrono::system_clock::time_point to,
-            std::optional<std::int64_t> max_objects) {
-    struct Entry {
-        std::chrono::system_clock::time_point at;
-        nlohmann::json where; // {"tai": ..., "ncgi": ...}
-    };
-    std::vector<Entry> entries;
+namespace {
+
+// One stay of a UE: where it entered (its NR TAI and NCGI) and when.
+struct LocationStay {
+    std::chrono::system_clock::time_point at;
+    nlohmann::json where; // {"tai": ..., "ncgi": ...}
+};
+
+// ADR-0652: the TS 29.518 LOCATION_REPORTs with an `nrLocation` and a parseable `timeStamp`, per
+// SUPI, in time order, with consecutive reports of the same TAI and NCGI merged into one stay.
+// `only_supi` restricts it to one UE.
+std::map<std::string, std::vector<LocationStay>>
+nr_location_stays(const std::vector<nlohmann::json>& amf_event_notifications,
+                  const std::string* only_supi) {
+    std::map<std::string, std::vector<LocationStay>> entries;
     for (const auto& n : amf_event_notifications) {
         if (!n.is_object() || !n.contains("reportList") || !n.at("reportList").is_array()) {
             continue;
         }
         for (const auto& r : n.at("reportList")) {
-            if (!r.is_object() || r.value("type", "") != "LOCATION_REPORT" ||
-                r.value("supi", "") != supi || !r.contains("location") ||
+            if (!r.is_object() || r.value("type", "") != "LOCATION_REPORT" || !r.contains("supi") ||
+                !r.at("supi").is_string() || !r.contains("location") ||
                 !r.at("location").is_object() || !r.at("location").contains("nrLocation") ||
                 !r.contains("timeStamp") || !r.at("timeStamp").is_string()) {
+                continue;
+            }
+            const auto supi = r.at("supi").get<std::string>();
+            if (only_supi != nullptr && supi != *only_supi) {
                 continue;
             }
             const auto& nr = r.at("location").at("nrLocation");
@@ -629,20 +637,39 @@ ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
             if (!at.has_value()) {
                 continue;
             }
-            entries.push_back(
+            entries[supi].push_back(
                 {*at, nlohmann::json{{"tai", nr.at("tai")}, {"ncgi", nr.at("ncgi")}}});
         }
     }
-    std::stable_sort(
-        entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return a.at < b.at; });
-
-    // Consecutive reports of the same TAI and NCGI are one stay.
-    std::vector<Entry> stays;
-    for (auto& e : entries) {
-        if (stays.empty() || stays.back().where != e.where) {
-            stays.push_back(std::move(e));
+    std::map<std::string, std::vector<LocationStay>> out;
+    for (auto& [supi, list] : entries) {
+        std::stable_sort(list.begin(),
+                         list.end(),
+                         [](const LocationStay& a, const LocationStay& b) { return a.at < b.at; });
+        auto& stays = out[supi];
+        for (auto& e : list) {
+            if (stays.empty() || stays.back().where != e.where) {
+                stays.push_back(std::move(e));
+            }
         }
     }
+    return out;
+}
+
+} // namespace
+
+std::vector<sbi_gen::UeMobility>
+ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
+            const std::string& supi,
+            std::chrono::system_clock::time_point from,
+            std::chrono::system_clock::time_point to,
+            std::optional<std::int64_t> max_objects) {
+    const auto by_supi = nr_location_stays(amf_event_notifications, &supi);
+    const auto found = by_supi.find(supi);
+    if (found == by_supi.end()) {
+        return {};
+    }
+    const auto& stays = found->second;
 
     std::vector<sbi_gen::UeMobility> out;
     for (std::size_t i = 0; i < stays.size(); ++i) {
@@ -669,6 +696,90 @@ ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
     if (max_objects.has_value() && *max_objects >= 0 &&
         out.size() > static_cast<std::size_t>(*max_objects)) {
         out.erase(out.begin(), out.end() - *max_objects);
+    }
+    return out;
+}
+
+namespace {
+
+// A TAI as a comparable key: MCC, MNC and the TAC in upper-case hex (TS 29.571 Tai; the TAC
+// pattern accepts either case).
+std::string tai_key(const nlohmann::json& tai) {
+    if (!tai.is_object() || !tai.contains("plmnId") || !tai.at("plmnId").is_object() ||
+        !tai.contains("tac") || !tai.at("tac").is_string()) {
+        return {};
+    }
+    std::string tac = tai.at("tac").get<std::string>();
+    std::transform(tac.begin(), tac.end(), tac.begin(), [](unsigned char c) {
+        return static_cast<char>(std::toupper(c));
+    });
+    return tai.at("plmnId").value("mcc", "") + "-" + tai.at("plmnId").value("mnc", "") + "-" + tac;
+}
+
+} // namespace
+
+std::vector<sbi_gen::NetworkPerfInfo>
+num_of_ue_per_ta(const std::vector<nlohmann::json>& amf_event_notifications,
+                 const std::vector<nlohmann::json>& area_tais,
+                 const std::optional<std::vector<std::string>>& supis,
+                 std::chrono::system_clock::time_point from,
+                 std::chrono::system_clock::time_point to,
+                 std::optional<std::int64_t> max_objects) {
+    if (to <= from) {
+        return {};
+    }
+    const auto stays = nr_location_stays(amf_event_notifications, nullptr);
+    if (stays.empty()) {
+        return {};
+    }
+    std::set<std::string> wanted_ues;
+    if (supis) {
+        wanted_ues.insert(supis->begin(), supis->end());
+    }
+    // Time each TA held each counted UE inside [from, to].
+    std::map<std::string, std::chrono::system_clock::duration> dwell;
+    for (const auto& [supi, list] : stays) {
+        if (supis && wanted_ues.count(supi) == 0) {
+            continue;
+        }
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const auto start = std::max(list[i].at, from);
+            const auto end = std::min(i + 1 < list.size() ? list[i + 1].at : to, to);
+            if (end > start) {
+                dwell[tai_key(list[i].where.at("tai"))] += end - start;
+            }
+        }
+    }
+    const double period = std::chrono::duration<double>(to - from).count();
+    sbi_gen::TimeWindow_CommonData window;
+    window.startTime = sbi_core::format_rfc3339(from);
+    window.stopTime = sbi_core::format_rfc3339(to);
+
+    std::vector<sbi_gen::NetworkPerfInfo> out;
+    for (const auto& tai : area_tais) {
+        if (max_objects.has_value() && out.size() >= static_cast<std::size_t>(*max_objects)) {
+            break;
+        }
+        const auto key = tai_key(tai);
+        if (key.empty()) {
+            continue;
+        }
+        const auto it = dwell.find(key);
+        const double seconds =
+            it == dwell.end() ? 0.0 : std::chrono::duration<double>(it->second).count();
+        sbi_gen::NetworkPerfInfo info;
+        try {
+            info.networkArea = nlohmann::json{{"tais", nlohmann::json::array({tai})}}
+                                   .get<sbi_gen::NetworkAreaInfo_Npcf_BDTPolicyControl>();
+        } catch (const nlohmann::json::exception&) {
+            continue;
+        }
+        sbi_gen::NetworkPerfType type;
+        type.value = sbi_gen::NetworkPerfType::NUM_OF_UE;
+        info.nwPerfType = type;
+        info.anaPeriod = window;
+        info.absoluteNum = static_cast<std::int64_t>(std::llround(seconds / period));
+        out.push_back(std::move(info));
     }
     return out;
 }
