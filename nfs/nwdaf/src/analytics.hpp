@@ -211,4 +211,26 @@ ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
             std::chrono::system_clock::time_point to,
             std::optional<std::int64_t> max_objects);
 
+// Network performance analytics (TS 23.288 V19.7.0 clause 6.6, ADR-0653), the number of UEs only.
+//
+// Input (Table 6.6.2-2): "Number of UEs -- AMF -- Number of UEs in an Area of Interest", taken
+// from the same AMF LOCATION_REPORTs as ue_mobility (6.6.2: "The NWDAF shall be able to collect
+// UE mobility information as stated in clause 6.7.2.2").
+//
+// Output (Table 6.6.3-1 "Number of UEs: Average number of UEs observed in the area subset"; TS
+// 29.520 NetworkPerfInfo): one entry per TAI of the Area of Interest, in the order given, with
+// `nwPerfType` NUM_OF_UE, `networkArea` {tais: [that TAI]}, `anaPeriod` [from, to] and
+// `absoluteNum` = the time-weighted average: the sum over UEs of the time each spent in the TA
+// inside [from, to], divided by the period, rounded to the nearest integer. A UE's stay lasts until
+// its next report of another location, or until `to` (its last known location). `supis` restricts
+// the count to those UEs; nullopt counts every UE. With `max_objects`, the first that many TAs are
+// kept. No location report at all, or an empty period: no entries.
+std::vector<sbi_gen::NetworkPerfInfo>
+num_of_ue_per_ta(const std::vector<nlohmann::json>& amf_event_notifications,
+                 const std::vector<nlohmann::json>& area_tais,
+                 const std::optional<std::vector<std::string>>& supis,
+                 std::chrono::system_clock::time_point from,
+                 std::chrono::system_clock::time_point to,
+                 std::optional<std::int64_t> max_objects);
+
 } // namespace nwdaf
