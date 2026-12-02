@@ -28,6 +28,10 @@ class EventExposureNotifier; // src/event_exposure.hpp (ADR-0651)
 class LiPoi; // src/li_poi.hpp -- the AMF's LI IRI-POI (ADR-0377); nullptr when LI is disabled
 } // namespace amf
 
+namespace amf::paging {
+class PagingStore;
+} // namespace amf::paging
+
 namespace amf::ngap {
 
 // Thread-safe registry mapping a UE's SUPI to enough live state for the SBI HTTP/2 server thread
@@ -164,5 +168,12 @@ LiPoi* li_poi();
 // The process's Namf_EventExposure notifier (ADR-0651), published the same way as li_poi() for
 // ngap_handover.cpp's HandoverNotify hook. Never nullptr once run_ngap_lifecycle has started.
 EventExposureNotifier* event_notifier();
+
+// ADR-0656: the paging store shared by the N1N2MessageTransfer route (which pages a CM-IDLE UE and
+// stores its N1/N2 information) and the NGAP handlers (which record each registered UE's 5G-S-TMSI
+// and last TAI, and deliver the stored information on the UE's Service Request). Set by main()
+// before run_ngap_lifecycle starts; nullptr disables paging.
+void set_paging_store(paging::PagingStore* store);
+paging::PagingStore* paging_store();
 
 } // namespace amf::ngap
