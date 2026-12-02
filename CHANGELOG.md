@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
+  the Area of Interest over the target period is computed from the same AMF location reports
+  UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types
+  need OAM data and are not done
+  ([ADR-0653](docs/decisions/ADR-0653-nwdaf-network-performance-number-of-ues-per-ta-from-the-amf.md)).
 - NWDAF: UE_MOBILITY analytics for one SUPI (TS 23.288 6.7.2). The AMF's LOCATION_REPORT
   notifications are collected through the DCCF, and each stay in a TAI + NR cell becomes a time
   slot in TS 29.520 `ueMobs`, over Nnwdaf_AnalyticsInfo and Nnwdaf_EventsSubscription. Statistics

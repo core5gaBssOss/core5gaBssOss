@@ -614,6 +614,7 @@
   "ADR-0650-lab-n6-for-the-upf-ue-pool-routed-to-upf-tun0-ip-forwarding.md",
   "ADR-0651-amf-namf-eventexposure-notify-registration-deregistration.md",
   "ADR-0652-nwdaf-ue-mobility-statistics-for-one-supi-from-the-amf-s.md",
+  "ADR-0653-nwdaf-network-performance-number-of-ues-per-ta-from-the-amf.md",
   "ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md"
  ],
  "split_commit": "0530e4f"
