@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- SMF: PDU session types IPv6 and IPv4v6 in the control plane. The requested type is decoded from
+  the NAS request and selected on the DNN's pools (with cause #50/#51 when narrowed), a /64 is
+  allocated from the optional `ue_ipv6_prefix_pools`, and the Accept and the PCF carry the selected
+  type and addresses. Off until a DNN has an IPv6 prefix pool; Router Advertisement and the UPF
+  IPv6 path are not done yet
+  ([ADR-0655](docs/decisions/ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md)).
 - AMF: Namf_EventExposure_Notify. Subscribers of REGISTRATION_STATE_REPORT and LOCATION_REPORT
   are notified at registration, UE-originated deregistration, path switch and handover, with the
   NR TAI and cell (TS 23.502 4.15.4.2, TS 29.518 5.3.2.4). This is the AMF input of NWDAF UE

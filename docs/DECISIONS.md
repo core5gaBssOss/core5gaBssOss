@@ -615,6 +615,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0649](decisions/ADR-0649-nwdaf-slice-load-level-analytics-from-the-nsacf-slice.md) NWDAF SLICE_LOAD_LEVEL analytics from the NSACF slice counts via the DCCF (TS 23.288 6.3)
 - [0650](decisions/ADR-0650-lab-n6-for-the-upf-ue-pool-routed-to-upf-tun0-ip-forwarding.md) Lab N6 for the UPF: UE pool routed to upf-tun0, IP forwarding and source NAT in the UPF container
 - [0651](decisions/ADR-0651-amf-namf-eventexposure-notify-registration-deregistration.md) AMF Namf_EventExposure_Notify: registration, deregistration and location reports delivered to subscribers (NWDAF UE mobility input)
+- [0655](decisions/ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md) SMF PDU session types IPv6 and IPv4v6: type selection, /64 prefix pool and the NAS PDU address
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

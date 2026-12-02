@@ -206,3 +206,8 @@ ping is not run yet.
 Update 2026-12-01, v0.3.0 NWDAF headline: the AMF now delivers its Namf_EventExposure notifications
 (ADR-0651, open PR): registration state and NR location, the AMF input UE_MOBILITY needs (TS 23.288
 Table 6.7.2.2-1). The NWDAF UE_MOBILITY analytic itself is the next PR, with its own procedure list.
+
+Update 2026-12-02, v0.3.0 item 2, first slice: the SMF selects PDU session type IPv4, IPv6 or
+IPv4v6 from the UE's request and the DNN's pools, allocates a /64 and sends the NAS PDU address
+(ADR-0655, open PR). Router Advertisement, the PFCP IPv6 UE IP Address IE, the UPF IPv6 path and
+`ipv6Addresses` in NF profiles are the next slices.
