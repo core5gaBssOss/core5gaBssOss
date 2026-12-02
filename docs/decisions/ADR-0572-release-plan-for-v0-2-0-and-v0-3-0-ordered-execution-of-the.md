@@ -206,3 +206,7 @@ ping is not run yet.
 Update 2026-12-01, v0.3.0 NWDAF headline: the AMF now delivers its Namf_EventExposure notifications
 (ADR-0651, open PR): registration state and NR location, the AMF input UE_MOBILITY needs (TS 23.288
 Table 6.7.2.2-1). The NWDAF UE_MOBILITY analytic itself is the next PR, with its own procedure list.
+
+Update 2026-12-02, v0.3.0 item 5: the UPF exports its TS 28.552 V19.9.0 N3 (5.4.1.1-5.4.1.4), N6
+(5.4.2.1-5.4.2.2) and N4 (5.4.3.1.1) measurements from the datapath (ADR-0654, open PR); the SMF
+already had 5.3.1.3-5.3.1.5 (ADR-0262). The first UPF throughput number is still to be measured.

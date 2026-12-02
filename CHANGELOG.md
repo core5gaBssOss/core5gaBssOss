@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- UPF: TS 28.552 measurements as metrics. GTP data packets and octets on N3 in each direction
+  (GTP.InDataPktN3UPF, GTP.OutDataPktN3UPF, GTP.InDataOctN3UPF, GTP.OutDataOctN3UPF), N6 octets in
+  each direction (the input of IP.N6IncLinkUsage / IP.N6OutLinkUsage) and SM.N4SessionEstabReq. No
+  throughput figure is claimed yet
+  ([ADR-0654](docs/decisions/ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md)).
 - AMF: Namf_EventExposure_Notify. Subscribers of REGISTRATION_STATE_REPORT and LOCATION_REPORT
   are notified at registration, UE-originated deregistration, path switch and handover, with the
   NR TAI and cell (TS 23.502 4.15.4.2, TS 29.518 5.3.2.4). This is the AMF input of NWDAF UE

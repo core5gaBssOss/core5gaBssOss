@@ -24,6 +24,7 @@
 // signalling (Stages 1-3) works identically with or without a datapath, exactly as it did before
 // this stage existed.
 
+#include "measurements.hpp"
 #include "usage_meter.hpp"
 
 namespace upf {
@@ -161,6 +162,9 @@ public:
     // The QER's DL gate needs no call of its own: register_qer / update_qer / remove_qer above set
     // it for the downlink as well as for the XDP program.
     void set_downlink_qfi(std::uint32_t teid, std::uint8_t qfi);
+
+    // ADR-0654: the TS 28.552 N3/N6 measurements counted so far (measurements.hpp). Thread-safe.
+    meas::Snapshot measurements() const;
 
 private:
     Datapath();

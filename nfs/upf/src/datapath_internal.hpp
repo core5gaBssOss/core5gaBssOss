@@ -36,7 +36,8 @@ std::array<std::uint8_t, 8> reconstruct_gtpu_header(std::uint32_t teid, std::uin
 
 // Pulled out of the ring-buffer callback trampoline (datapath.cpp's Impl::handle_tpdu_sample) so
 // it's directly unit-testable: TUN write + CC-POI dispatch for one decapsulated T-PDU record.
-void process_tpdu_record(const TpduRecord& rec,
+// Returns true when the whole T-PDU was written to the TUN device (ADR-0654 counts it on N6).
+bool process_tpdu_record(const TpduRecord& rec,
                          std::size_t data_sz,
                          int tun_fd,
                          const upf::Datapath::PacketHandler& on_packet);
