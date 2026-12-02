@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
+  the Area of Interest over the target period is computed from the same AMF location reports
+  UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types
+  need OAM data and are not done
+  ([ADR-0653](docs/decisions/ADR-0653-nwdaf-network-performance-number-of-ues-per-ta-from-the-amf.md)).
 - AMF: paging and the AMF part of the network triggered service request (TS 23.502 4.2.3.3). An
   N1N2MessageTransfer for a CM-IDLE UE is answered 202 ATTEMPTING_TO_REACH_UE with a Location
   header, the N1/N2 information is stored and an NGAP PAGING goes to the connected gNBs; the UE's

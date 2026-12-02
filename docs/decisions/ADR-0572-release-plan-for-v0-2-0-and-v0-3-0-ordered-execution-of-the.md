@@ -211,6 +211,11 @@ Update 2026-12-02, v0.3.0 NWDAF headline: the AMF event delivery merged (ADR-065
 UE_MOBILITY analytic (ADR-0652, open PR) collects those location reports through the DCCF and
 serves statistics for one SUPI, so the NWDAF serves 5 of the 23 R19 analytics IDs once it merges.
 
+Update 2026-12-02, v0.3.0 NWDAF headline: NETWORK_PERFORMANCE (number of UEs per TA, ADR-0653,
+open PR, stacked on ADR-0652's) is computed from the same AMF location reports. With both, the NWDAF
+serves 6 of the 23 R19 analytics IDs. The same day the user approved three v0.3.0 tracks to run in
+parallel: item 2 (SMF IPv6/IPv4v6), item 3 (paging and network-triggered service request) and item 5
+(TS 28.552 UPF/SMF measurements).
 Update 2026-12-02, v0.3.0 item 3: the AMF part of paging and the network triggered service request
 (ADR-0656, open PR). An N1N2MessageTransfer for a CM-IDLE UE now gets 202 ATTEMPTING_TO_REACH_UE
 and an NGAP Paging; the stored N1/N2 information goes out on the UE's Service Request, or the
