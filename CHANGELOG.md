@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: UE_MOBILITY analytics for one SUPI (TS 23.288 6.7.2). The AMF's LOCATION_REPORT
+  notifications are collected through the DCCF, and each stay in a TAI + NR cell becomes a time
+  slot in TS 29.520 `ueMobs`, over Nnwdaf_AnalyticsInfo and Nnwdaf_EventsSubscription. Statistics
+  only; groups, predictions and the AOI filters are not done yet
+  ([ADR-0652](docs/decisions/ADR-0652-nwdaf-ue-mobility-statistics-for-one-supi-from-the-amf-s.md)).
 - SMF: PDU session types IPv6 and IPv4v6 in the control plane. The requested type is decoded from
   the NAS request and selected on the DNN's pools (with cause #50/#51 when narrowed), a /64 is
   allocated from the optional `ue_ipv6_prefix_pools`, and the Accept and the PCF carry the selected

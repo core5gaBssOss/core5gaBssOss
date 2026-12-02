@@ -188,4 +188,27 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
                  const std::map<std::string, SliceQuota>& quotas,
                  const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter);
 
+// UE mobility analytics (TS 23.288 V19.7.0 clause 6.7.2, ADR-0652), statistics for one SUPI.
+//
+// Input (Table 6.7.2.2-1, the AMF rows "UE ID" and "UE locations": "TA or cells that the UE
+// enters" with "A time stamp when the AMF detects the UE enters this location"): the AMF's TS
+// 29.518 AmfEventNotification bodies as the DCCF delivers them. Each LOCATION_REPORT in their
+// `reportList` for `supi` with a `location.nrLocation` and a parseable `timeStamp` is one entry
+// into a location; other reports are ignored.
+//
+// Output (Table 6.7.2.3-1, TS 29.520 UeMobility): one time slot per stay, in ascending time order.
+// A stay starts at a report and lasts until the next report that names a different TAI or NCGI
+// (consecutive reports of the same cell are one stay). The last stay lasts until `to`: the UE's
+// last known location (Table 6.7.2.2-1 NOTE 1). Each slot is clipped to [from, to]. A stay that
+// began before `from` counts if it was still the UE's location at `from`. `ts` is the clipped
+// start, `duration` is whole seconds, and `locInfos` is [{loc: {nrLocation: {tai, ncgi}}}]. `ratio`
+// is "Percentage of UEs in the group (in the case of a UE group)", so it is not set for one UE.
+// With `max_objects`, only the latest that many slots are kept. No report: no slots.
+std::vector<sbi_gen::UeMobility>
+ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
+            const std::string& supi,
+            std::chrono::system_clock::time_point from,
+            std::chrono::system_clock::time_point to,
+            std::optional<std::int64_t> max_objects);
+
 } // namespace nwdaf

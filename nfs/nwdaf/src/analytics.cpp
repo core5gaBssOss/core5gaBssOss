@@ -1,5 +1,7 @@
 #include "analytics.hpp"
 
+#include "sbi_core/datetime.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -593,6 +595,80 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
             static_cast<std::int64_t>(std::lround(st.load_sum / static_cast<double>(st.samples)));
         info.snssais = {st.snssai};
         out.push_back(std::move(info));
+    }
+    return out;
+}
+
+std::vector<sbi_gen::UeMobility>
+ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
+            const std::string& supi,
+            std::chrono::system_clock::time_point from,
+            std::chrono::system_clock::time_point to,
+            std::optional<std::int64_t> max_objects) {
+    struct Entry {
+        std::chrono::system_clock::time_point at;
+        nlohmann::json where; // {"tai": ..., "ncgi": ...}
+    };
+    std::vector<Entry> entries;
+    for (const auto& n : amf_event_notifications) {
+        if (!n.is_object() || !n.contains("reportList") || !n.at("reportList").is_array()) {
+            continue;
+        }
+        for (const auto& r : n.at("reportList")) {
+            if (!r.is_object() || r.value("type", "") != "LOCATION_REPORT" ||
+                r.value("supi", "") != supi || !r.contains("location") ||
+                !r.at("location").is_object() || !r.at("location").contains("nrLocation") ||
+                !r.contains("timeStamp") || !r.at("timeStamp").is_string()) {
+                continue;
+            }
+            const auto& nr = r.at("location").at("nrLocation");
+            if (!nr.is_object() || !nr.contains("tai") || !nr.contains("ncgi")) {
+                continue;
+            }
+            const auto at = sbi_core::parse_rfc3339(r.at("timeStamp").get<std::string>());
+            if (!at.has_value()) {
+                continue;
+            }
+            entries.push_back(
+                {*at, nlohmann::json{{"tai", nr.at("tai")}, {"ncgi", nr.at("ncgi")}}});
+        }
+    }
+    std::stable_sort(
+        entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return a.at < b.at; });
+
+    // Consecutive reports of the same TAI and NCGI are one stay.
+    std::vector<Entry> stays;
+    for (auto& e : entries) {
+        if (stays.empty() || stays.back().where != e.where) {
+            stays.push_back(std::move(e));
+        }
+    }
+
+    std::vector<sbi_gen::UeMobility> out;
+    for (std::size_t i = 0; i < stays.size(); ++i) {
+        const auto start = std::max(stays[i].at, from);
+        const auto end = std::min(i + 1 < stays.size() ? stays[i + 1].at : to, to);
+        if (end <= start) {
+            continue; // left before `from`, or entered at or after `to`
+        }
+        sbi_gen::UserLocation loc;
+        try {
+            loc = nlohmann::json{{"nrLocation", stays[i].where}}.get<sbi_gen::UserLocation>();
+        } catch (const nlohmann::json::exception&) {
+            continue; // a TAI or NCGI that is not the TS 29.571 shape
+        }
+        sbi_gen::LocationInfo_Nnwdaf_EventsSubscription info;
+        info.loc = std::move(loc);
+        sbi_gen::UeMobility slot;
+        slot.ts = sbi_core::format_rfc3339(start);
+        slot.duration = std::chrono::duration_cast<std::chrono::seconds>(end - start).count();
+        slot.locInfos =
+            std::vector<sbi_gen::LocationInfo_Nnwdaf_EventsSubscription>{std::move(info)};
+        out.push_back(std::move(slot));
+    }
+    if (max_objects.has_value() && *max_objects >= 0 &&
+        out.size() > static_cast<std::size_t>(*max_objects)) {
+        out.erase(out.begin(), out.end() - *max_objects);
     }
     return out;
 }
