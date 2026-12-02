@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: UE_MOBILITY analytics for one SUPI (TS 23.288 6.7.2). The AMF's LOCATION_REPORT
+  notifications are collected through the DCCF, and each stay in a TAI + NR cell becomes a time
+  slot in TS 29.520 `ueMobs`, over Nnwdaf_AnalyticsInfo and Nnwdaf_EventsSubscription. Statistics
+  only; groups, predictions and the AOI filters are not done yet
+  ([ADR-0652](docs/decisions/ADR-0652-nwdaf-ue-mobility-statistics-for-one-supi-from-the-amf-s.md)).
 - UPF: TS 28.552 measurements as metrics. GTP data packets and octets on N3 in each direction
   (GTP.InDataPktN3UPF, GTP.OutDataPktN3UPF, GTP.InDataOctN3UPF, GTP.OutDataOctN3UPF), N6 octets in
   each direction (the input of IP.N6IncLinkUsage / IP.N6OutLinkUsage) and SM.N4SessionEstabReq. No
