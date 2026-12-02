@@ -101,6 +101,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <sw/redis++/redis++.h>
 #include <thread>
 
@@ -116,6 +117,7 @@
 #include "nf_config/redis.hpp"
 #include "nf_config/redis_router.hpp"
 #include "ngap_task.hpp"
+#include "paging.hpp"
 #include "pdu_session_resource_setup.hpp"
 #include "subscriptions.hpp"
 #include "ue_context_store.hpp"
@@ -375,6 +377,59 @@ int main() {
     // both hold live, non-owning references into associations' own stack frames, meaningless
     // across a restart.
     amf::ngap::GnbAssociationRegistry gnb_associations;
+    // ADR-0656: paging a CM-IDLE UE for an N1N2MessageTransfer (TS 23.502 4.2.3.3). T3513 is
+    // "network dependent" (TS 24.501 V19.8.0 table 10.3.1), so it is the optional config key
+    // paging_t3513_seconds (AMF_PAGING_T3513_SECONDS), 5 s when absent. One paging attempt per
+    // timer: the network "may reinitiate paging" on expiry (5.6.2.2.1) and this AMF does not.
+    // At most kPagingCapacity transfers wait at once (REVIEW-5ae0ef1 SUS-02).
+    constexpr std::size_t kPagingCapacity = 4096;
+    const auto paging_t3513_seconds =
+        nf_config::optional<int>(config, "paging_t3513_seconds", "AMF_PAGING_T3513_SECONDS")
+            .value_or(5);
+    if (paging_t3513_seconds < 1 || paging_t3513_seconds > 600) {
+        spdlog::critical("amf: paging_t3513_seconds must be 1..600, got {}", paging_t3513_seconds);
+        return 1;
+    }
+    const std::chrono::seconds paging_t3513(paging_t3513_seconds);
+    amf::paging::PagingStore paging_store(kPagingCapacity);
+    amf::ngap::set_paging_store(&paging_store);
+    // TS 23.502 4.2.3.3 step 5 / TS 29.518 5.2.2.3.2: on T3513 expiry the consumer that gave
+    // n1n2FailureTxfNotifURI gets an N1N2MsgTxfrFailureNotification, cause UE_NOT_RESPONDING,
+    // n1n2MsgDataUri the Location URI of the 202. No access token: notifications are exempt (TS
+    // 33.501 13.4.1.0). Declared after paging_store, so it is joined before the store goes away.
+    std::jthread paging_supervisor([&paging_store](std::stop_token st) {
+        sbi_core::http2::Client client(sbi_core::http2::TlsConfig{
+            .cert_path = CERTS_DIR "/amf/cert.pem",
+            .key_path = CERTS_DIR "/amf/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+        });
+        while (!st.stop_requested()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            for (auto& [supi, pending] :
+                 paging_store.take_expired(std::chrono::steady_clock::now())) {
+                spdlog::warn("amf-paging: T3513 expired, SUPI {} did not answer paging for {}",
+                             supi,
+                             pending.location);
+                if (!pending.failure_notify_uri.has_value()) {
+                    continue;
+                }
+                sbi_gen::N1N2MsgTxfrFailureNotification notification;
+                notification.cause.value = sbi_gen::N1N2MessageTransferCause::UE_NOT_RESPONDING;
+                notification.n1n2MsgDataUri = pending.location;
+                sbi_core::http2::ClientRequest req;
+                req.method = "POST";
+                req.url = *pending.failure_notify_uri;
+                req.headers.emplace("content-type", "application/json");
+                req.body = json(notification).dump();
+                const auto resp = client.send(req);
+                if (!resp.has_value()) {
+                    spdlog::warn("amf-paging: N1N2 transfer failure notification to {} failed: {}",
+                                 req.url,
+                                 resp.error());
+                }
+            }
+        }
+    });
     amf::UeN1N2SubscriptionStore ue_n1n2_subs("n1n2sub-");
     amf::NonUeN2SubscriptionStore non_ue_n2_subs("nonuen2sub-");
     amf::AmfStatusSubscriptionStore amf_status_subs("amfstatussub-");
@@ -679,7 +734,13 @@ int main() {
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/ue-contexts/{ueContextId}/n1-n2-messages",
-        [&ue_contexts, &ue_ngap_registry, &n1n2_counter](const sbi_core::http2::Request& req) {
+        [&ue_contexts,
+         &ue_ngap_registry,
+         &n1n2_counter,
+         &paging_store,
+         &gnb_associations,
+         &peers,
+         paging_t3513](const sbi_core::http2::Request& req) {
             const auto ue_context_id = req.path_params.at("ueContextId");
             if (!ue_contexts.get(ue_context_id).has_value()) {
                 return problem_response(404,
@@ -828,12 +889,81 @@ int main() {
                     ue_context_id, static_cast<std::uint8_t>(*body->pduSessionId), *n1_bytes);
             }
             // ADR-0523, TS 29.518 5.2.2.3.1.2 Case A a): a UE with no NGAP association is the
-            // CM-IDLE case; with skipInd the AMF answers 200 N1_MSG_NOT_TRANSFERRED. (No paging:
-            // without skipInd the 404 below stands, a disclosed gap.)
-            if (!delivered && body->skipInd.value_or(false)) {
+            // CM-IDLE case; with skipInd the AMF answers 200 N1_MSG_NOT_TRANSFERRED.
+            const bool cm_idle =
+                !delivered && !ue_ngap_registry.has_live_association(ue_context_id);
+            if (cm_idle && body->skipInd.value_or(false)) {
                 sbi_gen::N1N2MessageTransferRspData skipped;
                 skipped.cause.value = sbi_gen::N1N2MessageTransferCause::N1_MSG_NOT_TRANSFERRED;
                 return sbi_core::http2::Response::json(200, json(skipped).dump());
+            }
+            // ADR-0656, Case A c) and TS 23.502 4.2.3.3 steps 3b/4b: a CM-IDLE UE registered
+            // through this AMF's N2 is paged; the N1/N2 information is stored until it answers
+            // with a Service Request.
+            const auto target = cm_idle ? paging_store.target(ue_context_id) : std::nullopt;
+            if (target.has_value()) {
+                // 4.2.3.3 step 3b: a request while the UE is paged is rejected. This AMF does not
+                // compare ARPs, so the ongoing paging has the same priority.
+                if (paging_store.paging(ue_context_id)) {
+                    return problem_response(409,
+                                            "Conflict",
+                                            "Paging of this UE is already ongoing",
+                                            "HIGHER_PRIORITY_REQUEST_ONGOING");
+                }
+                // Case A 5xx: no TAI to page in, or no gNB to page through.
+                if (!target->last_tai.has_value()) {
+                    return problem_response(504,
+                                            "Gateway Timeout",
+                                            "No NR tracking area is known for this UE",
+                                            "UE_NOT_REACHABLE");
+                }
+                amf::paging::PendingTransfer pending;
+                pending.location = peers.self_base + std::string(kApiRoot) + "/ue-contexts/" +
+                                   ue_context_id + "/n1-n2-messages/" +
+                                   paging_store.next_message_id();
+                pending.failure_notify_uri = body->n1n2FailureTxfNotifURI;
+                pending.pdu_session_id = static_cast<std::uint8_t>(*body->pduSessionId);
+                pending.n1 = *n1_bytes;
+                if (n2_bytes.has_value()) {
+                    pending.n2 = *n2_bytes;
+                    pending.sst = static_cast<std::uint8_t>(n2_snssai->sst);
+                    if (n2_snssai->sd.has_value()) {
+                        pending.sd = amf::ngap::parse_sd(*n2_snssai->sd);
+                    }
+                }
+                pending.deadline = std::chrono::steady_clock::now() + paging_t3513;
+                const auto location = pending.location;
+                // Stored before the Paging goes out, so a Service Request that answers it at once
+                // finds the information.
+                switch (paging_store.start(ue_context_id, std::move(pending))) {
+                    case amf::paging::PagingStore::Start::PagingOngoing:
+                        return problem_response(409,
+                                                "Conflict",
+                                                "Paging of this UE is already ongoing",
+                                                "HIGHER_PRIORITY_REQUEST_ONGOING");
+                    case amf::paging::PagingStore::Start::Full:
+                        return problem_response(503,
+                                                "Service Unavailable",
+                                                "Too many UEs are being paged",
+                                                "NF_CONGESTION");
+                    case amf::paging::PagingStore::Start::Started:
+                        break;
+                }
+                const auto paging_pdu =
+                    amf::paging::encode_paging(target->s_tmsi, {*target->last_tai});
+                if (paging_pdu.empty() || gnb_associations.send_to_all(paging_pdu) == 0) {
+                    paging_store.take(ue_context_id);
+                    return problem_response(504,
+                                            "Gateway Timeout",
+                                            "No NG-RAN node is connected to page the UE through",
+                                            "UE_NOT_REACHABLE");
+                }
+                n1n2_counter->Add(1);
+                sbi_gen::N1N2MessageTransferRspData attempting;
+                attempting.cause.value = sbi_gen::N1N2MessageTransferCause::ATTEMPTING_TO_REACH_UE;
+                auto resp = sbi_core::http2::Response::json(202, json(attempting).dump());
+                resp.headers.emplace("location", location);
+                return resp;
             }
             if (!delivered) {
                 return problem_response(404,

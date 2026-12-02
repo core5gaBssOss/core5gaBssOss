@@ -210,3 +210,10 @@ Table 6.7.2.2-1). The NWDAF UE_MOBILITY analytic itself is the next PR, with its
 Update 2026-12-02, v0.3.0 NWDAF headline: the AMF event delivery merged (ADR-0651, #107). The NWDAF
 UE_MOBILITY analytic (ADR-0652, open PR) collects those location reports through the DCCF and
 serves statistics for one SUPI, so the NWDAF serves 5 of the 23 R19 analytics IDs once it merges.
+
+Update 2026-12-02, v0.3.0 item 3: the AMF part of paging and the network triggered service request
+(ADR-0656, open PR). An N1N2MessageTransfer for a CM-IDLE UE now gets 202 ATTEMPTING_TO_REACH_UE
+and an NGAP Paging; the stored N1/N2 information goes out on the UE's Service Request, or the
+consumer is notified UE_NOT_RESPONDING when T3513 expires. A2 stays open for the trigger: the UPF's
+downlink buffering and the SMF's Data Notification handling (4.2.3.3 steps 1-2c) are not built,
+and no end-to-end paging run has been done yet.

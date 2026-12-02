@@ -31,6 +31,7 @@
 #include "ngap_core/ngap_codec.hpp"
 #include "ngap_core/sctp_socket.hpp"
 #include "ngap_handover.hpp"
+#include "paging.hpp"
 #include "pdu_session_resource_setup.hpp"
 #include "peer_uris.hpp"
 
@@ -180,6 +181,44 @@ LiPoi* g_li_poi = nullptr;
 // ADR-0651: the Namf_EventExposure notifier, published like g_li_poi above. Its on_event only
 // queues (bounded), so calling it from an NGAP procedure never waits on a consumer.
 EventExposureNotifier* g_event_notifier = nullptr;
+
+// ADR-0656: published by set_paging_store before the NGAP thread starts; read on the NGAP threads.
+paging::PagingStore* g_paging = nullptr;
+
+// ADR-0656, TS 23.502 4.2.3.3 step 6 / TS 29.518 5.2.2.3.1.2: the UE answered the paging with a
+// Service Request, so the AMF sends the N1/N2 information it stored, as it would have sent it to a
+// CM-CONNECTED UE: an NGAP PDU SESSION RESOURCE SETUP REQUEST when the SMF gave a PDU Session
+// Resource Setup Request Transfer, a DL NAS TRANSPORT otherwise.
+void deliver_paged_transfer(NgapUeRegistry& ue_ngap_registry, const std::string& supi) {
+    if (g_paging == nullptr) {
+        return;
+    }
+    auto pending = g_paging->take(supi);
+    if (!pending.has_value()) {
+        return;
+    }
+    const bool sent =
+        pending->n2.has_value()
+            ? ue_ngap_registry.send_pdu_session_resource_setup_request(supi,
+                                                                       pending->pdu_session_id,
+                                                                       pending->sst,
+                                                                       pending->sd,
+                                                                       pending->n1,
+                                                                       *pending->n2)
+            : ue_ngap_registry.send_dl_nas_transport(supi, pending->pdu_session_id, pending->n1);
+    if (sent) {
+        spdlog::info("amf-paging: SUPI {} answered paging; stored N1/N2 information for PDU "
+                     "session {} sent ({})",
+                     supi,
+                     pending->pdu_session_id,
+                     pending->location);
+    } else {
+        spdlog::warn("amf-paging: SUPI {} answered paging but the stored N1/N2 information for "
+                     "{} could not be sent",
+                     supi,
+                     pending->location);
+    }
+}
 
 // Queues one UE event for the Namf_EventExposure subscribers. `uli` is the message's decoded
 // UserLocationInformation, if any (only an NR location is reported).
@@ -848,6 +887,9 @@ void handle_service_request(ngap_core::SctpSocket& assoc,
                               downlink_count + 1});
 
     auth_state.phase = UeAuthState::Phase::Done;
+    // ADR-0656: a Service Request ends any paging of this UE (T3513 stopped, TS 24.501 5.6.2.2.1)
+    // and the stored N1/N2 information goes out on the new association.
+    deliver_paged_transfer(ue_ngap_registry, auth_state.supi);
     // ADR-0393: tmsi, so a Deregistration on this reconnected association can still clean up the
     // persisted stores. next_uplink_count is this SAME store's pre-increment return -- the atomic
     // increment already happened, so the store's own current value is exactly uplink_count + 1,
@@ -1292,6 +1334,12 @@ void handle_path_switch_request(ngap_core::SctpSocket& assoc,
             // ADR-0461: keep the POI's last-known location current for every UE.
             if (const auto location = user_location_from_ies(container)) {
                 g_li_poi->note_location(ctx->supi, *location);
+            }
+        }
+        // ADR-0656: the TAI paging uses.
+        if (g_paging != nullptr) {
+            if (const auto tai = paging::nr_tai_from_ies(container)) {
+                g_paging->note_location(ctx->supi, *tai);
             }
         }
         // ADR-0651: Namf_EventExposure LOCATION_REPORT, the target cell after the path switch.
@@ -1826,6 +1874,15 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     // ADR-0651: Namf_EventExposure REGISTRATION_STATE_REPORT (REGISTERED) and LOCATION_REPORT, at
     // the same point as the LI Registration hook (REGISTRATION ACCEPT sent).
     notify_ue_event(UeEvent::Kind::Registered, auth_state.supi, registration_location);
+    // ADR-0656: what paging needs once the UE is CM-IDLE: the 5G-S-TMSI of the 5G-GUTI just
+    // assigned, and the TAI of this message's User Location Information.
+    if (g_paging != nullptr) {
+        g_paging->note_registered(
+            auth_state.supi,
+            paging::PagingTarget{.s_tmsi = paging::FiveGSTmsi{amf_set_id, amf_pointer, tmsi},
+                                 .last_tai = paging::nr_tai_from_ies(
+                                     msg.value.choice.UplinkNASTransport.protocolIEs)});
+    }
     if (g_li_poi != nullptr) {
         g_li_poi->note_registered(auth_state.supi, guti, registration_location);
     }
@@ -2626,6 +2683,10 @@ void handle_uplink_nas_transport_deregistration(const PeerEndpoints& peers,
 
     // ADR-0651: Namf_EventExposure REGISTRATION_STATE_REPORT (DEREGISTERED).
     notify_ue_event(UeEvent::Kind::Deregistered, auth_state.supi, std::nullopt);
+    // ADR-0656: a deregistered UE is not paged.
+    if (g_paging != nullptr) {
+        g_paging->note_deregistered(auth_state.supi);
+    }
 
     // LI IRI-POI hooks. No-op unless LI is enabled and this SUPI is a provisioned target.
     if (g_li_poi != nullptr && g_li_poi->is_target(auth_state.supi)) {
@@ -3247,6 +3308,14 @@ LiPoi* li_poi() {
 
 EventExposureNotifier* event_notifier() {
     return g_event_notifier;
+}
+
+void set_paging_store(paging::PagingStore* store) {
+    g_paging = store;
+}
+
+paging::PagingStore* paging_store() {
+    return g_paging;
 }
 
 void run_ngap_lifecycle(const std::string& bind_address,
