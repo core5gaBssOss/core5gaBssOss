@@ -48,7 +48,7 @@ FROM ubuntu:26.04 AS builder
 # just the one being built here (nrf.Dockerfile's header comment has the regression history).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake ninja-build git curl zip unzip tar pkg-config \
-    python3 python3-pip python3-venv ca-certificates bison flex patch \
+    python3 python3-pip python3-venv ca-certificates bison flex patch autoconf automake libtool \
     # libsctp-dev/libbpf-dev/libcap-dev/clang-18: libs/ngap-core (SCTP) and nfs/upf (eBPF/XDP
     # datapath) require these at CMake CONFIGURE time, unconditionally, for every target -- see
     # this file's header comment for how that was confirmed rather than assumed for oam-gui-bff.
@@ -88,6 +88,8 @@ COPY . .
 # asn1c: libs/ngap-generated needs this real toolchain at configure time (ADR-0030/ADR-0031),
 # unconditionally, for the same reason the apt packages above are unconditional.
 RUN ./scripts/setup-asn1c.sh
+# ADR-0653: libs/ngap-generated is generated with mouse07410/asn1c (standard Aligned PER).
+RUN ./scripts/setup-asn1c-aper.sh
 
 # ADR-0452: ccache, installed as its own step rather than folded into the apt-get block
 # above (which has scattered inline comments per-Dockerfile) -- a separate RUN here is the

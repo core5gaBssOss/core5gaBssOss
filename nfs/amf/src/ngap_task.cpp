@@ -464,10 +464,11 @@ NGSetupResponse_t build_ng_setup_response() {
     auto* guami_item = static_cast<ServedGUAMIItem_t*>(std::calloc(1, sizeof(ServedGUAMIItem_t)));
     std::uint8_t plmn_bytes[3];
     encode_plmn_identity(kMcc, kMnc, plmn_bytes);
-    guami_item->gUAMI.pLMNIdentity = make_octet_string(plmn_bytes, 3);
-    guami_item->gUAMI.aMFRegionID = make_zero_bit_string(8);
-    guami_item->gUAMI.aMFSetID = make_zero_bit_string(10);
-    guami_item->gUAMI.aMFPointer = make_zero_bit_string(6);
+    auto& guami = ::ngap::ensure(guami_item->gUAMI);
+    guami.pLMNIdentity = make_octet_string(plmn_bytes, 3);
+    guami.aMFRegionID = make_zero_bit_string(8);
+    guami.aMFSetID = make_zero_bit_string(10);
+    guami.aMFPointer = make_zero_bit_string(6);
     ASN_SEQUENCE_ADD(&guami_list.list, guami_item);
     ::ngap::add_ie(resp.protocolIEs,
                    ::ngap::make_ie(96 /* id-ServedGUAMIList */,
@@ -489,14 +490,14 @@ NGSetupResponse_t build_ng_setup_response() {
     auto* plmn_item = static_cast<PLMNSupportItem_t*>(std::calloc(1, sizeof(PLMNSupportItem_t)));
     plmn_item->pLMNIdentity = make_octet_string(plmn_bytes, 3);
     auto* slice_item = static_cast<SliceSupportItem_t*>(std::calloc(1, sizeof(SliceSupportItem_t)));
-    slice_item->s_NSSAI.sST = make_octet_string(&kSst, 1);
+    ::ngap::ensure(slice_item->s_NSSAI).sST = make_octet_string(&kSst, 1);
     auto* sd = static_cast<SD_t*>(std::calloc(1, sizeof(SD_t)));
     const std::uint8_t sd_bytes[3] = {static_cast<std::uint8_t>((kSd >> 16) & 0xff),
                                       static_cast<std::uint8_t>((kSd >> 8) & 0xff),
                                       static_cast<std::uint8_t>(kSd & 0xff)};
     *sd = make_octet_string(sd_bytes, 3);
-    slice_item->s_NSSAI.sD = sd;
-    ASN_SEQUENCE_ADD(&plmn_item->sliceSupportList.list, slice_item);
+    slice_item->s_NSSAI->sD = sd;
+    ASN_SEQUENCE_ADD(&::ngap::ensure(plmn_item->sliceSupportList).list, slice_item);
     ASN_SEQUENCE_ADD(&plmn_support.list, plmn_item);
     ::ngap::add_ie(resp.protocolIEs,
                    ::ngap::make_ie(80 /* id-PLMNSupportList */,
@@ -1229,13 +1230,13 @@ void handle_path_switch_request(ngap_core::SctpSocket& assoc,
     AllowedNSSAI_t allowed_nssai{};
     auto* nssai_item =
         static_cast<AllowedNSSAI_Item_t*>(std::calloc(1, sizeof(AllowedNSSAI_Item_t)));
-    nssai_item->s_NSSAI.sST = make_octet_string(&kSst, 1);
+    ::ngap::ensure(nssai_item->s_NSSAI).sST = make_octet_string(&kSst, 1);
     auto* sd = static_cast<SD_t*>(std::calloc(1, sizeof(SD_t)));
     const std::uint8_t sd_bytes[3] = {static_cast<std::uint8_t>((kSd >> 16) & 0xff),
                                       static_cast<std::uint8_t>((kSd >> 8) & 0xff),
                                       static_cast<std::uint8_t>(kSd & 0xff)};
     *sd = make_octet_string(sd_bytes, 3);
-    nssai_item->s_NSSAI.sD = sd;
+    nssai_item->s_NSSAI->sD = sd;
     ASN_SEQUENCE_ADD(&allowed_nssai.list, nssai_item);
     ::ngap::add_ie(
         ack.protocolIEs,

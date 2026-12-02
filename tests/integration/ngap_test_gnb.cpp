@@ -14,6 +14,7 @@ extern "C" {
 #include <AssociatedQosFlowList.h>
 #include <Cause.h>
 #include <DownlinkNASTransport.h>
+#include <GNB-ID.h>
 #include <GTPTunnel.h>
 #include <GlobalGNB-ID.h>
 #include <GlobalRANNodeID.h>
@@ -60,6 +61,7 @@ extern "C" {
 #include <S-NSSAI.h>
 #include <SourceToTarget-TransparentContainer.h>
 #include <SuccessfulOutcome.h>
+#include <TAI.h>
 #include <TargetID.h>
 #include <TargetRANNodeID.h>
 #include <TargetToSource-TransparentContainer.h>
@@ -127,8 +129,9 @@ void fill_global_gnb_id(GlobalGNB_ID_t& out, std::uint32_t gnb_id) {
     std::uint8_t plmn[3];
     encode_plmn_identity(kMcc, kMnc, plmn);
     out.pLMNIdentity = make_octet_string(plmn, 3);
-    out.gNB_ID.present = GNB_ID_PR_gNB_ID;
-    out.gNB_ID.choice.gNB_ID = make_bit_string_from_uint(gnb_id, kGnbIdBits);
+    auto& gnb_id_choice = ::ngap::ensure(out.gNB_ID);
+    gnb_id_choice.present = GNB_ID_PR_gNB_ID;
+    gnb_id_choice.choice.gNB_ID = make_bit_string_from_uint(gnb_id, kGnbIdBits);
 }
 
 } // namespace
@@ -245,15 +248,17 @@ std::vector<std::uint8_t> NgapTestGnb::build_handover_required(std::uint64_t amf
     target_id.choice.targetRANNodeID =
         static_cast<TargetRANNodeID_t*>(std::calloc(1, sizeof(TargetRANNodeID_t)));
     auto& target_node = *target_id.choice.targetRANNodeID;
-    target_node.globalRANNodeID.present = GlobalRANNodeID_PR_globalGNB_ID;
-    target_node.globalRANNodeID.choice.globalGNB_ID =
+    auto& global_ran_node_id = ::ngap::ensure(target_node.globalRANNodeID);
+    global_ran_node_id.present = GlobalRANNodeID_PR_globalGNB_ID;
+    global_ran_node_id.choice.globalGNB_ID =
         static_cast<GlobalGNB_ID_t*>(std::calloc(1, sizeof(GlobalGNB_ID_t)));
-    fill_global_gnb_id(*target_node.globalRANNodeID.choice.globalGNB_ID, target_gnb_id);
+    fill_global_gnb_id(*global_ran_node_id.choice.globalGNB_ID, target_gnb_id);
     std::uint8_t plmn[3];
     encode_plmn_identity(kMcc, kMnc, plmn);
-    target_node.selectedTAI.pLMNIdentity = make_octet_string(plmn, 3);
+    auto& selected_tai = ::ngap::ensure(target_node.selectedTAI);
+    selected_tai.pLMNIdentity = make_octet_string(plmn, 3);
     const std::uint8_t tac[3] = {0x00, 0x00, 0x01};
-    target_node.selectedTAI.tAC = make_octet_string(tac, 3);
+    selected_tai.tAC = make_octet_string(tac, 3);
     ::ngap::add_ie(
         required.protocolIEs,
         ::ngap::make_ie(105 /* id-TargetID */, Criticality_reject, &asn_DEF_TargetID, &target_id));
@@ -336,11 +341,11 @@ void fill_target_dl_tunnel(UPTransportLayerInformation_t& tnl) {
 // qosFlowSetupResponseList; everything else in it is OPTIONAL and omitted.
 std::vector<std::uint8_t> encode_handover_request_acknowledge_transfer() {
     HandoverRequestAcknowledgeTransfer_t transfer{};
-    fill_target_dl_tunnel(transfer.dL_NGU_UP_TNLInformation);
+    fill_target_dl_tunnel(::ngap::ensure(transfer.dL_NGU_UP_TNLInformation));
     auto* flow = static_cast<QosFlowItemWithDataForwarding_t*>(
         std::calloc(1, sizeof(QosFlowItemWithDataForwarding_t)));
     flow->qosFlowIdentifier = kAdmittedQfi;
-    ASN_SEQUENCE_ADD(&transfer.qosFlowSetupResponseList.list, flow);
+    ASN_SEQUENCE_ADD(&::ngap::ensure(transfer.qosFlowSetupResponseList).list, flow);
     const auto bytes = ::ngap::encode_value(&asn_DEF_HandoverRequestAcknowledgeTransfer, &transfer);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_HandoverRequestAcknowledgeTransfer, &transfer);
     return bytes;
@@ -581,11 +586,13 @@ void fill_user_location(UserLocationInformation_t& uli, std::uint64_t nr_cell_id
         std::calloc(1, sizeof(UserLocationInformationNR_t)));
     std::uint8_t plmn[3];
     encode_plmn_identity(kMcc, kMnc, plmn);
-    nr->nR_CGI.pLMNIdentity = make_octet_string(plmn, 3);
-    nr->nR_CGI.nRCellIdentity = make_bit_string_from_uint(nr_cell_id, 36);
-    nr->tAI.pLMNIdentity = make_octet_string(plmn, 3);
+    auto& nr_cgi = ::ngap::ensure(nr->nR_CGI);
+    nr_cgi.pLMNIdentity = make_octet_string(plmn, 3);
+    nr_cgi.nRCellIdentity = make_bit_string_from_uint(nr_cell_id, 36);
+    auto& tai = ::ngap::ensure(nr->tAI);
+    tai.pLMNIdentity = make_octet_string(plmn, 3);
     const std::uint8_t tac[3] = {0x00, 0x00, 0x01};
-    nr->tAI.tAC = make_octet_string(tac, 3);
+    tai.tAC = make_octet_string(tac, 3);
     uli.choice.userLocationInformationNR = nr;
 }
 
@@ -907,13 +914,13 @@ bool NgapTestGnb::parse_pdu_session_resource_setup_request(
             if (list->list.count >= 1 && list->list.array[0] != nullptr) {
                 const auto* item = list->list.array[0];
                 out.pdu_session_id = item->pDUSessionID;
-                if (item->s_NSSAI.sST.size == 1) {
-                    out.sst = item->s_NSSAI.sST.buf[0];
+                const auto* s_nssai = item->s_NSSAI;
+                if (s_nssai != nullptr && s_nssai->sST.size == 1) {
+                    out.sst = s_nssai->sST.buf[0];
                 }
-                if (item->s_NSSAI.sD != nullptr && item->s_NSSAI.sD->size == 3) {
-                    out.sd = std::array<std::uint8_t, 3>{item->s_NSSAI.sD->buf[0],
-                                                         item->s_NSSAI.sD->buf[1],
-                                                         item->s_NSSAI.sD->buf[2]};
+                if (s_nssai != nullptr && s_nssai->sD != nullptr && s_nssai->sD->size == 3) {
+                    out.sd = std::array<std::uint8_t, 3>{
+                        s_nssai->sD->buf[0], s_nssai->sD->buf[1], s_nssai->sD->buf[2]};
                 }
                 if (item->pDUSessionNAS_PDU != nullptr) {
                     out.pdu_session_nas_pdu.assign(item->pDUSessionNAS_PDU->buf,
@@ -979,7 +986,8 @@ bool NgapTestGnb::parse_setup_request_transfer(const std::vector<std::uint8_t>& 
 std::vector<std::uint8_t> NgapTestGnb::encode_setup_response_transfer(
     std::uint32_t dl_teid, const std::array<std::uint8_t, 4>& dl_ipv4, long qfi) {
     PDUSessionResourceSetupResponseTransfer_t transfer{};
-    auto& tnl = transfer.dLQosFlowPerTNLInformation.uPTransportLayerInformation;
+    auto& per_tnl = ::ngap::ensure(transfer.dLQosFlowPerTNLInformation);
+    auto& tnl = ::ngap::ensure(per_tnl.uPTransportLayerInformation);
     tnl.present = UPTransportLayerInformation_PR_gTPTunnel;
     auto* tunnel = static_cast<GTPTunnel_t*>(std::calloc(1, sizeof(GTPTunnel_t)));
     const std::uint8_t teid[4] = {static_cast<std::uint8_t>((dl_teid >> 24) & 0xFF),
@@ -995,7 +1003,7 @@ std::vector<std::uint8_t> NgapTestGnb::encode_setup_response_transfer(
     auto* flow =
         static_cast<AssociatedQosFlowItem_t*>(std::calloc(1, sizeof(AssociatedQosFlowItem_t)));
     flow->qosFlowIdentifier = qfi;
-    ASN_SEQUENCE_ADD(&transfer.dLQosFlowPerTNLInformation.associatedQosFlowList.list, flow);
+    ASN_SEQUENCE_ADD(&::ngap::ensure(per_tnl.associatedQosFlowList).list, flow);
     const auto bytes =
         ::ngap::encode_value(&asn_DEF_PDUSessionResourceSetupResponseTransfer, &transfer);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceSetupResponseTransfer, &transfer);

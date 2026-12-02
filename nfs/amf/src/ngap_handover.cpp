@@ -60,6 +60,7 @@ extern "C" {
 #include <QosFlowSetupRequestItem.h>
 #include <QosFlowSetupRequestList.h>
 #include <RAN-UE-NGAP-ID.h>
+#include <S-NSSAI.h>
 #include <SD.h>
 #include <SST.h>
 #include <SecurityContext.h>
@@ -527,7 +528,9 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
     ASN_STRUCT_FREE(asn_DEF_RAN_UE_NGAP_ID, ran_ue_id);
 
     if (target_id->present != TargetID_PR_targetRANNodeID ||
-        target_id->choice.targetRANNodeID->globalRANNodeID.present !=
+        target_id->choice.targetRANNodeID == nullptr ||
+        target_id->choice.targetRANNodeID->globalRANNodeID == nullptr ||
+        target_id->choice.targetRANNodeID->globalRANNodeID->present !=
             GlobalRANNodeID_PR_globalGNB_ID) {
         spdlog::warn("amf-ngap: HandoverRequired's TargetID is not a real globalGNB-ID (this lab's "
                      "only supported RAN node type) -- sending HandoverPreparationFailure");
@@ -547,7 +550,7 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
     }
     const auto target_gnb_id_bytes = ::ngap::encode_value(
         &asn_DEF_GlobalGNB_ID,
-        target_id->choice.targetRANNodeID->globalRANNodeID.choice.globalGNB_ID);
+        target_id->choice.targetRANNodeID->globalRANNodeID->choice.globalGNB_ID);
 
     long amf_ue_id_value = 0;
     asn_INTEGER2long(amf_ue_id, &amf_ue_id_value);
@@ -678,7 +681,7 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
         auto* item = static_cast<PDUSessionResourceSetupItemHOReq_t*>(
             std::calloc(1, sizeof(PDUSessionResourceSetupItemHOReq_t)));
         item->pDUSessionID = pdu_session_id;
-        item->s_NSSAI.sST = make_octet_string(&kSst, 1);
+        ::ngap::ensure(item->s_NSSAI).sST = make_octet_string(&kSst, 1);
         item->handoverRequestTransfer =
             make_octet_string(transfer_bytes->data(), transfer_bytes->size());
         ASN_SEQUENCE_ADD(&setup_list.list, item);
@@ -713,13 +716,13 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
     AllowedNSSAI_t allowed_nssai{};
     auto* nssai_item =
         static_cast<AllowedNSSAI_Item_t*>(std::calloc(1, sizeof(AllowedNSSAI_Item_t)));
-    nssai_item->s_NSSAI.sST = make_octet_string(&kSst, 1);
+    ::ngap::ensure(nssai_item->s_NSSAI).sST = make_octet_string(&kSst, 1);
     auto* sd = static_cast<SD_t*>(std::calloc(1, sizeof(SD_t)));
     const std::uint8_t sd_bytes[3] = {static_cast<std::uint8_t>((kSd >> 16) & 0xff),
                                       static_cast<std::uint8_t>((kSd >> 8) & 0xff),
                                       static_cast<std::uint8_t>(kSd & 0xff)};
     *sd = make_octet_string(sd_bytes, 3);
-    nssai_item->s_NSSAI.sD = sd;
+    nssai_item->s_NSSAI->sD = sd;
     ASN_SEQUENCE_ADD(&allowed_nssai.list, nssai_item);
     ::ngap::add_ie(
         req.protocolIEs,

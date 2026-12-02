@@ -18,6 +18,7 @@ extern "C" {
 #include <PDUSessionResourceSetupRequest.h>
 #include <PDUSessionResourceSetupResponse.h>
 #include <RAN-UE-NGAP-ID.h>
+#include <S-NSSAI.h>
 #include <SuccessfulOutcome.h>
 }
 
@@ -105,10 +106,10 @@ std::vector<std::uint8_t> encode_setup_request(const SetupRequestInput& in) {
         set_octets(
             *item->pDUSessionNAS_PDU, in.pdu_session_nas_pdu.data(), in.pdu_session_nas_pdu.size());
     }
-    set_octets(item->s_NSSAI.sST, &in.s_nssai.sst, 1);
+    auto& s_nssai = ::ngap::ensure(item->s_NSSAI);
+    set_octets(s_nssai.sST, &in.s_nssai.sst, 1);
     if (in.s_nssai.sd.has_value()) {
-        item->s_NSSAI.sD = static_cast<SD_t*>(std::calloc(1, sizeof(SD_t)));
-        set_octets(*item->s_NSSAI.sD, in.s_nssai.sd->data(), 3);
+        set_octets(::ngap::ensure(s_nssai.sD), in.s_nssai.sd->data(), 3);
     }
     set_octets(item->pDUSessionResourceSetupRequestTransfer,
                in.setup_request_transfer.data(),

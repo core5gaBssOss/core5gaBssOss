@@ -12,7 +12,7 @@ FROM ubuntu:26.04 AS builder
 # added, not just product-catalog's own.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake ninja-build git curl zip unzip tar pkg-config \
-    python3 python3-pip python3-venv ca-certificates bison flex patch \
+    python3 python3-pip python3-venv ca-certificates bison flex patch autoconf automake libtool \
     # libsctp-dev/libbpf-dev/libcap-dev/clang-18: libs/ngap-core (SCTP) and nfs/upf
     # (eBPF/XDP datapath) require these at CMake configure time -- same real,
     # pre-existing deferred item as the asn1c one above, matching the fix
@@ -53,6 +53,8 @@ COPY . .
 # before product-catalog/libpqxx existed. Found by actually running a real docker build,
 # not assumed.
 RUN ./scripts/setup-asn1c.sh
+# ADR-0653: libs/ngap-generated is generated with mouse07410/asn1c (standard Aligned PER).
+RUN ./scripts/setup-asn1c-aper.sh
 
 # ADR-0452: ccache, installed as its own step rather than folded into the apt-get block
 # above (which has scattered inline comments per-Dockerfile) -- a separate RUN here is the

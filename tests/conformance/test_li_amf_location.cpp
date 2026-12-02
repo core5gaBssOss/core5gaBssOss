@@ -57,10 +57,10 @@ TEST(LiAmfLocation, DecodesNrUserLocation) {
     uli.present = UserLocationInformation_PR_userLocationInformationNR;
     auto* nr =
         static_cast<UserLocationInformationNR*>(std::calloc(1, sizeof(UserLocationInformationNR)));
-    set_plmn(nr->nR_CGI.pLMNIdentity, "001", "01");
-    set_cell_id(nr->nR_CGI.nRCellIdentity, 0x123456789ULL, 36);
-    set_plmn(nr->tAI.pLMNIdentity, "001", "01");
-    set_octets(nr->tAI.tAC, {0x00, 0x00, 0x2A});
+    set_plmn(::ngap::ensure(nr->nR_CGI).pLMNIdentity, "001", "01");
+    set_cell_id(::ngap::ensure(nr->nR_CGI).nRCellIdentity, 0x123456789ULL, 36);
+    set_plmn(::ngap::ensure(nr->tAI).pLMNIdentity, "001", "01");
+    set_octets(::ngap::ensure(nr->tAI).tAC, {0x00, 0x00, 0x2A});
     uli.choice.userLocationInformationNR = nr;
 
     const auto loc = amf::parse_user_location(uli);
@@ -82,10 +82,10 @@ TEST(LiAmfLocation, DecodesEutraUserLocationWith3DigitMnc) {
     uli.present = UserLocationInformation_PR_userLocationInformationEUTRA;
     auto* eutra = static_cast<UserLocationInformationEUTRA*>(
         std::calloc(1, sizeof(UserLocationInformationEUTRA)));
-    set_plmn(eutra->eUTRA_CGI.pLMNIdentity, "310", "260"); // 3-digit MNC
-    set_cell_id(eutra->eUTRA_CGI.eUTRACellIdentity, 0x0ABCDEFULL, 28);
-    set_plmn(eutra->tAI.pLMNIdentity, "310", "260");
-    set_octets(eutra->tAI.tAC, {0x12, 0x34});
+    set_plmn(::ngap::ensure(eutra->eUTRA_CGI).pLMNIdentity, "310", "260"); // 3-digit MNC
+    set_cell_id(::ngap::ensure(eutra->eUTRA_CGI).eUTRACellIdentity, 0x0ABCDEFULL, 28);
+    set_plmn(::ngap::ensure(eutra->tAI).pLMNIdentity, "310", "260");
+    set_octets(::ngap::ensure(eutra->tAI).tAC, {0x12, 0x34});
     uli.choice.userLocationInformationEUTRA = eutra;
 
     const auto loc = amf::parse_user_location(uli);
@@ -115,10 +115,10 @@ TEST(LiAmfLocation, DecodesUserLocationFromAnIeContainer) {
     uli.present = UserLocationInformation_PR_userLocationInformationNR;
     auto* nr =
         static_cast<UserLocationInformationNR*>(std::calloc(1, sizeof(UserLocationInformationNR)));
-    set_plmn(nr->nR_CGI.pLMNIdentity, "999", "70");
-    set_cell_id(nr->nR_CGI.nRCellIdentity, 0x000000ABCULL, 36);
-    set_plmn(nr->tAI.pLMNIdentity, "999", "70");
-    set_octets(nr->tAI.tAC, {0x00, 0x00, 0x01});
+    set_plmn(::ngap::ensure(nr->nR_CGI).pLMNIdentity, "999", "70");
+    set_cell_id(::ngap::ensure(nr->nR_CGI).nRCellIdentity, 0x000000ABCULL, 36);
+    set_plmn(::ngap::ensure(nr->tAI).pLMNIdentity, "999", "70");
+    set_octets(::ngap::ensure(nr->tAI).tAC, {0x00, 0x00, 0x01});
     uli.choice.userLocationInformationNR = nr;
 
     ConcreteProtocolIE_Container_t container{};
@@ -129,7 +129,7 @@ TEST(LiAmfLocation, DecodesUserLocationFromAnIeContainer) {
                                    &uli));
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UserLocationInformation, &uli);
 
-    const auto loc = amf::user_location_from_ies(container);
+    const auto loc = amf::user_location_from_ies(&container);
     ASSERT_TRUE(loc.has_value());
     ASSERT_TRUE(loc->nr.has_value());
     EXPECT_EQ(loc->nr->ncgi.plmn.mcc, "999");
@@ -143,5 +143,6 @@ TEST(LiAmfLocation, DecodesUserLocationFromAnIeContainer) {
 
 TEST(LiAmfLocation, IeContainerWithoutUserLocationReturnsNullopt) {
     ConcreteProtocolIE_Container_t container{};
-    EXPECT_FALSE(amf::user_location_from_ies(container).has_value());
+    EXPECT_FALSE(amf::user_location_from_ies(&container).has_value());
+    EXPECT_FALSE(amf::user_location_from_ies(nullptr).has_value());
 }

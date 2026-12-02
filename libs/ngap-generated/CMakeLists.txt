@@ -26,19 +26,20 @@
 # on PATH -- CI is expected to build it the same way (see build-tools/asn1c/ setup, gitignored,
 # matching the existing build-*/ ignore pattern, not committed like any other local build tool).
 
-find_program(ASN1C_EXECUTABLE asn1c
-    PATHS ${CMAKE_SOURCE_DIR}/build-tools/asn1c/bin
-    DOC "Path to vanilla asn1c 0.9.29, patched in place for Aligned PER (BSD-licensed, https://github.com/vlm/asn1c). See ADR-0031."
+# ADR-0653: generated with mouse07410/asn1c (BSD-2-Clause) at the commit pinned in
+# scripts/setup-asn1c-aper.sh, whose Aligned PER runtime matches an independent X.691
+# implementation (pycrate) on the NGAP transfers; the ADR-0031 patched vanilla runtime above did
+# not. libs/li-generated keeps vanilla 0.9.29. A separate cache variable so the two never mix.
+find_program(ASN1C_APER_EXECUTABLE asn1c
+    PATHS ${CMAKE_SOURCE_DIR}/build-tools/asn1c-aper/bin
+    NO_DEFAULT_PATH
+    DOC "mouse07410/asn1c at the commit pinned in scripts/setup-asn1c-aper.sh (ADR-0653)."
 )
-if(NOT ASN1C_EXECUTABLE)
+if(NOT ASN1C_APER_EXECUTABLE)
     message(FATAL_ERROR
-        "asn1c not found on PATH or at ${CMAKE_SOURCE_DIR}/build-tools/asn1c/bin. Build from "
-        "https://github.com/vlm/asn1c/releases (a release tarball, not a git checkout, ships a "
-        "pre-generated configure script needing no autoconf/bison/flex) into build-tools/asn1c/, "
-        "then apply this project's Aligned PER patch to its share/asn1c/ skeleton sources -- see "
-        "docs/DECISIONS.md ADR-0030/ADR-0031.")
+        "mouse07410/asn1c not found at ${CMAKE_SOURCE_DIR}/build-tools/asn1c-aper/bin. "
+        "Run scripts/setup-asn1c-aper.sh (docs/DECISIONS.md ADR-0653).")
 endif()
-
 set(NGAP_ASN1_MODULE ${CMAKE_SOURCE_DIR}/specs/NGAP/ngap-17.9.asn)
 set(NGAP_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated/ngap_gen)
 
@@ -46,15 +47,19 @@ set(NGAP_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated/ngap_gen)
 # that codec's own generated-file header comment citing this exact command line) -- proven correct
 # against this exact ASN.1 module, not guessed.
 set(NGAP_CODEGEN_FLAGS
-    -pdu=all -fcompound-names -findirect-choice -fno-include-deps
-    -no-gen-OER -gen-PER -no-gen-example
+    # ADR-0653: no -findirect-choice and the largest -fcomplex-threshold: with the fork these keep
+    # the most members inline (433 pointer members instead of 1137), so the struct layout the
+    # NGAP consumers were written for changes least.
+    -pdu=all -fcompound-names -fno-include-deps -fcomplex-threshold=500
+    -gen-APER -no-gen-UPER -no-gen-OER -no-gen-BER -no-gen-XER -no-gen-JER -no-gen-CBOR
+    -no-gen-example
 )
 
 file(MAKE_DIRECTORY ${NGAP_GENERATED_DIR})
 
 # Run once at configure time so the file(GLOB) below has output to find.
 execute_process(
-    COMMAND ${ASN1C_EXECUTABLE} ${NGAP_CODEGEN_FLAGS} -D ${NGAP_GENERATED_DIR} ${NGAP_ASN1_MODULE}
+    COMMAND ${ASN1C_APER_EXECUTABLE} ${NGAP_CODEGEN_FLAGS} -D ${NGAP_GENERATED_DIR} ${NGAP_ASN1_MODULE}
     WORKING_DIRECTORY ${NGAP_GENERATED_DIR}
     RESULT_VARIABLE NGAP_CODEGEN_RESULT
     OUTPUT_VARIABLE NGAP_CODEGEN_OUTPUT
@@ -67,7 +72,7 @@ endif()
 # Re-run automatically on rebuild whenever the ASN.1 module changes.
 add_custom_command(
     OUTPUT ${NGAP_GENERATED_DIR}/.stamp
-    COMMAND ${ASN1C_EXECUTABLE} ${NGAP_CODEGEN_FLAGS} -D ${NGAP_GENERATED_DIR} ${NGAP_ASN1_MODULE}
+    COMMAND ${ASN1C_APER_EXECUTABLE} ${NGAP_CODEGEN_FLAGS} -D ${NGAP_GENERATED_DIR} ${NGAP_ASN1_MODULE}
     COMMAND ${CMAKE_COMMAND} -E touch ${NGAP_GENERATED_DIR}/.stamp
     WORKING_DIRECTORY ${NGAP_GENERATED_DIR}
     DEPENDS ${NGAP_ASN1_MODULE}

@@ -37,11 +37,16 @@
 #include <gtest/gtest.h>
 
 extern "C" {
+#include <AllocationAndRetentionPriority.h>
 #include <GTPTunnel.h>
 #include <NonDynamic5QIDescriptor.h>
 #include <PDUSessionAggregateMaximumBitRate.h>
 #include <PDUSessionResourceSetupRequestTransfer.h>
 #include <PDUSessionType.h>
+#include <Pre-emptionCapability.h>
+#include <Pre-emptionVulnerability.h>
+#include <QosCharacteristics.h>
+#include <QosFlowLevelQosParameters.h>
 #include <QosFlowSetupRequestItem.h>
 #include <QosFlowSetupRequestList.h>
 #include <UPTransportLayerInformation.h>
@@ -114,15 +119,17 @@ std::optional<DecodedTransfer> decode_transfer(const std::vector<std::uint8_t>& 
             if (list->list.count > 0) {
                 const auto* item = list->list.array[0];
                 out.qfi = item->qosFlowIdentifier;
-                const auto& params = item->qosFlowLevelQosParameters;
-                if (params.qosCharacteristics.present == QosCharacteristics_PR_nonDynamic5QI) {
-                    out.five_qi = params.qosCharacteristics.choice.nonDynamic5QI->fiveQI;
+                const auto* params = item->qosFlowLevelQosParameters;
+                if (params != nullptr && params->qosCharacteristics != nullptr &&
+                    params->qosCharacteristics->present == QosCharacteristics_PR_nonDynamic5QI) {
+                    out.five_qi = params->qosCharacteristics->choice.nonDynamic5QI->fiveQI;
                 }
-                out.arp_priority_level = params.allocationAndRetentionPriority.priorityLevelARP;
-                out.pre_emption_capability =
-                    params.allocationAndRetentionPriority.pre_emptionCapability;
-                out.pre_emption_vulnerability =
-                    params.allocationAndRetentionPriority.pre_emptionVulnerability;
+                if (params != nullptr && params->allocationAndRetentionPriority != nullptr) {
+                    const auto& arp = *params->allocationAndRetentionPriority;
+                    out.arp_priority_level = arp.priorityLevelARP;
+                    out.pre_emption_capability = arp.pre_emptionCapability;
+                    out.pre_emption_vulnerability = arp.pre_emptionVulnerability;
+                }
             }
             ASN_STRUCT_FREE(asn_DEF_QosFlowSetupRequestList, list);
         }
