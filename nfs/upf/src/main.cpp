@@ -92,6 +92,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29564_Nupf_GetUEPrivateIPaddrAndIdentifiers.hpp"
@@ -1585,6 +1586,13 @@ void run_pfcp_lifecycle(std::time_t start_time,
             // packet.
         }
     });
+    // ADR-0654: TS 28.552 5.4.3.1.1 SM.N4SessionEstabReq, "On receipt of N4 session establishment
+    // request message ... by the UPF from SMF". SM.N4SessionEstabFail (5.4.3.1.2) counts responses
+    // carrying a rejection cause, and this UPF never sends one (a request it cannot decode gets no
+    // response), so it is not exported.
+    auto n4_estab_req_counter = sbi_core::get_meter("upf")->CreateUInt64Counter(
+        "upf_sm_n4_session_estab_req_total",
+        "TS 28.552 5.4.3.1.1 SM.N4SessionEstabReq -- N4 session establishment requests received");
     boost::asio::ip::udp::socket socket(
         ioc, boost::asio::ip::udp::endpoint(pfcp_bind_ip, pfcp_bind_port));
     spdlog::info("upf: listening for PFCP/N4 (UDP) on {}:{}", pfcp_bind_address, pfcp_bind_port);
@@ -1642,6 +1650,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
             spdlog::info("upf: Sx Association Setup accepted from {}",
                          sender.address().to_string());
         } else if (header->message_type == pfcp_core::MessageType::SessionEstablishmentRequest) {
+            n4_estab_req_counter->Add(1);
             const auto result = build_session_establishment_response_ies(
                 ie_bytes, kNodeIpv4, next_seid, next_teid, datapath);
             if (!result.has_value()) {
@@ -1743,6 +1752,33 @@ void run_pfcp_lifecycle(std::time_t start_time,
             spdlog::warn("upf: PFCP send failed: {}", ec.message());
         }
     }
+}
+
+} // namespace
+
+namespace {
+
+// ADR-0654: one TS 28.552 datapath measurement as an observable counter, read from the datapath's
+// atomics on each metrics collection. The callback is captureless (OTel AddCallback takes a void*
+// state), so the field is a template argument and the state is the Datapath, which lives as long
+// as main().
+template <std::uint64_t upf::meas::Snapshot::*Field>
+opentelemetry::nostd::shared_ptr<opentelemetry::metrics::ObservableInstrument>
+observe_measurement(opentelemetry::metrics::Meter& meter,
+                    const char* name,
+                    const char* description,
+                    upf::Datapath* datapath) {
+    auto counter = meter.CreateInt64ObservableCounter(name, description);
+    counter->AddCallback(
+        [](opentelemetry::metrics::ObserverResult observer_result, void* state) {
+            const auto value = static_cast<upf::Datapath*>(state)->measurements().*Field;
+            if (auto obs = opentelemetry::nostd::get_if<opentelemetry::nostd::shared_ptr<
+                    opentelemetry::metrics::ObserverResultT<std::int64_t>>>(&observer_result)) {
+                (*obs)->Observe(static_cast<std::int64_t>(value));
+            }
+        },
+        datapath);
+    return counter;
 }
 
 } // namespace
@@ -1925,6 +1961,49 @@ int main() {
         // ADR-0647: the gNB sends its G-PDUs to the address in the UPF's F-TEIDs, UDP 2152.
         spdlog::warn("upf: userspace N3 uplink not started (see preceding error) -- only the "
                      "XDP uplink on the lab veth decapsulates");
+    }
+    // ADR-0654: the TS 28.552 V19.9.0 N3 and N6 measurements (measurements.hpp). Without a
+    // datapath nothing is forwarded, so nothing is exported rather than a row of zeros.
+    std::vector<opentelemetry::nostd::shared_ptr<opentelemetry::metrics::ObservableInstrument>>
+        measurement_instruments;
+    if (datapath.has_value()) {
+        using upf::meas::Snapshot;
+        auto meter = sbi_core::get_meter("upf");
+        auto* dp = &*datapath;
+        measurement_instruments.push_back(observe_measurement<&Snapshot::n3_in_pkts>(
+            *meter,
+            "upf_gtp_in_data_pkt_n3_total",
+            "TS 28.552 5.4.1.1 GTP.InDataPktN3UPF -- GTP data PDUs received on N3 from the (R)AN",
+            dp));
+        measurement_instruments.push_back(observe_measurement<&Snapshot::n3_out_pkts>(
+            *meter,
+            "upf_gtp_out_data_pkt_n3_total",
+            "TS 28.552 5.4.1.2 GTP.OutDataPktN3UPF -- GTP data PDUs sent on N3 to the (R)AN",
+            dp));
+        measurement_instruments.push_back(observe_measurement<&Snapshot::n3_in_octets>(
+            *meter,
+            "upf_gtp_in_data_oct_n3_total",
+            "TS 28.552 5.4.1.3 GTP.InDataOctN3UPF -- octets of the GTP data packets received on "
+            "N3 (GTP-U header and T-PDU)",
+            dp));
+        measurement_instruments.push_back(observe_measurement<&Snapshot::n3_out_octets>(
+            *meter,
+            "upf_gtp_out_data_oct_n3_total",
+            "TS 28.552 5.4.1.4 GTP.OutDataOctN3UPF -- octets of the GTP data packets sent on N3 "
+            "(GTP-U header and T-PDU)",
+            dp));
+        measurement_instruments.push_back(observe_measurement<&Snapshot::n6_in_octets>(
+            *meter,
+            "upf_ip_n6_inc_octets_total",
+            "TS 28.552 5.4.2.1 IP.N6IncLinkUsage input -- IP octets received on N6 (upf-tun0); "
+            "the link usage is their rate",
+            dp));
+        measurement_instruments.push_back(observe_measurement<&Snapshot::n6_out_octets>(
+            *meter,
+            "upf_ip_n6_out_octets_total",
+            "TS 28.552 5.4.2.2 IP.N6OutLinkUsage input -- IP octets sent on N6 (upf-tun0); the "
+            "link usage is their rate",
+            dp));
     }
 
     std::thread(run_nrf_lifecycle, upf_instance_id, nrf_base_url, advertised_ipv4_str).detach();

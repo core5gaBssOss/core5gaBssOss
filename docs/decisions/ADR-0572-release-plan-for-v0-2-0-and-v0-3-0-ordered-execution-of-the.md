@@ -225,6 +225,9 @@ and no end-to-end paging run has been done yet.
 Update 2026-12-02, v0.3.0 item 2: the PFCP UE IP Address IE now carries IPv6 and IPv4v6 addresses
 (ADR-0657, open PR, `libs/pfcp-core` only). The SMF sending it and the UPF's IPv6 datapath are the
 next PRs; IPv6 user plane is still not usable.
+Update 2026-12-02, v0.3.0 item 5: the UPF exports its TS 28.552 V19.9.0 N3 (5.4.1.1-5.4.1.4), N6
+(5.4.2.1-5.4.2.2) and N4 (5.4.3.1.1) measurements from the datapath (ADR-0654, open PR); the SMF
+already had 5.3.1.3-5.3.1.5 (ADR-0262). The first UPF throughput number is still to be measured.
 Update 2026-12-02, v0.3.0 item 2, first slice: the SMF selects PDU session type IPv4, IPv6 or
 IPv4v6 from the UE's request and the DNN's pools, allocates a /64 and sends the NAS PDU address
 (ADR-0655, open PR). Router Advertisement, the PFCP IPv6 UE IP Address IE, the UPF IPv6 path and

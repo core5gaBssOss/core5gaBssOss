@@ -619,6 +619,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0653](decisions/ADR-0653-nwdaf-network-performance-number-of-ues-per-ta-from-the-amf.md) NWDAF NETWORK_PERFORMANCE number of UEs per TA from the AMF location reports
 - [0656](decisions/ADR-0656-amf-paging-and-the-network-triggered-service-request-ngap.md) AMF paging and the network triggered service request: NGAP Paging, 202 ATTEMPTING_TO_REACH_UE, stored N1/N2 delivery on Service Request
 - [0657](decisions/ADR-0657-pfcp-ue-ip-address-ie-in-full-ipv6-address-ipv4v6-and-the.md) PFCP UE IP Address IE in full: IPv6 address, IPv4v6 and the prefix delegation and prefix length octets
+- [0654](decisions/ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md) UPF TS 28.552 N3, N6 and N4 measurements from the datapath
 - [0655](decisions/ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md) SMF PDU session types IPv6 and IPv4v6: type selection, /64 prefix pool and the NAS PDU address
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):

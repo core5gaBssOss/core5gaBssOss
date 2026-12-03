@@ -17,6 +17,7 @@
 
 #include "datapath_internal.hpp"
 #include "downlink.hpp"
+#include "measurements.hpp"
 #include "uplink.hpp"
 #include "usage_meter.hpp"
 
@@ -220,22 +221,23 @@ std::array<std::uint8_t, 8> reconstruct_gtpu_header(std::uint32_t teid, std::uin
     return hdr;
 }
 
-void process_tpdu_record(const TpduRecord& rec,
+bool process_tpdu_record(const TpduRecord& rec,
                          std::size_t data_sz,
                          int tun_fd,
                          const Datapath::PacketHandler& on_packet) {
     if (data_sz < sizeof(TpduRecord)) {
         spdlog::warn("upf-datapath: ring buffer sample too small ({} bytes), ignoring", data_sz);
-        return;
+        return false;
     }
     const std::size_t tpdu_len = rec.length;
     if (tpdu_len > sizeof(rec.data)) {
         spdlog::warn("upf-datapath: ring buffer record claims implausible length {}, ignoring",
                      tpdu_len);
-        return;
+        return false;
     }
     const ssize_t written = write(tun_fd, rec.data, tpdu_len);
-    if (written < 0 || static_cast<std::size_t>(written) != tpdu_len) {
+    const bool delivered = written >= 0 && static_cast<std::size_t>(written) == tpdu_len;
+    if (!delivered) {
         spdlog::warn("upf-datapath: short/failed write of decapsulated T-PDU ({} bytes) to {}: {}",
                      tpdu_len,
                      kTunIface,
@@ -256,6 +258,7 @@ void process_tpdu_record(const TpduRecord& rec,
         gtpu_packet.insert(gtpu_packet.end(), rec.data, rec.data + tpdu_len);
         on_packet(rec.teid, std::span<const std::uint8_t>(gtpu_packet));
     }
+    return delivered;
 }
 
 } // namespace detail
@@ -281,6 +284,8 @@ struct Datapath::Impl {
     std::atomic<bool> stop_downlink{false};
     // ADR-0647: userspace N3 uplink, UDP 2152 on the advertised address to the TUN device.
     uplink::SessionTable uplink_sessions;
+    // ADR-0654: TS 28.552 5.4.1.1-5.4.1.4 and 5.4.2.1-5.4.2.2, counted on these threads.
+    meas::Counters measurements;
     int n3_rx_fd = -1;
     std::thread uplink_thread;
     std::atomic<bool> stop_uplink{false};
@@ -304,6 +309,10 @@ struct Datapath::Impl {
             }
             const std::span<const std::uint8_t> datagram(buf.data(), static_cast<std::size_t>(n));
             const auto outcome = uplink_sessions.route(datagram, msg);
+            if (meas::counts_as_n3_data_pdu(outcome)) {
+                // TS 28.552 5.4.1.1/5.4.1.3: the GTP-U message, header to the end of the T-PDU.
+                measurements.n3_received(msg.end);
+            }
             if (outcome == uplink::Outcome::EchoRequest) {
                 // TS 29.281 7.2.1 "shall reply"; 4.4.2.2: from the request's destination port
                 // (this socket, 2152) to its source port.
@@ -337,6 +346,7 @@ struct Datapath::Impl {
                              std::strerror(errno));
                 continue;
             }
+            measurements.n6_sent(tpdu.size()); // TS 28.552 5.4.2.2, N6 outgoing
             // ADR-0646/0647: a T-PDU forwarded to N6 counts toward the session's URR.
             if (usage_meter.add_uplink(msg.teid, tpdu.size())) {
                 report_if_crossed(msg.teid);
@@ -359,6 +369,8 @@ struct Datapath::Impl {
             if (n <= 0) {
                 continue;
             }
+            measurements.n6_received(static_cast<std::size_t>(n)); // TS 28.552 5.4.2.1
+
             const auto outcome = downlink_rules.route(
                 std::span<const std::uint8_t>(buf.data(), static_cast<std::size_t>(n)), fwd);
             if (outcome != downlink::Outcome::Forwarded) {
@@ -380,6 +392,7 @@ struct Datapath::Impl {
                 spdlog::warn("upf-datapath: downlink sendto failed: {}", std::strerror(errno));
                 continue;
             }
+            measurements.n3_sent(fwd->gtpu.size()); // TS 28.552 5.4.1.2/5.4.1.4
             // ADR-0646: the forwarded T-PDU counts toward the session's URR, as the XDP program
             // counts an uplink T-PDU (the IP packet, without the GTP-U encapsulation).
             if (usage_meter.add_downlink(fwd->session_teid, static_cast<std::uint64_t>(n))) {
@@ -414,7 +427,14 @@ struct Datapath::Impl {
             return 0;
         }
         const auto& rec = *static_cast<const TpduRecord*>(data);
-        detail::process_tpdu_record(rec, data_sz, impl->tun_fd, impl->on_packet);
+        // ADR-0654: the XDP program accepted this G-PDU (only E/S/PN=0 G-PDUs reach the ring
+        // buffer), so it is an incoming N3 data PDU of 8 header octets plus the T-PDU.
+        if (rec.length <= sizeof(rec.data)) {
+            impl->measurements.n3_received(8U + rec.length);
+        }
+        if (detail::process_tpdu_record(rec, data_sz, impl->tun_fd, impl->on_packet)) {
+            impl->measurements.n6_sent(rec.length);
+        }
         // ADR-0646: the kernel only sees the uplink, so once the session has downlink octets an
         // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.
         const auto counted = impl->usage_meter.counts(rec.teid);
@@ -486,6 +506,10 @@ Datapath::Datapath() : impl_(std::make_unique<Impl>()) {}
 Datapath::Datapath(Datapath&&) noexcept = default;
 Datapath& Datapath::operator=(Datapath&&) noexcept = default;
 Datapath::~Datapath() = default;
+
+meas::Snapshot Datapath::measurements() const {
+    return impl_ ? impl_->measurements.snapshot() : meas::Snapshot{};
+}
 
 std::optional<Datapath> Datapath::create(UsageReportHandler on_usage_report,
                                          PacketHandler on_packet) {

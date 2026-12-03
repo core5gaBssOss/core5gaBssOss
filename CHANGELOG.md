@@ -30,6 +30,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   slot in TS 29.520 `ueMobs`, over Nnwdaf_AnalyticsInfo and Nnwdaf_EventsSubscription. Statistics
   only; groups, predictions and the AOI filters are not done yet
   ([ADR-0652](docs/decisions/ADR-0652-nwdaf-ue-mobility-statistics-for-one-supi-from-the-amf-s.md)).
+- UPF: TS 28.552 measurements as metrics. GTP data packets and octets on N3 in each direction
+  (GTP.InDataPktN3UPF, GTP.OutDataPktN3UPF, GTP.InDataOctN3UPF, GTP.OutDataOctN3UPF), N6 octets in
+  each direction (the input of IP.N6IncLinkUsage / IP.N6OutLinkUsage) and SM.N4SessionEstabReq. No
+  throughput figure is claimed yet
+  ([ADR-0654](docs/decisions/ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md)).
 - SMF: PDU session types IPv6 and IPv4v6 in the control plane. The requested type is decoded from
   the NAS request and selected on the DNN's pools (with cause #50/#51 when narrowed), a /64 is
   allocated from the optional `ue_ipv6_prefix_pools`, and the Accept and the PCF carry the selected
