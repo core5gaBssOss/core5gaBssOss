@@ -376,7 +376,7 @@ jobs:
       - name: Build asn1c toolchain (idempotent -- no-ops if the cache above already has it)
         run: ./scripts/setup-asn1c.sh
 
-      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0653; idempotent)
+      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
         run: ./scripts/setup-asn1c-aper.sh
 
       - name: Configure
@@ -803,7 +803,7 @@ jobs:
       - name: Build asn1c toolchain (idempotent -- no-ops if the cache above already has it)
         run: ./scripts/setup-asn1c.sh
 
-      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0653; idempotent)
+      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
         run: ./scripts/setup-asn1c-aper.sh
 
       - name: Configure (ASan+UBSan)
@@ -1183,7 +1183,7 @@ jobs:
         if: steps.sel.outputs.count != '0'
         run: ./scripts/setup-asn1c.sh
 
-      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0653; idempotent)
+      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
         if: steps.sel.outputs.count != '0'
         run: ./scripts/setup-asn1c-aper.sh
 

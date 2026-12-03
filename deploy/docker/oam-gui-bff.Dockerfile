@@ -88,7 +88,7 @@ COPY . .
 # asn1c: libs/ngap-generated needs this real toolchain at configure time (ADR-0030/ADR-0031),
 # unconditionally, for the same reason the apt packages above are unconditional.
 RUN ./scripts/setup-asn1c.sh
-# ADR-0653: libs/ngap-generated is generated with mouse07410/asn1c (standard Aligned PER).
+# ADR-0659: libs/ngap-generated is generated with mouse07410/asn1c (standard Aligned PER).
 RUN ./scripts/setup-asn1c-aper.sh
 
 # ADR-0452: ccache, installed as its own step rather than folded into the apt-get block

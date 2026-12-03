@@ -87,7 +87,7 @@ jobs:
       - name: Build asn1c toolchain (idempotent)
         run: ./scripts/setup-asn1c.sh
 
-      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0653; idempotent)
+      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
         run: ./scripts/setup-asn1c-aper.sh
 
       # libFuzzer is Clang-only and mutually exclusive with ASan/TSan (root CMakeLists.txt); the

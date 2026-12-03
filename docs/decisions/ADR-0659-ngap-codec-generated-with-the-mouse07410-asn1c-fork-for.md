@@ -88,6 +88,7 @@ one message. Which other constructs are affected was not measured message by mes
 Request (TS 38.413 8.3.1). That gap predates this ADR and is not addressed here.
 
 **Rejected alternatives.**
+
 - *Fix ADR-0031's patch construct by construct.* Smaller diff, but the project keeps maintaining its
   own X.691 runtime, and only the constructs a test happens to cover get fixed. Today's defect shows
   the risk: the runtime passed every internal test while being wrong on the wire.

@@ -77,7 +77,7 @@ target_link_libraries(test_li_amf_location PRIVATE li_core ngap_core ngap_genera
 target_compile_features(test_li_amf_location PRIVATE cxx_std_23)
 gtest_discover_tests(test_li_amf_location)
 
-# ADR-0653: the NGAP codec against Aligned PER reference bytes from an independent implementation
+# ADR-0659: the NGAP codec against Aligned PER reference bytes from an independent implementation
 # (pycrate), so our encoder is no longer only checked by our own decoder. Its own binary: the SMF's
 # N2 transfer builder + ngap_core + ngap_generated + gtest.
 add_executable(test_ngap_aper_reference test_ngap_aper_reference.cpp

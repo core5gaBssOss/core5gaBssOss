@@ -1,4 +1,4 @@
-// ADR-0653: the NGAP codec against reference Aligned PER (X.691) bytes from an independent
+// ADR-0659: the NGAP codec against reference Aligned PER (X.691) bytes from an independent
 // implementation, not against our own decoder.
 //
 // The reference bytes below were produced offline with pycrate 0.8.1 (pycrate_asn1dir.NGAP,

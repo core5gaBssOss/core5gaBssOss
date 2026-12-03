@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds mouse07410/asn1c (BSD-2-Clause, https://github.com/mouse07410/asn1c) at a pinned commit
-# into build-tools/asn1c-aper/. libs/ngap-generated is generated with it (ADR-0653): its Aligned
+# into build-tools/asn1c-aper/. libs/ngap-generated is generated with it (ADR-0659): its Aligned
 # PER (X.691) runtime matches an independent implementation (pycrate) byte for byte on the NGAP
 # transfers, which the project's own patch to vanilla asn1c 0.9.29 (ADR-0031) did not.
 #
@@ -34,7 +34,7 @@ if [[ -x "${ASN1C_PREFIX}/bin/asn1c" && -f "${STAMP}" ]]; then
         exit 0
     fi
 fi
-echo "Building asn1c (mouse07410 ${ASN1C_COMMIT:0:8}) into ${ASN1C_PREFIX} (ADR-0653)..."
+echo "Building asn1c (mouse07410 ${ASN1C_COMMIT:0:8}) into ${ASN1C_PREFIX} (ADR-0659)..."
 rm -rf "${ASN1C_PREFIX}" "${WORK_DIR}"
 mkdir -p "${BUILD_TOOLS_DIR}"
 

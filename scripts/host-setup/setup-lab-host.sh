@@ -29,7 +29,7 @@ APT_PACKAGES=(
     clang-tidy-22
     # build drivers (cmake itself comes from the build-tools venv below, pinned to CMAKE_VERSION)
     ninja-build make pkg-config ccache git curl zip unzip tar patch
-    # scripts/setup-asn1c-aper.sh builds mouse07410 asn1c from a git checkout (ADR-0653)
+    # scripts/setup-asn1c-aper.sh builds mouse07410 asn1c from a git checkout (ADR-0659)
     autoconf automake libtool
     # vcpkg ports that build from source need these (libpq: bison/flex, ADR-0054)
     autoconf automake autoconf-archive libtool bison flex linux-libc-dev
@@ -111,7 +111,7 @@ user_step() {
 
     # patched asn1c (ADR-0030/0031) into the repo's build-tools/
     "${ROOT_DIR}/scripts/setup-asn1c.sh"
-    # mouse07410 asn1c for libs/ngap-generated (ADR-0653)
+    # mouse07410 asn1c for libs/ngap-generated (ADR-0659)
     "${ROOT_DIR}/scripts/setup-asn1c-aper.sh"
 
     echo "user step done. Add to ~/.bashrc:  export PATH=\"\$HOME/.local/build-tools-venv/bin:\$HOME/.local/bin:\$PATH\""

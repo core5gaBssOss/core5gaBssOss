@@ -37,7 +37,7 @@ void add_ie(ConcreteProtocolIE_Container_t& container, ConcreteProtocolIE_Field_
 // Finds the first IE with the given id, or nullptr if absent.
 const ConcreteProtocolIE_Field_t* find_ie(const ConcreteProtocolIE_Container_t& container, long id);
 
-// ADR-0653: mouse07410/asn1c generates constructed members as pointers (`protocolIEs`,
+// ADR-0659: mouse07410/asn1c generates constructed members as pointers (`protocolIEs`,
 // `qosFlowLevelQosParameters`, ...). `ensure` allocates such a member on first use (zeroed, freed
 // by ASN_STRUCT_FREE with its parent) and returns it.
 template <typename T> T& ensure(T*& member) {
