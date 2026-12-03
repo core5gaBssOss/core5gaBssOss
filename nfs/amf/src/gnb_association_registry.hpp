@@ -83,6 +83,12 @@ public:
     // registered.
     bool send(const std::vector<std::uint8_t>& gnb_id, const std::vector<std::uint8_t>& pdu_bytes);
 
+    // ADR-0656: sends `pdu_bytes` on every registered gNB's live association (the NGAP Paging of TS
+    // 23.502 4.2.3.3 step 4b) and returns how many it was sent to. The registry does not keep each
+    // gNB's Supported TA List, so every gNB is paged; a gNB that serves none of the TAIs in the TAI
+    // List for Paging pages no cell (TS 38.413 8.5.1.2). Disclosed in ADR-0656.
+    std::size_t send_to_all(const std::vector<std::uint8_t>& pdu_bytes);
+
 private:
     std::mutex registry_mutex_;
     std::unordered_map<std::string, std::shared_ptr<GnbAssociation>> associations_;

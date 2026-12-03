@@ -12,6 +12,14 @@
 #   driver.sh call METHOD NF PATH [JSON]
 #                                  request to NF's SBI as the consumer; the token scope is PATH's
 #                                  first segment, the target NF type is NF's type
+#   driver.sh callf METHOD NF PATH CONTENT_TYPE FILE
+#                                  the same with FILE as the body, sent as CONTENT_TYPE (e.g. the
+#                                  multipart/related body of an N1N2MessageTransfer)
+#   driver.sh multipart OUT JSON [CONTENT_ID HEX]...
+#                                  write a multipart/related body (TS 29.500 6.1: JSON root part,
+#                                  then binary parts by Content-ID) to OUT; prints its content type
+#   driver.sh valkey               start the driver's own Valkey on 127.0.0.1:$VALKEY_PORT (26379);
+#                                  `up` does it for any NF whose config has a redis_url
 #   driver.sh restart NF           kill and start one NF again (same config)
 #   driver.sh logs NF [N]          last N (default 40) lines of NF's log
 #   driver.sh down                 stop everything this driver started
@@ -21,12 +29,20 @@
 #   driver.sh shot URL [NAME]      headless-Chrome screenshot -> $RUN_DIR/shots/NAME.png
 #
 # State: $RUN_DIR (default /tmp/5gc-run): cfg/<nf>.json, <nf>.log, <nf>.pid, consumer.env.
+# BUILD_DIR (default <repo>/build) is where the binaries are: set it when running from a git
+# worktree, which has no build/ of its own.
 set -euo pipefail
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+BUILD=${BUILD_DIR:-$ROOT/build}
+# certs/ is generated, not tracked: a worktree has none. The binaries use the certs/ their build
+# was configured with (CERTS_DIR, compiled in), so the driver's curl uses the same one.
+CERTS=$(dirname "$BUILD")/certs
+VALKEY_PORT=${VALKEY_PORT:-26379}
+VALKEY_NAME=run5gc-valkey
 RUN=${RUN_DIR:-/tmp/5gc-run}
 OFF=${PORT_OFFSET:-10000}
-CA=$ROOT/certs/ca/ca.crt
+CA=$CERTS/ca/ca.crt
 mkdir -p "$RUN/cfg"
 
 die() { echo "driver: $*" >&2; exit 1; }
@@ -35,9 +51,9 @@ nf_type() { case $1 in eir) echo 5G_EIR ;; *) echo "${1^^}" ;; esac; }
 nf_port() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["port"])' "$RUN/cfg/$1.json"; }
 
 gen_config() { # config/<nf>.json -> $RUN/cfg/<nf>.json, SBI/protocol listener ports shifted
-    python3 - "$ROOT/config/$1.json" "$RUN/cfg/$1.json" "$OFF" <<'EOF'
+    python3 - "$ROOT/config/$1.json" "$RUN/cfg/$1.json" "$OFF" "$VALKEY_PORT" <<'EOF'
 import json, re, sys
-src, dst, off = sys.argv[1], sys.argv[2], int(sys.argv[3])
+src, dst, off, valkey = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 # Datastore endpoints are NEVER shifted: shifted by 10000, 5434/5437 land on CI's own Postgres
 # service containers (15434..15439). postgresql:// and tcp:// (Valkey) URLs, and anything under a
 # datastore-named key (data_store, redis_*, doris_*, feature_store_*, cdr_*), keep their ports.
@@ -48,6 +64,13 @@ def shift_hp(m):
     host = '127.0.0.1' if m.group(2) == '0.0.0.0' else m.group(2)
     return f'{m.group(1)}{host}:{p + off if 1024 < p < 10000 else p}'
 def walk(v, key='', in_store=False):
+    # Valkey is the exception: the lab's 6379 and CI's 16379 are both someone else's, so every
+    # local-Valkey URL goes to the driver's own container on $VALKEY_PORT.
+    if key == 'redis_url' and isinstance(v, str):
+        return re.sub(r'^tcp://(127\.0\.0\.1|localhost):6379$', f'tcp://127.0.0.1:{valkey}', v)
+    # The AMF's NGAP SCTP port (38412) is above the shift range, and CI's AMF tests bind it.
+    if key == 'ngap_bind_port' and isinstance(v, int):
+        return v + off
     in_store = in_store or bool(datastore.search(key))
     if isinstance(v, dict):
         return {k: walk(x, k, in_store) for k, x in v.items()}
@@ -64,9 +87,21 @@ json.dump(walk(json.load(open(src))), open(dst, 'w'), indent=1)
 EOF
 }
 
+needs_valkey() { grep -q '"redis_url"' "$ROOT/config/$1.json"; }
+
+cmd_valkey() { # the driver's own Valkey, never the lab's (6379) or CI's (16379)
+    if ! docker ps --format '{{.Names}}' | grep -qx "$VALKEY_NAME"; then
+        docker rm -f "$VALKEY_NAME" >/dev/null 2>&1 || true
+        docker run -d --name "$VALKEY_NAME" -p "127.0.0.1:$VALKEY_PORT:6379" valkey/valkey:8-alpine >/dev/null
+    fi
+    wait_port "$VALKEY_PORT" || die "Valkey did not listen on $VALKEY_PORT"
+    echo "valkey: tcp://127.0.0.1:$VALKEY_PORT ($VALKEY_NAME)"
+}
+
 start_nf() {
-    local nf=$1 bin=$ROOT/build/nfs/$1/$1
+    local nf=$1 bin=$BUILD/nfs/$1/$1
     [ -x "$bin" ] || die "$bin not built (cmake --build build --target $nf)"
+    needs_valkey "$nf" && cmd_valkey >/dev/null
     gen_config "$nf"
     local env_name
     env_name="$(echo "$nf" | tr 'a-z-' 'A-Z_')_CONFIG_FILE"
@@ -132,6 +167,7 @@ cmd_down() {
         alive "$nf" && kill "$(cat "$RUN/$nf.pid")"
         rm -f "$RUN/$nf.pid"
     done
+    docker rm -f "$VALKEY_NAME" >/dev/null 2>&1 || true
     echo stopped
 }
 
@@ -150,7 +186,7 @@ curl_as() { # curl over HTTP/2 + mTLS with the consumer's certificate
 cmd_consumer() {
     local type=${1:-AMF} id cert_dir
     id=$(python3 -c 'import uuid; print(uuid.uuid4())')
-    cert_dir=$ROOT/certs/$(echo "$type" | tr 'A-Z' 'a-z' | sed 's/^5g_//')
+    cert_dir=$CERTS/$(echo "$type" | tr 'A-Z' 'a-z' | sed 's/^5g_//')
     [ -f "$cert_dir/cert.pem" ] || die "no certificate $cert_dir/cert.pem for $type"
     printf 'ID=%s\nTYPE=%s\nCERT=%s\nKEY=%s\n' "$id" "$type" "$cert_dir/cert.pem" "$cert_dir/key.pem" \
         > "$RUN/consumer.env"
@@ -197,6 +233,32 @@ cmd_call() {
     curl_as "${args[@]}" "https://127.0.0.1:$(nf_port "$nf")$path"
 }
 
+cmd_callf() {
+    [ $# -eq 5 ] || die "usage: callf METHOD NF PATH CONTENT_TYPE FILE"
+    load_consumer
+    local method=$1 nf=$2 path=$3 scope tok
+    scope=$(echo "$path" | cut -d/ -f2)
+    tok=$(cmd_token "$scope" "$(nf_type "$nf")")
+    curl_as -X "$method" -H "authorization: Bearer $tok" -H "content-type: $4" \
+        --data-binary "@$5" -w '\nHTTP %{http_code}\n' "https://127.0.0.1:$(nf_port "$nf")$path"
+}
+
+cmd_multipart() { # OUT JSON [CONTENT_ID HEX]... -> body in OUT, content type on stdout
+    [ $# -ge 2 ] && [ $(($# % 2)) -eq 0 ] || die "usage: multipart OUT JSON [CONTENT_ID HEX]..."
+    python3 - "$@" <<'EOF'
+import sys
+out, root, parts = sys.argv[1], sys.argv[2], sys.argv[3:]
+b = 'run5gc-boundary'
+body = (f'--{b}\r\nContent-Type: application/json\r\n\r\n{root}\r\n').encode()
+for cid, hx in zip(parts[0::2], parts[1::2]):
+    body += (f'--{b}\r\nContent-Type: application/vnd.3gpp.5gnas\r\n'
+             f'Content-Id: {cid}\r\n\r\n').encode() + bytes.fromhex(hx) + b'\r\n'
+body += f'--{b}--\r\n'.encode()
+open(out, 'wb').write(body)
+print(f'multipart/related; boundary={b}; type="application/json"')
+EOF
+}
+
 cmd_restart() {
     alive "$1" && kill "$(cat "$RUN/$1.pid")"
     while alive "$1"; do sleep 0.2; done
@@ -240,6 +302,9 @@ consumer) shift; cmd_consumer "$@" ;;
 token) shift; cmd_token "$@" ;;
 disc) shift; cmd_disc "$@" ;;
 call) shift; cmd_call "$@" ;;
+callf) shift; cmd_callf "$@" ;;
+valkey) cmd_valkey ;;
+multipart) shift; cmd_multipart "$@" ;;
 restart) cmd_restart "$2" ;;
 gui-build) cmd_gui_build ;;
 gui-serve) cmd_gui_serve ;;

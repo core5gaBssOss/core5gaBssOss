@@ -19,8 +19,6 @@ constexpr std::uint8_t kMessageTypeEstablishmentAccept = 0xC2;
 // EMessageType::PDU_SESSION_ESTABLISHMENT_REJECT (0b11000011).
 constexpr std::uint8_t kMessageTypeEstablishmentReject = 0xC3;
 
-// TS 24.501 §9.11.4.11 PDU session type values.
-constexpr std::uint8_t kPduSessionTypeIpv4 = 0b001;
 // TS 24.501 §9.11.4.16 SSC mode values.
 constexpr std::uint8_t kSscMode1 = 0b001;
 
@@ -92,16 +90,22 @@ decode_establishment_request(const std::vector<std::uint8_t>& p) {
     EstablishmentRequestInfo out;
     out.pdu_session_id = p[1];
     out.pti = p[2];
+    // ADR-0655: octets 4-5 are the Integrity protection maximum data rate (M, V, 2); a PDU session
+    // type IE, if present, is the next octet: IEI 9 in the high nibble, the value in bits 1-3.
+    constexpr std::size_t kFirstOptionalIe = 6;
+    if (p.size() > kFirstOptionalIe && (p[kFirstOptionalIe] >> 4) == 0x9) {
+        out.pdu_session_type = static_cast<std::uint8_t>(p[kFirstOptionalIe] & 0x07);
+    }
     return out;
 }
 
-std::vector<std::uint8_t>
-encode_establishment_accept(std::uint8_t pdu_session_id,
-                            std::uint8_t pti,
-                            const std::string& session_ambr_uplink,
-                            const std::string& session_ambr_downlink,
-                            std::uint8_t qfi,
-                            std::optional<std::array<std::uint8_t, 4>> pdu_address) {
+std::vector<std::uint8_t> encode_establishment_accept(std::uint8_t pdu_session_id,
+                                                      std::uint8_t pti,
+                                                      const std::string& session_ambr_uplink,
+                                                      const std::string& session_ambr_downlink,
+                                                      std::uint8_t qfi,
+                                                      const PduAddress& address,
+                                                      std::optional<std::uint8_t> sm_cause) {
     std::vector<std::uint8_t> out;
     out.push_back(kEpdSessionManagement);
     out.push_back(pdu_session_id);
@@ -111,7 +115,7 @@ encode_establishment_accept(std::uint8_t pdu_session_id,
     // selectedSscMode (high nibble) | selectedPduSessionType (low nibble) -- TS 24.501 §8.3.5,
     // Type-1 packed IE, confirmed against PduSessionEstablishmentAccept::onBuild's
     // mandatoryIE1(&selectedSscMode, &selectedPduSessionType).
-    out.push_back(static_cast<std::uint8_t>((kSscMode1 << 4) | kPduSessionTypeIpv4));
+    out.push_back(static_cast<std::uint8_t>((kSscMode1 << 4) | (address.pdu_session_type & 0x07)));
 
     // authorizedQoSRules (TS 24.501 §9.11.4.13): Type-6 IE, 2-octet length prefix, then one QoS
     // rule: rule identifier(1) + rule length(2) + [operation code=001 "create new QoS rule" (bits
@@ -145,18 +149,53 @@ encode_establishment_accept(std::uint8_t pdu_session_id,
     out.push_back(static_cast<std::uint8_t>(ul.value >> 8));
     out.push_back(static_cast<std::uint8_t>(ul.value & 0xFF));
 
-    // ADR-0525: PDU address (TS 24.501 8.3.2.1.1, IEI 0x29, TLV; 9.11.4.10): length 5, octet 3 =
-    // SI6LLA 0 | PDU session type value 001 (IPv4), then the four address octets. The first
-    // optional IE this Accept sends, so the TS 24.501 IE order is kept.
-    if (pdu_address.has_value()) {
+    // ADR-0655: 5GSM cause (TS 24.501 8.3.2.1, IEI 0x59, TV 2), before the PDU address in the
+    // Table 8.3.2.1.1 order.
+    if (sm_cause.has_value()) {
+        constexpr std::uint8_t kIei5gsmCause = 0x59;
+        out.push_back(kIei5gsmCause);
+        out.push_back(*sm_cause);
+    }
+
+    // ADR-0525/ADR-0655: PDU address (TS 24.501 8.3.2.1.1, IEI 0x29, TLV; 9.11.4.10). Octet 3 is
+    // SI6LLA 0 | the PDU session type value. IPv4: the four address octets (length 5). IPv6: the
+    // 8-octet interface identifier (length 9). IPv4v6: the interface identifier, then the IPv4
+    // address (length 13).
+    if (address.ipv4.has_value() || address.ipv6_interface_id.has_value()) {
         constexpr std::uint8_t kIeiPduAddress = 0x29;
+        std::vector<std::uint8_t> value;
+        value.push_back(static_cast<std::uint8_t>(address.pdu_session_type & 0x07));
+        if (address.ipv6_interface_id.has_value()) {
+            value.insert(
+                value.end(), address.ipv6_interface_id->begin(), address.ipv6_interface_id->end());
+        }
+        if (address.ipv4.has_value()) {
+            value.insert(value.end(), address.ipv4->begin(), address.ipv4->end());
+        }
         out.push_back(kIeiPduAddress);
-        out.push_back(0x05);
-        out.push_back(kPduSessionTypeIpv4);
-        out.insert(out.end(), pdu_address->begin(), pdu_address->end());
+        out.push_back(static_cast<std::uint8_t>(value.size()));
+        out.insert(out.end(), value.begin(), value.end());
     }
 
     return out;
+}
+
+std::vector<std::uint8_t>
+encode_establishment_accept(std::uint8_t pdu_session_id,
+                            std::uint8_t pti,
+                            const std::string& session_ambr_uplink,
+                            const std::string& session_ambr_downlink,
+                            std::uint8_t qfi,
+                            std::optional<std::array<std::uint8_t, 4>> pdu_address) {
+    PduAddress address;
+    address.ipv4 = pdu_address;
+    return encode_establishment_accept(pdu_session_id,
+                                       pti,
+                                       session_ambr_uplink,
+                                       session_ambr_downlink,
+                                       qfi,
+                                       address,
+                                       std::nullopt);
 }
 
 std::vector<std::uint8_t>

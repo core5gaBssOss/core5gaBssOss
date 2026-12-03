@@ -10,11 +10,37 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
+  the Area of Interest over the target period is computed from the same AMF location reports
+  UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types
+  need OAM data and are not done
+  ([ADR-0653](docs/decisions/ADR-0653-nwdaf-network-performance-number-of-ues-per-ta-from-the-amf.md)).
+- AMF: paging and the AMF part of the network triggered service request (TS 23.502 4.2.3.3). An
+  N1N2MessageTransfer for a CM-IDLE UE is answered 202 ATTEMPTING_TO_REACH_UE with a Location
+  header, the N1/N2 information is stored and an NGAP PAGING goes to the connected gNBs; the UE's
+  Service Request gets the stored information, and T3513 expiry sends N1N2MsgTxfrFailureNotification
+  UE_NOT_RESPONDING. The SMF/UPF downlink-data trigger is not built and no end-to-end paging run
+  has been done ([ADR-0656](docs/decisions/ADR-0656-amf-paging-and-the-network-triggered-service-request-ngap.md)).
+- PFCP: the whole TS 29.244 8.2.62 UE IP Address IE (IPv6 address, IPv4v6, IPv6 Prefix Delegation
+  Bits and Prefix Length, the CHOOSE flags) in `libs/pfcp-core`, with the clause's flag rules
+  enforced. The SMF and UPF do not use it yet
+  ([ADR-0657](docs/decisions/ADR-0657-pfcp-ue-ip-address-ie-in-full-ipv6-address-ipv4v6-and-the.md)).
 - NWDAF: UE_MOBILITY analytics for one SUPI (TS 23.288 6.7.2). The AMF's LOCATION_REPORT
   notifications are collected through the DCCF, and each stay in a TAI + NR cell becomes a time
   slot in TS 29.520 `ueMobs`, over Nnwdaf_AnalyticsInfo and Nnwdaf_EventsSubscription. Statistics
   only; groups, predictions and the AOI filters are not done yet
   ([ADR-0652](docs/decisions/ADR-0652-nwdaf-ue-mobility-statistics-for-one-supi-from-the-amf-s.md)).
+- UPF: TS 28.552 measurements as metrics. GTP data packets and octets on N3 in each direction
+  (GTP.InDataPktN3UPF, GTP.OutDataPktN3UPF, GTP.InDataOctN3UPF, GTP.OutDataOctN3UPF), N6 octets in
+  each direction (the input of IP.N6IncLinkUsage / IP.N6OutLinkUsage) and SM.N4SessionEstabReq. No
+  throughput figure is claimed yet
+  ([ADR-0654](docs/decisions/ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md)).
+- SMF: PDU session types IPv6 and IPv4v6 in the control plane. The requested type is decoded from
+  the NAS request and selected on the DNN's pools (with cause #50/#51 when narrowed), a /64 is
+  allocated from the optional `ue_ipv6_prefix_pools`, and the Accept and the PCF carry the selected
+  type and addresses. Off until a DNN has an IPv6 prefix pool; Router Advertisement and the UPF
+  IPv6 path are not done yet
+  ([ADR-0655](docs/decisions/ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md)).
 - AMF: Namf_EventExposure_Notify. Subscribers of REGISTRATION_STATE_REPORT and LOCATION_REPORT
   are notified at registration, UE-originated deregistration, path switch and handover, with the
   NR TAI and cell (TS 23.502 4.15.4.2, TS 29.518 5.3.2.4). This is the AMF input of NWDAF UE

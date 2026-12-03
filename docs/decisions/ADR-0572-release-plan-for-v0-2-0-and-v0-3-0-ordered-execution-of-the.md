@@ -210,3 +210,25 @@ Table 6.7.2.2-1). The NWDAF UE_MOBILITY analytic itself is the next PR, with its
 Update 2026-12-02, v0.3.0 NWDAF headline: the AMF event delivery merged (ADR-0651, #107). The NWDAF
 UE_MOBILITY analytic (ADR-0652, open PR) collects those location reports through the DCCF and
 serves statistics for one SUPI, so the NWDAF serves 5 of the 23 R19 analytics IDs once it merges.
+
+Update 2026-12-02, v0.3.0 NWDAF headline: NETWORK_PERFORMANCE (number of UEs per TA, ADR-0653,
+open PR, stacked on ADR-0652's) is computed from the same AMF location reports. With both, the NWDAF
+serves 6 of the 23 R19 analytics IDs. The same day the user approved three v0.3.0 tracks to run in
+parallel: item 2 (SMF IPv6/IPv4v6), item 3 (paging and network-triggered service request) and item 5
+(TS 28.552 UPF/SMF measurements).
+Update 2026-12-02, v0.3.0 item 3: the AMF part of paging and the network triggered service request
+(ADR-0656, open PR). An N1N2MessageTransfer for a CM-IDLE UE now gets 202 ATTEMPTING_TO_REACH_UE
+and an NGAP Paging; the stored N1/N2 information goes out on the UE's Service Request, or the
+consumer is notified UE_NOT_RESPONDING when T3513 expires. A2 stays open for the trigger: the UPF's
+downlink buffering and the SMF's Data Notification handling (4.2.3.3 steps 1-2c) are not built,
+and no end-to-end paging run has been done yet.
+Update 2026-12-02, v0.3.0 item 2: the PFCP UE IP Address IE now carries IPv6 and IPv4v6 addresses
+(ADR-0657, open PR, `libs/pfcp-core` only). The SMF sending it and the UPF's IPv6 datapath are the
+next PRs; IPv6 user plane is still not usable.
+Update 2026-12-02, v0.3.0 item 5: the UPF exports its TS 28.552 V19.9.0 N3 (5.4.1.1-5.4.1.4), N6
+(5.4.2.1-5.4.2.2) and N4 (5.4.3.1.1) measurements from the datapath (ADR-0654, open PR); the SMF
+already had 5.3.1.3-5.3.1.5 (ADR-0262). The first UPF throughput number is still to be measured.
+Update 2026-12-02, v0.3.0 item 2, first slice: the SMF selects PDU session type IPv4, IPv6 or
+IPv4v6 from the UE's request and the DNN's pools, allocates a /64 and sends the NAS PDU address
+(ADR-0655, open PR). Router Advertisement, the PFCP IPv6 UE IP Address IE, the UPF IPv6 path and
+`ipv6Addresses` in NF profiles are the next slices.

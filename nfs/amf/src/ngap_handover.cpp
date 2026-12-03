@@ -17,6 +17,7 @@
 #include "li_location.hpp"
 #include "li_poi.hpp"
 #include "ngap_core/ngap_codec.hpp"
+#include "paging.hpp"
 
 extern "C" {
 #include <AMF-UE-NGAP-ID.h>
@@ -1202,6 +1203,12 @@ void handle_handover_notify(ngap_core::SctpSocket& target_assoc,
         // ADR-0461: keep the POI's last-known location current for every UE.
         if (const auto location = user_location_from_ies(container)) {
             poi->note_location(ctx->supi, *location);
+        }
+    }
+    // ADR-0656: the TAI paging uses.
+    if (paging::PagingStore* store = paging_store(); store != nullptr) {
+        if (const auto tai = paging::nr_tai_from_ies(container)) {
+            store->note_location(ctx->supi, *tai);
         }
     }
     // ADR-0651: Namf_EventExposure LOCATION_REPORT, the target cell after HandoverNotify.

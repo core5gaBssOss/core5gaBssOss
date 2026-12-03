@@ -88,4 +88,20 @@ bool GnbAssociationRegistry::send(const std::vector<std::uint8_t>& gnb_id,
     return true;
 }
 
+std::size_t GnbAssociationRegistry::send_to_all(const std::vector<std::uint8_t>& pdu_bytes) {
+    std::vector<std::shared_ptr<GnbAssociation>> targets;
+    {
+        std::lock_guard<std::mutex> lock(registry_mutex_);
+        targets.reserve(associations_.size());
+        for (const auto& [id, assoc] : associations_) {
+            targets.push_back(assoc);
+        }
+    }
+    for (const auto& assoc : targets) {
+        std::lock_guard<std::mutex> send_lock(assoc->send_mutex);
+        assoc->socket->send(pdu_bytes);
+    }
+    return targets.size();
+}
+
 } // namespace amf::ngap

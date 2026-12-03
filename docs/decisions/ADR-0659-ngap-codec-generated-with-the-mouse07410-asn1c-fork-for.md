@@ -1,4 +1,4 @@
-## ADR-0653: NGAP codec generated with the mouse07410 asn1c fork for standard Aligned PER
+## ADR-0659: NGAP codec generated with the mouse07410 asn1c fork for standard Aligned PER
 
 **Date:** 2026-12-02. **Status:** Proposed.
 
@@ -81,7 +81,7 @@ one message. Which other constructs are affected was not measured message by mes
   2) for the PC5 QoS encoder. The full ctest suite was not run.
 - UERANSIM v3.3.0, two runs: "PDU Session establishment is successful PSI[1]", `ps-list` PS-ACTIVE,
   and the SMF's N4 Session Modification from the gNB's Setup Response (`simulators/ransim/README.md`,
-  "Recorded run (2026-12-02, after ADR-0653)").
+  "Recorded run (2026-12-02, after ADR-0659)").
 
 **Not covered, disclosed.** The user plane is not proven by that run. The UE had no TUN (no sudo), and
 `nr-gnb`'s GTP layer had no UE context because the AMF does not send an NGAP Initial Context Setup
