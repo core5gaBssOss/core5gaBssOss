@@ -6,11 +6,14 @@
 #include "ngap_core/ngap_codec.hpp"
 
 extern "C" {
+#include <AllocationAndRetentionPriority.h>
 #include <GTPTunnel.h>
 #include <NonDynamic5QIDescriptor.h>
 #include <PDUSessionAggregateMaximumBitRate.h>
 #include <PDUSessionResourceSetupRequestTransfer.h>
 #include <PDUSessionType.h>
+#include <QosCharacteristics.h>
+#include <QosFlowLevelQosParameters.h>
 #include <QosFlowSetupRequestItem.h>
 #include <QosFlowSetupRequestList.h>
 #include <UPTransportLayerInformation.h>
@@ -84,13 +87,14 @@ std::vector<std::uint8_t> encode_setup_request_transfer(const SetupRequestTransf
     auto* qos_item =
         static_cast<QosFlowSetupRequestItem_t*>(std::calloc(1, sizeof(QosFlowSetupRequestItem_t)));
     qos_item->qosFlowIdentifier = in.flow.qfi & 0x3F;
-    qos_item->qosFlowLevelQosParameters.qosCharacteristics.present =
-        QosCharacteristics_PR_nonDynamic5QI;
+    auto& qos_params = ::ngap::ensure(qos_item->qosFlowLevelQosParameters);
+    auto& qos_characteristics = ::ngap::ensure(qos_params.qosCharacteristics);
+    qos_characteristics.present = QosCharacteristics_PR_nonDynamic5QI;
     auto* non_dynamic =
         static_cast<NonDynamic5QIDescriptor_t*>(std::calloc(1, sizeof(NonDynamic5QIDescriptor_t)));
     non_dynamic->fiveQI = in.flow.five_qi;
-    qos_item->qosFlowLevelQosParameters.qosCharacteristics.choice.nonDynamic5QI = non_dynamic;
-    auto& arp = qos_item->qosFlowLevelQosParameters.allocationAndRetentionPriority;
+    qos_characteristics.choice.nonDynamic5QI = non_dynamic;
+    auto& arp = ::ngap::ensure(qos_params.allocationAndRetentionPriority);
     arp.priorityLevelARP = in.flow.arp_priority_level;
     arp.pre_emptionCapability = in.flow.arp_may_trigger_pre_emption
                                     ? Pre_emptionCapability_may_trigger_pre_emption

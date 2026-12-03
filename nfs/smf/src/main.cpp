@@ -168,6 +168,7 @@
 // legitimate shared-library dependency (ngap_generated), not an NF-private-header violation.
 extern "C" {
 #include <AssociatedQosFlowItem.h>
+#include <AssociatedQosFlowList.h>
 #include <Cause.h>
 #include <GTPTunnel.h>
 #include <HandoverCommandTransfer.h>
@@ -195,6 +196,7 @@ extern "C" {
 #include <QosFlowListWithCause.h>
 #include <QosFlowModifyConfirmItem.h>
 #include <QosFlowModifyConfirmList.h>
+#include <QosFlowPerTNLInformation.h>
 #include <QosFlowSetupRequestItem.h>
 #include <QosFlowSetupRequestList.h>
 #include <SecondaryRATDataUsageReportTransfer.h>
@@ -4083,14 +4085,14 @@ int main() {
                         ps_transfer = static_cast<PathSwitchRequestTransfer_t*>(
                             ngap_per_decode(&asn_DEF_PathSwitchRequestTransfer, n2_sm_info_bytes));
                         if (ps_transfer != nullptr) {
-                            dl_tnl = &ps_transfer->dL_NGU_UP_TNLInformation;
+                            dl_tnl = ps_transfer->dL_NGU_UP_TNLInformation;
                         }
                     } else {
                         ho_transfer =
                             static_cast<HandoverRequestAcknowledgeTransfer_t*>(ngap_per_decode(
                                 &asn_DEF_HandoverRequestAcknowledgeTransfer, n2_sm_info_bytes));
                         if (ho_transfer != nullptr) {
-                            dl_tnl = &ho_transfer->dL_NGU_UP_TNLInformation;
+                            dl_tnl = ho_transfer->dL_NGU_UP_TNLInformation;
                         }
                     }
                     const char* type_name = is_path_switch ? "PathSwitchRequestTransfer"
@@ -4306,7 +4308,7 @@ int main() {
                                             n2_sm_info_bytes));
                         decode_failed = setup_rsp == nullptr;
                         if (setup_rsp != nullptr) {
-                            per_tnl = &setup_rsp->dLQosFlowPerTNLInformation;
+                            per_tnl = setup_rsp->dLQosFlowPerTNLInformation;
                         }
                     } else if (is_mod_rsp) {
                         mod_rsp = static_cast<PDUSessionResourceModifyResponseTransfer_t*>(
@@ -4322,7 +4324,7 @@ int main() {
                                             n2_sm_info_bytes));
                         decode_failed = mod_ind == nullptr;
                         if (mod_ind != nullptr) {
-                            per_tnl = &mod_ind->dLQosFlowPerTNLInformation;
+                            per_tnl = mod_ind->dLQosFlowPerTNLInformation;
                         }
                     }
                     auto free_transfer = [&]() {
@@ -4344,7 +4346,7 @@ int main() {
                         return n2_sm_info_not_decodable(type_name);
                     }
                     if (per_tnl != nullptr) {
-                        dl_endpoint = read_gtp_tunnel(&per_tnl->uPTransportLayerInformation);
+                        dl_endpoint = read_gtp_tunnel(per_tnl->uPTransportLayerInformation);
                         if (!dl_endpoint.has_value()) {
                             free_transfer();
                             return sbi_core::http2::problem_response(
@@ -4355,8 +4357,9 @@ int main() {
                                     "tunnel",
                                 "UNSPECIFIED_MSG_FAILURE");
                         }
-                        for (int i = 0; i < per_tnl->associatedQosFlowList.list.count; ++i) {
-                            const auto* item = per_tnl->associatedQosFlowList.list.array[i];
+                        const auto* associated = per_tnl->associatedQosFlowList;
+                        for (int i = 0; associated != nullptr && i < associated->list.count; ++i) {
+                            const auto* item = associated->list.array[i];
                             if (item != nullptr) {
                                 confirmed_qfis.push_back(item->qosFlowIdentifier);
                             }
@@ -4444,9 +4447,10 @@ int main() {
                     auto* item = static_cast<QosFlowModifyConfirmItem_t*>(
                         std::calloc(1, sizeof(QosFlowModifyConfirmItem_t)));
                     item->qosFlowIdentifier = qfi;
-                    ASN_SEQUENCE_ADD(&confirm.qosFlowModifyConfirmList.list, item);
+                    ASN_SEQUENCE_ADD(&::ngap::ensure(confirm.qosFlowModifyConfirmList).list, item);
                 }
-                confirm.uLNGU_UP_TNLInformation.present = UPTransportLayerInformation_PR_gTPTunnel;
+                ::ngap::ensure(confirm.uLNGU_UP_TNLInformation).present =
+                    UPTransportLayerInformation_PR_gTPTunnel;
                 auto* ul_gtp_tunnel =
                     static_cast<GTPTunnel_t*>(std::calloc(1, sizeof(GTPTunnel_t)));
                 const std::uint8_t ul_teid_bytes[4] = {
@@ -4462,7 +4466,7 @@ int main() {
                 std::memcpy(ul_gtp_tunnel->transportLayerAddress.buf, ul_ipv4.data(), 4);
                 ul_gtp_tunnel->transportLayerAddress.size = 4;
                 ul_gtp_tunnel->transportLayerAddress.bits_unused = 0;
-                confirm.uLNGU_UP_TNLInformation.choice.gTPTunnel = ul_gtp_tunnel;
+                confirm.uLNGU_UP_TNLInformation->choice.gTPTunnel = ul_gtp_tunnel;
 
                 const auto confirm_bytes =
                     ngap_per_encode(&asn_DEF_PDUSessionResourceModifyConfirmTransfer, &confirm);
@@ -4686,7 +4690,8 @@ int main() {
                         if (fail == nullptr) {
                             return n2_sm_info_not_decodable("PathSwitchRequestSetupFailedTransfer");
                         }
-                        cause_read = copy_cause(fail->cause, reported_cause);
+                        cause_read =
+                            fail->cause != nullptr && copy_cause(*fail->cause, reported_cause);
                         ASN_STRUCT_FREE(asn_DEF_PathSwitchRequestSetupFailedTransfer, fail);
                     } else {
                         auto* fail = static_cast<HandoverResourceAllocationUnsuccessfulTransfer_t*>(
@@ -4696,7 +4701,8 @@ int main() {
                             return n2_sm_info_not_decodable(
                                 "HandoverResourceAllocationUnsuccessfulTransfer");
                         }
-                        cause_read = copy_cause(fail->cause, reported_cause);
+                        cause_read =
+                            fail->cause != nullptr && copy_cause(*fail->cause, reported_cause);
                         ASN_STRUCT_FREE(asn_DEF_HandoverResourceAllocationUnsuccessfulTransfer,
                                         fail);
                     }
@@ -4711,19 +4717,20 @@ int main() {
                     }
                     if (is_ps_setup_fail) {
                         PathSwitchRequestUnsuccessfulTransfer_t unsucc{};
-                        unsucc.cause = reported_cause;
+                        unsucc.cause = &reported_cause;
                         answer_bytes = ngap_per_encode(
                             &asn_DEF_PathSwitchRequestUnsuccessfulTransfer, &unsucc);
                         answer_type = sbi_gen::N2SmInfoType::PATH_SWITCH_REQ_FAIL;
                     } else {
                         HandoverPreparationUnsuccessfulTransfer_t unsucc{};
-                        unsucc.cause = reported_cause;
+                        unsucc.cause = &reported_cause;
                         answer_bytes = ngap_per_encode(
                             &asn_DEF_HandoverPreparationUnsuccessfulTransfer, &unsucc);
                         answer_type = sbi_gen::N2SmInfoType::HANDOVER_PREP_FAIL;
                     }
-                    // No ASN_STRUCT_FREE_CONTENTS_ONLY on the outgoing transfer: its only field is
-                    // the value-copied Cause above, which owns no heap memory (see copy_cause).
+                    // No ASN_STRUCT_FREE_CONTENTS_ONLY on the outgoing transfer: its only field
+                    // points at the stack-held, value-copied Cause above, which owns no heap memory
+                    // (see copy_cause) and must not be freed.
                     spdlog::info("smf: {} for smContextRef {} -- answering {} with NG-RAN's own "
                                  "reported cause (present={})",
                                  body->n2SmInfoType->value,

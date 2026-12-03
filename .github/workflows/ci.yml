@@ -359,7 +359,7 @@ jobs:
         # password to self-install), fixed here so CI doesn't hit the same wall.
         # postgresql-client: psql, used below to apply schema.sql to the postgres service before
         # running ctest.
-        run: sudo apt-get update -qq && sudo apt-get install -y ninja-build libsctp-dev libbpf-dev libcap-dev clang-18 bison flex postgresql-client
+        run: sudo apt-get update -qq && sudo apt-get install -y ninja-build libsctp-dev libbpf-dev libcap-dev clang-18 bison flex autoconf automake libtool postgresql-client
 
       - name: Install sbi-codegen Python deps
         run: pip install -q -r tools/sbi-codegen/requirements.txt
@@ -368,11 +368,16 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
-          path: ${{ github.workspace }}/build-tools/asn1c
-          key: asn1c-${{ runner.os }}-${{ hashFiles('scripts/setup-asn1c.sh', 'scripts/patches/asn1c-aligned-per.patch') }}
+          path: |
+            ${{ github.workspace }}/build-tools/asn1c
+            ${{ github.workspace }}/build-tools/asn1c-aper
+          key: asn1c-${{ runner.os }}-${{ hashFiles('scripts/setup-asn1c.sh', 'scripts/patches/asn1c-aligned-per.patch', 'scripts/setup-asn1c-aper.sh') }}
 
       - name: Build asn1c toolchain (idempotent -- no-ops if the cache above already has it)
         run: ./scripts/setup-asn1c.sh
+
+      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
+        run: ./scripts/setup-asn1c-aper.sh
 
       - name: Configure
         run: >
@@ -781,7 +786,7 @@ jobs:
         # postgresql-client: psql, used below to apply schema.sql to the postgres service before
         # running ctest. mariadb-client: the real `mysql` CLI, used below to apply
         # schema.doris.sql to the real Doris service (ADR-0192) the same way.
-        run: sudo apt-get update -qq && sudo apt-get install -y ninja-build libsctp-dev libbpf-dev libcap-dev clang-18 bison flex postgresql-client mariadb-client
+        run: sudo apt-get update -qq && sudo apt-get install -y ninja-build libsctp-dev libbpf-dev libcap-dev clang-18 bison flex autoconf automake libtool postgresql-client mariadb-client
 
       - name: Install sbi-codegen Python deps
         run: pip install -q -r tools/sbi-codegen/requirements.txt
@@ -790,11 +795,16 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
-          path: ${{ github.workspace }}/build-tools/asn1c
-          key: asn1c-${{ runner.os }}-${{ hashFiles('scripts/setup-asn1c.sh', 'scripts/patches/asn1c-aligned-per.patch') }}
+          path: |
+            ${{ github.workspace }}/build-tools/asn1c
+            ${{ github.workspace }}/build-tools/asn1c-aper
+          key: asn1c-${{ runner.os }}-${{ hashFiles('scripts/setup-asn1c.sh', 'scripts/patches/asn1c-aligned-per.patch', 'scripts/setup-asn1c-aper.sh') }}
 
       - name: Build asn1c toolchain (idempotent -- no-ops if the cache above already has it)
         run: ./scripts/setup-asn1c.sh
+
+      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
+        run: ./scripts/setup-asn1c-aper.sh
 
       - name: Configure (ASan+UBSan)
         if: matrix.sanitizer == 'asan-ubsan'
@@ -1074,7 +1084,7 @@ jobs:
             echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/${CODENAME}/ llvm-toolchain-${CODENAME}-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
             sudo apt-get update -qq
           fi
-          sudo apt-get install -y clang-format-18 clang-tidy-22 ninja-build libsctp-dev libbpf-dev libcap-dev clang-18 bison flex
+          sudo apt-get install -y clang-format-18 clang-tidy-22 ninja-build libsctp-dev libbpf-dev libcap-dev clang-18 bison flex autoconf automake libtool
 
       - name: architecture diagram in sync with README
         run: python3 tools/diagrams/check_readme_sync.py
@@ -1164,12 +1174,18 @@ jobs:
         if: runner.environment == 'github-hosted'
         uses: actions/cache@v6
         with:
-          path: ${{ github.workspace }}/build-tools/asn1c
-          key: asn1c-${{ runner.os }}-${{ hashFiles('scripts/setup-asn1c.sh', 'scripts/patches/asn1c-aligned-per.patch') }}
+          path: |
+            ${{ github.workspace }}/build-tools/asn1c
+            ${{ github.workspace }}/build-tools/asn1c-aper
+          key: asn1c-${{ runner.os }}-${{ hashFiles('scripts/setup-asn1c.sh', 'scripts/patches/asn1c-aligned-per.patch', 'scripts/setup-asn1c-aper.sh') }}
 
       - name: Build asn1c toolchain (idempotent -- no-ops if the cache above already has it)
         if: steps.sel.outputs.count != '0'
         run: ./scripts/setup-asn1c.sh
+
+      - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
+        if: steps.sel.outputs.count != '0'
+        run: ./scripts/setup-asn1c-aper.sh
 
       - name: Configure (for compile_commands.json)
         if: steps.sel.outputs.count != '0'
