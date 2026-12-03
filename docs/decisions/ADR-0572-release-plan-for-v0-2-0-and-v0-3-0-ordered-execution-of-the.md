@@ -232,3 +232,6 @@ Update 2026-12-02, v0.3.0 item 2, first slice: the SMF selects PDU session type 
 IPv4v6 from the UE's request and the DNN's pools, allocates a /64 and sends the NAS PDU address
 (ADR-0655, open PR). Router Advertisement, the PFCP IPv6 UE IP Address IE, the UPF IPv6 path and
 `ipv6Addresses` in NF profiles are the next slices.
+
+Update 2026-12-03, NWDAF UE_COMMUNICATION, SMF part: Nsmf_EventExposure PDU_SES_EST/PDU_SES_REL
+and the UPF_EVENT relay to the UPF (ADR-0662, open PR). The NWDAF analytic itself is the next PR.

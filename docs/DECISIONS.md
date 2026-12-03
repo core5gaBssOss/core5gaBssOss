@@ -621,6 +621,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0657](decisions/ADR-0657-pfcp-ue-ip-address-ie-in-full-ipv6-address-ipv4v6-and-the.md) PFCP UE IP Address IE in full: IPv6 address, IPv4v6 and the prefix delegation and prefix length octets
 - [0654](decisions/ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md) UPF TS 28.552 N3, N6 and N4 measurements from the datapath
 - [0655](decisions/ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md) SMF PDU session types IPv6 and IPv4v6: type selection, /64 prefix pool and the NAS PDU address
+- [0662](decisions/ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md) SMF Nsmf_EventExposure PDU_SES_EST/PDU_SES_REL delivery and UPF_EVENT relay to Nupf_EventExposure, the SMF part of UE Communication analytics
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
