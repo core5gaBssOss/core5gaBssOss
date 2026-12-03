@@ -27,19 +27,38 @@
 
 namespace smf::nas5gsm {
 
+// TS 24.501 V19.8.0 9.11.4.11 Table 9.11.4.11.1, PDU session type values (ADR-0655).
+inline constexpr std::uint8_t kPduSessionTypeIpv4 = 0b001;
+inline constexpr std::uint8_t kPduSessionTypeIpv6 = 0b010;
+inline constexpr std::uint8_t kPduSessionTypeIpv4v6 = 0b011;
+
 struct EstablishmentRequestInfo {
     std::uint8_t pdu_session_id = 0;
     std::uint8_t pti = 0; // Procedure Transaction Identity, TS 24.501 §9.6 -- must be echoed back
                           // in the Accept.
+    // ADR-0655: the PDU session type IE (TS 24.501 8.3.1.1, IEI 9-, TV 1, optional), the UE's
+    // requested type; std::nullopt when the UE did not include it.
+    std::optional<std::uint8_t> pdu_session_type;
 };
 
-// Decodes only the 5GSM message header (EPD, PDU session ID, PTI, message type) of a PDU Session
-// Establishment Request (TS 24.501 §8.3.1) -- NOT the full IE list (pduSessionType/sscMode/
-// smCapability/...). Disclosed, deliberate scope: this build always responds with a fixed IPv4/
-// SSC-mode-1 Accept matching UERANSIM's own hardcoded request content (its sendEstablishmentRequest
-// unconditionally rejects any config.type != IPV4 before even building the message -- see
-// establishment.cpp), so nothing else in the request currently affects what SMF sends back.
-// std::nullopt if the bytes aren't shaped like a PDU Session Establishment Request.
+// ADR-0655: what the Accept's Selected PDU session type and PDU address IE (TS 24.501 9.11.4.10)
+// carry. IPv4: `ipv4`; IPv6: `ipv6_interface_id`, the interface identifier for the UE's IPv6 link
+// local address; IPv4v6: both. Neither set: no PDU address IE.
+struct PduAddress {
+    std::uint8_t pdu_session_type = kPduSessionTypeIpv4;
+    std::optional<std::array<std::uint8_t, 4>> ipv4;
+    std::optional<std::array<std::uint8_t, 8>> ipv6_interface_id;
+};
+
+// Decodes the 5GSM message header (EPD, PDU session ID, PTI, message type) of a PDU Session
+// Establishment Request (TS 24.501 §8.3.1) and, ADR-0655, its PDU session type IE: the first
+// optional IE of Table 8.3.1.1.1, right after the mandatory 2-octet Integrity protection maximum
+// data rate. The rest of the IE list (sscMode/smCapability/...) is not decoded. Disclosed,
+// deliberate scope: this build always responds with a fixed IPv4/ SSC-mode-1 Accept matching
+// UERANSIM's own hardcoded request content (its sendEstablishmentRequest unconditionally rejects
+// any config.type != IPV4 before even building the message -- see establishment.cpp), so nothing
+// else in the request currently affects what SMF sends back. std::nullopt if the bytes aren't
+// shaped like a PDU Session Establishment Request.
 std::optional<EstablishmentRequestInfo>
 decode_establishment_request(const std::vector<std::uint8_t>& p);
 
@@ -70,6 +89,18 @@ encode_establishment_accept(std::uint8_t pdu_session_id,
                             // ADR-0525: TS 24.501 9.11.4.10 PDU address
                             // (IEI 0x29, TLV), PDU session type IPv4.
                             std::optional<std::array<std::uint8_t, 4>> pdu_address = std::nullopt);
+
+// ADR-0655: the same Accept for any IP PDU session type. `address.pdu_session_type` is the
+// Selected PDU session type (TS 24.501 6.4.1.3), the PDU address IE is built from `address`, and
+// `sm_cause` (5GSM cause IE, IEI 0x59, TV 2) is #50 "PDU session type IPv4 only allowed" or #51
+// "PDU session type IPv6 only allowed" when the SMF narrowed a requested IPv4v6.
+std::vector<std::uint8_t> encode_establishment_accept(std::uint8_t pdu_session_id,
+                                                      std::uint8_t pti,
+                                                      const std::string& session_ambr_uplink,
+                                                      const std::string& session_ambr_downlink,
+                                                      std::uint8_t qfi,
+                                                      const PduAddress& address,
+                                                      std::optional<std::uint8_t> sm_cause);
 
 // Encodes a real TS 24.501 §8.3.6 PDU Session Establishment Reject (ADR-0279) -- what a UE is
 // owed when its session cannot be established, in place of the Accept.

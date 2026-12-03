@@ -1,5 +1,6 @@
 #include "ue_ip_pool.hpp"
 
+#include <arpa/inet.h>
 #include <sstream>
 #include <stdexcept>
 
@@ -45,7 +46,53 @@ std::string UeIpPool::to_string(std::array<std::uint8_t, 4> a) {
            std::to_string(a[3]);
 }
 
-UeIpPool::UeIpPool(const std::map<std::string, std::string>& pools) {
+std::optional<std::array<std::uint8_t, 16>> UeIpPool::parse_ipv6_prefix(const std::string& text) {
+    const auto slash = text.find('/');
+    if (slash == std::string::npos || text.substr(slash + 1) != "64") {
+        return std::nullopt;
+    }
+    std::array<std::uint8_t, 16> out{};
+    if (inet_pton(AF_INET6, text.substr(0, slash).c_str(), out.data()) != 1) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::string UeIpPool::ipv6_prefix_to_string(const std::array<std::uint8_t, 16>& prefix) {
+    char buf[INET6_ADDRSTRLEN] = {};
+    inet_ntop(AF_INET6, prefix.data(), buf, sizeof(buf));
+    return std::string(buf) + "/64";
+}
+
+UeIpPool::UeIpPool(const std::map<std::string, std::string>& pools,
+                   const std::map<std::string, std::string>& ipv6_prefix_pools) {
+    for (const auto& [dnn, text] : ipv6_prefix_pools) {
+        const auto slash = text.find('/');
+        std::array<std::uint8_t, 16> base{};
+        int len = -1;
+        if (slash != std::string::npos &&
+            inet_pton(AF_INET6, text.substr(0, slash).c_str(), base.data()) == 1) {
+            try {
+                len = std::stoi(text.substr(slash + 1));
+            } catch (const std::exception&) {
+                len = -1;
+            }
+        }
+        if (len < 16 || len > 64) {
+            throw std::invalid_argument("ue_ipv6_prefix_pools: '" + text + "' for DNN '" + dnn +
+                                        "' is not an IPv6 prefix/len with len 16..64");
+        }
+        std::uint64_t high = 0;
+        for (std::size_t i = 0; i < 8; ++i) {
+            high = (high << 8) | base[i];
+        }
+        const std::uint64_t mask = len == 64 ? ~0ULL : ~((1ULL << (64 - len)) - 1);
+        Pool6 p;
+        p.network = high & mask;
+        p.count = len == 64 ? 1 : (1ULL << (64 - len));
+        pools6_.emplace(dnn, std::move(p));
+    }
+
     for (const auto& [dnn, cidr] : pools) {
         const auto slash = cidr.find('/');
         const auto base = slash == std::string::npos ? std::nullopt : parse(cidr.substr(0, slash));
@@ -65,6 +112,59 @@ UeIpPool::UeIpPool(const std::map<std::string, std::string>& pools) {
         p.first = network + 1;
         p.last = (network | ~mask) - 1;
         pools_.emplace(dnn, std::move(p));
+    }
+}
+
+bool UeIpPool::has_ipv4(const std::string& dnn) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return pools_.count(dnn) != 0;
+}
+
+bool UeIpPool::has_ipv6(const std::string& dnn) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return pools6_.count(dnn) != 0;
+}
+
+std::optional<UeIpPool::Ipv6Lease> UeIpPool::allocate_ipv6(const std::string& dnn) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = pools6_.find(dnn);
+    if (it == pools6_.end()) {
+        return std::nullopt;
+    }
+    auto& p = it->second;
+    std::uint64_t index = 0;
+    for (const auto used : p.in_use) {
+        if (used != index) {
+            break;
+        }
+        ++index;
+    }
+    if (index >= p.count) {
+        return std::nullopt;
+    }
+    p.in_use.insert(index);
+    Ipv6Lease lease;
+    const std::uint64_t high = p.network + index;
+    const std::uint64_t iid = index + 1;
+    for (std::size_t i = 0; i < 8; ++i) {
+        lease.prefix[i] = static_cast<std::uint8_t>(high >> (8 * (7 - i)));
+        lease.interface_id[i] = static_cast<std::uint8_t>(iid >> (8 * (7 - i)));
+    }
+    return lease;
+}
+
+void UeIpPool::release_ipv6(const std::string& dnn, const std::array<std::uint8_t, 16>& prefix) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = pools6_.find(dnn);
+    if (it == pools6_.end()) {
+        return;
+    }
+    std::uint64_t high = 0;
+    for (std::size_t i = 0; i < 8; ++i) {
+        high = (high << 8) | prefix[i];
+    }
+    if (high >= it->second.network) {
+        it->second.in_use.erase(high - it->second.network);
     }
 }
 

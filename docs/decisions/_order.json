@@ -617,7 +617,8 @@
   "ADR-0653-nwdaf-network-performance-number-of-ues-per-ta-from-the-amf.md",
   "ADR-0656-amf-paging-and-the-network-triggered-service-request-ngap.md",
   "ADR-0657-pfcp-ue-ip-address-ie-in-full-ipv6-address-ipv4v6-and-the.md",
-  "ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md"
+  "ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md",
+  "ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md"
  ],
  "split_commit": "0530e4f"
 }

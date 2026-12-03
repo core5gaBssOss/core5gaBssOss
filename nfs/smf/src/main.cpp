@@ -36,6 +36,8 @@
 // - The PduSessionType SMF sends to PCF is a fixed default (IPV4), not the UE's real requested
 //   type -- that's negotiated inside the NAS SM message (n1SmMsg, an opaque binary blob this
 //   build never decodes, same class of gap as every other NAS-decoding simplification here).
+//   Update, ADR-0655: the SMF now decodes the requested PDU session type, selects IPv4, IPv6 or
+//   IPv4v6 on the DNN's pools (pdu_session_type.hpp) and sends the selected type to the PCF.
 // - ReleaseSMContext's DeleteSMPolicy call to PCF is best-effort: local release still succeeds
 //   (204) even if PCF is unreachable, so a downstream PCF outage can't strand SMF's own cleanup
 //   path -- disclosed, not silently swallowed (logged on failure). CreateSMContext, by contrast,
@@ -147,6 +149,7 @@
 #include "n2_sm_info.hpp"
 #include "nas_5gsm_codec.hpp"
 #include "ngap_core/ngap_codec.hpp"
+#include "pdu_session_type.hpp"
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"
@@ -1727,6 +1730,30 @@ constexpr std::uint8_t kSmCauseInsufficientResourcesForSlice = 0x45;
 // path, and moving that block would restructure the success path for the sake of an error one.
 // A PTI of 0 is what the UE sent if there is no decodable request, which is also what the spec's
 // "no procedure transaction identity assigned" value is.
+// ADR-0655: the decoded PDU Session Establishment Request in the n1SmMsg part, if any.
+std::optional<smf::nas5gsm::EstablishmentRequestInfo>
+extract_establishment_request(const sbi_core::http2::Request& req) {
+    const auto content_type_it = req.headers.find("content-type");
+    if (content_type_it == req.headers.end() ||
+        !sbi_core::multipart::is_multipart_related(content_type_it->second)) {
+        return std::nullopt;
+    }
+    auto parts = sbi_core::multipart::parse(content_type_it->second, req.body);
+    if (!parts.has_value()) {
+        return std::nullopt;
+    }
+    for (const auto& part : *parts) {
+        if (!part.content_id.has_value()) {
+            continue;
+        }
+        const std::vector<std::uint8_t> bytes(part.body.begin(), part.body.end());
+        if (auto info = smf::nas5gsm::decode_establishment_request(bytes)) {
+            return info;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<std::uint8_t> extract_request_pti(const sbi_core::http2::Request& req) {
     const auto content_type_it = req.headers.find("content-type");
     if (content_type_it == req.headers.end() ||
@@ -2058,6 +2085,12 @@ void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& store
     if (const auto ip = smf::UeIpPool::parse(stored.value("ueIpv4", std::string{}));
         ip.has_value()) {
         d.ue_ip_pool.release(stored.value("dnn", std::string{}), *ip);
+    }
+    // ADR-0655: and its IPv6 prefix.
+    if (const auto prefix =
+            smf::UeIpPool::parse_ipv6_prefix(stored.value("ueIpv6Prefix", std::string{}));
+        prefix.has_value()) {
+        d.ue_ip_pool.release_ipv6(stored.value("dnn", std::string{}), *prefix);
     }
     if (d.li_poi && stored.contains("li")) {
         d.li_poi->report_release(smf::li_session_from_context(stored));
@@ -2521,7 +2554,10 @@ int main() {
 
     smf::SmContextStore sm_contexts;
     // ADR-0525: UE IPv4 pools per DNN (TS 23.501 5.8.2.2.1), operator configuration.
-    smf::UeIpPool ue_ip_pool(config.value("ue_ipv4_pools", std::map<std::string, std::string>{}));
+    // ADR-0655: and the optional IPv6 prefix pools per DNN; absent, no DNN serves IPv6.
+    smf::UeIpPool ue_ip_pool(
+        config.value("ue_ipv4_pools", std::map<std::string, std::string>{}),
+        config.value("ue_ipv6_prefix_pools", std::map<std::string, std::string>{}));
 
     // LI IRI-POI (TS 33.127 6.2.3, ADR-0463), disabled unless config/smf.json's li_poi.enabled is
     // true. Process lifetime; nullptr keeps the SMF's behaviour unchanged.
@@ -2818,22 +2854,55 @@ int main() {
                 return resp;
             }
 
-            // ADR-0525, TS 23.501 5.8.2.2.1: the SMF allocates the UE's IPv4 address from the
-            // DNN's pool before anything else is set up for the session. None free (or no pool for
-            // the DNN): PDU SESSION ESTABLISHMENT REJECT with 5GSM cause #26 "insufficient
-            // resources" (TS 24.501 6.4.1.4.1 lists it for the network's resource shortage).
-            const auto ue_ipv4 = ue_ip_pool.allocate(*body->dnn);
-            if (!ue_ipv4.has_value()) {
-                constexpr std::uint8_t kSmCauseInsufficientResources = 26;
+            // ADR-0525, TS 23.501 5.8.2.2.1: the SMF allocates the UE's address before anything
+            // else is set up for the session. ADR-0655: first the PDU session type, selected on
+            // the UE's request and the DNN's pools (pdu_session_type.hpp); then an IPv4 address
+            // for IPv4/IPv4v6 and a /64 IPv6 prefix for IPv6/IPv4v6. A type the DNN cannot serve
+            // is rejected with #28/#50/#51; none free (or no pool for the DNN): PDU SESSION
+            // ESTABLISHMENT REJECT with 5GSM cause #26 "insufficient resources" (TS 24.501
+            // 6.4.1.4.1 lists it for the network's resource shortage).
+            const auto est_req = extract_establishment_request(req);
+            const auto type_sel = smf::select_pdu_session_type(
+                est_req.has_value() ? est_req->pdu_session_type : std::nullopt,
+                ue_ip_pool.has_ipv4(*body->dnn),
+                ue_ip_pool.has_ipv6(*body->dnn));
+            const bool wants_ipv4 = type_sel.selected != smf::nas5gsm::kPduSessionTypeIpv6;
+            const bool wants_ipv6 = type_sel.selected != smf::nas5gsm::kPduSessionTypeIpv4;
+            std::optional<std::array<std::uint8_t, 4>> ue_ipv4;
+            std::optional<smf::UeIpPool::Ipv6Lease> ue_ipv6;
+            std::optional<std::uint8_t> refuse_cause = type_sel.reject_cause;
+            std::string refuse_detail = "PDU session type not served for DNN " + *body->dnn;
+            if (!refuse_cause.has_value()) {
+                if (wants_ipv4) {
+                    ue_ipv4 = ue_ip_pool.allocate(*body->dnn);
+                }
+                if (wants_ipv6) {
+                    ue_ipv6 = ue_ip_pool.allocate_ipv6(*body->dnn);
+                }
+                if ((wants_ipv4 && !ue_ipv4.has_value()) || (wants_ipv6 && !ue_ipv6.has_value())) {
+                    if (ue_ipv4.has_value()) {
+                        ue_ip_pool.release(*body->dnn, *ue_ipv4);
+                    }
+                    if (ue_ipv6.has_value()) {
+                        ue_ip_pool.release_ipv6(*body->dnn, ue_ipv6->prefix);
+                    }
+                    constexpr std::uint8_t kSmCauseInsufficientResources = 26;
+                    refuse_cause = kSmCauseInsufficientResources;
+                    refuse_detail =
+                        std::string("No free ") +
+                        (wants_ipv4 && !ue_ipv4.has_value() ? "IPv4 address" : "IPv6 prefix") +
+                        " for DNN " + *body->dnn;
+                }
+            }
+            if (refuse_cause.has_value()) {
                 const std::uint8_t pti = extract_request_pti(req).value_or(0);
                 const auto reject = smf::nas5gsm::encode_establishment_reject(
-                    static_cast<std::uint8_t>(*body->pduSessionId),
-                    pti,
-                    kSmCauseInsufficientResources);
+                    static_cast<std::uint8_t>(*body->pduSessionId), pti, *refuse_cause);
                 sbi_gen::ExtProblemDetails_Nsmf_PDUSession problem{};
                 problem.status = 403;
-                problem.title = "No UE IP address available";
-                problem.detail = "No free IPv4 address for DNN " + *body->dnn;
+                problem.title = *refuse_cause == 26 ? "No UE IP address available"
+                                                    : "PDU session type not served";
+                problem.detail = refuse_detail;
                 sbi_gen::SmContextCreateError error{};
                 error.error = problem;
                 sbi_gen::RefToBinaryData n1_ref{};
@@ -2847,11 +2916,12 @@ int main() {
                 n1_part.content_id = "n1SmMsg";
                 n1_part.body = std::string(reject.begin(), reject.end());
                 const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
-                spdlog::warn("smf: PDU SESSION REFUSED for SUPI {} pduSessionId {} -- no UE IPv4 "
-                             "address for DNN {} (5GSM cause #26)",
+                spdlog::warn("smf: PDU SESSION REFUSED for SUPI {} pduSessionId {} -- {} (5GSM "
+                             "cause #{})",
                              *body->supi,
                              *body->pduSessionId,
-                             *body->dnn);
+                             refuse_detail,
+                             static_cast<int>(*refuse_cause));
                 sbi_core::http2::Response resp;
                 resp.status = 403;
                 resp.headers.emplace("content-type", encoded.content_type_header);
@@ -2862,15 +2932,31 @@ int main() {
             struct UeIpLease {
                 smf::UeIpPool& pool;
                 std::string dnn;
-                std::array<std::uint8_t, 4> address;
+                std::optional<std::array<std::uint8_t, 4>> address;
+                std::optional<std::array<std::uint8_t, 16>> prefix;
                 bool committed = false;
                 ~UeIpLease() {
-                    if (!committed) {
-                        pool.release(dnn, address);
+                    if (committed) {
+                        return;
+                    }
+                    if (address.has_value()) {
+                        pool.release(dnn, *address);
+                    }
+                    if (prefix.has_value()) {
+                        pool.release_ipv6(dnn, *prefix);
                     }
                 }
-            } ue_ip_lease{ue_ip_pool, *body->dnn, *ue_ipv4};
-            const auto ue_ipv4_text = smf::UeIpPool::to_string(*ue_ipv4);
+            } ue_ip_lease{ue_ip_pool,
+                          *body->dnn,
+                          ue_ipv4,
+                          ue_ipv6.has_value()
+                              ? std::optional<std::array<std::uint8_t, 16>>(ue_ipv6->prefix)
+                              : std::nullopt};
+            const std::string ue_ipv4_text =
+                ue_ipv4.has_value() ? smf::UeIpPool::to_string(*ue_ipv4) : std::string{};
+            const std::string ue_ipv6_prefix_text =
+                ue_ipv6.has_value() ? smf::UeIpPool::ipv6_prefix_to_string(ue_ipv6->prefix)
+                                    : std::string{};
 
             const auto sm_context_ref = sm_contexts.create(json::object());
             create_counter->Add(1);
@@ -2891,9 +2977,20 @@ int main() {
             // PduSessionType is negotiated inside the NAS SM message (n1SmMsg, an opaque binary
             // blob this build never decodes) -- not available from SmContextCreateData at all.
             // Disclosed fixed default, not the UE's real requested type -- see file header.
-            pcf_req.pduSessionType.value = sbi_gen::PduSessionType::IPV4;
+            // ADR-0655: the selected type, and the IPv6 prefix next to the IPv4 address.
+            pcf_req.pduSessionType.value =
+                type_sel.selected == smf::nas5gsm::kPduSessionTypeIpv6
+                    ? sbi_gen::PduSessionType::IPV6
+                : type_sel.selected == smf::nas5gsm::kPduSessionTypeIpv4v6
+                    ? sbi_gen::PduSessionType::IPV4V6
+                    : sbi_gen::PduSessionType::IPV4;
             pcf_req.dnn = *body->dnn;
-            pcf_req.ipv4Address = ue_ipv4_text; // ADR-0525: the PCF binds AF sessions on it
+            if (ue_ipv4.has_value()) {
+                pcf_req.ipv4Address = ue_ipv4_text; // ADR-0525: the PCF binds AF sessions on it
+            }
+            if (ue_ipv6.has_value()) {
+                pcf_req.ipv6AddressPrefix = ue_ipv6_prefix_text;
+            }
             pcf_req.notificationUri = self_base_url + std::string(kApiRoot) + "/sm-contexts/" +
                                       sm_context_ref + "/pcf-notify";
             pcf_req.sliceInfo = *body->sNssai;
@@ -2957,6 +3054,8 @@ int main() {
                                     {"pduSessionId", *body->pduSessionId},
                                     // ADR-0525: released at PDU session release (step 2).
                                     {"ueIpv4", ue_ipv4_text},
+                                    // ADR-0655: the /64, released with the session too.
+                                    {"ueIpv6Prefix", ue_ipv6_prefix_text},
                                     {"dnn", *body->dnn},
                                     {"smContextStatusUri", body->smContextStatusUri}});
             pcf_sm_policy_create_counter->Add(1);
@@ -3073,7 +3172,7 @@ int main() {
                             li_poi->cc_begin(li);
                         }
                     },
-                    *ue_ipv4,
+                    ue_ipv4, // ADR-0655: none for an IPv6 session (no IPv6 UE IP Address IE yet)
                     flow.qfi);
                 if (!n4_result.has_value() && cc_triggered_seid.has_value()) {
                     // The establishment failed after the trigger went out; withdraw it.
@@ -3175,8 +3274,21 @@ int main() {
                     // the one QoS flow the NAS Accept, the N2 transfer and the session QER carry.
                     const std::uint8_t qfi = flow.qfi;
 
-                    const auto accept_bytes = smf::nas5gsm::encode_establishment_accept(
-                        req_info->pdu_session_id, req_info->pti, ambr_ul, ambr_dl, qfi, *ue_ipv4);
+                    // ADR-0655: the selected type, its PDU address and the #50/#51 cause.
+                    smf::nas5gsm::PduAddress pdu_address;
+                    pdu_address.pdu_session_type = type_sel.selected;
+                    pdu_address.ipv4 = ue_ipv4;
+                    if (ue_ipv6.has_value()) {
+                        pdu_address.ipv6_interface_id = ue_ipv6->interface_id;
+                    }
+                    const auto accept_bytes =
+                        smf::nas5gsm::encode_establishment_accept(req_info->pdu_session_id,
+                                                                  req_info->pti,
+                                                                  ambr_ul,
+                                                                  ambr_dl,
+                                                                  qfi,
+                                                                  pdu_address,
+                                                                  type_sel.accept_cause);
 
                     auto amf_token = amf_oauth.get_bearer_token();
                     if (!amf_token.has_value()) {
