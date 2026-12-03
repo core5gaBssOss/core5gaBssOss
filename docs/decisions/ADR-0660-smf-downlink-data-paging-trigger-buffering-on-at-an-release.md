@@ -11,9 +11,12 @@ Report, and did not handle `upCnxState` in UpdateSMContext at all.
 Two gaps outside the SMF were found while preparing this and decide its scope (user decision,
 2026-12-03: build the SMF side now, the other two as their own PRs):
 
-- The UPF has no downlink datapath (`nfs/upf/src/main.cpp` header: no downlink PDR/FAR on the
-  datapath, no GTP-U encapsulation). It cannot buffer a downlink packet or send a Downlink Data
-  Report. Its Session Modification handler also accepts an Update FAR without acting on it.
+- The UPF's userspace downlink (ADR-0645, `nfs/upf/src/downlink.hpp`) forwards N6 packets to the
+  gNB's tunnel but does not buffer ("no buffering (a session without a downlink target drops)") and
+  sends no Downlink Data Report. Its Session Modification handler accepts an Update FAR without
+  acting on it. (Correction, same day: the scope question to the user first said the UPF had no
+  downlink datapath at all; that came from a stale checkout and was wrong. The missing UPF piece
+  is buffering and the report, not the downlink path.)
 - The AMF's AN release (TS 23.502 4.2.6) does not send Nsmf_PDUSession_UpdateSMContext with
   `upCnxState` DEACTIVATED, and its Service Request does not send ACTIVATING.
 
@@ -65,8 +68,8 @@ Disclosed simplifications, stubs and non-conformance:
 
 - **Not reachable end to end yet.** No UPF in this build sends a Downlink Data Report, and the AMF
   sends neither DEACTIVATED nor ACTIVATING. The flow is exercised only by the test below, with a
-  scripted UPF and an AMF stand-in. Its two prerequisites (the UPF downlink datapath with
-  buffering, and the AMF's AN release / Service Request calls) are follow-up PRs.
+  scripted UPF and an AMF stand-in. Its two prerequisites (UPF buffering with the Downlink Data
+  Report, and the AMF's AN release / Service Request calls) are follow-up PRs.
 - Buffering is in the UPF only (TS 23.501 5.8.3.2). No SMF buffering, no Extended Buffering, no
   BAR (so no DL Buffering Duration or Suggested Packet Count), and no Paging Policy
   Differentiation (no DSCP, no Paging Policy Indicator). No ARP-based re-invocation for a
@@ -84,10 +87,10 @@ Disclosed simplifications, stubs and non-conformance:
 
 **Rejected alternatives.**
 
-- *Build the UPF downlink datapath first.* The user chose the SMF side now, with the UPF and AMF
-  prerequisites as their own PRs.
-- *Make the UPF acknowledge Update FAR explicitly in this PR.* That is a UPF change, and the UPF
-  cannot act on BUFF without a downlink datapath anyway. It belongs to the UPF downlink PR.
+- *Build UPF buffering first.* The user chose the SMF side now, with the UPF and AMF prerequisites
+  as their own PRs.
+- *Make the UPF acknowledge Update FAR explicitly in this PR.* That is a UPF change, and acting on BUFF
+  is the UPF buffering work. It belongs to that PR.
 - *Reuse `cp_seid_sessions` to find the session.* It only holds sessions with a granted quota.
 - *Put the Apply Action and Report Type bits in the SMF.* They are PFCP encoding, already
   partly in `libs/pfcp-core` (FORW, USAR). `libs/pfcp-core` has no area label, so the PR stays in
