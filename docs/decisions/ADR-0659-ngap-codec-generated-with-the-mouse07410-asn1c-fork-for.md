@@ -87,6 +87,13 @@ one message. Which other constructs are affected was not measured message by mes
 `nr-gnb`'s GTP layer had no UE context because the AMF does not send an NGAP Initial Context Setup
 Request (TS 38.413 8.3.1). That gap predates this ADR and is not addressed here.
 
+**Update 2026-12-03 (merge of main).** The AMF paging code merged from main after the checks above
+(ADR-0656: `nfs/amf/src/paging.cpp`, `paging.hpp`, `tests/integration/test_amf_paging.cpp`) is adapted the
+same way: `TAIListForPagingItem::tAI`, `UserLocationInformationNR::tAI` and `nR_CGI` are pointers,
+written with `ngap::ensure` and null-checked when read, and `nr_tai_from_ies` takes the container
+pointer. Checked only by a syntax-only compile of all 27 NGAP-using sources against the
+fork-generated headers; the paging tests run first in CI.
+
 **Rejected alternatives.**
 
 - *Fix ADR-0031's patch construct by construct.* Smaller diff, but the project keeps maintaining its
