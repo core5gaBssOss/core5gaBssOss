@@ -51,6 +51,7 @@ enum class IeType : std::uint16_t {
     DestinationInterface = 42,
     UsageReport = 80,
     UrrId = 81,
+    DownlinkDataReport = 83, // Table 7.5.8.2-1 (grouped, in Session Report Request)
     FSeid = 57,
     NodeId = 60,
     MeasurementMethod = 62,

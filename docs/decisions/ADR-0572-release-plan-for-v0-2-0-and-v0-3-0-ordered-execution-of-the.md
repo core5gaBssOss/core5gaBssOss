@@ -232,3 +232,8 @@ Update 2026-12-02, v0.3.0 item 2, first slice: the SMF selects PDU session type 
 IPv4v6 from the UE's request and the DNN's pools, allocates a /64 and sends the NAS PDU address
 (ADR-0655, open PR). Router Advertisement, the PFCP IPv6 UE IP Address IE, the UPF IPv6 path and
 `ipv6Addresses` in NF profiles are the next slices.
+
+Update 2026-12-03, v0.3.0 item 3: the SMF part of the downlink-data trigger (4.2.3.3 steps 2a-3c,
+4.2.6 step 6a, the SMF answer in 4.2.3.2) is built (ADR-0660, open PR). A2 stays open: the UPF's
+downlink datapath and buffering, and the AMF's DEACTIVATED/ACTIVATING calls, are the remaining
+pieces, and no end-to-end paging run has been done.
