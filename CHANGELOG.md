@@ -51,6 +51,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   return. The end-to-end ping is not measured yet
   ([ADR-0650](docs/decisions/ADR-0650-lab-n6-for-the-upf-ue-pool-routed-to-upf-tun0-ip-forwarding.md)).
 
+### Fixed
+
+- CI: the `PR labels` check runs again. GitHub now restricts `pull_request_target` on public
+  repositories by default, so since 2026-12-02 every run had ended in `startup_failure`. It now runs
+  on `pull_request`, for PRs from branches of this repository only; fork PRs are skipped until
+  outside contributions open
+  ([ADR-0658](docs/decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md)).
+
 ## [0.2.0] - 2026-11-30
 
 The second tagged release. It records the month after v0.1.0 (2026-11-01 to 2026-11-30) and
