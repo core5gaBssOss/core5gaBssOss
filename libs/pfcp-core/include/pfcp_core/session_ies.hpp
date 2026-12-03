@@ -68,6 +68,31 @@ struct UeIpAddressIpv4 {
     bool destination; // S/D (bit 3): true = destination address (downlink PDI)
 };
 std::optional<UeIpAddressIpv4> decode_ue_ip_address_ipv4(const std::vector<std::uint8_t>& value);
+
+// ADR-0657: TS 29.244 V19.6.0 8.2.62 UE IP Address in full, for IPv6 and IPv4v6 PDU sessions (TS
+// 23.501 5.8.2.2). Octet 5 flags: V6 (bit 1), V4 (2), S/D (3), IPv6D (4), CHV4 (5), CHV6 (6),
+// IP6PL (7); then the IPv4 address (if V4), the IPv6 address (if V6), the IPv6 Prefix Delegation
+// Bits octet (if IPv6D) and the IPv6 Prefix Length octet (if IP6PL), in that order.
+struct UeIpAddress {
+    std::optional<std::array<std::uint8_t, 4>> ipv4;  // V4
+    std::optional<std::array<std::uint8_t, 16>> ipv6; // V6: the address; the prefix part matches
+    bool destination = false;                         // S/D: true = destination (downlink PDI)
+    bool choose_ipv4 = false;                         // CHV4: the UP function assigns one
+    bool choose_ipv6 = false;                         // CHV6
+    // IPv6D: bits delegated relative to the default /64 (e.g. 4 for a /60); 0 = UP decides.
+    std::optional<std::uint8_t> ipv6_prefix_delegation_bits;
+    // IP6PL: a prefix length other than /64 (128 = a single address); 0 = UP decides.
+    std::optional<std::uint8_t> ipv6_prefix_length;
+};
+// Encodes the flags and fields that are set. Without IPv6D and IP6PL the UP function "shall
+// consider IPv6 prefix is default /64" (bit 4), which is what an SMF allocating /64s sends. Empty
+// when the value breaks a rule of 8.2.62: V4 with CHV4, V6 with CHV6, or IPv6D/IP6PL without V6 or
+// CHV6, or IP6PL together with IPv6D.
+std::vector<std::uint8_t> encode_ue_ip_address(const UeIpAddress& ue_ip);
+// The inverse. std::nullopt when the value is shorter than its flags say, or breaks one of the
+// rules above. Octets after the fields the flags announce are ignored (8.2.62: "present only if
+// explicitly specified").
+std::optional<UeIpAddress> decode_ue_ip_address(const std::vector<std::uint8_t>& value);
 std::vector<std::uint8_t> encode_f_teid_allocated_ipv4(std::uint32_t teid,
                                                        std::array<std::uint8_t, 4> ipv4);
 struct FTeidAllocated {
