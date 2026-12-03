@@ -303,9 +303,26 @@ private:
 // Same pattern as every other NF's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019), with
 // one real difference: UPF has no HTTP2 server of its own to advertise (see file header) -- this
 // is purely an outbound SBI client role.
+// ADR-0661: one NFService of the UPF's NF profile (TS29510_Nnrf_NFManagement.yaml NFService).
+json upf_service(const char* name,
+                 const char* api_full_version,
+                 const std::string& ipv4,
+                 unsigned short port) {
+    return json{
+        {"serviceInstanceId", name},
+        {"serviceName", name},
+        {"versions",
+         json::array({json{{"apiVersionInUri", "v1"}, {"apiFullVersion", api_full_version}}})},
+        {"scheme", "https"},
+        {"nfServiceStatus", "REGISTERED"},
+        {"ipEndPoints", json::array({json{{"ipv4Address", ipv4}, {"port", port}}})},
+    };
+}
+
 void run_nrf_lifecycle(const std::string& upf_instance_id,
                        const std::string& nrf_base,
-                       const std::string& advertised_ipv4) {
+                       const std::string& advertised_ipv4,
+                       unsigned short sbi_port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/upf/cert.pem",
         .key_path = CERTS_DIR "/upf/key.pem",
@@ -348,6 +365,11 @@ void run_nrf_lifecycle(const std::string& upf_instance_id,
         {"ipv4Addresses", json::array({advertised_ipv4})}, // ADR-0466: not 127.0.0.1
         {"heartBeatTimer", kHeartbeatSeconds},
         {"upfInfo", json(upf_info)},
+        // ADR-0661: the UPF's own SBI services, so a consumer (the SMF, TS 23.502 4.15.4.5.2 step
+        // 4) can discover where Nupf_EventExposure is. apiFullVersion is each YAML's info.version.
+        {"nfServices",
+         json::array({upf_service("nupf-ee", "1.2.1", advertised_ipv4, sbi_port),
+                      upf_service("nupf-gueip", "1.1.1", advertised_ipv4, sbi_port)})},
     };
 
     while (true) {
@@ -2132,7 +2154,8 @@ int main() {
             dp));
     }
 
-    std::thread(run_nrf_lifecycle, upf_instance_id, nrf_base_url, advertised_ipv4_str).detach();
+    std::thread(run_nrf_lifecycle, upf_instance_id, nrf_base_url, advertised_ipv4_str, sbi_port)
+        .detach();
     // ADR-0394 (extended): NOT detached -- run_sbi_server holds a reference to event_subs, which
     // main() destructs on return; a detached copy of this exact bug (an unjoined thread using a
     // soon-to-be-destructed local) is what caused a real, reproduced crash in NSACF's own

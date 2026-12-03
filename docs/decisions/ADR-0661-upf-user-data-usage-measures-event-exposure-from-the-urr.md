@@ -41,7 +41,11 @@ octets.
 4. **The volumes.** They are the URR's cumulative counts: the kernel's uplink octets plus the
    userspace uplink and downlink counts. `Datapath::session_volumes` reads them; it is the same
    sum Session Deletion reports, read without removing anything.
-5. **ModifySubscription.** The patched subscription is planned again: refused the same way, or
+5. **NRF profile.** The UPF's NF profile now lists its services, `nupf-ee` (apiFullVersion 1.2.1)
+   and `nupf-gueip` (1.1.1), each YAML's `info.version`, with an `ipEndPoints` entry for the
+   advertised IPv4 and SBI port. Before this the profile had no `nfServices`, so no consumer could
+   discover where Nupf_EventExposure is; the SMF part (next PR) discovers it this way.
+6. **ModifySubscription.** The patched subscription is planned again: refused the same way, or
    reporting restarts from now. DeleteSubscription stops reporting.
 
 Disclosed simplifications, stubs and non-conformance:
