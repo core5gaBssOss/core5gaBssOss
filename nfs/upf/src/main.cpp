@@ -104,6 +104,7 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/pfd_ies.hpp"
 #include "pfcp_core/session_ies.hpp"
+#include "usage_exposure.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
 #include "nf_config/nf_config.hpp"
@@ -380,6 +381,82 @@ void run_nrf_lifecycle(const std::string& upf_instance_id,
                                   std::chrono::seconds(kHeartbeatSeconds / 2));
 }
 
+// ADR-0661: a subscription this UPF cannot report, as TS 29.500 Table 5.2.7.2-1's
+// OPTIONAL_IE_INCORRECT with the offending member in invalidParams.
+sbi_core::http2::Response usage_rejection(const upf::usage_exposure::Rejection& r) {
+    return sbi_core::http2::problem_response(
+        400,
+        "Bad Request",
+        r.reason,
+        "OPTIONAL_IE_INCORRECT",
+        {sbi_core::invalid_body_ie(json::json_pointer(r.pointer), r.reason)});
+}
+
+// ADR-0661: the session's volumes for a USER_DATA_USAGE_MEASURES report, or nullopt when the UE
+// IP names no session, there is no datapath, or the session has no URR.
+std::optional<upf::usage::Volumes>
+usage_for(const upf::usage_exposure::Plan& plan,
+          const upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip,
+          const upf::Datapath* datapath) {
+    const auto teid = sessions_by_ue_ip.get(plan.ue_ipv4);
+    if (!teid.has_value() || datapath == nullptr) {
+        return std::nullopt;
+    }
+    return datapath->session_volumes(*teid);
+}
+
+// ADR-0661: sends the USER_DATA_USAGE_MEASURES reports that fall due (TS29564 eeNotification
+// callback: POST {eventNotifyUri}, NotificationData, 204 expected). Once a second until stopped.
+// A notification the consumer does not answer 204 is logged and not retried. A report due for a
+// session with nothing to read (no session for the UE IP yet, no datapath, no URR) is skipped,
+// and still counts towards maxReports and ONE_TIME.
+void run_usage_reporting(std::stop_token stop,
+                         upf::usage_exposure::Reporter& usage_reporter,
+                         upf::EventSubscriptionStore& event_subs,
+                         const upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip,
+                         const upf::Datapath* datapath) {
+    namespace ue = upf::usage_exposure;
+    sbi_core::http2::Client client(sbi_core::http2::TlsConfig{
+        .cert_path = CERTS_DIR "/upf/cert.pem",
+        .key_path = CERTS_DIR "/upf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    });
+    while (!stop.stop_requested()) {
+        const auto now = ue::Clock::now();
+        for (const auto& due : usage_reporter.due(now)) {
+            if (due.last) {
+                event_subs.remove(due.subscription_id);
+            }
+            if (due.expired) {
+                spdlog::info("upf: ee subscription {} expired", due.subscription_id);
+                continue;
+            }
+            const auto volumes = usage_for(due.plan, sessions_by_ue_ip, datapath);
+            if (!volumes.has_value()) {
+                spdlog::info("upf: ee subscription {}: no measured session for the UE IP, report "
+                             "skipped",
+                             due.subscription_id);
+                continue;
+            }
+            sbi_core::http2::ClientRequest req;
+            req.method = "POST";
+            req.url = due.plan.notify_uri;
+            req.headers.emplace("content-type", "application/json");
+            req.body = ue::notification_data(
+                           due.plan, ue::notification_item(due.plan, *volumes, now, due.start))
+                           .dump();
+            const auto resp = client.send(req);
+            if (!resp.has_value() || resp->status != 204) {
+                spdlog::warn("upf: ee notification for subscription {} to {} not accepted ({})",
+                             due.subscription_id,
+                             due.plan.notify_uri,
+                             resp.has_value() ? std::to_string(resp->status) : resp.error());
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+}
+
 // ADR-0203: UPF's first-ever real inbound SBI HTTP/2 server (TS29564_Nupf_EventExposure.yaml +
 // TS29564_Nupf_GetUEPrivateIPaddrAndIdentifiers.yaml). Runs on its own dedicated thread/
 // io_context, same "never on another subsystem's thread" reasoning as run_nrf_lifecycle above and
@@ -388,6 +465,9 @@ void run_nrf_lifecycle(const std::string& upf_instance_id,
 void run_sbi_server(unsigned short port,
                     std::string sbi_bind_address,
                     upf::EventSubscriptionStore& event_subs,
+                    upf::usage_exposure::Reporter& usage_reporter,
+                    const upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip,
+                    upf::Datapath* datapath,
                     sbi_core::TpsLimitConfig tps_limit,
                     sbi_core::http2::AuthorizerConfig auth) {
     sbi_core::http2::TlsConfig server_tls{
@@ -434,12 +514,21 @@ void run_sbi_server(unsigned short port,
     server.add_route(
         "POST",
         std::string(kEeApiRoot) + "/ee-subscriptions",
-        [&event_subs, &ee_create_counter](const sbi_core::http2::Request& req) {
+        [&event_subs, &ee_create_counter, &usage_reporter, &sessions_by_ue_ip, datapath](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::CreateEventSubscription>(req, err);
             if (!body.has_value()) {
                 return err;
+            }
+            // ADR-0661: USER_DATA_USAGE_MEASURES is reported; a subscription asking for what this
+            // UPF cannot measure is refused rather than stored and never reported.
+            namespace ue = upf::usage_exposure;
+            const json sub_json = body->subscription;
+            auto planned = ue::plan_for(sub_json);
+            if (const auto* rejection = std::get_if<ue::Rejection>(&planned)) {
+                return usage_rejection(*rejection);
             }
             const auto id = event_subs.create(body->subscription);
             ee_create_counter->Add(1);
@@ -447,6 +536,20 @@ void run_sbi_server(unsigned short port,
             resp_data.subscription = body->subscription;
             resp_data.subscriptionId = id;
             json j = resp_data;
+            if (auto* plan = std::get_if<ue::Plan>(&planned)) {
+                const auto now = ue::Clock::now();
+                usage_reporter.add(id, *plan, now);
+                // immediateFlag: the current measurement goes in the 201's reportList.
+                if (plan->immediate) {
+                    if (const auto volumes = usage_for(*plan, sessions_by_ue_ip, datapath)) {
+                        j["reportList"] =
+                            json::array({ue::notification_item(*plan, *volumes, now, now)});
+                        if (!usage_reporter.count_report(id, now)) {
+                            event_subs.remove(id);
+                        }
+                    }
+                }
+            }
             sbi_core::http2::Response resp;
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
@@ -458,7 +561,7 @@ void run_sbi_server(unsigned short port,
     server.add_route(
         "PATCH",
         std::string(kEeApiRoot) + "/ee-subscriptions/{subscriptionId}",
-        [&event_subs, &ee_modify_counter](const sbi_core::http2::Request& req) {
+        [&event_subs, &ee_modify_counter, &usage_reporter](const sbi_core::http2::Request& req) {
             const auto sub_id = req.path_params.at("subscriptionId");
             auto existing = event_subs.get(sub_id);
             if (!existing.has_value()) {
@@ -492,28 +595,38 @@ void run_sbi_server(unsigned short port,
                                                              e.what(),
                                                          sbi_core::http2::dto_error_cause(e));
             }
+            // ADR-0661: the patched subscription is planned again; reporting restarts from now.
+            auto planned = upf::usage_exposure::plan_for(json(updated));
+            if (const auto* rejection = std::get_if<upf::usage_exposure::Rejection>(&planned)) {
+                return usage_rejection(*rejection);
+            }
+            if (auto* plan = std::get_if<upf::usage_exposure::Plan>(&planned)) {
+                usage_reporter.add(sub_id, *plan, upf::usage_exposure::Clock::now());
+            } else {
+                usage_reporter.remove(sub_id);
+            }
             event_subs.update(sub_id, patched);
             ee_modify_counter->Add(1);
             json j = updated;
             return sbi_core::http2::Response::json(200, j.dump());
         });
 
-    server.add_route("DELETE",
-                     std::string(kEeApiRoot) + "/ee-subscriptions/{subscriptionId}",
-                     [&event_subs, &ee_delete_counter](const sbi_core::http2::Request& req) {
-                         const auto sub_id = req.path_params.at("subscriptionId");
-                         if (!event_subs.get(sub_id).has_value()) {
-                             return sbi_core::http2::problem_response(404,
-                                                                      "Not Found",
-                                                                      "No such subscription",
-                                                                      "SUBSCRIPTION_NOT_FOUND");
-                         }
-                         event_subs.remove(sub_id);
-                         ee_delete_counter->Add(1);
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
+    server.add_route(
+        "DELETE",
+        std::string(kEeApiRoot) + "/ee-subscriptions/{subscriptionId}",
+        [&event_subs, &ee_delete_counter, &usage_reporter](const sbi_core::http2::Request& req) {
+            const auto sub_id = req.path_params.at("subscriptionId");
+            if (!event_subs.get(sub_id).has_value()) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No such subscription", "SUBSCRIPTION_NOT_FOUND");
+            }
+            event_subs.remove(sub_id);
+            usage_reporter.remove(sub_id); // ADR-0661
+            ee_delete_counter->Add(1);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
 
     // ---- TS29564_Nupf_GetUEPrivateIPaddrAndIdentifiers.yaml ----
 
@@ -1042,7 +1155,8 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                                         std::uint64_t request_seid,
                                         SeidToTeidStore& seid_to_teid_store,
                                         TeidSessionStore& teid_session_store,
-                                        upf::Datapath* datapath) {
+                                        upf::Datapath* datapath,
+                                        upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip) {
     SessionModificationResult result;
     // Real spec addressing rule: the response echoes the CP's own SEID for this session -- only
     // known via the session's already-stored UrrSessionInfo below. Falls back to request_seid
@@ -1193,7 +1307,9 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                              *new_pdr_id,
                              *new_far_id,
                              *teid);
-            } else if (datapath == nullptr) {
+            } else if (sessions_by_ue_ip.put(new_ue_ip->ipv4, *teid); datapath == nullptr) {
+                // ADR-0661: the UE IP names the session for Nupf_EventExposure, with or without a
+                // datapath.
                 spdlog::warn(
                     "upf: accepted downlink Create PDR {} / Create FAR {} for TEID {:#x} but "
                     "NO datapath exists -- control plane only, no downlink packet is sent",
@@ -1452,7 +1568,8 @@ std::optional<SessionDeletionResult>
 build_session_deletion_response_ies(std::uint64_t request_seid,
                                     SeidToTeidStore& seid_to_teid_store,
                                     TeidSessionStore& teid_session_store,
-                                    upf::Datapath* datapath) {
+                                    upf::Datapath* datapath,
+                                    upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip) {
     SessionDeletionResult result;
     result.response_header_seid = request_seid;
 
@@ -1485,6 +1602,7 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
     // datapath" pattern this file already follows elsewhere.
     const std::optional<upf::usage::Volumes> volumes =
         datapath != nullptr ? datapath->remove_teid(*teid) : std::nullopt;
+    sessions_by_ue_ip.remove_teid(*teid); // ADR-0661
 
     if (volumes.has_value() && session_info.has_value()) {
         const auto report_info = teid_session_store.get_and_advance_seqn(*teid);
@@ -1546,6 +1664,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
                         TeidSessionStore& teid_session_store,
                         SeidToTeidStore& seid_to_teid_store,
                         upf::UpfLiPoi* li_poi,
+                        upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip,
                         std::uint16_t pfcp_bind_port,
                         const std::string& pfcp_bind_address,
                         const sbi_core::Ipv4& node_ipv4) {
@@ -1689,8 +1808,12 @@ void run_pfcp_lifecycle(std::time_t start_time,
                 }
             }
         } else if (header->message_type == pfcp_core::MessageType::SessionModificationRequest) {
-            const auto result = build_session_modification_response_ies(
-                ie_bytes, header->seid, seid_to_teid_store, teid_session_store, datapath);
+            const auto result = build_session_modification_response_ies(ie_bytes,
+                                                                        header->seid,
+                                                                        seid_to_teid_store,
+                                                                        teid_session_store,
+                                                                        datapath,
+                                                                        sessions_by_ue_ip);
             if (!result.has_value()) {
                 spdlog::warn("upf: malformed Session Modification Request from {}, ignoring",
                              sender.address().to_string());
@@ -1704,7 +1827,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
                          sender.address().to_string());
         } else if (header->message_type == pfcp_core::MessageType::SessionDeletionRequest) {
             const auto result = build_session_deletion_response_ies(
-                header->seid, seid_to_teid_store, teid_session_store, datapath);
+                header->seid, seid_to_teid_store, teid_session_store, datapath, sessions_by_ue_ip);
             if (!result.has_value()) {
                 spdlog::warn("upf: malformed Session Deletion Request from {}, ignoring",
                              sender.address().to_string());
@@ -1822,6 +1945,9 @@ int main() {
     // ADR-0203: outlives run_sbi_server's own thread (the process's entire lifetime, same as
     // teid_session_store below).
     upf::EventSubscriptionStore event_subs;
+    // ADR-0661: USER_DATA_USAGE_MEASURES reporting, and the UE IP -> session map it reads.
+    upf::usage_exposure::Reporter usage_reporter;
+    upf::usage_exposure::SessionByUeIp sessions_by_ue_ip;
 
     // ADR-0050 Stage 2: outlive `datapath` below (declared here, before it, so both are still
     // alive for as long as the datapath's ring-buffer-polling thread might invoke the usage
@@ -2015,11 +2141,20 @@ int main() {
     // NgapShutdownCoordinator). run_sbi_server already self-registers its own io_context for
     // SIGTERM-triggered stop via run_multi_threaded -- it just needs to be joined, not detached,
     // so main()'s own `return 0` below waits for it to actually finish first.
+    // ADR-0661: declared after `datapath`, so it is stopped and joined before the datapath goes.
+    std::jthread usage_reporting_thread(run_usage_reporting,
+                                        std::ref(usage_reporter),
+                                        std::ref(event_subs),
+                                        std::cref(sessions_by_ue_ip),
+                                        datapath.has_value() ? &*datapath : nullptr);
     std::thread sbi_server_thread(
         run_sbi_server,
         sbi_port,
         sbi_bind_address,
         std::ref(event_subs),
+        std::ref(usage_reporter),
+        std::cref(sessions_by_ue_ip),
+        datapath.has_value() ? &*datapath : nullptr,
         sbi_core::read_tps_limit(config),
         sbi_core::http2::AuthorizerConfig{
             .required = nf_config::optional<bool>(config, "oauth2_required", "UPF_OAUTH2_REQUIRED")
@@ -2033,6 +2168,7 @@ int main() {
         teid_session_store,
         seid_to_teid_store,
         li_poi.get(),
+        sessions_by_ue_ip,
         nf_config::require<std::uint16_t>(config, "pfcp_bind_port", "UPF_PFCP_BIND_PORT"),
         nf_config::require<std::string>(config, "pfcp_bind_address", "UPF_PFCP_BIND_ADDRESS"),
         *advertised_ipv4); // blocks forever

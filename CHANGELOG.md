@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- UPF: Nupf_EventExposure USER_DATA_USAGE_MEASURES. A subscription naming the session by
+  `ueIpAddress` gets one-time or periodic NotificationData with the URR's total, uplink and
+  downlink volumes (and the 201 `reportList` for `immediateFlag`); what the UPF cannot measure is
+  refused 400 OPTIONAL_IE_INCORRECT. The UPF input of NWDAF UE Communication analytics. A session
+  without a URR has nothing to report
+  ([ADR-0661](docs/decisions/ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md)).
 - NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
   the Area of Interest over the target period is computed from the same AMF location reports
   UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types

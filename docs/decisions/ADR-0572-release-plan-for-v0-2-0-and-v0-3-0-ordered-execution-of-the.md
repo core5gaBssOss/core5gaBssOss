@@ -232,3 +232,11 @@ Update 2026-12-02, v0.3.0 item 2, first slice: the SMF selects PDU session type 
 IPv4v6 from the UE's request and the DNN's pools, allocates a /64 and sends the NAS PDU address
 (ADR-0655, open PR). Router Advertisement, the PFCP IPv6 UE IP Address IE, the UPF IPv6 path and
 `ipv6Addresses` in NF profiles are the next slices.
+
+Update 2026-12-03 (user decisions): all 23 R19 NWDAF analytics IDs ship in v0.3.0; the
+radio/OAM-fed ones (QoS sustainability, user data congestion, E2E data volume transfer time,
+signalling storm, QoS and policy assistance) from a simulated measurement source, disclosed as
+simulated; WLAN_PERFORMANCE and RED_TRANS_EXP are deferred to v0.4.0 (they need non-3GPP access
+and redundant transmission, neither built). Item 4 (LI CC-POI from the datapath) and TMF664 stay
+in v0.3.0. The analytics run as parallel tracks across sessions. First UE_COMMUNICATION input:
+the UPF's USER_DATA_USAGE_MEASURES (ADR-0661, open PR); the SMF and NWDAF parts follow.
