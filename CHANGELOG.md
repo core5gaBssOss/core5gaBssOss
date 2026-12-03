@@ -21,6 +21,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   Service Request gets the stored information, and T3513 expiry sends N1N2MsgTxfrFailureNotification
   UE_NOT_RESPONDING. The SMF/UPF downlink-data trigger is not built and no end-to-end paging run
   has been done ([ADR-0656](docs/decisions/ADR-0656-amf-paging-and-the-network-triggered-service-request-ngap.md)).
+- PFCP: the whole TS 29.244 8.2.62 UE IP Address IE (IPv6 address, IPv4v6, IPv6 Prefix Delegation
+  Bits and Prefix Length, the CHOOSE flags) in `libs/pfcp-core`, with the clause's flag rules
+  enforced. The SMF and UPF do not use it yet
+  ([ADR-0657](docs/decisions/ADR-0657-pfcp-ue-ip-address-ie-in-full-ipv6-address-ipv4v6-and-the.md)).
 - NWDAF: UE_MOBILITY analytics for one SUPI (TS 23.288 6.7.2). The AMF's LOCATION_REPORT
   notifications are collected through the DCCF, and each stay in a TAI + NR cell becomes a time
   slot in TS 29.520 `ueMobs`, over Nnwdaf_AnalyticsInfo and Nnwdaf_EventsSubscription. Statistics

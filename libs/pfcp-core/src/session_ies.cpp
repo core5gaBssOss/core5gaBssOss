@@ -1,5 +1,8 @@
 #include "pfcp_core/session_ies.hpp"
 
+#include <algorithm>
+#include <cstddef>
+
 namespace pfcp_core {
 
 std::vector<std::uint8_t> encode_source_interface(InterfaceValue v) {
@@ -103,6 +106,104 @@ std::optional<UeIpAddressIpv4> decode_ue_ip_address_ipv4(const std::vector<std::
         return std::nullopt;
     }
     return UeIpAddressIpv4{{value[1], value[2], value[3], value[4]}, (value[0] & kSd) != 0};
+}
+
+namespace {
+constexpr std::uint8_t kUeIpV6 = 0x01;    // bit 1
+constexpr std::uint8_t kUeIpV4 = 0x02;    // bit 2
+constexpr std::uint8_t kUeIpSd = 0x04;    // bit 3
+constexpr std::uint8_t kUeIpIpv6d = 0x08; // bit 4
+constexpr std::uint8_t kUeIpChv4 = 0x10;  // bit 5
+constexpr std::uint8_t kUeIpChv6 = 0x20;  // bit 6
+constexpr std::uint8_t kUeIpIp6pl = 0x40; // bit 7
+
+bool ue_ip_flags_valid(bool v4, bool v6, bool chv4, bool chv6, bool ipv6d, bool ip6pl) {
+    // Bits 1-2: V4/V6 "then the CHV4/CHV6 bit shall not be set". Bit 4: IPv6D "only applicable
+    // ... when the V6 bit or CHV6 bit is set". Bit 7: IP6PL only with V6 or CHV6 "and the IPv6D
+    // bit is set to 0".
+    if ((v4 && chv4) || (v6 && chv6)) {
+        return false;
+    }
+    if ((ipv6d || ip6pl) && !(v6 || chv6)) {
+        return false;
+    }
+    return !(ipv6d && ip6pl);
+}
+} // namespace
+
+std::vector<std::uint8_t> encode_ue_ip_address(const UeIpAddress& ue_ip) {
+    const bool v4 = ue_ip.ipv4.has_value();
+    const bool v6 = ue_ip.ipv6.has_value();
+    const bool ipv6d = ue_ip.ipv6_prefix_delegation_bits.has_value();
+    const bool ip6pl = ue_ip.ipv6_prefix_length.has_value();
+    if (!ue_ip_flags_valid(v4, v6, ue_ip.choose_ipv4, ue_ip.choose_ipv6, ipv6d, ip6pl)) {
+        return {};
+    }
+    std::uint8_t flags = 0;
+    flags |= v6 ? kUeIpV6 : 0;
+    flags |= v4 ? kUeIpV4 : 0;
+    flags |= ue_ip.destination ? kUeIpSd : 0;
+    flags |= ipv6d ? kUeIpIpv6d : 0;
+    flags |= ue_ip.choose_ipv4 ? kUeIpChv4 : 0;
+    flags |= ue_ip.choose_ipv6 ? kUeIpChv6 : 0;
+    flags |= ip6pl ? kUeIpIp6pl : 0;
+    std::vector<std::uint8_t> out{flags};
+    if (v4) {
+        out.insert(out.end(), ue_ip.ipv4->begin(), ue_ip.ipv4->end());
+    }
+    if (v6) {
+        out.insert(out.end(), ue_ip.ipv6->begin(), ue_ip.ipv6->end());
+    }
+    if (ipv6d) {
+        out.push_back(*ue_ip.ipv6_prefix_delegation_bits);
+    }
+    if (ip6pl) {
+        out.push_back(*ue_ip.ipv6_prefix_length);
+    }
+    return out;
+}
+
+std::optional<UeIpAddress> decode_ue_ip_address(const std::vector<std::uint8_t>& value) {
+    if (value.empty()) {
+        return std::nullopt;
+    }
+    const std::uint8_t flags = value[0];
+    const bool v4 = (flags & kUeIpV4) != 0;
+    const bool v6 = (flags & kUeIpV6) != 0;
+    const bool ipv6d = (flags & kUeIpIpv6d) != 0;
+    const bool ip6pl = (flags & kUeIpIp6pl) != 0;
+    UeIpAddress out;
+    out.destination = (flags & kUeIpSd) != 0;
+    out.choose_ipv4 = (flags & kUeIpChv4) != 0;
+    out.choose_ipv6 = (flags & kUeIpChv6) != 0;
+    if (!ue_ip_flags_valid(v4, v6, out.choose_ipv4, out.choose_ipv6, ipv6d, ip6pl)) {
+        return std::nullopt;
+    }
+    const std::size_t needed =
+        1 + (v4 ? 4u : 0u) + (v6 ? 16u : 0u) + (ipv6d ? 1u : 0u) + (ip6pl ? 1u : 0u);
+    if (value.size() < needed) {
+        return std::nullopt;
+    }
+    std::size_t at = 1;
+    if (v4) {
+        std::array<std::uint8_t, 4> a{};
+        std::copy_n(value.begin() + static_cast<std::ptrdiff_t>(at), 4, a.begin());
+        out.ipv4 = a;
+        at += 4;
+    }
+    if (v6) {
+        std::array<std::uint8_t, 16> a{};
+        std::copy_n(value.begin() + static_cast<std::ptrdiff_t>(at), 16, a.begin());
+        out.ipv6 = a;
+        at += 16;
+    }
+    if (ipv6d) {
+        out.ipv6_prefix_delegation_bits = value[at++];
+    }
+    if (ip6pl) {
+        out.ipv6_prefix_length = value[at++];
+    }
+    return out;
 }
 
 std::vector<std::uint8_t> encode_f_teid_allocated_ipv4(std::uint32_t teid,

@@ -222,3 +222,6 @@ and an NGAP Paging; the stored N1/N2 information goes out on the UE's Service Re
 consumer is notified UE_NOT_RESPONDING when T3513 expires. A2 stays open for the trigger: the UPF's
 downlink buffering and the SMF's Data Notification handling (4.2.3.3 steps 1-2c) are not built,
 and no end-to-end paging run has been done yet.
+Update 2026-12-02, v0.3.0 item 2: the PFCP UE IP Address IE now carries IPv6 and IPv4v6 addresses
+(ADR-0657, open PR, `libs/pfcp-core` only). The SMF sending it and the UPF's IPv6 datapath are the
+next PRs; IPv6 user plane is still not usable.

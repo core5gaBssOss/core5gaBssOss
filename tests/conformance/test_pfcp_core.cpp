@@ -613,3 +613,80 @@ TEST(PfcpUeIpAddress, RejectsAnIeWithoutAnIpv4Address) {
     EXPECT_FALSE(
         pfcp_core::decode_ue_ip_address_ipv4({0x01, 0x20, 0x01, 0x0d, 0xb8}).has_value()); // V6
 }
+
+// ADR-0657: the full TS 29.244 V19.6.0 8.2.62 UE IP Address, for IPv6 and IPv4v6 sessions.
+TEST(PfcpUeIpAddress, Ipv6PrefixIsEncodedAfterTheIpv4AddressWithTheDefaultSlash64) {
+    // 2001:db8:0:5::/64, the interface identifier part zero (the UP function matches the prefix).
+    const std::array<std::uint8_t, 16> prefix = {
+        0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x05, 0, 0, 0, 0, 0, 0, 0, 0};
+    pfcp_core::UeIpAddress dual;
+    dual.ipv4 = std::array<std::uint8_t, 4>{10, 45, 0, 9};
+    dual.ipv6 = prefix;
+    dual.destination = true;
+    const auto bytes = pfcp_core::encode_ue_ip_address(dual);
+    // Flags V6|V4|S/D = 0x07, no IPv6D or IP6PL (default /64), then IPv4, then IPv6.
+    std::vector<std::uint8_t> expected = {0x07, 10, 45, 0, 9};
+    expected.insert(expected.end(), prefix.begin(), prefix.end());
+    EXPECT_EQ(bytes, expected);
+    const auto back = pfcp_core::decode_ue_ip_address(bytes);
+    ASSERT_TRUE(back.has_value());
+    EXPECT_EQ(back->ipv4, dual.ipv4);
+    EXPECT_EQ(back->ipv6, dual.ipv6);
+    EXPECT_TRUE(back->destination);
+    EXPECT_FALSE(back->ipv6_prefix_delegation_bits.has_value());
+    EXPECT_FALSE(back->ipv6_prefix_length.has_value());
+    // The IPv4-only decoder still reads the IPv4 address of the same IE.
+    EXPECT_EQ(pfcp_core::decode_ue_ip_address_ipv4(bytes)->ipv4[3], 9);
+
+    pfcp_core::UeIpAddress v6_only;
+    v6_only.ipv6 = prefix;
+    const auto v6_bytes = pfcp_core::encode_ue_ip_address(v6_only);
+    ASSERT_EQ(v6_bytes.size(), 17u);
+    EXPECT_EQ(v6_bytes[0], 0x01); // V6 only, S/D 0 = source (uplink PDI)
+    EXPECT_FALSE(pfcp_core::decode_ue_ip_address_ipv4(v6_bytes).has_value());
+    EXPECT_EQ(pfcp_core::decode_ue_ip_address(v6_bytes)->ipv6, prefix);
+}
+
+TEST(PfcpUeIpAddress, PrefixDelegationBitsAndPrefixLengthOctetsFollowTheAddresses) {
+    pfcp_core::UeIpAddress delegated;
+    delegated.ipv6 = std::array<std::uint8_t, 16>{0x20, 0x01, 0x0d, 0xb8};
+    delegated.ipv6_prefix_delegation_bits = 4; // a /60, 8.2.62 octet r
+    const auto d = pfcp_core::encode_ue_ip_address(delegated);
+    ASSERT_EQ(d.size(), 18u);
+    EXPECT_EQ(d[0], 0x09); // V6 | IPv6D
+    EXPECT_EQ(d[17], 4);
+    EXPECT_EQ(pfcp_core::decode_ue_ip_address(d)->ipv6_prefix_delegation_bits, 4);
+
+    pfcp_core::UeIpAddress chosen;
+    chosen.choose_ipv6 = true;
+    chosen.ipv6_prefix_length = 56; // octet s
+    const auto c = pfcp_core::encode_ue_ip_address(chosen);
+    EXPECT_EQ(c, (std::vector<std::uint8_t>{0x60, 56})); // CHV6 | IP6PL
+    const auto c_back = pfcp_core::decode_ue_ip_address(c);
+    ASSERT_TRUE(c_back.has_value());
+    EXPECT_TRUE(c_back->choose_ipv6);
+    EXPECT_FALSE(c_back->ipv6.has_value());
+    EXPECT_EQ(c_back->ipv6_prefix_length, 56);
+}
+
+TEST(PfcpUeIpAddress, FlagCombinationsTheClauseForbidsAreRefused) {
+    pfcp_core::UeIpAddress both;
+    both.ipv4 = std::array<std::uint8_t, 4>{10, 0, 0, 1};
+    both.choose_ipv4 = true; // V4 with CHV4
+    EXPECT_TRUE(pfcp_core::encode_ue_ip_address(both).empty());
+    pfcp_core::UeIpAddress no_v6;
+    no_v6.ipv4 = std::array<std::uint8_t, 4>{10, 0, 0, 1};
+    no_v6.ipv6_prefix_length = 64; // IP6PL without V6/CHV6
+    EXPECT_TRUE(pfcp_core::encode_ue_ip_address(no_v6).empty());
+    pfcp_core::UeIpAddress d_and_pl;
+    d_and_pl.choose_ipv6 = true;
+    d_and_pl.ipv6_prefix_delegation_bits = 4;
+    d_and_pl.ipv6_prefix_length = 60; // IP6PL needs IPv6D = 0
+    EXPECT_TRUE(pfcp_core::encode_ue_ip_address(d_and_pl).empty());
+
+    EXPECT_FALSE(pfcp_core::decode_ue_ip_address({}).has_value());
+    EXPECT_FALSE(pfcp_core::decode_ue_ip_address({0x21}).has_value());             // V6 with CHV6
+    EXPECT_FALSE(pfcp_core::decode_ue_ip_address({0x01, 0x20, 0x01}).has_value()); // short IPv6
+    EXPECT_FALSE(pfcp_core::decode_ue_ip_address({0x08}).has_value());             // IPv6D alone
+    EXPECT_TRUE(pfcp_core::decode_ue_ip_address({0x10}).has_value()); // CHV4: no address
+}
