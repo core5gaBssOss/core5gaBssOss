@@ -65,6 +65,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- AMF: a failed NGAP send on a gNB association that has already dropped (sctp_sendmsg EPIPE) now
+  ends only that association. Before, the uncaught exception terminated the whole AMF and every
+  other gNB's N2 with it ([ADR-0666](docs/decisions/ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md)).
+- AMF: a gNB association now holds one UE state per RAN-UE-NGAP-ID. Before, it held one, so a
+  second UE on the same gNB had its uplink NAS dispatched on the first UE's phase and dropped,
+  which blocked multi-UE UERANSIM runs ([ADR-0666](docs/decisions/ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md)).
 - AMF: the Registration Accept now reaches the gNB in an NGAP Initial Context Setup Request with the
   KgNB, the UE security capabilities and the GUAMI (TS 23.502 4.2.2.2.2 step 21, TS 38.413 8.3.1).
   Before, it went in a Downlink NAS Transport, so UERANSIM's gNB had no UE context and could not

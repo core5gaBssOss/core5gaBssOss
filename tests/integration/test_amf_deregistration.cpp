@@ -37,6 +37,7 @@
 #include <nlohmann/json.hpp>
 
 #include <arpa/inet.h>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
@@ -359,6 +360,109 @@ TEST(AmfInitialContextSetup, RegistrationAcceptComesInInitialContextSetupWithThe
 
     gnb.send_raw(NgapTestGnb::build_initial_context_setup_response(ue.amf_ue_id, kRanUeId));
     ASSERT_NO_FATAL_FAILURE(establish_pdu_session(gnb, ue, kRanUeId, 5, 1));
+}
+
+// ADR-0666: two UEs registering at the same time on one gNB association. The AMF dispatches each
+// uplink by its RAN-UE-NGAP-ID; with one state per association (before), the second
+// InitialUEMessage replaced the first UE's state, so the first UE's AuthenticationResponse was
+// checked against the second UE's AUSF context and the first UE never got a SecurityModeCommand.
+TEST(AmfMultiUe, TwoUesRegisterInterleavedOnOneAssociation) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+
+    constexpr std::array<std::uint32_t, 2> kRanUeIds{11, 12};
+    std::array<std::uint64_t, 2> amf_ue_ids{};
+    std::array<nf_test::AuthChallenge, 2> challenges{};
+    // Both RegistrationRequests first, each answered with its own AuthenticationRequest.
+    for (std::size_t i = 0; i < 2; ++i) {
+        gnb.send_raw(gnb.build_initial_ue_message(
+            kRanUeIds[i], nf_test::build_registration_request(nf_test::kTestSupi)));
+        const auto pdu = gnb.receive_raw();
+        ASSERT_FALSE(pdu.empty()) << "no AuthenticationRequest for UE " << i;
+        NgapTestGnb::DownlinkNas nas;
+        ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(pdu, nas));
+        const auto challenge = nf_test::parse_authentication_request(nas.nas_pdu);
+        ASSERT_TRUE(challenge.has_value());
+        amf_ue_ids[i] = nas.amf_ue_id;
+        challenges[i] = *challenge;
+    }
+    ASSERT_NE(amf_ue_ids[0], amf_ue_ids[1]);
+
+    // Then the AuthenticationResponses, the first UE's first.
+    std::array<nf_test::NasKeys, 2> keys{};
+    for (std::size_t i = 0; i < 2; ++i) {
+        const auto res_star = nf_test::compute_res_star(challenges[i], kServingNetworkName);
+        ASSERT_TRUE(res_star.has_value());
+        gnb.send_raw(gnb.build_uplink_nas_transport(
+            amf_ue_ids[i], kRanUeIds[i], nf_test::build_authentication_response(*res_star)));
+        const auto smc_pdu = gnb.receive_raw();
+        ASSERT_FALSE(smc_pdu.empty()) << "no SecurityModeCommand for UE " << i;
+        NgapTestGnb::DownlinkNas smc;
+        ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(smc_pdu, smc));
+        EXPECT_EQ(smc.amf_ue_id, amf_ue_ids[i]);
+        ASSERT_GE(smc.nas_pdu.size(), 10u);
+        ASSERT_EQ(smc.nas_pdu[9], 0x5D) << "expected a SecurityModeCommand for UE " << i;
+        keys[i] = nf_test::derive_nas_keys(challenges[i], nf_test::kTestSupi, kServingNetworkName);
+    }
+
+    // Each SecurityModeComplete gets that UE's own RegistrationAccept, in its own Initial Context
+    // Setup Request carrying its own IDs and KgNB.
+    for (std::size_t i = 0; i < 2; ++i) {
+        gnb.send_raw(gnb.build_uplink_nas_transport(
+            amf_ue_ids[i],
+            kRanUeIds[i],
+            nf_test::build_security_mode_complete(keys[i], /*uplink_count=*/0)));
+        const auto accept_pdu = gnb.receive_raw();
+        ASSERT_FALSE(accept_pdu.empty()) << "no RegistrationAccept for UE " << i;
+        NgapTestGnb::InitialContextSetupRequestInfo ics;
+        ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(accept_pdu, ics));
+        EXPECT_EQ(ics.amf_ue_id, amf_ue_ids[i]);
+        EXPECT_EQ(ics.ran_ue_id, kRanUeIds[i]);
+        const auto kgnb = aka_crypto::derive_kgnb(keys[i].kamf, 0, aka_crypto::kAccessType3gpp);
+        EXPECT_EQ(ics.security_key, std::vector<std::uint8_t>(kgnb.begin(), kgnb.end()));
+        const auto plain =
+            nf_test::open_secured_downlink(keys[i], /*downlink_count=*/1, ics.nas_pdu);
+        ASSERT_TRUE(plain.has_value()) << "UE " << i << "'s RegistrationAccept MAC did not verify";
+        ASSERT_GE(plain->size(), 3u);
+        EXPECT_EQ((*plain)[2], 0x42);
+    }
+}
+
+// ADR-0666: a gNB that drops its association while the AMF is answering one of its UEs. The AMF's
+// AuthenticationRequest then goes to a closed association and sctp_sendmsg fails (EPIPE); before
+// the fix that exception left the association thread and terminated the whole AMF (seen twice on
+// mastermind-007 when a UERANSIM gNB segfaulted). Now only that association ends: a second gNB can
+// still set up and register a UE.
+TEST(AmfMultiUe, AGnbDroppingMidProcedureDoesNotStopTheAmf) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+
+    {
+        NgapTestGnb dying;
+        ASSERT_TRUE(dying.connect(kAmfNgapAddress, kAmfNgapPort));
+        ASSERT_TRUE(dying.ng_setup(kGnbId));
+        // The AMF calls the AUSF before it answers, so the association is gone by the time it
+        // sends the AuthenticationRequest.
+        dying.send_raw(dying.build_initial_ue_message(
+            21, nf_test::build_registration_request(nf_test::kTestSupi)));
+    } // ~NgapTestGnb closes the association
+    // A pid stays valid for an unreaped child, so the AMF being alive is checked by its answer.
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort)) << "the AMF no longer accepts N2";
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 22, ue));
+    EXPECT_TRUE(ue.accept_in_initial_context_setup);
 }
 
 TEST(AmfDeregistration, NormalDeregistrationTearsDownSessionAndUeContext) {

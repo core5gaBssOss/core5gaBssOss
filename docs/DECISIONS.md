@@ -625,6 +625,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0661](decisions/ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md) UPF USER_DATA_USAGE_MEASURES event exposure from the URR volumes, the UPF input of UE Communication analytics
 - [0663](decisions/ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md) Shared read-only vcpkg binary cache over the tailnet, so a cold machine installs onnxruntime without its now-unreachable source
 - [0665](decisions/ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md) AMF sends the Registration Accept in an NGAP Initial Context Setup Request with KgNB, so the gNB holds the UE context a PDU session's user plane needs
+- [0666](decisions/ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md) AMF keeps one UE state per RAN-UE-NGAP-ID on a gNB association, so more than one UE per gNB can register
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

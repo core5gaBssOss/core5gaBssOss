@@ -623,7 +623,8 @@
   "ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md",
   "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md",
   "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md",
-  "ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md"
+  "ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md",
+  "ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md"
  ],
  "split_commit": "0530e4f"
 }
