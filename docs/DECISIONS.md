@@ -623,6 +623,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0655](decisions/ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md) SMF PDU session types IPv6 and IPv4v6: type selection, /64 prefix pool and the NAS PDU address
 - [0659](decisions/ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md) NGAP codec generated with the mouse07410 asn1c fork for standard Aligned PER
 - [0663](decisions/ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md) Shared read-only vcpkg binary cache over the tailnet, so a cold machine installs onnxruntime without its now-unreachable source
+- [0664](decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md) asn1c setup builds into the canonical shared build-tools path under a lock, so two runners on one machine stop rebuilding each other's asn1c
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
