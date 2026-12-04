@@ -125,6 +125,7 @@
 #include <boost/asio/ip/udp.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -2346,8 +2347,20 @@ int main() {
     // counter, shared by Create/Update/Release -- see its own class comment.
     ChargingDataInvocationSeqStore charging_data_invocation_seq;
     // ADR-0668: N40 work for usage reports, in order per ChargingDataRef, parallel across them.
-    // 8 workers, at most 65536 queued reports each: resource limits, not 3GPP values.
-    smf::ChargingUpdateQueue charging_update_queue(8, 65536);
+    // Each worker waits for the CHF's answer before its next Update, so throughput is at most
+    // workers / CHF latency: the 10M-CDR run measured ~6 Updates/s with 8 workers. Configuration
+    // (config/smf.json `charging_update_workers`, `charging_update_queue_bound`), resource limits
+    // rather than 3GPP values.
+    const auto charging_update_workers =
+        std::clamp(config.value("charging_update_workers", 64), 1, 1024);
+    const auto charging_update_queue_bound =
+        std::max(config.value("charging_update_queue_bound", 65536), 1);
+    smf::ChargingUpdateQueue charging_update_queue(
+        static_cast<std::size_t>(charging_update_workers),
+        static_cast<std::size_t>(charging_update_queue_bound));
+    spdlog::info("smf: charging update queue: {} workers, at most {} queued reports each",
+                 charging_update_workers,
+                 charging_update_queue_bound);
 
     // ADR-0050 Stage 3/5: the real handler. Decodes the real Usage Report content, looks the
     // session up, calls a real Nchf_ConvergedCharging_Update, and (Stage 5) if CHF re-authorized a
