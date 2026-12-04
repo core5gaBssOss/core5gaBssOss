@@ -64,7 +64,7 @@ std::optional<PagingMessage> decode_paging(const std::vector<std::uint8_t>& pdu_
 
 // The TAI of the NR branch of a message's User Location Information (id 121); nullopt when the IE
 // is absent, is another branch, or its TAC is not 3 octets.
-std::optional<Tai> nr_tai_from_ies(const ConcreteProtocolIE_Container& container);
+std::optional<Tai> nr_tai_from_ies(const ConcreteProtocolIE_Container* container);
 
 // What the AMF needs to page a registered UE.
 struct PagingTarget {

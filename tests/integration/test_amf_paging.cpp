@@ -5,7 +5,9 @@
 #include <FiveG-S-TMSI.h>
 #include <InitiatingMessage.h>
 #include <NGAP-PDU.h>
+#include <NR-CGI.h>
 #include <Paging.h>
+#include <TAI.h>
 #include <UEPagingIdentity.h>
 #include <UserLocationInformation.h>
 #include <UserLocationInformationNR.h>
@@ -114,13 +116,16 @@ TEST(AmfPaging, TaiIsTakenFromTheNrUserLocationInformation) {
     uli.choice.userLocationInformationNR = static_cast<UserLocationInformationNR_t*>(
         std::calloc(1, sizeof(UserLocationInformationNR_t)));
     auto& nr = *uli.choice.userLocationInformationNR;
-    set_octets(nr.tAI.pLMNIdentity, kOtherTai.plmn.data(), 3);
-    set_octets(nr.tAI.tAC, kOtherTai.tac.data(), 3);
-    set_octets(nr.nR_CGI.pLMNIdentity, kOtherTai.plmn.data(), 3);
-    nr.nR_CGI.nRCellIdentity.buf = static_cast<std::uint8_t*>(std::calloc(5, 1));
-    nr.nR_CGI.nRCellIdentity.size = 5;
-    nr.nR_CGI.nRCellIdentity.bits_unused = 4;
-    nr.nR_CGI.nRCellIdentity.buf[4] = 0x10;
+    // ADR-0659: the fork generates tAI and nR_CGI as pointer members.
+    auto& tai_ie = ::ngap::ensure(nr.tAI);
+    auto& cgi = ::ngap::ensure(nr.nR_CGI);
+    set_octets(tai_ie.pLMNIdentity, kOtherTai.plmn.data(), 3);
+    set_octets(tai_ie.tAC, kOtherTai.tac.data(), 3);
+    set_octets(cgi.pLMNIdentity, kOtherTai.plmn.data(), 3);
+    cgi.nRCellIdentity.buf = static_cast<std::uint8_t*>(std::calloc(5, 1));
+    cgi.nRCellIdentity.size = 5;
+    cgi.nRCellIdentity.bits_unused = 4;
+    cgi.nRCellIdentity.buf[4] = 0x10;
 
     ConcreteProtocolIE_Container_t ies{};
     ::ngap::add_ie(ies,
@@ -130,13 +135,14 @@ TEST(AmfPaging, TaiIsTakenFromTheNrUserLocationInformation) {
                                    &uli));
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UserLocationInformation, &uli);
 
-    const auto tai = amf::paging::nr_tai_from_ies(ies);
+    const auto tai = amf::paging::nr_tai_from_ies(&ies);
     ASSERT_TRUE(tai.has_value());
     EXPECT_EQ(*tai, kOtherTai);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_ConcreteProtocolIE_Container, &ies);
 
     ConcreteProtocolIE_Container_t empty{};
-    EXPECT_FALSE(amf::paging::nr_tai_from_ies(empty).has_value());
+    EXPECT_FALSE(amf::paging::nr_tai_from_ies(&empty).has_value());
+    EXPECT_FALSE(amf::paging::nr_tai_from_ies(nullptr).has_value());
 }
 
 TEST(AmfPaging, StoreKeepsOneTransferPerUeUntilServiceRequestOrT3513) {

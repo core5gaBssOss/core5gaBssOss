@@ -51,7 +51,7 @@ constexpr long kRanUeId = 7;
 
 // Fills a ConcreteProtocolIE-Container with the three IEs every message under test can carry,
 // each PER-encoded through its own real type descriptor (the ADR-0031 open-type workaround).
-void add_common_ies(ConcreteProtocolIE_Container_t& container) {
+void add_common_ies(ConcreteProtocolIE_Container_t*& container) {
     AMF_UE_NGAP_ID_t amf_ue_id{};
     asn_ulong2INTEGER(&amf_ue_id, kAmfUeId);
     ngap::add_ie(
@@ -72,7 +72,7 @@ void add_common_ies(ConcreteProtocolIE_Container_t& container) {
 
 // Asserts the decoded container still carries the IEs that were encoded -- the repair rewrites a
 // presence tag, so it has to be shown not to disturb the payload it points at.
-void expect_common_ies(const ConcreteProtocolIE_Container_t& container) {
+void expect_common_ies(const ConcreteProtocolIE_Container_t* container) {
     const ConcreteProtocolIE_Field_t* ran_ue_ie = ngap::find_ie(container, kIdRanUeNgapId);
     ASSERT_NE(ran_ue_ie, nullptr) << "id-RAN-UE-NGAP-ID missing from the decoded container";
     auto* ran_ue_id =

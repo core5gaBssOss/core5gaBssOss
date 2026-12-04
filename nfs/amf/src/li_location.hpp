@@ -31,9 +31,9 @@ std::optional<li_core::xiri::UserLocation> parse_user_location(const UserLocatio
 // ADR-0440: find id-UserLocationInformation (121) in an NGAP message's IE container, PER-decode it
 // and translate it with parse_user_location. For the LI hooks on UplinkNASTransport,
 // PathSwitchRequest and HandoverNotify, where TS 38.413 makes the IE mandatory. nullopt when the
-// IE is absent, fails to decode, or is an unmodelled branch -- the caller then emits no
-// location-bearing xIRI rather than one with a fabricated location.
+// container or IE is absent, fails to decode, or is an unmodelled branch -- the caller then emits
+// no location-bearing xIRI rather than one with a fabricated location.
 std::optional<li_core::xiri::UserLocation>
-user_location_from_ies(const ConcreteProtocolIE_Container& container);
+user_location_from_ies(const ConcreteProtocolIE_Container* container);
 
 } // namespace amf

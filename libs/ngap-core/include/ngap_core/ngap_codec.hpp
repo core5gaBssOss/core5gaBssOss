@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
+#include <new>
 #include <optional>
 #include <vector>
 
@@ -34,6 +36,29 @@ void add_ie(ConcreteProtocolIE_Container_t& container, ConcreteProtocolIE_Field_
 
 // Finds the first IE with the given id, or nullptr if absent.
 const ConcreteProtocolIE_Field_t* find_ie(const ConcreteProtocolIE_Container_t& container, long id);
+
+// ADR-0659: mouse07410/asn1c generates constructed members as pointers (`protocolIEs`,
+// `qosFlowLevelQosParameters`, ...). `ensure` allocates such a member on first use (zeroed, freed
+// by ASN_STRUCT_FREE with its parent) and returns it.
+template <typename T> T& ensure(T*& member) {
+    if (member == nullptr) {
+        member = static_cast<T*>(std::calloc(1, sizeof(T)));
+        if (member == nullptr) {
+            throw std::bad_alloc();
+        }
+    }
+    return *member;
+}
+
+// The pointer-member forms of add_ie/find_ie. add_ie allocates the container on first use;
+// find_ie answers nullptr for an absent container.
+inline void add_ie(ConcreteProtocolIE_Container_t*& container, ConcreteProtocolIE_Field_t ie) {
+    add_ie(ensure(container), ie);
+}
+inline const ConcreteProtocolIE_Field_t* find_ie(const ConcreteProtocolIE_Container_t* container,
+                                                 long id) {
+    return container == nullptr ? nullptr : find_ie(*container, id);
+}
 
 // PER-decodes an IE's value via `type_descriptor`. Returns nullptr on decode failure. Caller owns
 // the returned pointer (free via ASN_STRUCT_FREE(*type_descriptor, ptr)).

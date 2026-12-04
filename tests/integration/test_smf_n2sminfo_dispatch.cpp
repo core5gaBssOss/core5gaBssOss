@@ -34,11 +34,14 @@
 
 extern "C" {
 #include <AssociatedQosFlowItem.h>
+#include <AssociatedQosFlowList.h>
 #include <GTPTunnel.h>
 #include <PDUSessionResourceModifyConfirmTransfer.h>
 #include <PDUSessionResourceModifyIndicationTransfer.h>
 #include <PDUSessionResourceSetupResponseTransfer.h>
 #include <QosFlowModifyConfirmItem.h>
+#include <QosFlowModifyConfirmList.h>
+#include <QosFlowPerTNLInformation.h>
 #include <UPTransportLayerInformation.h>
 }
 
@@ -109,11 +112,13 @@ void fill_gtp_tunnel(UPTransportLayerInformation_t& tnl) {
 
 std::vector<std::uint8_t> encode_setup_response_transfer() {
     PDUSessionResourceSetupResponseTransfer_t transfer{};
-    fill_gtp_tunnel(transfer.dLQosFlowPerTNLInformation.uPTransportLayerInformation);
+    fill_gtp_tunnel(::ngap::ensure(
+        ::ngap::ensure(transfer.dLQosFlowPerTNLInformation).uPTransportLayerInformation));
     auto* flow =
         static_cast<AssociatedQosFlowItem_t*>(std::calloc(1, sizeof(AssociatedQosFlowItem_t)));
     flow->qosFlowIdentifier = kQfi;
-    ASN_SEQUENCE_ADD(&transfer.dLQosFlowPerTNLInformation.associatedQosFlowList.list, flow);
+    ASN_SEQUENCE_ADD(
+        &::ngap::ensure(transfer.dLQosFlowPerTNLInformation->associatedQosFlowList).list, flow);
     const auto bytes =
         ::ngap::encode_value(&asn_DEF_PDUSessionResourceSetupResponseTransfer, &transfer);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceSetupResponseTransfer, &transfer);
@@ -122,11 +127,13 @@ std::vector<std::uint8_t> encode_setup_response_transfer() {
 
 std::vector<std::uint8_t> encode_modify_indication_transfer() {
     PDUSessionResourceModifyIndicationTransfer_t transfer{};
-    fill_gtp_tunnel(transfer.dLQosFlowPerTNLInformation.uPTransportLayerInformation);
+    fill_gtp_tunnel(::ngap::ensure(
+        ::ngap::ensure(transfer.dLQosFlowPerTNLInformation).uPTransportLayerInformation));
     auto* flow =
         static_cast<AssociatedQosFlowItem_t*>(std::calloc(1, sizeof(AssociatedQosFlowItem_t)));
     flow->qosFlowIdentifier = kQfi;
-    ASN_SEQUENCE_ADD(&transfer.dLQosFlowPerTNLInformation.associatedQosFlowList.list, flow);
+    ASN_SEQUENCE_ADD(
+        &::ngap::ensure(transfer.dLQosFlowPerTNLInformation->associatedQosFlowList).list, flow);
     const auto bytes =
         ::ngap::encode_value(&asn_DEF_PDUSessionResourceModifyIndicationTransfer, &transfer);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceModifyIndicationTransfer, &transfer);
@@ -283,12 +290,14 @@ TEST(SmfN2SmInfoDispatch, RealTransfersDriveRealBehaviourAndBadOnesAreRejected) 
         auto* confirm = static_cast<PDUSessionResourceModifyConfirmTransfer_t*>(
             ::ngap::decode_value(&asn_DEF_PDUSessionResourceModifyConfirmTransfer, bytes));
         ASSERT_NE(confirm, nullptr) << "SMF's PDU_RES_MOD_CFM did not decode";
-        ASSERT_EQ(confirm->qosFlowModifyConfirmList.list.count, 1);
-        EXPECT_EQ(confirm->qosFlowModifyConfirmList.list.array[0]->qosFlowIdentifier, kQfi);
-        EXPECT_EQ(confirm->uLNGU_UP_TNLInformation.present,
+        ASSERT_NE(confirm->qosFlowModifyConfirmList, nullptr);
+        ASSERT_EQ(confirm->qosFlowModifyConfirmList->list.count, 1);
+        EXPECT_EQ(confirm->qosFlowModifyConfirmList->list.array[0]->qosFlowIdentifier, kQfi);
+        ASSERT_NE(confirm->uLNGU_UP_TNLInformation, nullptr);
+        EXPECT_EQ(confirm->uLNGU_UP_TNLInformation->present,
                   UPTransportLayerInformation_PR_gTPTunnel);
-        ASSERT_NE(confirm->uLNGU_UP_TNLInformation.choice.gTPTunnel, nullptr);
-        EXPECT_EQ(confirm->uLNGU_UP_TNLInformation.choice.gTPTunnel->gTP_TEID.size, 4);
+        ASSERT_NE(confirm->uLNGU_UP_TNLInformation->choice.gTPTunnel, nullptr);
+        EXPECT_EQ(confirm->uLNGU_UP_TNLInformation->choice.gTPTunnel->gTP_TEID.size, 4);
         ASN_STRUCT_FREE(asn_DEF_PDUSessionResourceModifyConfirmTransfer, confirm);
     }
 
