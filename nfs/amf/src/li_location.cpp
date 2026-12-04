@@ -67,29 +67,29 @@ std::optional<li_core::xiri::UserLocation> parse_user_location(const UserLocatio
     switch (uli.present) {
         case UserLocationInformation_PR_userLocationInformationNR: {
             const auto* nr = uli.choice.userLocationInformationNR;
-            if (nr == nullptr) {
+            if (nr == nullptr || nr->tAI == nullptr || nr->nR_CGI == nullptr) {
                 return std::nullopt;
             }
             NrLocation loc;
-            loc.tai.plmn = decode_plmn(nr->tAI.pLMNIdentity);
-            loc.tai.tac = to_octets(nr->tAI.tAC);
-            loc.ncgi.plmn = decode_plmn(nr->nR_CGI.pLMNIdentity);
-            loc.ncgi.nr_cell_id = decode_cell_id(nr->nR_CGI.nRCellIdentity);
+            loc.tai.plmn = decode_plmn(nr->tAI->pLMNIdentity);
+            loc.tai.tac = to_octets(nr->tAI->tAC);
+            loc.ncgi.plmn = decode_plmn(nr->nR_CGI->pLMNIdentity);
+            loc.ncgi.nr_cell_id = decode_cell_id(nr->nR_CGI->nRCellIdentity);
             UserLocation ul;
             ul.nr = loc;
             return ul;
         }
         case UserLocationInformation_PR_userLocationInformationEUTRA: {
             const auto* eutra = uli.choice.userLocationInformationEUTRA;
-            if (eutra == nullptr) {
+            if (eutra == nullptr || eutra->tAI == nullptr || eutra->eUTRA_CGI == nullptr) {
                 return std::nullopt;
             }
             EutraLocation loc;
-            loc.tai.plmn = decode_plmn(eutra->tAI.pLMNIdentity);
-            loc.tai.tac = to_octets(eutra->tAI.tAC);
-            loc.ecgi.plmn = decode_plmn(eutra->eUTRA_CGI.pLMNIdentity);
+            loc.tai.plmn = decode_plmn(eutra->tAI->pLMNIdentity);
+            loc.tai.tac = to_octets(eutra->tAI->tAC);
+            loc.ecgi.plmn = decode_plmn(eutra->eUTRA_CGI->pLMNIdentity);
             loc.ecgi.eutra_cell_id =
-                static_cast<std::uint32_t>(decode_cell_id(eutra->eUTRA_CGI.eUTRACellIdentity));
+                static_cast<std::uint32_t>(decode_cell_id(eutra->eUTRA_CGI->eUTRACellIdentity));
             UserLocation ul;
             ul.eutra = loc;
             return ul;
@@ -102,7 +102,7 @@ std::optional<li_core::xiri::UserLocation> parse_user_location(const UserLocatio
 }
 
 std::optional<li_core::xiri::UserLocation>
-user_location_from_ies(const ConcreteProtocolIE_Container& container) {
+user_location_from_ies(const ConcreteProtocolIE_Container* container) {
     const auto* ie = ::ngap::find_ie(container, 121 /* id-UserLocationInformation */);
     if (ie == nullptr) {
         return std::nullopt;
