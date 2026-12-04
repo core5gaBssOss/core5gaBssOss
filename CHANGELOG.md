@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- NWDAF: data collection from OAM (TS 23.288 6.2.3.2, ADR-0741). The NWDAF subscribes to TS 28.532
+  file data reporting, creates its configured TS 28.550 measurement jobs, fetches each notified file
+  from the configured OAM only, and stores one record per cell or N3 endpoint, measurement and period
+  in the `oam_pm` collection timeline. Today the OAM is the simulated source, and every record says
+  so.
 - A **simulated** OAM performance-data source for the NWDAF (`simulators/oam-pm`, ADR-0740). It
   serves TS 28.550 measurement jobs and TS 28.532 file data reporting (subscriptions, notifyFileReady,
   file listing and HTTPS download), generated from the R19 SA5 YAML into the new `libs/sa5-generated`.

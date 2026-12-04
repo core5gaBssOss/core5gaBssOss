@@ -127,6 +127,7 @@
 #include "mtlf.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/redis.hpp"
+#include "oam_collect.hpp"
 #include "qos_mon_collect.hpp"
 #include "subscription_store.hpp"
 #include "training_executor.hpp"
@@ -871,6 +872,14 @@ int main() {
     // lab simplification -- a fuller impl discovers the producer via the NRF, as NF_LOAD does).
     const auto smf_base =
         nf_config::optional<std::string>(config, "smf_base_url", "NWDAF_SMF_BASE_URL");
+    // ADR-0741: the OAM whose TS 28.532 file data reporting this NWDAF collects (TS 23.288
+    // 6.2.3.2); absent: no OAM collection. Today that OAM is the SIMULATED simulators/oam-pm.
+    const auto oam_pm_base =
+        nf_config::optional<std::string>(config, "oam_pm_base_url", "NWDAF_OAM_PM_BASE_URL");
+    auto oam_cfg = nwdaf::parse_oam_collect_config(config, oam_pm_base);
+    if (!oam_cfg.has_value()) {
+        nf_config::fatal("nwdaf: " + oam_cfg.error());
+    }
     const auto dccf_base =
         nf_config::require<std::string>(config, "dccf_base_url", "NWDAF_DCCF_BASE_URL");
     const auto collection_cfg = config.at("data_collection");
@@ -1231,6 +1240,27 @@ int main() {
         "nwdaf_notifications_sent_total", "Nnwdaf_EventsSubscription notifications delivered");
     auto collected_counter = meter->CreateUInt64Counter(
         "nwdaf_collected_events_total", "Data-source events collected through the DCCF");
+    // ADR-0741: OAM PM files by outcome (collected, preparation_error, refused, fetch_failed,
+    // duplicate).
+    auto oam_files_counter = meter->CreateUInt64Counter(
+        "nwdaf_oam_files_total", "OAM performance-data files by outcome (ADR-0741)");
+    std::optional<nwdaf::OamCollector> oam_collector;
+    if (oam_cfg->has_value()) {
+        oam_collector.emplace(
+            std::move(**oam_cfg),
+            collected,
+            redis,
+            client,
+            client_mutex,
+            [&oam_files_counter](std::string_view outcome, const std::string& detail) {
+                oam_files_counter->Add(1, {{"outcome", std::string(outcome)}});
+                if (outcome == "collected") {
+                    spdlog::info("nwdaf: OAM file collected: {}", detail);
+                } else {
+                    spdlog::warn("nwdaf: OAM file {}: {}", outcome, detail);
+                }
+            });
+    }
     auto dm_notify_counter =
         meter->CreateUInt64Counter("nwdaf_datamanagement_notifications_total",
                                    "Nnwdaf_DataManagement notifications delivered");
@@ -1803,6 +1833,21 @@ int main() {
         },
         // ADR-0499: TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation.
         sbi_core::http2::RouteAuth::None);
+
+    // ---- inbound: the OAM's notifyFileReady / notifyFilePreparationError (ADR-0741) ---------
+    // The consumerReference of this NWDAF's TS 28.532 file data reporting subscription. The
+    // handler fetches each notified file from the configured OAM and appends its records to the
+    // oam_pm timeline (oam_collect.cpp).
+    if (oam_collector) {
+        server.add_route(
+            "POST",
+            std::string(kInboundPrefix) + "/oam-file-ready",
+            [&](const sbi_core::http2::Request& req) {
+                return oam_collector->on_notification(req);
+            },
+            // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation.
+            sbi_core::http2::RouteAuth::None);
+    }
 
     // ---- inbound: the SMF's Nsmf_EventExposure QOS_MON reports (ADR-0379 slice 2) -----------
     // The SMF POSTs NsmfEventExposureNotifications here (the notifUri of the subscription this
@@ -2786,6 +2831,25 @@ int main() {
         }
     });
 
+    // ADR-0741: subscribe to the OAM's file data reporting and create the configured measurement
+    // jobs (TS 23.288 6.2.3.2). One replica does it (open_collection lock), retrying until the
+    // OAM answers; like the QOS_MON subscription, no takeover and no unsubscribe (disclosed).
+    std::thread oam_setup_thread([&] {
+        if (!oam_collector ||
+            !collected.open_collection(nwdaf::kOamPmSource,
+                                       json{{"replica", instance_id}, {"selfBase", self_base}})) {
+            return; // not configured, or another replica holds the OAM collection
+        }
+        const auto consumer = self_base + std::string(kInboundPrefix) + "/oam-file-ready";
+        while (running.load()) {
+            if (oam_collector->setup(consumer)) {
+                return;
+            }
+            if (!pause(10)) {
+                return;
+            }
+        }
+    });
     server.start();
     spdlog::info("nwdaf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nwdaf: Prometheus metrics at http://{}/metrics", metrics_bind_address);
@@ -2800,6 +2864,9 @@ int main() {
     }
     if (qos_mon_sub_thread.joinable()) {
         qos_mon_sub_thread.join();
+    }
+    if (oam_setup_thread.joinable()) {
+        oam_setup_thread.join();
     }
     return 0;
 }

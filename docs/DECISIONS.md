@@ -623,6 +623,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0655](decisions/ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md) SMF PDU session types IPv6 and IPv4v6: type selection, /64 prefix pool and the NAS PDU address
 - [0659](decisions/ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md) NGAP codec generated with the mouse07410 asn1c fork for standard Aligned PER
 - [0740](decisions/ADR-0740-simulated-oam-performance-data-source-for-nwdaf-group-c-ts.md) Simulated OAM performance-data source for NWDAF group C: TS 28.550 measurement jobs and TS 28.532 file data reporting, project-defined JSON file
+- [0741](decisions/ADR-0741-nwdaf-data-collection-from-oam-ts-28-550-measurement-jobs.md) NWDAF data collection from OAM: TS 28.550 measurement jobs and TS 28.532 file data reporting into the oam_pm timeline
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
