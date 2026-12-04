@@ -622,7 +622,8 @@
   "ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md",
   "ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md",
   "ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md",
-  "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md"
+  "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md",
+  "ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md"
  ],
  "split_commit": "0530e4f"
 }
