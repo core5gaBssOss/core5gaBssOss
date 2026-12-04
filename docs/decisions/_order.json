@@ -623,6 +623,7 @@
   "ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md",
   "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md",
   "ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md",
+  "ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md",
   "ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md"
  ],
  "split_commit": "0530e4f"

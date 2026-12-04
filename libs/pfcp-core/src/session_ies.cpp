@@ -80,6 +80,20 @@ bool decode_apply_action_has_forward(const std::vector<std::uint8_t>& value) {
 }
 
 namespace {
+constexpr std::uint8_t kApplyActionDropBit = 0x01; // bit 1 - DROP
+constexpr std::uint8_t kApplyActionBuffBit = 0x04; // bit 3 - BUFF
+constexpr std::uint8_t kApplyActionNocpBit = 0x08; // bit 4 - NOCP
+} // namespace
+
+std::vector<std::uint8_t> encode_apply_action_buffer_notify_cp() {
+    return {static_cast<std::uint8_t>(kApplyActionBuffBit | kApplyActionNocpBit)};
+}
+
+std::vector<std::uint8_t> encode_apply_action_drop() {
+    return {kApplyActionDropBit};
+}
+
+namespace {
 constexpr std::uint8_t kFTeidV4Bit = 0x01;
 constexpr std::uint8_t kFTeidChBit = 0x04;
 } // namespace
@@ -360,6 +374,40 @@ bool decode_report_type_has_usage_report(const std::vector<std::uint8_t>& value)
 
 std::vector<std::uint8_t> encode_report_type_usage_report() {
     return {kReportTypeUsar};
+}
+
+namespace {
+constexpr std::uint8_t kReportTypeDldr = 0x01; // bit 1 - DLDR
+} // namespace
+
+bool decode_report_type_has_downlink_data_report(const std::vector<std::uint8_t>& value) {
+    return !value.empty() && (value[0] & kReportTypeDldr) != 0;
+}
+
+std::vector<std::uint8_t> encode_report_type_downlink_data_report() {
+    return {kReportTypeDldr};
+}
+
+std::optional<std::vector<std::uint16_t>>
+decode_downlink_data_report_pdr_ids(const std::vector<std::uint8_t>& value) {
+    const auto ies = decode_ies(value);
+    if (!ies.has_value()) {
+        return std::nullopt;
+    }
+    std::vector<std::uint16_t> pdr_ids;
+    for (const auto& ie : *ies) {
+        if (ie.type == static_cast<std::uint16_t>(IeType::PdrId)) {
+            const auto id = decode_pdr_id(ie.value);
+            if (!id.has_value()) {
+                return std::nullopt;
+            }
+            pdr_ids.push_back(*id);
+        }
+    }
+    if (pdr_ids.empty()) {
+        return std::nullopt;
+    }
+    return pdr_ids;
 }
 
 UsageReportTriggerValue decode_usage_report_trigger(const std::vector<std::uint8_t>& value) {
