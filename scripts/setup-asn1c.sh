@@ -17,10 +17,19 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD_TOOLS_DIR="${ROOT_DIR}/build-tools"
+# ADR-0664: the canonical path. On a self-hosted runner build-tools is a symlink into a cache
+# that several runners of one machine share; resolved through each runner's own workspace, the
+# prefix compiled into asn1c differed per runner, so each saw the other's build as foreign and
+# rebuilt it, deleting it under a build that was using it.
+mkdir -p "${ROOT_DIR}/build-tools"
+BUILD_TOOLS_DIR="$(cd -P "${ROOT_DIR}/build-tools" && pwd)"
 ASN1C_VERSION="0.9.29"
 ASN1C_PREFIX="${BUILD_TOOLS_DIR}/asn1c"
 WORK_DIR="${BUILD_TOOLS_DIR}/.asn1c-src"
+
+# ADR-0664: one build at a time per build-tools directory; a second caller waits, then reuses it.
+exec 9>"${BUILD_TOOLS_DIR}/.asn1c.lock"
+flock 9
 
 # asn1c compiles its skeleton directory (<prefix>/share/asn1c) into the binary as an absolute path.
 # A cached build is reusable only if that path is this checkout's own and still holds the
