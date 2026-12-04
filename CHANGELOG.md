@@ -75,6 +75,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - CI: two runners on one machine no longer rebuild each other's asn1c. The setup scripts build into
   the canonical shared `build-tools` path under a `flock`; before, each runner saw the other's build
   as foreign and deleted it, sometimes mid-build ([ADR-0664](docs/decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md)).
+- sbi-core: the HTTP/2 server kept starting a second TLS read while one was pending whenever a
+  worker-pool handler submitted its response, which corrupted the TLS stream and dropped the
+  connection with all its in-flight streams (about every hundred requests at 8 concurrent
+  streams). At most one read is now outstanding per connection ([ADR-0667](docs/decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md)).
 - AMF: the Registration Accept now reaches the gNB in an NGAP Initial Context Setup Request with the
   KgNB, the UE security capabilities and the GUAMI (TS 23.502 4.2.2.2.2 step 21, TS 38.413 8.3.1).
   Before, it went in a Downlink NAS Transport, so UERANSIM's gNB had no UE context and could not
