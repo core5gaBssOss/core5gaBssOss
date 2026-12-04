@@ -91,6 +91,26 @@ void on_shutdown_signal(std::function<void()> fn) {
     ShutdownWatcher::instance().on_signal(std::move(fn));
 }
 
+unsigned int worker_thread_count() {
+    // ADR-0670: SBI_WORKER_THREADS overrides the default of one thread per core. Handlers block on
+    // outbound SBI and database calls, so an NF whose handlers mostly wait (the CHF under load:
+    // ~82 Updates/s on the mastermind-007 500-UE run, CPU not saturated) needs more threads than
+    // cores. Clamped to 2..1024; anything unparseable keeps the default, with a warning.
+    const unsigned int fallback = std::max(2u, std::thread::hardware_concurrency());
+    const char* env = std::getenv("SBI_WORKER_THREADS");
+    if (env == nullptr || *env == '\0') {
+        return fallback;
+    }
+    char* end = nullptr;
+    const unsigned long requested = std::strtoul(env, &end, 10);
+    if (env[0] < '0' || env[0] > '9' || end == nullptr || *end != '\0' || requested == 0) {
+        spdlog::warn(
+            "sbi-core: SBI_WORKER_THREADS='{}' is not a positive integer, using {}", env, fallback);
+        return fallback;
+    }
+    return static_cast<unsigned int>(std::clamp(requested, 2UL, 1024UL));
+}
+
 void run_multi_threaded(boost::asio::io_context& ioc) {
     // ADR-0353: stop on SIGTERM/SIGINT so main() RETURNS instead of the process being terminated
     // where it stands -- nothing in this codebase caught either signal before, so no destructor
@@ -103,18 +123,7 @@ void run_multi_threaded(boost::asio::io_context& ioc) {
     // every buffered CDR; a graceful drain is the better answer whenever someone needs it.
     stop_on_shutdown_signal(ioc);
 
-    // ADR-0670: SBI_WORKER_THREADS overrides the default of one thread per core. Handlers block on
-    // outbound SBI and database calls, so an NF whose handlers mostly wait (the CHF under load:
-    // ~82 Updates/s on the mastermind-007 500-UE run, CPU not saturated) needs more threads than
-    // cores. Clamped to 2..1024; anything unparseable keeps the default.
-    unsigned int worker_count = std::max(2u, std::thread::hardware_concurrency());
-    if (const char* env = std::getenv("SBI_WORKER_THREADS"); env != nullptr && *env != '\0') {
-        char* end = nullptr;
-        const unsigned long requested = std::strtoul(env, &end, 10);
-        if (end != nullptr && *end == '\0' && requested > 0) {
-            worker_count = static_cast<unsigned int>(std::clamp(requested, 2UL, 1024UL));
-        }
-    }
+    const unsigned int worker_count = worker_thread_count();
 
     std::vector<std::thread> workers;
     workers.reserve(worker_count - 1);

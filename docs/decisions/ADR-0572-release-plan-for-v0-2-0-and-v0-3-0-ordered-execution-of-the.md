@@ -251,3 +251,6 @@ blocked cold-cache builds, including the Docker lab build for the UERANSIM load 
 mastermindAI's vcpkg binary cache read-only over the tailnet to CI and the Docker lab builds.
 Update 2026-12-04, v0.3.0 CI: the recurring asn1c cache race between the two mastermindAI runners
 is fixed in the setup scripts (ADR-0664).
+
+Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
+at about 82 Updates/s with CPU to spare. ADR-0670 makes the pool size an operator setting.
