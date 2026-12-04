@@ -169,7 +169,7 @@ encode_pc5_qos_parameters(const Pc5Config& cfg) {
         auto* item = static_cast<PC5QoSFlowItem_t*>(std::calloc(1, sizeof(PC5QoSFlowItem_t)));
         if (item == nullptr)
             return tl::unexpected("out of memory");
-        if (ASN_SEQUENCE_ADD(&params.pc5QoSFlowList.list, item) != 0) {
+        if (ASN_SEQUENCE_ADD(&::ngap::ensure(params.pc5QoSFlowList).list, item) != 0) {
             std::free(item);
             return tl::unexpected("out of memory");
         }

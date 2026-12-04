@@ -4,6 +4,7 @@
 #include <InitiatingMessage.h>
 #include <NGAP-PDU.h>
 #include <Paging.h>
+#include <TAI.h>
 #include <TAIListForPaging.h>
 #include <TAIListForPagingItem.h>
 #include <UEPagingIdentity.h>
@@ -61,7 +62,12 @@ std::optional<unsigned> get_bits(const BIT_STRING_t& in, int bits) {
     return value >> in.bits_unused;
 }
 
-std::optional<Tai> tai_from(const TAI_t& t) {
+// ADR-0659: the fork generates TAI members as pointers; an absent one is malformed input.
+std::optional<Tai> tai_from(const TAI_t* tp) {
+    if (tp == nullptr) {
+        return std::nullopt;
+    }
+    const TAI_t& t = *tp;
     if (t.pLMNIdentity.buf == nullptr || t.pLMNIdentity.size != 3 || t.tAC.buf == nullptr ||
         t.tAC.size != 3) {
         return std::nullopt;
@@ -101,8 +107,8 @@ std::vector<std::uint8_t> encode_paging(const FiveGSTmsi& ue, const std::vector<
     for (const auto& tai : tais) {
         auto* item =
             static_cast<TAIListForPagingItem_t*>(std::calloc(1, sizeof(TAIListForPagingItem_t)));
-        set_octets(item->tAI.pLMNIdentity, tai.plmn.data(), 3);
-        set_octets(item->tAI.tAC, tai.tac.data(), 3);
+        set_octets(::ngap::ensure(item->tAI).pLMNIdentity, tai.plmn.data(), 3);
+        set_octets(item->tAI->tAC, tai.tac.data(), 3);
         ASN_SEQUENCE_ADD(&list.list, item);
     }
     ::ngap::add_ie(
@@ -178,7 +184,7 @@ std::optional<PagingMessage> decode_paging(const std::vector<std::uint8_t>& pdu_
     return out;
 }
 
-std::optional<Tai> nr_tai_from_ies(const ConcreteProtocolIE_Container& container) {
+std::optional<Tai> nr_tai_from_ies(const ConcreteProtocolIE_Container* container) {
     const auto* ie = ::ngap::find_ie(container, kIdUserLocationInformation);
     if (ie == nullptr) {
         return std::nullopt;
