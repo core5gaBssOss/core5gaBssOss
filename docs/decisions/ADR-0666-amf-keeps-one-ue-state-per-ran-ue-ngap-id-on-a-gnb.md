@@ -85,3 +85,38 @@ Disclosed limits:
 - The test and `ngap_task.cpp` compile syntax-only against the regenerated NGAP headers. CI is the
   test's first run; it has not been run locally.
 - The real check is the mastermind-007 100-UE pilot. It has not been run yet.
+
+**Addendum (2026-12-04): a failed send ends only its own association.** The mastermind-007 run
+found a second per-association fault that took down the AMF:
+
+> terminate called after throwing an instance of 'std::runtime_error' what(): sctp_sendmsg() failed: Broken pipe
+
+It happened twice, each time right after a UERANSIM gNB segfaulted. The AMF was answering one of
+that gNB's UEs when the gNB died. `SctpSocket::send` throws on the EPIPE, nothing on the
+association thread caught it, and the whole AMF terminated, ending every other gNB's N2.
+
+The per-PDU dispatch in `handle_association` is now inside `try`/`catch (const std::exception&)`:
+
+- the failure is logged as a warning;
+- the PDU is still freed (the chain has no `continue` or `return`);
+- the next `receive()` on the dropped association returns empty, so the existing close path
+  unregisters its UEs and gNB.
+
+The fix came from the session driving the load run on mastermind-007. With it, mastermind-007 ran
+1,000 UEs over 10 gNBs: 1,000/1,000 registrations and PDU sessions, with the AMF and all gNBs alive.
+
+Disclosed limits:
+
+- **Handlers catch nothing themselves.** A handler that throws midway leaves that UE's state as far
+  as it got. For a dead association this does not matter; for another exception, that UE's
+  procedure stalls until its next InitialUEMessage.
+- **Not yet observed under the fixed AMF.** No gNB had died under the fixed AMF when this was
+  written; the next load run will show it.
+
+Test: `AmfMultiUe.AGnbDroppingMidProcedureDoesNotStopTheAmf`:
+
+1. A gNB sends an InitialUEMessage and closes its association while the AMF is calling the AUSF.
+2. A second gNB must then complete NG Setup and a full registration.
+
+It compiles syntax-only; CI is its first run. It relies on the AUSF round trip being longer than the
+close; if the send happens to succeed, it passes without exercising the fix.

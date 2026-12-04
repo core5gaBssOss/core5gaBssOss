@@ -757,6 +757,17 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     return volumes;
 }
 
+std::optional<usage::Volumes> Datapath::session_volumes(std::uint32_t teid) const {
+    // ADR-0661: the same sum remove_teid reports, read without removing anything.
+    const auto counted = impl_->usage_meter.counts(teid);
+    UrrState urr_state{};
+    if (!counted.has_value() || bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) != 0) {
+        return std::nullopt;
+    }
+    const std::uint64_t uplink = urr_state.total_octets + counted->uplink;
+    return usage::Volumes{uplink + counted->downlink, uplink, counted->downlink};
+}
+
 bool Datapath::enable_downlink(std::array<std::uint8_t, 4> n3_ipv4) {
     if (impl_->n3_udp_fd >= 0) {
         return true;

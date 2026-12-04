@@ -434,6 +434,37 @@ TEST(AmfMultiUe, TwoUesRegisterInterleavedOnOneAssociation) {
     }
 }
 
+// ADR-0666: a gNB that drops its association while the AMF is answering one of its UEs. The AMF's
+// AuthenticationRequest then goes to a closed association and sctp_sendmsg fails (EPIPE); before
+// the fix that exception left the association thread and terminated the whole AMF (seen twice on
+// mastermind-007 when a UERANSIM gNB segfaulted). Now only that association ends: a second gNB can
+// still set up and register a UE.
+TEST(AmfMultiUe, AGnbDroppingMidProcedureDoesNotStopTheAmf) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+
+    {
+        NgapTestGnb dying;
+        ASSERT_TRUE(dying.connect(kAmfNgapAddress, kAmfNgapPort));
+        ASSERT_TRUE(dying.ng_setup(kGnbId));
+        // The AMF calls the AUSF before it answers, so the association is gone by the time it
+        // sends the AuthenticationRequest.
+        dying.send_raw(dying.build_initial_ue_message(
+            21, nf_test::build_registration_request(nf_test::kTestSupi)));
+    } // ~NgapTestGnb closes the association
+    // A pid stays valid for an unreaped child, so the AMF being alive is checked by its answer.
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort)) << "the AMF no longer accepts N2";
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 22, ue));
+    EXPECT_TRUE(ue.accept_in_initial_context_setup);
+}
+
 TEST(AmfDeregistration, NormalDeregistrationTearsDownSessionAndUeContext) {
     Lab lab;
     ASSERT_GT(lab.nrf.pid(), 0);
