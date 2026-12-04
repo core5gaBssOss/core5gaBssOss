@@ -143,6 +143,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29542_Nsmf_NIDD.hpp"
 #include "ambr.hpp"
+#include "charging_update_queue.hpp"
 #include "downlink_rule.hpp"
 #include "event_subscription_store.hpp"
 #include "li_poi.hpp"
@@ -1996,6 +1997,7 @@ struct ReleaseDeps {
     sbi_core::http2::Client& notify_client;
     const std::string& smf_instance_id;
     ChargingDataInvocationSeqStore& charging_data_invocation_seq;
+    smf::ChargingUpdateQueue& charging_update_queue; // ADR-0668
     std::unique_ptr<smf::SmfLiPoi>& li_poi;
     opentelemetry::metrics::Counter<std::uint64_t>& n4_session_deletion_counter;
     opentelemetry::metrics::Counter<std::uint64_t>& pcf_sm_policy_delete_counter;
@@ -2034,6 +2036,14 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
     }
     if (stored.contains("chargingDataRef") && stored.contains("supi")) {
         const auto charging_data_ref = stored.at("chargingDataRef").get<std::string>();
+        // ADR-0668: the Release goes after this session's queued Updates, so it carries the last
+        // invocationSequenceNumber and the CHF closes the session after its final usage.
+        if (!charging_data_ref.empty() &&
+            !d.charging_update_queue.wait_idle(charging_data_ref, std::chrono::seconds(5))) {
+            spdlog::warn("smf: Updates for ChargingDataRef={} still queued after 5 s, releasing "
+                         "anyway",
+                         charging_data_ref);
+        }
         if (!charging_data_ref.empty() &&
             perform_n40_charging_data_release(
                 d.chf_client,
@@ -2335,6 +2345,9 @@ int main() {
     // Pending-items cleanup turn: the real, single per-ChargingDataRef invocation-sequence
     // counter, shared by Create/Update/Release -- see its own class comment.
     ChargingDataInvocationSeqStore charging_data_invocation_seq;
+    // ADR-0668: N40 work for usage reports, in order per ChargingDataRef, parallel across them.
+    // 8 workers, at most 65536 queued reports each: resource limits, not 3GPP values.
+    smf::ChargingUpdateQueue charging_update_queue(8, 65536);
 
     // ADR-0050 Stage 3/5: the real handler. Decodes the real Usage Report content, looks the
     // session up, calls a real Nchf_ConvergedCharging_Update, and (Stage 5) if CHF re-authorized a
@@ -2355,6 +2368,7 @@ int main() {
     pfcp_peer.set_session_report_handler([&pfcp_peer,
                                           &cp_seid_sessions,
                                           &charging_data_invocation_seq,
+                                          &charging_update_queue,
                                           &chf_report_client,
                                           &chf_report_oauth,
                                           &chf_base_url,
@@ -2437,49 +2451,60 @@ int main() {
             return;
         }
         const CpSeidSessionInfo info = *session;
-        const std::int64_t invocation_seq =
-            charging_data_invocation_seq.get_and_advance(info.charging_data_ref);
         const std::uint32_t ur_seqn_value = *ur_seqn;
         const std::uint64_t used_volume_value = *used_volume;
 
-        std::thread([&pfcp_peer,
-                     &chf_report_client,
-                     &chf_report_oauth,
-                     &chf_base_url,
-                     &smf_instance_id,
-                     info,
-                     invocation_seq,
-                     ur_seqn_value,
-                     used_volume_value]() {
-            const auto update_result =
-                perform_n40_charging_data_update(chf_report_client,
-                                                 chf_report_oauth,
-                                                 chf_base_url,
-                                                 smf_instance_id,
-                                                 info.supi,
-                                                 info.charging_data_ref,
-                                                 invocation_seq,
-                                                 kDefaultRatingGroup,
-                                                 static_cast<std::int64_t>(ur_seqn_value),
-                                                 used_volume_value);
-            if (!update_result.has_value() ||
-                !update_result->granted_total_volume_octets.has_value()) {
-                return;
-            }
-            // ADR-0050 Stage 5: the new Volume Threshold/Volume Quota are computed relative to
-            // this report's own real cumulative Volume Measurement -- the same technique TS
-            // 29.244 §5.2.2.2.1 NOTE 3 itself describes for online charging -- rather than
-            // resetting to a fresh small window, and the same 90%/100% ratio Stage 1's Create
-            // URR already uses. The next crossing is where the newly re-authorized budget
-            // itself runs out, not an arbitrary new baseline.
-            const std::uint64_t new_grant = *update_result->granted_total_volume_octets;
-            const std::uint64_t new_quota = used_volume_value + new_grant;
-            const std::uint64_t new_threshold =
-                used_volume_value +
-                static_cast<std::uint64_t>(static_cast<double>(new_grant) * 0.9);
-            perform_n4_session_modification_update_urr(
-                pfcp_peer, info.upf_ip, info.up_seid, kUrrId, new_threshold, new_quota);
-        }).detach();
+        // ADR-0668: queued per ChargingDataRef instead of a detached thread per report, so this
+        // session's Updates are sent, numbered and answered in order. The invocationSequenceNumber
+        // is allocated when the Update is actually sent.
+        const bool queued = charging_update_queue.enqueue(
+            info.charging_data_ref,
+            [&pfcp_peer,
+             &chf_report_client,
+             &chf_report_oauth,
+             &chf_base_url,
+             &smf_instance_id,
+             &charging_data_invocation_seq,
+             info,
+             ur_seqn_value,
+             used_volume_value]() {
+                const std::int64_t invocation_seq =
+                    charging_data_invocation_seq.get_and_advance(info.charging_data_ref);
+                const auto update_result =
+                    perform_n40_charging_data_update(chf_report_client,
+                                                     chf_report_oauth,
+                                                     chf_base_url,
+                                                     smf_instance_id,
+                                                     info.supi,
+                                                     info.charging_data_ref,
+                                                     invocation_seq,
+                                                     kDefaultRatingGroup,
+                                                     static_cast<std::int64_t>(ur_seqn_value),
+                                                     used_volume_value);
+                if (!update_result.has_value() ||
+                    !update_result->granted_total_volume_octets.has_value()) {
+                    return;
+                }
+                // ADR-0050 Stage 5: the new Volume Threshold/Volume Quota are computed relative to
+                // this report's own real cumulative Volume Measurement -- the same technique TS
+                // 29.244 §5.2.2.2.1 NOTE 3 itself describes for online charging -- rather than
+                // resetting to a fresh small window, and the same 90%/100% ratio Stage 1's Create
+                // URR already uses. The next crossing is where the newly re-authorized budget
+                // itself runs out, not an arbitrary new baseline.
+                const std::uint64_t new_grant = *update_result->granted_total_volume_octets;
+                const std::uint64_t new_quota = used_volume_value + new_grant;
+                const std::uint64_t new_threshold =
+                    used_volume_value +
+                    static_cast<std::uint64_t>(static_cast<double>(new_grant) * 0.9);
+                perform_n4_session_modification_update_urr(
+                    pfcp_peer, info.upf_ip, info.up_seid, kUrrId, new_threshold, new_quota);
+            });
+        if (!queued) {
+            spdlog::error("smf: charging update queue full, usage report UR-SEQN {} for "
+                          "ChargingDataRef={} not sent to the CHF",
+                          ur_seqn_value,
+                          info.charging_data_ref);
+        }
     });
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #107, ADR-0087): real Sx Node Report
@@ -3456,6 +3481,7 @@ int main() {
                              amf_client,
                              smf_instance_id,
                              charging_data_invocation_seq,
+                             charging_update_queue,
                              li_poi,
                              *n4_session_deletion_counter,
                              *pcf_sm_policy_delete_counter,

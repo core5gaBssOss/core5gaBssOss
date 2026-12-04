@@ -440,6 +440,11 @@ std::vector<std::int64_t> CdrWriter::detect_gaps(const std::string& charging_dat
     }
 
     std::lock_guard<std::mutex> lock(mutex_);
+    // ADR-0668: the rows this writer still holds in its batch (ADR-0338) are not in Doris yet, so
+    // without this the query below reported a sequence number that was merely unflushed as
+    // missing -- a false "lost revenue" alarm, seen on the 10M-CDR E2E run. Flushing first makes
+    // the check see everything this CHF has written.
+    flush_locked();
     std::set<std::int64_t> seen;
 
     const std::string query = "SELECT DISTINCT invocation_sequence_number FROM cdr WHERE "

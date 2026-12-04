@@ -21,6 +21,7 @@
 #include <mysql.h>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "cdr.hpp"
 
@@ -177,4 +178,43 @@ TEST(CdrBatching, AnIdleWriterStillFlushesWithinTheInterval) {
     }
     mysql_close(conn);
     EXPECT_EQ(rows, 3) << "an idle batched writer never flushed its last partial batch";
+}
+
+// ADR-0668: gap detection must see the rows still in the writer's batch. Before the fix,
+// detect_gaps queried Doris only, so a sequence number that was written but not yet flushed was
+// reported as missing (the 10M-CDR E2E run logged "CDR sequence gap ... 710" for Updates that were
+// all in Doris afterwards). A real hole must still be reported.
+TEST(CdrGapDetection, SeesUnflushedRowsAndStillReportsARealHole) {
+    auto options = doris_options_from_env();
+    options.batch_size = 3;             // rows 1, 2, 4 fill the first batch and are flushed
+    options.flush_interval_ms = 600000; // no time-based flush during the test
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable -- this test validates the real gap check and is "
+                        "meaningless against a stub; it runs in CI, which has one";
+    }
+    const std::string ref = "gap-test-" + std::to_string(::getpid());
+    const auto write = [&](std::int64_t seq) {
+        chf::CdrRecord record{};
+        record.charging_data_ref = ref;
+        record.invocation_sequence_number = seq;
+        record.service_type = "ConvergedCharging";
+        record.operation = seq == 1 ? "Create" : "Update";
+        record.subscriber_identifier = "imsi-999700000000901";
+        record.nf_consumer_node_functionality = "SMF";
+        record.invocation_time_stamp = std::time(nullptr);
+        writer.write(record);
+    };
+
+    // 1, 2 and 4 reach Doris; 3 arrives late and sits in the batch.
+    write(1);
+    write(2);
+    write(4);
+    write(3);
+    EXPECT_TRUE(writer.detect_gaps(ref).empty())
+        << "sequence 3 was written, only not yet flushed, and was reported missing";
+
+    // 5 never arrives; 6 does. That hole is real.
+    write(6);
+    EXPECT_EQ(writer.detect_gaps(ref), (std::vector<std::int64_t>{5}));
 }
