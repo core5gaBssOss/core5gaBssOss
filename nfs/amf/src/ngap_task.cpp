@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <thread>
 #include <unordered_set>
 
@@ -325,10 +326,9 @@ private:
 // Minimal per-association state carried from Stage 2's InitialUEMessage handler to Stage 3's
 // UplinkNASTransport handler -- both are separate, otherwise-stateless per-message handlers, but
 // Stage 3's AUSF confirmation call needs Stage 2's SUPI and the auth-context confirmation URL
-// AUSF returned when it created the authentication context. This lab's single-UE-at-a-time scope
-// (ADR-0031) makes one flat struct in handle_association's own stack frame correct and
-// unambiguous -- a real AMF tracking many concurrent UEs would need this keyed by
-// RAN-UE-NGAP-ID/AMF-UE-NGAP-ID in a real UE context store instead.
+// AUSF returned when it created the authentication context. ADR-0666: handle_association keeps one
+// of these per UE, keyed by RAN-UE-NGAP-ID (it was one per association, ADR-0031's single-UE
+// scope).
 struct UeAuthState {
     std::string supi;
     // Full path AUSF returned in UEAuthenticationCtx._links["5g-aka"]["href"] (already includes
@@ -2895,6 +2895,74 @@ void handle_pdu_session_resource_setup_response(const PeerEndpoints& peers,
     }
 }
 
+// ADR-0666: whether a message is one this association dispatches per UE, and its RAN-UE-NGAP-ID
+// (nullopt if the IE is absent or does not decode). RAN-UE-NGAP-ID is unique within one gNB
+// (TS 38.413 9.3.3.2), so it keys this association's UE states.
+struct UeMessageKey {
+    bool per_ue = false;
+    std::optional<unsigned long> ran_ue_id;
+};
+UeMessageKey ue_message_key(const NGAP_PDU_t& pdu) {
+    const ConcreteProtocolIE_Field_t* ie = nullptr;
+    if (pdu.present == NGAP_PDU_PR_initiatingMessage) {
+        const auto& v = pdu.choice.initiatingMessage->value;
+        switch (v.present) {
+            case InitiatingMessage__value_PR_InitialUEMessage:
+                ie = ::ngap::find_ie(v.choice.InitialUEMessage.protocolIEs, 85);
+                break;
+            case InitiatingMessage__value_PR_UplinkNASTransport:
+                ie = ::ngap::find_ie(v.choice.UplinkNASTransport.protocolIEs, 85);
+                break;
+            case InitiatingMessage__value_PR_UEContextReleaseRequest:
+                ie = ::ngap::find_ie(v.choice.UEContextReleaseRequest.protocolIEs, 85);
+                break;
+            default:
+                return {};
+        }
+    } else if (pdu.present == NGAP_PDU_PR_successfulOutcome) {
+        const auto& v = pdu.choice.successfulOutcome->value;
+        switch (v.present) {
+            case SuccessfulOutcome__value_PR_UEContextReleaseComplete:
+                ie = ::ngap::find_ie(v.choice.UEContextReleaseComplete.protocolIEs, 85);
+                break;
+            case SuccessfulOutcome__value_PR_PDUSessionResourceSetupResponse:
+                ie = ::ngap::find_ie(v.choice.PDUSessionResourceSetupResponse.protocolIEs, 85);
+                break;
+            case SuccessfulOutcome__value_PR_InitialContextSetupResponse:
+                ie = ::ngap::find_ie(v.choice.InitialContextSetupResponse.protocolIEs, 85);
+                break;
+            default:
+                return {};
+        }
+    } else if (pdu.present == NGAP_PDU_PR_unsuccessfulOutcome) {
+        const auto& v = pdu.choice.unsuccessfulOutcome->value;
+        if (v.present != UnsuccessfulOutcome__value_PR_InitialContextSetupFailure) {
+            return {};
+        }
+        ie = ::ngap::find_ie(v.choice.InitialContextSetupFailure.protocolIEs, 85);
+    }
+    if (pdu.present != NGAP_PDU_PR_initiatingMessage &&
+        pdu.present != NGAP_PDU_PR_successfulOutcome &&
+        pdu.present != NGAP_PDU_PR_unsuccessfulOutcome) {
+        return {};
+    }
+    if (ie == nullptr) {
+        return {true, std::nullopt};
+    }
+    auto* id =
+        static_cast<RAN_UE_NGAP_ID_t*>(::ngap::decode_ie_value(&asn_DEF_RAN_UE_NGAP_ID, *ie));
+    if (id == nullptr) {
+        return {true, std::nullopt};
+    }
+    const auto value = static_cast<unsigned long>(*id);
+    ASN_STRUCT_FREE(asn_DEF_RAN_UE_NGAP_ID, id);
+    return {true, value};
+}
+
+// ADR-0666: a bound on the UE states one association holds, above the 100K-subscriber load run on
+// a single gNB. A resource limit, not a 3GPP value.
+constexpr std::size_t kMaxUesPerAssociation = 262144;
+
 void handle_association(const PeerEndpoints& peers,
                         ngap_core::SctpSocket assoc,
                         sbi_core::http2::Client& nsacf_client,
@@ -2932,7 +3000,10 @@ void handle_association(const PeerEndpoints& peers,
         ~UnregisterOnExit() { coordinator.unregister_association(socket); }
     } unregister_guard{shutdown_coordinator, &assoc};
 
-    UeAuthState auth_state{}; // this association's single UE, see UeAuthState's own comment
+    // ADR-0666: one UeAuthState per UE on this association, keyed by RAN-UE-NGAP-ID. Before, one
+    // state served the whole association, so a second UE's uplink was dispatched on the first
+    // UE's phase and dropped.
+    std::map<unsigned long, UeAuthState> ues;
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0095): this association's own
     // real gNB identity, captured at NGSetupRequest -- registered into gnb_associations so a real
     // N2 handover elsewhere can route a HandoverRequest onto THIS association, unregistered when
@@ -2941,9 +3012,11 @@ void handle_association(const PeerEndpoints& peers,
     while (true) {
         auto bytes = assoc.receive();
         if (bytes.empty()) {
-            spdlog::info("amf-ngap: gNB association closed");
-            if (!auth_state.supi.empty()) {
-                ue_ngap_registry.unregister_ue(auth_state.supi);
+            spdlog::info("amf-ngap: gNB association closed ({} UE context(s))", ues.size());
+            for (const auto& [ran_ue_id, ue] : ues) {
+                if (!ue.supi.empty()) {
+                    ue_ngap_registry.unregister_ue(ue.supi);
+                }
             }
             if (this_gnb_id.has_value()) {
                 gnb_associations.unregister_gnb(*this_gnb_id);
@@ -2962,6 +3035,48 @@ void handle_association(const PeerEndpoints& peers,
             spdlog::warn(
                 "amf-ngap: failed to decode NGAP PDU ({} bytes), ignoring: {}", bytes.size(), hex);
             continue;
+        }
+
+        // ADR-0666: the UE this message belongs to. An InitialUEMessage starts a fresh state for
+        // its RAN-UE-NGAP-ID; any other UE-associated message must name a UE this association
+        // knows.
+        UeAuthState* ue_state = nullptr;
+        const auto key = ue_message_key(*pdu);
+        const auto& ran_ue_id = key.ran_ue_id;
+        if (key.per_ue && !ran_ue_id.has_value()) {
+            spdlog::warn("amf-ngap: UE-associated message without a decodable RAN-UE-NGAP-ID, "
+                         "ignoring");
+            ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+            continue;
+        }
+        if (key.per_ue) {
+            const bool initial_ue =
+                pdu->present == NGAP_PDU_PR_initiatingMessage &&
+                pdu->choice.initiatingMessage->procedureCode == 15 /* id-InitialUEMessage */;
+            if (initial_ue) {
+                if (!ues.contains(*ran_ue_id) && ues.size() >= kMaxUesPerAssociation) {
+                    spdlog::error("amf-ngap: {} UE contexts on this association, the limit; "
+                                  "InitialUEMessage RAN-UE-NGAP-ID={} ignored",
+                                  ues.size(),
+                                  *ran_ue_id);
+                    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+                    continue;
+                }
+                ue_state = &(ues[*ran_ue_id] = UeAuthState{});
+            } else if (const auto it = ues.find(*ran_ue_id); it != ues.end()) {
+                ue_state = &it->second;
+            } else {
+                spdlog::warn("amf-ngap: UE-associated message (procedureCode {}) for unknown "
+                             "RAN-UE-NGAP-ID={}, ignoring",
+                             pdu->present == NGAP_PDU_PR_initiatingMessage
+                                 ? pdu->choice.initiatingMessage->procedureCode
+                             : pdu->present == NGAP_PDU_PR_successfulOutcome
+                                 ? pdu->choice.successfulOutcome->procedureCode
+                                 : pdu->choice.unsuccessfulOutcome->procedureCode,
+                             *ran_ue_id);
+                ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+                continue;
+            }
         }
 
         if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
@@ -3041,17 +3156,17 @@ void handle_association(const PeerEndpoints& peers,
                                       ausf_oauth,
                                       ue_security_contexts,
                                       ue_ngap_registry,
-                                      auth_state,
+                                      *ue_state,
                                       *pdu->choice.initiatingMessage);
         } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                    pdu->choice.initiatingMessage->procedureCode == 46 /* id-UplinkNASTransport */) {
-            switch (auth_state.phase) {
+            switch (ue_state->phase) {
                 case UeAuthState::Phase::AwaitingAuthenticationResponse:
                     handle_uplink_nas_transport(peers,
                                                 assoc,
                                                 ausf_client,
                                                 ausf_oauth,
-                                                auth_state,
+                                                *ue_state,
                                                 *pdu->choice.initiatingMessage);
                     break;
                 case UeAuthState::Phase::AwaitingSecurityModeComplete:
@@ -3067,7 +3182,7 @@ void handle_association(const PeerEndpoints& peers,
                                                              amf_region_id,
                                                              amf_set_id,
                                                              amf_pointer,
-                                                             auth_state,
+                                                             *ue_state,
                                                              *pdu->choice.initiatingMessage);
                     break;
                 case UeAuthState::Phase::AwaitingRegistrationComplete:
@@ -3078,7 +3193,7 @@ void handle_association(const PeerEndpoints& peers,
                         ue_contexts,
                         ue_ngap_registry,
                         assoc,
-                        auth_state,
+                        *ue_state,
                         *pdu->choice.initiatingMessage);
                     break;
                 case UeAuthState::Phase::AwaitingPduSessionEstablishmentRequest:
@@ -3086,7 +3201,7 @@ void handle_association(const PeerEndpoints& peers,
                     if (try_relay_uplink_sms(peers,
                                              smsf_client,
                                              smsf_oauth,
-                                             auth_state,
+                                             *ue_state,
                                              *pdu->choice.initiatingMessage)) {
                         break;
                     }
@@ -3095,7 +3210,7 @@ void handle_association(const PeerEndpoints& peers,
                         smf_client,
                         smf_oauth,
                         amf_instance_id,
-                        auth_state,
+                        *ue_state,
                         ue_contexts,
                         ue_ngap_registry,
                         *pdu->choice.initiatingMessage);
@@ -3105,7 +3220,7 @@ void handle_association(const PeerEndpoints& peers,
                     if (try_relay_uplink_sms(peers,
                                              smsf_client,
                                              smsf_oauth,
-                                             auth_state,
+                                             *ue_state,
                                              *pdu->choice.initiatingMessage)) {
                         break;
                     }
@@ -3113,7 +3228,7 @@ void handle_association(const PeerEndpoints& peers,
                     if (try_relay_uplink_sm(peers,
                                             smf_client,
                                             smf_oauth,
-                                            auth_state,
+                                            *ue_state,
                                             ue_contexts,
                                             ue_ngap_registry,
                                             *pdu->choice.initiatingMessage)) {
@@ -3131,19 +3246,19 @@ void handle_association(const PeerEndpoints& peers,
                                                                assoc,
                                                                ue_contexts,
                                                                ue_ngap_registry,
-                                                               auth_state,
+                                                               *ue_state,
                                                                *pdu->choice.initiatingMessage);
                     break;
             }
         } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                    pdu->choice.initiatingMessage->procedureCode ==
                        42 /* id-UEContextReleaseRequest */) {
-            handle_ue_context_release_request(assoc, auth_state, *pdu->choice.initiatingMessage);
+            handle_ue_context_release_request(assoc, *ue_state, *pdu->choice.initiatingMessage);
         } else if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
                    pdu->choice.successfulOutcome->procedureCode ==
                        29 /* id-PDUSessionResourceSetup */) {
             handle_pdu_session_resource_setup_response(
-                peers, smf_client, smf_oauth, ue_contexts, auth_state, bytes);
+                peers, smf_client, smf_oauth, ue_contexts, *ue_state, bytes);
         } else if ((pdu->present == NGAP_PDU_PR_successfulOutcome &&
                     pdu->choice.successfulOutcome->procedureCode ==
                         14 /* id-InitialContextSetup */) ||
@@ -3156,8 +3271,9 @@ void handle_association(const PeerEndpoints& peers,
             handle_ue_context_release_complete(ue_ngap_registry,
                                                ue_security_contexts,
                                                amf_ue_id_index,
-                                               auth_state,
+                                               *ue_state,
                                                *pdu->choice.successfulOutcome);
+            ues.erase(*ran_ue_id); // ADR-0666: this UE's context is gone
         } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                    pdu->choice.initiatingMessage->procedureCode == 25 /* id-PathSwitchRequest */) {
             // Arrives on a brand new association (the target gNB), not this association's own
