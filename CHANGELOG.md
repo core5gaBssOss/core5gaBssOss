@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- UPF: Nupf_EventExposure USER_DATA_USAGE_MEASURES. A subscription naming the session by
+  `ueIpAddress` gets one-time or periodic NotificationData with the URR's total, uplink and
+  downlink volumes (and the 201 `reportList` for `immediateFlag`); what the UPF cannot measure is
+  refused 400 OPTIONAL_IE_INCORRECT. The UPF input of NWDAF UE Communication analytics. A session
+  without a URR has nothing to report
+  ([ADR-0661](docs/decisions/ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md)).
 - SMF: its part of the network triggered service request for downlink data (TS 23.502 4.2.3.3,
   4.2.6, 4.2.3.2). UpdateSMContext `upCnxState` DEACTIVATED turns downlink buffering on at the UPF
   (Update FAR, BUFF+NOCP); a PFCP Downlink Data Report leads to an N1N2MessageTransfer with the N2
