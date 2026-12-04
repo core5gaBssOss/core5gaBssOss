@@ -625,6 +625,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0740](decisions/ADR-0740-simulated-oam-performance-data-source-for-nwdaf-group-c-ts.md) Simulated OAM performance-data source for NWDAF group C: TS 28.550 measurement jobs and TS 28.532 file data reporting, project-defined JSON file
 - [0741](decisions/ADR-0741-nwdaf-data-collection-from-oam-ts-28-550-measurement-jobs.md) NWDAF data collection from OAM: TS 28.550 measurement jobs and TS 28.532 file data reporting into the oam_pm timeline
 - [0742](decisions/ADR-0742-nwdaf-qos-sustainability-statistics-from-collected-oam-ran.md) NWDAF QOS_SUSTAINABILITY statistics from collected OAM RAN UE throughput (TS 23.288 6.9)
+- [0743](decisions/ADR-0743-nwdaf-user-data-congestion-statistics-from-collected-oam.md) NWDAF USER_DATA_CONGESTION statistics from collected OAM cell throughput with a configured congestion level (TS 23.288 6.8)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
