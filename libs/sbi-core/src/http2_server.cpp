@@ -330,12 +330,23 @@ private:
         socket_.lowest_layer().close(ec);
     }
 
+    // ADR-0667: at most one read outstanding. do_write() ends in do_read() whenever the session
+    // still wants to read, and do_write() also runs when a worker-pool handler submits a response
+    // (ADR-0239), while the read loop's own read is still pending. A second concurrent
+    // async_read_some on the same SSL stream corrupts its state: the client saw SSL_ERROR_SYSCALL /
+    // ZERO_RETURN and the connection dropped with every in-flight stream, about every hundred
+    // requests at 8 concurrent streams.
     void do_read() {
+        if (read_in_flight_) {
+            return;
+        }
+        read_in_flight_ = true;
         auto self = shared_from_this();
         socket_.async_read_some(
             boost::asio::buffer(read_buf_),
             boost::asio::bind_executor(
                 strand_, [self](boost::system::error_code ec, std::size_t n) {
+                    self->read_in_flight_ = false;
                     if (ec) {
                         self->close();
                         return;
@@ -809,6 +820,7 @@ private:
     std::vector<std::uint8_t> write_buf_;
     bool socket_op_in_flight_ = false;
     bool write_pending_ = false;
+    bool read_in_flight_ = false; // ADR-0667, see do_read()
     // Set once in capture_peer_identity() on the strand before any stream exists; read-only after.
     std::string peer_cert_cn_;
     std::string peer_address_;

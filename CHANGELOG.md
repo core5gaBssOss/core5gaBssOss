@@ -59,6 +59,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- sbi-core: the HTTP/2 server kept starting a second TLS read while one was pending whenever a
+  worker-pool handler submitted its response, which corrupted the TLS stream and dropped the
+  connection with all its in-flight streams (about every hundred requests at 8 concurrent
+  streams). At most one read is now outstanding per connection ([ADR-0667](docs/decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md)).
 - Build: a machine with a cold vcpkg cache can install onnxruntime again, whose source repository
   on GitHub now answers 404. mastermindAI serves its vcpkg binary cache read-only over the tailnet;
   self-hosted CI (`VCPKG_SHARED_CACHE` repository variable) and `make lab-build`/`lab-build-fast`
