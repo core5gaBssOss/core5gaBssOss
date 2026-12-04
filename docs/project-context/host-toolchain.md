@@ -196,3 +196,21 @@ Three machines are registered (ADR-0580, ADR-0581, ADR-0582, ADR-0596):
 - Labels as read from the runner list on 2026-11-28: 2 `5gc-lab-host` `5gc-lab, 5gc-lab-small`;
   22 `mastermind-073-small` `5gc-lab, 5gc-lab-small`; 23 `5gc-lab-mastermindAI`
   `5gc-lab, 5gc-lab-small, 5gc-master`; 24 `5gc-lab-mastermindAI-small` `5gc-lab-small`.
+
+### Update 2026-12-04: mastermind-007 is a test machine, not a CI runner
+
+- **Not to be confused with the lab host.** `mastermind-007` (lowercase; user `mastermind`, 8 cores,
+  30 GiB) registered as runner `5gc-lab-mastermind-007` (id 25) on 2026-11-30. It is not the lab
+  host `MASTERMIND-007` (runner `5gc-lab-host`).
+- **Labels removed.** For the v0.3.0 UERANSIM E2E/CDR load run, its `5gc-lab` label was removed
+  first. On 2026-12-04 its last CI label, `5gc-lab-small`, was removed too, so no workflow routes to
+  it.
+- **Permanent decision.** The user then made it a permanent testing machine: E2E, UERANSIM and load
+  runs, not CI. Its labels stay off.
+- **Service still registered.** The runner service is still registered there and idle. Removing it
+  needs `./config.sh remove` run on that machine.
+- **CI capacity is four runners:**
+  - `5gc-lab-host`;
+  - `mastermind-073-small`;
+  - `5gc-lab-mastermindAI` (23);
+  - `5gc-lab-mastermindAI-small` (24, lint only).
