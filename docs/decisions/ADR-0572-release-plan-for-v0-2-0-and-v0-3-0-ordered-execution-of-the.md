@@ -251,6 +251,8 @@ blocked cold-cache builds, including the Docker lab build for the UERANSIM load 
 mastermindAI's vcpkg binary cache read-only over the tailnet to CI and the Docker lab builds.
 Update 2026-12-04, v0.3.0 CI: the recurring asn1c cache race between the two mastermindAI runners
 is fixed in the setup scripts (ADR-0664).
+Update 2026-12-04: the E2E provisioning run found the SBI HTTP/2 server dropping connections under
+concurrent streams (overlapping TLS reads). ADR-0667 fixes it for every NF and BSS service.
 
 Update 2026-12-04, E2E CDR run: the 500-UE run found the UPF's XDP maps sized for 64 sessions, so
 most sessions were never charged, and a double usage report per quota crossing. ADR-0669 fixes both.
