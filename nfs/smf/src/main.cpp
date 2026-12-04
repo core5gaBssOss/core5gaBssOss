@@ -2335,7 +2335,7 @@ struct ReleaseDeps {
     opentelemetry::metrics::Counter<std::uint64_t>& chf_charging_data_release_counter;
     opentelemetry::metrics::Counter<std::uint64_t>& release_command_counter;
     opentelemetry::metrics::Counter<std::uint64_t>& release_completed_counter;
-    EeDeps& ee; // ADR-0662
+    EeDeps& ee;                                // ADR-0662
     smf::dl_paging::SessionRefBySeid& dl_refs; // ADR-0660
 };
 
