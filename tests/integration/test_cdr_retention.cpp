@@ -218,3 +218,88 @@ TEST(CdrGapDetection, SeesUnflushedRowsAndStillReportsARealHole) {
     write(6);
     EXPECT_EQ(writer.detect_gaps(ref), (std::vector<std::int64_t>{5}));
 }
+
+namespace {
+std::string utc_text(std::time_t t) {
+    std::tm tm{};
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", gmtime_r(&t, &tm));
+    return buf;
+}
+} // namespace
+
+// ADR-0672: the batch INSERT runs outside the writer lock. Many threads writing at once must lose
+// no row and leave no false gap: every sequence number of every session is in Doris after flush().
+TEST(CdrConcurrentWrites, ManyWritersLoseNoRowAndLeaveNoGap) {
+    auto options = doris_options_from_env();
+    options.batch_size = 64;
+    options.flush_interval_ms = 50;
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable -- this test validates real inserts; it runs in CI";
+    }
+    const auto now = std::time(nullptr);
+    const std::string subscriber = "imsi-99970000" + std::to_string(::getpid() % 10000000);
+    constexpr int kThreads = 8;
+    constexpr int kPerThread = 250;
+    std::vector<std::thread> threads;
+    for (int t = 0; t < kThreads; ++t) {
+        threads.emplace_back([&, t] {
+            for (int seq = 1; seq <= kPerThread; ++seq) {
+                chf::CdrRecord record{};
+                record.charging_data_ref =
+                    "conc-" + std::to_string(::getpid()) + "-" + std::to_string(t);
+                record.invocation_sequence_number = seq;
+                record.service_type = "ConvergedCharging";
+                record.operation = "Release"; // query() reads Release rows
+                record.subscriber_identifier = subscriber;
+                record.nf_consumer_node_functionality = "SMF";
+                record.invocation_time_stamp = now;
+                writer.write(record);
+            }
+        });
+    }
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    writer.flush();
+    for (int t = 0; t < kThreads; ++t) {
+        EXPECT_TRUE(
+            writer.detect_gaps("conc-" + std::to_string(::getpid()) + "-" + std::to_string(t))
+                .empty());
+    }
+    chf::CdrWriter::CdrQuery q;
+    q.period_start = utc_text(now - 60);
+    q.period_end = utc_text(now + 60);
+    q.subscriber_identifier = subscriber;
+    EXPECT_EQ(writer.query(q).size(), static_cast<std::size_t>(kThreads * kPerThread));
+}
+
+// ADR-0672: escaping is a pure function now (not mysql_real_escape_string). Values with every
+// character it escapes must reach Doris and come back unchanged, and must not break the INSERT.
+TEST(CdrConcurrentWrites, EscapedValuesRoundTripUnchanged) {
+    chf::CdrWriter writer(doris_options_from_env());
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable -- this test validates real inserts; it runs in CI";
+    }
+    const auto now = std::time(nullptr);
+    const std::string tricky =
+        std::string("imsi-'q\"b\\s\nn\rr") + '\x1a' + "z-" + std::to_string(::getpid());
+    chf::CdrRecord record{};
+    record.charging_data_ref = "esc-" + std::to_string(::getpid());
+    record.invocation_sequence_number = 1;
+    record.service_type = "ConvergedCharging";
+    record.operation = "Release";
+    record.subscriber_identifier = tricky;
+    record.nf_consumer_node_functionality = "SMF";
+    record.invocation_time_stamp = now;
+    writer.write(record);
+    writer.flush();
+    chf::CdrWriter::CdrQuery q;
+    q.period_start = utc_text(now - 60);
+    q.period_end = utc_text(now + 60);
+    q.subscriber_identifier = tricky;
+    const auto rows = writer.query(q);
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0].subscriber_identifier, tricky);
+}

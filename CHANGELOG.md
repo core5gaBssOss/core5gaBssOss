@@ -72,6 +72,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- CHF: with CDR batching on, a batch INSERT into Doris no longer blocks every other CDR write; and a
+  Doris INSERT that loads fewer rows than were sent is now logged instead of silently losing CDRs
+  ([ADR-0672](docs/decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md)).
 - CI: two runners on one machine no longer rebuild each other's asn1c. The setup scripts build into
   the canonical shared `build-tools` path under a `flock`; before, each runner saw the other's build
   as foreign and deleted it, sometimes mid-build ([ADR-0664](docs/decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md)).

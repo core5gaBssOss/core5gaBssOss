@@ -255,3 +255,6 @@ is fixed in the setup scripts (ADR-0664).
 Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
 that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
 so the 10M-CDR run's gap check can be trusted.
+
+Update 2026-12-04, E2E CDR run: Doris INSERT latency held the CHF's CDR writer lock and capped the
+L2 run. ADR-0672 runs the batch INSERT outside that lock.
