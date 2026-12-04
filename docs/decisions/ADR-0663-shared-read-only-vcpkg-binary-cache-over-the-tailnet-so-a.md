@@ -29,7 +29,7 @@ every Docker lab build reads it after its own cache.
    - Its listen backlog is 128. vcpkg asks for all packages at once. At Python's default of 5, 16
      of 102 requests were reset (curl error 56), and vcpkg counted them as misses.
    - It runs as the systemd user unit `scripts/ci/vcpkg-cache-server.service`, and is installed
-     that way on mastermindAI (`http://<mastermindAI-tailnet-ip>:8088`).
+     that way on mastermindAI (`http://<mastermindAI-tailnet-ip>:8088`), with lingering enabled (2026-12-04) so it runs without a login session.
 2. **CI.** The four self-hosted "Locate caches" steps (three in `ci.yml`, one in
    `fuzz-nightly.yml`) add `http,$VCPKG_SHARED_CACHE/{sha}.zip,read` after the runner's own
    `files` cache, if the repository variable `VCPKG_SHARED_CACHE` is set. GitHub-hosted runners
@@ -58,8 +58,6 @@ Disclosed simplifications and limits:
   names, not on a signature.
 - `make lab-up` builds missing images through `docker compose up`, which takes no build args. Use
   `make lab-build` or `make lab-build-fast` with `VCPKG_SHARED_CACHE` first.
-- `loginctl enable-linger` has not been set on mastermindAI. Without it, the user unit stops
-  when the user has no session.
 
 **Rejected alternatives.**
 
