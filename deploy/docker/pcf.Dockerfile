@@ -75,9 +75,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends ccache && rm -r
 # hash, so an unchanged .cpp recompiling for a different NF target still hits cache.
 # sharing=locked: vcpkg's binary-cache directory is documented not safe for concurrent
 # writers, and `docker compose up --build` can build several NF images in parallel.
+# ADR-0663: an optional extra vcpkg binary source, e.g. the shared read-only cache
+# (";http,http://<host>:8088/{sha}.zip,read"); empty = this host's cache mount only.
+ARG VCPKG_EXTRA_BINARY_SOURCES=
 RUN --mount=type=cache,id=vcpkg-bincache,target=/root/.cache/vcpkg-bincache,sharing=locked \
     --mount=type=cache,id=ccache,target=/root/.cache/ccache,sharing=locked \
-    VCPKG_BINARY_SOURCES="clear;files,/root/.cache/vcpkg-bincache,readwrite" \
+    VCPKG_BINARY_SOURCES="clear;files,/root/.cache/vcpkg-bincache,readwrite${VCPKG_EXTRA_BINARY_SOURCES}" \
     CCACHE_DIR=/root/.cache/ccache \
     cmake -S . -B build -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE=/opt/vcpkg/scripts/buildsystems/vcpkg.cmake \

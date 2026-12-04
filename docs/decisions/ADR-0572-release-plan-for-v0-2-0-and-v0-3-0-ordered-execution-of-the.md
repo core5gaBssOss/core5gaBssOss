@@ -243,3 +243,6 @@ simulated; WLAN_PERFORMANCE and RED_TRANS_EXP are deferred to v0.4.0 (they need 
 and redundant transmission, neither built). Item 4 (LI CC-POI from the datapath) and TMF664 stay
 in v0.3.0. The analytics run as parallel tracks across sessions. First UE_COMMUNICATION input:
 the UPF's USER_DATA_USAGE_MEASURES (ADR-0661, open PR); the SMF and NWDAF parts follow.
+Update 2026-12-04, v0.3.0 build: the onnxruntime source repository on GitHub answers 404, which
+blocked cold-cache builds, including the Docker lab build for the UERANSIM load run. ADR-0663 serves
+mastermindAI's vcpkg binary cache read-only over the tailnet to CI and the Docker lab builds.
