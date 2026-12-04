@@ -48,6 +48,12 @@ std::optional<std::uint32_t> decode_far_id(const std::vector<std::uint8_t>& valu
 // action Stage 3's minimal uplink-forwarding PDR/FAR needs.
 std::vector<std::uint8_t> encode_apply_action_forward();
 bool decode_apply_action_has_forward(const std::vector<std::uint8_t>& value);
+// ADR-0660, TS 29.244 V19.6.0 8.2.26: BUFF (bit 3) with NOCP (bit 4) -- buffer downlink packets
+// and notify the CP function of the first one ("The NOCP flag and BDPN flag may only be set if the
+// BUFF flag is set"); and DROP (bit 1) alone. One octet each: octet 6 (EDRT/BDPN/DDPN/...) is not
+// sent, none of its features being used.
+std::vector<std::uint8_t> encode_apply_action_buffer_notify_cp();
+std::vector<std::uint8_t> encode_apply_action_drop();
 
 // TS 29.244 §8.2.3: F-TEID. Two shapes this project uses:
 //  - "CH request" (CP -> UP, inside a PDI): CH bit set, V4 bit set, no further octets -- asks the
@@ -171,6 +177,16 @@ bool decode_report_type_has_usage_report(const std::vector<std::uint8_t>& value)
 // unsolicited Session Report Request) -- the mirror image of decode_report_type_has_usage_report
 // above, which SMF (the CP side) uses to recognize one on receipt.
 std::vector<std::uint8_t> encode_report_type_usage_report();
+// ADR-0660, 8.2.21: DLDR (bit 1), Downlink Data Report. "Several bits may be set", so this only
+// tests the one bit.
+bool decode_report_type_has_downlink_data_report(const std::vector<std::uint8_t>& value);
+std::vector<std::uint8_t> encode_report_type_downlink_data_report();
+// ADR-0660, Table 7.5.8.2-1: the PDR IDs of a Downlink Data Report grouped IE's value ("More than
+// one IE with this type may be included"). nullopt when the value does not decode as IEs or carries
+// no well-formed PDR ID (the IE is M). Downlink Data Service Information and DL Data Packets Size
+// are not read.
+std::optional<std::vector<std::uint16_t>>
+decode_downlink_data_report_pdr_ids(const std::vector<std::uint8_t>& value);
 
 // TS 29.244 §8.2.41: Usage Report Trigger -- 2-octet bitmask, same octet-pair convention as
 // Reporting Triggers but a different bit assignment per the real spec (confirmed independently,
