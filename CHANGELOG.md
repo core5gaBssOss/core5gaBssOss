@@ -59,6 +59,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- AMF: the Registration Accept now reaches the gNB in an NGAP Initial Context Setup Request with the
+  KgNB, the UE security capabilities and the GUAMI (TS 23.502 4.2.2.2.2 step 21, TS 38.413 8.3.1).
+  Before, it went in a Downlink NAS Transport, so UERANSIM's gNB had no UE context and could not
+  create the PDU session's tunnel. HandoverRequest's UE Security Capabilities now use the TS 38.413
+  9.3.1.86 bit layout too ([ADR-0665](docs/decisions/ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md)).
 - Build: a machine with a cold vcpkg cache can install onnxruntime again, whose source repository
   on GitHub now answers 404. mastermindAI serves its vcpkg binary cache read-only over the tailnet;
   self-hosted CI (`VCPKG_SHARED_CACHE` repository variable) and `make lab-build`/`lab-build-fast`

@@ -86,6 +86,7 @@ add_executable(integration_tests
     test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
     test_amf_ngap_handover.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
+    test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
     test_amf_deregistration.cpp
     test_ngap_codec_presence.cpp
@@ -178,6 +179,9 @@ set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+# ADR-0665: the AMF's Initial Context Setup codec (nfs/amf/src/initial_context_setup.*).
+set_source_files_properties(test_amf_initial_context_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
 # ADR-0656: the AMF's NGAP Paging codec and paging store (nfs/amf/src/paging.*).
 set_source_files_properties(test_amf_paging.cpp PROPERTIES
