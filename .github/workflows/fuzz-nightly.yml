@@ -43,13 +43,18 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Locate caches and tools (same layout as ci.yml, ADR-0363)
+        env:
+          VCPKG_SHARED_CACHE: ${{ vars.VCPKG_SHARED_CACHE }}
         run: |
           [ "$RUNNER_ENVIRONMENT" = "self-hosted" ] || { echo "this workflow targets the self-hosted lab runner"; exit 1; }
           case "$SECONDS_PER_TARGET" in ''|*[!0-9]*) echo "seconds_per_target must be a number"; exit 1;; esac
           [ "$SECONDS_PER_TARGET" -ge 10 ] && [ "$SECONDS_PER_TARGET" -le 1800 ] || { echo "seconds_per_target must be 10..1800"; exit 1; }
           mkdir -p "$HOME/.cache/5gc-ci"
           echo "VCPKG_ROOT=$HOME/.cache/5gc-ci/vcpkg" >> "$GITHUB_ENV"
-          echo "VCPKG_BINARY_SOURCES=clear;files,$HOME/.cache/5gc-ci/vcpkg-cache,readwrite" >> "$GITHUB_ENV"
+          src="clear;files,$HOME/.cache/5gc-ci/vcpkg-cache,readwrite"
+          # ADR-0663: then the shared read-only cache, if the repository variable names one
+          if [ -n "$VCPKG_SHARED_CACHE" ]; then src="$src;http,$VCPKG_SHARED_CACHE/{sha}.zip,read"; fi
+          echo "VCPKG_BINARY_SOURCES=$src" >> "$GITHUB_ENV"
           echo "CCACHE_DIR=$HOME/.cache/5gc-ci/ccache" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"

@@ -623,6 +623,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0655](decisions/ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md) SMF PDU session types IPv6 and IPv4v6: type selection, /64 prefix pool and the NAS PDU address
 - [0659](decisions/ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md) NGAP codec generated with the mouse07410 asn1c fork for standard Aligned PER
 - [0662](decisions/ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md) SMF Nsmf_EventExposure PDU_SES_EST/PDU_SES_REL delivery and UPF_EVENT relay to Nupf_EventExposure, the SMF part of UE Communication analytics
+- [0663](decisions/ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md) Shared read-only vcpkg binary cache over the tailnet, so a cold machine installs onnxruntime without its now-unreachable source
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
