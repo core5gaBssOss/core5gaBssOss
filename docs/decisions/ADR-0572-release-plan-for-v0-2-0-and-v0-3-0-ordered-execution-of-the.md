@@ -246,5 +246,7 @@ the UPF's USER_DATA_USAGE_MEASURES (ADR-0661, open PR); the SMF and NWDAF parts 
 Update 2026-12-04, v0.3.0 build: the onnxruntime source repository on GitHub answers 404, which
 blocked cold-cache builds, including the Docker lab build for the UERANSIM load run. ADR-0663 serves
 mastermindAI's vcpkg binary cache read-only over the tailnet to CI and the Docker lab builds.
+Update 2026-12-04, v0.3.0 CI: the recurring asn1c cache race between the two mastermindAI runners
+is fixed in the setup scripts (ADR-0664).
 Update 2026-12-04: the E2E provisioning run found the SBI HTTP/2 server dropping connections under
 concurrent streams (overlapping TLS reads). ADR-0667 fixes it for every NF and BSS service.
