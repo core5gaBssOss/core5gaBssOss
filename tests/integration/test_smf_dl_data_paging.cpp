@@ -84,6 +84,11 @@ public:
     }
     ~ScriptedUpf() {
         stop_ = true;
+        // Asio's synchronous receive_from waits in poll() on a would-block, so SO_RCVTIMEO never
+        // returns control to the loop; one datagram to our own port wakes it to see stop_.
+        boost::system::error_code ignored;
+        boost::asio::ip::udp::socket waker(ioc_, boost::asio::ip::udp::v4());
+        waker.send_to(boost::asio::buffer("x", 1), socket_.local_endpoint(ignored), 0, ignored);
         if (thread_.joinable()) {
             thread_.join();
         }

@@ -107,5 +107,13 @@ Disclosed simplifications, stubs and non-conformance:
   UPF and an AMF stand-in. It walks DEACTIVATED, report, transfer, second report, failure
   notification and ACTIVATING. It compiles (syntax-only, locally) but was not run locally (no
   full build here). CI is its first run.
+  Its first CI run (2026-12-04, run 47255746972) failed, and found two defects:
+  - the SMF answered the failure notification 401, because the route was registered without
+    `RouteAuth::None`. It now carries it, as pcf-notify does (TS 33.501 13.4.1.0). This was a real
+    SMF bug: an AMF sends that notification without a token;
+  - the scripted UPF's thread blocked forever in Asio's synchronous `receive_from`, which
+    ignores `SO_RCVTIMEO` (it polls with no timeout on a would-block). The test then timed out in
+    teardown. The destructor now wakes it with a datagram to its own port.
+  The second CI run is the test's first pass or fail with both fixes.
 - The changed SMF and pfcp-core sources compile syntax-only against the local build's generated
   headers. The full ctest suite was not run locally.

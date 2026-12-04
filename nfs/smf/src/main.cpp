@@ -3932,7 +3932,8 @@ int main() {
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
-        });
+        },
+        sbi_core::http2::RouteAuth::None);
 
     server.add_route(
         "POST",
