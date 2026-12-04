@@ -246,3 +246,5 @@ are the next PRs; none of them is served yet.
 Update 2026-12-04, v0.3.0 NWDAF headline, group C input: the NWDAF collects that simulated OAM data
 per TS 23.288 6.2.3.2 into its `oam_pm` collection timeline (ADR-0741, open PR, stacked on ADR-0740).
 The group C analytics that read it are next.
+Update 2026-12-04 (later): the first group C analytic, QOS_SUSTAINABILITY statistics with RAN UE
+throughput thresholds, reads that timeline (ADR-0742, open PR, stacked on ADR-0741).

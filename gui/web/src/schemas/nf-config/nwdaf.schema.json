@@ -394,6 +394,64 @@
         }
       }
     },
+    "oam_cells": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dn": {
+            "type": "string"
+          },
+          "ncgi": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "plmnId": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "mcc": {
+                    "type": "string"
+                  },
+                  "mnc": {
+                    "type": "string"
+                  }
+                }
+              },
+              "nrCellId": {
+                "type": "string"
+              }
+            }
+          },
+          "tai": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "plmnId": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "mcc": {
+                    "type": "string"
+                  },
+                  "mnc": {
+                    "type": "string"
+                  }
+                }
+              },
+              "tac": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "qos_sustainability_direction": {
+      "type": "string",
+      "x-cpp-type": "std::string"
+    },
     "li_poi": {
       "type": "object",
       "additionalProperties": false,
@@ -494,6 +552,11 @@
     "accuracy_monitoring: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "oam_pm: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "oam_pm.jobs[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "oam_cells[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "oam_cells[].ncgi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "oam_cells[].ncgi.plmnId: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "oam_cells[].tai: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "oam_cells[].tai.plmnId: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "accuracy_threshold: read with require<> but absent from the file (env-only?)",
     "accuracy_tolerance: read with require<> but absent from the file (env-only?)",

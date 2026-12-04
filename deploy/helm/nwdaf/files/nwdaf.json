@@ -146,6 +146,43 @@
       }
     ]
   },
+  "oam_cells": [
+    {
+      "dn": "SubNetwork=5gc-r19-lab,ManagedElement=gnb-1,GNBDUFunction=1,NRCellDU=1",
+      "ncgi": {
+        "plmnId": {
+          "mcc": "999",
+          "mnc": "70"
+        },
+        "nrCellId": "000000010"
+      },
+      "tai": {
+        "plmnId": {
+          "mcc": "999",
+          "mnc": "70"
+        },
+        "tac": "000001"
+      }
+    },
+    {
+      "dn": "SubNetwork=5gc-r19-lab,ManagedElement=gnb-1,GNBDUFunction=1,NRCellDU=2",
+      "ncgi": {
+        "plmnId": {
+          "mcc": "999",
+          "mnc": "70"
+        },
+        "nrCellId": "000000020"
+      },
+      "tai": {
+        "plmnId": {
+          "mcc": "999",
+          "mnc": "70"
+        },
+        "tac": "000001"
+      }
+    }
+  ],
+  "qos_sustainability_direction": "DL",
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",
