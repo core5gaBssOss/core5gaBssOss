@@ -470,6 +470,11 @@ pool on 2026-11-27 because two runners could not keep up with the queue. Its run
 `5gc-lab-mastermindAI` carries `5gc-lab` + `5gc-lab-small` beside `5gc-master`. A second runner on
 the same machine, `5gc-lab-mastermindAI-small`, carries only `5gc-lab-small` (lint and docs jobs), so
 four self-hosted runners now take CI jobs.
+Update 2026-12-04 (ADR-0663): the onnxruntime source repository on GitHub answers 404, so a machine
+with a cold vcpkg cache cannot build it. mastermindAI serves its vcpkg binary cache read-only over
+the tailnet (`scripts/ci/vcpkg_cache_server.py`, `http://<mastermindAI-tailnet-ip>:8088`). Self-hosted CI
+reads it after its own cache when the repository variable `VCPKG_SHARED_CACHE` is set; the Docker
+lab reads it with `make lab-build-fast VCPKG_SHARED_CACHE=http://<mastermindAI-tailnet-ip>:8088`.
 
 Lab: `docker compose -f deploy/docker/docker-compose.yml up --build`. For the whole lab use `make lab-up`, which adds the generated `deploy/docker/docker-compose.lab.yml`: since ADR-0514 the Valkey NFs log in with their own ACL users, and only the overlay's configs carry them (ADR-0571).
 
