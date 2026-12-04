@@ -620,11 +620,8 @@
   "ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md",
   "ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md",
   "ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md",
-<<<<<<< HEAD
-  "ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md"
-=======
+  "ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md",
   "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md"
->>>>>>> origin/main
  ],
  "split_commit": "0530e4f"
 }
