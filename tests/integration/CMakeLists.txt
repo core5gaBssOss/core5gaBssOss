@@ -547,6 +547,13 @@ target_link_libraries(sbi_tls_min_version_tests PRIVATE sbi_core GTest::gtest GT
 target_compile_definitions(sbi_tls_min_version_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_tls_min_version_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0667: the SBI HTTP/2 server under concurrent streams on one TLS connection. In-process server
+# on an ephemeral port; no NF processes.
+add_executable(sbi_server_concurrent_streams_tests test_sbi_server_concurrent_streams.cpp)
+target_link_libraries(sbi_server_concurrent_streams_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(sbi_server_concurrent_streams_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(sbi_server_concurrent_streams_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0491: two real SEPPs (PLMN 001/01 and 001/02) negotiate N32-c with TLS security and relay a
 # consumer's request to PLMN B's real NRF over N32-f. Fixed ports 7820-7823, 7777.
 add_executable(sepp_e2e_integration_tests test_sepp_e2e.cpp)
