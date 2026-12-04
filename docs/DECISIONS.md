@@ -623,6 +623,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0655](decisions/ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md) SMF PDU session types IPv6 and IPv4v6: type selection, /64 prefix pool and the NAS PDU address
 - [0659](decisions/ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md) NGAP codec generated with the mouse07410 asn1c fork for standard Aligned PER
 - [0660](decisions/ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md) SMF downlink data paging trigger: buffering on at AN release, Downlink Data Report to N1N2MessageTransfer, re-activation on Service Request
+- [0663](decisions/ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md) Shared read-only vcpkg binary cache over the tailnet, so a cold machine installs onnxruntime without its now-unreachable source
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
