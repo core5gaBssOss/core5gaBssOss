@@ -54,6 +54,10 @@ std::optional<Crossing> Meter::check(std::uint32_t teid, std::uint64_t kernel_up
     // Same order as gtpu_decap.bpf.c: the quota first, else the threshold.
     if (s.volume_quota != 0 && v.total >= s.volume_quota && !s.quota_reported) {
         s.quota_reported = true;
+        // ADR-0669: as in gtpu_decap.bpf.c, the quota report covers a threshold also crossed.
+        if (s.volume_threshold != 0 && v.total >= s.volume_threshold) {
+            s.threshold_reported = true;
+        }
         return Crossing{v, true};
     }
     if (s.volume_threshold != 0 && v.total >= s.volume_threshold && !s.threshold_reported) {
