@@ -14,7 +14,12 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD_TOOLS_DIR="${ROOT_DIR}/build-tools"
+# ADR-0664: the canonical path. On a self-hosted runner build-tools is a symlink into a cache
+# that several runners of one machine share; resolved through each runner's own workspace, the
+# prefix compiled into asn1c differed per runner, so each saw the other's build as foreign and
+# rebuilt it, deleting it under a build that was using it.
+mkdir -p "${ROOT_DIR}/build-tools"
+BUILD_TOOLS_DIR="$(cd -P "${ROOT_DIR}/build-tools" && pwd)"
 ASN1C_REPO="https://github.com/mouse07410/asn1c.git"
 # 2026-11-14 "fix(asn1fix): reject reversed constraint ranges before int". A full commit hash, so
 # the checkout is the reviewed source and nothing else.
@@ -22,6 +27,10 @@ ASN1C_COMMIT="eee4dd9c26bb64614730f31a328d6cabb74f7129"
 ASN1C_PREFIX="${BUILD_TOOLS_DIR}/asn1c-aper"
 WORK_DIR="${BUILD_TOOLS_DIR}/.asn1c-aper-src"
 STAMP="${ASN1C_PREFIX}/.commit"
+
+# ADR-0664: one build at a time per build-tools directory; a second caller waits, then reuses it.
+exec 9>"${BUILD_TOOLS_DIR}/.asn1c-aper.lock"
+flock 9
 
 # Same reuse rule as setup-asn1c.sh (ADR-0598): asn1c compiles <prefix>/share/asn1c into its binary,
 # so a cached build is reused only if it was built here, at this commit, and its skeletons exist.
