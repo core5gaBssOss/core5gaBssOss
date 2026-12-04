@@ -626,6 +626,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0660](decisions/ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md) SMF downlink data paging trigger: buffering on at AN release, Downlink Data Report to N1N2MessageTransfer, re-activation on Service Request
 - [0663](decisions/ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md) Shared read-only vcpkg binary cache over the tailnet, so a cold machine installs onnxruntime without its now-unreachable source
 - [0664](decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md) asn1c setup builds into the canonical shared build-tools path under a lock, so two runners on one machine stop rebuilding each other's asn1c
+- [0667](decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md) SBI HTTP/2 server keeps at most one read outstanding per connection, so concurrent streams no longer drop the connection
 - [0658](decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md) PR labels runs on pull_request: GitHub now restricts pull_request_target on public repositories
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
