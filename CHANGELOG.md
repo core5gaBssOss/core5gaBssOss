@@ -65,6 +65,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- Charging: no more false CDR sequence-gap alarms, and an SMF session's charging Updates reach the
+  CHF in order. The CHF's gap check now flushes its CDR batch first and runs only at Release; the
+  SMF sends each session's Nchf_ConvergedCharging_Update requests one at a time, numbering them as
+  they are sent, instead of one racing thread per usage report
+  ([ADR-0668](docs/decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md)).
 - Build: a machine with a cold vcpkg cache can install onnxruntime again, whose source repository
   on GitHub now answers 404. mastermindAI serves its vcpkg binary cache read-only over the tailnet;
   self-hosted CI (`VCPKG_SHARED_CACHE` repository variable) and `make lab-build`/`lab-build-fast`

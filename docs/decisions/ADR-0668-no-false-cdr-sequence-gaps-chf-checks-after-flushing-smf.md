@@ -1,0 +1,92 @@
+## ADR-0668: No false CDR sequence gaps: CHF checks after flushing, SMF sends each session's Updates in order
+
+**Date:** 2026-12-04. **Status:** Proposed.
+
+**Context.** The 1-UE traffic run on mastermind-007 (2026-12-04, 08:52-08:54Z) produced 856
+`Nchf_ConvergedCharging_Update` CDRs for one session. The CHF logged:
+
+> CDR sequence gap detected for ChargingDataRef=chg-3 -- missing invocationSequenceNumber(s): 710
+
+three times, and the same for 725 twice. Each Update carries an `invocationSequenceNumber`
+(`ChargingDataRequest`, `TS32291_Nchf_ConvergedCharging.yaml`, type `Uint32`). The CHF checks that a
+session's numbers are contiguous, because a hole means a charging record never reached the CDR
+store. The point of the 10M-CDR run is to show that none are lost, so a false alarm here is as bad
+as a missed one.
+
+There were two causes, one in each NF.
+
+1. **CHF: the gap check did not see unflushed rows.** `CdrWriter` batches rows (ADR-0338) and
+   `detect_gaps` queried Doris only. A sequence number still in the batch was reported missing.
+   The check also ran on every Update, reading the session's whole sequence history from Doris
+   while holding the writer's lock. Every CDR write waited behind it, and the query grew with the
+   session.
+2. **SMF: a session's Updates raced each other.** Every Sx Session Report started its own detached
+   thread. The `invocationSequenceNumber` was allocated on the PFCP thread, but the Updates were
+   sent from those threads in whatever order they ran. So numbers could reach the CHF out of order.
+   Also, an older Update's response could re-arm the URR after a newer one. That put back a volume
+   threshold the session had already passed, and the UPF reported again almost at once.
+
+**Decision.**
+
+1. **CHF.** `CdrWriter::detect_gaps` flushes the pending batch before it queries Doris, under the
+   same lock, so it sees every row this CHF has written. The per-Update gap check is removed. The
+   Release check stays: the session is over, so its numbers must be contiguous, and it raises the
+   existing P12 alarm (ADR-0282) and the `cdr_sequence_gap` counter.
+2. **SMF.** Usage-report N40 work runs on `smf::ChargingUpdateQueue`
+   (`nfs/smf/src/charging_update_queue.hpp`):
+   - a ChargingDataRef always hashes to the same worker, and a worker runs its tasks one at a time
+     in arrival order;
+   - the `invocationSequenceNumber` is allocated inside the task, when the Update is sent, so the
+     numbers follow send order;
+   - the URR is re-armed from inside the same task, so re-arms happen in order;
+   - different sessions run in parallel on 8 workers.
+   The Release path waits up to 5 s for the session's queued Updates (`wait_idle`) before sending
+   the Release, so the Release carries the last number.
+
+Disclosed limits:
+
+- **Bounded queue.** Each worker holds at most 65,536 queued reports. Beyond that a report is
+  logged at error level and not sent to the CHF: that usage is then not charged, and the CHF will
+  see a gap at Release. The 8 workers and the 65,536 bound are resource limits, not 3GPP values,
+  and they are not yet configuration.
+- **Release does not wait forever.** If a session's Updates are still queued after 5 s, the Release
+  goes anyway, with a warning. The late Updates then reach a released ChargingDataRef and get 404.
+- **One session's Updates are serial.** A slow CHF response delays that session's next Update, and
+  every session hashed to the same worker. This is the price of ordering.
+- **Gaps across CHF instances.** The flush covers only this CHF's own batch. With several CHF
+  instances writing one session (not the case in this lab), a row in another instance's batch can
+  still look missing until it flushes.
+- **The Update rate per MB is not addressed here.** The 1-UE run saw one Update per ~3.9 KB against
+  a 10,000-octet grant. Out-of-order URR re-arms are a plausible cause, and this change removes
+  them, but that is not yet measured.
+
+**Rejected alternatives.**
+
+- *Keep the per-Update check and just flush first.* It would stop the false alarms, but each Update
+  would still flush a batch and run a growing Doris query under the writer's lock, defeating the
+  batching ADR-0338 introduced for throughput.
+- *Allocate the sequence number on the PFCP thread and reorder at the CHF.* The CHF cannot tell a
+  late Update from a lost one without waiting, and the URR re-arm race in the SMF would remain.
+- *One SMF thread for all charging work.* Ordered, but it serializes every session behind every
+  other one; the load run needs thousands of sessions in parallel.
+- *A mutex per ChargingDataRef held across the detached thread's HTTP call.* Threads waiting on the
+  same mutex are not woken in arrival order, so ordering would not be guaranteed, and the
+  thread-per-report count would still be unbounded.
+
+**Verified** (2026-12-04, this branch):
+
+- `CdrGapDetection.SeesUnflushedRowsAndStillReportsARealHole` in
+  `tests/integration/test_cdr_retention.cpp` ran against a real Doris (apache/doris all-in-one,
+  local). Rows 1, 2, 4 are flushed and 3 sits in the batch: no gap may be reported. Then 6 is
+  written without 5: exactly `{5}` must be reported. It fails without the flush ("sequence 3 was
+  written, only not yet flushed, and was reported missing") and passes with it.
+- `SmfChargingUpdateQueue.*` (4 tests) in `tests/integration/test_smf_charging_update_queue.cpp`:
+  one session's 200 tasks run in order and never concurrently; 64 sessions run in parallel;
+  `wait_idle` waits for a session's queued work; the bound refuses the excess, and a throwing task
+  does not stop its worker. Passed 5 runs in a row, plain and under ThreadSanitizer (no reports).
+  The test exercises the queue alone; the old thread-per-report code had no unit to test, so it
+  cannot be shown failing against it.
+- `nfs/smf/src/main.cpp` and `nfs/chf/src/main.cpp` compile (syntax-only). The full build and
+  ctest are CI's first run.
+- Not yet verified: the absence of gap alarms on the mastermind-007 load run, and the Update rate
+  per MB there. That is the real check.

@@ -621,7 +621,8 @@
   "ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md",
   "ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md",
   "ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md",
-  "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md"
+  "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md",
+  "ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md"
  ],
  "split_commit": "0530e4f"
 }
