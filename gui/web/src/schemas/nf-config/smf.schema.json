@@ -73,6 +73,9 @@
     "charging_update_queue_bound": {
       "type": "integer"
     },
+    "charging_update_retries": {
+      "type": "integer"
+    },
     "ue_ipv4_pools": {
       "type": "object",
       "additionalProperties": false,

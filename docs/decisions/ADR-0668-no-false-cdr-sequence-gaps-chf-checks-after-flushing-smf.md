@@ -96,3 +96,30 @@ Disclosed limits:
   ctest are CI's first run.
 - Not yet verified: the absence of gap alarms on the mastermind-007 load run, and the Update rate
   per MB there. That is the real check.
+
+**Addendum (2026-12-04, 23:10 IST): a failed Update no longer stops the session's charging.** The
+mastermind-007 L2 run (500 UEs, batched CHF) found 238 of 448 traffic-sending sessions charged
+only once. During the attach burst 241 Updates timed out ("could not reach CHF ... Timeout was
+reached"). The task then returned without re-arming the URR. The UPF had already latched that
+crossing, so it never reported again, and the session was never charged again.
+
+Now:
+
+- An Update with no answer is retried up to `charging_update_retries` times (config/smf.json,
+  default 3), with backoff of 500 ms, 1 s and 2 s. Each retry carries the same
+  `invocationSequenceNumber` and sets `retransmissionIndicator` (ChargingDataRequest,
+  TS32291_Nchf_ConvergedCharging.yaml).
+- If every attempt fails, the URR is re-armed one octet above the reported usage. The next packet
+  then causes a new report, and the Update it triggers carries the usage since. The SMF grants no
+  volume on the CHF's behalf.
+
+Disclosed limits:
+
+- **Retries block the worker.** Up to 3.5 s per failed Update. Other sessions hashed to that
+  worker wait.
+- **A retried Update can be charged twice.** If the CHF did process the first attempt and only the
+  answer was lost, the retry writes a second CDR row with the same sequence number. The CHF does
+  not deduplicate on `retransmissionIndicator`.
+- **A sequence number can be used up.** When all attempts fail, that number is consumed, and the
+  Release check reports it as a gap. That is a real signal: that Update never reached the CHF.
+- **Not unit-tested.** Covered by syntax-only compilation and the next mastermind-007 run.
