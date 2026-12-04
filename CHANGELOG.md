@@ -65,6 +65,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- CI: two runners on one machine no longer rebuild each other's asn1c. The setup scripts build into
+  the canonical shared `build-tools` path under a `flock`; before, each runner saw the other's build
+  as foreign and deleted it, sometimes mid-build ([ADR-0664](docs/decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md)).
 - Charging: no more false CDR sequence-gap alarms, and an SMF session's charging Updates reach the
   CHF in order. The CHF's gap check now flushes its CDR batch first and runs only at Release; the
   SMF sends each session's Nchf_ConvergedCharging_Update requests one at a time, numbering them as
