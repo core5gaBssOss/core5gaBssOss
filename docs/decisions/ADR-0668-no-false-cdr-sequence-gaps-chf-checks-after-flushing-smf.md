@@ -39,16 +39,22 @@ There were two causes, one in each NF.
    - the `invocationSequenceNumber` is allocated inside the task, when the Update is sent, so the
      numbers follow send order;
    - the URR is re-armed from inside the same task, so re-arms happen in order;
-   - different sessions run in parallel on 8 workers.
+   - different sessions run in parallel on `charging_update_workers` workers (config/smf.json,
+     default 64, clamped to 1-1024).
    The Release path waits up to 5 s for the session's queued Updates (`wait_idle`) before sending
    the Release, so the Release carries the last number.
 
 Disclosed limits:
 
-- **Bounded queue.** Each worker holds at most 65,536 queued reports. Beyond that a report is
-  logged at error level and not sent to the CHF: that usage is then not charged, and the CHF will
-  see a gap at Release. The 8 workers and the 65,536 bound are resource limits, not 3GPP values,
-  and they are not yet configuration.
+- **Bounded queue.** Each worker holds at most `charging_update_queue_bound` queued reports
+  (default 65,536). Beyond that a report is logged at error level and not sent to the CHF: that
+  usage is then not charged, and the CHF will see a gap at Release. Both are resource limits, not
+  3GPP values.
+- **Throughput is at most workers / CHF latency.** Each worker waits for the CHF's answer before
+  its next Update. The first version had 8 fixed workers; the mastermind-007 500-UE run
+  (2026-12-04 20:02 IST) measured ~840 ms per Update inside an unbatched CHF (`cdr_batch_size` 1,
+  one Doris INSERT per CDR), so the run was capped at ~8 CDR/s. The worker count is now
+  configuration, default 64. The CHF latency itself is the larger lever: ADR-0338 batching.
 - **Release does not wait forever.** If a session's Updates are still queued after 5 s, the Release
   goes anyway, with a warning. The late Updates then reach a released ChargingDataRef and get 404.
 - **One session's Updates are serial.** A slow CHF response delays that session's next Update, and
