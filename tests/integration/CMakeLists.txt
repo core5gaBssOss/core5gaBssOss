@@ -604,15 +604,19 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(libbpf REQUIRED IMPORTED_TARGET libbpf)
 pkg_check_modules(libcap REQUIRED IMPORTED_TARGET libcap)
 find_package(spdlog CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED) # ADR-0661: usage_exposure.cpp
 # ADR-0645: the userspace downlink's pure logic (downlink.cpp) is tested here too, same reasons.
 add_executable(upf_datapath_internal_tests test_upf_datapath_internal.cpp test_upf_downlink.cpp
     test_upf_usage_meter.cpp test_upf_uplink.cpp test_upf_measurements.cpp
+    test_upf_usage_exposure.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/datapath.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp)
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_exposure.cpp)
 target_include_directories(upf_datapath_internal_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/upf/src)
 target_link_libraries(upf_datapath_internal_tests PRIVATE
-    PkgConfig::libbpf PkgConfig::libcap spdlog::spdlog GTest::gtest GTest::gtest_main)
+    PkgConfig::libbpf PkgConfig::libcap spdlog::spdlog nlohmann_json::nlohmann_json
+    GTest::gtest GTest::gtest_main)
 target_compile_definitions(upf_datapath_internal_tests PRIVATE
     GTPU_BPF_OBJ_PATH="unused-by-this-test")
 gtest_discover_tests(upf_datapath_internal_tests PROPERTIES TIMEOUT 60)

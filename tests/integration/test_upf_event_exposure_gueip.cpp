@@ -222,3 +222,60 @@ TEST(UpfGetUeIpInfoIntegration, SearchUeIpInfoReturnsHonestlyEmptyResult) {
     // nfs/smf, nfs/amf, nfs/nrf) -- it's a real bootstrap-security alternative
     // (`security: [{}, oAuth2ClientCredentials:[...]]`), not tested again per-NF here.
 }
+
+// ADR-0661: USER_DATA_USAGE_MEASURES through the real UPF binary. A subscription that names no
+// session (no ueIpAddress) is refused with the member in invalidParams; one that does is created
+// and, since no PFCP session exists for that UE IP here, its immediate report is left out of the
+// 201 (there is nothing measured to report) rather than sent as zeros.
+TEST(UpfEventExposureIntegration, UserDataUsageMeasuresNeedsAUeIpAndReportsOnlyWhatIsMeasured) {
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    nf_test::SpawnedProcess upf(UPF_PATH);
+    ASSERT_GT(upf.pid(), 0) << "failed to fork upf";
+
+    auto client = make_client();
+    ASSERT_TRUE(wait_reachable(
+        client, "https://127.0.0.1:7796/nupf-ee/v1/ee-subscriptions/nonexistent", "DELETE", 50))
+        << "upf never became reachable";
+    const std::string token = fetch_token(client, "nupf-ee");
+    ASSERT_FALSE(token.empty()) << "failed to obtain OAuth2 token from nrf";
+
+    json sub = make_subscription_body("corr-usage");
+    sub["eventList"] = json::array({json{{"type", "USER_DATA_USAGE_MEASURES"},
+                                         {"immediateFlag", true},
+                                         {"measurementTypes", json::array({"VOLUME_MEASUREMENT"})},
+                                         {"granularityOfMeasurement", "PER_SESSION"}}});
+
+    sbi_core::http2::ClientRequest create_req;
+    create_req.method = "POST";
+    create_req.url = "https://127.0.0.1:7796/nupf-ee/v1/ee-subscriptions";
+    create_req.headers.emplace("content-type", "application/json");
+    create_req.headers.emplace("authorization", "Bearer " + token);
+    create_req.body = json{{"subscription", sub}}.dump();
+    auto refused = client.send(create_req);
+    ASSERT_TRUE(refused.has_value());
+    EXPECT_EQ(refused->status, 400) << refused->body;
+    const auto problem = json::parse(refused->body);
+    EXPECT_EQ(problem.value("cause", ""), "OPTIONAL_IE_INCORRECT");
+    ASSERT_TRUE(problem.contains("invalidParams"));
+    EXPECT_EQ(problem["invalidParams"].at(0).at("param"), "/subscription/ueIpAddress");
+
+    sub["ueIpAddress"] = json{{"ipv4Addr", "10.45.0.7"}};
+    create_req.body = json{{"subscription", sub}}.dump();
+    auto created = client.send(create_req);
+    ASSERT_TRUE(created.has_value());
+    ASSERT_EQ(created->status, 201) << created->body;
+    const auto created_json = json::parse(created->body);
+    EXPECT_FALSE(created_json.contains("reportList")) << created->body;
+    const auto sub_id = created_json.at("subscriptionId").get<std::string>();
+
+    sbi_core::http2::ClientRequest delete_req;
+    delete_req.method = "DELETE";
+    delete_req.url = "https://127.0.0.1:7796/nupf-ee/v1/ee-subscriptions/" + sub_id;
+    delete_req.headers.emplace("authorization", "Bearer " + token);
+    auto deleted = client.send(delete_req);
+    ASSERT_TRUE(deleted.has_value());
+    EXPECT_EQ(deleted->status, 204);
+}
