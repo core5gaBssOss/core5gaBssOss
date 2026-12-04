@@ -72,6 +72,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- Product catalog: a `prodSpecCharValueUse` without `id` is accepted, as TMF620 v4.1.0 allows
+  (no required properties on that schema); before, the catalog rejected TMF620-valid offerings
+  ([ADR-0671](docs/decisions/ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md)).
 - CI: two runners on one machine no longer rebuild each other's asn1c. The setup scripts build into
   the canonical shared `build-tools` path under a `flock`; before, each runner saw the other's build
   as foreign and deleted it, sometimes mid-build ([ADR-0664](docs/decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md)).

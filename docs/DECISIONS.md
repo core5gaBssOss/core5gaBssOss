@@ -626,6 +626,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0660](decisions/ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md) SMF downlink data paging trigger: buffering on at AN release, Downlink Data Report to N1N2MessageTransfer, re-activation on Service Request
 - [0663](decisions/ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md) Shared read-only vcpkg binary cache over the tailnet, so a cold machine installs onnxruntime without its now-unreachable source
 - [0664](decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md) asn1c setup builds into the canonical shared build-tools path under a lock, so two runners on one machine stop rebuilding each other's asn1c
+- [0671](decisions/ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md) TMF620 ProductSpecificationCharacteristicValueUse id is optional, as the spec defines it
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

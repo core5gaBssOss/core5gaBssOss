@@ -251,3 +251,6 @@ blocked cold-cache builds, including the Docker lab build for the UERANSIM load 
 mastermindAI's vcpkg binary cache read-only over the tailnet to CI and the Docker lab builds.
 Update 2026-12-04, v0.3.0 CI: the recurring asn1c cache race between the two mastermindAI runners
 is fixed in the setup scripts (ADR-0664).
+
+Update 2026-12-04, E2E CDR run: the run's catalog provisioning found the product catalog requiring a
+`prodSpecCharValueUse.id` that TMF620 does not. ADR-0671 makes it optional.

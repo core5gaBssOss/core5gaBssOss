@@ -101,7 +101,7 @@ Every major area of the project, with what is built and what is already in the p
 | SBI framework | 3 — BSF, NRF, SCP | 0 | — | ✅ Built |
 | Interconnect and data network (N32 · N6) | 2 — SEPP, Roaming | 0 | — | ✅ Built |
 | Charging (CHF · Gy · CAP) | 4 — Diameter, SS7 stack, CAMEL / CAP, CHF | 0 | — | ✅ Built |
-| BSS/OSS — TM Forum | 4 — Product Catalog, Balance Mgmt, Subscriber Mgmt, Provisioning | 0 | ADR-0553 | ✅ Built |
+| BSS/OSS — TM Forum | 4 — Product Catalog, Balance Mgmt, Subscriber Mgmt, Provisioning | 0 | ADR-0553 | ✅ Built 2026-12-04: product catalog accepts a `prodSpecCharValueUse` without `id`, as TMF620 allows (ADR-0671). |
 | Data stores | 4 — Apache Kafka, Apache Doris, PostgreSQL ×3, Valkey | 0 | — | ✅ Built |
 | AI plane | 9 — MFAF, DCCF, ADRF, Feature store, Training sidecar, ONNX Runtime, MCP server, NWDAF · AnLF, NWDAF · MTLF | 1 — Agents | — | ✅ Built + 🕒 extensions Already in Pipeline |
 | Operations (observability · GUI · OAM) | 2 — OpenTelemetry, Operator GUI | 1 — OAM / media | ADR-0547 | ✅ Built + 🕒 extensions Already in Pipeline |
