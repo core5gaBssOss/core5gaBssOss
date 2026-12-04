@@ -619,7 +619,8 @@
   "ADR-0657-pfcp-ue-ip-address-ie-in-full-ipv6-address-ipv4v6-and-the.md",
   "ADR-0654-upf-ts-28-552-n3-n6-and-n4-measurements-from-the-datapath.md",
   "ADR-0655-smf-pdu-session-types-ipv6-and-ipv4v6-type-selection-64.md",
-  "ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md"
+  "ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md",
+  "ADR-0740-simulated-oam-performance-data-source-for-nwdaf-group-c-ts.md"
  ],
  "split_commit": "0530e4f"
 }
