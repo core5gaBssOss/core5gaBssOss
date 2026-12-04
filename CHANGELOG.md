@@ -16,6 +16,13 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   refused 400 OPTIONAL_IE_INCORRECT. The UPF input of NWDAF UE Communication analytics. A session
   without a URR has nothing to report
   ([ADR-0661](docs/decisions/ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md)).
+- SMF: its part of the network triggered service request for downlink data (TS 23.502 4.2.3.3,
+  4.2.6, 4.2.3.2). UpdateSMContext `upCnxState` DEACTIVATED turns downlink buffering on at the UPF
+  (Update FAR, BUFF+NOCP); a PFCP Downlink Data Report leads to an N1N2MessageTransfer with the N2
+  SM information; an unreachable UE or an N1N2TransferFailure notification discards the buffer
+  (Apply Action DROP); ACTIVATING returns the N2 SM information. No UPF sends a Downlink Data
+  Report yet and the AMF does not send DEACTIVATED/ACTIVATING, so it runs only in a test with a
+  scripted UPF ([ADR-0660](docs/decisions/ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md)).
 - NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
   the Area of Interest over the target period is computed from the same AMF location reports
   UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types
