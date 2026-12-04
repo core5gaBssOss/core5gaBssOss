@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- UPF: Nupf_EventExposure USER_DATA_USAGE_MEASURES. A subscription naming the session by
+  `ueIpAddress` gets one-time or periodic NotificationData with the URR's total, uplink and
+  downlink volumes (and the 201 `reportList` for `immediateFlag`); what the UPF cannot measure is
+  refused 400 OPTIONAL_IE_INCORRECT. The UPF input of NWDAF UE Communication analytics. A session
+  without a URR has nothing to report
+  ([ADR-0661](docs/decisions/ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md)).
 - SMF: Nsmf_EventExposure delivers PDU_SES_EST and PDU_SES_REL, and relays a UPF_EVENT
   subscription for a SUPI to the Nupf_EventExposure of each of its sessions' UPFs (found through the
   NRF), so the UPF notifies the consumer directly (TS 23.502 4.15.4.5.2); withdrawn at release and
