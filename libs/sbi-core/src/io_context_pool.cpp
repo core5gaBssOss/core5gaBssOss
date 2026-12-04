@@ -5,6 +5,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -102,7 +103,18 @@ void run_multi_threaded(boost::asio::io_context& ioc) {
     // every buffered CDR; a graceful drain is the better answer whenever someone needs it.
     stop_on_shutdown_signal(ioc);
 
-    const unsigned int worker_count = std::max(2u, std::thread::hardware_concurrency());
+    // ADR-0670: SBI_WORKER_THREADS overrides the default of one thread per core. Handlers block on
+    // outbound SBI and database calls, so an NF whose handlers mostly wait (the CHF under load:
+    // ~82 Updates/s on the mastermind-007 500-UE run, CPU not saturated) needs more threads than
+    // cores. Clamped to 2..1024; anything unparseable keeps the default.
+    unsigned int worker_count = std::max(2u, std::thread::hardware_concurrency());
+    if (const char* env = std::getenv("SBI_WORKER_THREADS"); env != nullptr && *env != '\0') {
+        char* end = nullptr;
+        const unsigned long requested = std::strtoul(env, &end, 10);
+        if (end != nullptr && *end == '\0' && requested > 0) {
+            worker_count = static_cast<unsigned int>(std::clamp(requested, 2UL, 1024UL));
+        }
+    }
 
     std::vector<std::thread> workers;
     workers.reserve(worker_count - 1);
