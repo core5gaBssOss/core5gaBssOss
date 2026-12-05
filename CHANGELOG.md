@@ -47,6 +47,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   each granularity period and requested RAN UE throughput threshold (`ranUeThrouThds`), optionally
   per S-NSSAI or 5QI, it reports the NR cells whose collected throughput was below it. The input is
   the simulated OAM data; retainability and end-to-end delay thresholds are not computed.
+- NWDAF: USER_DATA_CONGESTION statistics (TS 23.288 6.8, ADR-0743) on Nnwdaf_AnalyticsInfo and
+  Nnwdaf_EventsSubscription: a user-plane congestion level per cell and granularity period
+  (optionally per S-NSSAI), from the collected cell throughput. The level comes from operator-
+  configured throughput bands, because TS 29.520 gives `congLevel` no scale. The input is the
+  simulated OAM data.
 - NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
   the Area of Interest over the target period is computed from the same AMF location reports
   UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types

@@ -132,6 +132,7 @@
 #include "qos_sustainability.hpp"
 #include "subscription_store.hpp"
 #include "training_executor.hpp"
+#include "user_data_congestion.hpp"
 #include "vfl_subscription_store.hpp"
 
 using json = nlohmann::json;
@@ -357,6 +358,10 @@ struct Analytics {
     std::vector<sbi_gen::Snssai> quota_slices; // the same slices, for the NSACF eventFilter
     // TS 29.536 SACEvent.notificationPeriod for those collections; required with slice_quotas.
     std::int64_t nsacf_report_period_seconds = 0;
+    // ADR-0742/0743: the OAM-measured cells, and the throughput-to-congestion-level mapping
+    // USER_DATA_CONGESTION uses (absent: that analytic is not computed).
+    std::vector<nwdaf::OamCell> oam_cells;
+    std::optional<nwdaf::UserDataCongestionConfig> user_data_congestion;
 };
 
 // One collected NRF NotificationData (TS 29.510 6.1.6.2.x) as an NF-status observation: the
@@ -717,6 +722,39 @@ compute(const std::string& event_id,
         return data;
     }
 
+    if (event_id == sbi_gen::NwdafEvent::USER_DATA_CONGESTION && cfg.user_data_congestion) {
+        // TS 23.288 6.8 (ADR-0743): the collected OAM cell throughput (ADR-0741) as a
+        // configured congestion level, per cell and granularity period of the target period.
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> records;
+        for (const auto& e : collected.events(nwdaf::kOamPmSource, p.window_start, p.now)) {
+            records.push_back(e.event);
+        }
+        nwdaf::UserDataCongestionQuery q;
+        if (filter) {
+            q.snssais = filter->snssais;
+            q.area = filter->networkArea;
+            if (filter->userDataConReqs && !filter->userDataConReqs->empty()) {
+                const auto& r = filter->userDataConReqs->front();
+                if (r.orderCriterion) {
+                    q.order_criterion = r.orderCriterion->value;
+                }
+                if (r.orderDirection) {
+                    q.order_direction = r.orderDirection->value;
+                }
+            }
+        }
+        q.from = p.from;
+        q.to = p.to;
+        q.max_objects = p.max_objects;
+        auto infos =
+            nwdaf::user_data_congestion(records, cfg.oam_cells, *cfg.user_data_congestion, q);
+        if (!infos.empty()) {
+            data.userDataCongInfos = std::move(infos);
+        }
+        return data;
+    }
+
     return std::nullopt; // an analytic this NWDAF does not compute
 }
 
@@ -894,6 +932,10 @@ int main() {
     if (qos_sustainability_direction != "DL" && qos_sustainability_direction != "UL") {
         nf_config::fatal("nwdaf: qos_sustainability_direction must be DL or UL");
     }
+    auto udc_cfg = nwdaf::parse_user_data_congestion_config(config);
+    if (!udc_cfg.has_value()) {
+        nf_config::fatal("nwdaf: " + udc_cfg.error());
+    }
     const auto dccf_base =
         nf_config::require<std::string>(config, "dccf_base_url", "NWDAF_DCCF_BASE_URL");
     const auto collection_cfg = config.at("data_collection");
@@ -1020,6 +1062,10 @@ int main() {
     }
 
     Analytics analytics;
+    analytics.oam_cells = oam_cells;
+    if (oam_pm_base) { // ADR-0743: only with the OAM collection it reads
+        analytics.user_data_congestion = *udc_cfg;
+    }
     analytics.default_nf_types =
         nf_config::require<std::vector<std::string>>(config, "nf_load_default_nf_types");
     analytics.thresholds.sigma_threshold = nf_config::require<double>(
@@ -1496,7 +1542,8 @@ int main() {
                         : "analytics ID '" + ev->second +
                               "' is not computed by this NWDAF (NF_LOAD, "
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
-                              "UE_MOBILITY, NETWORK_PERFORMANCE; QOS_SUSTAINABILITY on "
+                              "UE_MOBILITY, NETWORK_PERFORMANCE, USER_DATA_CONGESTION when "
+                              "OAM collection is configured; QOS_SUSTAINABILITY on "
                               "subscriptions)";
                 return sbi_core::http2::problem_response(404, "Not Found", why, std::nullopt);
             }
@@ -1526,6 +1573,21 @@ int main() {
         -> std::optional<sbi_core::http2::Response> {
         for (std::size_t i = 0; i < sub.eventSubscriptions.size(); ++i) {
             const auto& es = sub.eventSubscriptions[i];
+            if (es.event.value == sbi_gen::NwdafEvent::USER_DATA_CONGESTION) {
+                // ADR-0743: congThresholds compare congLevel only.
+                if (const auto why = nwdaf::user_data_congestion_request_error(es)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        *why,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) +
+                                                                      "/congThresholds"),
+                                                   *why)});
+                }
+                continue;
+            }
             if (es.event.value == sbi_gen::NwdafEvent::QOS_SUSTAINABILITY) {
                 // ADR-0742: RAN UE throughput thresholds only.
                 if (const auto why = nwdaf::qos_sustainability_request_error(es)) {
@@ -2567,6 +2629,47 @@ int main() {
                 note.eventNotifications =
                     std::vector<sbi_gen::EventNotification_Nnwdaf_EventsSubscription>();
                 for (const auto& es : sub.eventSubscriptions) {
+                    if (es.event.value == sbi_gen::NwdafEvent::USER_DATA_CONGESTION &&
+                        analytics.user_data_congestion) {
+                        // ADR-0743 (TS 23.288 6.8): as the AnalyticsInfo answer, plus the
+                        // subscription's congThresholds (report where a level is reached) and
+                        // userDataConOrderCri. No OAM data: UNAVAILABLE_DATA; nothing reached:
+                        // no entry.
+                        const auto p = target_period(es.extraReportReq, collected.window());
+                        std::vector<json> records;
+                        for (const auto& e :
+                             collected.events(nwdaf::kOamPmSource, p.window_start, p.now)) {
+                            records.push_back(e.event);
+                        }
+                        sbi_gen::EventNotification_Nnwdaf_EventsSubscription uc;
+                        uc.event = es.event;
+                        uc.timeStampGen =
+                            sbi_core::format_rfc3339(std::chrono::system_clock::now());
+                        if (records.empty()) {
+                            sbi_gen::NwdafFailureCode fc;
+                            fc.value = sbi_gen::NwdafFailureCode::UNAVAILABLE_DATA;
+                            uc.failNotifyCode = fc;
+                            note.eventNotifications->push_back(std::move(uc));
+                            continue;
+                        }
+                        nwdaf::UserDataCongestionQuery q;
+                        q.snssais = es.snssaia;
+                        q.area = es.networkArea;
+                        q.thresholds = es.congThresholds;
+                        if (es.userDataConOrderCri) {
+                            q.order_criterion = es.userDataConOrderCri->value;
+                        }
+                        q.from = p.from;
+                        q.to = p.to;
+                        q.max_objects = p.max_objects;
+                        auto infos = nwdaf::user_data_congestion(
+                            records, analytics.oam_cells, *analytics.user_data_congestion, q);
+                        if (!infos.empty()) {
+                            uc.userDataCongInfos = std::move(infos);
+                            note.eventNotifications->push_back(std::move(uc));
+                        }
+                        continue;
+                    }
                     if (es.event.value == sbi_gen::NwdafEvent::QOS_SUSTAINABILITY) {
                         // ADR-0742 (TS 23.288 6.9): the collected OAM throughput (ADR-0741)
                         // against the subscription's ranUeThrouThds. No OAM data in the period
@@ -2834,6 +2937,9 @@ int main() {
                                               sbi_gen::NwdafEvent::NETWORK_PERFORMANCE});
         if (oam_collector) { // ADR-0742: served from the OAM data, so only when it is collected
             nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::QOS_SUSTAINABILITY);
+        }
+        if (analytics.user_data_congestion) { // ADR-0743
+            nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::USER_DATA_CONGESTION);
         }
     }
     if (is_mtlf) {

@@ -9,8 +9,6 @@
 
 namespace nwdaf {
 
-namespace {
-
 using nlohmann::json;
 
 bool cell_in_area(const OamCell& cell,
@@ -35,15 +33,14 @@ bool cell_in_area(const OamCell& cell,
     return false;
 }
 
-// The (S-NSSAI, value) pairs of one throughput record the query asks about: the S-NSSAI
-// subcounters (.SNSSAI) when slices are requested, else the 5QI subcounter (.QOS) when a 5QI is,
-// else the cell total.
-std::vector<std::pair<std::optional<json>, double>> values_of(const json& record,
-                                                              const QosSustainabilityQuery& q) {
+std::vector<std::pair<std::optional<json>, double>>
+throughput_values(const json& record,
+                  const std::optional<std::vector<sbi_gen::Snssai>>& snssais,
+                  const std::optional<std::int64_t>& five_qi) {
     std::vector<std::pair<std::optional<json>, double>> out;
-    if (q.snssais && !q.snssais->empty()) {
+    if (snssais && !snssais->empty()) {
         for (const auto& s : record.value("perSnssai", json::array())) {
-            for (const auto& want : *q.snssais) {
+            for (const auto& want : *snssais) {
                 if (s.at("snssai") == json(want)) {
                     out.emplace_back(s.at("snssai"), s.at("value").get<double>());
                 }
@@ -51,9 +48,9 @@ std::vector<std::pair<std::optional<json>, double>> values_of(const json& record
         }
         return out;
     }
-    if (q.five_qi) {
+    if (five_qi) {
         for (const auto& f : record.value("perFiveQi", json::array())) {
-            if (f.at("fiveQi").get<std::int64_t>() == *q.five_qi) {
+            if (f.at("fiveQi").get<std::int64_t>() == *five_qi) {
                 out.emplace_back(std::nullopt, f.at("value").get<double>());
             }
         }
@@ -64,8 +61,6 @@ std::vector<std::pair<std::optional<json>, double>> values_of(const json& record
     }
     return out;
 }
-
-} // namespace
 
 std::optional<double> bitrate_kbps(const std::string& bitrate) {
     static const std::regex kBitRate(R"(^(\d+(\.\d+)?) (bps|Kbps|Mbps|Gbps|Tbps)$)");
@@ -130,7 +125,7 @@ qos_sustainability(const std::vector<nlohmann::json>& oam_records,
         }
         std::vector<std::pair<std::optional<json>, double>> values;
         try {
-            values = values_of(r, query);
+            values = throughput_values(r, query.snssais, query.five_qi);
         } catch (const json::exception&) {
             continue; // a malformed record is skipped, never thrown into the notifier thread
         }

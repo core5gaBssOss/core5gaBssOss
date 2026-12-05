@@ -183,6 +183,23 @@
     }
   ],
   "qos_sustainability_direction": "DL",
+  "user_data_congestion": {
+    "direction": "DL",
+    "levels": [
+      {
+        "level": 1,
+        "below": "70 Mbps"
+      },
+      {
+        "level": 2,
+        "below": "45 Mbps"
+      },
+      {
+        "level": 3,
+        "below": "20 Mbps"
+      }
+    ]
+  },
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",
