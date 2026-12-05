@@ -627,6 +627,7 @@
   "ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md",
   "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md",
   "ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md",
+  "ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md",
   "ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md",
   "ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md"
  ],

@@ -264,3 +264,5 @@ reporting with TS 28.552 NG-RAN throughput/air-interface delay and GTP delay val
 config, so the NWDAF can collect OAM data per TS 23.288 6.2.3.2. Its PM file is project-defined JSON,
 not the TS 28.550 format. The NWDAF collector and the group C analytics (6.9, 6.8, 6.18, 6.22, 6.23)
 are the next PRs; none of them is served yet.
+Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
+at about 82 Updates/s with CPU to spare. ADR-0670 makes the pool size an operator setting.
