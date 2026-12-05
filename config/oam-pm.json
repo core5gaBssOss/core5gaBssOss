@@ -1,0 +1,59 @@
+{
+  "port": 7840,
+  "sbi_bind_address": "0.0.0.0",
+  "metrics_bind_address": "0.0.0.0:9540",
+  "advertised_base_url": "https://127.0.0.1:7840",
+  "tick_interval_ms": 1000,
+  "system_dn": "SubNetwork=5gc-r19-lab",
+  "mns_root": "/3GPPManagement",
+  "mns_version": "XXX",
+  "min_granularity_seconds": 60,
+  "file_retention_seconds": 86400,
+  "random_seed": 19,
+  "max_jobs": 64,
+  "max_subscriptions": 16,
+  "measured_objects": [
+    {
+      "dn": "SubNetwork=5gc-r19-lab,ManagedElement=gnb-1,GNBDUFunction=1,NRCellDU=1",
+      "ioc": "NRCellDU",
+      "scale": 1.0,
+      "five_qis": [{"five_qi": 9, "factor": 1.0}, {"five_qi": 7, "factor": 0.4}],
+      "snssais": [{"sst": 1, "sd": "000001", "factor": 1.0}, {"sst": 2, "sd": "000001", "factor": 0.5}]
+    },
+    {
+      "dn": "SubNetwork=5gc-r19-lab,ManagedElement=gnb-1,GNBDUFunction=1,NRCellDU=2",
+      "ioc": "NRCellDU",
+      "scale": 0.6,
+      "five_qis": [{"five_qi": 9, "factor": 1.0}],
+      "snssais": [{"sst": 1, "sd": "000001", "factor": 1.0}]
+    },
+    {
+      "dn": "SubNetwork=5gc-r19-lab,ManagedElement=upf-1,UPFFunction=1,EP_N3=1",
+      "ioc": "EP_N3",
+      "scale": 1.0,
+      "five_qis": [{"five_qi": 9, "factor": 1.0}, {"five_qi": 7, "factor": 0.8}],
+      "snssais": [{"sst": 1, "sd": "000001", "factor": 1.0}, {"sst": 2, "sd": "000001", "factor": 1.2}]
+    }
+  ],
+  "measurements": {
+    "DRB.UEThpDl": {"baseline": 85000.0, "noise_fraction": 0.1},
+    "DRB.UEThpUl": {"baseline": 22000.0, "noise_fraction": 0.1},
+    "DRB.AirIfDelayDl": {"baseline": 45.0, "noise_fraction": 0.15},
+    "DRB.AirIfDelayUl": {"baseline": 60.0, "noise_fraction": 0.15},
+    "GTP.DelayUlPsaUpfNgranMean": {"baseline": 1800.0, "noise_fraction": 0.1},
+    "GTP.DelayDlPsaUpfNgranMean": {"baseline": 1700.0, "noise_fraction": 0.1},
+    "GTP.DelayDlPsaUpfUeMean": {"baseline": 80.0, "noise_fraction": 0.1},
+    "GTP.DelayUlPsaUpfUeMean": {"baseline": 95.0, "noise_fraction": 0.1}
+  },
+  "daily_profile": [0.5, 0.4, 0.35, 0.3, 0.3, 0.4, 0.6, 0.8, 0.95, 1.0, 1.0, 1.0,
+                    1.0, 1.0, 0.95, 0.95, 1.0, 1.05, 1.1, 1.15, 1.1, 0.95, 0.8, 0.65],
+  "scenarios": [
+    {
+      "name": "cell-1-evening-congestion",
+      "dn_contains": "NRCellDU=1",
+      "start": "19:00",
+      "end": "19:30",
+      "multipliers": {"DRB.UEThpDl": 0.3, "DRB.UEThpUl": 0.4, "DRB.AirIfDelayDl": 4.0, "DRB.AirIfDelayUl": 3.0}
+    }
+  ]
+}
