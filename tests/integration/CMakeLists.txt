@@ -635,3 +635,14 @@ add_executable(lab_smoke_tests test_lab_smoke.cpp ngap_test_gnb.cpp ue_nas_drive
 target_link_libraries(lab_smoke_tests PRIVATE
     sbi_core ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
     GTest::gtest GTest::gtest_main)
+
+# ADR-0740: the SIMULATED OAM performance-data source (simulators/oam-pm). Service tests with a
+# fake clock, its routes on an in-process HTTP/2 server, and the real binary on ports 28771-28772.
+add_executable(oam_pm_simulator_tests test_oam_pm_simulator.cpp)
+target_link_libraries(oam_pm_simulator_tests PRIVATE oam_pm_core GTest::gtest GTest::gtest_main)
+add_dependencies(oam_pm_simulator_tests oam-pm)
+target_compile_definitions(oam_pm_simulator_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    OAM_PM_PATH="$<TARGET_FILE:oam-pm>"
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json")
+gtest_discover_tests(oam_pm_simulator_tests PROPERTIES TIMEOUT 90)
