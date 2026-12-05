@@ -117,6 +117,35 @@
     "min_report_interval_seconds": 60
   },
   "smf_base_url": "https://smf:7779",
+  "oam_pm_base_url": "https://oam-pm:7840",
+  "oam_pm": {
+    "mns_root": "/3GPPManagement",
+    "mns_version": "XXX",
+    "jobs": [
+      {
+        "iOCName": "NRCellDU",
+        "measurementCategoryList": [
+          "DRB.UEThpDl",
+          "DRB.UEThpUl",
+          "DRB.AirIfDelayDl",
+          "DRB.AirIfDelayUl"
+        ],
+        "granularityPeriod": 900,
+        "reportingPeriod": 900
+      },
+      {
+        "iOCName": "EP_N3",
+        "measurementCategoryList": [
+          "GTP.DelayUlPsaUpfNgranMean",
+          "GTP.DelayDlPsaUpfNgranMean",
+          "GTP.DelayDlPsaUpfUeMean",
+          "GTP.DelayUlPsaUpfUeMean"
+        ],
+        "granularityPeriod": 900,
+        "reportingPeriod": 900
+      }
+    ]
+  },
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

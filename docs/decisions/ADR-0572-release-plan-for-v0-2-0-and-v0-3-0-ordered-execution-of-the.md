@@ -266,6 +266,9 @@ reporting with TS 28.552 NG-RAN throughput/air-interface delay and GTP delay val
 config, so the NWDAF can collect OAM data per TS 23.288 6.2.3.2. Its PM file is project-defined JSON,
 not the TS 28.550 format. The NWDAF collector and the group C analytics (6.9, 6.8, 6.18, 6.22, 6.23)
 are the next PRs; none of them is served yet.
+Update 2026-12-04, v0.3.0 NWDAF headline, group C input: the NWDAF collects that simulated OAM data
+per TS 23.288 6.2.3.2 into its `oam_pm` collection timeline (ADR-0741, open PR, stacked on ADR-0740).
+The group C analytics that read it are next.
 Update 2026-12-04, v0.3.0 E2E: the first UERANSIM pilot (mastermind-007) found that the AMF never sent
 Initial Context Setup, so no gNB UE context and no user plane. ADR-0665 sends the Registration
 Accept in it, with KgNB.

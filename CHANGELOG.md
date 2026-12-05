@@ -28,6 +28,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   file listing and HTTPS download), generated from the R19 SA5 YAML into the new `libs/sa5-generated`.
   The values are TS 28.552 NG-RAN UE throughput and air-interface delay and GTP delays, generated from
   `config/oam-pm.json`, not measured. The PM file is project-defined JSON, not the TS 28.550 format.
+- NWDAF: data collection from OAM (TS 23.288 6.2.3.2, ADR-0741). The NWDAF subscribes to TS 28.532
+  file data reporting, creates its configured TS 28.550 measurement jobs, fetches each notified file
+  from the configured OAM only, and stores one record per cell or N3 endpoint, measurement and period
+  in the `oam_pm` collection timeline. Today the OAM is the simulated source, and every record says
+  so.
 - SMF: Nsmf_EventExposure delivers PDU_SES_EST and PDU_SES_REL, and relays a UPF_EVENT
   subscription for a SUPI to the Nupf_EventExposure of each of its sessions' UPFs (found through the
   NRF), so the UPF notifies the consumer directly (TS 23.502 4.15.4.5.2); withdrawn at release and
