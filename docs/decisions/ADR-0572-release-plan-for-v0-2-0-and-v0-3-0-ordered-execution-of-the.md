@@ -254,5 +254,7 @@ is fixed in the setup scripts (ADR-0664).
 Update 2026-12-04: the E2E provisioning run found the SBI HTTP/2 server dropping connections under
 concurrent streams (overlapping TLS reads). ADR-0667 fixes it for every NF and BSS service.
 
+Update 2026-12-04, E2E CDR run: the 500-UE run found the UPF's XDP maps sized for 64 sessions, so
+most sessions were never charged, and a double usage report per quota crossing. ADR-0669 fixes both.
 Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
 at about 82 Updates/s with CPU to spare. ADR-0670 makes the pool size an operator setting.
