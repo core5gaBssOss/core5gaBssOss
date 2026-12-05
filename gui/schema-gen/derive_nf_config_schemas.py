@@ -33,7 +33,7 @@ from pathlib import Path
 
 SEARCH_ROOTS = ["nfs", "bss", "tools"]
 # Components whose directory name differs from the config file's name.
-DIR_OVERRIDES = {"oam-gui-bff": ["gui/bff"]}
+DIR_OVERRIDES = {"oam-gui-bff": ["gui/bff"], "oam-pm": ["simulators/oam-pm"]}  # ADR-0740
 # Shared readers: keys read by libraries on the NF's behalf (sbi_core::read_tps_limit).
 SHARED_SOURCES = ["libs/sbi-core/src/rate_limit.cpp", "libs/sbi-core/include/sbi_core/rate_limit.hpp"]
 
