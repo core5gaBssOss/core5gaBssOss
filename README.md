@@ -243,7 +243,7 @@ Doris. Subscribers are provisioned through the BSS provisioning API, a resumable
 | Sustained rate | about 285 CDR/s on the final build (10-minute windows: 272–308) |
 | Machine | One laptop: Intel Core i7-4800MQ (4 cores / 8 threads), 30 GB RAM, 2 TB SATA SSD. The whole core, the BSS, UERANSIM and Doris all ran on it. |
 | Software | UERANSIM v3.3.0, Apache Doris 4.1.3 |
-| NF errors | 0 in the UPF, CHF, PCF, UDM, AUSF, UDR and NRF. The AMF and SMF log only a known line: no NSACF is deployed. |
+| NF errors | 0 in the UPF, CHF, PCF, UDM, AUSF, UDR and NRF. The AMF and SMF log a known line on every registration and session, because no NSACF is deployed. The SMF also logged one OAuth2 token error at startup, before its NRF registration. |
 
 What this run does **not** show:
 
