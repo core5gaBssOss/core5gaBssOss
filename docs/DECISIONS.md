@@ -636,6 +636,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0658](decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md) PR labels runs on pull_request: GitHub now restricts pull_request_target on public repositories
 - [0670](decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md) SBI_WORKER_THREADS sizes the SBI handler thread pool, default one per core
 - [0744](decisions/ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md) Every release is qualified by a 10M-CDR UERANSIM end-to-end run with 100,000 provisioned subscribers
+- [0671](decisions/ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md) TMF620 ProductSpecificationCharacteristicValueUse id is optional, as the spec defines it
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

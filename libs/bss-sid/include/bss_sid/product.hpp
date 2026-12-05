@@ -329,7 +329,9 @@ void from_json(const nlohmann::json& j, CharacteristicValueSpecification& v);
 // characteristics on an enterprise slice offering; a future JSON-schema-driven GUI would introspect
 // exactly this structure to render dynamic configuration forms).
 struct ProductSpecificationCharacteristicValueUse {
-    std::string id;
+    // ADR-0671: optional, as in TMF620 v4.1.0 (no required properties on this schema). Requiring
+    // it rejected TMF620-valid offerings posted by the E2E load run's provisioning.
+    std::optional<std::string> id;
     std::optional<std::string> description;
     std::optional<int> maxCardinality;
     std::optional<int> minCardinality;

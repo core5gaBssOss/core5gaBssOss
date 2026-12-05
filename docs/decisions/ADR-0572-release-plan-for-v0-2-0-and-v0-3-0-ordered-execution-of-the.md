@@ -278,3 +278,5 @@ at about 82 Updates/s with CPU to spare. ADR-0670 makes the pool size an operato
 Update 2026-12-05, release qualification: ADR-0744 adds a 10M-CDR UERANSIM end-to-end run with
 100,000 provisioned subscribers to every release, from v0.3.0. The pre-v0.3.0 baseline reached
 10,008,711 CDRs with 0 sequence gaps.
+Update 2026-12-04, E2E CDR run: the run's catalog provisioning found the product catalog requiring a
+`prodSpecCharValueUse.id` that TMF620 does not. ADR-0671 makes it optional.
