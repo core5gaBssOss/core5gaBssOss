@@ -13,11 +13,16 @@
 
 namespace sbi_core {
 
+// ADR-0670: the handler thread count run_multi_threaded uses: SBI_WORKER_THREADS if it is a
+// positive integer (clamped to 2..1024), else one per core (at least 2).
+unsigned int worker_thread_count();
+
 // Runs `ioc` on a small pool of worker threads (the calling thread plus N-1 additional threads,
-// N = std::thread::hardware_concurrency(), floored at 2 so single-core/undetectable-core-count
-// environments still get at least one extra worker thread rather than silently degrading back to
-// the old single-threaded behavior). Blocks until ioc runs out of work (or is stopped), same as a
-// direct ioc.run() call would -- a drop-in replacement, just with real parallelism.
+// N = worker_thread_count(): SBI_WORKER_THREADS, else hardware_concurrency(), floored at 2 so
+// single-core/undetectable-core-count environments still get at least one extra worker thread
+// rather than silently degrading back to the old single-threaded behavior). Blocks until ioc runs
+// out of work (or is stopped), same as a direct ioc.run() call would -- a drop-in replacement, just
+// with real parallelism.
 void run_multi_threaded(boost::asio::io_context& ioc);
 
 // ADR-0353/0357: stop `ioc` when the process receives SIGTERM or SIGINT.
