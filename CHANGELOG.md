@@ -10,6 +10,13 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Every release is now qualified by a UERANSIM end-to-end run: 100,000 provisioned subscribers and
+  10M CDRs. The first run reached 10,008,711 CDRs with 0 sequence gaps, at about 285 CDR/s on one
+  laptop. The README has the measured results and what they do not show
+  ([ADR-0744](docs/decisions/ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md)).
+
+### Added
+
 - UPF: Nupf_EventExposure USER_DATA_USAGE_MEASURES. A subscription naming the session by
   `ueIpAddress` gets one-time or periodic NotificationData with the URR's total, uplink and
   downlink volumes (and the 201 `reportList` for `immediateFlag`); what the UPF cannot measure is

@@ -62,6 +62,9 @@ not implement it, and a title should not need a footnote to be true.
   it is built yet; see [R19 completeness](#r19-completeness).
 - **AI:** NWDAF analytics, and AI-assisted quota sizing in the CHF (off by default), run in-process
   with ONNX Runtime. The model advises; a deterministic engine decides.
+- **Tested end to end every release:** 100,000 provisioned subscribers and 10 million CDRs, from
+  UERANSIM phones through the core and the CHF into Doris, with 0 sequence gaps, at about 285
+  CDR/s on a single 4-core laptop ([details](#e2e-scale-test)).
 
 This is an open, Apache-2.0 reference implementation that aims at production grade. It is **not
 deployable in production yet**: [`docs/COMPLIANCE_P1_P15.md`](docs/COMPLIANCE_P1_P15.md) lists what
@@ -214,6 +217,46 @@ UDR has an HPA; moving the other NFs' state out of process is scheduled with **P
 (ADR-0284). And **P11 geo-redundancy itself is deferred** by decision. The full matrix, including a
 ranked list of what would still block a production deployment, is in
 [`docs/COMPLIANCE_P1_P15.md`](docs/COMPLIANCE_P1_P15.md).
+
+<a id="e2e-scale-test"></a>
+<h2 align="center">End-to-end scale test — every release</h2>
+
+Every release, starting with v0.3.0, is qualified by one end-to-end run on a single machine:
+**100,000 provisioned subscribers and 10 million CDRs**. The CDRs come from simulated phones
+through the real 5G core and charging path, not from a synthetic CDR generator. Each release's
+notes carry that run's measured results; nothing in this section is extrapolated.
+
+**The path under test:** UERANSIM UEs and gNBs → AMF and SMF (N1/N2/N4) → UPF (XDP datapath,
+usage reporting) → SMF → CHF (`Nchf_ConvergedCharging` over HTTP/2 with mTLS) → CDRs in Apache
+Doris. Subscribers are provisioned through the BSS provisioning API, a resumable order saga
+(ADR-0382), into the UDR and the BSS.
+
+**First run: the baseline, 2026-12-04 20:02 to 2026-12-05 17:14 IST, on a pre-v0.3.0 build** (ADR-0744)
+
+| | Measured |
+|---|---|
+| Subscribers provisioned | 100,000: 80,000 consumer (prepaid) and 20,000 enterprise (postpaid). Each has UDR authentication, subscription and policy data, plus a BSS party, account, product subscription and balance bucket. Provisioned at 126.6 orders/s, p50 50 ms, p99 199 ms. |
+| Attached at once | 500 UEs, 500 PDU sessions, 10 gNBs (UERANSIM v3.3.0); 432–482 of them carrying traffic |
+| Traffic | Uplink ICMP from every UE, 1,400-byte packets every 50 ms |
+| CDRs | 10,008,711 (4,136 Create, 10,004,575 Update) from 2,132 charging sessions; 252.9 MB in Doris |
+| Integrity | 0 sequence gaps, 0 lost rows |
+| Sustained rate | about 285 CDR/s on the final build (10-minute windows: 272–308) |
+| Machine | One laptop: Intel Core i7-4800MQ (4 cores / 8 threads), 30 GB RAM, 2 TB SATA SSD. The whole core, the BSS, UERANSIM and Doris all ran on it. |
+| Software | UERANSIM v3.3.0, Apache Doris 4.1.3 |
+| NF errors | 0 in the UPF, CHF, PCF, UDM, AUSF, UDR and NRF. The AMF and SMF log only a known line: no NSACF is deployed. |
+
+What this run does **not** show:
+
+- **The 10M is cumulative.** It built up over four rounds while bugs found by the run were fixed
+  (ADR-0668 to ADR-0672). Only the last round's rate is a capacity figure; the wall-clock time
+  to 10M is not.
+- **Simulator stability:** UERANSIM v3.3.0's gNB crashed twice under load, so 50 UEs were idle
+  for the last ~4.5 hours.
+- **Downlink:** echo replies do not reach the UE yet, so the load is uplink volume only. This is
+  under investigation.
+- **Lab settings:** CDRs are batched, so up to 1 s of them is lost if the CHF is killed; all
+  subscribers share one test K/OPc; the tariff is zero-rated.
+- **Not a production capacity claim:** this is one laptop, with no redundancy.
 
 <h2 align="center">Open-source products</h2>
 
