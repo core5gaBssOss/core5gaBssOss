@@ -16,6 +16,13 @@
 COMPOSE := docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.lab.yml
 S ?=
 
+# ADR-0663: base URL of a shared, read-only vcpkg binary cache (scripts/ci/vcpkg_cache_server.py),
+# e.g. VCPKG_SHARED_CACHE=http://<mastermindAI-tailnet-ip>:8088. Read after this host's own cache, so a
+# machine that cannot download a port's source (onnxruntime) can still install the built package.
+VCPKG_SHARED_CACHE ?=
+comma := ,
+VCPKG_BUILD_ARG := --build-arg 'VCPKG_EXTRA_BINARY_SOURCES=$(if $(VCPKG_SHARED_CACHE),;http$(comma)$(VCPKG_SHARED_CACHE)/{sha}.zip$(comma)read)'
+
 .PHONY: lab-up lab-build lab-build-fast lab-status lab-registered lab-logs lab-down lab-clean lab-config lab-config-check
 
 lab-config:
@@ -31,7 +38,7 @@ lab-up: lab-config
 	@$(MAKE) --no-print-directory lab-status
 
 lab-build: lab-config
-	$(COMPOSE) build
+	$(COMPOSE) build $(VCPKG_BUILD_ARG)
 
 # ADR-0505: the NF Dockerfiles' builder stages differ only in --target, so one builder compiles
 # every target and is passed to each image as its `builder` build context.
@@ -42,7 +49,7 @@ LAB_BUILD_JOBS ?=
 lab-build-fast: lab-config
 	python3 tools/lab/gen_shared_builder.py --builder-image $(LAB_BUILDER_IMAGE)
 	docker build -f build/lab-images/builder.Dockerfile -t $(LAB_BUILDER_IMAGE) \
-		--build-arg CMAKE_BUILD_PARALLEL_LEVEL=$(LAB_BUILD_JOBS) .
+		--build-arg CMAKE_BUILD_PARALLEL_LEVEL=$(LAB_BUILD_JOBS) $(VCPKG_BUILD_ARG) .
 	$(COMPOSE) -f build/lab-images/docker-compose.shared-builder.yml build
 
 lab-status:

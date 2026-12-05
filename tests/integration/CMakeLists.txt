@@ -84,6 +84,7 @@ add_executable(integration_tests
     test_smf_handover_n2sminfo.cpp
     test_smf_n2sminfo_dispatch.cpp
     test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
+    test_smf_dl_data_paging.cpp
     test_amf_ngap_handover.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
@@ -189,7 +190,7 @@ set_source_files_properties(test_amf_paging.cpp PROPERTIES
 target_include_directories(integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src
                                                     ${CMAKE_SOURCE_DIR}/nfs/udr/src
                                                     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src)
-target_link_libraries(integration_tests PRIVATE libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated GTest::gtest GTest::gtest_main)
+target_link_libraries(integration_tests PRIVATE libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core GTest::gtest GTest::gtest_main)
 add_dependencies(integration_tests nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp)
 target_compile_definitions(integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -542,6 +543,13 @@ target_link_libraries(sbi_tls_min_version_tests PRIVATE sbi_core GTest::gtest GT
 target_compile_definitions(sbi_tls_min_version_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_tls_min_version_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0667: the SBI HTTP/2 server under concurrent streams on one TLS connection. In-process server
+# on an ephemeral port; no NF processes.
+add_executable(sbi_server_concurrent_streams_tests test_sbi_server_concurrent_streams.cpp)
+target_link_libraries(sbi_server_concurrent_streams_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(sbi_server_concurrent_streams_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(sbi_server_concurrent_streams_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0491: two real SEPPs (PLMN 001/01 and 001/02) negotiate N32-c with TLS security and relay a
 # consumer's request to PLMN B's real NRF over N32-f. Fixed ports 7820-7823, 7777.
 add_executable(sepp_e2e_integration_tests test_sepp_e2e.cpp)
@@ -604,15 +612,19 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(libbpf REQUIRED IMPORTED_TARGET libbpf)
 pkg_check_modules(libcap REQUIRED IMPORTED_TARGET libcap)
 find_package(spdlog CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED) # ADR-0661: usage_exposure.cpp
 # ADR-0645: the userspace downlink's pure logic (downlink.cpp) is tested here too, same reasons.
 add_executable(upf_datapath_internal_tests test_upf_datapath_internal.cpp test_upf_downlink.cpp
     test_upf_usage_meter.cpp test_upf_uplink.cpp test_upf_measurements.cpp
+    test_upf_usage_exposure.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/datapath.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp)
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_exposure.cpp)
 target_include_directories(upf_datapath_internal_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/upf/src)
 target_link_libraries(upf_datapath_internal_tests PRIVATE
-    PkgConfig::libbpf PkgConfig::libcap spdlog::spdlog GTest::gtest GTest::gtest_main)
+    PkgConfig::libbpf PkgConfig::libcap spdlog::spdlog nlohmann_json::nlohmann_json
+    GTest::gtest GTest::gtest_main)
 target_compile_definitions(upf_datapath_internal_tests PRIVATE
     GTPU_BPF_OBJ_PATH="unused-by-this-test")
 gtest_discover_tests(upf_datapath_internal_tests PROPERTIES TIMEOUT 60)

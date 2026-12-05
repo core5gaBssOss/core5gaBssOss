@@ -1,0 +1,18 @@
+# ADR-0663: systemd user unit for the shared read-only vcpkg binary cache.
+# Install on the machine that holds the cache (BIND = its Tailscale IPv4):
+#   mkdir -p ~/.local/share/5gc-vcache && cp scripts/ci/vcpkg_cache_server.py ~/.local/share/5gc-vcache/
+#   sed "s/@BIND@/$(tailscale ip -4)/" scripts/ci/vcpkg-cache-server.service \
+#     > ~/.config/systemd/user/vcpkg-cache-server.service
+#   systemctl --user daemon-reload && systemctl --user enable --now vcpkg-cache-server
+#   loginctl enable-linger "$USER"   # keep it running without a login session
+[Unit]
+Description=Shared read-only vcpkg binary cache (ADR-0663)
+After=network-online.target tailscaled.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/5gc-vcache/vcpkg_cache_server.py --dir %h/.cache/5gc-ci/vcpkg-cache --bind @BIND@ --port 8088
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
