@@ -290,3 +290,7 @@ Update 2026-12-04, E2E CDR run: the run's catalog provisioning found the product
 Update 2026-12-04, v0.3.0 E2E: the first UERANSIM pilot (mastermind-007) found that the AMF never sent
 Initial Context Setup, so no gNB UE context and no user plane. ADR-0665 sends the Registration
 Accept in it, with KgNB.
+
+Update 2026-12-05, voice (ADR-0745, maintainer-approved for v0.3.0): voice over an IMS PDU
+session in two phases. Part 1 of phase 1, the PFCP SDF Filter IE and its IPFilterRule matcher, is
+in libs/pfcp-core. The v0.3.0 tag waits for voice.
