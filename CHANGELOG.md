@@ -14,6 +14,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   (an RFC 6733 IPFilterRule), so a PDR can detect one service data flow such as a voice media
   flow. The first part of voice over an IMS PDU session; forms outside the 3GPP subset are refused
   ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
+- PCF: PCC rules per DNN from configuration (`dnn_policy_decisions` in `config/pcf.json`). An SM
+  policy for DNN `ims` carries the voice media rule, its 5QI 1 QoS decision and its own rating
+  group (2), in the TS 29.512 shapes. A bad entry stops the PCF at startup (ADR-0745).
 - Every release is now qualified by a UERANSIM end-to-end run: 100,000 provisioned subscribers and
   10M CDRs. The first run reached 10,008,711 CDRs with 0 sequence gaps, at about 285 CDR/s on one
   laptop. The README has the measured results and what they do not show

@@ -87,3 +87,29 @@ bidirectional filters.
 - `FormsOutsideTheSupportedSubsetAreRefusedNotGuessed`;
 - `AVoiceFilterMatchesRtpBothWaysAndNotOtherTraffic`;
 - `PrefixMaskAndAnyMatchAsTheyShould`.
+
+**Update 2026-12-05, part 2: the PCF's PCC rules per DNN.**
+
+- **Configuration:** `config/pcf.json` gains `dnn_policy_decisions`, a list of `{dnn, smPolicyDecision}`.
+  - The fragment has the YAML's `SmPolicyDecision` shape, limited to `pccRules`, `qosDecs` and `chgDecs`.
+  - On Npcf_SMPolicyControl_Create and Update for that DNN, the PCF adds them to its decision, next
+    to the default session rule.
+- **Checks at startup** (`nfs/pcf/src/dnn_policy.cpp`). Each map is keyed by its id, per the YAML's
+  map descriptions. Each entry must parse as the generated type. Every `refQosData` / `refChgData`
+  must name a decision in the same fragment. Any other fragment key is refused. A failed check
+  stops the PCF at startup instead of being ignored at the first Create.
+- **Shipped configuration**, which is lab data:
+  - rule `ims-voice-media` on DNN `ims`, precedence 10;
+  - flow `permit out 17 from any 5004 to assigned`, BIDIRECTIONAL;
+  - QoS: 5QI 1, GBR and MBR 128 Kbps each way, ARP 2;
+  - charging: rating group 2, online, VOLUME. Data stays on the SMF's rating group 1.
+- **Limits:**
+  - The rules are static per DNN. There is no per-subscriber or per-call decision yet; that is
+    phase 2.
+  - The SMF does not act on the rules until the next part.
+- **Verified:**
+  - `tests/conformance/test_pcf_dnn_policy.cpp`, 4 tests, pass locally under ASan and UBSan:
+    `TheVoiceRuleAndItsDecisionsReachTheImsDecisionOnly`, `AbsentConfigurationGivesNoRules`,
+    `BadConfigurationIsRefusedWithAReason`, `TheShippedPcfConfigurationParses`.
+  - `PcfIntegration.ImsSmPolicyCarriesTheConfiguredVoicePccRule` runs against the real PCF binary,
+    in CI.

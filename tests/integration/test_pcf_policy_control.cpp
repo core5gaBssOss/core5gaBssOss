@@ -361,3 +361,58 @@ TEST(PcfIntegration, MissingResourceIs404AndTamperedTokenIs401) {
     ASSERT_TRUE(tampered_resp.has_value());
     EXPECT_EQ(tampered_resp->status, 401);
 }
+
+// ADR-0745 phase 1: an SM policy for DNN "ims" carries the configured voice PCC rule, its QoS
+// decision (5QI 1) and its charging decision (its own rating group) -- TS 29.512 4.2.2, shapes
+// from TS29512_Npcf_SMPolicyControl.yaml -- and one for "internet" carries none.
+TEST(PcfIntegration, ImsSmPolicyCarriesTheConfiguredVoicePccRule) {
+    auto d = spawn_all();
+    auto client = make_client();
+    ASSERT_TRUE(wait_reachable(
+        client, "https://127.0.0.1:7783/npcf-am-policy-control/v1/policies/nonexistent", 50))
+        << "pcf never became reachable";
+    const std::string token = fetch_token(client, "npcf-smpolicycontrol");
+    ASSERT_FALSE(token.empty());
+
+    const auto create = [&](const std::string& dnn, int session_id) {
+        sbi_gen::SmPolicyContextData data{};
+        data.supi = "imsi-999700000000003";
+        data.pduSessionId = session_id;
+        data.pduSessionType.value = sbi_gen::PduSessionType::IPV4;
+        data.dnn = dnn;
+        data.notificationUri = "https://example.com/sm-policy-notify";
+        data.sliceInfo.sst = 1;
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = "https://127.0.0.1:7783/npcf-smpolicycontrol/v1/sm-policies";
+        req.headers.emplace("content-type", "application/json");
+        req.headers.emplace("authorization", "Bearer " + token);
+        req.body = json(data).dump();
+        return client.send(req);
+    };
+
+    auto ims = create("ims", 8);
+    ASSERT_TRUE(ims.has_value());
+    ASSERT_EQ(ims->status, 201) << ims->body;
+    const auto decision = json::parse(ims->body).get<sbi_gen::SmPolicyDecision>();
+    ASSERT_TRUE(decision.pccRules.has_value());
+    const auto rule = decision.pccRules->at("ims-voice-media").get<sbi_gen::PccRule>();
+    ASSERT_TRUE(rule.flowInfos.has_value());
+    ASSERT_FALSE(rule.flowInfos->empty());
+    EXPECT_TRUE(rule.flowInfos->front().flowDescription.has_value());
+    ASSERT_TRUE(rule.refQosData.has_value());
+    ASSERT_TRUE(rule.refChgData.has_value());
+    ASSERT_TRUE(decision.qosDecs.has_value());
+    EXPECT_EQ(decision.qosDecs->at(rule.refQosData->front()).at("5qi"), 1);
+    ASSERT_TRUE(decision.chgDecs.has_value());
+    const auto chg = decision.chgDecs->at(rule.refChgData->front()).get<sbi_gen::ChargingData>();
+    ASSERT_TRUE(chg.ratingGroup.has_value());
+    EXPECT_NE(*chg.ratingGroup, 1u) << "voice must not share the data rating group";
+    ASSERT_TRUE(decision.sessRules.has_value()) << "the default session rule stays";
+
+    auto internet = create("internet", 9);
+    ASSERT_TRUE(internet.has_value());
+    ASSERT_EQ(internet->status, 201);
+    const auto plain = json::parse(internet->body).get<sbi_gen::SmPolicyDecision>();
+    EXPECT_FALSE(plain.pccRules.has_value());
+}
