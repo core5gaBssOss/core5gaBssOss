@@ -91,7 +91,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | # | Component | Status |
 |---|---|---|
 | 53 | Online Charging (Gy Diameter CCR/CCA, CAP) in the CHF | ✅ Built |
-| 54 | Product Catalog | ✅ Built (2026-11-27: handler errors answer the TMF620 `Error`, ADR-0619) |
+| 54 | Product Catalog | ✅ Built (2026-11-27: handler errors answer the TMF620 `Error`, ADR-0619; 2026-12-04: `prodSpecCharValueUse.id` optional as in TMF620, ADR-0671) |
 | 55 | Balance Management | ✅ Built |
 | 56 | Subscriber Management | ✅ Built |
 | 57 | Provisioning | ✅ Built (2026-11-27: TMF640 errors via `libs/tmf-core`; the internal order API answers ProblemDetails without a cause, ADR-0615) |

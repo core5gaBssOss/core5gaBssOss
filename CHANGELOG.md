@@ -88,6 +88,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   crosses both the Volume Threshold and the Volume Quota now produces one usage report, not a
   second near-empty one
   ([ADR-0669](docs/decisions/ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md)).
+- Product catalog: a `prodSpecCharValueUse` without `id` is accepted, as TMF620 v4.1.0 allows
+  (no required properties on that schema); before, the catalog rejected TMF620-valid offerings
+  ([ADR-0671](docs/decisions/ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md)).
 - CHF: with CDR batching on, a batch INSERT into Doris no longer blocks every other CDR write; and a
   Doris INSERT that loads fewer rows than were sent is now logged instead of silently losing CDRs. CHF requests never wait for a Doris INSERT any more: full batches go to the flusher thread
   ([ADR-0672](docs/decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md)).
