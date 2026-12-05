@@ -28,6 +28,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   file listing and HTTPS download), generated from the R19 SA5 YAML into the new `libs/sa5-generated`.
   The values are TS 28.552 NG-RAN UE throughput and air-interface delay and GTP delays, generated from
   `config/oam-pm.json`, not measured. The PM file is project-defined JSON, not the TS 28.550 format.
+- SMF: Nsmf_EventExposure delivers PDU_SES_EST and PDU_SES_REL, and relays a UPF_EVENT
+  subscription for a SUPI to the Nupf_EventExposure of each of its sessions' UPFs (found through the
+  NRF), so the UPF notifies the consumer directly (TS 23.502 4.15.4.5.2); withdrawn at release and
+  unsubscription. The SMF part of NWDAF UE Communication analytics. One SUPI per UPF_EVENT
+  subscription; no any-UE, group target or UPF relocation
+  ([ADR-0662](docs/decisions/ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md)).
 - NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
   the Area of Interest over the target period is computed from the same AMF location reports
   UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types

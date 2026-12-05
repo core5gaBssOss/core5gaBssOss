@@ -246,6 +246,8 @@ the UPF's USER_DATA_USAGE_MEASURES (ADR-0661, open PR); the SMF and NWDAF parts 
 Update 2026-12-03, v0.3.0 item 3: the SMF part of the downlink-data trigger (4.2.3.3 steps 2a-3c,
 4.2.6 step 6a, the SMF answer in 4.2.3.2) is built (ADR-0660, open PR). A2 stays open: UPF buffering with the
 Downlink Data Report, and the AMF's DEACTIVATED/ACTIVATING calls, are the remaining pieces, and no end-to-end paging run has been done.
+Update 2026-12-03, NWDAF UE_COMMUNICATION, SMF part: Nsmf_EventExposure PDU_SES_EST/PDU_SES_REL
+and the UPF_EVENT relay to the UPF (ADR-0662, open PR). The NWDAF analytic itself is the next PR.
 Update 2026-12-04, v0.3.0 build: the onnxruntime source repository on GitHub answers 404, which
 blocked cold-cache builds, including the Docker lab build for the UERANSIM load run. ADR-0663 serves
 mastermindAI's vcpkg binary cache read-only over the tailnet to CI and the Docker lab builds.
