@@ -108,6 +108,11 @@ def cpp_type_name(schema_name: str) -> str:
     changes. See docs/DECISIONS.md ADR-0010."""
     if schema_name[:1].isdigit():
         return "N" + schema_name
+    # ADR-0740: the SA5 management YAMLs name schemas like `measJobCreation-RequestType`. Any
+    # character that is not legal in an identifier becomes '_' (as field names already do above);
+    # the JSON wire names are untouched. No SBI schema name contains such a character (it could
+    # never have compiled), so no existing generated type is renamed.
+    schema_name = re.sub(r"[^A-Za-z0-9_]", "_", schema_name)
     if schema_name in _CPP_RESERVED:
         return schema_name + "_"
     return schema_name
