@@ -49,6 +49,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "aka_crypto/kdf.hpp"
 #include "ngap_test_gnb.hpp"
 #include "spawn_guard.hpp"
 #include "ue_nas_driver.hpp"
@@ -125,6 +126,9 @@ struct RegisteredUe {
     // fabricated one -- see ue_nas_driver.hpp's own comment on why AMF doesn't need to interpret
     // it but a real UE (and this driver, mirroring one) still sends one.
     std::vector<std::uint8_t> guti_value;
+    // ADR-0665: the InitialContextSetupRequest that carried the RegistrationAccept.
+    bool accept_in_initial_context_setup = false;
+    NgapTestGnb::InitialContextSetupRequestInfo ics;
 };
 
 // Identical to test_amf_ngap_handover.cpp's own register_ue, plus capturing the real 5G-GUTI this
@@ -167,6 +171,10 @@ void register_ue(NgapTestGnb& gnb, std::uint32_t ran_ue_id, RegisteredUe& out) {
         << "AMF answered nothing after SecurityModeComplete -- MAC verification failed";
     NgapTestGnb::DownlinkNas accept_nas;
     ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(accept_pdu, accept_nas));
+    out.accept_in_initial_context_setup = accept_nas.from_initial_context_setup;
+    if (accept_nas.from_initial_context_setup) {
+        ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(accept_pdu, out.ics));
+    }
 
     const auto accept_plain =
         nf_test::open_secured_downlink(out.keys, /*downlink_count=*/1, accept_nas.nas_pdu);
@@ -307,6 +315,52 @@ receive_n1_sm(NgapTestGnb& gnb, const RegisteredUe& ue, std::uint32_t downlink_c
 // The realistic, common path: register, establish a PDU session, then deregister normally
 // (switchOff=false). Spans the same NF fleet the widest handover test does, plus a real
 // Deregistration on top -- NRF, UDR, UDM, AUSF, AMF, PCF and SMF.
+// ADR-0665: TS 23.502 V19.9.0 4.2.2.2.2 step 21, TS 38.413 V19.4.0 8.3.1. The RegistrationAccept
+// reaches the gNB inside an INITIAL CONTEXT SETUP REQUEST whose Security Key is the KgNB the UE
+// derives on its own (TS 33.501 V19.7.0 A.9, uplink NAS COUNT 0 of the Security Mode Complete,
+// 6.8.1.2.2), and whose UE Security Capabilities are the UE's NAS ones in the NGAP bit layout
+// (9.3.1.86). The AMF accepts the gNB's RESPONSE and the UE goes on to set up a PDU session.
+TEST(AmfInitialContextSetup, RegistrationAcceptComesInInitialContextSetupWithTheUesKgnb) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+
+    constexpr std::uint32_t kRanUeId = 1;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kRanUeId, ue));
+    ASSERT_TRUE(ue.accept_in_initial_context_setup)
+        << "the RegistrationAccept came in a DownlinkNASTransport, not an "
+           "InitialContextSetupRequest";
+
+    EXPECT_EQ(ue.ics.amf_ue_id, ue.amf_ue_id);
+    EXPECT_EQ(ue.ics.ran_ue_id, kRanUeId);
+    const auto kgnb = aka_crypto::derive_kgnb(ue.keys.kamf, 0, aka_crypto::kAccessType3gpp);
+    EXPECT_EQ(ue.ics.security_key, std::vector<std::uint8_t>(kgnb.begin(), kgnb.end()));
+    // The driver's NAS UE security capability is 0xE0/0xE0: EA0+EA1+EA2, IA0+IA1+IA2. NGAP has no
+    // bit for algorithm 0, so NEA1+NEA2 is 0xC0 (a byte-for-byte copy would claim NEA3).
+    EXPECT_EQ(ue.ics.nr_encryption, (std::vector<std::uint8_t>{0xC0, 0x00}));
+    EXPECT_EQ(ue.ics.nr_integrity, (std::vector<std::uint8_t>{0xC0, 0x00}));
+    EXPECT_EQ(ue.ics.eutra_encryption, (std::vector<std::uint8_t>{0x00, 0x00}));
+    EXPECT_EQ(ue.ics.eutra_integrity, (std::vector<std::uint8_t>{0x00, 0x00}));
+    // GUAMI: PLMN 999/70 and config/amf.json's AMF region 0, set 0, pointer 0.
+    EXPECT_EQ(ue.ics.plmn, (std::vector<std::uint8_t>{0x99, 0xF9, 0x07}));
+    EXPECT_EQ(ue.ics.amf_region_id, (std::vector<std::uint8_t>{0x00}));
+    EXPECT_EQ(ue.ics.amf_set_id, (std::vector<std::uint8_t>{0x00, 0x00}));
+    EXPECT_EQ(ue.ics.amf_pointer, (std::vector<std::uint8_t>{0x00}));
+    EXPECT_EQ(ue.ics.sst, kSst);
+    // No PDU Session Resource Setup List, hence no UE-AMBR (9.2.2.1 C-ifPDUsessionResourceSetup).
+    EXPECT_FALSE(ue.ics.has_pdu_session_list);
+    EXPECT_FALSE(ue.ics.has_ue_ambr);
+
+    gnb.send_raw(NgapTestGnb::build_initial_context_setup_response(ue.amf_ue_id, kRanUeId));
+    ASSERT_NO_FATAL_FAILURE(establish_pdu_session(gnb, ue, kRanUeId, 5, 1));
+}
+
 TEST(AmfDeregistration, NormalDeregistrationTearsDownSessionAndUeContext) {
     Lab lab;
     ASSERT_GT(lab.nrf.pid(), 0);

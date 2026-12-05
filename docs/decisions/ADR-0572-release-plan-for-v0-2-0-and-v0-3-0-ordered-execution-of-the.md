@@ -258,18 +258,38 @@ concurrent streams (overlapping TLS reads). ADR-0667 fixes it for every NF and B
 
 Update 2026-12-04, E2E CDR run: the 500-UE run found the UPF's XDP maps sized for 64 sessions, so
 most sessions were never charged, and a double usage report per quota crossing. ADR-0669 fixes both.
+Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
+that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
+so the 10M-CDR run's gap check can be trusted.
 Update 2026-12-04, v0.3.0 NWDAF headline, group C input: a SIMULATED OAM performance-data source
 (`simulators/oam-pm`, ADR-0740, open PR) serves TS 28.550 measurement jobs and TS 28.532 file data
 reporting with TS 28.552 NG-RAN throughput/air-interface delay and GTP delay values generated from
 config, so the NWDAF can collect OAM data per TS 23.288 6.2.3.2. Its PM file is project-defined JSON,
 not the TS 28.550 format. The NWDAF collector and the group C analytics (6.9, 6.8, 6.18, 6.22, 6.23)
 are the next PRs; none of them is served yet.
+Update 2026-12-04, v0.3.0 NWDAF headline, group C input: the NWDAF collects that simulated OAM data
+per TS 23.288 6.2.3.2 into its `oam_pm` collection timeline (ADR-0741, open PR, stacked on ADR-0740).
+The group C analytics that read it are next.
+Update 2026-12-04 (later): the first group C analytic, QOS_SUSTAINABILITY statistics with RAN UE
+throughput thresholds, reads that timeline (ADR-0742, open PR, stacked on ADR-0741).
+Update 2026-12-04 (later still): USER_DATA_CONGESTION statistics, user plane, from the same
+timeline (ADR-0743, open PR, stacked on ADR-0742).
+Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
+that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
+so the 10M-CDR run's gap check can be trusted.
+Update 2026-12-04, E2E CDR run: Doris INSERT latency held the CHF's CDR writer lock and capped the
+L2 run. ADR-0672 runs the batch INSERT outside that lock.
 Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
 at about 82 Updates/s with CPU to spare. ADR-0670 makes the pool size an operator setting.
 
 Update 2026-12-05, release qualification: ADR-0744 adds a 10M-CDR UERANSIM end-to-end run with
 100,000 provisioned subscribers to every release, from v0.3.0. The pre-v0.3.0 baseline reached
 10,008,711 CDRs with 0 sequence gaps.
+Update 2026-12-04, E2E CDR run: the run's catalog provisioning found the product catalog requiring a
+`prodSpecCharValueUse.id` that TMF620 does not. ADR-0671 makes it optional.
+Update 2026-12-04, v0.3.0 E2E: the first UERANSIM pilot (mastermind-007) found that the AMF never sent
+Initial Context Setup, so no gNB UE context and no user plane. ADR-0665 sends the Registration
+Accept in it, with KgNB.
 
 Update 2026-12-05, voice (ADR-0745, maintainer-approved for v0.3.0): voice over an IMS PDU
 session in two phases. Part 1 of phase 1, the PFCP SDF Filter IE and its IPFilterRule matcher, is
