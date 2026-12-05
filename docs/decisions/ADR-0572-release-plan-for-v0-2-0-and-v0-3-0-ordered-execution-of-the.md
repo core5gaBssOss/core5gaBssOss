@@ -283,3 +283,7 @@ Update 2026-12-04, E2E CDR run: Doris INSERT latency held the CHF's CDR writer l
 L2 run. ADR-0672 runs the batch INSERT outside that lock.
 Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
 at about 82 Updates/s with CPU to spare. ADR-0670 makes the pool size an operator setting.
+
+Update 2026-12-05, release qualification: ADR-0744 adds a 10M-CDR UERANSIM end-to-end run with
+100,000 provisioned subscribers to every release, from v0.3.0. The pre-v0.3.0 baseline reached
+10,008,711 CDRs with 0 sequence gaps.

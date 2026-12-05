@@ -640,6 +640,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0658](decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md) PR labels runs on pull_request: GitHub now restricts pull_request_target on public repositories
 - [0665](decisions/ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md) AMF sends the Registration Accept in an NGAP Initial Context Setup Request with KgNB, so the gNB holds the UE context a PDU session's user plane needs
 - [0670](decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md) SBI_WORKER_THREADS sizes the SBI handler thread pool, default one per core
+- [0744](decisions/ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md) Every release is qualified by a 10M-CDR UERANSIM end-to-end run with 100,000 provisioned subscribers
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
