@@ -550,7 +550,8 @@ Provisioning, Charging/BSS, Products and Catalog, Security/LI, NWDAF/Analytics, 
 GUI; platform libraries are maintainer-only), the maintainer keeps the final merge and releases, and
 contributions will need a signed CLA. `CODEOWNERS`, area and size labels with a one-area-per-PR
 check, and the "Protect main" ruleset (no deletion, no force-push, linear history) are in place
-(ADR-0509), and the repository moved to the `core5gaBssOss` organization (ADR-0510). The CLA text
+(ADR-0509; since 2026-12-03 the label check runs on `pull_request` for same-repository PRs only,
+because GitHub now restricts `pull_request_target` on public repositories, ADR-0658), and the repository moved to the `core5gaBssOss` organization (ADR-0510). The CLA text
 and bot and `bootstrap.sh` are **not done yet**; fork-PR approval is already required for every
 outside contributor. Releases follow SemVer, recorded in [`CHANGELOG.md`](CHANGELOG.md). This README
 is append/update only: it grows and is updated as the project moves on, and nothing is ever removed

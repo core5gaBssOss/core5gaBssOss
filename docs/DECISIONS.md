@@ -629,6 +629,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0667](decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md) SBI HTTP/2 server keeps at most one read outstanding per connection, so concurrent streams no longer drop the connection
 - [0669](decisions/ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md) UPF XDP datapath holds 262144 sessions, and a quota report also covers the threshold it crossed
 - [0740](decisions/ADR-0740-simulated-oam-performance-data-source-for-nwdaf-group-c-ts.md) Simulated OAM performance-data source for NWDAF group C: TS 28.550 measurement jobs and TS 28.532 file data reporting, project-defined JSON file
+- [0658](decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md) PR labels runs on pull_request: GitHub now restricts pull_request_target on public repositories
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
