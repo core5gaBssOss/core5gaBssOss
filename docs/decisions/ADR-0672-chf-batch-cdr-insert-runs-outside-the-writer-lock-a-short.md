@@ -116,3 +116,20 @@ database):
 - `CdrConcurrentWrites.*`, `CdrGapDetection.*` and `CdrBatching.*` pass, 3 runs of 5/5.
 - `ManyWritersLoseNoRowAndLeaveNoGap` took 1.9 s, against 70–164 s for the first version. This is a
   test-scale observation, not a benchmark.
+
+**Measured on the run, 2026-12-05.** mastermind-007 restarted at 10:08 IST with the flusher-thread
+change (this addendum) and the diagnostic sbi-core logging. Both measurements cover 10:18:32-10:26:33
+IST.
+
+| | Before (inline flush) | After (flusher thread) |
+|---|---|---|
+| SMF "could not reach CHF" timeouts | about 59 per minute | 0 since the restart |
+| CDR rate | about 255 CDR/s | 281 CDR/s |
+
+- Sequence gaps stayed at 0, and no URR re-arm was needed.
+- The diagnostic logging recorded nothing: no slow handler, no late response, no dropped response.
+
+So the inline flush on the request path *was* the cause. Exactly why it held a request past 30 s,
+when no INSERT took more than 2.5 s, is still not explained. The SMF's timeout was also lowered to
+5 s at the same restart, but that alone could not remove timeouts; it only makes each one shorter.
+The diagnostic patch stays out of this PR.
