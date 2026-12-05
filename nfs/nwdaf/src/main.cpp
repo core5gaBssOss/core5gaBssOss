@@ -129,6 +129,7 @@
 #include "nf_config/redis.hpp"
 #include "oam_collect.hpp"
 #include "qos_mon_collect.hpp"
+#include "qos_sustainability.hpp"
 #include "subscription_store.hpp"
 #include "training_executor.hpp"
 #include "vfl_subscription_store.hpp"
@@ -880,6 +881,19 @@ int main() {
     if (!oam_cfg.has_value()) {
         nf_config::fatal("nwdaf: " + oam_cfg.error());
     }
+    // ADR-0742: the OAM-measured cells QOS_SUSTAINABILITY names by NCGI (and TAI, for an Area of
+    // Interest given as TAs), and which TS 28.552 throughput (DL or UL) its threshold applies to.
+    std::vector<nwdaf::OamCell> oam_cells;
+    try {
+        oam_cells = nwdaf::parse_oam_cells(config);
+    } catch (const json::exception& e) {
+        nf_config::fatal(std::string("nwdaf: invalid oam_cells: ") + e.what());
+    }
+    const auto qos_sustainability_direction =
+        nf_config::optional<std::string>(config, "qos_sustainability_direction").value_or("DL");
+    if (qos_sustainability_direction != "DL" && qos_sustainability_direction != "UL") {
+        nf_config::fatal("nwdaf: qos_sustainability_direction must be DL or UL");
+    }
     const auto dccf_base =
         nf_config::require<std::string>(config, "dccf_base_url", "NWDAF_DCCF_BASE_URL");
     const auto collection_cfg = config.at("data_collection");
@@ -1474,10 +1488,16 @@ int main() {
                     ev->second == sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR
                         ? "ABNORMAL_BEHAVIOUR needs the CHF feature store, which is unreachable "
                           "or failing its queries"
+                    // ADR-0742: its thresholds (ranUeThrouThds) exist only in an
+                    // EventSubscription, so it cannot be computed from an AnalyticsInfo query.
+                    : ev->second == sbi_gen::NwdafEvent::QOS_SUSTAINABILITY
+                        ? "QOS_SUSTAINABILITY is served on Nnwdaf_EventsSubscription only: its "
+                          "ranUeThrouThds are not part of the Nnwdaf_AnalyticsInfo event filter"
                         : "analytics ID '" + ev->second +
                               "' is not computed by this NWDAF (NF_LOAD, "
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
-                              "UE_MOBILITY, NETWORK_PERFORMANCE)";
+                              "UE_MOBILITY, NETWORK_PERFORMANCE; QOS_SUSTAINABILITY on "
+                              "subscriptions)";
                 return sbi_core::http2::problem_response(404, "Not Found", why, std::nullopt);
             }
             analytics_counter->Add(1);
@@ -1506,6 +1526,21 @@ int main() {
         -> std::optional<sbi_core::http2::Response> {
         for (std::size_t i = 0; i < sub.eventSubscriptions.size(); ++i) {
             const auto& es = sub.eventSubscriptions[i];
+            if (es.event.value == sbi_gen::NwdafEvent::QOS_SUSTAINABILITY) {
+                // ADR-0742: RAN UE throughput thresholds only.
+                if (const auto why = nwdaf::qos_sustainability_request_error(es)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        *why,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) +
+                                                                      "/ranUeThrouThds"),
+                                                   *why)});
+                }
+                continue;
+            }
             if (es.event.value == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE) {
                 // ADR-0653: per TA of the Area of Interest, any UE or SUPIs.
                 if (const auto bad = network_perf_request_error(es.networkArea, es.tgtUe)) {
@@ -2532,6 +2567,45 @@ int main() {
                 note.eventNotifications =
                     std::vector<sbi_gen::EventNotification_Nnwdaf_EventsSubscription>();
                 for (const auto& es : sub.eventSubscriptions) {
+                    if (es.event.value == sbi_gen::NwdafEvent::QOS_SUSTAINABILITY) {
+                        // ADR-0742 (TS 23.288 6.9): the collected OAM throughput (ADR-0741)
+                        // against the subscription's ranUeThrouThds. No OAM data in the period
+                        // is UNAVAILABLE_DATA; data but no threshold crossed is no notification.
+                        const auto p = target_period(es.extraReportReq, collected.window());
+                        std::vector<json> records;
+                        for (const auto& e :
+                             collected.events(nwdaf::kOamPmSource, p.window_start, p.now)) {
+                            records.push_back(e.event);
+                        }
+                        sbi_gen::EventNotification_Nnwdaf_EventsSubscription qs;
+                        qs.event = es.event;
+                        qs.timeStampGen =
+                            sbi_core::format_rfc3339(std::chrono::system_clock::now());
+                        if (records.empty()) {
+                            sbi_gen::NwdafFailureCode fc;
+                            fc.value = sbi_gen::NwdafFailureCode::UNAVAILABLE_DATA;
+                            qs.failNotifyCode = fc;
+                            note.eventNotifications->push_back(std::move(qs));
+                            continue;
+                        }
+                        nwdaf::QosSustainabilityQuery q;
+                        q.thresholds = es.ranUeThrouThds.value_or(std::vector<std::string>{});
+                        if (es.qosRequ && es.qosRequ->n5qi) {
+                            q.five_qi = *es.qosRequ->n5qi;
+                        }
+                        q.snssais = es.snssaia;
+                        q.area = es.networkArea;
+                        q.direction = qos_sustainability_direction;
+                        q.from = p.from;
+                        q.to = p.to;
+                        q.max_objects = p.max_objects;
+                        auto infos = nwdaf::qos_sustainability(records, oam_cells, q);
+                        if (!infos.empty()) {
+                            qs.qosSustainInfos = std::move(infos);
+                            note.eventNotifications->push_back(std::move(qs));
+                        }
+                        continue;
+                    }
                     std::optional<sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo> filter;
                     if (es.nfTypes || es.nfInstanceIds || es.snssaia || es.networkArea ||
                         es.nwPerfRequs) {
@@ -2758,6 +2832,9 @@ int main() {
                                               sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL,
                                               sbi_gen::NwdafEvent::UE_MOBILITY,
                                               sbi_gen::NwdafEvent::NETWORK_PERFORMANCE});
+        if (oam_collector) { // ADR-0742: served from the OAM data, so only when it is collected
+            nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::QOS_SUSTAINABILITY);
+        }
     }
     if (is_mtlf) {
         nwdaf_info.update(mtlf.nrf_profile_info());

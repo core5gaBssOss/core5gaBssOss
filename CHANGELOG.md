@@ -28,6 +28,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   file listing and HTTPS download), generated from the R19 SA5 YAML into the new `libs/sa5-generated`.
   The values are TS 28.552 NG-RAN UE throughput and air-interface delay and GTP delays, generated from
   `config/oam-pm.json`, not measured. The PM file is project-defined JSON, not the TS 28.550 format.
+- NWDAF: QOS_SUSTAINABILITY statistics (TS 23.288 6.9, ADR-0742) on Nnwdaf_EventsSubscription. For
+  each granularity period and requested RAN UE throughput threshold (`ranUeThrouThds`), optionally
+  per S-NSSAI or 5QI, it reports the NR cells whose collected throughput was below it. The input is
+  the simulated OAM data; retainability and end-to-end delay thresholds are not computed.
 - NWDAF: data collection from OAM (TS 23.288 6.2.3.2, ADR-0741). The NWDAF subscribes to TS 28.532
   file data reporting, creates its configured TS 28.550 measurement jobs, fetches each notified file
   from the configured OAM only, and stores one record per cell or N3 endpoint, measurement and period
