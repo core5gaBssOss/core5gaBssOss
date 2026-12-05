@@ -254,6 +254,8 @@ is fixed in the setup scripts (ADR-0664).
 Update 2026-12-04: the E2E provisioning run found the SBI HTTP/2 server dropping connections under
 concurrent streams (overlapping TLS reads). ADR-0667 fixes it for every NF and BSS service.
 
+Update 2026-12-04, E2E CDR run: the 500-UE run found the UPF's XDP maps sized for 64 sessions, so
+most sessions were never charged, and a double usage report per quota crossing. ADR-0669 fixes both.
 Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
 that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
 so the 10M-CDR run's gap check can be trusted.
