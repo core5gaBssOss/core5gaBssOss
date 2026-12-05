@@ -43,7 +43,9 @@ tractable and lets contributors with domain experience stay in the part they kno
 - Enforcement: [`CODEOWNERS`](CODEOWNERS) names the reviewers for each area, and the `PR labels`
   check ([`pr-labels.yml`](workflows/pr-labels.yml)) labels every PR by area and size. It fails a
   PR from an author without write access that touches more than one area, unless the PR carries
-  the `cross-area` label. Paths the table leaves unassigned get no area label.
+  the `cross-area` label. Paths the table leaves unassigned get no area label. Since 2026-12-03 the
+  check runs on `pull_request` and only for PRs from branches of this repository; it is skipped
+  for fork PRs until outside contributions open (ADR-0658).
 - Not sure where something belongs? Ask in an issue first; the area table above is the source of
   truth and may grow.
 

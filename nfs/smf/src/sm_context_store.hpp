@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 // Private to nfs/smf -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
@@ -35,6 +36,9 @@ public:
 
     // A copy of every live SM context, for the QOS_MON producer to iterate (ADR-0379).
     std::vector<nlohmann::json> snapshot();
+
+    // ADR-0662: the same, each with its smContextRef, for the Nsmf_EventExposure UPF_EVENT relay.
+    std::vector<std::pair<std::string, nlohmann::json>> snapshot_with_refs();
 
 private:
     std::mutex mutex_;

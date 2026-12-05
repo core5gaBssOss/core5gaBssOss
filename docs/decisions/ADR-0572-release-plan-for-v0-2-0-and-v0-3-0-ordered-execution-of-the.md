@@ -246,6 +246,8 @@ the UPF's USER_DATA_USAGE_MEASURES (ADR-0661, open PR); the SMF and NWDAF parts 
 Update 2026-12-03, v0.3.0 item 3: the SMF part of the downlink-data trigger (4.2.3.3 steps 2a-3c,
 4.2.6 step 6a, the SMF answer in 4.2.3.2) is built (ADR-0660, open PR). A2 stays open: UPF buffering with the
 Downlink Data Report, and the AMF's DEACTIVATED/ACTIVATING calls, are the remaining pieces, and no end-to-end paging run has been done.
+Update 2026-12-03, NWDAF UE_COMMUNICATION, SMF part: Nsmf_EventExposure PDU_SES_EST/PDU_SES_REL
+and the UPF_EVENT relay to the UPF (ADR-0662, open PR). The NWDAF analytic itself is the next PR.
 Update 2026-12-04, v0.3.0 build: the onnxruntime source repository on GitHub answers 404, which
 blocked cold-cache builds, including the Docker lab build for the UERANSIM load run. ADR-0663 serves
 mastermindAI's vcpkg binary cache read-only over the tailnet to CI and the Docker lab builds.
@@ -256,6 +258,9 @@ concurrent streams (overlapping TLS reads). ADR-0667 fixes it for every NF and B
 
 Update 2026-12-04, E2E CDR run: the 500-UE run found the UPF's XDP maps sized for 64 sessions, so
 most sessions were never charged, and a double usage report per quota crossing. ADR-0669 fixes both.
+Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
+that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
+so the 10M-CDR run's gap check can be trusted.
 Update 2026-12-04, v0.3.0 NWDAF headline, group C input: a SIMULATED OAM performance-data source
 (`simulators/oam-pm`, ADR-0740, open PR) serves TS 28.550 measurement jobs and TS 28.532 file data
 reporting with TS 28.552 NG-RAN throughput/air-interface delay and GTP delay values generated from
@@ -267,3 +272,9 @@ that were not real losses (unflushed rows; out-of-order Updates from the SMF). A
 so the 10M-CDR run's gap check can be trusted.
 Update 2026-12-04, E2E CDR run: Doris INSERT latency held the CHF's CDR writer lock and capped the
 L2 run. ADR-0672 runs the batch INSERT outside that lock.
+Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
+at about 82 Updates/s with CPU to spare. ADR-0670 makes the pool size an operator setting.
+
+Update 2026-12-05, release qualification: ADR-0744 adds a 10M-CDR UERANSIM end-to-end run with
+100,000 provisioned subscribers to every release, from v0.3.0. The pre-v0.3.0 baseline reached
+10,008,711 CDRs with 0 sequence gaps.
