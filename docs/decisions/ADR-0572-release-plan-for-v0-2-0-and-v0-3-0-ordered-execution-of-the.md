@@ -283,3 +283,6 @@ Update 2026-12-04, E2E CDR run: the run's catalog provisioning found the product
 Update 2026-12-04, v0.3.0 E2E: the first UERANSIM pilot (mastermind-007) found that the AMF never sent
 Initial Context Setup, so no gNB UE context and no user plane. ADR-0665 sends the Registration
 Accept in it, with KgNB.
+Update 2026-12-04, v0.3.0 NWDAF headline, group C input: the NWDAF collects that simulated OAM data
+per TS 23.288 6.2.3.2 into its `oam_pm` collection timeline (ADR-0741, open PR, stacked on ADR-0740).
+The group C analytics that read it are next.

@@ -654,3 +654,18 @@ target_compile_definitions(oam_pm_simulator_tests PRIVATE
     OAM_PM_PATH="$<TARGET_FILE:oam-pm>"
     OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json")
 gtest_discover_tests(oam_pm_simulator_tests PROPERTIES TIMEOUT 90)
+
+# ADR-0741: the NWDAF's OAM data collection (TS 23.288 6.2.3.2) against the real simulators/oam-pm
+# binary (ports 28781-28782) and Valkey (NWDAF_REDIS_URL).
+add_executable(nwdaf_oam_collect_tests test_nwdaf_oam_collect.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/oam_collect.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/collection_store.cpp)
+target_include_directories(nwdaf_oam_collect_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
+target_link_libraries(nwdaf_oam_collect_tests PRIVATE oam_pm_core sa5_generated sbi_core
+    redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nwdaf_oam_collect_tests oam-pm)
+target_compile_definitions(nwdaf_oam_collect_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    OAM_PM_PATH="$<TARGET_FILE:oam-pm>"
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
+    NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
+gtest_discover_tests(nwdaf_oam_collect_tests PROPERTIES TIMEOUT 90)

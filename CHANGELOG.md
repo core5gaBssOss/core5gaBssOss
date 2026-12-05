@@ -38,6 +38,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   unsubscription. The SMF part of NWDAF UE Communication analytics. One SUPI per UPF_EVENT
   subscription; no any-UE, group target or UPF relocation
   ([ADR-0662](docs/decisions/ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md)).
+- NWDAF: data collection from OAM (TS 23.288 6.2.3.2, ADR-0741). The NWDAF subscribes to TS 28.532
+  file data reporting, creates its configured TS 28.550 measurement jobs, fetches each notified file
+  from the configured OAM only, and stores one record per cell or N3 endpoint, measurement and period
+  in the `oam_pm` collection timeline. Today the OAM is the simulated source, and every record says
+  so.
 - NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
   the Area of Interest over the target period is computed from the same AMF location reports
   UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types
