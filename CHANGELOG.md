@@ -72,6 +72,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- UPF: the XDP datapath holds 262,144 sessions instead of 64, so beyond 64 UEs sessions are
+  measured and charged again; its packet and usage-report ring buffers are larger. A packet that
+  crosses both the Volume Threshold and the Volume Quota now produces one usage report, not a
+  second near-empty one
+  ([ADR-0669](docs/decisions/ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md)).
 - CI: two runners on one machine no longer rebuild each other's asn1c. The setup scripts build into
   the canonical shared `build-tools` path under a `flock`; before, each runner saw the other's build
   as foreign and deleted it, sometimes mid-build ([ADR-0664](docs/decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md)).
