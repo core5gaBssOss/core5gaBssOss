@@ -104,6 +104,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   worker-pool handler submitted its response, which corrupted the TLS stream and dropped the
   connection with all its in-flight streams (about every hundred requests at 8 concurrent
   streams). At most one read is now outstanding per connection ([ADR-0667](docs/decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md)).
+- AMF: the Registration Accept now reaches the gNB in an NGAP Initial Context Setup Request with the
+  KgNB, the UE security capabilities and the GUAMI (TS 23.502 4.2.2.2.2 step 21, TS 38.413 8.3.1).
+  Before, it went in a Downlink NAS Transport, so UERANSIM's gNB had no UE context and could not
+  create the PDU session's tunnel. HandoverRequest's UE Security Capabilities now use the TS 38.413
+  9.3.1.86 bit layout too ([ADR-0665](docs/decisions/ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md)).
 - Charging: no more false CDR sequence-gap alarms, and an SMF session's charging Updates reach the
   CHF in order. The CHF's gap check now flushes its CDR batch first and runs only at Release; the
   SMF sends each session's Nchf_ConvergedCharging_Update requests one at a time, numbering them as

@@ -14,6 +14,7 @@
 
 #include "aka_crypto/kdf.hpp"
 #include "event_exposure.hpp"
+#include "initial_context_setup.hpp"
 #include "li_location.hpp"
 #include "li_poi.hpp"
 #include "ngap_core/ngap_codec.hpp"
@@ -626,22 +627,24 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
                                    &ambr));
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UEAggregateMaximumBitRate, &ambr);
 
+    // ADR-0665: TS 38.413 9.3.1.86 bit layout (algorithm 1 is the first bit), not a byte copy of
+    // the TS 24.501 octets, which put algorithm 0 first and so claimed one algorithm too many; and
+    // the E-UTRA bitmaps from the NAS E-UTRA octets 5-6, not from the NR ones.
     UESecurityCapabilities_t sec_cap{};
-    if (ctx->ue_security_capability.size() >= 4) {
-        const auto make_algo_bits = [](const std::uint8_t* two_bytes) {
+    if (const auto caps = amf::ngap::ngap_security_capabilities(ctx->ue_security_capability);
+        caps.has_value()) {
+        const auto make_algo_bits = [](const std::array<std::uint8_t, 2>& two_bytes) {
             BIT_STRING_t bs{};
             bs.buf = static_cast<std::uint8_t*>(std::malloc(2));
-            std::memcpy(bs.buf, two_bytes, 2);
+            std::memcpy(bs.buf, two_bytes.data(), 2);
             bs.size = 2;
             bs.bits_unused = 0;
             return bs;
         };
-        sec_cap.nRencryptionAlgorithms = make_algo_bits(ctx->ue_security_capability.data());
-        sec_cap.nRintegrityProtectionAlgorithms =
-            make_algo_bits(ctx->ue_security_capability.data() + 2);
-        sec_cap.eUTRAencryptionAlgorithms = make_algo_bits(ctx->ue_security_capability.data());
-        sec_cap.eUTRAintegrityProtectionAlgorithms =
-            make_algo_bits(ctx->ue_security_capability.data() + 2);
+        sec_cap.nRencryptionAlgorithms = make_algo_bits(caps->nr_encryption);
+        sec_cap.nRintegrityProtectionAlgorithms = make_algo_bits(caps->nr_integrity);
+        sec_cap.eUTRAencryptionAlgorithms = make_algo_bits(caps->eutra_encryption);
+        sec_cap.eUTRAintegrityProtectionAlgorithms = make_algo_bits(caps->eutra_integrity);
         ::ngap::add_ie(req.protocolIEs,
                        ::ngap::make_ie(119 /* id-UESecurityCapabilities */,
                                        Criticality_reject,
