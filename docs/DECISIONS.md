@@ -627,6 +627,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0663](decisions/ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md) Shared read-only vcpkg binary cache over the tailnet, so a cold machine installs onnxruntime without its now-unreachable source
 - [0664](decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md) asn1c setup builds into the canonical shared build-tools path under a lock, so two runners on one machine stop rebuilding each other's asn1c
 - [0667](decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md) SBI HTTP/2 server keeps at most one read outstanding per connection, so concurrent streams no longer drop the connection
+- [0669](decisions/ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md) UPF XDP datapath holds 262144 sessions, and a quota report also covers the threshold it crossed
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
