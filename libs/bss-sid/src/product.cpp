@@ -453,7 +453,7 @@ void from_json(const nlohmann::json& j, CharacteristicValueSpecification& v) {
 
 void to_json(nlohmann::json& j, const ProductSpecificationCharacteristicValueUse& v) {
     j = nlohmann::json::object();
-    j["id"] = v.id;
+    put_optional(j, "id", v.id);
     put_optional(j, "description", v.description);
     put_optional(j, "maxCardinality", v.maxCardinality);
     put_optional(j, "minCardinality", v.minCardinality);
@@ -465,7 +465,7 @@ void to_json(nlohmann::json& j, const ProductSpecificationCharacteristicValueUse
 }
 
 void from_json(const nlohmann::json& j, ProductSpecificationCharacteristicValueUse& v) {
-    j.at("id").get_to(v.id);
+    get_optional(j, "id", v.id);
     get_optional(j, "description", v.description);
     get_optional(j, "maxCardinality", v.maxCardinality);
     get_optional(j, "minCardinality", v.minCardinality);

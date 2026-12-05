@@ -244,10 +244,7 @@
                   }
                 }
               }
-            },
-            "required": [
-              "id"
-            ]
+            }
           }
         },
         "productSpecification": {
@@ -735,10 +732,7 @@
                   }
                 }
               }
-            },
-            "required": [
-              "id"
-            ]
+            }
           }
         },
         "bundledPopRelationship": {

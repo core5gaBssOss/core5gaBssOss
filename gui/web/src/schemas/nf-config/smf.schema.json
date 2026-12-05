@@ -67,6 +67,15 @@
       "x-env-override": "SMF_QOS_MON_INTERVAL_SECONDS",
       "x-cpp-type": "int"
     },
+    "charging_update_workers": {
+      "type": "integer"
+    },
+    "charging_update_queue_bound": {
+      "type": "integer"
+    },
+    "charging_update_retries": {
+      "type": "integer"
+    },
     "ue_ipv4_pools": {
       "type": "object",
       "additionalProperties": false,

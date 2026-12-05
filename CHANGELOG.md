@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Every release is now qualified by a UERANSIM end-to-end run: 100,000 provisioned subscribers and
+  10M CDRs. The first run reached 10,008,711 CDRs with 0 sequence gaps, at about 285 CDR/s on one
+  laptop. The README has the measured results and what they do not show
+  ([ADR-0744](docs/decisions/ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md)).
 - UPF: Nupf_EventExposure USER_DATA_USAGE_MEASURES. A subscription naming the session by
   `ueIpAddress` gets one-time or periodic NotificationData with the URR's total, uplink and
   downlink volumes (and the 201 `reportList` for `immediateFlag`); what the UPF cannot measure is
@@ -88,6 +92,15 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   crosses both the Volume Threshold and the Volume Quota now produces one usage report, not a
   second near-empty one
   ([ADR-0669](docs/decisions/ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md)).
+- SBI: `SBI_WORKER_THREADS` sets the size of every NF's SBI handler thread pool (default unchanged:
+  one per core). The CHF's handlers wait on outbound calls, so under load it needs more threads than
+  cores ([ADR-0670](docs/decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md)).
+- CHF: with CDR batching on, a batch INSERT into Doris no longer blocks every other CDR write; and a
+  Doris INSERT that loads fewer rows than were sent is now logged instead of silently losing CDRs. CHF requests never wait for a Doris INSERT any more: full batches go to the flusher thread
+  ([ADR-0672](docs/decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md)).
+- Product catalog: a `prodSpecCharValueUse` without `id` is accepted, as TMF620 v4.1.0 allows
+  (no required properties on that schema); before, the catalog rejected TMF620-valid offerings
+  ([ADR-0671](docs/decisions/ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md)).
 - CI: two runners on one machine no longer rebuild each other's asn1c. The setup scripts build into
   the canonical shared `build-tools` path under a `flock`; before, each runner saw the other's build
   as foreign and deleted it, sometimes mid-build ([ADR-0664](docs/decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md)).
@@ -95,6 +108,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   worker-pool handler submitted its response, which corrupted the TLS stream and dropped the
   connection with all its in-flight streams (about every hundred requests at 8 concurrent
   streams). At most one read is now outstanding per connection ([ADR-0667](docs/decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md)).
+- Charging: no more false CDR sequence-gap alarms, and an SMF session's charging Updates reach the
+  CHF in order. The CHF's gap check now flushes its CDR batch first and runs only at Release; the
+  SMF sends each session's Nchf_ConvergedCharging_Update requests one at a time, numbering them as
+  they are sent, instead of one racing thread per usage report
+  ([ADR-0668](docs/decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md)).
 - AMF: the Registration Accept now reaches the gNB in an NGAP Initial Context Setup Request with the
   KgNB, the UE security capabilities and the GUAMI (TS 23.502 4.2.2.2.2 step 21, TS 38.413 8.3.1).
   Before, it went in a Downlink NAS Transport, so UERANSIM's gNB had no UE context and could not
