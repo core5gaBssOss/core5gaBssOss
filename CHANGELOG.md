@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- CI: one machine can run several jobs at once (ADR-0746). The Test steps run ctest in a container
+  on the job's own Docker network (`scripts/ci/run-in-job-network.sh`): a private loopback for the
+  NFs the tests spawn, and loopback forwarders (`scripts/ci/loopback_forward.py`) to the service
+  containers, which no longer publish host ports. Writers of the shared caches take a flock.
 - Every release is now qualified by a UERANSIM end-to-end run: 100,000 provisioned subscribers and
   10M CDRs. The first run reached 10,008,711 CDRs with 0 sequence gaps, at about 285 CDR/s on one
   laptop. The README has the measured results and what they do not show
