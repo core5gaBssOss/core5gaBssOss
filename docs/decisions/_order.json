@@ -622,7 +622,13 @@
   "ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md",
   "ADR-0740-simulated-oam-performance-data-source-for-nwdaf-group-c-ts.md",
   "ADR-0741-nwdaf-data-collection-from-oam-ts-28-550-measurement-jobs.md",
-  "ADR-0742-nwdaf-qos-sustainability-statistics-from-collected-oam-ran.md"
+  "ADR-0742-nwdaf-qos-sustainability-statistics-from-collected-oam-ran.md",
+  "ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md",
+  "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md",
+  "ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md",
+  "ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md",
+  "ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md",
+  "ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md"
  ],
  "split_commit": "0530e4f"
 }

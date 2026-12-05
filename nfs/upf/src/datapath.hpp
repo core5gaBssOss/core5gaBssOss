@@ -165,6 +165,10 @@ public:
 
     // ADR-0654: the TS 28.552 N3/N6 measurements counted so far (measurements.hpp). Thread-safe.
     meas::Snapshot measurements() const;
+    // ADR-0661: the session's URR volumes so far (Total, Uplink, Downlink in octets), the sum
+    // remove_teid would report, without removing anything. std::nullopt when the session has no
+    // URR. Thread-safe.
+    std::optional<usage::Volumes> session_volumes(std::uint32_t teid) const;
 
 private:
     Datapath();
