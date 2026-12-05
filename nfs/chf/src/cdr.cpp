@@ -162,9 +162,13 @@ CdrWriter::CdrWriter(const DorisOptions& options) {
         flusher_ = std::thread([this] {
             std::unique_lock<std::mutex> lock(mutex_);
             while (!stopping_) {
-                flusher_cv_.wait_for(lock, flush_interval_);
+                // ADR-0672 addendum: woken early by write() once a batch is full.
+                flusher_cv_.wait_for(lock, flush_interval_, [this] {
+                    return stopping_ || pending_.size() >= static_cast<std::size_t>(batch_size_);
+                });
                 if (!stopping_ && !pending_.empty() &&
-                    std::chrono::steady_clock::now() - last_flush_ >= flush_interval_) {
+                    (pending_.size() >= static_cast<std::size_t>(batch_size_) ||
+                     std::chrono::steady_clock::now() - last_flush_ >= flush_interval_)) {
                     lock.unlock(); // ADR-0672: flush_pending takes the locks it needs
                     flush_pending();
                     lock.lock();
@@ -298,16 +302,28 @@ void CdrWriter::write(const CdrRecord& record) {
     //
     // ADR-0672: the INSERT runs outside mutex_, so other writers keep appending while a batch is
     // in Doris. Before, the INSERT held mutex_ and every CHF request writing a CDR waited for
-    // Doris (the 500-UE run's ceiling). A writer that fills a batch flushes it itself.
-    bool due = false;
+    // Doris (the 500-UE run's ceiling).
+    //
+    // ADR-0672 addendum: a writer does not run the INSERT either; it wakes the flusher thread. When
+    // the writer whose row made a batch due ran it inline, that CHF request waited for Doris and
+    // for every INSERT queued ahead of it on the connection. On the mastermind-007 L3 run that was
+    // about one request a second (one per flush interval), each answered after the SMF's 30 s
+    // timeout. Only when the buffer passes kBackpressureBatches batches -- Doris not keeping up --
+    // does a writer flush itself, so memory stays bounded and the slowdown reaches the callers.
+    bool wake = false;
+    bool must_flush = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         pending_.push_back(values_tuple.str());
-        due = pending_.size() >= static_cast<std::size_t>(batch_size_) ||
-              std::chrono::steady_clock::now() - last_flush_ >= flush_interval_;
+        const auto size = pending_.size();
+        const auto batch = static_cast<std::size_t>(batch_size_);
+        wake = size >= batch || std::chrono::steady_clock::now() - last_flush_ >= flush_interval_;
+        must_flush = size >= batch * kBackpressureBatches || !flusher_.joinable();
     }
-    if (due) {
+    if (must_flush) {
         flush_pending();
+    } else if (wake) {
+        flusher_cv_.notify_one();
     }
 }
 

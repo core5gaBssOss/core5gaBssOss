@@ -303,3 +303,43 @@ TEST(CdrConcurrentWrites, EscapedValuesRoundTripUnchanged) {
     ASSERT_EQ(rows.size(), 1u);
     EXPECT_EQ(rows[0].subscriber_identifier, tricky);
 }
+
+// ADR-0672 addendum: a full batch wakes the flusher thread. The row that completes a batch no
+// longer runs the INSERT on the writer's (CHF request's) thread, yet the batch still reaches Doris
+// promptly, not only when the flush interval (here a minute) runs out.
+TEST(CdrConcurrentWrites, AFullBatchIsFlushedByTheFlusherWithoutWaitingForTheInterval) {
+    auto options = doris_options_from_env();
+    options.batch_size = 4;
+    options.flush_interval_ms = 60000;
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable -- this test validates real inserts; it runs in CI";
+    }
+    const auto now = std::time(nullptr);
+    const std::string subscriber = "imsi-99970001" + std::to_string(::getpid() % 10000000);
+    for (int seq = 1; seq <= 4; ++seq) {
+        chf::CdrRecord record{};
+        record.charging_data_ref = "wake-" + std::to_string(::getpid());
+        record.invocation_sequence_number = seq;
+        record.service_type = "ConvergedCharging";
+        record.operation = "Release"; // query() reads Release rows
+        record.subscriber_identifier = subscriber;
+        record.nf_consumer_node_functionality = "SMF";
+        record.invocation_time_stamp = now;
+        writer.write(record);
+    }
+    chf::CdrWriter::CdrQuery q;
+    q.period_start = utc_text(now - 60);
+    q.period_end = utc_text(now + 60);
+    q.subscriber_identifier = subscriber;
+    std::size_t seen = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (std::chrono::steady_clock::now() < deadline) {
+        seen = writer.query(q).size();
+        if (seen == 4) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    EXPECT_EQ(seen, 4u) << "the full batch waited for the 60 s flush interval";
+}

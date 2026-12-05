@@ -215,6 +215,9 @@ private:
     // ADR-0672: takes the pending batch under mutex_ and inserts it under conn_mutex_ only, so
     // writers keep appending while it is in Doris. Caller must hold neither lock.
     std::size_t flush_pending();
+    // ADR-0672 addendum: past this many batches buffered (Doris not keeping up), a writer flushes
+    // itself instead of only waking the flusher. A memory bound, not a 3GPP value.
+    static constexpr std::size_t kBackpressureBatches = 10;
     // ADR-0672: serializes every use of conn_ (inserts, gap checks, retention, queries). mutex_
     // guards only the batch (pending_, last_flush_, in_flight_, stopping_). Never take mutex_
     // while holding conn_mutex_.
