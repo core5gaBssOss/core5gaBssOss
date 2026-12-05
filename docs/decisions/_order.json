@@ -623,6 +623,7 @@
   "ADR-0740-simulated-oam-performance-data-source-for-nwdaf-group-c-ts.md",
   "ADR-0741-nwdaf-data-collection-from-oam-ts-28-550-measurement-jobs.md",
   "ADR-0742-nwdaf-qos-sustainability-statistics-from-collected-oam-ran.md",
+  "ADR-0743-nwdaf-user-data-congestion-statistics-from-collected-oam.md",
   "ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md",
   "ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md",
   "ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md",

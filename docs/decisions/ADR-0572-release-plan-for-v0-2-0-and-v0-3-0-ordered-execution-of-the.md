@@ -271,6 +271,8 @@ per TS 23.288 6.2.3.2 into its `oam_pm` collection timeline (ADR-0741, open PR, 
 The group C analytics that read it are next.
 Update 2026-12-04 (later): the first group C analytic, QOS_SUSTAINABILITY statistics with RAN UE
 throughput thresholds, reads that timeline (ADR-0742, open PR, stacked on ADR-0741).
+Update 2026-12-04 (later still): USER_DATA_CONGESTION statistics, user plane, from the same
+timeline (ADR-0743, open PR, stacked on ADR-0742).
 Update 2026-12-04, v0.3.0 E2E: the first UERANSIM pilot (mastermind-007) found that the AMF never sent
 Initial Context Setup, so no gNB UE context and no user plane. ADR-0665 sends the Registration
 Accept in it, with KgNB.

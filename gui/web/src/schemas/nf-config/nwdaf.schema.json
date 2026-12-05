@@ -452,6 +452,30 @@
       "type": "string",
       "x-cpp-type": "std::string"
     },
+    "user_data_congestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "type": "string"
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "level": {
+                "type": "integer"
+              },
+              "below": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "li_poi": {
       "type": "object",
       "additionalProperties": false,
@@ -557,6 +581,8 @@
     "oam_cells[].ncgi.plmnId: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "oam_cells[].tai: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "oam_cells[].tai.plmnId: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "user_data_congestion: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "user_data_congestion.levels[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "accuracy_threshold: read with require<> but absent from the file (env-only?)",
     "accuracy_tolerance: read with require<> but absent from the file (env-only?)",

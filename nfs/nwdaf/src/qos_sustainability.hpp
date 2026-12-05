@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
@@ -36,6 +37,17 @@ struct QosSustainabilityQuery {
     std::chrono::system_clock::time_point to;
     std::optional<std::int64_t> max_objects;
 };
+
+bool cell_in_area(const OamCell& cell,
+                  const std::optional<sbi_gen::NetworkAreaInfo_Npcf_BDTPolicyControl>& area);
+
+// The (S-NSSAI, value) pairs of one throughput record: the S-NSSAI subcounters (.SNSSAI) when
+// slices are given, else the 5QI subcounter (.QOS) when a 5QI is, else the cell total. Throws
+// nlohmann::json::exception on a malformed record.
+std::vector<std::pair<std::optional<nlohmann::json>, double>>
+throughput_values(const nlohmann::json& record,
+                  const std::optional<std::vector<sbi_gen::Snssai>>& snssais,
+                  const std::optional<std::int64_t>& five_qi);
 
 // TS 29.571 BitRate ("^\d+(\.\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$") in kbit/s, the TS 28.552 unit.
 std::optional<double> bitrate_kbps(const std::string& bitrate);

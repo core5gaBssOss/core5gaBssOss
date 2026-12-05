@@ -682,3 +682,16 @@ target_compile_definitions(nwdaf_qos_sustainability_tests PRIVATE
     OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
     NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
 gtest_discover_tests(nwdaf_qos_sustainability_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0743: USER_DATA_CONGESTION from the collected OAM throughput. No processes, no network.
+add_executable(nwdaf_user_data_congestion_tests test_nwdaf_user_data_congestion.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/user_data_congestion.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/qos_sustainability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/oam_collect.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/collection_store.cpp)
+target_include_directories(nwdaf_user_data_congestion_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
+target_link_libraries(nwdaf_user_data_congestion_tests PRIVATE oam_pm_core sa5_generated sbi_generated
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+target_compile_definitions(nwdaf_user_data_congestion_tests PRIVATE
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
+    NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
+gtest_discover_tests(nwdaf_user_data_congestion_tests PROPERTIES TIMEOUT 60)
