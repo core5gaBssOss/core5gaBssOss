@@ -49,10 +49,24 @@ TEST(UpfUsageMeter, TheQuotaIsCheckedBeforeTheThreshold) {
     const auto first = meter.check(kTeid, 0);
     ASSERT_TRUE(first.has_value());
     EXPECT_TRUE(first->quota_exhausted);
-    // As in gtpu_decap.bpf.c, the threshold latch is separate: it fires on the next check.
-    const auto second = meter.check(kTeid, 0);
-    ASSERT_TRUE(second.has_value());
-    EXPECT_FALSE(second->quota_exhausted);
+    // ADR-0669: the quota report covers the threshold the same packet crossed, so there is no
+    // second, near-empty threshold report on the next check (as in gtpu_decap.bpf.c). Before,
+    // the 500-UE run saw a +52-octet Update after every quota report.
+    EXPECT_FALSE(meter.check(kTeid, 0).has_value());
+}
+
+TEST(UpfUsageMeter, AThresholdCrossedOnItsOwnIsStillReportedBeforeTheQuota) {
+    // ADR-0669 must not swallow a threshold that was crossed by an earlier packet than the quota.
+    upf::usage::Meter meter;
+    meter.provision(kTeid, 100, 200);
+    meter.add_downlink(kTeid, 150);
+    const auto threshold = meter.check(kTeid, 0);
+    ASSERT_TRUE(threshold.has_value());
+    EXPECT_FALSE(threshold->quota_exhausted);
+    meter.add_downlink(kTeid, 100);
+    const auto quota = meter.check(kTeid, 0);
+    ASSERT_TRUE(quota.has_value());
+    EXPECT_TRUE(quota->quota_exhausted);
     EXPECT_FALSE(meter.check(kTeid, 0).has_value());
 }
 
