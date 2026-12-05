@@ -669,3 +669,16 @@ target_compile_definitions(nwdaf_oam_collect_tests PRIVATE
     OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
     NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
 gtest_discover_tests(nwdaf_oam_collect_tests PROPERTIES TIMEOUT 90)
+
+# ADR-0742: QOS_SUSTAINABILITY from the collected OAM throughput (records built by the simulator's
+# generator, ADR-0740, and the NWDAF collector's parser, ADR-0741). No processes, no network.
+add_executable(nwdaf_qos_sustainability_tests test_nwdaf_qos_sustainability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/qos_sustainability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/oam_collect.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/collection_store.cpp)
+target_include_directories(nwdaf_qos_sustainability_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
+target_link_libraries(nwdaf_qos_sustainability_tests PRIVATE oam_pm_core sa5_generated sbi_generated
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+target_compile_definitions(nwdaf_qos_sustainability_tests PRIVATE
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
+    NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
+gtest_discover_tests(nwdaf_qos_sustainability_tests PROPERTIES TIMEOUT 60)
