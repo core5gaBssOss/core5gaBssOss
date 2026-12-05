@@ -84,9 +84,11 @@ add_executable(integration_tests
     test_smf_handover_n2sminfo.cpp
     test_smf_n2sminfo_dispatch.cpp
     test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
+    test_smf_charging_update_queue.cpp
     test_smf_dl_data_paging.cpp
     test_amf_ngap_handover.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
+    test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
     test_amf_deregistration.cpp
     test_ngap_codec_presence.cpp
@@ -177,8 +179,14 @@ set_source_files_properties(test_amf_peer_uri_encoding.cpp PROPERTIES
 # file only, so no other test in the target can pick up an SMF-private header by accident.
 set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+# ADR-0668: the SMF's per-ChargingDataRef charging queue (header-only charging_update_queue.hpp).
+set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+# ADR-0665: the AMF's Initial Context Setup codec (nfs/amf/src/initial_context_setup.*).
+set_source_files_properties(test_amf_initial_context_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
 # ADR-0656: the AMF's NGAP Paging codec and paging store (nfs/amf/src/paging.*).
 set_source_files_properties(test_amf_paging.cpp PROPERTIES
@@ -646,3 +654,44 @@ target_compile_definitions(oam_pm_simulator_tests PRIVATE
     OAM_PM_PATH="$<TARGET_FILE:oam-pm>"
     OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json")
 gtest_discover_tests(oam_pm_simulator_tests PROPERTIES TIMEOUT 90)
+
+# ADR-0741: the NWDAF's OAM data collection (TS 23.288 6.2.3.2) against the real simulators/oam-pm
+# binary (ports 28781-28782) and Valkey (NWDAF_REDIS_URL).
+add_executable(nwdaf_oam_collect_tests test_nwdaf_oam_collect.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/oam_collect.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/collection_store.cpp)
+target_include_directories(nwdaf_oam_collect_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
+target_link_libraries(nwdaf_oam_collect_tests PRIVATE oam_pm_core sa5_generated sbi_core
+    redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nwdaf_oam_collect_tests oam-pm)
+target_compile_definitions(nwdaf_oam_collect_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    OAM_PM_PATH="$<TARGET_FILE:oam-pm>"
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
+    NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
+gtest_discover_tests(nwdaf_oam_collect_tests PROPERTIES TIMEOUT 90)
+
+# ADR-0742: QOS_SUSTAINABILITY from the collected OAM throughput (records built by the simulator's
+# generator, ADR-0740, and the NWDAF collector's parser, ADR-0741). No processes, no network.
+add_executable(nwdaf_qos_sustainability_tests test_nwdaf_qos_sustainability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/qos_sustainability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/oam_collect.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/collection_store.cpp)
+target_include_directories(nwdaf_qos_sustainability_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
+target_link_libraries(nwdaf_qos_sustainability_tests PRIVATE oam_pm_core sa5_generated sbi_generated
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+target_compile_definitions(nwdaf_qos_sustainability_tests PRIVATE
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
+    NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
+gtest_discover_tests(nwdaf_qos_sustainability_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0743: USER_DATA_CONGESTION from the collected OAM throughput. No processes, no network.
+add_executable(nwdaf_user_data_congestion_tests test_nwdaf_user_data_congestion.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/user_data_congestion.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/qos_sustainability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/oam_collect.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/collection_store.cpp)
+target_include_directories(nwdaf_user_data_congestion_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
+target_link_libraries(nwdaf_user_data_congestion_tests PRIVATE oam_pm_core sa5_generated sbi_generated
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+target_compile_definitions(nwdaf_user_data_congestion_tests PRIVATE
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
+    NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
+gtest_discover_tests(nwdaf_user_data_congestion_tests PROPERTIES TIMEOUT 60)

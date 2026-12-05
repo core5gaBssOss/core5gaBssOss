@@ -274,6 +274,7 @@ NasKeys derive_nas_keys(const AuthChallenge& challenge,
     NasKeys keys;
     keys.knas_int = aka_crypto::derive_knas_int(kamf, aka_crypto::kNia2AlgorithmIdentity);
     keys.knas_enc = aka_crypto::derive_knas_enc(kamf, aka_crypto::kNea2AlgorithmIdentity);
+    keys.kamf = kamf;
     return keys;
 }
 

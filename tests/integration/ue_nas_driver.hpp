@@ -68,6 +68,9 @@ build_authentication_response(const std::array<std::uint8_t, 16>& res_star);
 struct NasKeys {
     std::array<std::uint8_t, 16> knas_int{};
     std::array<std::uint8_t, 16> knas_enc{};
+    // ADR-0665: kept so a test can derive KgNB (TS 33.501 A.9) on the UE side and compare it with
+    // the Security Key of the AMF's InitialContextSetupRequest.
+    std::array<std::uint8_t, 32> kamf{};
 };
 
 NasKeys derive_nas_keys(const AuthChallenge& challenge,
