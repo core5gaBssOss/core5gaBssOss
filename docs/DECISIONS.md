@@ -624,11 +624,20 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0659](decisions/ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md) NGAP codec generated with the mouse07410 asn1c fork for standard Aligned PER
 - [0661](decisions/ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md) UPF USER_DATA_USAGE_MEASURES event exposure from the URR volumes, the UPF input of UE Communication analytics
 - [0660](decisions/ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md) SMF downlink data paging trigger: buffering on at AN release, Downlink Data Report to N1N2MessageTransfer, re-activation on Service Request
+- [0662](decisions/ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md) SMF Nsmf_EventExposure PDU_SES_EST/PDU_SES_REL delivery and UPF_EVENT relay to Nupf_EventExposure, the SMF part of UE Communication analytics
 - [0663](decisions/ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md) Shared read-only vcpkg binary cache over the tailnet, so a cold machine installs onnxruntime without its now-unreachable source
 - [0664](decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md) asn1c setup builds into the canonical shared build-tools path under a lock, so two runners on one machine stop rebuilding each other's asn1c
 - [0667](decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md) SBI HTTP/2 server keeps at most one read outstanding per connection, so concurrent streams no longer drop the connection
 - [0669](decisions/ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md) UPF XDP datapath holds 262144 sessions, and a quota report also covers the threshold it crossed
+- [0668](decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md) No false CDR sequence gaps: CHF checks after flushing, SMF sends each session's Updates in order
 - [0740](decisions/ADR-0740-simulated-oam-performance-data-source-for-nwdaf-group-c-ts.md) Simulated OAM performance-data source for NWDAF group C: TS 28.550 measurement jobs and TS 28.532 file data reporting, project-defined JSON file
+- [0668](decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md) No false CDR sequence gaps: CHF checks after flushing, SMF sends each session's Updates in order
+- [0672](decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md) CHF batch CDR insert runs outside the writer lock; a short Doris load is reported
+- [0658](decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md) PR labels runs on pull_request: GitHub now restricts pull_request_target on public repositories
+- [0670](decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md) SBI_WORKER_THREADS sizes the SBI handler thread pool, default one per core
+- [0744](decisions/ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md) Every release is qualified by a 10M-CDR UERANSIM end-to-end run with 100,000 provisioned subscribers
+- [0671](decisions/ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md) TMF620 ProductSpecificationCharacteristicValueUse id is optional, as the spec defines it
+- [0665](decisions/ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md) AMF sends the Registration Accept in an NGAP Initial Context Setup Request with KgNB, so the gNB holds the UE context a PDU session's user plane needs
 - [0741](decisions/ADR-0741-nwdaf-data-collection-from-oam-ts-28-550-measurement-jobs.md) NWDAF data collection from OAM: TS 28.550 measurement jobs and TS 28.532 file data reporting into the oam_pm timeline
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):

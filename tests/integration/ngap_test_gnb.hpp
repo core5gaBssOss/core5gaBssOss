@@ -148,12 +148,47 @@ public:
     // ADR-0643: also accepts a PDUSessionResourceSetupRequest (TS 23.502 4.3.2.2.1 step 12, sent
     // instead of DownlinkNASTransport when the SMF supplied N2 SM information) and returns its
     // first list item's PDU Session NAS-PDU, with from_pdu_session_resource_setup set.
+    //
+    // ADR-0665: also accepts an InitialContextSetupRequest (TS 38.413 9.2.2.1, which carries the
+    // Registration Accept) and returns its NAS-PDU, with from_initial_context_setup set.
     struct DownlinkNas {
         std::uint64_t amf_ue_id = 0;
         std::vector<std::uint8_t> nas_pdu;
         bool from_pdu_session_resource_setup = false;
+        bool from_initial_context_setup = false;
     };
     static bool extract_downlink_nas(const std::vector<std::uint8_t>& pdu_bytes, DownlinkNas& out);
+
+    // ADR-0665: INITIAL CONTEXT SETUP REQUEST (TS 38.413 9.2.2.1). Returns false if the PDU is
+    // not one, or misses a mandatory IE (AMF/RAN UE NGAP IDs, GUAMI, Allowed NSSAI, UE Security
+    // Capabilities, Security Key). Decoded here independently of the AMF's encoder.
+    struct InitialContextSetupRequestInfo {
+        std::uint64_t amf_ue_id = 0;
+        std::uint32_t ran_ue_id = 0;
+        std::vector<std::uint8_t> plmn;
+        std::vector<std::uint8_t> amf_region_id; // BIT STRING bytes, as on the wire
+        std::vector<std::uint8_t> amf_set_id;
+        std::vector<std::uint8_t> amf_pointer;
+        std::uint8_t sst = 0;
+        std::optional<std::array<std::uint8_t, 3>> sd;
+        std::vector<std::uint8_t> nr_encryption;
+        std::vector<std::uint8_t> nr_integrity;
+        std::vector<std::uint8_t> eutra_encryption;
+        std::vector<std::uint8_t> eutra_integrity;
+        std::vector<std::uint8_t> security_key;
+        std::vector<std::uint8_t> nas_pdu; // empty when absent
+        bool has_ue_ambr = false;
+        bool has_pdu_session_list = false;
+    };
+    static bool parse_initial_context_setup_request(const std::vector<std::uint8_t>& pdu_bytes,
+                                                    InitialContextSetupRequestInfo& out);
+    // ADR-0665: INITIAL CONTEXT SETUP RESPONSE (9.2.2.2), the two mandatory IDs only; and
+    // INITIAL CONTEXT SETUP FAILURE (9.2.2.3) with a radioNetwork Cause value.
+    static std::vector<std::uint8_t> build_initial_context_setup_response(std::uint64_t amf_ue_id,
+                                                                          std::uint32_t ran_ue_id);
+    static std::vector<std::uint8_t> build_initial_context_setup_failure(std::uint64_t amf_ue_id,
+                                                                         std::uint32_t ran_ue_id,
+                                                                         long radio_network_cause);
 
     // ADR-0643: PDU SESSION RESOURCE SETUP REQUEST (TS 38.413 9.2.1.1), the first item of its
     // PDU Session Resource Setup Request List. Returns false if the PDU is not one, or misses a
@@ -230,6 +265,7 @@ public:
     static constexpr long kProcHandoverNotification = 11;
     static constexpr long kProcHandoverPreparation = 12;
     static constexpr long kProcHandoverResourceAllocation = 13;
+    static constexpr long kProcInitialContextSetup = 14;
     static constexpr long kProcInitialUeMessage = 15;
     static constexpr long kProcNgSetup = 21;
     static constexpr long kProcPduSessionResourceSetup = 29;

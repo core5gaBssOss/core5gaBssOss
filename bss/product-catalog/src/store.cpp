@@ -251,7 +251,7 @@ load_value_uses(pqxx::work& txn, const char* owner_col, const std::optional<std:
                                filter + " ORDER BY u." + owner_col + ", u.ordinal",
                            pqxx::params{only})) {
         bss_sid::ProductSpecificationCharacteristicValueUse u;
-        u.id = s(r, "use_id").value_or("");
+        u.id = s(r, "use_id");
         u.name = s(r, "name");
         u.description = s(r, "description");
         u.valueType = s(r, "value_type");

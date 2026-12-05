@@ -43,4 +43,9 @@ std::vector<nlohmann::json> SmContextStore::snapshot() {
     return out;
 }
 
+std::vector<std::pair<std::string, nlohmann::json>> SmContextStore::snapshot_with_refs() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {contexts_.begin(), contexts_.end()};
+}
+
 } // namespace smf

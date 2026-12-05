@@ -1625,7 +1625,7 @@ PDUSessionResourceModifyConfirmIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 InitialContextSetupRequest ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {InitialContextSetupRequestIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per InitialContextSetupRequestIEs below, ADR-0031/ADR-0665
 	...
 }
 
@@ -1684,7 +1684,7 @@ InitialContextSetupRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 InitialContextSetupResponse ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {InitialContextSetupResponseIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per InitialContextSetupResponseIEs below, ADR-0031/ADR-0665
 	...
 }
 
@@ -1705,7 +1705,7 @@ InitialContextSetupResponseIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 InitialContextSetupFailure ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {InitialContextSetupFailureIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per InitialContextSetupFailureIEs below, ADR-0031/ADR-0665
 	...
 }
 

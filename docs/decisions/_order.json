@@ -623,11 +623,19 @@
   "ADR-0740-simulated-oam-performance-data-source-for-nwdaf-group-c-ts.md",
   "ADR-0741-nwdaf-data-collection-from-oam-ts-28-550-measurement-jobs.md",
   "ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md",
+  "ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md",
+  "ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md",
+  "ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md",
   "ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md",
+  "ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md",
+  "ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md",
+  "ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md",
   "ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md",
   "ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md",
-  "ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md",
-  "ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md"
+  "ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md",
+  "ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md",
+  "ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md",
+  "ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md"
  ],
  "split_commit": "0530e4f"
 }

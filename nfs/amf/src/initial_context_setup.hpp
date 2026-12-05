@@ -1,0 +1,73 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "pdu_session_resource_setup.hpp"
+
+// ADR-0665: NGAP Initial Context Setup (TS 38.413 V19.4.0 8.3.1, procedure code 14). At the end
+// of an initial registration the AMF sends the Registration Accept inside an INITIAL CONTEXT SETUP
+// REQUEST rather than a DOWNLINK NAS TRANSPORT (TS 23.502 V19.9.0 4.2.2.2.2 step 21), so the gNB
+// establishes the UE context, and with it the AS security context, that a later PDU Session
+// Resource Setup needs.
+//
+// Disclosed scope:
+// - no PDU Session Resource Setup List, so no UE Aggregate Maximum Bit Rate either (9.2.2.1:
+//   "C-ifPDUsessionResourceSetup"); PDU sessions keep using PDU Session Resource Setup (8.2.1);
+// - only the mandatory IEs plus the NAS-PDU: no Mobility Restriction List, UE Radio Capability,
+//   Index to RFSP, Masked IMEISV, Trace Activation or the other optional IEs;
+// - one Allowed NSSAI entry (this AMF's single S-NSSAI).
+namespace amf::ngap {
+
+// TS 38.413 9.3.1.86 UE Security Capabilities, from the TS 24.501 9.11.3.54 UE security
+// capability value (octets 3 onwards, no IEI or length). Each NGAP bitmap is 16 bits; its first
+// bit is algorithm 1, so it is the NAS octet shifted left by one (5G-EA0/5G-IA0/EEA0/EIA0, bit 8
+// of the NAS octet, has no NGAP position: "all bits equal to 0" means only algorithm 0).
+struct UeSecurityCapabilityBits {
+    std::array<std::uint8_t, 2> nr_encryption{};
+    std::array<std::uint8_t, 2> nr_integrity{};
+    std::array<std::uint8_t, 2> eutra_encryption{};
+    std::array<std::uint8_t, 2> eutra_integrity{};
+};
+// nullopt when the NAS value has fewer than the two mandatory octets. Octets 5-6 (E-UTRA) are
+// optional in NAS; absent, the E-UTRA bitmaps are all zero.
+std::optional<UeSecurityCapabilityBits>
+ngap_security_capabilities(const std::vector<std::uint8_t>& nas_value);
+
+struct InitialContextSetupInput {
+    std::uint32_t amf_ue_id = 0;
+    std::uint32_t ran_ue_id = 0;
+    // GUAMI (9.3.3.3): PLMN Identity (3 octets), AMF Region ID (8 bits), AMF Set ID (10 bits),
+    // AMF Pointer (6 bits).
+    std::array<std::uint8_t, 3> plmn{};
+    std::uint8_t amf_region_id = 0;
+    std::uint16_t amf_set_id = 0;
+    std::uint8_t amf_pointer = 0;
+    SNssaiBytes allowed_s_nssai;
+    UeSecurityCapabilityBits security_capabilities;
+    // Security Key (9.3.1.87): KgNB, 256 bits.
+    std::array<std::uint8_t, 32> kgnb{};
+    // NAS-PDU (9.3.3.4), passed transparently to the UE (8.3.1.2): the Registration Accept.
+    std::vector<std::uint8_t> nas_pdu;
+};
+
+// Aligned-PER bytes of the whole NGAP-PDU, or empty on an encoding failure.
+std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialContextSetupInput& in);
+
+struct InitialContextSetupOutcome {
+    bool success = false; // RESPONSE (9.2.2.2) or FAILURE (9.2.2.3)
+    long amf_ue_id = -1;
+    long ran_ue_id = -1;
+    // FAILURE only: the Cause (9.3.1.2) as "<group>/<value>", e.g. "radioNetwork/26".
+    std::string cause;
+};
+
+// Decodes a whole NGAP-PDU; nullopt unless it is a successful or unsuccessful outcome of
+// procedure code 14.
+std::optional<InitialContextSetupOutcome>
+decode_initial_context_setup_outcome(const std::vector<std::uint8_t>& pdu_bytes);
+
+} // namespace amf::ngap
