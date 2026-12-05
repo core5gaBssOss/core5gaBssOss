@@ -627,6 +627,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0663](decisions/ADR-0663-shared-read-only-vcpkg-binary-cache-over-the-tailnet-so-a.md) Shared read-only vcpkg binary cache over the tailnet, so a cold machine installs onnxruntime without its now-unreachable source
 - [0664](decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md) asn1c setup builds into the canonical shared build-tools path under a lock, so two runners on one machine stop rebuilding each other's asn1c
 - [0667](decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md) SBI HTTP/2 server keeps at most one read outstanding per connection, so concurrent streams no longer drop the connection
+- [0669](decisions/ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md) UPF XDP datapath holds 262144 sessions, and a quota report also covers the threshold it crossed
+- [0740](decisions/ADR-0740-simulated-oam-performance-data-source-for-nwdaf-group-c-ts.md) Simulated OAM performance-data source for NWDAF group C: TS 28.550 measurement jobs and TS 28.532 file data reporting, project-defined JSON file
 - [0668](decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md) No false CDR sequence gaps: CHF checks after flushing, SMF sends each session's Updates in order
 - [0672](decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md) CHF batch CDR insert runs outside the writer lock; a short Doris load is reported
 

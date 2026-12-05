@@ -254,9 +254,16 @@ is fixed in the setup scripts (ADR-0664).
 Update 2026-12-04: the E2E provisioning run found the SBI HTTP/2 server dropping connections under
 concurrent streams (overlapping TLS reads). ADR-0667 fixes it for every NF and BSS service.
 
+Update 2026-12-04, E2E CDR run: the 500-UE run found the UPF's XDP maps sized for 64 sessions, so
+most sessions were never charged, and a double usage report per quota crossing. ADR-0669 fixes both.
+Update 2026-12-04, v0.3.0 NWDAF headline, group C input: a SIMULATED OAM performance-data source
+(`simulators/oam-pm`, ADR-0740, open PR) serves TS 28.550 measurement jobs and TS 28.532 file data
+reporting with TS 28.552 NG-RAN throughput/air-interface delay and GTP delay values generated from
+config, so the NWDAF can collect OAM data per TS 23.288 6.2.3.2. Its PM file is project-defined JSON,
+not the TS 28.550 format. The NWDAF collector and the group C analytics (6.9, 6.8, 6.18, 6.22, 6.23)
+are the next PRs; none of them is served yet.
 Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
 that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
 so the 10M-CDR run's gap check can be trusted.
-
 Update 2026-12-04, E2E CDR run: Doris INSERT latency held the CHF's CDR writer lock and capped the
 L2 run. ADR-0672 runs the batch INSERT outside that lock.
