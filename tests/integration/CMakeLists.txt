@@ -84,6 +84,7 @@ add_executable(integration_tests
     test_smf_handover_n2sminfo.cpp
     test_smf_n2sminfo_dispatch.cpp
     test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
+    test_smf_charging_update_queue.cpp
     test_smf_dl_data_paging.cpp
     test_amf_ngap_handover.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
@@ -176,6 +177,9 @@ set_source_files_properties(test_amf_peer_uri_encoding.cpp PROPERTIES
 # ADR-0642: the SMF's N2 transfer builder (nfs/smf/src/n2_sm_info.{hpp,cpp}), for this one test
 # file only, so no other test in the target can pick up an SMF-private header by accident.
 set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+# ADR-0668: the SMF's per-ChargingDataRef charging queue (header-only charging_update_queue.hpp).
+set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES

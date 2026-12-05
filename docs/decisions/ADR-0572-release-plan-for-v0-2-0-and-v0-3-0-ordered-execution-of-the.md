@@ -258,6 +258,9 @@ concurrent streams (overlapping TLS reads). ADR-0667 fixes it for every NF and B
 
 Update 2026-12-04, E2E CDR run: the 500-UE run found the UPF's XDP maps sized for 64 sessions, so
 most sessions were never charged, and a double usage report per quota crossing. ADR-0669 fixes both.
+Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
+that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
+so the 10M-CDR run's gap check can be trusted.
 Update 2026-12-04, v0.3.0 NWDAF headline, group C input: a SIMULATED OAM performance-data source
 (`simulators/oam-pm`, ADR-0740, open PR) serves TS 28.550 measurement jobs and TS 28.532 file data
 reporting with TS 28.552 NG-RAN throughput/air-interface delay and GTP delay values generated from
