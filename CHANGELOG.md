@@ -73,7 +73,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 ### Fixed
 
 - CHF: with CDR batching on, a batch INSERT into Doris no longer blocks every other CDR write; and a
-  Doris INSERT that loads fewer rows than were sent is now logged instead of silently losing CDRs. CHF requests never wait for a Doris INSERT any more: full batches go to the flusher thread, which removed a steady ~1/s SMF-to-CHF timeout on the load run
+  Doris INSERT that loads fewer rows than were sent is now logged instead of silently losing CDRs. CHF requests never wait for a Doris INSERT any more: full batches go to the flusher thread
   ([ADR-0672](docs/decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md)).
 - CI: two runners on one machine no longer rebuild each other's asn1c. The setup scripts build into
   the canonical shared `build-tools` path under a `flock`; before, each runner saw the other's build

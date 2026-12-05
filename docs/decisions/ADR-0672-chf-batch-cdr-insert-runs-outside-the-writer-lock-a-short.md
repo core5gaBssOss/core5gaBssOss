@@ -80,8 +80,17 @@ the run's session:
 - the SMF's 30 s client timeout fired exactly 30 s later;
 - the retry with the same sequence number was answered in 50 ms.
 
-The victim request waited for its INSERT and for every INSERT queued ahead of it on the one Doris
-connection. Each hang also froze the SMF charging worker that sent it (ADR-0668) for 30 s. That is
+The first reading was that the victim request waited for its INSERT and for every INSERT queued
+ahead of it on the one Doris connection. **The Doris audit log does not support that.** On the run,
+09:00-09:10 IST, there were 594 `INSERT INTO cdr`, one per flush, each of about 250-290 rows. Their
+times were average 521 ms, p99 1,625 ms and maximum 2,047 ms (maximum 2,481 ms over about 18.9K
+INSERTs). Nothing on the write path waits anywhere near 30 s. The cause of the ~1/s timeouts is
+therefore **not established**: the match with the flush interval may be coincidence.
+
+A diagnostic-only logging patch for `libs/sbi-core/src/http2_server.cpp` was given to the run. It
+logs a handler taking >5 s, a response waiting >5 s for its strand, a response dropped because its
+stream had closed, and a failing `nghttp2_submit_response`, whose return value is ignored today. The
+patch is not part of this PR. Each hang (whatever its cause) also froze the SMF charging worker that sent it (ADR-0668) for 30 s. That is
 about 30 of 64 workers at any moment, so the cost reached other sessions too.
 
 Change:
@@ -90,14 +99,14 @@ Change:
 - The flusher waits for the interval or for a full batch, whichever comes first.
 - A writer flushes itself only when more than `kBackpressureBatches` (10) batches are buffered, so
   memory stays bounded when Doris cannot keep up and the slowdown reaches the callers.
-- This is the "dedicated flusher thread" alternative rejected above. The L3 evidence is why it is
-  taken now.
+- This is the "dedicated flusher thread" alternative rejected above. It is taken now because CHF
+  request latency should never include a Doris round trip, whether or not it causes the timeouts.
 
 Limits:
 
 - `detect_gaps` (ADR-0668) still flushes inline, once per session at Release.
-- The gain on the run is to be measured, not claimed. The diagnosis rests on the timing above, not
-  on a CHF-side trace of the INSERT duration.
+- The gain on the run is to be measured, not claimed. This change may not remove the ~1/s SMF
+  timeouts, whose cause is open (see above).
 
 Verified (2026-12-05, against a local Doris 4.1.3 with `nfs/chf/schema.doris.sql`, scratch
 database):
