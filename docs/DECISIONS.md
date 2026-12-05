@@ -637,6 +637,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0670](decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md) SBI_WORKER_THREADS sizes the SBI handler thread pool, default one per core
 - [0744](decisions/ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md) Every release is qualified by a 10M-CDR UERANSIM end-to-end run with 100,000 provisioned subscribers
 - [0671](decisions/ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md) TMF620 ProductSpecificationCharacteristicValueUse id is optional, as the spec defines it
+- [0665](decisions/ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md) AMF sends the Registration Accept in an NGAP Initial Context Setup Request with KgNB, so the gNB holds the UE context a PDU session's user plane needs
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

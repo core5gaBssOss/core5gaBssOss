@@ -15,6 +15,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <thread>
 #include <unordered_set>
 
@@ -25,6 +26,7 @@
 #include "amf_ue_id_index_store.hpp"
 #include "event_exposure.hpp"
 #include "gnb_association_registry.hpp"
+#include "initial_context_setup.hpp"
 #include "li_location.hpp"
 #include "li_poi.hpp"
 #include "nas_codec.hpp"
@@ -181,6 +183,10 @@ LiPoi* g_li_poi = nullptr;
 // ADR-0651: the Namf_EventExposure notifier, published like g_li_poi above. Its on_event only
 // queues (bounded), so calling it from an NGAP procedure never waits on a consumer.
 EventExposureNotifier* g_event_notifier = nullptr;
+
+// ADR-0665: counts InitialContextSetup outcomes (true = RESPONSE); published by
+// set_initial_context_setup_hook before the NGAP thread starts.
+std::function<void(bool)> g_ics_outcome_hook;
 
 // ADR-0656: published by set_paging_store before the NGAP thread starts; read on the NGAP threads.
 paging::PagingStore* g_paging = nullptr;
@@ -682,6 +688,32 @@ void send_downlink_nas_transport(ngap_core::SctpSocket& assoc,
         return;
     }
     assoc.send(bytes);
+}
+
+// ADR-0665: TS 38.413 8.3.1.2 / 8.3.1.3. The RESPONSE needs nothing more from this AMF (it sent no
+// PDU Session Resource Setup List); a FAILURE leaves the UE registered (its Registration Accept was
+// in the same message, which the gNB may not have delivered) and is logged with its cause. Both
+// are counted in amf_ngap_initial_context_setup_total{result}.
+void handle_initial_context_setup_outcome(const std::vector<std::uint8_t>& bytes) {
+    const auto outcome = amf::ngap::decode_initial_context_setup_outcome(bytes);
+    if (!outcome.has_value()) {
+        spdlog::warn("amf-ngap: undecodable InitialContextSetup outcome, ignoring");
+        return;
+    }
+    if (g_ics_outcome_hook) {
+        g_ics_outcome_hook(outcome->success);
+    }
+    if (outcome->success) {
+        spdlog::info("amf-ngap: InitialContextSetupResponse, AMF-UE-NGAP-ID={} RAN-UE-NGAP-ID={}",
+                     outcome->amf_ue_id,
+                     outcome->ran_ue_id);
+        return;
+    }
+    spdlog::warn("amf-ngap: InitialContextSetupFailure, AMF-UE-NGAP-ID={} RAN-UE-NGAP-ID={}, "
+                 "cause {} -- the UE stays registered with no UE context at the gNB",
+                 outcome->amf_ue_id,
+                 outcome->ran_ue_id,
+                 outcome->cause);
 }
 
 // Calls real AUSF's Nausf_UEAuthentication (POST .../ue-authentications), optionally carrying
@@ -1832,12 +1864,52 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
                                                                      amf_set_id,
                                                                      amf_pointer,
                                                                      auth_state.sms_allowed);
-    send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, reg_accept_nas);
-    spdlog::info("amf-ngap: sent DownlinkNASTransport with RegistrationAccept ({} bytes, "
-                 "tmsi={:08x}), AMF-UE-NGAP-ID={}",
-                 reg_accept_nas.size(),
-                 tmsi,
-                 auth_state.amf_ue_id);
+    // ADR-0665: TS 23.502 4.2.2.2.2 step 21 / TS 38.413 8.3.1 -- the Registration Accept goes in an
+    // INITIAL CONTEXT SETUP REQUEST, so the gNB sets up the UE context (and the AS security context
+    // from KgNB) that a later PDU Session Resource Setup needs. KgNB per TS 33.501 Annex A.9 from
+    // the fresh KAMF and "the uplink NAS COUNT corresponding to the most recent NAS Security Mode
+    // Complete" (TS 33.501 V19.7.0 6.8.1.2.2, 6.8.1.3), which this AMF verified at uplink COUNT 0.
+    const auto security_caps =
+        amf::ngap::ngap_security_capabilities(auth_state.ue_security_capability);
+    std::vector<std::uint8_t> ics_bytes;
+    if (security_caps.has_value()) {
+        amf::ngap::InitialContextSetupInput ics;
+        ics.amf_ue_id = static_cast<std::uint32_t>(auth_state.amf_ue_id);
+        ics.ran_ue_id = static_cast<std::uint32_t>(auth_state.ran_ue_id);
+        encode_plmn_identity(kMcc, kMnc, ics.plmn.data());
+        ics.amf_region_id = amf_region_id;
+        ics.amf_set_id = amf_set_id;
+        ics.amf_pointer = amf_pointer;
+        ics.allowed_s_nssai.sst = kSst;
+        ics.allowed_s_nssai.sd = std::array<std::uint8_t, 3>{static_cast<std::uint8_t>(kSd >> 16),
+                                                             static_cast<std::uint8_t>(kSd >> 8),
+                                                             static_cast<std::uint8_t>(kSd)};
+        ics.security_capabilities = *security_caps;
+        ics.kgnb = aka_crypto::derive_kgnb(
+            *auth_state.kamf, /*uplink_nas_count=*/0, aka_crypto::kAccessType3gpp);
+        ics.nas_pdu = reg_accept_nas;
+        ics_bytes = amf::ngap::encode_initial_context_setup_request(ics);
+    }
+    if (!ics_bytes.empty()) {
+        assoc.send(ics_bytes);
+        spdlog::info("amf-ngap: sent InitialContextSetupRequest with RegistrationAccept ({} bytes, "
+                     "tmsi={:08x}), AMF-UE-NGAP-ID={}",
+                     reg_accept_nas.size(),
+                     tmsi,
+                     auth_state.amf_ue_id);
+    } else {
+        // Disclosed fallback: without the UE security capability (mandatory in the
+        // RegistrationRequest, so only a malformed one) or on an encoding failure, the UE still
+        // gets its Registration Accept, but the gNB gets no UE context and no user plane can be set
+        // up for this UE.
+        spdlog::error("amf-ngap: no InitialContextSetupRequest for AMF-UE-NGAP-ID={} ({}) -- "
+                      "sending the RegistrationAccept in DownlinkNASTransport instead",
+                      auth_state.amf_ue_id,
+                      security_caps.has_value() ? "PER encoding failed"
+                                                : "no usable UE security capability");
+        send_downlink_nas_transport(
+            assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, reg_accept_nas);
+    }
 
     // ADR-0393: this UE's own 5G-GUTI, kept on the association's auth_state (not just a local
     // built conditionally for the LI hook below) so a later Deregistration on this SAME
@@ -3072,6 +3144,13 @@ void handle_association(const PeerEndpoints& peers,
                        29 /* id-PDUSessionResourceSetup */) {
             handle_pdu_session_resource_setup_response(
                 peers, smf_client, smf_oauth, ue_contexts, auth_state, bytes);
+        } else if ((pdu->present == NGAP_PDU_PR_successfulOutcome &&
+                    pdu->choice.successfulOutcome->procedureCode ==
+                        14 /* id-InitialContextSetup */) ||
+                   (pdu->present == NGAP_PDU_PR_unsuccessfulOutcome &&
+                    pdu->choice.unsuccessfulOutcome->procedureCode ==
+                        14 /* id-InitialContextSetup */)) {
+            handle_initial_context_setup_outcome(bytes);
         } else if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
                    pdu->choice.successfulOutcome->procedureCode == 41 /* id-UEContextRelease */) {
             handle_ue_context_release_complete(ue_ngap_registry,
@@ -3309,6 +3388,10 @@ LiPoi* li_poi() {
 
 EventExposureNotifier* event_notifier() {
     return g_event_notifier;
+}
+
+void set_initial_context_setup_hook(std::function<void(bool)> hook) {
+    g_ics_outcome_hook = std::move(hook);
 }
 
 void set_paging_store(paging::PagingStore* store) {

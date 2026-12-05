@@ -280,3 +280,6 @@ Update 2026-12-05, release qualification: ADR-0744 adds a 10M-CDR UERANSIM end-t
 10,008,711 CDRs with 0 sequence gaps.
 Update 2026-12-04, E2E CDR run: the run's catalog provisioning found the product catalog requiring a
 `prodSpecCharValueUse.id` that TMF620 does not. ADR-0671 makes it optional.
+Update 2026-12-04, v0.3.0 E2E: the first UERANSIM pilot (mastermind-007) found that the AMF never sent
+Initial Context Setup, so no gNB UE context and no user plane. ADR-0665 sends the Registration
+Accept in it, with KgNB.
