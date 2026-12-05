@@ -256,3 +256,9 @@ concurrent streams (overlapping TLS reads). ADR-0667 fixes it for every NF and B
 
 Update 2026-12-04, E2E CDR run: the 500-UE run found the UPF's XDP maps sized for 64 sessions, so
 most sessions were never charged, and a double usage report per quota crossing. ADR-0669 fixes both.
+Update 2026-12-04, v0.3.0 NWDAF headline, group C input: a SIMULATED OAM performance-data source
+(`simulators/oam-pm`, ADR-0740, open PR) serves TS 28.550 measurement jobs and TS 28.532 file data
+reporting with TS 28.552 NG-RAN throughput/air-interface delay and GTP delay values generated from
+config, so the NWDAF can collect OAM data per TS 23.288 6.2.3.2. Its PM file is project-defined JSON,
+not the TS 28.550 format. The NWDAF collector and the group C analytics (6.9, 6.8, 6.18, 6.22, 6.23)
+are the next PRs; none of them is served yet.
