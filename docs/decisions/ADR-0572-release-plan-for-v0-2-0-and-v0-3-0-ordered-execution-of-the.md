@@ -270,3 +270,7 @@ at about 82 Updates/s with CPU to spare. ADR-0670 makes the pool size an operato
 Update 2026-12-05, release qualification: ADR-0744 adds a 10M-CDR UERANSIM end-to-end run with
 100,000 provisioned subscribers to every release, from v0.3.0. The pre-v0.3.0 baseline reached
 10,008,711 CDRs with 0 sequence gaps.
+
+Update 2026-12-05, voice (ADR-0745, maintainer-approved for v0.3.0): voice over an IMS PDU
+session in two phases. Part 1 of phase 1, the PFCP SDF Filter IE and its IPFilterRule matcher, is
+in libs/pfcp-core. The v0.3.0 tag waits for voice.
