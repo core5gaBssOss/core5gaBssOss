@@ -53,6 +53,20 @@ cd vendor/UERANSIM/build
 `cmake`, a C++17 compiler, and `libsctp-dev` (Ubuntu/Debian package name; UERANSIM's NGAP
 transport is real SCTP, not simulated).
 
+For user-plane traffic (`uesimtun0`), `nr-ue` must run as root. It creates the TUN device and runs
+`ip rule` / `ip route` itself, so file capabilities on the binary are not enough.
+
+On Ubuntu 26.04 one more file is needed. `nr-ue` opens `/etc/iproute2/rt_tables` (UERANSIM v3.3.0
+appends a routing table per UE). Ubuntu 26.04 ships that file only as
+`/usr/share/iproute2/rt_tables`, with no `/etc/iproute2/`. Without it, the UE registers and
+establishes its PDU session, then logs
+`TUN configuration failure [Could not open '/etc/iproute2/rt_tables']` and passes no traffic. Create
+the local copy once, as root:
+
+    mkdir -p /etc/iproute2 && cp -n /usr/share/iproute2/rt_tables /etc/iproute2/rt_tables
+
+This was found on mastermind-007 on 2026-12-04 during the E2E CDR run.
+
 ## Recorded run (2026-11-16)
 
 One manual run of UERANSIM v3.3.0 (the pinned commit above, built unmodified by

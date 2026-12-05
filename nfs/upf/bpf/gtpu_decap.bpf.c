@@ -66,16 +66,16 @@ struct tpdu_record {
 // differentiation yet, matching Stage 3's own disclosed single-uplink-PDR scope).
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 64);
+    __uint(max_entries, 262144); // ADR-0669: sessions per UPF, was 64
     __type(key, __u32);
     __type(value, __u32);
 } teid_map SEC(".maps");
 
 // Decapsulated T-PDU bytes are pushed here for UPF's userspace loop to pick up and write to the
-// TUN device. 256KiB is comfortably more than this lab's traffic will ever need.
+// TUN device. 64 MiB: 256 KiB (ADR-0669) dropped packets under the 500-UE load run.
 struct {
     __uint(type, BPF_MAP_TYPE_RINGBUF);
-    __uint(max_entries, 262144);
+    __uint(max_entries, 64 * 1024 * 1024); // ADR-0669: was 256 KiB (~170 records of 1.5 KB)
 } tpdu_ringbuf SEC(".maps");
 
 // ADR-0050 Stage 2: real per-TEID Usage Reporting Rule (URR) state, populated by
@@ -96,7 +96,7 @@ struct urr_state {
 
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 64);
+    __uint(max_entries, 262144); // ADR-0669: sessions per UPF, was 64
     __type(key, __u32); // TEID
     __type(value, struct urr_state);
 } urr_map SEC(".maps");
@@ -112,7 +112,7 @@ struct usage_report_event {
 
 struct {
     __uint(type, BPF_MAP_TYPE_RINGBUF);
-    __uint(max_entries, 4096); // small control-plane events, not packet payloads -- no need for 256KiB
+    __uint(max_entries, 1024 * 1024); // ADR-0669: was 4 KiB (~200 events), too few for 500 sessions
 } usage_report_ringbuf SEC(".maps");
 
 // ADR-0071 (gap-closure Tier 1d): real per-TEID QoS Enforcement Rule (QER) state, populated by
@@ -132,7 +132,7 @@ struct qer_state {
 
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 64);
+    __uint(max_entries, 262144); // ADR-0669: sessions per UPF, was 64
     __type(key, __u32); // TEID
     __type(value, struct qer_state);
 } qer_map SEC(".maps");
@@ -262,6 +262,12 @@ int gtpu_decap_prog(struct xdp_md *ctx) {
 
         if (urr->volume_quota != 0 && total >= urr->volume_quota && !urr->quota_reported) {
             urr->quota_reported = 1;
+            // ADR-0669: a quota report also covers a threshold this same packet crossed. Without
+            // this, a packet larger than (quota - threshold) produced a second, near-empty report
+            // for the threshold on the next packet.
+            if (urr->volume_threshold != 0 && total >= urr->volume_threshold) {
+                urr->threshold_reported = 1;
+            }
             struct usage_report_event *ev = bpf_ringbuf_reserve(&usage_report_ringbuf, sizeof(*ev), 0);
             if (ev) {
                 ev->teid = teid;
