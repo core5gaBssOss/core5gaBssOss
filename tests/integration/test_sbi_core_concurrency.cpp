@@ -16,7 +16,9 @@
 
 #include <boost/asio/io_context.hpp>
 
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <latch>
 #include <thread>
 #include <vector>
@@ -204,4 +206,27 @@ TEST(SbiCoreConcurrencyIntegration, ConcurrentRequestsThroughOneSharedClientRunI
         << "shared-Client requests did not run concurrently (took "
         << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() << "ms for "
         << kConcurrentRequests << " x " << kHandlerDelay.count() << "ms requests)";
+}
+
+// ADR-0670: SBI_WORKER_THREADS sizes the handler pool; anything not a positive integer keeps the
+// one-per-core default, and the value is clamped to 2..1024.
+TEST(SbiWorkerThreads, EnvOverridesTheOnePerCoreDefaultAndIsClamped) {
+    const unsigned int fallback = std::max(2u, std::thread::hardware_concurrency());
+    const auto with = [](const char* value) {
+        if (value == nullptr) {
+            ::unsetenv("SBI_WORKER_THREADS");
+        } else {
+            ::setenv("SBI_WORKER_THREADS", value, 1);
+        }
+        return sbi_core::worker_thread_count();
+    };
+    EXPECT_EQ(with(nullptr), fallback);
+    EXPECT_EQ(with(""), fallback);
+    EXPECT_EQ(with("96"), 96u);
+    EXPECT_EQ(with("1"), 2u);
+    EXPECT_EQ(with("100000"), 1024u);
+    EXPECT_EQ(with("0"), fallback);
+    EXPECT_EQ(with("-4"), fallback);
+    EXPECT_EQ(with("12abc"), fallback);
+    ::unsetenv("SBI_WORKER_THREADS");
 }
