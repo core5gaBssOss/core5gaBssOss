@@ -212,9 +212,18 @@ private:
     bool stopping_ = false;
     std::thread flusher_;
 
-    // Caller must hold mutex_. Split out because write(), flush() and the destructor all need it
-    // and only one of them may take the lock.
-    std::size_t flush_locked();
+    // ADR-0672: takes the pending batch under mutex_ and inserts it under conn_mutex_ only, so
+    // writers keep appending while it is in Doris. Caller must hold neither lock.
+    std::size_t flush_pending();
+    // ADR-0672 addendum: past this many batches buffered (Doris not keeping up), a writer flushes
+    // itself instead of only waking the flusher. A memory bound, not a 3GPP value.
+    static constexpr std::size_t kBackpressureBatches = 10;
+    // ADR-0672: serializes every use of conn_ (inserts, gap checks, retention, queries). mutex_
+    // guards only the batch (pending_, last_flush_, in_flight_, stopping_). Never take mutex_
+    // while holding conn_mutex_.
+    std::mutex conn_mutex_;
+    std::size_t in_flight_ = 0; // batches taken from pending_ and not yet inserted
+    std::condition_variable drained_cv_;
 };
 
 } // namespace chf

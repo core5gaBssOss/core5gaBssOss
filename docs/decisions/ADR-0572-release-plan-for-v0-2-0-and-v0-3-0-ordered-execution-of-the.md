@@ -267,6 +267,11 @@ reporting with TS 28.552 NG-RAN throughput/air-interface delay and GTP delay val
 config, so the NWDAF can collect OAM data per TS 23.288 6.2.3.2. Its PM file is project-defined JSON,
 not the TS 28.550 format. The NWDAF collector and the group C analytics (6.9, 6.8, 6.18, 6.22, 6.23)
 are the next PRs; none of them is served yet.
+Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
+that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
+so the 10M-CDR run's gap check can be trusted.
+Update 2026-12-04, E2E CDR run: Doris INSERT latency held the CHF's CDR writer lock and capped the
+L2 run. ADR-0672 runs the batch INSERT outside that lock.
 Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
 at about 82 Updates/s with CPU to spare. ADR-0670 makes the pool size an operator setting.
 
