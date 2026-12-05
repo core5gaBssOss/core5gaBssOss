@@ -23,6 +23,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   (Apply Action DROP); ACTIVATING returns the N2 SM information. No UPF sends a Downlink Data
   Report yet and the AMF does not send DEACTIVATED/ACTIVATING, so it runs only in a test with a
   scripted UPF ([ADR-0660](docs/decisions/ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md)).
+- A **simulated** OAM performance-data source for the NWDAF (`simulators/oam-pm`, ADR-0740). It
+  serves TS 28.550 measurement jobs and TS 28.532 file data reporting (subscriptions, notifyFileReady,
+  file listing and HTTPS download), generated from the R19 SA5 YAML into the new `libs/sa5-generated`.
+  The values are TS 28.552 NG-RAN UE throughput and air-interface delay and GTP delays, generated from
+  `config/oam-pm.json`, not measured. The PM file is project-defined JSON, not the TS 28.550 format.
 - NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
   the Area of Interest over the target period is computed from the same AMF location reports
   UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types

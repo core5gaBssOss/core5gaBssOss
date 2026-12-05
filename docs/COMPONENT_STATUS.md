@@ -102,7 +102,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | # | Component | Status |
 |---|---|---|
 | 59 | Operator GUI (web + BFF) | ✅ Built |
-| 60 | RAN simulator | ✅ Built |
+| 60 | RAN simulator | ✅ Built (2026-12-04: plus a **SIMULATED** OAM performance-data source, `simulators/oam-pm`, for the NWDAF group C analytics: TS 28.550 measurement jobs and TS 28.532 file data reporting, TS 28.552 NG-RAN and GTP delay values generated from config, in a project-defined JSON file that is not the TS 28.550 format, ADR-0740) |
 | 61 | hello-nf (test/demo) | ✅ Built |
 
 ## R19 completeness (ADR-0539): all 25 in pipeline
@@ -137,7 +137,7 @@ MSGin5G, MNPF, PIN, SEAL, SEALDD, ADAES, CAPIF and EIF are rows 20–47).
 | 82 | 5G DDNMF (ProSe, TS 29.555) | 🕒 Already in Pipeline, ADR-0546 |
 | 83 | ProSe AF `Naf_ProSe` (TS 29.557) | 🕒 Already in Pipeline, ADR-0546 |
 | 84 | SoR AF (TS 29.550) | 🕒 Already in Pipeline, ADR-0546 |
-| 85 | OAM management services (TS 28.xxx REL-19 APIs) | 🕒 Already in Pipeline, ADR-0547 |
+| 85 | OAM management services (TS 28.xxx REL-19 APIs) | 🕒 Already in Pipeline, ADR-0547 (2026-12-04: only a simulated subset of TS 28.550 PerfMeasJobCtrlMnS and TS 28.532 FileDataReportingMnS exists, in the row 60 simulator, ADR-0740; no real OAM producer) |
 | 86 | 5G media streaming and data collection (TS 26.xxx REL-19 APIs) | 🕒 Already in Pipeline, ADR-0547 |
 
 Added 2026-11-01 from the mmt-studio-5g6g functionality survey (ADR-0550). Each row is a 3GPP
