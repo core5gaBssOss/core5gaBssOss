@@ -224,7 +224,8 @@ bidirectional filters.
   default flow or by any existing flow. A repeated notification sends nothing for rules already
   installed or in flight.
 - **Uplink PDR.** It carries the session's own N3 F-TEID (`ulTeid`/`ulIpv4`), not CHOOSE:
-  CHOOSE/CHID belongs to establishment.
+  CHOOSE/CHID belongs to establishment. (Superseded 2026-12-06 by ADR-0750: TS 29.244 5.5.1 makes
+  the UPF reject a CP-provided F-TEID, so a modification adds no uplink SDF PDR.)
 - **URR.** Created only when the flow's rating group already has a grant (`grantedByRg`), the same
   rule as establishment.
 - **State.** `pendingSdfFlows` holds the flows from step 3b until step 7; the accepted flows then
@@ -290,3 +291,5 @@ the full CMake build and ctest run in CI only):
 - `nfs/smf/src/main.cpp`, `nfs/amf/src/main.cpp`, `nfs/amf/src/ngap_task.cpp` and
   `nfs/pcf/src/main.cpp` pass syntax-only compiles. No NF binary was run and no chain was run end
   to end.
+Update 2026-12-06 (ADR-0750): the phase 2 N4 modification installs only the downlink SDF PDR, QER and
+URR; uplink voice of a mid-session call stays on the default uplink PDR until Traffic Endpoints.

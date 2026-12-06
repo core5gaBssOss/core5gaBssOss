@@ -242,25 +242,19 @@ tl::expected<Plan, std::string> plan_added_flows(const std::vector<smf::pcc::Sdf
 
 std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
-                    std::uint32_t ul_teid,
-                    std::array<std::uint8_t, 4> ul_ipv4,
                     std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
                     const std::map<std::int64_t, std::uint64_t>& granted_octets) {
     std::vector<std::uint8_t> ies;
     for (const auto& flow : flows) {
         const bool with_urr = flow.online && flow.rating_group.has_value() &&
                               granted_octets.contains(*flow.rating_group);
-        for (const bool uplink : {true, false}) {
+        // ADR-0750: downlink only -- see the declaration.
+        for (const bool uplink : {false}) {
             std::vector<std::uint8_t> pdi;
             put(pdi,
                 pfcp_core::IeType::SourceInterface,
                 pfcp_core::encode_source_interface(uplink ? pfcp_core::InterfaceValue::Access
                                                           : pfcp_core::InterfaceValue::Core));
-            if (uplink) {
-                put(pdi,
-                    pfcp_core::IeType::FTeid,
-                    pfcp_core::encode_f_teid_allocated_ipv4(ul_teid, ul_ipv4));
-            }
             if (ue_ipv4.has_value()) {
                 put(pdi,
                     pfcp_core::IeType::UeIpAddress,
