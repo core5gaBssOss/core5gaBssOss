@@ -134,6 +134,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- AMF: a UE already holding a PDU session can establish another one (TS 24.501 5.4.5.2.3), so the
+  IMS session of the voice pilot comes up next to the internet session; uplink NAS messages are
+  checked against the COUNT estimated from their sequence number (TS 24.501 4.4.3.1), so one
+  unprocessed uplink message no longer breaks every later one (ADR-0749).
 - UPF: the XDP datapath holds 262,144 sessions instead of 64, so beyond 64 UEs sessions are
   measured and charged again; its packet and usage-report ring buffers are larger. A packet that
   crosses both the Volume Threshold and the Volume Quota now produces one usage report, not a

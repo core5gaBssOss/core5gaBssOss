@@ -549,6 +549,54 @@ TEST(PduSessionRelease, UeRequestedReleaseCompletesThroughAmfAndSmf) {
         << "the AMF still held the released session and asked the SMF to release it again";
 }
 
+// ADR-0749, TS 23.502 V19.9.0 4.3.2.2.1 (UE-requested PDU Session Establishment, UE in
+// RM-REGISTERED) for a SECOND session, as a UE with a data and an IMS session does: TS 24.501
+// V19.8.0 5.4.5.2.3 a) 1) iii) -- Request type "initial request" and no routing context for the
+// PDU session ID, so the AMF selects the SMF and forwards it. Then TS 24.501 4.4.3.1: the UE's next
+// message skips one uplink COUNT (a message the AMF never processed) and must still verify.
+TEST(PduSessionEstablishment, ASecondSessionWhileRegisteredIsEstablished) {
+    Lab lab;
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    constexpr std::uint32_t kRanUeId = 1;
+    constexpr std::uint8_t kFirstPsi = 5;
+    constexpr std::uint8_t kSecondPsi = 6;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kRanUeId, ue));
+    ASSERT_NO_FATAL_FAILURE(establish_pdu_session(gnb, ue, kRanUeId, kFirstPsi, /*pti=*/1));
+
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        ue.amf_ue_id,
+        kRanUeId,
+        nf_test::build_pdu_session_establishment_request(
+            ue.keys, /*uplink_count=*/3, kSecondPsi, /*pti=*/2, kDnn, kSst, kSd)));
+    const auto accept = receive_n1_sm(gnb, ue, /*downlink_count=*/3);
+    ASSERT_GE(accept.size(), 27U) << "no PDU Session Establishment Accept for the second session";
+    EXPECT_EQ(accept[0], 0x2E);
+    EXPECT_EQ(accept[1], kSecondPsi);
+    EXPECT_EQ(accept[2], 2) << "the PTI of the second request";
+    EXPECT_EQ(accept[3], 0xC2) << "expected a PDU Session Establishment Accept";
+    EXPECT_EQ(accept[23], 10);
+    EXPECT_EQ(accept[24], 45) << "an address from the internet pool";
+
+    // Uplink COUNT 4 is never sent: the release request carries sequence number 5.
+    constexpr std::uint8_t kReleasePti = 3;
+    const std::vector<std::uint8_t> release_request{0x2E, kSecondPsi, kReleasePti, 0xD1};
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        ue.amf_ue_id,
+        kRanUeId,
+        nf_test::build_ul_nas_transport_sm(
+            ue.keys, /*uplink_count=*/5, kSecondPsi, release_request)));
+    const auto command = receive_n1_sm(gnb, ue, /*downlink_count=*/4);
+    ASSERT_EQ(command.size(), 5U)
+        << "the AMF did not verify an uplink message whose COUNT is ahead of its own";
+    EXPECT_EQ(command[1], kSecondPsi);
+    EXPECT_EQ(command[3], 0xD3) << "expected PDU SESSION RELEASE COMMAND";
+}
+
 // ADR-0523, trigger 1b: a PCF termination request (TS 29.512 4.2.3.3; the test plays the PCF, whose
 // own code never sends one) makes the SMF send a PDU SESSION RELEASE COMMAND with PTI 0 through
 // N1N2MessageTransfer; the UE's RELEASE COMPLETE completes the release.
