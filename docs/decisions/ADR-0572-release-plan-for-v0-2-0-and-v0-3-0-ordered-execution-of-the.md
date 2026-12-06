@@ -274,9 +274,6 @@ Update 2026-12-04 (later): the first group C analytic, QOS_SUSTAINABILITY statis
 throughput thresholds, reads that timeline (ADR-0742, open PR, stacked on ADR-0741).
 Update 2026-12-04 (later still): USER_DATA_CONGESTION statistics, user plane, from the same
 timeline (ADR-0743, open PR, stacked on ADR-0742).
-Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
-that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
-so the 10M-CDR run's gap check can be trusted.
 Update 2026-12-04, E2E CDR run: Doris INSERT latency held the CHF's CDR writer lock and capped the
 L2 run. ADR-0672 runs the batch INSERT outside that lock.
 Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
