@@ -154,6 +154,7 @@
 #include "TS29537_Npcf_MBSPolicyControl.hpp"
 #include "bounded_worker.hpp"
 #include "dnn_policy.hpp"
+#include "media_policy.hpp"
 #include "stores.hpp"
 #include "ue_policy_delivery.hpp"
 #include "v2x.hpp"
@@ -546,6 +547,39 @@ void notify_smf_of_policy_change(sbi_core::http2::Client& client,
     }
 }
 
+// ADR-0745 phase 2, TS 23.502 4.16.5.2: PCF-initiated SM Policy Association Modification -- the
+// SmPolicyNotification carrying `decision` to the SMF's "{notificationUri}/update" (TS 29.512
+// 4.2.4.2). True when the SMF answered 204 or 200.
+bool push_sm_policy_update(sbi_core::http2::Client& client,
+                           pcf::SmPolicyStore& sm_policies,
+                           const std::string& sm_policy_id,
+                           const nlohmann::json& decision) {
+    const auto policy = sm_policies.get(sm_policy_id);
+    if (!policy.has_value() || !policy->contains("context") ||
+        !policy->at("context").contains("notificationUri")) {
+        spdlog::warn("pcf: SM policy {} has no notificationUri -- the AF session's PCC rules "
+                     "cannot reach its SMF",
+                     sm_policy_id);
+        return false;
+    }
+    sbi_gen::SmPolicyNotification notification{};
+    notification.resourceUri = "/npcf-smpolicycontrol/v1/sm-policies/" + sm_policy_id;
+    try {
+        notification.smPolicyDecision = decision.get<sbi_gen::SmPolicyDecision>();
+    } catch (const nlohmann::json::exception& e) {
+        spdlog::error("pcf: the AF session's PCC rules are not a valid SmPolicyDecision: {}",
+                      e.what());
+        return false;
+    }
+    sbi_core::http2::ClientRequest req;
+    req.method = "POST";
+    req.url = policy->at("context").at("notificationUri").get<std::string>() + "/update";
+    req.headers.emplace("content-type", "application/json");
+    req.body = nlohmann::json(notification).dump();
+    const auto resp = client.send(req);
+    return resp.has_value() && (resp->status == 204 || resp->status == 200);
+}
+
 } // namespace
 
 int main() {
@@ -589,6 +623,18 @@ int main() {
         spdlog::info("pcf: DNN '{}' gets {} PCC rule(s) at SM policy creation (ADR-0745)",
                      dnn,
                      d.pcc_rules.size());
+    }
+    // ADR-0745 phase 2: the operator's media-to-PCC templates for N5 AF sessions.
+    const auto media_templates = pcf::media_policy::parse(config);
+    if (!media_templates) {
+        spdlog::critical("pcf: {}", media_templates.error());
+        return 1;
+    }
+    for (const auto& [med_type, t] : *media_templates) {
+        spdlog::info("pcf: an AF session's {} media component gets a PCC rule (precedence {}, "
+                     "ADR-0745 phase 2)",
+                     med_type,
+                     t.precedence);
     }
     // ADR-0555 (P4): the PLMN the V2XP / A2XP section is sent for when the association request
     // carries no servingPlmn (TS 29.525: optional). Absent and no servingPlmn = no N1 delivery.
@@ -1392,8 +1438,12 @@ int main() {
     server.add_route(
         "POST",
         std::string(kPolicyAuthApiRoot) + "/app-sessions",
-        [&app_sessions, &policy_auth_create_counter, &sm_policies, &app_bindings](
-            const sbi_core::http2::Request& req) {
+        [&app_sessions,
+         &policy_auth_create_counter,
+         &sm_policies,
+         &app_bindings,
+         &media_templates,
+         &sm_policy_notify_client](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::AppSessionContext>(req, err);
             if (!body.has_value()) {
@@ -1441,6 +1491,29 @@ int main() {
             const auto id = app_sessions.create(j);
             app_bindings.bind(id, *bound_sm_policy);
             policy_auth_create_counter->Add(1);
+
+            // ADR-0745 phase 2: the media components' PCC rules go to the PDU session's SMF
+            // (TS 23.502 4.16.5.2), which starts the PDU session modification (4.3.3.2 step 1b).
+            // The AF session stands even when this fails -- logged, not a 5xx: the AF's request
+            // itself was authorized and bound.
+            if (const auto decision = pcf::media_policy::decision_for(*media_templates, id, asc);
+                !decision.has_value()) {
+                spdlog::warn("pcf: AF session {}: {}", id, decision.error());
+            } else if (decision->contains("pccRules")) {
+                if (push_sm_policy_update(
+                        sm_policy_notify_client, sm_policies, *bound_sm_policy, *decision)) {
+                    spdlog::info("pcf: AF session {} -- {} PCC rule(s) pushed to the SMF of SM "
+                                 "policy {}",
+                                 id,
+                                 decision->at("pccRules").size(),
+                                 *bound_sm_policy);
+                } else {
+                    spdlog::warn("pcf: AF session {} -- the SMF of SM policy {} did not take its "
+                                 "PCC rules",
+                                 id,
+                                 *bound_sm_policy);
+                }
+            }
 
             sbi_core::http2::Response resp;
             resp.status = 201;

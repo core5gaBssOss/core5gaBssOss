@@ -85,5 +85,29 @@
         }
       }
     }
+  ],
+  "media_component_policies": [
+    {
+      "medType": "AUDIO",
+      "precedence": 20,
+      "flowDirection": "BIDIRECTIONAL",
+      "qosData": {
+        "5qi": 1,
+        "gbrUl": "128 Kbps",
+        "gbrDl": "128 Kbps",
+        "maxbrUl": "128 Kbps",
+        "maxbrDl": "128 Kbps",
+        "arp": {
+          "priorityLevel": 2,
+          "preemptCap": "MAY_PREEMPT",
+          "preemptVuln": "NOT_PREEMPTABLE"
+        }
+      },
+      "chargingData": {
+        "ratingGroup": 2,
+        "online": true,
+        "meteringMethod": "VOLUME"
+      }
+    }
   ]
 }

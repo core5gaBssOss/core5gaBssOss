@@ -34,6 +34,7 @@
 #include "ngap_core/sctp_socket.hpp"
 #include "ngap_handover.hpp"
 #include "paging.hpp"
+#include "pdu_session_resource_modify.hpp"
 #include "pdu_session_resource_setup.hpp"
 #include "peer_uris.hpp"
 
@@ -2797,6 +2798,84 @@ void handle_uplink_nas_transport_deregistration(const PeerEndpoints& peers,
 // (ADR-0259/ADR-0642). Disclosed: User Location Information is not forwarded, and the SMF's own
 // answer to PDU_RES_SETUP_FAIL (step 15: a PDU Session Establishment Reject) is not built by this
 // SMF yet (ADR-0260 decodes and acknowledges only), so nothing is relayed back to the UE.
+// ADR-0643 / ADR-0745: one N2 SM information transfer from the gNB to the UE's SMF, as the binary
+// part of a multipart/related Nsmf_PDUSession_UpdateSMContext with the given n2SmInfoType
+// (TS 29.502). `step` names the TS 23.502 step in the log.
+void forward_n2_sm_info_to_smf(const PeerEndpoints& peers,
+                               sbi_core::http2::Client& smf_client,
+                               sbi_core::OAuth2Client& smf_oauth,
+                               const std::optional<nlohmann::json>& ctx,
+                               const std::string& supi,
+                               long pdu_session_id,
+                               const std::vector<std::uint8_t>& transfer,
+                               const std::string& n2_sm_info_type,
+                               const char* step) {
+    const auto psi = std::to_string(pdu_session_id);
+    if (!ctx.has_value() || !ctx->contains("smContextRefs") ||
+        !ctx->at("smContextRefs").contains(psi)) {
+        spdlog::warn("amf-ngap: no SM context ref for SUPI {} pduSessionId={}, {} not "
+                     "forwarded to SMF",
+                     supi,
+                     psi,
+                     n2_sm_info_type);
+        return;
+    }
+    const auto sm_context_ref = ctx->at("smContextRefs").at(psi).get<std::string>();
+    const auto token = smf_oauth.get_bearer_token();
+    if (!token.has_value()) {
+        spdlog::error("amf-ngap: no SMF token, {} for SUPI {} pduSessionId={} not forwarded: {}",
+                      n2_sm_info_type,
+                      supi,
+                      psi,
+                      token.error());
+        return;
+    }
+    sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
+    sbi_gen::RefToBinaryData n2_ref{};
+    n2_ref.contentId = "n2SmInfo";
+    update.n2SmInfo = n2_ref;
+    update.n2SmInfoType = sbi_gen::N2SmInfoType{};
+    update.n2SmInfoType->value = n2_sm_info_type;
+    sbi_core::multipart::Part json_part;
+    json_part.content_type = "application/json";
+    json_part.body = nlohmann::json(update).dump();
+    sbi_core::multipart::Part bin_part;
+    bin_part.content_type = "application/vnd.3gpp.ngap";
+    bin_part.content_id = "n2SmInfo";
+    bin_part.body.assign(transfer.begin(), transfer.end());
+    const auto encoded = sbi_core::multipart::encode({json_part, bin_part});
+
+    sbi_core::http2::ClientRequest http_req;
+    http_req.method = "POST";
+    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" + sm_context_ref + "/modify";
+    http_req.headers.emplace("content-type", encoded.content_type_header);
+    http_req.headers.emplace("authorization", "Bearer " + *token);
+    http_req.body = encoded.body;
+    const auto resp = smf_client.send(http_req);
+    if (!resp.has_value()) {
+        spdlog::error("amf-ngap: UpdateSMContext({}) for SUPI {} pduSessionId={} failed: {}",
+                      n2_sm_info_type,
+                      supi,
+                      psi,
+                      resp.error());
+        return;
+    }
+    if (resp->status != 200 && resp->status != 204) {
+        spdlog::error("amf-ngap: UpdateSMContext({}) for SUPI {} pduSessionId={} returned {}",
+                      n2_sm_info_type,
+                      supi,
+                      psi,
+                      resp->status);
+        return;
+    }
+    spdlog::info("amf-ngap: forwarded {} for SUPI {} pduSessionId={} to SMF ({}), TS 23.502 {}",
+                 n2_sm_info_type,
+                 supi,
+                 psi,
+                 resp->status,
+                 step);
+}
+
 void handle_pdu_session_resource_setup_response(const PeerEndpoints& peers,
                                                 sbi_core::http2::Client& smf_client,
                                                 sbi_core::OAuth2Client& smf_oauth,
@@ -2819,72 +2898,15 @@ void handle_pdu_session_resource_setup_response(const PeerEndpoints& peers,
     const auto ctx = ue_contexts.get(auth_state.supi);
 
     auto forward = [&](const SetupResponseItem& item, const std::string& n2_sm_info_type) {
-        const auto psi = std::to_string(item.pdu_session_id);
-        if (!ctx.has_value() || !ctx->contains("smContextRefs") ||
-            !ctx->at("smContextRefs").contains(psi)) {
-            spdlog::warn("amf-ngap: no SM context ref for SUPI {} pduSessionId={}, {} not "
-                         "forwarded to SMF",
-                         auth_state.supi,
-                         psi,
-                         n2_sm_info_type);
-            return;
-        }
-        const auto sm_context_ref = ctx->at("smContextRefs").at(psi).get<std::string>();
-        const auto token = smf_oauth.get_bearer_token();
-        if (!token.has_value()) {
-            spdlog::error(
-                "amf-ngap: no SMF token, {} for SUPI {} pduSessionId={} not forwarded: {}",
-                n2_sm_info_type,
-                auth_state.supi,
-                psi,
-                token.error());
-            return;
-        }
-        sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
-        sbi_gen::RefToBinaryData n2_ref{};
-        n2_ref.contentId = "n2SmInfo";
-        update.n2SmInfo = n2_ref;
-        update.n2SmInfoType = sbi_gen::N2SmInfoType{};
-        update.n2SmInfoType->value = n2_sm_info_type;
-        sbi_core::multipart::Part json_part;
-        json_part.content_type = "application/json";
-        json_part.body = nlohmann::json(update).dump();
-        sbi_core::multipart::Part bin_part;
-        bin_part.content_type = "application/vnd.3gpp.ngap";
-        bin_part.content_id = "n2SmInfo";
-        bin_part.body.assign(item.transfer.begin(), item.transfer.end());
-        const auto encoded = sbi_core::multipart::encode({json_part, bin_part});
-
-        sbi_core::http2::ClientRequest http_req;
-        http_req.method = "POST";
-        http_req.url =
-            peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" + sm_context_ref + "/modify";
-        http_req.headers.emplace("content-type", encoded.content_type_header);
-        http_req.headers.emplace("authorization", "Bearer " + *token);
-        http_req.body = encoded.body;
-        const auto resp = smf_client.send(http_req);
-        if (!resp.has_value()) {
-            spdlog::error("amf-ngap: UpdateSMContext({}) for SUPI {} pduSessionId={} failed: {}",
-                          n2_sm_info_type,
-                          auth_state.supi,
-                          psi,
-                          resp.error());
-            return;
-        }
-        if (resp->status != 200 && resp->status != 204) {
-            spdlog::error("amf-ngap: UpdateSMContext({}) for SUPI {} pduSessionId={} returned {}",
-                          n2_sm_info_type,
-                          auth_state.supi,
-                          psi,
-                          resp->status);
-            return;
-        }
-        spdlog::info("amf-ngap: forwarded {} for SUPI {} pduSessionId={} to SMF ({}), TS 23.502 "
-                     "4.3.2.2.1 step 15",
-                     n2_sm_info_type,
-                     auth_state.supi,
-                     psi,
-                     resp->status);
+        forward_n2_sm_info_to_smf(peers,
+                                  smf_client,
+                                  smf_oauth,
+                                  ctx,
+                                  auth_state.supi,
+                                  item.pdu_session_id,
+                                  item.transfer,
+                                  n2_sm_info_type,
+                                  "4.3.2.2.1 step 15");
     };
 
     for (const auto& item : rsp->setup) {
@@ -2892,6 +2914,47 @@ void handle_pdu_session_resource_setup_response(const PeerEndpoints& peers,
     }
     for (const auto& item : rsp->failed) {
         forward(item, sbi_gen::N2SmInfoType::PDU_RES_SETUP_FAIL);
+    }
+}
+
+// ADR-0745 phase 2, TS 23.502 4.3.3.2 steps 6-7: the gNB's PDU SESSION RESOURCE MODIFY RESPONSE.
+// TS 38.413 8.2.3.2: the AMF transfers each PDU Session Resource Modify Response Transfer (or
+// Modify Unsuccessful Transfer) transparently to the SMF -- n2SmInfoType PDU_RES_MOD_RSP or
+// PDU_RES_MOD_FAIL. Disclosed: User Location Information is not forwarded (as for Setup).
+void handle_pdu_session_resource_modify_response(const PeerEndpoints& peers,
+                                                 sbi_core::http2::Client& smf_client,
+                                                 sbi_core::OAuth2Client& smf_oauth,
+                                                 UeContextStore& ue_contexts,
+                                                 const UeAuthState& auth_state,
+                                                 const std::vector<std::uint8_t>& bytes) {
+    const auto rsp = decode_modify_response(bytes);
+    if (!rsp.has_value()) {
+        spdlog::warn("amf-ngap: PDUSessionResourceModifyResponse did not decode or lacks the UE "
+                     "NGAP IDs, ignoring");
+        return;
+    }
+    if (auth_state.supi.empty() ||
+        static_cast<unsigned long>(rsp->amf_ue_id) != auth_state.amf_ue_id) {
+        spdlog::warn("amf-ngap: PDUSessionResourceModifyResponse for AMF-UE-NGAP-ID={} does not "
+                     "match this association's UE, ignoring",
+                     rsp->amf_ue_id);
+        return;
+    }
+    const auto ctx = ue_contexts.get(auth_state.supi);
+    for (const auto& [items, type] :
+         {std::pair{&rsp->modified, sbi_gen::N2SmInfoType::PDU_RES_MOD_RSP},
+          std::pair{&rsp->failed, sbi_gen::N2SmInfoType::PDU_RES_MOD_FAIL}}) {
+        for (const auto& item : *items) {
+            forward_n2_sm_info_to_smf(peers,
+                                      smf_client,
+                                      smf_oauth,
+                                      ctx,
+                                      auth_state.supi,
+                                      item.pdu_session_id,
+                                      item.transfer,
+                                      type,
+                                      "4.3.3.2 step 7");
+        }
     }
 }
 
@@ -3144,6 +3207,11 @@ void handle_association(const PeerEndpoints& peers,
                        29 /* id-PDUSessionResourceSetup */) {
             handle_pdu_session_resource_setup_response(
                 peers, smf_client, smf_oauth, ue_contexts, auth_state, bytes);
+        } else if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
+                   pdu->choice.successfulOutcome->procedureCode ==
+                       26 /* id-PDUSessionResourceModify */) {
+            handle_pdu_session_resource_modify_response(
+                peers, smf_client, smf_oauth, ue_contexts, auth_state, bytes);
         } else if ((pdu->present == NGAP_PDU_PR_successfulOutcome &&
                     pdu->choice.successfulOutcome->procedureCode ==
                         14 /* id-InitialContextSetup */) ||
@@ -3243,6 +3311,42 @@ bool NgapUeRegistry::send_pdu_session_resource_setup_request(
     entry.next_downlink_count += 1;
     spdlog::info("amf-ngap: sent PDUSessionResourceSetupRequest ({} bytes) for SUPI {} "
                  "pduSessionId={} (TS 23.502 4.3.2.2.1 step 12)",
+                 bytes.size(),
+                 supi,
+                 pdu_session_id);
+    return true;
+}
+
+bool NgapUeRegistry::send_pdu_session_resource_modify_request(
+    const std::string& supi,
+    std::uint8_t pdu_session_id,
+    const std::vector<std::uint8_t>& n1_sm_container,
+    const std::vector<std::uint8_t>& n2_sm_transfer) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = entries_.find(supi);
+    if (it == entries_.end() || it->second.socket == nullptr) {
+        return false;
+    }
+    Entry& entry = it->second;
+    ModifyRequestInput in;
+    in.amf_ue_id = entry.amf_ue_id;
+    in.ran_ue_id = entry.ran_ue_id;
+    in.pdu_session_id = pdu_session_id;
+    in.nas_pdu = amf::nas::encode_dl_nas_transport(
+        entry.knas_int, entry.knas_enc, entry.next_downlink_count, pdu_session_id, n1_sm_container);
+    in.modify_request_transfer = n2_sm_transfer;
+    const auto bytes = encode_modify_request(in);
+    if (bytes.empty()) {
+        spdlog::error("amf-ngap: failed to PER-encode PDUSessionResourceModifyRequest for SUPI {} "
+                      "pduSessionId={}",
+                      supi,
+                      pdu_session_id);
+        return false;
+    }
+    entry.socket->send(bytes);
+    entry.next_downlink_count += 1;
+    spdlog::info("amf-ngap: sent PDUSessionResourceModifyRequest ({} bytes) for SUPI {} "
+                 "pduSessionId={} (TS 23.502 4.3.3.2 step 4)",
                  bytes.size(),
                  supi,
                  pdu_session_id);

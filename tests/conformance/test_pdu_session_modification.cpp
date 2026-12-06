@@ -3,8 +3,13 @@
 // bytes. N2: TS 38.413 9.3.4.3 PDU Session Resource Modify Request Transfer, reference bytes from
 // an independent ASN.1 APER encoder (pycrate 0.8.1, NGAP module, script in the ADR).
 
+#include <algorithm>
+#include <string>
+
 #include "pdu_session_modification.hpp"
+#include "pfcp_core/ie.hpp"
 #include "pfcp_core/sdf_filter.hpp"
+#include "pfcp_core/session_ies.hpp"
 
 #include <gtest/gtest.h>
 
@@ -78,6 +83,119 @@ TEST(PduSessionModification, ModifyRequestTransferMatchesReferenceBytes) {
     const auto bytes = smf::modification::encode_modify_request_transfer({voice_flow()});
     EXPECT_EQ(bytes, from_hex("00000100870017010120000105004001f4002001f4002001f4002001f400"));
     EXPECT_TRUE(smf::modification::encode_modify_request_transfer({}).empty());
+}
+
+namespace {
+
+smf::pcc::SdfFlow sdf_flow(const std::string& id, std::uint8_t qfi) {
+    smf::pcc::SdfFlow f;
+    f.pcc_rule_id = id;
+    f.precedence = 10;
+    f.flow_descriptions = {"permit out 17 from any 5004 to assigned"};
+    f.qos = voice_flow();
+    f.qos.qfi = qfi;
+    f.mbr_ul_bps = f.mbr_dl_bps = 128000;
+    return f;
+}
+
+std::vector<pfcp_core::Ie> children(const pfcp_core::Ie& grouped) {
+    return pfcp_core::decode_ies(grouped.value).value_or(std::vector<pfcp_core::Ie>{});
+}
+
+std::size_t count(const std::vector<pfcp_core::Ie>& ies, pfcp_core::IeType type) {
+    return static_cast<std::size_t>(std::count_if(ies.begin(), ies.end(), [type](const auto& ie) {
+        return ie.type == static_cast<std::uint16_t>(type);
+    }));
+}
+
+} // namespace
+
+TEST(PduSessionModification, PlanAddsOnlyNewRulesNumberedAfterTheSessionsFlows) {
+    // The session already carries "call-1" on QFI 2 (default flow QFI 1); the notification
+    // repeats "call-1" and adds "call-2", whose 5QI-derived QFI 2 is taken.
+    const auto plan = smf::modification::plan_added_flows(
+        {sdf_flow("call-1", 2)}, {sdf_flow("call-1", 2), sdf_flow("call-2", 2)}, 1, 5);
+    ASSERT_TRUE(plan.has_value()) << plan.error();
+    ASSERT_EQ(plan->added.size(), 1U);
+    const auto& added = plan->added[0];
+    EXPECT_EQ(added.pcc_rule_id, "call-2");
+    EXPECT_EQ(plan->first_index, 1U);
+    EXPECT_EQ(added.qos.qfi, 3);
+    EXPECT_EQ(added.uplink_pdr_id, 11);
+    EXPECT_EQ(added.downlink_pdr_id, 21);
+    EXPECT_EQ(added.qer_id, 11U);
+    EXPECT_EQ(added.urr_id, 11U);
+    // N1: EPD, PSI 5, PTI 0, 0xCB, then the rules IE whose first rule is QoS rule id 3 (2 + index).
+    ASSERT_GE(plan->n1_command.size(), 8U);
+    EXPECT_EQ(plan->n1_command[1], 5);
+    EXPECT_EQ(plan->n1_command[3], 0xCB);
+    EXPECT_EQ(plan->n1_command[4], 0x7A);
+    EXPECT_EQ(plan->n1_command[7], 3);
+    EXPECT_FALSE(plan->n2_transfer.empty());
+}
+
+TEST(PduSessionModification, TheFiltersThePcfDerivesFromAnAfSessionMakeAUeQosRule) {
+    // nfs/pcf/src/media_policy.cpp's output for an AF call leg (test_pcf_media_policy.cpp).
+    auto flow = sdf_flow("af-7-1", 2);
+    flow.flow_descriptions = {"permit out 17 from 192.0.2.10 49000 to assigned 50000"};
+    const auto plan = smf::modification::plan_added_flows({}, {flow}, 1, 5);
+    ASSERT_TRUE(plan.has_value()) << plan.error();
+    EXPECT_EQ(plan->added.size(), 1U);
+}
+
+TEST(PduSessionModification, NothingNewIsAnEmptyPlanAndTooManyFlowsAnError) {
+    const auto none =
+        smf::modification::plan_added_flows({sdf_flow("call-1", 2)}, {sdf_flow("call-1", 2)}, 1, 5);
+    ASSERT_TRUE(none.has_value());
+    EXPECT_TRUE(none->added.empty());
+    EXPECT_TRUE(none->n1_command.empty());
+    std::vector<smf::pcc::SdfFlow> full;
+    for (std::size_t i = 0; i < smf::pcc::kMaxFlows; ++i) {
+        full.push_back(sdf_flow("rule-" + std::to_string(i), static_cast<std::uint8_t>(2 + i)));
+    }
+    EXPECT_FALSE(
+        smf::modification::plan_added_flows(full, {sdf_flow("one-more", 2)}, 1, 5).has_value());
+}
+
+TEST(PduSessionModification, N4IesUseTheSessionsF_TeidAndAddAUrrOnlyForAGrantedRatingGroup) {
+    auto flow = sdf_flow("call-1", 2);
+    flow.uplink_pdr_id = 10;
+    flow.downlink_pdr_id = 20;
+    flow.qer_id = flow.urr_id = 10;
+    flow.online = true;
+    flow.rating_group = 100;
+    const std::array<std::uint8_t, 4> n3{192, 0, 2, 10};
+    const std::array<std::uint8_t, 4> ue{10, 45, 0, 7};
+
+    const auto plain =
+        pfcp_core::decode_ies(smf::modification::n4_modification_ies({flow}, 0x1234, n3, ue, {}));
+    ASSERT_TRUE(plain.has_value());
+    EXPECT_EQ(count(*plain, pfcp_core::IeType::CreatePdr), 2U);
+    EXPECT_EQ(count(*plain, pfcp_core::IeType::CreateQer), 1U);
+    EXPECT_EQ(count(*plain, pfcp_core::IeType::CreateUrr), 0U);
+    const auto uplink_pdi = children(*pfcp_core::find_ie(
+        children((*plain)[0]), static_cast<std::uint16_t>(pfcp_core::IeType::Pdi)));
+    const auto* f_teid =
+        pfcp_core::find_ie(uplink_pdi, static_cast<std::uint16_t>(pfcp_core::IeType::FTeid));
+    ASSERT_NE(f_teid, nullptr);
+    const auto teid = pfcp_core::decode_f_teid_allocated_ipv4(f_teid->value);
+    ASSERT_TRUE(teid.has_value());
+    EXPECT_EQ(teid->teid, 0x1234U);
+    EXPECT_EQ(teid->ipv4, n3);
+    EXPECT_EQ(count(uplink_pdi, pfcp_core::IeType::SdfFilter), 1U);
+    const auto downlink_pdi = children(*pfcp_core::find_ie(
+        children((*plain)[1]), static_cast<std::uint16_t>(pfcp_core::IeType::Pdi)));
+    EXPECT_EQ(
+        pfcp_core::find_ie(downlink_pdi, static_cast<std::uint16_t>(pfcp_core::IeType::FTeid)),
+        nullptr);
+
+    const auto charged = pfcp_core::decode_ies(
+        smf::modification::n4_modification_ies({flow}, 0x1234, n3, ue, {{100, 1000000}}));
+    ASSERT_TRUE(charged.has_value());
+    EXPECT_EQ(count(*charged, pfcp_core::IeType::CreateUrr), 1U);
+    EXPECT_NE(pfcp_core::find_ie(children((*charged)[0]),
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::UrrId)),
+              nullptr);
 }
 
 TEST(PduSessionModification, UeAnswersCompleteOrRejectWithCause) {

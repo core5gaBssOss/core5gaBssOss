@@ -113,3 +113,122 @@ bidirectional filters.
     `BadConfigurationIsRefusedWithAReason`, `TheShippedPcfConfigurationParses`.
   - `PcfIntegration.ImsSmPolicyCarriesTheConfiguredVoicePccRule` runs against the real PCF binary,
     in CI.
+
+**Update 2026-12-06, phase 2: per-call voice by network-requested PDU session modification.**
+
+**Chain** (TS 23.502 V19.9.0 4.3.3.2, trigger 1b):
+
+1. N5 AF session: `Npcf_PolicyAuthorization_Create`.
+2. The PCF builds PCC rules for the media components and pushes them in an SM policy update
+   (4.16.5.2) to the SMF's `{notificationUri}/update`.
+3. The SMF sends `Namf_Communication_N1N2MessageTransfer` (step 3b) with the PDU SESSION
+   MODIFICATION COMMAND and the PDU Session Resource Modify Request Transfer.
+4. The AMF sends an NGAP PDU SESSION RESOURCE MODIFY REQUEST (step 4).
+5. The gNB's PDU SESSION RESOURCE MODIFY RESPONSE comes back; the AMF forwards it to the SMF as
+   UpdateSMContext `PDU_RES_MOD_RSP` (steps 6-7).
+6. The SMF sends an N4 Session Modification that adds the SDF PDRs, QER and URR (step 8).
+7. The UE's COMPLETE or COMMAND REJECT arrives as UpdateSMContext `n1SmMsg` (step 11).
+
+**Steps implemented vs TS 23.502 4.3.3.2:**
+
+| Step | Implemented | Where |
+|---|---|---|
+| 1b PCF-initiated SM policy modification | yes | `nfs/pcf/src/media_policy.cpp`, `push_sm_policy_update` in `nfs/pcf/src/main.cpp` |
+| 2 SMF-initiated SM policy report | skipped, as the step allows after 1b | - |
+| 3b N1N2MessageTransfer (N1 command + N2 PDU_RES_MOD_REQ) | yes | `send_modification_via_amf`, `start_pcc_modification` in `nfs/smf/src/main.cpp`; encoders in `nfs/smf/src/pdu_session_modification.cpp` |
+| 4 N2 to the (R)AN | yes | `NgapUeRegistry::send_pdu_session_resource_modify_request`, `nfs/amf/src/pdu_session_resource_modify.cpp` |
+| 5 AN signalling with the UE | gNB/UE, **not in stock UERANSIM** | `docs/project-context/ueransim-pdu-session-modification-patch-plan.md` |
+| 6-7 N2 ack, UpdateSMContext | yes (PDU_RES_MOD_RSP and PDU_RES_MOD_FAIL) | `handle_pdu_session_resource_modify_response` in `nfs/amf/src/ngap_task.cpp`; `finish_pcc_modification` in the SMF |
+| 8 N4 Session Modification | yes, for the QFIs the AN accepted | `smf::modification::n4_modification_ies` |
+| 9-11 UE ack via AMF to SMF | yes (recorded) | `decode_ue_answer`, the `/modify` route |
+| 12 second N4 update | not needed: everything goes at step 8 | - |
+
+**Messages:**
+
+- **N1**, TS 24.501 8.3.9. EPD 0x2E, PSI, PTI 0 ("no procedure transaction identity assigned",
+  6.3.2.2), type 0xCB, then:
+  - Authorized QoS rules, IEI 7A (TLV-E), with "create new";
+  - Authorized QoS flow descriptions, IEI 79 (TLV-E), with "create new". The description is
+    mandatory for a new GBR flow (6.3.2.2 a).
+  - Session-AMBR is not sent: this procedure does not change it.
+  - COMPLETE (0xCC) and COMMAND REJECT (0xCD, cause at octet 5) are decoded.
+- **N2**, TS 38.413 9.3.4.3. Only the QoS Flow Add or Modify Request List (id 135, reject), one
+  item per new flow, with QFI, 5QI, ARP and GBR QoS Flow Information.
+- **NGAP**, procedure code 26, both encoded and decoded:
+  - REQUEST: AMF/RAN UE NGAP IDs and `PDUSessionResourceModifyListModReq` (id 64), whose item
+    carries the NAS-PDU and the transfer;
+  - RESPONSE: lists 65 and 54.
+  - `specs/NGAP/ngap-17.9.asn` puts PDUSessionResourceModifyRequest, ModifyResponse and
+    ModifyRequestTransfer on `ConcreteProtocolIE-Container`. This is the same asn1c workaround as
+    ADR-0031, and X.691 10.9 leaves the wire encoding unchanged.
+- **Flow numbering.** New flows are numbered after the session's existing SDF flows: PDR
+  10+i/20+i, QER and URR 10+i, QoS rule id 2+i (`pcc_flows.hpp`). Each gets a QFI not used by the
+  default flow or by any existing flow. A repeated notification sends nothing for rules already
+  installed or in flight.
+- **Uplink PDR.** It carries the session's own N3 F-TEID (`ulTeid`/`ulIpv4`), not CHOOSE:
+  CHOOSE/CHID belongs to establishment.
+- **URR.** Created only when the flow's rating group already has a grant (`grantedByRg`), the same
+  rule as establishment.
+- **State.** `pendingSdfFlows` holds the flows from step 3b until step 7; the accepted flows then
+  join `sdfFlows`.
+
+**PCF mapping: operator data, NOT TS 29.513.** TS 29.513 (the PCC signalling flows and the QoS
+parameter mapping) is not in the repository. So `config/pcf.json` gains
+`media_component_policies`, one template per TS 29.514 `MediaType`, holding QosData,
+ChargingData, precedence and flowDirection. The shipped template is AUDIO: 5QI 1, 128 Kbps
+GBR/MBR, ARP 2 may-preempt / not-preemptable, rating group 2 online VOLUME.
+
+- **Taken from the AF request:** the `fDescs` of every `medSubComps` entry, and `medCompN`.
+- **Not taken:** `marBw*`, `mirBw*`, `codecs`, `flowUsage` and `fStatus`.
+- **Rule ids:** `af-<appSessionId>-<medCompN>`, with `-qos` and `-chg` for its decisions.
+- **Filter rewrite.** An AF filter is rewritten into this project's SDF filter form (TS 24.501
+  8.2.5, "as for downlink"): the remote end is the source and the UE (`ueIpv4`) is `assigned`. An
+  uplink-written filter is flipped and duplicates are dropped, so the AF's uplink/downlink pair
+  becomes one BIDIRECTIONAL filter. This rewrite is this project's choice, not a quoted rule.
+
+**Stubs, simplifications and what is not conformant (disclosed):**
+
+- **UERANSIM.** Stock UERANSIM drops PDUSessionResourceModifyRequest at the gNB ("Unhandled NGAP
+  initiating-message") and answers the Modification Command with 5GSM STATUS #97 at the UE. No end
+  -to-end call over this path has been run or measured. The patch plan is in
+  `docs/project-context/ueransim-pdu-session-modification-patch-plan.md` and needs the
+  maintainer's decision.
+- **No call teardown.** AppSession delete does not remove the PCC rule, and no QoS-flow release
+  modification is sent. The flow stays until the PDU session is released.
+- **No rollback on reject.** A COMMAND REJECT is recorded (`lastModificationAnswer`), but the step
+  8 rules stay on the UPF. T3591 (the command's retransmission timer) is not run.
+- **Per-call charging.** A call's rating group gets a URR only if establishment already obtained a
+  grant for it. No Nchf update requests quota for a new rating group mid-session, so without a
+  grant the call's SDF PDRs carry no URR and their volume is not counted.
+- **Synchronous handling.**
+  - The PCF pushes before answering the AF with 201. A push failure is logged; the AF session
+    stands.
+  - The SMF calls the AMF inside the notification handler.
+- **PCF's stored decision.** The PCF does not add the AF rules to its own stored SM policy
+  decision, so a GET of the SM policy does not show them.
+- **Not handled:** a UE in CM-IDLE (the N1N2 answer is not N1_N2_TRANSFER_INITIATED, so the rules
+  are not installed), User Location Information, and Session-AMBR changes.
+
+**Rejected alternatives:**
+
+- *Putting the call's flow in the establishment only (phase 1).* Phase 1 already does this per
+  DNN. A call needs per-call rules.
+- *CHOOSE F-TEID in the modification's uplink PDR.* Its CHID scope is the establishment message,
+  and the session's F-TEID is known.
+- *Waiting for the UE's COMPLETE before the N4 update (step 12).* Step 8 is the clause's own place
+  for it, once the AN has accepted the QFIs.
+- *Inventing a TS 29.513 mapping in code.* That spec is not in hand, so the mapping is data.
+
+**Verified** (locally, against a scratch asn1c build of the patched module, with ASan and UBSan;
+the full CMake build and ctest run in CI only):
+
+- `tests/conformance/test_pdu_session_modification.cpp`, 8 tests pass:
+  - the N1 command is hand-derived byte for byte;
+  - the N2 transfer matches pycrate 0.8.1 reference bytes (`00000100870017010120000105004001f4002001f4002001f4002001f400`);
+  - the planner, the N4 IEs, the UE answer decoding, and the PCF's AF filter form.
+- `tests/integration/test_amf_pdu_session_resource_modify.cpp`, 3 tests pass: the request and
+  response match pycrate APER reference bytes.
+- `tests/conformance/test_pcf_media_policy.cpp`, 6 tests pass, including the checked-in config.
+- `nfs/smf/src/main.cpp`, `nfs/amf/src/main.cpp`, `nfs/amf/src/ngap_task.cpp` and
+  `nfs/pcf/src/main.cpp` pass syntax-only compiles. No NF binary was run and no chain was run end
+  to end.

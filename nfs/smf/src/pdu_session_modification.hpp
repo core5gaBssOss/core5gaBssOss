@@ -18,12 +18,17 @@
 // The UE answers with PDU SESSION MODIFICATION COMPLETE (0xCC, 8.3.10) or PDU SESSION
 // MODIFICATION COMMAND REJECT (0xCD, 8.3.11, 5GSM cause mandatory, octet 5).
 
+#include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <string>
+#include <tl/expected.hpp>
 #include <vector>
 
 #include "n2_sm_info.hpp"
 #include "nas_5gsm_codec.hpp"
+#include "pcc_flows.hpp"
 
 namespace smf::modification {
 
@@ -51,5 +56,36 @@ struct UeAnswer {
 };
 // std::nullopt when the bytes are not a 5GSM Modification Complete or Command Reject.
 std::optional<UeAnswer> decode_ue_answer(const std::vector<std::uint8_t>& bytes);
+
+// What one PCF UpdateNotify adds to a session: the PCC rules not already installed, numbered after
+// the session's existing SDF flows (PDR/QER/URR ids and the QoS rule id follow the flow's position,
+// pcc_flows.hpp) with QFIs that collide with neither the default flow's nor an existing flow's.
+// `candidates` is pcc::sdf_flows_from() over the notification's decision, numbered from zero.
+struct Plan {
+    std::vector<smf::pcc::SdfFlow> added;
+    std::size_t first_index = 0; // the position of added[0] among all the session's SDF flows
+    std::vector<std::uint8_t> n1_command;
+    std::vector<std::uint8_t> n2_transfer;
+};
+// An empty `added` when every candidate is already installed; an error when the session would
+// exceed pcc::kMaxFlows, runs out of QFIs, or a message cannot be encoded.
+tl::expected<Plan, std::string> plan_added_flows(const std::vector<smf::pcc::SdfFlow>& existing,
+                                                 std::vector<smf::pcc::SdfFlow> candidates,
+                                                 std::uint8_t default_qfi,
+                                                 std::uint8_t pdu_session_id);
+
+// TS 23.502 4.3.3.2 step 8's N4 Session Modification IEs (TS 29.244 7.5.4) for the flows the AN
+// accepted. Per flow: a Create PDR uplink (PDI: Source Interface Access, the session's own N3
+// F-TEID -- not CHOOSE, which belongs to establishment -- the UE address, the SDF Filters, the
+// QFI) and a Create PDR downlink (Source Interface Core, UE address as destination, SDF Filters),
+// both onto the session's existing uplink/downlink FARs; a Create QER (gate open, MBR, QFI); a
+// Create URR only for a flow whose rating group already holds a grant (`granted_octets`, the
+// "grantedByRg" of establishment), the same rule as pcc_flows' establishment IEs.
+std::vector<std::uint8_t>
+n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
+                    std::uint32_t ul_teid,
+                    std::array<std::uint8_t, 4> ul_ipv4,
+                    std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                    const std::map<std::int64_t, std::uint64_t>& granted_octets);
 
 } // namespace smf::modification

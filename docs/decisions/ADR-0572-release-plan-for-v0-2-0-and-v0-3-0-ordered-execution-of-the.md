@@ -298,3 +298,4 @@ Update 2026-12-05, voice (ADR-0745, maintainer-approved for v0.3.0): voice over 
 session in two phases. Part 1 of phase 1, the PFCP SDF Filter IE and its IPFilterRule matcher, is
 in libs/pfcp-core. The v0.3.0 tag waits for voice.
 Voice part 2 (ADR-0745): the PCF returns the IMS voice PCC rule, from configuration.
+Voice phase 2 (ADR-0745, 2026-12-06, open PR): per-call voice by network-requested PDU session modification, N5 AF session to PCF UpdateNotify to SMF/AMF/NGAP to N4. The UERANSIM patch it needs end to end is planned, not applied (maintainer decision pending).
