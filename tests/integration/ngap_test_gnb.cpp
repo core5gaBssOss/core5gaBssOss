@@ -10,12 +10,15 @@
 
 extern "C" {
 #include <AMF-UE-NGAP-ID.h>
+#include <AllowedNSSAI-Item.h>
+#include <AllowedNSSAI.h>
 #include <AssociatedQosFlowItem.h>
 #include <AssociatedQosFlowList.h>
 #include <Cause.h>
 #include <DownlinkNASTransport.h>
 #include <GNB-ID.h>
 #include <GTPTunnel.h>
+#include <GUAMI.h>
 #include <GlobalGNB-ID.h>
 #include <GlobalRANNodeID.h>
 #include <HandoverCancel.h>
@@ -28,6 +31,9 @@ extern "C" {
 #include <HandoverRequestAcknowledgeTransfer.h>
 #include <HandoverRequired.h>
 #include <HandoverType.h>
+#include <InitialContextSetupFailure.h>
+#include <InitialContextSetupRequest.h>
+#include <InitialContextSetupResponse.h>
 #include <InitialUEMessage.h>
 #include <InitiatingMessage.h>
 #include <NAS-PDU.h>
@@ -59,6 +65,7 @@ extern "C" {
 #include <RAN-UE-NGAP-ID.h>
 #include <RRCEstablishmentCause.h>
 #include <S-NSSAI.h>
+#include <SecurityKey.h>
 #include <SourceToTarget-TransparentContainer.h>
 #include <SuccessfulOutcome.h>
 #include <TAI.h>
@@ -67,6 +74,7 @@ extern "C" {
 #include <TargetToSource-TransparentContainer.h>
 #include <UEContextReleaseCommand.h>
 #include <UEContextReleaseComplete.h>
+#include <UESecurityCapabilities.h>
 #include <UPTransportLayerInformation.h>
 #include <UnsuccessfulOutcome.h>
 #include <UplinkNASTransport.h>
@@ -841,6 +849,18 @@ bool NgapTestGnb::extract_downlink_nas(const std::vector<std::uint8_t>& pdu_byte
         return true;
     }
     if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
+        pdu->choice.initiatingMessage->procedureCode == kProcInitialContextSetup) {
+        ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+        InitialContextSetupRequestInfo info;
+        if (!parse_initial_context_setup_request(pdu_bytes, info) || info.nas_pdu.empty()) {
+            return false;
+        }
+        out.amf_ue_id = info.amf_ue_id;
+        out.nas_pdu = info.nas_pdu;
+        out.from_initial_context_setup = true;
+        return true;
+    }
+    if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
         pdu->choice.initiatingMessage->procedureCode == kProcDownlinkNasTransport) {
         const auto& container =
             pdu->choice.initiatingMessage->value.choice.DownlinkNASTransport.protocolIEs;
@@ -867,6 +887,187 @@ bool NgapTestGnb::extract_downlink_nas(const std::vector<std::uint8_t>& pdu_byte
     }
     ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
     return ok;
+}
+
+namespace {
+
+std::vector<std::uint8_t> bytes_of(const std::uint8_t* buf, std::size_t size) {
+    return buf == nullptr ? std::vector<std::uint8_t>{}
+                          : std::vector<std::uint8_t>(buf, buf + size);
+}
+
+} // namespace
+
+bool NgapTestGnb::parse_initial_context_setup_request(const std::vector<std::uint8_t>& pdu_bytes,
+                                                      InitialContextSetupRequestInfo& out) {
+    NGAP_PDU_t* pdu = ::ngap::decode_pdu(pdu_bytes);
+    if (pdu == nullptr) {
+        return false;
+    }
+    if (pdu->present != NGAP_PDU_PR_initiatingMessage ||
+        pdu->choice.initiatingMessage->procedureCode != kProcInitialContextSetup ||
+        pdu->choice.initiatingMessage->value.present !=
+            InitiatingMessage__value_PR_InitialContextSetupRequest) {
+        ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+        return false;
+    }
+    const auto& container =
+        pdu->choice.initiatingMessage->value.choice.InitialContextSetupRequest.protocolIEs;
+    // specs/NGAP/ngap-17.9.asn ProtocolIE-IDs: AllowedNSSAI 0, AMF-UE-NGAP-ID 10, GUAMI 28,
+    // NAS-PDU 38, PDUSessionResourceSetupListCxtReq 71, RAN-UE-NGAP-ID 85, SecurityKey 94,
+    // UEAggregateMaximumBitRate 110, UESecurityCapabilities 119.
+    int mandatory = 0;
+    if (const auto* ie = ::ngap::find_ie(container, 10); ie != nullptr) {
+        auto* v =
+            static_cast<AMF_UE_NGAP_ID_t*>(::ngap::decode_ie_value(&asn_DEF_AMF_UE_NGAP_ID, *ie));
+        if (v != nullptr) {
+            unsigned long value = 0;
+            if (asn_INTEGER2ulong(v, &value) == 0) {
+                out.amf_ue_id = value;
+                ++mandatory;
+            }
+            ASN_STRUCT_FREE(asn_DEF_AMF_UE_NGAP_ID, v);
+        }
+    }
+    if (const auto* ie = ::ngap::find_ie(container, 85); ie != nullptr) {
+        auto* v =
+            static_cast<RAN_UE_NGAP_ID_t*>(::ngap::decode_ie_value(&asn_DEF_RAN_UE_NGAP_ID, *ie));
+        if (v != nullptr) {
+            out.ran_ue_id = static_cast<std::uint32_t>(*v);
+            ++mandatory;
+            ASN_STRUCT_FREE(asn_DEF_RAN_UE_NGAP_ID, v);
+        }
+    }
+    if (const auto* ie = ::ngap::find_ie(container, 28); ie != nullptr) {
+        auto* g = static_cast<GUAMI_t*>(::ngap::decode_ie_value(&asn_DEF_GUAMI, *ie));
+        if (g != nullptr) {
+            out.plmn = bytes_of(g->pLMNIdentity.buf, g->pLMNIdentity.size);
+            out.amf_region_id = bytes_of(g->aMFRegionID.buf, g->aMFRegionID.size);
+            out.amf_set_id = bytes_of(g->aMFSetID.buf, g->aMFSetID.size);
+            out.amf_pointer = bytes_of(g->aMFPointer.buf, g->aMFPointer.size);
+            ++mandatory;
+            ASN_STRUCT_FREE(asn_DEF_GUAMI, g);
+        }
+    }
+    if (const auto* ie = ::ngap::find_ie(container, 0); ie != nullptr) {
+        auto* n = static_cast<AllowedNSSAI_t*>(::ngap::decode_ie_value(&asn_DEF_AllowedNSSAI, *ie));
+        if (n != nullptr) {
+            if (n->list.count >= 1 && n->list.array[0] != nullptr &&
+                n->list.array[0]->s_NSSAI != nullptr) {
+                const auto* s_nssai = n->list.array[0]->s_NSSAI;
+                if (s_nssai->sST.size == 1) {
+                    out.sst = s_nssai->sST.buf[0];
+                }
+                if (s_nssai->sD != nullptr && s_nssai->sD->size == 3) {
+                    out.sd = std::array<std::uint8_t, 3>{
+                        s_nssai->sD->buf[0], s_nssai->sD->buf[1], s_nssai->sD->buf[2]};
+                }
+                ++mandatory;
+            }
+            ASN_STRUCT_FREE(asn_DEF_AllowedNSSAI, n);
+        }
+    }
+    if (const auto* ie = ::ngap::find_ie(container, 119); ie != nullptr) {
+        auto* c = static_cast<UESecurityCapabilities_t*>(
+            ::ngap::decode_ie_value(&asn_DEF_UESecurityCapabilities, *ie));
+        if (c != nullptr) {
+            out.nr_encryption =
+                bytes_of(c->nRencryptionAlgorithms.buf, c->nRencryptionAlgorithms.size);
+            out.nr_integrity = bytes_of(c->nRintegrityProtectionAlgorithms.buf,
+                                        c->nRintegrityProtectionAlgorithms.size);
+            out.eutra_encryption =
+                bytes_of(c->eUTRAencryptionAlgorithms.buf, c->eUTRAencryptionAlgorithms.size);
+            out.eutra_integrity = bytes_of(c->eUTRAintegrityProtectionAlgorithms.buf,
+                                           c->eUTRAintegrityProtectionAlgorithms.size);
+            ++mandatory;
+            ASN_STRUCT_FREE(asn_DEF_UESecurityCapabilities, c);
+        }
+    }
+    if (const auto* ie = ::ngap::find_ie(container, 94); ie != nullptr) {
+        auto* k = static_cast<SecurityKey_t*>(::ngap::decode_ie_value(&asn_DEF_SecurityKey, *ie));
+        if (k != nullptr) {
+            out.security_key = bytes_of(k->buf, k->size);
+            ++mandatory;
+            ASN_STRUCT_FREE(asn_DEF_SecurityKey, k);
+        }
+    }
+    if (const auto* ie = ::ngap::find_ie(container, 38); ie != nullptr) {
+        auto* nas = static_cast<NAS_PDU_t*>(::ngap::decode_ie_value(&asn_DEF_NAS_PDU, *ie));
+        if (nas != nullptr) {
+            out.nas_pdu = bytes_of(nas->buf, nas->size);
+            ASN_STRUCT_FREE(asn_DEF_NAS_PDU, nas);
+        }
+    }
+    out.has_ue_ambr = ::ngap::find_ie(container, 110) != nullptr;
+    out.has_pdu_session_list = ::ngap::find_ie(container, 71) != nullptr;
+    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+    return mandatory == 6;
+}
+
+std::vector<std::uint8_t>
+NgapTestGnb::build_initial_context_setup_response(std::uint64_t amf_ue_id,
+                                                  std::uint32_t ran_ue_id) {
+    InitialContextSetupResponse_t resp{};
+    AMF_UE_NGAP_ID_t amf_id{};
+    asn_ulong2INTEGER(&amf_id, static_cast<unsigned long>(amf_ue_id));
+    ::ngap::add_ie(
+        resp.protocolIEs,
+        ::ngap::make_ie(
+            10 /* id-AMF-UE-NGAP-ID */, Criticality_ignore, &asn_DEF_AMF_UE_NGAP_ID, &amf_id));
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_AMF_UE_NGAP_ID, &amf_id);
+    RAN_UE_NGAP_ID_t ran_id = static_cast<RAN_UE_NGAP_ID_t>(ran_ue_id);
+    ::ngap::add_ie(
+        resp.protocolIEs,
+        ::ngap::make_ie(
+            85 /* id-RAN-UE-NGAP-ID */, Criticality_ignore, &asn_DEF_RAN_UE_NGAP_ID, &ran_id));
+
+    NGAP_PDU_t pdu{};
+    pdu.present = NGAP_PDU_PR_successfulOutcome;
+    pdu.choice.successfulOutcome =
+        static_cast<SuccessfulOutcome_t*>(std::calloc(1, sizeof(SuccessfulOutcome_t)));
+    pdu.choice.successfulOutcome->procedureCode = kProcInitialContextSetup;
+    pdu.choice.successfulOutcome->criticality = Criticality_reject;
+    pdu.choice.successfulOutcome->value.present =
+        SuccessfulOutcome__value_PR_InitialContextSetupResponse;
+    pdu.choice.successfulOutcome->value.choice.InitialContextSetupResponse = resp;
+    const auto bytes = ::ngap::encode_pdu(pdu);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
+    return bytes;
+}
+
+std::vector<std::uint8_t> NgapTestGnb::build_initial_context_setup_failure(
+    std::uint64_t amf_ue_id, std::uint32_t ran_ue_id, long radio_network_cause) {
+    InitialContextSetupFailure_t fail{};
+    AMF_UE_NGAP_ID_t amf_id{};
+    asn_ulong2INTEGER(&amf_id, static_cast<unsigned long>(amf_ue_id));
+    ::ngap::add_ie(
+        fail.protocolIEs,
+        ::ngap::make_ie(
+            10 /* id-AMF-UE-NGAP-ID */, Criticality_ignore, &asn_DEF_AMF_UE_NGAP_ID, &amf_id));
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_AMF_UE_NGAP_ID, &amf_id);
+    RAN_UE_NGAP_ID_t ran_id = static_cast<RAN_UE_NGAP_ID_t>(ran_ue_id);
+    ::ngap::add_ie(
+        fail.protocolIEs,
+        ::ngap::make_ie(
+            85 /* id-RAN-UE-NGAP-ID */, Criticality_ignore, &asn_DEF_RAN_UE_NGAP_ID, &ran_id));
+    Cause_t cause{};
+    cause.present = Cause_PR_radioNetwork;
+    cause.choice.radioNetwork = radio_network_cause;
+    ::ngap::add_ie(fail.protocolIEs,
+                   ::ngap::make_ie(15 /* id-Cause */, Criticality_ignore, &asn_DEF_Cause, &cause));
+
+    NGAP_PDU_t pdu{};
+    pdu.present = NGAP_PDU_PR_unsuccessfulOutcome;
+    pdu.choice.unsuccessfulOutcome =
+        static_cast<UnsuccessfulOutcome_t*>(std::calloc(1, sizeof(UnsuccessfulOutcome_t)));
+    pdu.choice.unsuccessfulOutcome->procedureCode = kProcInitialContextSetup;
+    pdu.choice.unsuccessfulOutcome->criticality = Criticality_reject;
+    pdu.choice.unsuccessfulOutcome->value.present =
+        UnsuccessfulOutcome__value_PR_InitialContextSetupFailure;
+    pdu.choice.unsuccessfulOutcome->value.choice.InitialContextSetupFailure = fail;
+    const auto bytes = ::ngap::encode_pdu(pdu);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
+    return bytes;
 }
 
 bool NgapTestGnb::parse_pdu_session_resource_setup_request(
