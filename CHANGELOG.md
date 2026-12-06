@@ -11,6 +11,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 ### Added
 
 - Voice test kit (ADR-0745 phase 1): a second UERANSIM PDU session on DNN `ims` (`simulators/ransim/config/ue.yaml`) and its SMF pool 10.46.0.0/16; `tools/voice-rtp/rtp_voice.py`, RTP-like media (12-octet RTP header, 160-octet PCMU-silence payload every 20 ms to port 5004; simulated, no SIP/IMS signalling) with an echoing N6-side sink; `scripts/e2e-voice/seed-voice-data-offering.sh`, a LAB offering pricing RG 1 data and RG 2 voice media by volume plus large per-SUPI balances; `scripts/e2e-voice/pilot.sh`, N UEs with data and voice, then CDRs per rating group.
+- Voice phase 2, per-call QoS: an N5 AF session (Npcf_PolicyAuthorization) makes the PCF
+  build a PCC rule per media component from operator templates (`media_component_policies`
+  in `config/pcf.json`) and push it to the SMF. The SMF runs a network-requested PDU session
+  modification (TS 23.502 4.3.3.2): the PDU SESSION MODIFICATION COMMAND and the PDU Session
+  Resource Modify Request Transfer through the AMF, the NGAP PDU SESSION RESOURCE MODIFY
+  REQUEST/RESPONSE, then the N4 SDF PDRs, QER and URR for the QoS flows the gNB accepted.
+  Stock UERANSIM does not handle the modification; the patch plan waits for a decision
+  ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
 - CI: one machine can run several jobs at once (ADR-0746). The Test steps run ctest in a container
   on the job's own Docker network (`scripts/ci/run-in-job-network.sh`): a private loopback for the
   NFs the tests spawn, and loopback forwarders (`scripts/ci/loopback_forward.py`) to the service

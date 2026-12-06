@@ -304,3 +304,4 @@ charging per rating group. Left for phase 1: the UPF's SDF classification (its o
 Voice UPF part (ADR-0745): the UPF installs the SDF PDRs, counts and reports each SDF URR under its
 own URR ID, puts the voice QFI on matched downlink G-PDUs and enforces the voice QER's gates (IPv4;
 the voice QER's MBR is not enforced). Branch feat/upf-sdf-classification, on top of the SMF part.
+Voice phase 2 (ADR-0745, 2026-12-06, open PR): per-call voice by network-requested PDU session modification, N5 AF session to PCF UpdateNotify to SMF/AMF/NGAP to N4. The UERANSIM patch it needs end to end is planned, not applied (maintainer decision pending).

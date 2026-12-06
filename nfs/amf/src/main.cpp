@@ -828,6 +828,9 @@ int main() {
             // N2 SM information keeps the earlier behaviour (N1 only), a disclosed gap.
             std::optional<std::vector<std::uint8_t>> n2_bytes;
             std::optional<sbi_gen::Snssai> n2_snssai;
+            // ADR-0745 phase 2: PDU_RES_MOD_REQ goes in an NGAP PDU SESSION RESOURCE MODIFY
+            // REQUEST (TS 23.502 4.3.3.2 step 4).
+            bool n2_is_modify = false;
             if (body->n2InfoContainer.has_value() &&
                 body->n2InfoContainer->n2InformationClass.value ==
                     sbi_gen::N2InformationClass::SM &&
@@ -835,11 +838,14 @@ int main() {
                 body->n2InfoContainer->smInfo->n2InfoContent.has_value()) {
                 const auto& sm_info = *body->n2InfoContainer->smInfo;
                 const auto& content = *sm_info.n2InfoContent;
+                n2_is_modify = content.ngapIeType.has_value() &&
+                               content.ngapIeType->value ==
+                                   sbi_gen::NgapIeType_Namf_Communication::PDU_RES_MOD_REQ;
                 const bool is_setup_req =
                     !content.ngapIeType.has_value() ||
                     content.ngapIeType->value ==
                         sbi_gen::NgapIeType_Namf_Communication::PDU_RES_SETUP_REQ;
-                if (is_setup_req) {
+                if (is_setup_req || n2_is_modify) {
                     const auto content_type_it = req.headers.find("content-type");
                     if (content_type_it != req.headers.end()) {
                         if (auto parts =
@@ -866,7 +872,13 @@ int main() {
             }
 
             bool delivered = false;
-            if (n2_bytes.has_value()) {
+            if (n2_bytes.has_value() && n2_is_modify) {
+                delivered = ue_ngap_registry.send_pdu_session_resource_modify_request(
+                    ue_context_id,
+                    static_cast<std::uint8_t>(*body->pduSessionId),
+                    *n1_bytes,
+                    *n2_bytes);
+            } else if (n2_bytes.has_value()) {
                 // TS 38.413 9.2.1.1: S-NSSAI is mandatory in the list item. TS29518 N2SmInformation
                 // makes sNssai optional; without it (or with an unparsable sd) the request is
                 // refused rather than sent with a slice this AMF made up.
