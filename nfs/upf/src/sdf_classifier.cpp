@@ -127,6 +127,12 @@ std::optional<QerInfo> parse_qer(const std::vector<std::uint8_t>& value) {
     if (const auto* ie = find(*ies, pfcp_core::IeType::Qfi); ie != nullptr) {
         out.qfi = pfcp_core::decode_qfi(ie->value);
     }
+    if (const auto* ie = find(*ies, pfcp_core::IeType::GateStatus); ie != nullptr) {
+        out.gate = pfcp_core::decode_gate_status(ie->value);
+        if (!out.gate.has_value()) {
+            return std::nullopt;
+        }
+    }
     return out;
 }
 
@@ -199,9 +205,42 @@ void Classifier::add_rule(std::uint32_t teid, Rule rule) {
     rules.insert(at, std::move(rule));
 }
 
-void Classifier::set_qer_qfi(std::uint32_t teid, std::uint32_t qer_id, std::uint8_t qfi) {
+void Classifier::set_qer(std::uint32_t teid, const QerInfo& qer) {
     std::lock_guard lock(mutex_);
-    sessions_[teid].qfi_by_qer[qer_id] = qfi;
+    sessions_[teid].qers[qer.qer_id] = qer;
+}
+
+bool Classifier::update_qer(std::uint32_t teid, const QerInfo& qer) {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    if (s == sessions_.end()) {
+        return false;
+    }
+    const auto q = s->second.qers.find(qer.qer_id);
+    if (q == s->second.qers.end()) {
+        return false;
+    }
+    if (qer.qfi.has_value()) {
+        q->second.qfi = qer.qfi;
+    }
+    if (qer.gate.has_value()) {
+        q->second.gate = qer.gate;
+    }
+    return true;
+}
+
+bool Classifier::has_qer(std::uint32_t teid, std::uint32_t qer_id) const {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    return s != sessions_.end() && s->second.qers.contains(qer_id);
+}
+
+void Classifier::kernel_uplink_dropped(std::uint32_t teid, std::uint64_t octets) {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    if (s != sessions_.end()) {
+        s->second.kernel_uplink_octets += octets;
+    }
 }
 
 void Classifier::add_urr(std::uint32_t teid, const UrrLimits& limits) {
@@ -272,9 +311,11 @@ Classifier::classify(std::uint32_t teid, std::span<const std::uint8_t> packet, b
             m.urr_id = rule.urr_id;
         }
         if (rule.qer_id.has_value()) {
-            if (const auto q = session.qfi_by_qer.find(*rule.qer_id);
-                q != session.qfi_by_qer.end()) {
-                m.qfi = q->second;
+            if (const auto q = session.qers.find(*rule.qer_id); q != session.qers.end()) {
+                m.qfi = q->second.qfi;
+                if (q->second.gate.has_value()) {
+                    m.gate_closed = uplink ? q->second.gate->ul_closed : q->second.gate->dl_closed;
+                }
             }
         }
         return m;

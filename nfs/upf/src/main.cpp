@@ -1068,11 +1068,30 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
     if (classifier == nullptr) {
         return skipped;
     }
+    // The SDF PDRs' QERs: QFI and Gate Status (8.2.7). Gate Status is mandatory in a Create QER
+    // (Table 7.5.2.5-1); an SDF QER without a decodable one is installed with both gates closed
+    // rather than left open (fail closed -- the SMF closes them when the CHF granted no units).
     for (const auto* ie : upf::sdf::find_all(ies, pfcp_core::IeType::CreateQer)) {
-        const auto qer = upf::sdf::parse_qer(ie->value);
-        if (qer.has_value() && plan.qer_ids.contains(qer->qer_id) && qer->qfi.has_value()) {
-            classifier->set_qer_qfi(teid, qer->qer_id, *qer->qfi);
+        const auto id = grouped_rule_id(*ie, pfcp_core::IeType::QerId);
+        if (!id.has_value() || !plan.qer_ids.contains(*id)) {
+            continue;
         }
+        auto qer = upf::sdf::parse_qer(ie->value);
+        if (!qer.has_value() || !qer->gate.has_value()) {
+            spdlog::warn("upf: SDF Create QER {} without a valid Gate Status: both gates closed",
+                         *id);
+            upf::sdf::QerInfo closed;
+            closed.qer_id = *id;
+            closed.qfi = qer.has_value() ? qer->qfi : std::nullopt;
+            closed.gate = pfcp_core::GateStatus{true, true};
+            qer = closed;
+        }
+        classifier->set_qer(teid, *qer);
+        spdlog::info("upf: SDF QER {} on TEID {:#x}: ul_gate={} dl_gate={}",
+                     qer->qer_id,
+                     teid,
+                     qer->gate->ul_closed ? "CLOSED" : "OPEN",
+                     qer->gate->dl_closed ? "CLOSED" : "OPEN");
     }
     for (const auto* ie : upf::sdf::find_all(ies, pfcp_core::IeType::CreateUrr)) {
         const auto id = grouped_rule_id(*ie, pfcp_core::IeType::UrrId);
@@ -1614,10 +1633,33 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     // Status/Maximum Bitrate are real Conditional -- passed through as std::optional so
     // Datapath::update_qer can do a real read-modify-write (see its own header comment for why a
     // naive full-overwrite would be a correctness bug here).
-    const auto* update_qer_ie =
-        ies.has_value()
-            ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::UpdateQer))
-            : nullptr;
+    // ADR-0745: an Update QER whose QER ID is an SDF PDR's QER updates that QER (its gates, TS
+    // 29.244 8.2.7); the first other one is the session QER's, handled as before.
+    const pfcp_core::Ie* update_qer_ie = nullptr;
+    if (ies.has_value()) {
+        for (const auto* ie : upf::sdf::find_all(*ies, pfcp_core::IeType::UpdateQer)) {
+            const auto id = grouped_rule_id(*ie, pfcp_core::IeType::QerId);
+            if (datapath != nullptr && id.has_value() &&
+                datapath->sdf_classifier().has_qer(*teid, *id)) {
+                const auto qer = upf::sdf::parse_qer(ie->value);
+                if (!qer.has_value() || !datapath->sdf_classifier().update_qer(*teid, *qer)) {
+                    spdlog::warn("upf: failed to apply Update QER {} for TEID {:#x}", *id, *teid);
+                    failed = true;
+                } else {
+                    spdlog::info("upf: applied Update QER {} for TEID {:#x}{}",
+                                 *id,
+                                 *teid,
+                                 qer->gate.has_value()
+                                     ? std::string(": ul_gate=") +
+                                           (qer->gate->ul_closed ? "CLOSED" : "OPEN") +
+                                           " dl_gate=" + (qer->gate->dl_closed ? "CLOSED" : "OPEN")
+                                     : std::string());
+                }
+            } else if (update_qer_ie == nullptr) {
+                update_qer_ie = ie;
+            }
+        }
+    }
     if (update_qer_ie != nullptr) {
         const auto update_qer_ies = pfcp_core::decode_ies(update_qer_ie->value);
         const auto* qer_id_ie =
@@ -1689,10 +1731,12 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     // was established without one (PCF's original decision carried no parsable AMBR) -- so without
     // this branch SMF would have counted a subscriber as throttled who was still running at full
     // rate. An accepted request that does nothing is worse than a rejected one.
-    const auto* create_qer_ie =
-        ies.has_value()
-            ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateQer))
-            : nullptr;
+    // ADR-0745: a Create QER of this request's SDF PDRs was installed with them above.
+    const auto* create_qer_ie = ies.has_value() ? session_rule_ie(*ies,
+                                                                  pfcp_core::IeType::CreateQer,
+                                                                  pfcp_core::IeType::QerId,
+                                                                  mod_sdf_plan.qer_ids)
+                                                : nullptr;
     if (create_qer_ie != nullptr) {
         const auto create_qer_ies = pfcp_core::decode_ies(create_qer_ie->value);
         const auto* qer_id_ie =

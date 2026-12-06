@@ -79,7 +79,11 @@ void voice_session(upf::sdf::Classifier& c) {
         EXPECT_TRUE(rule.has_value());
         c.add_rule(kTeid, *rule);
     }
-    c.set_qer_qfi(kTeid, 10, 1);
+    upf::sdf::QerInfo qer;
+    qer.qer_id = 10;
+    qer.qfi = 1;
+    qer.gate = pfcp_core::GateStatus{false, false};
+    c.set_qer(kTeid, qer);
     c.add_urr(kTeid, upf::sdf::UrrLimits{10, 900, 1000});
 }
 
@@ -208,4 +212,55 @@ TEST(UpfSdf, FiveTupleReadsIpv4UdpAndRefusesTheRest) {
     v6[0] = 0x60;
     EXPECT_FALSE(upf::sdf::five_tuple(v6).has_value());
     EXPECT_FALSE(upf::sdf::five_tuple(std::vector<std::uint8_t>(10, 0x45)).has_value());
+}
+
+// TS 29.244 8.2.7 Gate Status on the SDF PDR's QER: the SMF closes both gates of a flow charged
+// online when the CHF granted no units (fail closed, SMF part of ADR-0745); the UPF must drop those
+// packets in both directions and not count them. Update QER with the SDF QER ID reopens them.
+TEST(UpfSdf, AClosedSdfQerGateDropsThatFlowBothWays) {
+    std::vector<std::uint8_t> create_qer;
+    put(create_qer, IeType::QerId, pfcp_core::encode_qer_id(10));
+    put(create_qer,
+        IeType::GateStatus,
+        pfcp_core::encode_gate_status(pfcp_core::GateStatus{true, true}));
+    put(create_qer, IeType::Qfi, pfcp_core::encode_qfi(1));
+    const auto closed = upf::sdf::parse_qer(create_qer);
+    ASSERT_TRUE(closed.has_value());
+    ASSERT_TRUE(closed->gate.has_value());
+
+    upf::sdf::Classifier c;
+    voice_session(c);
+    c.set_qer(kTeid, *closed);
+    const auto ul = c.classify(kTeid, udp(kUe, 50000, kServer, 5004, 160), /*uplink=*/true);
+    const auto dl = c.classify(kTeid, udp(kServer, 5004, kUe, 50000, 160), /*uplink=*/false);
+    ASSERT_TRUE(ul.has_value());
+    ASSERT_TRUE(dl.has_value());
+    EXPECT_TRUE(ul->gate_closed);
+    EXPECT_TRUE(dl->gate_closed);
+    // Other traffic of the session is not the voice QER's: it still falls to the default PDR.
+    EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 443, 100), true).has_value());
+
+    // Dropped uplink octets the kernel counted are given back to the session URR.
+    c.kernel_uplink_dropped(kTeid, 188);
+    EXPECT_EQ(c.kernel_uplink_octets(kTeid), 188u);
+    EXPECT_EQ(c.volumes(kTeid)[0].second.total, 0u); // nothing counted on the voice URR
+
+    // Update QER (7.5.4.5) with the SDF QER ID: uplink reopened, downlink kept closed.
+    std::vector<std::uint8_t> update_qer;
+    put(update_qer, IeType::QerId, pfcp_core::encode_qer_id(10));
+    put(update_qer,
+        IeType::GateStatus,
+        pfcp_core::encode_gate_status(pfcp_core::GateStatus{false, true}));
+    const auto update = upf::sdf::parse_qer(update_qer);
+    ASSERT_TRUE(update.has_value());
+    EXPECT_TRUE(c.has_qer(kTeid, 10));
+    EXPECT_TRUE(c.update_qer(kTeid, *update));
+    EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 5004, 160), true)->gate_closed);
+    EXPECT_TRUE(c.classify(kTeid, udp(kServer, 5004, kUe, 50000, 160), false)->gate_closed);
+    EXPECT_EQ(c.classify(kTeid, udp(kServer, 5004, kUe, 50000, 160), false)->qfi,
+              std::optional<std::uint8_t>(1)); // QFI kept when the update has none
+    upf::sdf::QerInfo unknown;
+    unknown.qer_id = 99;
+    EXPECT_FALSE(c.update_qer(kTeid, unknown));
+    EXPECT_FALSE(c.has_qer(kTeid, 99));
 }

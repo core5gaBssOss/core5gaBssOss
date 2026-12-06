@@ -135,6 +135,16 @@ Create PDR, Create URR and Create QER of a request, not only the first (TS 29.24
   session URR); Update URR with an SDF URR ID re-arms that URR; Session Deletion Response carries a
   Usage Report for each SDF URR as well as the session URR.
 - Downlink: a G-PDU matched to an SDF PDR is sent with its QER's QFI in the PDU Session Container.
+- Gate Status (8.2.7) of the SDF PDR's QER is enforced: a packet matched to an SDF PDR whose QER
+  has that direction's gate closed is dropped and not counted, on every userspace path (the XDP
+  ring-buffer consumer and the N3 socket uplink, the TUN downlink) -- classified before it is
+  forwarded. The XDP program had already counted a dropped uplink T-PDU for the TEID; userspace
+  gives those octets back to the session URR too. This is what makes the SMF's fail-closed rule
+  work (an SDF flow charged online with no units granted by the CHF has both gates closed; the
+  SMF part of this ADR states its basis -- TS 32.290 is not in `specs/` here, so the UPF part does
+  not cite a clause). An Update QER with an SDF QER's ID updates that QER (its Gate Status and QFI), not
+  the session QER. An SDF Create QER without a decodable Gate Status (mandatory, Table 7.5.2.5-1) is
+  installed with both gates closed rather than left open.
 - The XDP program is unchanged: it keeps the per-TEID uplink counter, which therefore also counts
   the SDF octets; userspace subtracts the uplink octets the SDF URRs took from it before checking or
   reporting the session URR.
@@ -144,9 +154,10 @@ What is enforced, and what is not (disclosed):
 - Classified: IPv4 only, on the userspace paths (the XDP ring-buffer consumer and the N3 socket for
   the uplink, the TUN reader for the downlink). Not matched: IPv6 packets, ToS/traffic class, SPI,
   flow label, ports of non-first IP fragments.
-- Not enforced per SDF PDR: the SDF QER's gate status and MBR, and any GBR. The session QER's
-  gates and uplink MBR (in XDP) still apply to every packet of the TEID, voice included. The QER's
-  QFI is the only SDF QER field used.
+- Not enforced per SDF PDR: the SDF QER's MBR, and any GBR (QFI and Gate Status are the SDF QER
+  fields used). The session QER's gates and uplink MBR (in XDP) still apply to every packet of the
+  TEID, voice included. A closed SDF gate is enforced in userspace, so a dropped uplink packet has
+  already crossed the XDP program (and its session MBR token bucket) before it is dropped.
 - The XDP program's own usage-report event for the session URR fires on the uncorrected per-TEID
   count; userspace re-checks with the corrected count, so no early report is sent, but the kernel
   event is consumed.
@@ -156,14 +167,18 @@ What is enforced, and what is not (disclosed):
   rejected rather than acknowledged with the PDR missing.
 - SDF URR reports reach the SMF only when the session also has a session URR (the report address is
   stored with it). The SMF's voice sessions always carry one when charged online.
-- Update QER is still applied to the session QER whatever its QER ID (unchanged).
+- An Update QER with a QER ID that is neither an SDF QER nor the session's is still applied to the
+  session QER (unchanged; the session QER ID is not cross-checked).
 
 **Verified.** `tests/integration/test_upf_sdf_classifier.cpp` (in `upf_datapath_internal_tests`),
-7 tests, built from the Create PDR shape the SMF sends (`nfs/smf/src/pcc_flows.cpp`): parsing with
+8 tests, built from the Create PDR shape the SMF sends (`nfs/smf/src/pcc_flows.cpp`): parsing with
 CHID, the default PDR not being an SDF rule, voice matching both ways while other traffic falls to
 the default PDR, an SDF PDR below the default precedence never matching, per-URR threshold then
-quota once each with the kernel-counted uplink tracked, URR/QER parsing, and the IPv4 5-tuple. They
-fail without this change (the module does not exist before it). Run locally under ASan and UBSan
-with the rest of `upf_datapath_internal_tests` (46 tests, all pass, g++ build of the target's sources); the `upf` binary's own sources were syntax-checked,
+quota once each with the kernel-counted uplink tracked, URR/QER parsing, the IPv4 5-tuple, and
+`AClosedSdfQerGateDropsThatFlowBothWays` (a Create QER with both gates closed: the voice flow is
+gate-closed both ways, other traffic is not, dropped kernel octets are given back, Update QER with
+the SDF QER ID reopens the uplink only). They fail without this change (the module and, for the
+gate test, `QerInfo::gate` / `Match::gate_closed` do not exist before it). Run locally under ASan and UBSan
+with the rest of `upf_datapath_internal_tests` (47 tests, all pass, g++ build of the target's sources); the `upf` binary's own sources were syntax-checked,
 not linked, locally (CI builds and links it). No end-to-end voice packet has been sent through the
 UPF yet: that is the test kit's job (phase 1, part C).

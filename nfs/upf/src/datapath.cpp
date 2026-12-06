@@ -334,6 +334,11 @@ struct Datapath::Impl {
                 continue;
             }
             const auto tpdu = datagram.subspan(msg.payload_offset, msg.end - msg.payload_offset);
+            // ADR-0745: a closed SDF QER uplink gate (TS 29.244 8.2.7) drops it, uncounted.
+            const auto sdf_match = sdf.classify(msg.teid, tpdu, /*uplink=*/true);
+            if (sdf_match.has_value() && sdf_match->gate_closed) {
+                continue;
+            }
             const ssize_t written = write(tun_fd, tpdu.data(), tpdu.size());
             // The CC-POI gets the G-PDU as received, header and extension headers included
             // (X3 payload format "GTP-U message", ADR-0484), whether or not N6 delivery worked.
@@ -351,10 +356,10 @@ struct Datapath::Impl {
             measurements.n6_sent(tpdu.size()); // TS 28.552 5.4.2.2, N6 outgoing
             // ADR-0646/0647: a T-PDU forwarded to N6 counts toward the session's URR -- or, when
             // it matches an SDF PDR with a URR (ADR-0745), toward that URR instead.
-            if (const auto m = sdf.classify(msg.teid, tpdu, /*uplink=*/true);
-                m.has_value() && m->urr_id.has_value()) {
-                report_sdf(msg.teid,
-                           sdf.count(msg.teid, *m->urr_id, true, tpdu.size(), /*kernel=*/false));
+            if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
+                report_sdf(
+                    msg.teid,
+                    sdf.count(msg.teid, *sdf_match->urr_id, true, tpdu.size(), /*kernel=*/false));
             } else if (usage_meter.add_uplink(msg.teid, tpdu.size())) {
                 report_if_crossed(msg.teid);
             }
@@ -389,6 +394,9 @@ struct Datapath::Impl {
             // ADR-0745: a packet matching an SDF PDR is sent in that PDR's QoS flow (its QER's QFI
             // in the PDU Session Container) and counted against that PDR's URR.
             const auto sdf_match = sdf.classify(fwd->session_teid, packet, /*uplink=*/false);
+            if (sdf_match.has_value() && sdf_match->gate_closed) {
+                continue; // TS 29.244 8.2.7: the SDF QER's downlink gate is closed; not counted
+            }
             if (sdf_match.has_value() && sdf_match->qfi.has_value() &&
                 *sdf_match->qfi != fwd->qfi) {
                 fwd->gtpu = downlink::encapsulate(fwd->gnb_teid, *sdf_match->qfi, packet);
@@ -466,19 +474,27 @@ struct Datapath::Impl {
         if (rec.length <= sizeof(rec.data)) {
             impl->measurements.n3_received(8U + rec.length);
         }
+        // ADR-0745: classified before it is forwarded -- a closed SDF QER uplink gate (TS 29.244
+        // 8.2.7) drops the T-PDU uncounted; the kernel's per-TEID count of it is given back to the
+        // session URR as well (session_kernel_uplink()).
+        std::optional<sdf::Match> sdf_match;
+        if (rec.length <= sizeof(rec.data)) {
+            sdf_match = impl->sdf.classify(
+                rec.teid, std::span<const std::uint8_t>(rec.data, rec.length), /*uplink=*/true);
+        }
+        if (sdf_match.has_value() && sdf_match->gate_closed) {
+            impl->sdf.kernel_uplink_dropped(rec.teid, rec.length);
+            return 0;
+        }
         if (detail::process_tpdu_record(rec, data_sz, impl->tun_fd, impl->on_packet)) {
             impl->measurements.n6_sent(rec.length);
         }
         // ADR-0745: the kernel counted these octets for the TEID; when an SDF PDR's URR takes
         // them, session_kernel_uplink() gives them back to the session URR.
-        if (rec.length <= sizeof(rec.data)) {
-            const std::span<const std::uint8_t> tpdu(rec.data, rec.length);
-            if (const auto m = impl->sdf.classify(rec.teid, tpdu, /*uplink=*/true);
-                m.has_value() && m->urr_id.has_value()) {
-                impl->report_sdf(
-                    rec.teid,
-                    impl->sdf.count(rec.teid, *m->urr_id, true, rec.length, /*kernel=*/true));
-            }
+        if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
+            impl->report_sdf(
+                rec.teid,
+                impl->sdf.count(rec.teid, *sdf_match->urr_id, true, rec.length, /*kernel=*/true));
         }
         // ADR-0646: the kernel only sees the uplink, so once the session has downlink octets an
         // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.

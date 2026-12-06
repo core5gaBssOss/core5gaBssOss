@@ -19,9 +19,11 @@
 //
 // What it does: classify an IPv4 packet of a session to an SDF PDR, count its octets against
 // that PDR's URR (threshold and quota, reported once each, as upf::usage::Meter does for the
-// session URR), and hand back the PDR's QER QFI for the downlink PDU Session Container.
-// What it does not do (disclosed in ADR-0745): enforce an SDF QER's gate or MBR, or any GBR; match
-// IPv6 packets, ToS/traffic class, SPI or flow label; match non-first IP fragments by port.
+// session URR), hand back the PDR's QER QFI for the downlink PDU Session Container, and say when
+// the PDR's QER has the gate of that direction closed (8.2.7 Gate Status: the packet is dropped
+// and not counted -- the SMF closes both gates of a flow charged online without granted units).
+// What it does not do (disclosed in ADR-0745): enforce an SDF QER's MBR, or any GBR; match IPv6
+// packets, ToS/traffic class, SPI or flow label; match non-first IP fragments by port.
 
 #include <array>
 #include <cstdint>
@@ -79,8 +81,10 @@ std::optional<UrrLimits> parse_urr_limits(const std::vector<std::uint8_t>& value
 struct QerInfo {
     std::uint32_t qer_id = 0;
     std::optional<std::uint8_t> qfi;
+    std::optional<pfcp_core::GateStatus> gate; // 8.2.7
 };
-// Create QER (7.5.2.5): QER ID and QFI; std::nullopt without a QER ID.
+// Create QER (7.5.2.5) or Update QER (7.5.4.5): QER ID, QFI and Gate Status; std::nullopt without
+// a QER ID or with a Gate Status that does not decode.
 std::optional<QerInfo> parse_qer(const std::vector<std::uint8_t>& value);
 
 // ---- Packet side -------------------------------------------------------------------------------
@@ -107,6 +111,7 @@ struct Match {
     std::uint16_t pdr_id = 0;
     std::optional<std::uint32_t> urr_id;
     std::optional<std::uint8_t> qfi; // the PDR's QER QFI, when the QER carried one
+    bool gate_closed = false;        // the PDR's QER closes this direction: drop, do not count
 };
 
 struct Crossing {
@@ -123,7 +128,12 @@ public:
     void set_ue_ipv4(std::uint32_t teid, const Ipv4& ue_ipv4);
     // Replaces a rule with the same PDR ID.
     void add_rule(std::uint32_t teid, Rule rule);
-    void set_qer_qfi(std::uint32_t teid, std::uint32_t qer_id, std::uint8_t qfi);
+    // An SDF PDR's QER (Create QER): its QFI and gates (absent Gate Status: both open).
+    void set_qer(std::uint32_t teid, const QerInfo& qer);
+    // Update QER: the fields present replace the stored ones. False when the session has no such
+    // SDF QER.
+    bool update_qer(std::uint32_t teid, const QerInfo& qer);
+    bool has_qer(std::uint32_t teid, std::uint32_t qer_id) const;
     void add_urr(std::uint32_t teid, const UrrLimits& limits);
     // False when the session has no such SDF URR.
     bool update_urr(std::uint32_t teid, const UrrLimits& limits);
@@ -144,6 +154,9 @@ public:
                                   std::uint64_t octets,
                                   bool kernel_counted);
     std::uint64_t kernel_uplink_octets(std::uint32_t teid) const;
+    // Uplink octets the XDP program counted for the TEID that userspace then dropped (a closed SDF
+    // QER gate): they are not the session URR's either.
+    void kernel_uplink_dropped(std::uint32_t teid, std::uint64_t octets);
 
     // Per SDF URR volumes, in URR ID order.
     std::vector<std::pair<std::uint32_t, usage::Volumes>> volumes(std::uint32_t teid) const;
@@ -162,7 +175,7 @@ private:
         std::optional<std::uint32_t> default_precedence;
         std::optional<Ipv4> ue_ipv4;
         std::vector<Rule> rules; // ascending precedence value
-        std::map<std::uint32_t, std::uint8_t> qfi_by_qer;
+        std::map<std::uint32_t, QerInfo> qers;
         std::map<std::uint32_t, Urr> urrs;
         std::uint64_t kernel_uplink_octets = 0;
     };

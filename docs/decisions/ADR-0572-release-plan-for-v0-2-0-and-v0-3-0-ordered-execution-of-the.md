@@ -299,5 +299,5 @@ session in two phases. Part 1 of phase 1, the PFCP SDF Filter IE and its IPFilte
 in libs/pfcp-core. The v0.3.0 tag waits for voice.
 Voice part 2 (ADR-0745): the PCF returns the IMS voice PCC rule, from configuration.
 Voice UPF part (ADR-0745): the UPF installs the SDF PDRs, counts and reports each SDF URR under its
-own URR ID, and puts the voice QFI on matched downlink G-PDUs (IPv4; the voice QER's gate and MBR
-are not enforced). Branch feat/upf-sdf-classification, on top of the SMF part.
+own URR ID, puts the voice QFI on matched downlink G-PDUs and enforces the voice QER's gates (IPv4;
+the voice QER's MBR is not enforced). Branch feat/upf-sdf-classification, on top of the SMF part.
