@@ -300,3 +300,7 @@ in libs/pfcp-core. The v0.3.0 tag waits for voice.
 Voice part 2 (ADR-0745): the PCF returns the IMS voice PCC rule, from configuration.
 Voice part 3 (ADR-0745): the SMF installs that rule -- second QoS flow, SDF PDRs, QER, URR and
 charging per rating group. Left for phase 1: the UPF's SDF classification (its own PR).
+
+Voice UPF part (ADR-0745): the UPF installs the SDF PDRs, counts and reports each SDF URR under its
+own URR ID, puts the voice QFI on matched downlink G-PDUs and enforces the voice QER's gates (IPv4;
+the voice QER's MBR is not enforced). Branch feat/upf-sdf-classification, on top of the SMF part.

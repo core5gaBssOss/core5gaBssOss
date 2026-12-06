@@ -18,6 +18,13 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   (an RFC 6733 IPFilterRule), so a PDR can detect one service data flow such as a voice media
   flow. The first part of voice over an IMS PDU session; forms outside the 3GPP subset are refused
   ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
+- UPF: service data flow PDRs inside a session (the voice media PDR next to the default PDR). Every
+  Create PDR/URR/QER is decoded; PDRs with the same CHOOSE ID share the session's F-TEID (TS 29.244
+  8.2.3); packets are classified by PDR precedence against the SDF filters; each SDF URR is counted
+  and reported (threshold, quota, deletion) under its own URR ID, and matched downlink G-PDUs carry
+  the SDF QER's QFI; a closed SDF QER gate drops that flow's packets uncounted (the SMF's fail-closed
+  rule when the CHF granted no units). IPv4 only; the SDF QER's MBR is not enforced
+  ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
 - PCF: PCC rules per DNN from configuration (`dnn_policy_decisions` in `config/pcf.json`). An SM
   policy for DNN `ims` carries the voice media rule, its 5QI 1 QoS decision and its own rating
   group (2), in the TS 29.512 shapes. A bad entry stops the PCF at startup (ADR-0745).
