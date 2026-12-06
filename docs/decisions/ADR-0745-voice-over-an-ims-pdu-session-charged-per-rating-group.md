@@ -114,6 +114,64 @@ bidirectional filters.
   - `PcfIntegration.ImsSmPolicyCarriesTheConfiguredVoicePccRule` runs against the real PCF binary,
     in CI.
 
+**Update 2026-12-06, part 3: the SMF installs the PCC rules.**
+
+- **Mapping** (`nfs/smf/src/pcc_flows.cpp`). Each PCC rule with `flowInfos` in the SmPolicyDecision
+  becomes one SDF flow. Its QoS comes from the one `refQosData` (5QI, ARP, GBR, MBR) and its rating
+  group from `refChgData`. The QFI is 5QI & 0x3F, or the lowest free value if the default flow
+  already has it.
+- **NAS** (TS 24.501 8.3.2.1): the PDU Session Establishment Accept carries one more QoS rule per flow
+  (rule id 2 + index, the PCC rule's precedence, a packet filter per flow description). It also
+  carries the flow's QoS flow description (IEI 0x79).
+- **N2**: PDU Session Resource Setup Request Transfer lists the flow as a second QoS flow, with its
+  GBR QoS information. The setup is rebuilt from the SM context on re-activation, so the flow
+  survives an AN release.
+- **N4** (TS 29.244 5.2.1, 5.4.2), at Session Establishment:
+  - uplink PDR 10 + index: Access, the PCC rule's precedence, the UE address as source, one SDF
+    Filter per flow description, and the QFI. It forwards with FAR 1.
+  - QER 10 + index: QFI and MBR.
+  - URR 10 + index, only when the CHF granted the rating group, with the session URR's 90% threshold
+    rule.
+  - The default PDR and the SDF PDRs ask for one F-TEID by CHOOSE ID 1 (8.2.3; CH = bit 3, CHID =
+    bit 4, the Choose ID octet after the flags), so all flows share the session's one N3 tunnel.
+- **Downlink PDRs**: PDR 20 + index (Core, the UE address as destination, FAR 2) are added to the
+  Session Modification that first installs the downlink FAR, and sent once (`sdfDownlinkInstalled`
+  in the SM context).
+- **Charging** (TS 32.290/32.291):
+  - The Nchf_ConvergedCharging Create asks for units per rating group: the default rating group 1
+    plus each online flow's.
+  - Grants are read by `ratingGroup`, not by position.
+  - A Usage Report is charged to its URR's rating group, and its URR is re-armed. A URR the session
+    does not know is logged and not charged.
+  - At release, every Usage Report in the Session Deletion Response goes into the final Release, one
+    MultipleUnitUsage per rating group.
+- **Fail closed.** If a flow is charged online and the CHF granted it no units, its QER closes the
+  gate both ways. Its PDR still matches first, so the media is dropped, not carried uncounted.
+- **Refused, not guessed.** A rule this SMF cannot install is logged, and the session goes ahead with
+  its default flow only. Such rules include no `flowInfos`, a flow description outside the parser's
+  subset, a missing 5QI, a bad bit rate, a precedence above 255, or more than 8 flows.
+- **Limits:**
+  - The UPF does not yet classify by SDF filter. That is P1-B, a separate PR, so voice media is not
+    counted on its own rating group end to end until that PR lands.
+  - The flows are fixed at establishment. Adding or removing them mid-session (PCF UpdateNotify,
+    network-requested PDU Session Modification) is phase 2.
+  - An offline-only flow (`online` false) gets no URR, so its usage is not reported separately.
+  - IPv6 sessions have no UE IP Address IE in the PDRs (ADR-0655), so the SDF filters alone separate
+    the flows.
+- **Verified:**
+  - `tests/conformance/test_smf_pcc_flows.cpp`, 10 tests, pass locally under ASan and UBSan:
+    `BitRateFollowsTs29571Pattern`, `TheImsVoiceRuleBecomesAGbrFlowWithItsRatingGroup`,
+    `QfiAvoidsTheDefaultFlow`, `NasRuleAndFlowDescriptionCarryTheFlow`,
+    `EstablishmentIesHaveTheUplinkSdfPdrQerAndRatingGroupUrr`, `NoGrantForTheRatingGroupMeansNoUrr`
+    (with the closed gate), `DownlinkPdrUsesTheDownlinkFarAndTheUeAsDestination`,
+    `StoredFlowsRoundTrip`, `RulesTheSmfCannotInstallAreRefusedNotGuessed`,
+    `PfcpFTeid.ChooseIdIsBit4AndTheOctetAfterTheFlags`.
+  - `SmfVoiceSdfFlow.ImsSessionCarriesTheVoicePccRuleAsAnSdfPdrAndQer` runs the real SMF and PCF
+    against a scripted UPF. It checks PDR 10 with its SDF filter, the shared CHOOSE ID F-TEID, and QER
+    10 with the gate closed (no CHF in the test). It runs in CI only: no local build of this tree.
+  - `nfs/smf/src/main.cpp` passes a syntax-only compile with the build's flags. The full SMF build
+    and the other SMF integration tests run in CI.
+
 **Update 2026-12-06 (UPF part): service data flow PDRs inside a session.** The UPF now takes every
 Create PDR, Create URR and Create QER of a request, not only the first (TS 29.244 V19.6.0 7.5.2.2,
 7.5.2.4, 7.5.2.5), in `nfs/upf/src/sdf_classifier.{hpp,cpp}` (pure logic) and `main.cpp`:
