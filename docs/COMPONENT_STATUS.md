@@ -102,7 +102,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | # | Component | Status |
 |---|---|---|
 | 59 | Operator GUI (web + BFF) | ✅ Built |
-| 60 | RAN simulator | ✅ Built (2026-12-04: plus a **SIMULATED** OAM performance-data source, `simulators/oam-pm`, for the NWDAF group C analytics: TS 28.550 measurement jobs and TS 28.532 file data reporting, TS 28.552 NG-RAN and GTP delay values generated from config, in a project-defined JSON file that is not the TS 28.550 format, ADR-0740) |
+| 60 | RAN simulator | ✅ Built (2026-12-04: plus a **SIMULATED** OAM performance-data source, `simulators/oam-pm`, for the NWDAF group C analytics: TS 28.550 measurement jobs and TS 28.532 file data reporting, TS 28.552 NG-RAN and GTP delay values generated from config, in a project-defined JSON file that is not the TS 28.550 format, ADR-0740; 2026-12-06: voice test kit, an IMS PDU session on DNN `ims` in the UE config and an RTP-like media generator, `tools/voice-rtp`, simulated media without SIP/IMS signalling, ADR-0745) |
 | 61 | hello-nf (test/demo) | ✅ Built |
 
 ## R19 completeness (ADR-0539): all 25 in pipeline
