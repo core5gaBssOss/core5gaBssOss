@@ -279,6 +279,8 @@ struct Datapath::Impl {
     downlink::RuleTable downlink_rules;
     // ADR-0646: the downlink count and the both-directions threshold/quota decision.
     usage::Meter usage_meter;
+    sdf::Classifier sdf;                       // ADR-0745: SDF PDRs inside a session
+    SdfUsageReportHandler on_sdf_usage_report; // ADR-0745
     int n3_udp_fd = -1;
     std::thread downlink_thread;
     std::atomic<bool> stop_downlink{false};
@@ -347,8 +349,13 @@ struct Datapath::Impl {
                 continue;
             }
             measurements.n6_sent(tpdu.size()); // TS 28.552 5.4.2.2, N6 outgoing
-            // ADR-0646/0647: a T-PDU forwarded to N6 counts toward the session's URR.
-            if (usage_meter.add_uplink(msg.teid, tpdu.size())) {
+            // ADR-0646/0647: a T-PDU forwarded to N6 counts toward the session's URR -- or, when
+            // it matches an SDF PDR with a URR (ADR-0745), toward that URR instead.
+            if (const auto m = sdf.classify(msg.teid, tpdu, /*uplink=*/true);
+                m.has_value() && m->urr_id.has_value()) {
+                report_sdf(msg.teid,
+                           sdf.count(msg.teid, *m->urr_id, true, tpdu.size(), /*kernel=*/false));
+            } else if (usage_meter.add_uplink(msg.teid, tpdu.size())) {
                 report_if_crossed(msg.teid);
             }
         }
@@ -371,13 +378,20 @@ struct Datapath::Impl {
             }
             measurements.n6_received(static_cast<std::size_t>(n)); // TS 28.552 5.4.2.1
 
-            const auto outcome = downlink_rules.route(
-                std::span<const std::uint8_t>(buf.data(), static_cast<std::size_t>(n)), fwd);
+            const std::span<const std::uint8_t> packet(buf.data(), static_cast<std::size_t>(n));
+            const auto outcome = downlink_rules.route(packet, fwd);
             if (outcome != downlink::Outcome::Forwarded) {
                 spdlog::debug("upf-datapath: downlink packet of {} octets not forwarded ({})",
                               n,
                               static_cast<int>(outcome));
                 continue;
+            }
+            // ADR-0745: a packet matching an SDF PDR is sent in that PDR's QoS flow (its QER's QFI
+            // in the PDU Session Container) and counted against that PDR's URR.
+            const auto sdf_match = sdf.classify(fwd->session_teid, packet, /*uplink=*/false);
+            if (sdf_match.has_value() && sdf_match->qfi.has_value() &&
+                *sdf_match->qfi != fwd->qfi) {
+                fwd->gtpu = downlink::encapsulate(fwd->gnb_teid, *sdf_match->qfi, packet);
             }
             sockaddr_in to{};
             to.sin_family = AF_INET;
@@ -395,7 +409,14 @@ struct Datapath::Impl {
             measurements.n3_sent(fwd->gtpu.size()); // TS 28.552 5.4.1.2/5.4.1.4
             // ADR-0646: the forwarded T-PDU counts toward the session's URR, as the XDP program
             // counts an uplink T-PDU (the IP packet, without the GTP-U encapsulation).
-            if (usage_meter.add_downlink(fwd->session_teid, static_cast<std::uint64_t>(n))) {
+            if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
+                report_sdf(fwd->session_teid,
+                           sdf.count(fwd->session_teid,
+                                     *sdf_match->urr_id,
+                                     /*uplink=*/false,
+                                     static_cast<std::uint64_t>(n),
+                                     /*kernel=*/false));
+            } else if (usage_meter.add_downlink(fwd->session_teid, static_cast<std::uint64_t>(n))) {
                 report_if_crossed(fwd->session_teid);
             }
         }
@@ -408,12 +429,25 @@ struct Datapath::Impl {
         if (bpf_map_lookup_elem(urr_map_fd, &teid, &state) != 0) {
             return; // no URR: not measured
         }
-        report(teid, usage_meter.check(teid, state.total_octets));
+        report(teid, usage_meter.check(teid, session_kernel_uplink(teid, state.total_octets)));
+    }
+
+    // ADR-0745: the XDP program counts every uplink T-PDU of the TEID; the octets an SDF PDR's
+    // URR took are not the session URR's.
+    std::uint64_t session_kernel_uplink(std::uint32_t teid, std::uint64_t kernel_total) const {
+        const auto sdf_octets = sdf.kernel_uplink_octets(teid);
+        return kernel_total > sdf_octets ? kernel_total - sdf_octets : 0;
     }
 
     void report(std::uint32_t teid, const std::optional<usage::Crossing>& crossing) {
         if (crossing.has_value() && on_usage_report) {
             on_usage_report(teid, crossing->volumes, crossing->quota_exhausted);
+        }
+    }
+
+    void report_sdf(std::uint32_t teid, const std::optional<sdf::Crossing>& crossing) {
+        if (crossing.has_value() && on_sdf_usage_report) {
+            on_sdf_usage_report(teid, *crossing);
         }
     }
 
@@ -434,6 +468,17 @@ struct Datapath::Impl {
         }
         if (detail::process_tpdu_record(rec, data_sz, impl->tun_fd, impl->on_packet)) {
             impl->measurements.n6_sent(rec.length);
+        }
+        // ADR-0745: the kernel counted these octets for the TEID; when an SDF PDR's URR takes
+        // them, session_kernel_uplink() gives them back to the session URR.
+        if (rec.length <= sizeof(rec.data)) {
+            const std::span<const std::uint8_t> tpdu(rec.data, rec.length);
+            if (const auto m = impl->sdf.classify(rec.teid, tpdu, /*uplink=*/true);
+                m.has_value() && m->urr_id.has_value()) {
+                impl->report_sdf(
+                    rec.teid,
+                    impl->sdf.count(rec.teid, *m->urr_id, true, rec.length, /*kernel=*/true));
+            }
         }
         // ADR-0646: the kernel only sees the uplink, so once the session has downlink octets an
         // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.
@@ -459,7 +504,9 @@ struct Datapath::Impl {
         // ADR-0646: the kernel's event is for the uplink alone crossing; the meter adds the
         // downlink and drops the event when a userspace check already reported the crossing.
         const auto* rec = static_cast<const UsageReportEventRecord*>(data);
-        impl->report(rec->teid, impl->usage_meter.check(rec->teid, rec->total_octets));
+        impl->report(rec->teid,
+                     impl->usage_meter.check(
+                         rec->teid, impl->session_kernel_uplink(rec->teid, rec->total_octets)));
         return 0;
     }
 
@@ -748,7 +795,8 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     impl_->uplink_sessions.remove(teid); // ADR-0647
     const usage::Counts counted = impl_->usage_meter.remove(teid).value_or(usage::Counts{});
     if (bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) == 0) {
-        const std::uint64_t uplink = urr_state.total_octets + counted.uplink;
+        const std::uint64_t uplink =
+            impl_->session_kernel_uplink(teid, urr_state.total_octets) + counted.uplink;
         volumes = usage::Volumes{uplink + counted.downlink, uplink, counted.downlink};
     }
     bpf_map_delete_elem(impl_->urr_map_fd, &teid);
@@ -764,8 +812,21 @@ std::optional<usage::Volumes> Datapath::session_volumes(std::uint32_t teid) cons
     if (!counted.has_value() || bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) != 0) {
         return std::nullopt;
     }
-    const std::uint64_t uplink = urr_state.total_octets + counted->uplink;
+    const std::uint64_t uplink =
+        impl_->session_kernel_uplink(teid, urr_state.total_octets) + counted->uplink;
     return usage::Volumes{uplink + counted->downlink, uplink, counted->downlink};
+}
+
+void Datapath::set_sdf_usage_report_handler(SdfUsageReportHandler handler) {
+    impl_->on_sdf_usage_report = std::move(handler);
+}
+
+sdf::Classifier& Datapath::sdf_classifier() {
+    return impl_->sdf;
+}
+
+std::vector<std::pair<std::uint32_t, usage::Volumes>> Datapath::remove_sdf(std::uint32_t teid) {
+    return impl_->sdf.remove(teid);
 }
 
 bool Datapath::enable_downlink(std::array<std::uint8_t, 4> n3_ipv4) {

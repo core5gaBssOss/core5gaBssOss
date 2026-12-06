@@ -113,3 +113,57 @@ bidirectional filters.
     `BadConfigurationIsRefusedWithAReason`, `TheShippedPcfConfigurationParses`.
   - `PcfIntegration.ImsSmPolicyCarriesTheConfiguredVoicePccRule` runs against the real PCF binary,
     in CI.
+
+**Update 2026-12-06 (UPF part): service data flow PDRs inside a session.** The UPF now takes every
+Create PDR, Create URR and Create QER of a request, not only the first (TS 29.244 V19.6.0 7.5.2.2,
+7.5.2.4, 7.5.2.5), in `nfs/upf/src/sdf_classifier.{hpp,cpp}` (pure logic) and `main.cpp`:
+
+- A Create PDR carrying SDF Filter IEs (8.2.5) is an SDF PDR; the first Create PDR without one is
+  the session's default PDR, and the session's URR and QER are the first ones no SDF PDR references.
+  With no SDF PDR in the request every selection is the first IE, as before, so a single-PDR session
+  is handled byte for byte as it was.
+- CHID (8.2.3): an uplink SDF PDR whose F-TEID is a CH request with the same CHOOSE ID as the default
+  PDR gets the session's F-TEID, and a Created PDR of its own with it (Table 7.5.3.1-1: present when
+  the UP function was requested to allocate a local F-TEID for the PDR). The CHOOSE ID is read with
+  pfcp-core's `decode_f_teid_choose_id`.
+- Classification (5.2.1): per session, SDF rules sorted by precedence (lower value wins); only rules
+  with a precedence value below the default PDR's can match, since the default PDR matches every
+  packet. Uplink packets are matched with `pfcp_core::matches_uplink`, downlink with
+  `matches_downlink`, against the IPv4 5-tuple of the T-PDU.
+- Counting and reports: a matched packet counts against its SDF PDR's URR, not the session URR. A
+  threshold or quota crossing sends a Session Report Request with that URR ID (once each, as for the
+  session URR); Update URR with an SDF URR ID re-arms that URR; Session Deletion Response carries a
+  Usage Report for each SDF URR as well as the session URR.
+- Downlink: a G-PDU matched to an SDF PDR is sent with its QER's QFI in the PDU Session Container.
+- The XDP program is unchanged: it keeps the per-TEID uplink counter, which therefore also counts
+  the SDF octets; userspace subtracts the uplink octets the SDF URRs took from it before checking or
+  reporting the session URR.
+
+What is enforced, and what is not (disclosed):
+
+- Classified: IPv4 only, on the userspace paths (the XDP ring-buffer consumer and the N3 socket for
+  the uplink, the TUN reader for the downlink). Not matched: IPv6 packets, ToS/traffic class, SPI,
+  flow label, ports of non-first IP fragments.
+- Not enforced per SDF PDR: the SDF QER's gate status and MBR, and any GBR. The session QER's
+  gates and uplink MBR (in XDP) still apply to every packet of the TEID, voice included. The QER's
+  QFI is the only SDF QER field used.
+- The XDP program's own usage-report event for the session URR fires on the uncorrected per-TEID
+  count; userspace re-checks with the corrected count, so no early report is sent, but the kernel
+  event is consumed.
+- An uplink SDF PDR asking for an F-TEID of its own (CH without CHID, another CHOOSE ID, or an
+  uplink SDF PDR in a Session Modification) is not supported: one N3 tunnel per session. At
+  establishment it is logged and left out (no Created PDR); in a modification the request is
+  rejected rather than acknowledged with the PDR missing.
+- SDF URR reports reach the SMF only when the session also has a session URR (the report address is
+  stored with it). The SMF's voice sessions always carry one when charged online.
+- Update QER is still applied to the session QER whatever its QER ID (unchanged).
+
+**Verified.** `tests/integration/test_upf_sdf_classifier.cpp` (in `upf_datapath_internal_tests`),
+7 tests, built from the Create PDR shape the SMF sends (`nfs/smf/src/pcc_flows.cpp`): parsing with
+CHID, the default PDR not being an SDF rule, voice matching both ways while other traffic falls to
+the default PDR, an SDF PDR below the default precedence never matching, per-URR threshold then
+quota once each with the kernel-counted uplink tracked, URR/QER parsing, and the IPv4 5-tuple. They
+fail without this change (the module does not exist before it). Run locally under ASan and UBSan
+with the rest of `upf_datapath_internal_tests` (46 tests, all pass, g++ build of the target's sources); the `upf` binary's own sources were syntax-checked,
+not linked, locally (CI builds and links it). No end-to-end voice packet has been sent through the
+UPF yet: that is the test kit's job (phase 1, part C).
