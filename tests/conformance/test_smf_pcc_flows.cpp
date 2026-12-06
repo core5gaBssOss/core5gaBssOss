@@ -172,6 +172,15 @@ TEST(SmfPccFlows, NoGrantForTheRatingGroupMeansNoUrr) {
     EXPECT_TRUE(ies_of(ies, pfcp_core::IeType::CreateUrr).empty());
     const auto pdr = pfcp_core::decode_ies(ies_of(ies, pfcp_core::IeType::CreatePdr).at(0));
     EXPECT_EQ(find(*pdr, pfcp_core::IeType::UrrId), nullptr);
+    // Online flow, no units: the QER closes the gate both ways (fail closed).
+    const auto qer = pfcp_core::decode_ies(ies_of(ies, pfcp_core::IeType::CreateQer).at(0));
+    ASSERT_TRUE(qer.has_value());
+    const auto* gate_ie = find(*qer, pfcp_core::IeType::GateStatus);
+    ASSERT_NE(gate_ie, nullptr);
+    const auto gate = pfcp_core::decode_gate_status(*gate_ie);
+    ASSERT_TRUE(gate.has_value());
+    EXPECT_TRUE(gate->ul_closed);
+    EXPECT_TRUE(gate->dl_closed);
 }
 
 TEST(SmfPccFlows, DownlinkPdrUsesTheDownlinkFarAndTheUeAsDestination) {

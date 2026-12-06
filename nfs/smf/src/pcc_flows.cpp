@@ -319,7 +319,12 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
 
         std::vector<std::uint8_t> qer;
         put(qer, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));
+        // Online charging without units fails closed (TS 32.290 5.2.2: no traffic without a
+        // grant): the flow's PDR still matches first, and its QER drops the packets, rather than
+        // let them pass uncounted.
         pfcp_core::GateStatus gate{};
+        gate.ul_closed = flow.online && !with_urr;
+        gate.dl_closed = gate.ul_closed;
         put(qer, pfcp_core::IeType::GateStatus, pfcp_core::encode_gate_status(gate));
         if (flow.mbr_ul_bps.has_value() || flow.mbr_dl_bps.has_value()) {
             pfcp_core::Mbr mbr{};

@@ -298,3 +298,5 @@ Update 2026-12-05, voice (ADR-0745, maintainer-approved for v0.3.0): voice over 
 session in two phases. Part 1 of phase 1, the PFCP SDF Filter IE and its IPFilterRule matcher, is
 in libs/pfcp-core. The v0.3.0 tag waits for voice.
 Voice part 2 (ADR-0745): the PCF returns the IMS voice PCC rule, from configuration.
+Voice part 3 (ADR-0745): the SMF installs that rule -- second QoS flow, SDF PDRs, QER, URR and
+charging per rating group. Left for phase 1: the UPF's SDF classification (its own PR).
