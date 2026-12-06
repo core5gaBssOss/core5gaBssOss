@@ -12,13 +12,22 @@
 namespace smf::n2 {
 
 // One QoS flow of the QoS Flow Setup Request List (TS 38.413 9.3.1.12): a non-dynamic 5QI and
-// its ARP. Only the default QoS flow is set up; this build has no dedicated QoS flows.
+// its ARP. The default QoS flow, plus any dedicated flow from a PCC rule (ADR-0745).
 struct QosFlowSetup {
     std::uint8_t qfi = 1;        // 9.3.1.51, 0..63
     long five_qi = 9;            // 9.3.1.28, NonDynamic5QIDescriptor
     long arp_priority_level = 8; // 9.3.1.19, 1..15
     bool arp_may_trigger_pre_emption = false;
     bool arp_pre_emptable = false;
+    // ADR-0745: a GBR flow (e.g. 5QI 1 voice) carries GBR QoS Flow Information (9.3.1.10): its
+    // maximum and guaranteed flow bit rates, bit/s (9.3.1.4 BitRate). Absent = a non-GBR flow.
+    struct Gbr {
+        std::uint64_t mfbr_dl_bps = 0;
+        std::uint64_t mfbr_ul_bps = 0;
+        std::uint64_t gfbr_dl_bps = 0;
+        std::uint64_t gfbr_ul_bps = 0;
+    };
+    std::optional<Gbr> gbr;
 };
 
 struct SetupRequestTransferInput {
@@ -26,6 +35,9 @@ struct SetupRequestTransferInput {
     std::uint32_t ul_teid = 0;
     std::array<std::uint8_t, 4> ul_ipv4{};
     QosFlowSetup flow;
+    // ADR-0745: further QoS flows set up with the session, after the default one -- the voice
+    // flow of an IMS PDU session, from the PCF's PCC rule.
+    std::vector<QosFlowSetup> extra_flows;
     // PDU Session Aggregate Maximum Bit Rate (O, "shall be present when at least one Non-GBR QoS
     // flow is being setup"), in bit/s (TS 38.413 9.3.1.4 BitRate). Present only when both are
     // known.

@@ -11,6 +11,8 @@
 // - NgapAperReference.SetupResponseTransferRoundTripsReferenceBytes: TS 38.413 9.3.4.2, what a gNB
 //   returns in step 14 (its DL GTP-U tunnel). Decoding the reference bytes and re-encoding them
 //   must give the same bytes.
+// - NgapAperReference.SetupRequestTransferWithAGbrVoiceFlowMatchesReferenceBytes (ADR-0745): the
+//   transfer with a second, GBR QoS flow.
 
 #include <cstdint>
 #include <string>
@@ -65,6 +67,32 @@ TEST(NgapAperReference, SetupRequestTransferMatchesReferenceBytes) {
     EXPECT_EQ(to_hex(bytes),
               "0000040082000a0c3b9aca00303b9aca00008b000a01f07f0000080000000100860001000088000700"
               "010000091c00");
+}
+
+// ADR-0745: the same transfer plus the voice flow of an IMS PDU session -- QFI 2, 5QI 1, ARP 2,
+// GBR QoS Flow Information (TS 38.413 9.3.1.10) with MFBR and GFBR 128 kbit/s each way. Reference
+// bytes from pycrate 0.8.1 on 2026-12-05, by the same procedure; that run first reproduced the
+// single-flow reference above byte for byte.
+TEST(NgapAperReference, SetupRequestTransferWithAGbrVoiceFlowMatchesReferenceBytes) {
+    smf::n2::SetupRequestTransferInput in;
+    in.ul_teid = 1;
+    in.ul_ipv4 = {127, 0, 0, 8};
+    in.ambr_dl_bps = 1000000000ULL;
+    in.ambr_ul_bps = 1000000000ULL;
+    in.flow.qfi = 1;
+    in.flow.five_qi = 9;
+    in.flow.arp_priority_level = 8;
+    smf::n2::QosFlowSetup voice;
+    voice.qfi = 2;
+    voice.five_qi = 1;
+    voice.arp_priority_level = 2;
+    voice.gbr = smf::n2::QosFlowSetup::Gbr{128000, 128000, 128000, 128000};
+    in.extra_flows.push_back(voice);
+
+    const auto bytes = smf::n2::encode_setup_request_transfer(in);
+    EXPECT_EQ(to_hex(bytes),
+              "0000040082000a0c3b9aca00303b9aca00008b000a01f07f0000080000000100860001000088001d04"
+              "010000091c002400000104004001f4002001f4002001f4002001f400");
 }
 
 // DL tunnel 127.0.0.1 / TEID 2, one associated QoS flow (QFI 1).

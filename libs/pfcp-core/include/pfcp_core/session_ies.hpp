@@ -62,6 +62,15 @@ std::vector<std::uint8_t> encode_apply_action_drop();
 //  - "allocated" (UP -> CP, inside a Created PDR): V4 bit set, real TEID (4 octets) + real IPv4
 //    address (4 octets), no CH/CHID bits.
 std::vector<std::uint8_t> encode_f_teid_choose_ipv4();
+// ADR-0745: the CH request with CHID (bit 4) and the Choose ID octet (TS 29.244 V19.6.0 8.2.3: "the
+// UP function shall assign the same F-TEID to the PDRs requested to be created in a PFCP Session
+// Establishment Request ... with the same CHOOSE ID value"; CHID "may only be set to "1" if the CH
+// bit it set to "1""). With CH set, the TEID and address fields are absent, so the Choose ID is
+// octet 6.
+std::vector<std::uint8_t> encode_f_teid_choose_ipv4(std::uint8_t choose_id);
+// The Choose ID of a CH request with CHID set; std::nullopt when CH or CHID is unset or the octet
+// is missing.
+std::optional<std::uint8_t> decode_f_teid_choose_id(const std::vector<std::uint8_t>& value);
 // ADR-0525: TS 29.244 8.2.62 UE IP Address with an IPv4 address (V4 set). `destination` is the
 // S/D flag of a PDI: false = the address is the packets' source (uplink), true = destination.
 std::vector<std::uint8_t> encode_ue_ip_address_ipv4(std::array<std::uint8_t, 4> ipv4,
