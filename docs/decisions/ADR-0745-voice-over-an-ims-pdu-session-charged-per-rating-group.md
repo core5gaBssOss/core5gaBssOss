@@ -39,7 +39,7 @@ establishment, so no modification is needed.
 | AF session with required QoS | TS 23.502 §4.15.6.6; TS 29.514 §4.2.2 and §4.2.4 |
 | PCF-initiated SM Policy Association Modification | TS 23.502 §4.16.5.2; TS 29.512 §4.2.3 |
 | Network-requested PDU Session Modification | TS 23.502 §4.3.3.2; TS 24.501 §6.3.2; NGAP PDU Session Resource Modify |
-| Patch to the project's UERANSIM fork (GPL-3.0): the UE and gNB handle the modification | none |
+| Patch to the project's UERANSIM fork (AGPL-3.0; corrected from "GPL-3.0" 2026-12-06, ADR-0747): the UE and gNB handle the modification | none |
 
 **This change, the first part of phase 1.** `libs/pfcp-core` gains:
 
@@ -359,6 +359,16 @@ the full CMake build and ctest run in CI only):
 - `nfs/smf/src/main.cpp`, `nfs/amf/src/main.cpp`, `nfs/amf/src/ngap_task.cpp` and
   `nfs/pcf/src/main.cpp` pass syntax-only compiles. No NF binary was run and no chain was run end
   to end.
+
+**Update 2026-12-06 (ADR-0747): the UERANSIM patch exists.** The fork is
+https://github.com/core5gaBssOss/UERANSIM (AGPL-3.0, public), branch
+`voice-phase2-pdu-session-modification`, pinned at `34f8db07` by `simulators/ransim/fetch-and-build.sh`.
+- The gNB answers PDU SESSION RESOURCE MODIFY REQUEST (TS 38.413 8.2.3).
+- The UE applies PDU SESSION MODIFICATION COMMAND and answers COMPLETE (TS 24.501 6.3.2.3).
+- Not done: uplink QFI marking, and the downlink QFI in the gNB's GTP task.
+
+It is built, but it has not been run against this core. No end-to-end voice call over the
+modification path has been made yet. ADR-0747 lists the disclosed gaps.
 
 Update 2026-12-06: the first end-to-end run (mastermindAI, patched UERANSIM, ADR-0747) carried the
 phase 2 MODIFICATION COMMAND to the UE and the COMPLETE back to the SMF, after ADR-0749 fixed two AMF

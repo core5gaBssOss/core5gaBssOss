@@ -305,6 +305,9 @@ Voice UPF part (ADR-0745): the UPF installs the SDF PDRs, counts and reports eac
 own URR ID, puts the voice QFI on matched downlink G-PDUs and enforces the voice QER's gates (IPv4;
 the voice QER's MBR is not enforced). Branch feat/upf-sdf-classification, on top of the SMF part.
 Voice phase 2 (ADR-0745, 2026-12-06, open PR): per-call voice by network-requested PDU session modification, N5 AF session to PCF UpdateNotify to SMF/AMF/NGAP to N4. The UERANSIM patch it needs end to end is planned, not applied (maintainer decision pending).
+Update 2026-12-06, voice phase 2 simulator (ADR-0747, open PR): UERANSIM patched in a public AGPL-3.0
+fork so its gNB and UE take part in the network-requested PDU session modification; built, not yet
+run against the core. Needed for phase 2 in the v0.3.0 qualification run.
 Update 2026-12-06, voice end to end on mastermindAI: ADR-0749 (AMF: further PDU sessions while
 registered; uplink NAS COUNT estimated from the received sequence number) found and fixed by the first
 run with the patched UERANSIM (ADR-0747). Still open before the v0.3.0 qualification run: the SMF answers

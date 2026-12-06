@@ -11,6 +11,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 ### Added
 
 - Voice test kit (ADR-0745 phase 1): a second UERANSIM PDU session on DNN `ims` (`simulators/ransim/config/ue.yaml`) and its SMF pool 10.46.0.0/16; `tools/voice-rtp/rtp_voice.py`, RTP-like media (12-octet RTP header, 160-octet PCMU-silence payload every 20 ms to port 5004; simulated, no SIP/IMS signalling) with an echoing N6-side sink; `scripts/e2e-voice/seed-voice-data-offering.sh`, a LAB offering pricing RG 1 data and RG 2 voice media by volume plus large per-SUPI balances; `scripts/e2e-voice/pilot.sh`, N UEs with data and voice, then CDRs per rating group.
+- RAN simulator: UERANSIM is now fetched from the project's public AGPL-3.0 fork
+  (github.com/core5gaBssOss/UERANSIM, v3.3.0 plus a patch). Its gNB answers PDU Session Resource
+  Modify and its UE accepts a network-requested PDU Session Modification Command, so voice phase 2
+  can be exercised over the air interface. Built, not yet run against the core; uplink QFI marking
+  is not done. A `vendor/UERANSIM` built from upstream must be deleted and re-fetched
+  ([ADR-0747](docs/decisions/ADR-0747-ueransim-is-patched-in-a-public-agpl-3-0-fork-for-network.md)).
 - Voice phase 2, per-call QoS: an N5 AF session (Npcf_PolicyAuthorization) makes the PCF
   build a PCC rule per media component from operator templates (`media_component_policies`
   in `config/pcf.json`) and push it to the SMF. The SMF runs a network-requested PDU session

@@ -11,6 +11,13 @@ vendored, why it's a separate directory, current scope/deferred items).
 and gNodeB simulator: real NGAP (N2) and NAS (N1) control-plane messages, real GTP-U (N3) user
 plane. The NR radio interface itself is simulated over UDP loopback, not real RF.
 
+**Update 2026-12-06 (ADR-0747): UERANSIM is now modified.** `fetch-and-build.sh` fetches the project's
+public AGPL-3.0 fork, https://github.com/core5gaBssOss/UERANSIM, at `34f8db07`: upstream v3.3.0
+(commit below) plus the network-requested PDU session modification patch for voice phase 2
+(ADR-0745). The patched source is public in the fork, as AGPL-3.0 section 13 requires; none of it is
+in this repository. A `vendor/UERANSIM` built from upstream v3.3.0 must be deleted and re-fetched
+(the script stops and says so). The paragraph below describes the unmodified setup of ADR-0016.
+
 **License: AGPL-3.0** (dual-licensed with a commercial option by its author). We run it
 **unmodified**, as its own separate process, talking standard protocols (NGAP/SCTP, NAS, GTP-U)
 to our NFs over the wire -- never linked into any binary in `libs/` or `nfs/`. Do not vendor its
