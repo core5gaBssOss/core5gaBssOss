@@ -88,6 +88,7 @@
 #include <ctime>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -104,6 +105,7 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/pfd_ies.hpp"
 #include "pfcp_core/session_ies.hpp"
+#include "sdf_classifier.hpp"
 #include "usage_exposure.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
@@ -926,6 +928,192 @@ struct SessionEstablishmentResult {
     std::uint64_t up_seid = 0;
 };
 
+// ADR-0745 (UPF part): the service data flow PDRs of a request -- the Create PDRs carrying SDF
+// Filter IEs (TS 29.244 V19.6.0 8.2.5), next to the session's default PDR -- and the URR and QER
+// IDs they reference. Without any SDF PDR every "first IE" selection below is the one this file
+// always made, so a single-PDR session is handled byte for byte as before.
+struct SdfPlan {
+    std::vector<upf::sdf::ParsedPdr> pdrs;
+    std::set<const pfcp_core::Ie*> pdr_ies;
+    std::set<std::uint32_t> urr_ids;
+    std::set<std::uint32_t> qer_ids;
+};
+
+SdfPlan sdf_plan_of(const std::vector<pfcp_core::Ie>& ies) {
+    SdfPlan plan;
+    for (const auto* ie : upf::sdf::find_all(ies, pfcp_core::IeType::CreatePdr)) {
+        auto pdr = upf::sdf::parse_create_pdr(ie->value);
+        if (!pdr.has_value() || pdr->flow_descriptions.empty()) {
+            continue;
+        }
+        plan.pdr_ies.insert(ie);
+        if (pdr->urr_id.has_value()) {
+            plan.urr_ids.insert(*pdr->urr_id);
+        }
+        if (pdr->qer_id.has_value()) {
+            plan.qer_ids.insert(*pdr->qer_id);
+        }
+        plan.pdrs.push_back(std::move(*pdr));
+    }
+    return plan;
+}
+
+// The ID (URR ID / QER ID) inside a grouped Create/Update URR or QER IE.
+std::optional<std::uint32_t> grouped_rule_id(const pfcp_core::Ie& ie, pfcp_core::IeType id_type) {
+    const auto inner = pfcp_core::decode_ies(ie.value);
+    const auto* id_ie = inner.has_value()
+                            ? pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(id_type))
+                            : nullptr;
+    if (id_ie == nullptr) {
+        return std::nullopt;
+    }
+    return id_type == pfcp_core::IeType::UrrId ? pfcp_core::decode_urr_id(id_ie->value)
+                                               : pfcp_core::decode_qer_id(id_ie->value);
+}
+
+// The session's own (non-SDF) Create PDR: the first not in the plan; the first of all when every
+// Create PDR is an SDF PDR (the behaviour before ADR-0745).
+const pfcp_core::Ie* session_create_pdr(const std::vector<pfcp_core::Ie>& ies,
+                                        const SdfPlan& plan) {
+    for (const auto* ie : upf::sdf::find_all(ies, pfcp_core::IeType::CreatePdr)) {
+        if (!plan.pdr_ies.contains(ie)) {
+            return ie;
+        }
+    }
+    return pfcp_core::find_ie(ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatePdr));
+}
+
+// The session's own URR or QER IE of `type`: the first whose ID no SDF PDR references.
+const pfcp_core::Ie* session_rule_ie(const std::vector<pfcp_core::Ie>& ies,
+                                     pfcp_core::IeType type,
+                                     pfcp_core::IeType id_type,
+                                     const std::set<std::uint32_t>& sdf_ids) {
+    for (const auto* ie : upf::sdf::find_all(ies, type)) {
+        const auto id = sdf_ids.empty() ? std::nullopt : grouped_rule_id(*ie, id_type);
+        if (!id.has_value() || !sdf_ids.contains(*id)) {
+            return ie;
+        }
+    }
+    return nullptr;
+}
+
+// Installs the plan's SDF PDRs on the session `teid` (its N3 F-TEID). An uplink SDF PDR is taken
+// only when its F-TEID is a CH request with the same CHOOSE ID as the session's default PDR (8.2.3:
+// same F-TEID), and gets its own Created PDR with that F-TEID (Table 7.5.3.1-1: present when the
+// UP function was requested to allocate a local F-TEID for the PDR). An uplink SDF PDR asking for
+// an F-TEID of its own is not supported (one N3 tunnel per session in this datapath): logged and
+// not installed. Returns the number of SDF PDRs not installed.
+std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
+                             const SdfPlan& plan,
+                             const std::optional<upf::sdf::ParsedPdr>& session_pdr,
+                             std::uint32_t teid,
+                             const std::optional<std::array<std::uint8_t, 4>>& node_ipv4,
+                             std::vector<std::uint8_t>* ies_out,
+                             upf::Datapath* datapath) {
+    std::size_t skipped = 0;
+    upf::sdf::Classifier* classifier = datapath != nullptr ? &datapath->sdf_classifier() : nullptr;
+    if (classifier != nullptr && session_pdr.has_value()) {
+        classifier->set_default_precedence(teid, session_pdr->precedence);
+        if (session_pdr->ue_ip.has_value()) {
+            classifier->set_ue_ipv4(teid, session_pdr->ue_ip->ipv4);
+        }
+    }
+    for (const auto& pdr : plan.pdrs) {
+        const auto rule = upf::sdf::rule_from(pdr);
+        if (!rule.has_value()) {
+            spdlog::warn("upf: SDF PDR {} not installed: source interface not Access/Core or a "
+                         "flow description outside the supported IPFilterRule subset",
+                         pdr.pdr_id);
+            ++skipped;
+            continue;
+        }
+        if (rule->uplink) {
+            const bool shares_session_teid = pdr.f_teid_choose && pdr.choose_id.has_value() &&
+                                             session_pdr.has_value() &&
+                                             session_pdr->choose_id == pdr.choose_id &&
+                                             node_ipv4.has_value() && ies_out != nullptr;
+            if (!shares_session_teid) {
+                spdlog::warn("upf: uplink SDF PDR {} not installed: only an F-TEID CH request "
+                             "with the session PDR's CHOOSE ID is supported (TS 29.244 8.2.3)",
+                             pdr.pdr_id);
+                ++skipped;
+                continue;
+            }
+            std::vector<std::uint8_t> created_pdr;
+            pfcp_core::encode_ie(created_pdr,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                                 pfcp_core::encode_pdr_id(pdr.pdr_id));
+            pfcp_core::encode_ie(created_pdr,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
+                                 pfcp_core::encode_f_teid_allocated_ipv4(teid, *node_ipv4));
+            pfcp_core::encode_ie(
+                *ies_out, static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr), created_pdr);
+        }
+        if (classifier != nullptr) {
+            if (!session_pdr.has_value() && pdr.ue_ip.has_value()) {
+                classifier->set_ue_ipv4(teid, pdr.ue_ip->ipv4);
+            }
+            classifier->add_rule(teid, *rule);
+        }
+        spdlog::info("upf: SDF PDR {} ({}, precedence {}, {} filter(s), URR {}, QER {}) on TEID "
+                     "{:#x}",
+                     pdr.pdr_id,
+                     rule->uplink ? "uplink" : "downlink",
+                     pdr.precedence,
+                     rule->filters.size(),
+                     pdr.urr_id.has_value() ? std::to_string(*pdr.urr_id) : "-",
+                     pdr.qer_id.has_value() ? std::to_string(*pdr.qer_id) : "-",
+                     teid);
+    }
+    if (classifier == nullptr) {
+        return skipped;
+    }
+    // The SDF PDRs' QERs: QFI and Gate Status (8.2.7). Gate Status is mandatory in a Create QER
+    // (Table 7.5.2.5-1); an SDF QER without a decodable one is installed with both gates closed
+    // rather than left open (fail closed -- the SMF closes them when the CHF granted no units).
+    for (const auto* ie : upf::sdf::find_all(ies, pfcp_core::IeType::CreateQer)) {
+        const auto id = grouped_rule_id(*ie, pfcp_core::IeType::QerId);
+        if (!id.has_value() || !plan.qer_ids.contains(*id)) {
+            continue;
+        }
+        auto qer = upf::sdf::parse_qer(ie->value);
+        if (!qer.has_value() || !qer->gate.has_value()) {
+            spdlog::warn("upf: SDF Create QER {} without a valid Gate Status: both gates closed",
+                         *id);
+            upf::sdf::QerInfo closed;
+            closed.qer_id = *id;
+            closed.qfi = qer.has_value() ? qer->qfi : std::nullopt;
+            closed.gate = pfcp_core::GateStatus{true, true};
+            qer = closed;
+        }
+        classifier->set_qer(teid, *qer);
+        spdlog::info("upf: SDF QER {} on TEID {:#x}: ul_gate={} dl_gate={}",
+                     qer->qer_id,
+                     teid,
+                     qer->gate->ul_closed ? "CLOSED" : "OPEN",
+                     qer->gate->dl_closed ? "CLOSED" : "OPEN");
+    }
+    for (const auto* ie : upf::sdf::find_all(ies, pfcp_core::IeType::CreateUrr)) {
+        const auto id = grouped_rule_id(*ie, pfcp_core::IeType::UrrId);
+        if (!id.has_value() || !plan.urr_ids.contains(*id)) {
+            continue;
+        }
+        if (const auto limits = upf::sdf::parse_urr_limits(ie->value); limits.has_value()) {
+            classifier->add_urr(teid, *limits);
+            spdlog::info("upf: SDF URR {} on TEID {:#x}: threshold={} quota={} octets",
+                         limits->urr_id,
+                         teid,
+                         limits->volume_threshold,
+                         limits->volume_quota);
+        } else {
+            spdlog::warn("upf: SDF Create URR {} without Volume Threshold and Volume Quota, not "
+                         "metered",
+                         *id);
+        }
+    }
+    return skipped;
+}
+
 // Session Establishment (TS 29.244 §7.5.2/§7.5.3, ADR-0042). Decodes the CP F-SEID and the first
 // Create PDR/Create FAR pair, allocates a real local F-TEID (if the PDI's F-TEID requested CH)
 // and a real UP F-SEID, and builds the response. `next_seid`/`next_teid` are simple counters --
@@ -943,8 +1131,9 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
     }
     const auto* cp_f_seid_ie =
         pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::FSeid));
-    const auto* create_pdr_ie =
-        pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatePdr));
+    // ADR-0745: the SDF PDRs and their URRs/QERs; the rest is the session's own default PDR.
+    const SdfPlan sdf_plan = sdf_plan_of(*ies);
+    const auto* create_pdr_ie = session_create_pdr(*ies, sdf_plan);
     if (cp_f_seid_ie == nullptr || create_pdr_ie == nullptr) {
         spdlog::warn(
             "upf: Session Establishment Request missing mandatory CP F-SEID or Create PDR");
@@ -973,8 +1162,8 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
     // of Create PDR/Create FAR, not nested inside either. Only the fields Annex C.2.1.1's volume-
     // based flow uses are read; URR ID is read from the wire rather than assumed to always be 1,
     // since nothing about UPF's own logic depends on SMF's specific numbering choice.
-    const auto* create_urr_ie =
-        pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateUrr));
+    const auto* create_urr_ie = session_rule_ie(
+        *ies, pfcp_core::IeType::CreateUrr, pfcp_core::IeType::UrrId, sdf_plan.urr_ids);
     std::optional<std::uint32_t> urr_id;
     std::optional<std::uint64_t> urr_volume_threshold;
     std::optional<std::uint64_t> urr_volume_quota;
@@ -1013,8 +1202,8 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
     // rather than silently accepted. Maximum Bitrate is real Conditional -- absent means no real
     // MBR enforcement (register_qer's own header comment already documents mbr_ul_kbps=0 as that
     // exact case).
-    const auto* create_qer_ie =
-        pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateQer));
+    const auto* create_qer_ie = session_rule_ie(
+        *ies, pfcp_core::IeType::CreateQer, pfcp_core::IeType::QerId, sdf_plan.qer_ids);
     std::optional<pfcp_core::GateStatus> qer_gate_status;
     std::uint32_t qer_mbr_ul_kbps = 0;
     std::optional<std::uint8_t> qer_qfi; // ADR-0645: the downlink PDU Session Container's QFI
@@ -1142,6 +1331,16 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                                  qer_mbr_ul_kbps);
                 }
             }
+            // ADR-0745: the SDF PDRs ride on this session's F-TEID (same CHOOSE ID).
+            if (!sdf_plan.pdrs.empty()) {
+                install_sdf_pdrs(*ies,
+                                 sdf_plan,
+                                 upf::sdf::parse_create_pdr(create_pdr_ie->value),
+                                 allocated_teid,
+                                 node_ipv4,
+                                 &ies_out,
+                                 datapath);
+            }
             // ADR-0071: unconditional -- see this field's own header comment on the real bug this
             // fixes (SEID resolution must work for every session with an allocated F-TEID).
             result.allocated_teid = allocated_teid;
@@ -1226,10 +1425,14 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     // be encapsulated toward the gNB. Before this ADR, a Create PDR/Create FAR arriving here was
     // silently ignored while the response still unconditionally claimed Cause=RequestAccepted -- a
     // real, now-fixed false-positive-success bug, not merely an added feature.
+    // ADR-0745: SDF PDRs (Create PDRs with SDF Filters) are installed on their own below; this
+    // block handles the session's own downlink PDR, as before.
+    const SdfPlan mod_sdf_plan = ies.has_value() ? sdf_plan_of(*ies) : SdfPlan{};
     const auto* mod_create_pdr_ie =
-        ies.has_value()
-            ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatePdr))
-            : nullptr;
+        ies.has_value() ? session_create_pdr(*ies, mod_sdf_plan) : nullptr;
+    if (mod_create_pdr_ie != nullptr && mod_sdf_plan.pdr_ies.contains(mod_create_pdr_ie)) {
+        mod_create_pdr_ie = nullptr; // only SDF PDRs in this request
+    }
     const auto* mod_create_far_ie =
         ies.has_value()
             ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateFar))
@@ -1358,10 +1561,42 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
         }
     }
 
-    const auto* update_urr_ie =
-        ies.has_value()
-            ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::UpdateUrr))
-            : nullptr;
+    // ADR-0745: SDF PDRs in a modification -- the downlink voice PDRs the SMF adds with the
+    // downlink FAR. An uplink SDF PDR here would need its own F-TEID (a CHOOSE ID only spans one
+    // request), which this datapath does not support: the request is then rejected, not
+    // acknowledged with the PDR missing.
+    if (!mod_sdf_plan.pdrs.empty()) {
+        if (install_sdf_pdrs(
+                *ies, mod_sdf_plan, std::nullopt, *teid, std::nullopt, nullptr, datapath) > 0) {
+            failed = true;
+        }
+    }
+
+    // ADR-0745: an Update URR whose URR ID is an SDF URR re-arms that URR; the first other one
+    // is the session URR's, handled as before.
+    const pfcp_core::Ie* update_urr_ie = nullptr;
+    if (ies.has_value()) {
+        for (const auto* ie : upf::sdf::find_all(*ies, pfcp_core::IeType::UpdateUrr)) {
+            const auto id = grouped_rule_id(*ie, pfcp_core::IeType::UrrId);
+            if (datapath != nullptr && id.has_value() &&
+                datapath->sdf_classifier().has_urr(*teid, *id)) {
+                const auto limits = upf::sdf::parse_urr_limits(ie->value);
+                if (!limits.has_value() || !datapath->sdf_classifier().update_urr(*teid, *limits)) {
+                    spdlog::warn("upf: failed to apply Update URR {} for TEID {:#x}", *id, *teid);
+                    failed = true;
+                } else {
+                    spdlog::info("upf: applied Update URR {} for TEID {:#x}: threshold={} quota={} "
+                                 "octets",
+                                 *id,
+                                 *teid,
+                                 limits->volume_threshold,
+                                 limits->volume_quota);
+                }
+            } else if (update_urr_ie == nullptr) {
+                update_urr_ie = ie;
+            }
+        }
+    }
     if (update_urr_ie != nullptr) {
         const auto update_urr_ies = pfcp_core::decode_ies(update_urr_ie->value);
         const auto* threshold_ie =
@@ -1398,10 +1633,33 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     // Status/Maximum Bitrate are real Conditional -- passed through as std::optional so
     // Datapath::update_qer can do a real read-modify-write (see its own header comment for why a
     // naive full-overwrite would be a correctness bug here).
-    const auto* update_qer_ie =
-        ies.has_value()
-            ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::UpdateQer))
-            : nullptr;
+    // ADR-0745: an Update QER whose QER ID is an SDF PDR's QER updates that QER (its gates, TS
+    // 29.244 8.2.7); the first other one is the session QER's, handled as before.
+    const pfcp_core::Ie* update_qer_ie = nullptr;
+    if (ies.has_value()) {
+        for (const auto* ie : upf::sdf::find_all(*ies, pfcp_core::IeType::UpdateQer)) {
+            const auto id = grouped_rule_id(*ie, pfcp_core::IeType::QerId);
+            if (datapath != nullptr && id.has_value() &&
+                datapath->sdf_classifier().has_qer(*teid, *id)) {
+                const auto qer = upf::sdf::parse_qer(ie->value);
+                if (!qer.has_value() || !datapath->sdf_classifier().update_qer(*teid, *qer)) {
+                    spdlog::warn("upf: failed to apply Update QER {} for TEID {:#x}", *id, *teid);
+                    failed = true;
+                } else {
+                    spdlog::info("upf: applied Update QER {} for TEID {:#x}{}",
+                                 *id,
+                                 *teid,
+                                 qer->gate.has_value()
+                                     ? std::string(": ul_gate=") +
+                                           (qer->gate->ul_closed ? "CLOSED" : "OPEN") +
+                                           " dl_gate=" + (qer->gate->dl_closed ? "CLOSED" : "OPEN")
+                                     : std::string());
+                }
+            } else if (update_qer_ie == nullptr) {
+                update_qer_ie = ie;
+            }
+        }
+    }
     if (update_qer_ie != nullptr) {
         const auto update_qer_ies = pfcp_core::decode_ies(update_qer_ie->value);
         const auto* qer_id_ie =
@@ -1473,10 +1731,12 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     // was established without one (PCF's original decision carried no parsable AMBR) -- so without
     // this branch SMF would have counted a subscriber as throttled who was still running at full
     // rate. An accepted request that does nothing is worse than a rejected one.
-    const auto* create_qer_ie =
-        ies.has_value()
-            ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateQer))
-            : nullptr;
+    // ADR-0745: a Create QER of this request's SDF PDRs was installed with them above.
+    const auto* create_qer_ie = ies.has_value() ? session_rule_ie(*ies,
+                                                                  pfcp_core::IeType::CreateQer,
+                                                                  pfcp_core::IeType::QerId,
+                                                                  mod_sdf_plan.qer_ids)
+                                                : nullptr;
     if (create_qer_ie != nullptr) {
         const auto create_qer_ies = pfcp_core::decode_ies(create_qer_ie->value);
         const auto* qer_id_ie =
@@ -1624,6 +1884,10 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
     // datapath" pattern this file already follows elsewhere.
     const std::optional<upf::usage::Volumes> volumes =
         datapath != nullptr ? datapath->remove_teid(*teid) : std::nullopt;
+    // ADR-0745: after remove_teid, which needs the SDF octets to correct the session URR.
+    const auto sdf_volumes = datapath != nullptr
+                                 ? datapath->remove_sdf(*teid)
+                                 : std::vector<std::pair<std::uint32_t, upf::usage::Volumes>>{};
     sessions_by_ue_ip.remove_teid(*teid); // ADR-0661
 
     if (volumes.has_value() && session_info.has_value()) {
@@ -1658,6 +1922,35 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
                      volumes->total,
                      volumes->uplink,
                      volumes->downlink);
+    }
+    // ADR-0745: a final Usage Report for each SDF URR too.
+    if (session_info.has_value()) {
+        for (const auto& [sdf_urr_id, v] : sdf_volumes) {
+            const auto report_info = teid_session_store.get_and_advance_seqn(*teid);
+            std::vector<std::uint8_t> usage_report;
+            pfcp_core::encode_ie(usage_report,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::UrrId),
+                                 pfcp_core::encode_urr_id(sdf_urr_id));
+            pfcp_core::encode_ie(
+                usage_report,
+                static_cast<std::uint16_t>(pfcp_core::IeType::UrSeqn),
+                pfcp_core::encode_ur_seqn(report_info.has_value() ? report_info->second : 0));
+            pfcp_core::encode_ie(usage_report,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportTrigger),
+                                 pfcp_core::encode_usage_report_trigger_termr());
+            pfcp_core::encode_ie(
+                usage_report,
+                static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
+                pfcp_core::encode_volume_measurement(v.total, v.uplink, v.downlink));
+            pfcp_core::encode_ie(
+                result.ies,
+                static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionDeletion),
+                usage_report);
+            spdlog::info("upf: Session Deletion for TEID {:#x} reporting SDF URR {}: {} octets",
+                         *teid,
+                         sdf_urr_id,
+                         v.total);
+        }
     }
 
     teid_session_store.remove(*teid);
@@ -1989,10 +2282,12 @@ int main() {
     // spec, and conflating them was considered and rejected while writing this.
     std::atomic<std::uint32_t> next_pfcp_sequence_number{1};
 
-    auto usage_report_handler = [&teid_session_store, &report_sender, &next_pfcp_sequence_number](
-                                    std::uint32_t teid,
-                                    const upf::usage::Volumes& volumes,
-                                    bool quota_exhausted) {
+    // ADR-0745: `sdf_urr_id` is set for an SDF URR's crossing; the session URR's otherwise.
+    auto send_usage_report = [&teid_session_store, &report_sender, &next_pfcp_sequence_number](
+                                 std::uint32_t teid,
+                                 std::optional<std::uint32_t> sdf_urr_id,
+                                 const upf::usage::Volumes& volumes,
+                                 bool quota_exhausted) {
         const auto info = teid_session_store.get_and_advance_seqn(teid);
         if (!info.has_value()) {
             spdlog::warn("upf: usage report fired for TEID {:#x} with no known session, dropping",
@@ -2008,7 +2303,7 @@ int main() {
         std::vector<std::uint8_t> usage_report;
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UrrId),
-                             pfcp_core::encode_urr_id(session.urr_id));
+                             pfcp_core::encode_urr_id(sdf_urr_id.value_or(session.urr_id)));
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UrSeqn),
                              pfcp_core::encode_ur_seqn(ur_seqn));
@@ -2050,6 +2345,11 @@ int main() {
                      volumes.uplink,
                      volumes.downlink,
                      quota_exhausted ? "VOLQU" : "VOLTH");
+    };
+    auto usage_report_handler = [&send_usage_report](std::uint32_t teid,
+                                                     const upf::usage::Volumes& volumes,
+                                                     bool quota_exhausted) {
+        send_usage_report(teid, std::nullopt, volumes, quota_exhausted);
     };
 
     // LI CC-POI (TS 33.127 6.2.3, ADR-0464), disabled unless config/upf.json's li_poi.enabled is
@@ -2096,6 +2396,14 @@ int main() {
                 li_poi_ptr->on_packet(teid, upf::PacketDirection::Uplink, gtpu_packet);
             }
         });
+    if (datapath.has_value()) {
+        // ADR-0745: an SDF URR's threshold or quota crossing, reported with its own URR ID.
+        datapath->set_sdf_usage_report_handler(
+            [&send_usage_report](std::uint32_t teid, const upf::sdf::Crossing& crossing) {
+                send_usage_report(
+                    teid, crossing.urr_id, crossing.volumes, crossing.quota_exhausted);
+            });
+    }
     if (!datapath.has_value()) {
         spdlog::warn("upf: eBPF/XDP datapath not started (see preceding error) -- PFCP "
                      "control-plane signalling still works, but no uplink packet will actually "
