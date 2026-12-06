@@ -639,7 +639,8 @@
   "ADR-0746-ci-jobs-run-their-tests-in-a-container-on-the-job-s-own.md",
   "ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md",
   "ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md",
-  "ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md"
+  "ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md",
+  "ADR-0747-ueransim-is-patched-in-a-public-agpl-3-0-fork-for-network.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- RAN simulator: UERANSIM is now fetched from the project's public AGPL-3.0 fork
+  (github.com/core5gaBssOss/UERANSIM, v3.3.0 plus a patch). Its gNB answers PDU Session Resource
+  Modify and its UE accepts a network-requested PDU Session Modification Command, so voice phase 2
+  can be exercised over the air interface. Built, not yet run against the core; uplink QFI marking
+  is not done. A `vendor/UERANSIM` built from upstream must be deleted and re-fetched
+  ([ADR-0747](docs/decisions/ADR-0747-ueransim-is-patched-in-a-public-agpl-3-0-fork-for-network.md)).
 - Voice phase 2, per-call QoS: an N5 AF session (Npcf_PolicyAuthorization) makes the PCF
   build a PCC rule per media component from operator templates (`media_component_policies`
   in `config/pcf.json`) and push it to the SMF. The SMF runs a network-requested PDU session

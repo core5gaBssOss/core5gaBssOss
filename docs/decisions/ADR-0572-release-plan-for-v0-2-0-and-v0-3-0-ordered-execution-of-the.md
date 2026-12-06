@@ -301,3 +301,6 @@ Voice part 2 (ADR-0745): the PCF returns the IMS voice PCC rule, from configurat
 Voice part 3 (ADR-0745): the SMF installs that rule -- second QoS flow, SDF PDRs, QER, URR and
 charging per rating group. Left for phase 1: the UPF's SDF classification (its own PR).
 Voice phase 2 (ADR-0745, 2026-12-06, open PR): per-call voice by network-requested PDU session modification, N5 AF session to PCF UpdateNotify to SMF/AMF/NGAP to N4. The UERANSIM patch it needs end to end is planned, not applied (maintainer decision pending).
+Update 2026-12-06, voice phase 2 simulator (ADR-0747, open PR): UERANSIM patched in a public AGPL-3.0
+fork so its gNB and UE take part in the network-requested PDU session modification; built, not yet
+run against the core. Needed for phase 2 in the v0.3.0 qualification run.

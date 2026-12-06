@@ -643,6 +643,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0665](decisions/ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md) AMF sends the Registration Accept in an NGAP Initial Context Setup Request with KgNB, so the gNB holds the UE context a PDU session's user plane needs
 - [0746](decisions/ADR-0746-ci-jobs-run-their-tests-in-a-container-on-the-job-s-own.md) CI jobs run their tests in a container on the job's own network, so one machine can run several jobs
 - [0745](decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md) Voice over an IMS PDU session, charged per rating group; phase 1 starts with the PFCP SDF Filter IE
+- [0747](decisions/ADR-0747-ueransim-is-patched-in-a-public-agpl-3-0-fork-for-network.md) UERANSIM is patched in a public AGPL-3.0 fork for network-requested PDU session modification, amending ADR-0016
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
