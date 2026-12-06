@@ -51,6 +51,15 @@ sessions:
     slice:
       sst: 1
       sd: 1
+  # ADR-0745 voice phase 1: a second PDU session on DNN "ims", same S-NSSAI. The PCF adds the voice
+  # PCC rule (5QI 1, rating group 2, config/pcf.json `dnn_policy_decisions`) to this session; the
+  # SMF allocates from config/smf.json's "ims" pool (10.46.0.0/16), so the session's TUN interface
+  # is the one with a 10.46.x.x address (tools/voice-rtp sends the RTP-like media there).
+  - type: 'IPv4'
+    apn: 'ims'
+    slice:
+      sst: 1
+      sd: 1
 
 configured-nssai:
   - sst: 1

@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Voice test kit (ADR-0745 phase 1): a second UERANSIM PDU session on DNN `ims` (`simulators/ransim/config/ue.yaml`) and its SMF pool 10.46.0.0/16; `tools/voice-rtp/rtp_voice.py`, RTP-like media (12-octet RTP header, 160-octet PCMU-silence payload every 20 ms to port 5004; simulated, no SIP/IMS signalling) with an echoing N6-side sink; `scripts/e2e-voice/seed-voice-data-offering.sh`, a LAB offering pricing RG 1 data and RG 2 voice media by volume plus large per-SUPI balances; `scripts/e2e-voice/pilot.sh`, N UEs with data and voice, then CDRs per rating group.
 - CI: one machine can run several jobs at once (ADR-0746). The Test steps run ctest in a container
   on the job's own Docker network (`scripts/ci/run-in-job-network.sh`): a private loopback for the
   NFs the tests spawn, and loopback forwarders (`scripts/ci/loopback_forward.py`) to the service
