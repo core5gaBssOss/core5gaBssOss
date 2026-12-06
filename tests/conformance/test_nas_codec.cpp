@@ -430,6 +430,45 @@ TEST(NasCodec, DecodeUlNasTransportRejectsTamperedMac) {
     EXPECT_FALSE(outcome->mac_valid);
 }
 
+// ADR-0749, TS 24.501 V19.8.0 4.4.3.1: the sequence number part of the estimated COUNT is the
+// received one; the overflow counter keeps the estimate at or above the next expected COUNT.
+TEST(NasCodec, EstimatedUplinkCountTakesTheReceivedSequenceNumber) {
+    EXPECT_EQ(amf::nas::estimate_uplink_count(2, 2), 2U);
+    EXPECT_EQ(amf::nas::estimate_uplink_count(2, 7), 7U);            // the UE is 5 messages ahead
+    EXPECT_EQ(amf::nas::estimate_uplink_count(0x1fe, 0x03), 0x203U); // wrap: overflow + 1
+    EXPECT_EQ(amf::nas::estimate_uplink_count(5, 4), 0x104U); // never below the next expected
+}
+
+// The failure the 2026-12-06 end-to-end run hit: the UE sent messages the AMF never counted (its
+// PDU session retries), so the next message carries a higher sequence number than the AMF's
+// counter. It verifies against the estimated COUNT, and the outcome reports that COUNT.
+TEST(NasCodec, DecodeUlNasTransportVerifiesAMessageAheadOfTheStoredCount) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x21);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x43);
+    const auto nas_pdu = build_ul_nas_transport(knas_int, knas_enc, /*uplink_count=*/9);
+    const auto outcome = amf::nas::decode_ul_nas_transport(knas_int, knas_enc, 3, nas_pdu);
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_TRUE(outcome->mac_valid);
+    EXPECT_EQ(outcome->uplink_count, 9U);
+    ASSERT_TRUE(outcome->dnn.has_value());
+    EXPECT_EQ(*outcome->dnn, "internet"); // deciphered with the estimated COUNT too
+}
+
+// TS 24.501 4.4.3.2: a COUNT is accepted at most once. Once COUNT 9 was accepted (next expected
+// 10), the same message replayed is estimated at 0x109 and its MAC no longer verifies.
+TEST(NasCodec, DecodeUlNasTransportRejectsAReplayedMessage) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x21);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x43);
+    const auto nas_pdu = build_ul_nas_transport(knas_int, knas_enc, 9);
+    const auto outcome = amf::nas::decode_ul_nas_transport(knas_int, knas_enc, 10, nas_pdu);
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_FALSE(outcome->mac_valid);
+}
+
 TEST(NasCodec, DecodeUlNasTransportRejectsNonN1SmPayloadContainerType) {
     aka_crypto::NasIntKey knas_int{};
     knas_int.fill(0x77);
