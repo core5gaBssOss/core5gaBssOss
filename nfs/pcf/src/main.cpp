@@ -153,6 +153,7 @@
 #include "TS29537_Npcf_MBSPolicyAuthorization.hpp"
 #include "TS29537_Npcf_MBSPolicyControl.hpp"
 #include "bounded_worker.hpp"
+#include "dnn_policy.hpp"
 #include "stores.hpp"
 #include "ue_policy_delivery.hpp"
 #include "v2x.hpp"
@@ -577,6 +578,18 @@ int main() {
     const std::string amf_base_url = config.value("amf_base_url", std::string{});
     const std::string udm_base_url = config.value("udm_base_url", std::string{});
     auto pc5_config = pcf::v2x::parse_pc5_config(config);
+    // ADR-0745: PCC rules per DNN (e.g. the voice media rule of an IMS PDU session). A bad entry
+    // stops the PCF here rather than being ignored at the first Create.
+    const auto dnn_decisions = pcf::dnn_policy::parse(config);
+    if (!dnn_decisions) {
+        spdlog::critical("pcf: {}", dnn_decisions.error());
+        return 1;
+    }
+    for (const auto& [dnn, d] : *dnn_decisions) {
+        spdlog::info("pcf: DNN '{}' gets {} PCC rule(s) at SM policy creation (ADR-0745)",
+                     dnn,
+                     d.pcc_rules.size());
+    }
     // ADR-0555 (P4): the PLMN the V2XP / A2XP section is sent for when the association request
     // carries no servingPlmn (TS 29.525: optional). Absent and no servingPlmn = no N1 delivery.
     std::optional<pcf::updp::Plmn> ue_policy_plmn;
@@ -1113,14 +1126,16 @@ int main() {
          &self_base_url,
          &spending_limit_tracking,
          &spending_limit_subscribe_counter,
-         &register_binding](const sbi_core::http2::Request& req) {
+         &register_binding,
+         &dnn_decisions](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::SmPolicyContextData>(req, err);
             if (!body.has_value()) {
                 return err;
             }
 
-            const auto decision = build_default_decision(*body);
+            auto decision = build_default_decision(*body);
+            pcf::dnn_policy::apply(*dnn_decisions, body->dnn, decision);
             sbi_gen::SmPolicyControl control{};
             control.context = *body;
             control.policy = decision;
@@ -1195,42 +1210,43 @@ int main() {
                          return sbi_core::http2::Response::json(200, control->dump());
                      });
 
-    server.add_route("POST",
-                     std::string(kSmApiRoot) + "/sm-policies/{smPolicyId}/update",
-                     [&sm_policies, &sm_update_counter](const sbi_core::http2::Request& req) {
-                         // SmPolicyUpdateContextData is an opaque fallback in the generated DTOs
-                         // (an `allOf` shape tools/sbi-codegen doesn't model -- see
-                         // nfs/pcf/src/stores.hpp's header), parsed here as raw JSON rather than a
-                         // typed struct.
-                         json body;
-                         try {
-                             body = json::parse(req.body);
-                         } catch (const json::parse_error& e) {
-                             return sbi_core::http2::problem_response(
-                                 400, "Malformed JSON", e.what(), "INVALID_MSG_FORMAT");
-                         }
-                         const auto sm_policy_id = req.path_params.at("smPolicyId");
-                         auto stored = sm_policies.get(sm_policy_id);
-                         if (!stored.has_value()) {
-                             return sbi_core::http2::problem_response(
-                                 404,
-                                 "Not Found",
-                                 "No SM policy " + sm_policy_id,
-                                 "POLICY_ASSOCIATION_NOT_FOUND");
-                         }
-                         auto control = stored->get<sbi_gen::SmPolicyControl>();
-                         // This build's decisioning is entirely a function of the ORIGINAL context
-                         // (see build_default_decision) -- there is no real trigger-driven
-                         // re-evaluation, so an UpdateSMPolicy call re-derives the same decision
-                         // from the stored context rather than reading the report itself.
-                         // Disclosed, not silently assumed: matches the file header's stated
-                         // simplification.
-                         control.policy = build_default_decision(control.context);
-                         sm_policies.put(sm_policy_id, json(control));
-                         sm_update_counter->Add(1);
-                         json j = control.policy;
-                         return sbi_core::http2::Response::json(200, j.dump());
-                     });
+    server.add_route(
+        "POST",
+        std::string(kSmApiRoot) + "/sm-policies/{smPolicyId}/update",
+        [&sm_policies, &sm_update_counter, &dnn_decisions](const sbi_core::http2::Request& req) {
+            // SmPolicyUpdateContextData is an opaque fallback in the generated DTOs
+            // (an `allOf` shape tools/sbi-codegen doesn't model -- see
+            // nfs/pcf/src/stores.hpp's header), parsed here as raw JSON rather than a
+            // typed struct.
+            json body;
+            try {
+                body = json::parse(req.body);
+            } catch (const json::parse_error& e) {
+                return sbi_core::http2::problem_response(
+                    400, "Malformed JSON", e.what(), "INVALID_MSG_FORMAT");
+            }
+            const auto sm_policy_id = req.path_params.at("smPolicyId");
+            auto stored = sm_policies.get(sm_policy_id);
+            if (!stored.has_value()) {
+                return sbi_core::http2::problem_response(404,
+                                                         "Not Found",
+                                                         "No SM policy " + sm_policy_id,
+                                                         "POLICY_ASSOCIATION_NOT_FOUND");
+            }
+            auto control = stored->get<sbi_gen::SmPolicyControl>();
+            // This build's decisioning is entirely a function of the ORIGINAL context
+            // (see build_default_decision) -- there is no real trigger-driven
+            // re-evaluation, so an UpdateSMPolicy call re-derives the same decision
+            // from the stored context rather than reading the report itself.
+            // Disclosed, not silently assumed: matches the file header's stated
+            // simplification.
+            control.policy = build_default_decision(control.context);
+            pcf::dnn_policy::apply(*dnn_decisions, control.context.dnn, control.policy);
+            sm_policies.put(sm_policy_id, json(control));
+            sm_update_counter->Add(1);
+            json j = control.policy;
+            return sbi_core::http2::Response::json(200, j.dump());
+        });
 
     server.add_route(
         "POST",

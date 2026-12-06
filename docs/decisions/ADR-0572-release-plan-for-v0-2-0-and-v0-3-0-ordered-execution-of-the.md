@@ -297,3 +297,4 @@ direction, so the voice PRs and the release train stop queueing behind each othe
 Update 2026-12-05, voice (ADR-0745, maintainer-approved for v0.3.0): voice over an IMS PDU
 session in two phases. Part 1 of phase 1, the PFCP SDF Filter IE and its IPFilterRule matcher, is
 in libs/pfcp-core. The v0.3.0 tag waits for voice.
+Voice part 2 (ADR-0745): the PCF returns the IMS voice PCC rule, from configuration.

@@ -37,5 +37,53 @@
   "ue_policy_plmn": {
     "mcc": "999",
     "mnc": "70"
-  }
+  },
+  "dnn_policy_decisions": [
+    {
+      "dnn": "ims",
+      "smPolicyDecision": {
+        "pccRules": {
+          "ims-voice-media": {
+            "pccRuleId": "ims-voice-media",
+            "precedence": 10,
+            "flowInfos": [
+              {
+                "flowDescription": "permit out 17 from any 5004 to assigned",
+                "flowDirection": "BIDIRECTIONAL"
+              }
+            ],
+            "refQosData": [
+              "qos-voice"
+            ],
+            "refChgData": [
+              "chg-voice"
+            ]
+          }
+        },
+        "qosDecs": {
+          "qos-voice": {
+            "qosId": "qos-voice",
+            "5qi": 1,
+            "gbrUl": "128 Kbps",
+            "gbrDl": "128 Kbps",
+            "maxbrUl": "128 Kbps",
+            "maxbrDl": "128 Kbps",
+            "arp": {
+              "priorityLevel": 2,
+              "preemptCap": "MAY_PREEMPT",
+              "preemptVuln": "NOT_PREEMPTABLE"
+            }
+          }
+        },
+        "chgDecs": {
+          "chg-voice": {
+            "chgId": "chg-voice",
+            "ratingGroup": 2,
+            "online": true,
+            "meteringMethod": "VOLUME"
+          }
+        }
+      }
+    }
+  ]
 }
