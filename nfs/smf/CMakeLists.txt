@@ -1,4 +1,4 @@
-add_executable(smf src/dl_data_paging.cpp src/li_poi.cpp src/main.cpp src/sm_context_store.cpp src/event_subscription_store.cpp src/ee_relay.cpp src/qos_mon_producer.cpp src/nas_5gsm_codec.cpp src/pfcp_peer.cpp src/ambr.cpp src/ue_ip_pool.cpp src/n2_sm_info.cpp src/downlink_rule.cpp src/pdu_session_modification.cpp)
+add_executable(smf src/dl_data_paging.cpp src/li_poi.cpp src/main.cpp src/sm_context_store.cpp src/event_subscription_store.cpp src/ee_relay.cpp src/qos_mon_producer.cpp src/nas_5gsm_codec.cpp src/pfcp_peer.cpp src/ambr.cpp src/ue_ip_pool.cpp src/n2_sm_info.cpp src/downlink_rule.cpp src/pcc_flows.cpp src/pdu_session_modification.cpp)
 # ngap_core/ngap_generated: deferred-item closure (docs/CAPABILITY_GAP_ANALYSIS.md task #101, ADR-0092) --
 # SMF needs the real NGAP PER codec to decode/encode the PathSwitchRequestTransfer/
 # PathSwitchRequestAcknowledgeTransfer transparent containers AMF relays verbatim as n2SmInfo (a

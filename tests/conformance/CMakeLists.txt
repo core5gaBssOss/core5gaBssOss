@@ -128,3 +128,12 @@ target_link_libraries(test_tmf640_service PRIVATE provisioning_store GTest::gtes
 target_compile_definitions(test_tmf640_service PRIVATE TMF640_SWAGGER_PATH="${CMAKE_SOURCE_DIR}/specs/tmforum/TMF640-ServiceActivation-v4.0.0.swagger.json")
 target_compile_features(test_tmf640_service PRIVATE cxx_std_23)
 gtest_discover_tests(test_tmf640_service)
+
+# ADR-0745 phase 1: the SMF's PCC rule -> SDF flow mapping (QoS flow, NAS QoS rule, PFCP PDR with
+# SDF Filter, QER, per-rating-group URR) and the F-TEID CHOOSE ID it relies on. Its own binary:
+# pcc_flows.cpp + pfcp_core + sbi_generated + gtest.
+add_executable(test_smf_pcc_flows test_smf_pcc_flows.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp)
+target_include_directories(test_smf_pcc_flows PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(test_smf_pcc_flows PRIVATE pfcp_core sbi_generated GTest::gtest GTest::gtest_main)
+target_compile_features(test_smf_pcc_flows PRIVATE cxx_std_23)
+gtest_discover_tests(test_smf_pcc_flows)
