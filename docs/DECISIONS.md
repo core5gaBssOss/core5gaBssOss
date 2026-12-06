@@ -646,6 +646,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0747](decisions/ADR-0747-ueransim-is-patched-in-a-public-agpl-3-0-fork-for-network.md) UERANSIM is patched in a public AGPL-3.0 fork for network-requested PDU session modification, amending ADR-0016
 - [0749](decisions/ADR-0749-amf-serves-further-pdu-sessions-while-registered-and.md) AMF serves further PDU sessions while registered and estimates the uplink NAS COUNT from the received sequence number
 - [0750](decisions/ADR-0750-voice-phase-2-n4-modification-installs-only-the-downlink.md) Voice phase 2 N4 modification installs only the downlink SDF PDR; uplink voice stays on the default uplink PDR until Traffic Endpoints
+- [0751](decisions/ADR-0751-release-qualification-runs-exercise-more-than-one-network.md) Release qualification runs exercise more than one network slice
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
