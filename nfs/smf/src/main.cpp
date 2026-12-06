@@ -154,6 +154,7 @@
 #include "nas_5gsm_codec.hpp"
 #include "ngap_core/ngap_codec.hpp"
 #include "pcc_flows.hpp"
+#include "pdu_session_modification.hpp"
 #include "pdu_session_type.hpp"
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
@@ -198,6 +199,8 @@ extern "C" {
 #include <PathSwitchRequestUnsuccessfulTransfer.h>
 #include <QosFlowAcceptedItem.h>
 #include <QosFlowAcceptedList.h>
+#include <QosFlowAddOrModifyResponseItem.h>
+#include <QosFlowAddOrModifyResponseList.h>
 #include <QosFlowListWithCause.h>
 #include <QosFlowModifyConfirmItem.h>
 #include <QosFlowModifyConfirmList.h>
@@ -2644,6 +2647,202 @@ bool send_release_command_via_amf(ReleaseDeps& d,
     }
 }
 
+// ADR-0745 phase 2: the network-requested PDU session modification that adds a PCC rule's SDF
+// flow (TS 23.502 4.3.3.2, trigger 1b). The procedure's state lives in the SM context:
+// "pendingSdfFlows" from step 3b until step 7, then the flows the AN accepted join "sdfFlows".
+// The message encoders and the planner are in pdu_session_modification.{hpp,cpp}.
+
+// Step 3b: Namf_Communication_N1N2MessageTransfer with the PDU SESSION MODIFICATION COMMAND (N1)
+// and the PDU Session Resource Modify Request Transfer (N2, ngapIeType PDU_RES_MOD_REQ). True when
+// the AMF answered N1_N2_TRANSFER_INITIATED.
+bool send_modification_via_amf(ReleaseDeps& d,
+                               const json& stored,
+                               const smf::modification::Plan& plan) {
+    auto token = d.amf_oauth.get_bearer_token();
+    if (!token.has_value()) {
+        spdlog::warn("smf: no AMF token for the modification N1N2MessageTransfer: {}",
+                     token.error());
+        return false;
+    }
+    const auto pdu_session_id = stored.value("pduSessionId", 0);
+    sbi_gen::N1N2MessageTransferReqData req{};
+    sbi_gen::N1MessageContainer n1{};
+    n1.n1MessageClass.value = sbi_gen::N1MessageClass::SM;
+    sbi_gen::RefToBinaryData n1_ref{};
+    n1_ref.contentId = "n1Message";
+    n1.n1MessageContent = n1_ref;
+    req.n1MessageContainer = n1;
+    req.pduSessionId = pdu_session_id;
+    sbi_gen::N2InfoContainer n2_container{};
+    n2_container.n2InformationClass.value = sbi_gen::N2InformationClass::SM;
+    sbi_gen::N2SmInformation sm_info{};
+    sm_info.pduSessionId = pdu_session_id;
+    if (const auto it = stored.find("sNssai"); it != stored.end() && it->is_object()) {
+        sm_info.sNssai = it->get<sbi_gen::Snssai>();
+    }
+    sbi_gen::N2InfoContent n2_content{};
+    n2_content.ngapIeType = sbi_gen::NgapIeType_Namf_Communication{};
+    n2_content.ngapIeType->value = sbi_gen::NgapIeType_Namf_Communication::PDU_RES_MOD_REQ;
+    n2_content.ngapData.contentId = "n2SmInfo";
+    sm_info.n2InfoContent = n2_content;
+    n2_container.smInfo = sm_info;
+    req.n2InfoContainer = n2_container;
+
+    sbi_core::multipart::Part json_part;
+    json_part.content_type = "application/json";
+    json_part.body = json(req).dump();
+    sbi_core::multipart::Part n1_part;
+    n1_part.content_type = "application/vnd.3gpp.5gnas";
+    n1_part.content_id = "n1Message";
+    n1_part.body.assign(plan.n1_command.begin(), plan.n1_command.end());
+    sbi_core::multipart::Part n2_part;
+    n2_part.content_type = "application/vnd.3gpp.ngap";
+    n2_part.content_id = "n2SmInfo";
+    n2_part.body.assign(plan.n2_transfer.begin(), plan.n2_transfer.end());
+    const auto encoded = sbi_core::multipart::encode({json_part, n1_part, n2_part});
+
+    sbi_core::http2::ClientRequest r;
+    r.method = "POST";
+    r.url = d.amf_base_url + "/namf-comm/v1/ue-contexts/" +
+            sbi_core::uri::encode_path_segment(stored.value("supi", std::string{})) +
+            "/n1-n2-messages";
+    r.headers.emplace("content-type", encoded.content_type_header);
+    r.headers.emplace("authorization", "Bearer " + *token);
+    r.body = encoded.body;
+    const auto resp = d.amf_client.send(r);
+    if (!resp.has_value() || resp->status != 200) {
+        return false;
+    }
+    try {
+        const auto rsp = json::parse(resp->body).get<sbi_gen::N1N2MessageTransferRspData>();
+        return rsp.cause.value == sbi_gen::N1N2MessageTransferCause::N1_N2_TRANSFER_INITIATED;
+    } catch (const json::exception&) {
+        return false;
+    }
+}
+
+std::vector<smf::pcc::SdfFlow> stored_flows(const json& ctx, const char* key) {
+    const auto it = ctx.find(key);
+    return it == ctx.end() ? std::vector<smf::pcc::SdfFlow>{} : smf::pcc::flows_from_json(*it);
+}
+
+// Steps 1b-3b: the PCC rules of the PCF's updated decision that the session does not carry yet.
+void start_pcc_modification(ReleaseDeps& d,
+                            const std::string& ref,
+                            const sbi_gen::SmPolicyDecision& decision) {
+    auto stored = d.sm_contexts.get(ref);
+    if (!stored.has_value()) {
+        return;
+    }
+    std::uint8_t default_qfi = 1;
+    if (const auto it = stored->find("qosFlow"); it != stored->end() && it->is_object()) {
+        default_qfi = it->value("qfi", std::uint8_t{1});
+    }
+    auto candidates = smf::pcc::sdf_flows_from(decision, default_qfi);
+    if (!candidates.has_value()) {
+        spdlog::warn("smf: PCF's updated PCC rules for smContextRef {} not applied: {}",
+                     ref,
+                     candidates.error());
+        return;
+    }
+    if (candidates->empty()) {
+        return;
+    }
+    // In-flight flows count as installed: a repeated notification must not send them twice.
+    auto known = stored_flows(*stored, "sdfFlows");
+    const auto pending = stored_flows(*stored, "pendingSdfFlows");
+    known.insert(known.end(), pending.begin(), pending.end());
+    const auto plan = smf::modification::plan_added_flows(
+        known,
+        std::move(*candidates),
+        default_qfi,
+        static_cast<std::uint8_t>(stored->value("pduSessionId", 0)));
+    if (!plan.has_value()) {
+        spdlog::warn(
+            "smf: PDU session modification for smContextRef {} not started: {}", ref, plan.error());
+        return;
+    }
+    if (plan->added.empty()) {
+        return;
+    }
+    if (!send_modification_via_amf(d, *stored, *plan)) {
+        spdlog::warn("smf: the AMF did not take the PDU SESSION MODIFICATION COMMAND for "
+                     "smContextRef {} -- {} PCC rule(s) recorded in the decision but NOT installed",
+                     ref,
+                     plan->added.size());
+        return;
+    }
+    auto all_pending = pending;
+    all_pending.insert(all_pending.end(), plan->added.begin(), plan->added.end());
+    (*stored)["pendingSdfFlows"] = smf::pcc::to_json(all_pending);
+    d.sm_contexts.update(ref, *stored);
+    spdlog::info("smf: PDU SESSION MODIFICATION COMMAND for smContextRef {} sent via the AMF -- "
+                 "{} new QoS flow(s), first QFI {}",
+                 ref,
+                 plan->added.size(),
+                 plan->added.front().qos.qfi);
+}
+
+// Steps 7-8: the AN accepted (or not) the new QoS flows. The accepted flows' SDF PDRs, QERs and
+// URRs go to the UPF; the rejected ones are dropped from the session. Returns an error text when
+// the UPF refused the N4 Session Modification.
+std::optional<std::string> finish_pcc_modification(smf::PfcpPeer& pfcp_peer,
+                                                   smf::SmContextStore& sm_contexts,
+                                                   const std::string& ref,
+                                                   const std::vector<long>& accepted_qfis) {
+    auto ctx = sm_contexts.get(ref);
+    if (!ctx.has_value() || !ctx->contains("pendingSdfFlows")) {
+        return std::nullopt;
+    }
+    std::vector<smf::pcc::SdfFlow> accepted;
+    for (auto& flow : stored_flows(*ctx, "pendingSdfFlows")) {
+        if (std::find(accepted_qfis.begin(), accepted_qfis.end(), flow.qos.qfi) !=
+            accepted_qfis.end()) {
+            accepted.push_back(std::move(flow));
+        } else {
+            spdlog::warn("smf: the AN did not accept QFI {} (PCC rule {}) of smContextRef {} -- "
+                         "the flow is dropped",
+                         flow.qos.qfi,
+                         flow.pcc_rule_id,
+                         ref);
+        }
+    }
+    ctx->erase("pendingSdfFlows");
+    if (accepted.empty()) {
+        sm_contexts.update(ref, *ctx);
+        return std::nullopt;
+    }
+    const auto ul_ipv4 = ctx->value("ulIpv4", std::vector<std::uint8_t>{});
+    if (!ctx->contains("ulTeid") || ul_ipv4.size() != 4) {
+        sm_contexts.update(ref, *ctx);
+        return std::string("no N3 uplink F-TEID on record for the new SDF PDRs");
+    }
+    std::array<std::uint8_t, 4> n3{};
+    std::copy(ul_ipv4.begin(), ul_ipv4.end(), n3.begin());
+    const auto granted = granted_by_rg_from(*ctx);
+    const auto ies = smf::modification::n4_modification_ies(
+        accepted,
+        ctx->at("ulTeid").get<std::uint32_t>(),
+        n3,
+        smf::UeIpPool::parse(ctx->value("ueIpv4", std::string{})),
+        granted);
+    if (!send_n4_modification(pfcp_peer, *ctx, ies, "Session Modification (new SDF QoS flows)")) {
+        sm_contexts.update(ref, *ctx);
+        return std::string("the UPF did not accept the new SDF flows' PDRs/QERs");
+    }
+    auto installed = stored_flows(*ctx, "sdfFlows");
+    installed.insert(installed.end(), accepted.begin(), accepted.end());
+    (*ctx)["sdfFlows"] = smf::pcc::to_json(installed);
+    // Their downlink PDRs went with this message: a later downlink FAR install (Service Request,
+    // handover) must not create them again (downlink_match_from).
+    (*ctx)["sdfDownlinkInstalled"] = true;
+    sm_contexts.update(ref, *ctx);
+    spdlog::info("smf: {} new SDF QoS flow(s) installed on the UPF for smContextRef {}",
+                 accepted.size(),
+                 ref);
+    return std::nullopt;
+}
+
 // TS 24.501 6.3.3.2 5GSM cause for a PCF-requested release. TS 29.512's SmPolicyAssociationRelease
 // Cause has no mapping to a 5GSM cause in any spec read (README "3GPP specification gaps"):
 // INSUFFICIENT_RES -> #26 "insufficient resources", everything else -> #36 "regular deactivation".
@@ -4446,8 +4645,11 @@ int main() {
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/sm-contexts/{smContextRef}/pcf-notify/update",
-        [&sm_contexts, &pcf_policy_update_counter, &pcf_policy_enforced_counter, &pfcp_peer](
-            const sbi_core::http2::Request& req) {
+        [&sm_contexts,
+         &pcf_policy_update_counter,
+         &pcf_policy_enforced_counter,
+         &pfcp_peer,
+         &release_deps](const sbi_core::http2::Request& req) {
             // No bearer check: this is a notification endpoint PCF calls back on a URI SMF itself
             // supplied, matching how every other callback receiver in this project is reached.
             const auto ref = req.path_params.at("smContextRef");
@@ -4534,6 +4736,12 @@ int main() {
                 }
 
                 sm_contexts.update(ref, updated);
+
+                // ADR-0745 phase 2: new PCC rules (e.g. a call's, from an N5 AF session) start a
+                // network-requested PDU session modification (TS 23.502 4.3.3.2 step 1b on).
+                if (body->smPolicyDecision->pccRules.has_value()) {
+                    start_pcc_modification(release_deps, ref, *body->smPolicyDecision);
+                }
             } else {
                 spdlog::info("smf: PCF notification for smContextRef {} carried no "
                              "smPolicyDecision -- nothing to apply",
@@ -4757,6 +4965,30 @@ int main() {
                         spdlog::warn("smf: PDU SESSION RELEASE COMPLETE for smContextRef {} with "
                                      "no release under way -- ignored",
                                      sm_context_ref);
+                    }
+                    sbi_core::http2::Response resp;
+                    resp.status = 204;
+                    return resp;
+                }
+                // ADR-0745 phase 2, TS 23.502 4.3.3.2 step 11: the UE's answer to a network-
+                // requested modification. A COMMAND REJECT is recorded, not rolled back (the
+                // SDF rules of step 8 stay on the UPF; disclosed in the ADR).
+                if (const auto answer = smf::modification::decode_ue_answer(*n1_sm_msg_bytes);
+                    answer.has_value()) {
+                    auto ctx = *stored_ctx;
+                    ctx["lastModificationAnswer"] =
+                        answer->complete
+                            ? json{{"complete", true}}
+                            : json{{"complete", false}, {"cause", answer->cause.value_or(0)}};
+                    sm_contexts.update(sm_context_ref, ctx);
+                    if (answer->complete) {
+                        spdlog::info("smf: PDU SESSION MODIFICATION COMPLETE for smContextRef {}",
+                                     sm_context_ref);
+                    } else {
+                        spdlog::warn("smf: PDU SESSION MODIFICATION COMMAND REJECT for "
+                                     "smContextRef {}, 5GSM cause {}",
+                                     sm_context_ref,
+                                     answer->cause.value_or(0));
                     }
                     sbi_core::http2::Response resp;
                     resp.status = 204;
@@ -5174,6 +5406,7 @@ int main() {
                                                      : "PDUSessionResourceModifyIndicationTransfer";
                 std::optional<GtpTunnelEndpoint> dl_endpoint;
                 std::vector<long> confirmed_qfis;
+                std::vector<long> mod_accepted_qfis;
                 {
                     PDUSessionResourceSetupResponseTransfer_t* setup_rsp = nullptr;
                     PDUSessionResourceModifyResponseTransfer_t* mod_rsp = nullptr;
@@ -5196,6 +5429,13 @@ int main() {
                         decode_failed = mod_rsp == nullptr;
                         if (mod_rsp != nullptr) {
                             bare_tnl = mod_rsp->dL_NGU_UP_TNLInformation;
+                            // ADR-0745 phase 2: the QoS flows the AN added (TS 38.413 9.3.4.4).
+                            const auto* added = mod_rsp->qosFlowAddOrModifyResponseList;
+                            for (int i = 0; added != nullptr && i < added->list.count; ++i) {
+                                if (const auto* item = added->list.array[i]; item != nullptr) {
+                                    mod_accepted_qfis.push_back(item->qosFlowIdentifier);
+                                }
+                            }
                         }
                     } else {
                         mod_ind = static_cast<PDUSessionResourceModifyIndicationTransfer_t*>(
@@ -5302,6 +5542,17 @@ int main() {
                                  "UPF change, which is what an absent OPTIONAL "
                                  "dL-NGU-UP-TNLInformation means",
                                  type_name);
+                }
+
+                // ADR-0745 phase 2, TS 23.502 4.3.3.2 steps 7-8: the SDF flows of a network-
+                // requested modification go to the UPF once the AN has accepted their QFIs.
+                if (is_mod_rsp) {
+                    if (const auto error = finish_pcc_modification(
+                            pfcp_peer, sm_contexts, sm_context_ref, mod_accepted_qfis);
+                        error.has_value()) {
+                        return sbi_core::http2::problem_response(
+                            500, "Internal Server Error", *error, "SYSTEM_FAILURE");
+                    }
                 }
 
                 if (!is_mod_ind) {

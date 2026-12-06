@@ -4641,6 +4641,75 @@
           }
         }
       }
+    },
+    "media_component_policies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "medType": {
+            "type": "string"
+          },
+          "precedence": {
+            "type": "integer"
+          },
+          "flowDirection": {
+            "type": "string"
+          },
+          "qosData": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "5qi": {
+                "type": "integer"
+              },
+              "gbrUl": {
+                "type": "string"
+              },
+              "gbrDl": {
+                "type": "string"
+              },
+              "maxbrUl": {
+                "type": "string"
+              },
+              "maxbrDl": {
+                "type": "string"
+              },
+              "arp": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "priorityLevel": {
+                    "type": "integer"
+                  },
+                  "preemptCap": {
+                    "type": "string"
+                  },
+                  "preemptVuln": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "chargingData": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ratingGroup": {
+                "type": "integer"
+              },
+              "online": {
+                "type": "boolean"
+              },
+              "meteringMethod": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "required": [
@@ -4671,6 +4740,10 @@
     "dnn_policy_decisions[].smPolicyDecision.qosDecs.qos-voice: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "dnn_policy_decisions[].smPolicyDecision.qosDecs.qos-voice.arp: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "dnn_policy_decisions[].smPolicyDecision.chgDecs: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision.chgDecs.chg-voice: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "dnn_policy_decisions[].smPolicyDecision.chgDecs.chg-voice: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "media_component_policies[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "media_component_policies[].qosData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "media_component_policies[].qosData.arp: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "media_component_policies[].chargingData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

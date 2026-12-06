@@ -86,6 +86,15 @@ public:
                                             const std::vector<std::uint8_t>& n1_sm_container,
                                             const std::vector<std::uint8_t>& n2_sm_transfer);
 
+    // ADR-0745 phase 2, TS 23.502 4.3.3.2 step 4: the N2 PDU Session Request of a network-
+    // requested PDU session modification. The same secured DlNasTransport, as the item's NAS-PDU
+    // of an NGAP PDU SESSION RESOURCE MODIFY REQUEST together with the SMF's PDU Session Resource
+    // Modify Request Transfer, unchanged (no S-NSSAI in this item, TS 38.413 9.2.1.5).
+    bool send_pdu_session_resource_modify_request(const std::string& supi,
+                                                  std::uint8_t pdu_session_id,
+                                                  const std::vector<std::uint8_t>& n1_sm_container,
+                                                  const std::vector<std::uint8_t>& n2_sm_transfer);
+
     // ADR-0486: same, for an SMS payload (DL NAS TRANSPORT, payload container type SMS) -- the
     // SMSF's CP-ACK / CP-DATA arriving as N1N2MessageTransfer n1MessageClass SMS.
     bool send_dl_nas_sms(const std::string& supi, const std::vector<std::uint8_t>& sms);

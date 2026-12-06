@@ -89,6 +89,7 @@ add_executable(integration_tests
     test_smf_voice_sdf_flow.cpp
     test_amf_ngap_handover.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
+    test_amf_pdu_session_resource_modify.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_modify.cpp
     test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
     test_amf_deregistration.cpp
@@ -185,6 +186,9 @@ set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+# ADR-0745 phase 2: the AMF's PDU Session Resource Modify codec (nfs/amf/src/pdu_session_resource_modify.*).
+set_source_files_properties(test_amf_pdu_session_resource_modify.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
 # ADR-0665: the AMF's Initial Context Setup codec (nfs/amf/src/initial_context_setup.*).
 set_source_files_properties(test_amf_initial_context_setup.cpp PROPERTIES
