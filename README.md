@@ -127,12 +127,13 @@ Totals: 49 built tiles, 44 in pipeline — the same tiles as the complete archit
 <p align="center">
   <a href="docs/diagrams/crystal/readme-architecture.svg">
     <img src="docs/diagrams/crystal/readme-architecture.png"
-         alt="Architecture overview showing 5G-Advanced access and core, charging, BSS, OSS, NWDAF, shared runtime and Release 19 scope"
+         alt="Architecture overview showing 5G-Advanced access and core, SBI security, roaming, charging, BSS, OSS, NWDAF, shared runtime and the Release 19 roadmap"
          width="100%">
   </a>
 </p>
 
 The overview follows a subscriber from network access through service activation, charging and analytics.
+It also shows SBI security and roaming boundaries, with a Release 19 roadmap that identifies implemented slices, partial capabilities and pipeline items.
 Each diagram links to the repository snapshot it describes.
 
 | Diagram | What it shows | Download |
