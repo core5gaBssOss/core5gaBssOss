@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- CI: one machine can run several jobs at once (ADR-0746). The Test steps run ctest in a container
+  on the job's own Docker network (`scripts/ci/run-in-job-network.sh`): a private loopback for the
+  NFs the tests spawn, and loopback forwarders (`scripts/ci/loopback_forward.py`) to the service
+  containers, which no longer publish host ports. Writers of the shared caches take a flock.
 - pfcp-core: the SDF Filter IE (TS 29.244 8.2.5) and a parser and matcher for its Flow Description
   (an RFC 6733 IPFilterRule), so a PDR can detect one service data flow such as a voice media
   flow. The first part of voice over an IMS PDU session; forms outside the 3GPP subset are refused
@@ -45,6 +49,20 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   unsubscription. The SMF part of NWDAF UE Communication analytics. One SUPI per UPF_EVENT
   subscription; no any-UE, group target or UPF relocation
   ([ADR-0662](docs/decisions/ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md)).
+- NWDAF: data collection from OAM (TS 23.288 6.2.3.2, ADR-0741). The NWDAF subscribes to TS 28.532
+  file data reporting, creates its configured TS 28.550 measurement jobs, fetches each notified file
+  from the configured OAM only, and stores one record per cell or N3 endpoint, measurement and period
+  in the `oam_pm` collection timeline. Today the OAM is the simulated source, and every record says
+  so.
+- NWDAF: QOS_SUSTAINABILITY statistics (TS 23.288 6.9, ADR-0742) on Nnwdaf_EventsSubscription. For
+  each granularity period and requested RAN UE throughput threshold (`ranUeThrouThds`), optionally
+  per S-NSSAI or 5QI, it reports the NR cells whose collected throughput was below it. The input is
+  the simulated OAM data; retainability and end-to-end delay thresholds are not computed.
+- NWDAF: USER_DATA_CONGESTION statistics (TS 23.288 6.8, ADR-0743) on Nnwdaf_AnalyticsInfo and
+  Nnwdaf_EventsSubscription: a user-plane congestion level per cell and granularity period
+  (optionally per S-NSSAI), from the collected cell throughput. The level comes from operator-
+  configured throughput bands, because TS 29.520 gives `congLevel` no scale. The input is the
+  simulated OAM data.
 - NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
   the Area of Interest over the target period is computed from the same AMF location reports
   UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types
@@ -102,6 +120,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - SBI: `SBI_WORKER_THREADS` sets the size of every NF's SBI handler thread pool (default unchanged:
   one per core). The CHF's handlers wait on outbound calls, so under load it needs more threads than
   cores ([ADR-0670](docs/decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md)).
+- CHF: with CDR batching on, a batch INSERT into Doris no longer blocks every other CDR write; and a
+  Doris INSERT that loads fewer rows than were sent is now logged instead of silently losing CDRs. CHF requests never wait for a Doris INSERT any more: full batches go to the flusher thread
+  ([ADR-0672](docs/decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md)).
+- Product catalog: a `prodSpecCharValueUse` without `id` is accepted, as TMF620 v4.1.0 allows
+  (no required properties on that schema); before, the catalog rejected TMF620-valid offerings
+  ([ADR-0671](docs/decisions/ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md)).
 - CI: two runners on one machine no longer rebuild each other's asn1c. The setup scripts build into
   the canonical shared `build-tools` path under a `flock`; before, each runner saw the other's build
   as foreign and deleted it, sometimes mid-build ([ADR-0664](docs/decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md)).
@@ -109,6 +133,16 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   worker-pool handler submitted its response, which corrupted the TLS stream and dropped the
   connection with all its in-flight streams (about every hundred requests at 8 concurrent
   streams). At most one read is now outstanding per connection ([ADR-0667](docs/decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md)).
+- Charging: no more false CDR sequence-gap alarms, and an SMF session's charging Updates reach the
+  CHF in order. The CHF's gap check now flushes its CDR batch first and runs only at Release; the
+  SMF sends each session's Nchf_ConvergedCharging_Update requests one at a time, numbering them as
+  they are sent, instead of one racing thread per usage report
+  ([ADR-0668](docs/decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md)).
+- AMF: the Registration Accept now reaches the gNB in an NGAP Initial Context Setup Request with the
+  KgNB, the UE security capabilities and the GUAMI (TS 23.502 4.2.2.2.2 step 21, TS 38.413 8.3.1).
+  Before, it went in a Downlink NAS Transport, so UERANSIM's gNB had no UE context and could not
+  create the PDU session's tunnel. HandoverRequest's UE Security Capabilities now use the TS 38.413
+  9.3.1.86 bit layout too ([ADR-0665](docs/decisions/ADR-0665-amf-sends-the-registration-accept-in-an-ngap-initial.md)).
 - Build: a machine with a cold vcpkg cache can install onnxruntime again, whose source repository
   on GitHub now answers 404. mastermindAI serves its vcpkg binary cache read-only over the tailnet;
   self-hosted CI (`VCPKG_SHARED_CACHE` repository variable) and `make lab-build`/`lab-build-fast`

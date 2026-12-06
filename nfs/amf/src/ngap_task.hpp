@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <ngap_core/sctp_socket.hpp>
 #include <optional>
@@ -174,6 +175,10 @@ EventExposureNotifier* event_notifier();
 // and last TAI, and deliver the stored information on the UE's Service Request). Set by main()
 // before run_ngap_lifecycle starts; nullptr disables paging.
 void set_paging_store(paging::PagingStore* store);
+
+// ADR-0665: called on each InitialContextSetup outcome (true = RESPONSE, false = FAILURE). Set
+// before the NGAP thread starts.
+void set_initial_context_setup_hook(std::function<void(bool)> hook);
 paging::PagingStore* paging_store();
 
 } // namespace amf::ngap

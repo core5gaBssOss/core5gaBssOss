@@ -393,6 +393,13 @@ int main() {
     const std::chrono::seconds paging_t3513(paging_t3513_seconds);
     amf::paging::PagingStore paging_store(kPagingCapacity);
     amf::ngap::set_paging_store(&paging_store);
+    // ADR-0665: InitialContextSetup outcomes, by result. A project counter, not a TS 28.552 one.
+    static auto ics_counter = sbi_core::get_meter("amf")->CreateUInt64Counter(
+        "amf_ngap_initial_context_setup_total",
+        "NGAP InitialContextSetup outcomes from the gNB, by result (response or failure)");
+    // Static: the NGAP thread may still report an outcome while main unwinds at shutdown.
+    amf::ngap::set_initial_context_setup_hook(
+        [](bool ok) { ics_counter->Add(1, {{"result", ok ? "response" : "failure"}}); });
     // TS 23.502 4.2.3.3 step 5 / TS 29.518 5.2.2.3.2: on T3513 expiry the consumer that gave
     // n1n2FailureTxfNotifURI gets an N1N2MsgTxfrFailureNotification, cause UE_NOT_RESPONDING,
     // n1n2MsgDataUri the Location URI of the 202. No access token: notifications are exempt (TS

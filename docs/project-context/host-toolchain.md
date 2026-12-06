@@ -214,3 +214,20 @@ Three machines are registered (ADR-0580, ADR-0581, ADR-0582, ADR-0596):
   - `mastermind-073-small`;
   - `5gc-lab-mastermindAI` (23);
   - `5gc-lab-mastermindAI-small` (24, lint only).
+
+### Update 2026-12-05 (ADR-0746): several jobs per machine
+
+- The Test steps of `build` and `sanitize` run ctest through `scripts/ci/run-in-job-network.sh`, a
+  container on the job's own Docker network. It has a private loopback and the host's `/usr` and
+  `$HOME` bind-mounted, and `scripts/ci/loopback_forward.py` relays the old host ports (15434,
+  16379, 19030, ...) to the service containers. The services publish no host ports, so two jobs on
+  one machine no longer collide on anything.
+- Shared caches under `~/.cache/5gc-ci` (vcpkg clone and install, asn1c, the NWDAF venv) are written
+  under `flock ~/.cache/5gc-ci/setup.lock`.
+- Runner `TESTMASTER-007` (id 26, mastermind-007; was `5gc-lab-mastermind-007`, id 25) is the
+  permanent test machine and carries no 5gc label (user, 2026-12-04 and 2026-12-05).
+- Planned after merge: a second `5gc-lab` runner instance on mastermindAI. Its registration token
+  comes from `gh api -X POST repos/core5gaBssOss/core5gaBssOss/actions/runners/registration-token`;
+  the service install (`sudo ./svc.sh install && sudo ./svc.sh start`) needs the user's sudo.
+- A job killed with SIGKILL can leave its test container running. Find it with
+  `docker ps --filter name=ci-isolated` and remove it by name, never by killing NF processes by name.

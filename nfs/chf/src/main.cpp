@@ -1461,31 +1461,12 @@ int main() {
                 response.multipleUnitInformation = std::move(granted);
             }
 
-            // CHARGING_PROMPT.md's own explicit P4.4 requirement: real gap detection. Checked on
-            // every Update (not just Release) so a missing invocationSequenceNumber is surfaced
-            // as close to real time as this build's synchronous request handling allows, not only
-            // discovered at session end.
-            try {
-                const auto gaps = cdr_writer.detect_gaps(ref);
-                if (!gaps.empty()) {
-                    std::string gap_list;
-                    for (const auto& gap : gaps) {
-                        if (!gap_list.empty()) {
-                            gap_list += ", ";
-                        }
-                        gap_list += std::to_string(gap);
-                    }
-                    spdlog::warn("chf: CDR sequence gap detected for ChargingDataRef={} -- missing "
-                                 "invocationSequenceNumber(s): {}",
-                                 ref,
-                                 gap_list);
-                }
-            } catch (const std::exception& e) {
-                spdlog::warn("chf: CDR gap-detection query failed for ChargingDataRef={}: {}",
-                             ref,
-                             e.what());
-            }
-
+            // ADR-0668: no gap check here any more. Run on every Update it read the session's whole
+            // sequence history from Doris while holding the CDR writer's lock, so every CDR write
+            // waited behind a query that grows with the session (quadratic per session), and it
+            // flagged Updates that were only still in flight or unflushed as missing. Release
+            // checks once, after flushing (CdrWriter::detect_gaps), when the session's numbers
+            // must be contiguous.
             update_counter->Add(1);
 
             sbi_core::http2::Response resp;

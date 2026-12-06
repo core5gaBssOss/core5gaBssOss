@@ -463,6 +463,9 @@ services:
         condition: service_completed_successfully
       valkey:
         condition: service_healthy
+      # ADR-0741: the OAM (SIMULATED, ADR-0740) whose file data reporting the AnLF collects.
+      oam-pm:
+        condition: service_started
     environment:
       NWDAF_ROLE: anlf
       NWDAF_FEATURE_STORE_HOST: doris
@@ -471,6 +474,7 @@ services:
       NWDAF_DCCF_BASE_URL: https://dccf:7803
       NWDAF_MTLF_BASE_URL: https://nwdaf-mtlf:7797   # ADR-0369: Nnwdaf_MLModelProvision
       NWDAF_ADRF_BASE_URL: https://adrf:7804         # ADR-0369: model retrieval
+      NWDAF_OAM_PM_BASE_URL: https://oam-pm:7840     # ADR-0741: TS 23.288 6.2.3.2
     volumes:
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of

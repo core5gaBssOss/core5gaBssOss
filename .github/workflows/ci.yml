@@ -50,9 +50,23 @@ concurrency:
 # +10000 so the developer's lab compose stack can stay up, and one runner means the jobs run one
 # at a time -- which is also what keeps the box's 15 GB from thrashing. (The concurrency block
 # above, ADR-0124, is what lets a newer push cancel the run it supersedes on that single runner.)
+#
+# ADR-0746 (2026-12-05, user-directed): one machine can now run several jobs at once. The service
+# containers publish no host ports any more, and the Test steps run ctest in a container on the
+# job's own Docker network (scripts/ci/run-in-job-network.sh): a private loopback, so the NFs the
+# integration tests spawn on fixed 127.0.0.x ports no longer collide with another job's, and
+# loopback forwarders that keep the tests' localhost:15434-style URLs (CI_SERVICE_FORWARDS below)
+# pointing at this job's services. Steps that write the machine-wide caches under ~/.cache/5gc-ci
+# (vcpkg clone and install, asn1c, the NWDAF venv) take CI_SETUP_LOCK first.
 env:
   VCPKG_ROOT: ${{ github.workspace }}/vcpkg
   VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite"
+  # ADR-0746: inside the Test steps' container, 127.0.0.1:<port> relays to <service>:<port> on the
+  # job network -- the same host ports the services were published on before.
+  CI_SERVICE_FORWARDS: >-
+    15437=postgres-udr:5432 15434=postgres-chf:5432 15438=postgres-adrf:5432
+    15439=postgres-li:5432 16379=redis:6379 19092=kafka:9092
+    18030=doris:8030 19030=doris:9030 18040=doris:8040
 
 jobs:
   # ADR-0469: decide whether the change touches anything but documentation. Docs-only pushes (this
@@ -172,8 +186,6 @@ jobs:
           POSTGRES_USER: udr
           POSTGRES_PASSWORD: udr
           POSTGRES_DB: udr
-        ports:
-          - 15437:5432
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -192,8 +204,6 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
           # ADR-0390/0392: no POSTGRES_DB -- the per-service `chf_rating` database this used to
           # auto-create is unused since ADR-0388 moved it to a SCHEMA inside `charging`.
-        ports:
-          - 15434:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 10s
@@ -207,8 +217,6 @@ jobs:
           POSTGRES_USER: adrf
           POSTGRES_PASSWORD: adrf
           POSTGRES_DB: adrf
-        ports:
-          - 15438:5432
         options: >-
           --health-cmd "pg_isready -U adrf"
           --health-interval 10s
@@ -222,8 +230,6 @@ jobs:
           POSTGRES_USER: li_admf
           POSTGRES_PASSWORD: li_admf
           POSTGRES_DB: li_admf
-        ports:
-          - 15439:5432
         options: >-
           --health-cmd "pg_isready -U li_admf"
           --health-interval 10s
@@ -233,8 +239,6 @@ jobs:
       # Valkey, not Redis: Redis 7.4+ is RSALv2/SSPL, not OSI-approved (P1, ADR-0044/0356).
       redis:
         image: valkey/valkey:8-alpine
-        ports:
-          - 16379:6379
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 10s
@@ -244,7 +248,9 @@ jobs:
       # (ADR-0355's test_cdr_event_bus, and the MFAF's -- ADR-0359 step 1) actually run here
       # instead of GTEST_SKIPping. Jobs run on the runner VM, so clients reach the broker at
       # 127.0.0.1:19092 (host port +10000, ADR-0363) -- the only advertised listener, which is why this block differs
-      # from the two-listener lab compose service. Apache-2.0 (P1).
+      # from the two-listener lab compose service. Apache-2.0 (P1). ADR-0746: no host port now; in
+      # the Test steps' container 127.0.0.1:19092 is the forwarder to kafka:9092, so the advertised
+      # listener still works for the clients there (and only there).
       kafka:
         image: apache/kafka:3.9.0
         env:
@@ -258,8 +264,6 @@ jobs:
           KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
           KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
           KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-        ports:
-          - 19092:9092
         options: >-
           --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
           --health-interval 10s
@@ -271,10 +275,6 @@ jobs:
       # official all-in-one image, ADR-0192) -- FE's own real MySQL-protocol query port is 9030.
       doris:
         image: apache/doris:all-in-one-4.1.3
-        ports:
-          - 18030:8030
-          - 19030:9030
-          - 18040:8040
         options: >-
           --health-cmd "curl -sf http://localhost:8030/api/health"
           --health-interval 10s
@@ -290,6 +290,9 @@ jobs:
         env:
           VCPKG_SHARED_CACHE: ${{ vars.VCPKG_SHARED_CACHE }}
         run: |
+          # ADR-0746: jobs that share this machine serialise their writes to the shared caches.
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then lock="$HOME/.cache/5gc-ci/setup.lock"; else lock="$RUNNER_TEMP/setup.lock"; fi
+          mkdir -p "$(dirname "$lock")" && echo "CI_SETUP_LOCK=$lock" >> "$GITHUB_ENV"
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             mkdir -p "$HOME/.cache/5gc-ci"
             echo "VCPKG_ROOT=$HOME/.cache/5gc-ci/vcpkg" >> "$GITHUB_ENV"
@@ -331,6 +334,7 @@ jobs:
 
       - name: Bootstrap vcpkg
         run: |
+          exec 9>"$CI_SETUP_LOCK" && flock 9  # ADR-0746: the shared clone
           # NOT --depth 1: vcpkg.json pins a specific historical builtin-baseline commit (not
           # necessarily vcpkg's current HEAD), and vcpkg.cmake's manifest install resolves it via
           # `git show <baseline-commit>:versions/baseline.json` inside this clone -- a shallow
@@ -379,13 +383,14 @@ jobs:
           key: asn1c-${{ runner.os }}-${{ hashFiles('scripts/setup-asn1c.sh', 'scripts/patches/asn1c-aligned-per.patch', 'scripts/setup-asn1c-aper.sh') }}
 
       - name: Build asn1c toolchain (idempotent -- no-ops if the cache above already has it)
-        run: ./scripts/setup-asn1c.sh
+        run: flock "$CI_SETUP_LOCK" ./scripts/setup-asn1c.sh
 
       - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
-        run: ./scripts/setup-asn1c-aper.sh
+        run: flock "$CI_SETUP_LOCK" ./scripts/setup-asn1c-aper.sh
 
       - name: Configure
         run: >
+          flock "$CI_SETUP_LOCK"
           cmake -S . -B build -G Ninja
           -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DCMAKE_BUILD_TYPE=Debug
@@ -488,6 +493,7 @@ jobs:
         # The MTLF test trains through nfs/nwdaf/training/train_nf_load.py; the venv lives in the
         # runner's home and is rebuilt only when its imports fail (a self-hosted runner keeps it).
         run: |
+          exec 9>"$CI_SETUP_LOCK" && flock 9  # ADR-0746: the venv is shared by the machine's jobs
           VENV="$HOME/.local/nwdaf-training-venv"
           if ! "$VENV/bin/python3" -c "import sklearn, skl2onnx, mlflow, onnx" 2>/dev/null; then
             rm -rf "$VENV"
@@ -582,7 +588,10 @@ jobs:
         # ADR-0230's own new tests, which never flaked once they explicitly waited on udr
         # reachability before udm's first UDM->UDR-dependent request. Same fix applied to this
         # test; verified with 5 consecutive clean local runs before retracting the exclusion.
-        run: ctest --test-dir build --output-on-failure --timeout 120
+        # ADR-0746: in a container on this job's network (own loopback), services via the forwarders.
+        run: >
+          scripts/ci/run-in-job-network.sh ${{ job.services.redis.id }} $CI_SERVICE_FORWARDS --
+          ctest --test-dir build --output-on-failure --timeout 120
 
   sanitize:
     # ADR-0469: the two sanitizer legs are ~85 min of the run; do not start them if `build` or `lint` failed.
@@ -612,8 +621,6 @@ jobs:
           POSTGRES_USER: udr
           POSTGRES_PASSWORD: udr
           POSTGRES_DB: udr
-        ports:
-          - 15437:5432
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -632,8 +639,6 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
           # ADR-0390/0392: no POSTGRES_DB -- the per-service `chf_rating` database this used to
           # auto-create is unused since ADR-0388 moved it to a SCHEMA inside `charging`.
-        ports:
-          - 15434:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 10s
@@ -647,8 +652,6 @@ jobs:
           POSTGRES_USER: adrf
           POSTGRES_PASSWORD: adrf
           POSTGRES_DB: adrf
-        ports:
-          - 15438:5432
         options: >-
           --health-cmd "pg_isready -U adrf"
           --health-interval 10s
@@ -662,8 +665,6 @@ jobs:
           POSTGRES_USER: li_admf
           POSTGRES_PASSWORD: li_admf
           POSTGRES_DB: li_admf
-        ports:
-          - 15439:5432
         options: >-
           --health-cmd "pg_isready -U li_admf"
           --health-interval 10s
@@ -673,8 +674,6 @@ jobs:
       # Valkey, not Redis: Redis 7.4+ is RSALv2/SSPL, not OSI-approved (P1, ADR-0044/0356).
       redis:
         image: valkey/valkey:8-alpine
-        ports:
-          - 16379:6379
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 10s
@@ -684,7 +683,9 @@ jobs:
       # (ADR-0355's test_cdr_event_bus, and the MFAF's -- ADR-0359 step 1) actually run here
       # instead of GTEST_SKIPping. Jobs run on the runner VM, so clients reach the broker at
       # 127.0.0.1:19092 (host port +10000, ADR-0363) -- the only advertised listener, which is why this block differs
-      # from the two-listener lab compose service. Apache-2.0 (P1).
+      # from the two-listener lab compose service. Apache-2.0 (P1). ADR-0746: no host port now; in
+      # the Test steps' container 127.0.0.1:19092 is the forwarder to kafka:9092, so the advertised
+      # listener still works for the clients there (and only there).
       kafka:
         image: apache/kafka:3.9.0
         env:
@@ -698,8 +699,6 @@ jobs:
           KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
           KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
           KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-        ports:
-          - 19092:9092
         options: >-
           --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
           --health-interval 10s
@@ -713,10 +712,6 @@ jobs:
       # `/docker-entrypoint-initdb.d/`-style auto-init convention here the way postgres has.
       doris:
         image: apache/doris:all-in-one-4.1.3
-        ports:
-          - 18030:8030
-          - 19030:9030
-          - 18040:8040
         options: >-
           --health-cmd "curl -sf http://localhost:8030/api/health"
           --health-interval 10s
@@ -732,6 +727,9 @@ jobs:
         env:
           VCPKG_SHARED_CACHE: ${{ vars.VCPKG_SHARED_CACHE }}
         run: |
+          # ADR-0746: jobs that share this machine serialise their writes to the shared caches.
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then lock="$HOME/.cache/5gc-ci/setup.lock"; else lock="$RUNNER_TEMP/setup.lock"; fi
+          mkdir -p "$(dirname "$lock")" && echo "CI_SETUP_LOCK=$lock" >> "$GITHUB_ENV"
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             mkdir -p "$HOME/.cache/5gc-ci"
             echo "VCPKG_ROOT=$HOME/.cache/5gc-ci/vcpkg" >> "$GITHUB_ENV"
@@ -773,6 +771,7 @@ jobs:
 
       - name: Bootstrap vcpkg
         run: |
+          exec 9>"$CI_SETUP_LOCK" && flock 9  # ADR-0746: the shared clone
           # Same as the build job: clone once, check out vcpkg.json's builtin-baseline so the
           # binary cache key matches the lab machine's own vcpkg.
           BASELINE=$(python3 -c 'import json; print(json.load(open("vcpkg.json"))["builtin-baseline"])')
@@ -811,14 +810,15 @@ jobs:
           key: asn1c-${{ runner.os }}-${{ hashFiles('scripts/setup-asn1c.sh', 'scripts/patches/asn1c-aligned-per.patch', 'scripts/setup-asn1c-aper.sh') }}
 
       - name: Build asn1c toolchain (idempotent -- no-ops if the cache above already has it)
-        run: ./scripts/setup-asn1c.sh
+        run: flock "$CI_SETUP_LOCK" ./scripts/setup-asn1c.sh
 
       - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
-        run: ./scripts/setup-asn1c-aper.sh
+        run: flock "$CI_SETUP_LOCK" ./scripts/setup-asn1c-aper.sh
 
       - name: Configure (ASan+UBSan)
         if: matrix.sanitizer == 'asan-ubsan'
         run: >
+          flock "$CI_SETUP_LOCK"
           cmake -S . -B build -G Ninja
           -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DCMAKE_BUILD_TYPE=Debug -D5GC_ENABLE_ASAN=ON
@@ -826,6 +826,7 @@ jobs:
       - name: Configure (TSan)
         if: matrix.sanitizer == 'tsan'
         run: >
+          flock "$CI_SETUP_LOCK"
           cmake -S . -B build -G Ninja
           -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DCMAKE_BUILD_TYPE=Debug -D5GC_ENABLE_TSAN=ON
@@ -942,6 +943,7 @@ jobs:
         # The MTLF test trains through nfs/nwdaf/training/train_nf_load.py; the venv lives in the
         # runner's home and is rebuilt only when its imports fail (a self-hosted runner keeps it).
         run: |
+          exec 9>"$CI_SETUP_LOCK" && flock 9  # ADR-0746: the venv is shared by the machine's jobs
           VENV="$HOME/.local/nwdaf-training-venv"
           if ! "$VENV/bin/python3" -c "import sklearn, skl2onnx, mlflow, onnx" 2>/dev/null; then
             rm -rf "$VENV"
@@ -1032,7 +1034,9 @@ jobs:
           # and was killed at the bound -- a false failure, not a hang. 300s keeps the fail-fast
           # intent (a genuinely hung NF still fails in 5 min, far short of ctest's default) while
           # giving sanitized runs the headroom they legitimately need. The build leg stays at 120.
-          $RUN ctest --test-dir build --output-on-failure --timeout 300
+          # ADR-0746: in a container on this job's network (own loopback), services via the forwarders.
+          scripts/ci/run-in-job-network.sh ${{ job.services.redis.id }} $CI_SERVICE_FORWARDS -- \
+            $RUN ctest --test-dir build --output-on-failure --timeout 300
 
   lint:
     # ADR-0580: lint runs on the laptop runner (label 5gc-lab-small) so build/sanitize keep the lab host.
@@ -1054,6 +1058,9 @@ jobs:
         env:
           VCPKG_SHARED_CACHE: ${{ vars.VCPKG_SHARED_CACHE }}
         run: |
+          # ADR-0746: jobs that share this machine serialise their writes to the shared caches.
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then lock="$HOME/.cache/5gc-ci/setup.lock"; else lock="$RUNNER_TEMP/setup.lock"; fi
+          mkdir -p "$(dirname "$lock")" && echo "CI_SETUP_LOCK=$lock" >> "$GITHUB_ENV"
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             mkdir -p "$HOME/.cache/5gc-ci"
             echo "VCPKG_ROOT=$HOME/.cache/5gc-ci/vcpkg" >> "$GITHUB_ENV"
@@ -1166,6 +1173,7 @@ jobs:
       - name: Bootstrap vcpkg
         if: steps.sel.outputs.count != '0'
         run: |
+          exec 9>"$CI_SETUP_LOCK" && flock 9  # ADR-0746: the shared clone
           # Same as the build job: clone once, check out vcpkg.json's builtin-baseline so the
           # binary cache key matches the lab machine's own vcpkg.
           BASELINE=$(python3 -c 'import json; print(json.load(open("vcpkg.json"))["builtin-baseline"])')
@@ -1196,15 +1204,16 @@ jobs:
 
       - name: Build asn1c toolchain (idempotent -- no-ops if the cache above already has it)
         if: steps.sel.outputs.count != '0'
-        run: ./scripts/setup-asn1c.sh
+        run: flock "$CI_SETUP_LOCK" ./scripts/setup-asn1c.sh
 
       - name: Build mouse07410 asn1c for libs/ngap-generated (ADR-0659; idempotent)
         if: steps.sel.outputs.count != '0'
-        run: ./scripts/setup-asn1c-aper.sh
+        run: flock "$CI_SETUP_LOCK" ./scripts/setup-asn1c-aper.sh
 
       - name: Configure (for compile_commands.json)
         if: steps.sel.outputs.count != '0'
         run: >
+          flock "$CI_SETUP_LOCK"
           cmake -S . -B build -G Ninja
           -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
