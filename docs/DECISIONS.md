@@ -644,6 +644,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0746](decisions/ADR-0746-ci-jobs-run-their-tests-in-a-container-on-the-job-s-own.md) CI jobs run their tests in a container on the job's own network, so one machine can run several jobs
 - [0745](decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md) Voice over an IMS PDU session, charged per rating group; phase 1 starts with the PFCP SDF Filter IE
 - [0747](decisions/ADR-0747-ueransim-is-patched-in-a-public-agpl-3-0-fork-for-network.md) UERANSIM is patched in a public AGPL-3.0 fork for network-requested PDU session modification, amending ADR-0016
+- [0748](decisions/ADR-0748-self-hosted-ci-build-and-lint-use-8-jobs-on-runners-with-28.md) Self-hosted CI build and lint use 8 jobs on runners with 28 GiB or more
 - [0749](decisions/ADR-0749-amf-serves-further-pdu-sessions-while-registered-and.md) AMF serves further PDU sessions while registered and estimates the uplink NAS COUNT from the received sequence number
 - [0750](decisions/ADR-0750-voice-phase-2-n4-modification-installs-only-the-downlink.md) Voice phase 2 N4 modification installs only the downlink SDF PDR; uplink voice stays on the default uplink PDR until Traffic Endpoints
 - [0751](decisions/ADR-0751-release-qualification-runs-exercise-more-than-one-network.md) Release qualification runs exercise more than one network slice

@@ -71,6 +71,8 @@ Not in this release, or not measured (disclosed):
   REQUEST/RESPONSE, then the N4 SDF PDRs, QER and URR for the QoS flows the gNB accepted.
   Stock UERANSIM does not handle the modification; the patch plan waits for a decision
   ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
+- CI: the self-hosted `build` and `lint` jobs use 8 compile jobs on runners with 28 GiB or more;
+  `sanitize` stays at 4 (ADR-0748).
 - CI: one machine can run several jobs at once (ADR-0746). The Test steps run ctest in a container
   on the job's own Docker network (`scripts/ci/run-in-job-network.sh`): a private loopback for the
   NFs the tests spawn, and loopback forwarders (`scripts/ci/loopback_forward.py`) to the service
