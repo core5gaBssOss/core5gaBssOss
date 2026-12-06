@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- CI: one machine can run several jobs at once (ADR-0746). The Test steps run ctest in a container
+  on the job's own Docker network (`scripts/ci/run-in-job-network.sh`): a private loopback for the
+  NFs the tests spawn, and loopback forwarders (`scripts/ci/loopback_forward.py`) to the service
+  containers, which no longer publish host ports. Writers of the shared caches take a flock.
 - pfcp-core: the SDF Filter IE (TS 29.244 8.2.5) and a parser and matcher for its Flow Description
   (an RFC 6733 IPFilterRule), so a PDR can detect one service data flow such as a voice media
   flow. The first part of voice over an IMS PDU session; forms outside the 3GPP subset are refused

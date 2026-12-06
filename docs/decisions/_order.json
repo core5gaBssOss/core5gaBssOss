@@ -636,6 +636,7 @@
   "ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md",
   "ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md",
   "ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md",
+  "ADR-0746-ci-jobs-run-their-tests-in-a-container-on-the-job-s-own.md",
   "ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md",
   "ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md",
   "ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md"
