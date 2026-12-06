@@ -46,6 +46,9 @@ struct Forward {
     Ipv4 gnb_ipv4;
     std::vector<std::uint8_t> gtpu;
     std::uint32_t session_teid = 0;
+    // ADR-0745: what `gtpu` was built with, so an SDF PDR whose QER has another QFI can rebuild it.
+    std::uint32_t gnb_teid = 0;
+    std::uint8_t qfi = 0;
 };
 
 enum class Outcome {

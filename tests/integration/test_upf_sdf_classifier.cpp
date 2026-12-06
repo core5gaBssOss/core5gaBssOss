@@ -1,0 +1,266 @@
+// ADR-0745 (UPF part): SDF PDRs inside one session -- the IMS voice media PDR next to the
+// session's default PDR. TS 29.244 V19.6.0 5.2.1 (highest precedence matching PDR), 8.2.3 (CHID),
+// 8.2.5 (SDF Filter), 7.5.2.2/7.5.2.4/7.5.2.5 (Create PDR/URR/QER). Pure logic, no ports.
+
+#include <vector>
+
+#include "sdf_classifier.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using pfcp_core::IeType;
+
+constexpr std::uint32_t kTeid = 0x1001;
+constexpr upf::sdf::Ipv4 kUe{10, 45, 0, 7};
+constexpr upf::sdf::Ipv4 kServer{192, 0, 2, 10};
+const char* const kVoiceFilter = "permit out 17 from any 5004 to assigned";
+
+void put(std::vector<std::uint8_t>& out, IeType type, const std::vector<std::uint8_t>& v) {
+    pfcp_core::encode_ie(out, static_cast<std::uint16_t>(type), v);
+}
+
+// The Create PDR shape the SMF sends for a voice flow (nfs/smf/src/pcc_flows.cpp).
+std::vector<std::uint8_t> voice_pdr(std::uint16_t id, bool uplink) {
+    std::vector<std::uint8_t> pdi;
+    put(pdi,
+        IeType::SourceInterface,
+        pfcp_core::encode_source_interface(uplink ? pfcp_core::InterfaceValue::Access
+                                                  : pfcp_core::InterfaceValue::Core));
+    if (uplink) {
+        put(pdi, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(1));
+    }
+    put(pdi, IeType::UeIpAddress, pfcp_core::encode_ue_ip_address_ipv4(kUe, !uplink));
+    pfcp_core::SdfFilter f;
+    f.flow_description = kVoiceFilter;
+    put(pdi, IeType::SdfFilter, pfcp_core::encode_sdf_filter(f));
+    if (uplink) {
+        put(pdi, IeType::Qfi, pfcp_core::encode_qfi(1));
+    }
+    std::vector<std::uint8_t> pdr;
+    put(pdr, IeType::PdrId, pfcp_core::encode_pdr_id(id));
+    put(pdr, IeType::Precedence, pfcp_core::encode_precedence(10));
+    put(pdr, IeType::Pdi, pdi);
+    put(pdr, IeType::FarId, pfcp_core::encode_far_id(uplink ? 1 : 2));
+    put(pdr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    put(pdr, IeType::QerId, pfcp_core::encode_qer_id(10));
+    return pdr;
+}
+
+// An IPv4/UDP packet (header checksums are not checked by the classifier).
+std::vector<std::uint8_t> udp(const upf::sdf::Ipv4& src,
+                              std::uint16_t sport,
+                              const upf::sdf::Ipv4& dst,
+                              std::uint16_t dport,
+                              std::size_t payload) {
+    std::vector<std::uint8_t> p(28 + payload, 0);
+    p[0] = 0x45;
+    p[2] = static_cast<std::uint8_t>(p.size() >> 8);
+    p[3] = static_cast<std::uint8_t>(p.size() & 0xFF);
+    p[8] = 64;
+    p[9] = 17;
+    std::copy(src.begin(), src.end(), p.begin() + 12);
+    std::copy(dst.begin(), dst.end(), p.begin() + 16);
+    p[20] = static_cast<std::uint8_t>(sport >> 8);
+    p[21] = static_cast<std::uint8_t>(sport & 0xFF);
+    p[22] = static_cast<std::uint8_t>(dport >> 8);
+    p[23] = static_cast<std::uint8_t>(dport & 0xFF);
+    return p;
+}
+
+void voice_session(upf::sdf::Classifier& c) {
+    c.set_default_precedence(kTeid, 100);
+    c.set_ue_ipv4(kTeid, kUe);
+    for (const bool uplink : {true, false}) {
+        const auto parsed = upf::sdf::parse_create_pdr(voice_pdr(uplink ? 10 : 20, uplink));
+        EXPECT_TRUE(parsed.has_value());
+        const auto rule = upf::sdf::rule_from(*parsed);
+        EXPECT_TRUE(rule.has_value());
+        c.add_rule(kTeid, *rule);
+    }
+    upf::sdf::QerInfo qer;
+    qer.qer_id = 10;
+    qer.qfi = 1;
+    qer.gate = pfcp_core::GateStatus{false, false};
+    c.set_qer(kTeid, qer);
+    c.add_urr(kTeid, upf::sdf::UrrLimits{10, 900, 1000});
+}
+
+} // namespace
+
+TEST(UpfSdf, ParsesTheVoicePdrTheSmfSends) {
+    const auto pdr = upf::sdf::parse_create_pdr(voice_pdr(10, true));
+    ASSERT_TRUE(pdr.has_value());
+    EXPECT_EQ(pdr->pdr_id, 10);
+    EXPECT_EQ(pdr->precedence, 10u);
+    EXPECT_EQ(pdr->source_interface, pfcp_core::InterfaceValue::Access);
+    EXPECT_TRUE(pdr->f_teid_choose);
+    EXPECT_EQ(pdr->choose_id, std::optional<std::uint8_t>(1)); // 8.2.3 CHID
+    ASSERT_EQ(pdr->flow_descriptions.size(), 1u);
+    EXPECT_EQ(pdr->flow_descriptions[0], kVoiceFilter);
+    EXPECT_EQ(pdr->qfi, std::optional<std::uint8_t>(1));
+    EXPECT_EQ(pdr->far_id, std::optional<std::uint32_t>(1));
+    EXPECT_EQ(pdr->urr_id, std::optional<std::uint32_t>(10));
+    EXPECT_EQ(pdr->qer_id, std::optional<std::uint32_t>(10));
+}
+
+TEST(UpfSdf, TheDefaultPdrIsNotAnSdfRule) {
+    std::vector<std::uint8_t> pdi;
+    put(pdi,
+        IeType::SourceInterface,
+        pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Access));
+    put(pdi, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(1));
+    std::vector<std::uint8_t> pdr;
+    put(pdr, IeType::PdrId, pfcp_core::encode_pdr_id(1));
+    put(pdr, IeType::Precedence, pfcp_core::encode_precedence(100));
+    put(pdr, IeType::Pdi, pdi);
+    const auto parsed = upf::sdf::parse_create_pdr(pdr);
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_FALSE(upf::sdf::rule_from(*parsed).has_value());
+    // Mandatory Precedence missing (7.5.2.2-1): refused.
+    std::vector<std::uint8_t> bad;
+    put(bad, IeType::PdrId, pfcp_core::encode_pdr_id(1));
+    put(bad, IeType::Pdi, pdi);
+    EXPECT_FALSE(upf::sdf::parse_create_pdr(bad).has_value());
+}
+
+TEST(UpfSdf, VoiceMatchesBothWaysOtherTrafficFallsToTheDefaultPdr) {
+    upf::sdf::Classifier c;
+    voice_session(c);
+    const auto ul = c.classify(kTeid, udp(kUe, 50000, kServer, 5004, 160), /*uplink=*/true);
+    ASSERT_TRUE(ul.has_value());
+    EXPECT_EQ(ul->pdr_id, 10);
+    EXPECT_EQ(ul->urr_id, std::optional<std::uint32_t>(10));
+    const auto dl = c.classify(kTeid, udp(kServer, 5004, kUe, 50000, 160), /*uplink=*/false);
+    ASSERT_TRUE(dl.has_value());
+    EXPECT_EQ(dl->pdr_id, 20);
+    EXPECT_EQ(dl->qfi, std::optional<std::uint8_t>(1)); // the QER's QFI for the DL container
+    // Web traffic, another remote port, and an uplink packet looked up as downlink: default PDR.
+    EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 443, 100), true).has_value());
+    EXPECT_FALSE(c.classify(kTeid, udp(kServer, 5005, kUe, 50000, 100), false).has_value());
+    EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 5004, 160), false).has_value());
+    EXPECT_FALSE(c.classify(0x9999, udp(kUe, 50000, kServer, 5004, 160), true).has_value());
+}
+
+TEST(UpfSdf, AnSdfPdrBelowTheDefaultPrecedenceNeverMatches) {
+    upf::sdf::Classifier c;
+    c.set_default_precedence(kTeid, 5); // default PDR outranks the voice PDR (precedence 10)
+    c.set_ue_ipv4(kTeid, kUe);
+    c.add_rule(kTeid, *upf::sdf::rule_from(*upf::sdf::parse_create_pdr(voice_pdr(10, true))));
+    EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 5004, 160), true).has_value());
+}
+
+TEST(UpfSdf, CountsPerUrrReportsThresholdThenQuotaOnce) {
+    upf::sdf::Classifier c;
+    voice_session(c);
+    // 900 octets threshold, 1000 quota (voice_session).
+    EXPECT_FALSE(c.count(kTeid, 10, true, 500, /*kernel_counted=*/true).has_value());
+    const auto th = c.count(kTeid, 10, false, 400, false);
+    ASSERT_TRUE(th.has_value());
+    EXPECT_EQ(th->urr_id, 10u);
+    EXPECT_FALSE(th->quota_exhausted);
+    EXPECT_EQ(th->volumes, (upf::usage::Volumes{900, 500, 400}));
+    EXPECT_FALSE(c.count(kTeid, 10, true, 50, false).has_value()); // threshold already reported
+    const auto q = c.count(kTeid, 10, true, 50, true);
+    ASSERT_TRUE(q.has_value());
+    EXPECT_TRUE(q->quota_exhausted);
+    EXPECT_FALSE(c.count(kTeid, 10, true, 50, true).has_value());
+    // Only the uplink octets the XDP program also saw are owed back to the default URR.
+    EXPECT_EQ(c.kernel_uplink_octets(kTeid), 600u);
+    // A new grant re-arms both (Update URR, 7.5.4.4).
+    EXPECT_TRUE(c.update_urr(kTeid, upf::sdf::UrrLimits{10, 2000, 3000}));
+    EXPECT_FALSE(c.update_urr(kTeid, upf::sdf::UrrLimits{11, 1, 1}));
+    EXPECT_FALSE(c.count(kTeid, 99, true, 1, false).has_value()); // unknown URR
+    const auto final_volumes = c.remove(kTeid);
+    ASSERT_EQ(final_volumes.size(), 1u);
+    EXPECT_EQ(final_volumes[0].first, 10u);
+    EXPECT_EQ(final_volumes[0].second.total, 1050u); // 500 + 400 + 50 + 50 + 50
+    EXPECT_FALSE(c.has_rules(kTeid));
+}
+
+TEST(UpfSdf, UrrAndQerIesParse) {
+    std::vector<std::uint8_t> urr;
+    put(urr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    put(urr, IeType::MeasurementMethod, pfcp_core::encode_measurement_method_volume());
+    put(urr, IeType::VolumeThreshold, pfcp_core::encode_volume_total(900));
+    put(urr, IeType::VolumeQuota, pfcp_core::encode_volume_total(1000));
+    const auto limits = upf::sdf::parse_urr_limits(urr);
+    ASSERT_TRUE(limits.has_value());
+    EXPECT_EQ(limits->urr_id, 10u);
+    EXPECT_EQ(limits->volume_threshold, 900u);
+    EXPECT_EQ(limits->volume_quota, 1000u);
+    std::vector<std::uint8_t> qer;
+    put(qer, IeType::QerId, pfcp_core::encode_qer_id(10));
+    put(qer, IeType::Qfi, pfcp_core::encode_qfi(1));
+    const auto info = upf::sdf::parse_qer(qer);
+    ASSERT_TRUE(info.has_value());
+    EXPECT_EQ(info->qer_id, 10u);
+    EXPECT_EQ(info->qfi, std::optional<std::uint8_t>(1));
+}
+
+TEST(UpfSdf, FiveTupleReadsIpv4UdpAndRefusesTheRest) {
+    const auto t = upf::sdf::five_tuple(udp(kUe, 50000, kServer, 5004, 0));
+    ASSERT_TRUE(t.has_value());
+    EXPECT_EQ(t->protocol, 17);
+    EXPECT_EQ(t->src_port, 50000);
+    EXPECT_EQ(t->dst_port, 5004);
+    auto frag = udp(kUe, 50000, kServer, 5004, 8);
+    frag[7] = 0x10; // fragment offset != 0: no ports
+    EXPECT_EQ(upf::sdf::five_tuple(frag)->dst_port, 0);
+    std::vector<std::uint8_t> v6(40, 0);
+    v6[0] = 0x60;
+    EXPECT_FALSE(upf::sdf::five_tuple(v6).has_value());
+    EXPECT_FALSE(upf::sdf::five_tuple(std::vector<std::uint8_t>(10, 0x45)).has_value());
+}
+
+// TS 29.244 8.2.7 Gate Status on the SDF PDR's QER: the SMF closes both gates of a flow charged
+// online when the CHF granted no units (fail closed, SMF part of ADR-0745); the UPF must drop those
+// packets in both directions and not count them. Update QER with the SDF QER ID reopens them.
+TEST(UpfSdf, AClosedSdfQerGateDropsThatFlowBothWays) {
+    std::vector<std::uint8_t> create_qer;
+    put(create_qer, IeType::QerId, pfcp_core::encode_qer_id(10));
+    put(create_qer,
+        IeType::GateStatus,
+        pfcp_core::encode_gate_status(pfcp_core::GateStatus{true, true}));
+    put(create_qer, IeType::Qfi, pfcp_core::encode_qfi(1));
+    const auto closed = upf::sdf::parse_qer(create_qer);
+    ASSERT_TRUE(closed.has_value());
+    ASSERT_TRUE(closed->gate.has_value());
+
+    upf::sdf::Classifier c;
+    voice_session(c);
+    c.set_qer(kTeid, *closed);
+    const auto ul = c.classify(kTeid, udp(kUe, 50000, kServer, 5004, 160), /*uplink=*/true);
+    const auto dl = c.classify(kTeid, udp(kServer, 5004, kUe, 50000, 160), /*uplink=*/false);
+    ASSERT_TRUE(ul.has_value());
+    ASSERT_TRUE(dl.has_value());
+    EXPECT_TRUE(ul->gate_closed);
+    EXPECT_TRUE(dl->gate_closed);
+    // Other traffic of the session is not the voice QER's: it still falls to the default PDR.
+    EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 443, 100), true).has_value());
+
+    // Dropped uplink octets the kernel counted are given back to the session URR.
+    c.kernel_uplink_dropped(kTeid, 188);
+    EXPECT_EQ(c.kernel_uplink_octets(kTeid), 188u);
+    EXPECT_EQ(c.volumes(kTeid)[0].second.total, 0u); // nothing counted on the voice URR
+
+    // Update QER (7.5.4.5) with the SDF QER ID: uplink reopened, downlink kept closed.
+    std::vector<std::uint8_t> update_qer;
+    put(update_qer, IeType::QerId, pfcp_core::encode_qer_id(10));
+    put(update_qer,
+        IeType::GateStatus,
+        pfcp_core::encode_gate_status(pfcp_core::GateStatus{false, true}));
+    const auto update = upf::sdf::parse_qer(update_qer);
+    ASSERT_TRUE(update.has_value());
+    EXPECT_TRUE(c.has_qer(kTeid, 10));
+    EXPECT_TRUE(c.update_qer(kTeid, *update));
+    EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 5004, 160), true)->gate_closed);
+    EXPECT_TRUE(c.classify(kTeid, udp(kServer, 5004, kUe, 50000, 160), false)->gate_closed);
+    EXPECT_EQ(c.classify(kTeid, udp(kServer, 5004, kUe, 50000, 160), false)->qfi,
+              std::optional<std::uint8_t>(1)); // QFI kept when the update has none
+    upf::sdf::QerInfo unknown;
+    unknown.qer_id = 99;
+    EXPECT_FALSE(c.update_qer(kTeid, unknown));
+    EXPECT_FALSE(c.has_qer(kTeid, 99));
+}

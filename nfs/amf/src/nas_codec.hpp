@@ -23,6 +23,13 @@
 
 namespace amf::nas {
 
+// ADR-0749, TS 24.501 V19.8.0 4.4.3.1: the estimated uplink NAS COUNT of a received message. Its
+// sequence number part is the received sequence number; the overflow counter is chosen so the
+// estimate is not below `next_expected` (the stored NAS COUNT + 1), because this AMF cannot
+// guarantee a lower one was never accepted. A message whose estimate is not the UE's real COUNT
+// fails its MAC check, so a replayed message is rejected (4.4.3.2).
+std::uint32_t estimate_uplink_count(std::uint32_t next_expected, std::uint8_t received_sqn);
+
 struct RegistrationRequestInfo {
     // "imsi-<mcc><mnc><msin>", reconstructed directly from a null-protection-scheme SUCI's
     // plaintext scheme output -- see decode_registration_request's own comment for why this is a
@@ -128,6 +135,9 @@ struct SecurityModeCompleteOutcome {
     // (message too short/wrong EPD/wrong security header type to even be a candidate) is instead
     // std::nullopt from decode_security_mode_complete itself, so the two are never conflated.
     bool mac_valid = false;
+    // ADR-0749: the uplink NAS COUNT estimated from the message's sequence number (TS 24.501
+    // 4.4.3.1); after a valid MAC the caller stores uplink_count + 1 as its next expected COUNT.
+    std::uint32_t uplink_count = 0;
 };
 
 // Verifies MAC (128-NIA2) and deciphers (128-NEA2) a NAS-PDU carried in UplinkNASTransport,
@@ -192,6 +202,9 @@ std::vector<std::uint8_t> encode_registration_reject(const aka_crypto::NasIntKey
 struct RegistrationCompleteOutcome {
     // Same split as SecurityModeCompleteOutcome::mac_valid -- see that struct's own comment.
     bool mac_valid = false;
+    // ADR-0749: the uplink NAS COUNT estimated from the message's sequence number (TS 24.501
+    // 4.4.3.1); after a valid MAC the caller stores uplink_count + 1 as its next expected COUNT.
+    std::uint32_t uplink_count = 0;
 };
 
 // Verifies MAC and deciphers a NAS-PDU carried in UplinkNASTransport, expected to be a
@@ -219,6 +232,9 @@ decode_registration_complete(const aka_crypto::NasIntKey& knas_int,
 struct UlNasTransportInfo {
     // Same split as SecurityModeCompleteOutcome::mac_valid -- see that struct's own comment.
     bool mac_valid = false;
+    // ADR-0749: the uplink NAS COUNT estimated from the message's sequence number (TS 24.501
+    // 4.4.3.1); after a valid MAC the caller stores uplink_count + 1 as its next expected COUNT.
+    std::uint32_t uplink_count = 0;
     // Valid iff mac_valid. TS 24.501 §9.11.3.41 5GS PDU Session Identity 2. 0 (never a valid
     // assigned value, TS 24.501 range is 1-15) means the UE didn't include it -- out of scope:
     // this project's only implemented SM procedure (PDU Session Establishment) always includes
@@ -325,6 +341,9 @@ struct ServiceRequestInfo {
     // as SecurityModeCompleteOutcome::mac_valid. A wrong TMSI (no matching persisted context) is
     // the caller's own problem, handled before this function is even called.
     bool mac_valid = false;
+    // ADR-0749: the uplink NAS COUNT estimated from the message's sequence number (TS 24.501
+    // 4.4.3.1); after a valid MAC the caller stores uplink_count + 1 as its next expected COUNT.
+    std::uint32_t uplink_count = 0;
     // TS 24.501 §9.11.3.32, the ngKSI the UE believes is current -- checked by the caller against
     // UeSecurityContext::ngksi (a real mismatch is TS 24.501's own security-context-desync case).
     std::uint8_t ngksi = 0;
@@ -397,6 +416,9 @@ std::vector<std::uint8_t> encode_service_reject_plain(std::uint8_t mm_cause);
 // own length field is correct regardless of what identity type it carries.
 struct DeregistrationRequestOutcome {
     bool mac_valid = false;
+    // ADR-0749: the uplink NAS COUNT estimated from the message's sequence number (TS 24.501
+    // 4.4.3.1); after a valid MAC the caller stores uplink_count + 1 as its next expected COUNT.
+    std::uint32_t uplink_count = 0;
     // TS 24.501 §5.5.2.2's "switch off" bit -- true means the UE is powering off and TS 24.501
     // requires the network NOT send DEREGISTRATION ACCEPT for it (clause 6.2.2.2.3's own two
     // distinct UE-initiated trigger bullets for the LI record make the same split); false is the

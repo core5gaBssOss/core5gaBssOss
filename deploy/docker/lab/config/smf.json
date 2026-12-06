@@ -16,7 +16,8 @@
   "charging_update_queue_bound": 65536,
   "charging_update_retries": 3,
   "ue_ipv4_pools": {
-    "internet": "10.45.0.0/16"
+    "internet": "10.45.0.0/16",
+    "ims": "10.46.0.0/16"
   },
   "li_poi": {
     "enabled": false,

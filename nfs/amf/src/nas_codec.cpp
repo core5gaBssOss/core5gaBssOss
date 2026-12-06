@@ -6,6 +6,11 @@
 
 namespace amf::nas {
 
+std::uint32_t estimate_uplink_count(std::uint32_t next_expected, std::uint8_t received_sqn) {
+    const std::uint32_t estimate = (next_expected & ~std::uint32_t{0xff}) | received_sqn;
+    return estimate < next_expected ? estimate + 0x100 : estimate;
+}
+
 namespace {
 
 // TS 24.007 §11.2.3.1.1 plain NAS message header (mobility management): Extended Protocol
@@ -186,6 +191,7 @@ std::vector<std::uint8_t> encode_secured_downlink(const aka_crypto::NasIntKey& k
 // SecurityModeCompleteOutcome-style split, kept consistent for RegistrationComplete below).
 struct SecuredUplinkResult {
     bool mac_valid = false;
+    std::uint32_t uplink_count = 0;        // the estimated NAS COUNT the MAC was checked with
     std::vector<std::uint8_t> plain_inner; // only meaningful if mac_valid
 };
 
@@ -202,24 +208,29 @@ std::optional<SecuredUplinkResult> decode_secured_uplink(const aka_crypto::NasIn
     const std::uint32_t received_mac =
         (static_cast<std::uint32_t>(p[2]) << 24) | (static_cast<std::uint32_t>(p[3]) << 16) |
         (static_cast<std::uint32_t>(p[4]) << 8) | static_cast<std::uint32_t>(p[5]);
-    // Same 1-octet NAS sequence number prefix as encode_secured_downlink's own MAC input -- see
-    // that function's comment.
+    // TS 24.501 V19.8.0 4.4.3.3: the MAC covers octets 7 to n (the received sequence number, then
+    // the message), checked with the NAS COUNT estimated from that sequence number (4.4.3.1).
+    // Until ADR-0749 the AMF used its own counter's low octet instead, so one uplink message it
+    // ignored (never counted) failed every later message's check.
+    const std::uint8_t received_sqn = p[6];
+    const std::uint32_t count = estimate_uplink_count(uplink_count, received_sqn);
     std::vector<std::uint8_t> mac_input;
     mac_input.reserve(wire_inner.size() + 1);
-    mac_input.push_back(static_cast<std::uint8_t>(uplink_count & 0xff));
+    mac_input.push_back(received_sqn);
     mac_input.insert(mac_input.end(), wire_inner.begin(), wire_inner.end());
     const auto expected_mac =
-        aka_crypto::nia2_mac(knas_int, uplink_count, kNasBearerId, kDirectionUplink, mac_input);
+        aka_crypto::nia2_mac(knas_int, count, kNasBearerId, kDirectionUplink, mac_input);
 
     SecuredUplinkResult result;
+    result.uplink_count = count;
     result.mac_valid = (expected_mac == received_mac);
     if (!result.mac_valid)
         return result;
 
     result.plain_inner =
-        ciphered ? aka_crypto::nea2_apply(
-                       knas_enc, uplink_count, kNasBearerId, kDirectionUplink, wire_inner)
-                 : wire_inner;
+        ciphered
+            ? aka_crypto::nea2_apply(knas_enc, count, kNasBearerId, kDirectionUplink, wire_inner)
+            : wire_inner;
     return result;
 }
 
@@ -508,6 +519,7 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
 
     SecurityModeCompleteOutcome out;
     out.mac_valid = result->mac_valid;
+    out.uplink_count = result->uplink_count;
     if (!out.mac_valid)
         return out;
 
@@ -625,6 +637,7 @@ decode_registration_complete(const aka_crypto::NasIntKey& knas_int,
 
     RegistrationCompleteOutcome out;
     out.mac_valid = result->mac_valid;
+    out.uplink_count = result->uplink_count;
     if (!out.mac_valid)
         return out;
 
@@ -654,6 +667,7 @@ std::optional<UlNasTransportInfo> decode_ul_nas_transport(const aka_crypto::NasI
 
     UlNasTransportInfo out;
     out.mac_valid = result->mac_valid;
+    out.uplink_count = result->uplink_count;
     if (!out.mac_valid)
         return out;
 
@@ -914,6 +928,7 @@ std::optional<ServiceRequestInfo> decode_service_request(const aka_crypto::NasIn
 
     ServiceRequestInfo out;
     out.mac_valid = result->mac_valid;
+    out.uplink_count = result->uplink_count;
     if (!out.mac_valid)
         return out;
 
@@ -1018,6 +1033,7 @@ decode_deregistration_request(const aka_crypto::NasIntKey& knas_int,
 
     DeregistrationRequestOutcome out;
     out.mac_valid = result->mac_valid;
+    out.uplink_count = result->uplink_count;
     if (!out.mac_valid)
         return out;
 

@@ -300,7 +300,15 @@ in libs/pfcp-core. The v0.3.0 tag waits for voice.
 Voice part 2 (ADR-0745): the PCF returns the IMS voice PCC rule, from configuration.
 Voice part 3 (ADR-0745): the SMF installs that rule -- second QoS flow, SDF PDRs, QER, URR and
 charging per rating group. Left for phase 1: the UPF's SDF classification (its own PR).
+
+Voice UPF part (ADR-0745): the UPF installs the SDF PDRs, counts and reports each SDF URR under its
+own URR ID, puts the voice QFI on matched downlink G-PDUs and enforces the voice QER's gates (IPv4;
+the voice QER's MBR is not enforced). Branch feat/upf-sdf-classification, on top of the SMF part.
 Voice phase 2 (ADR-0745, 2026-12-06, open PR): per-call voice by network-requested PDU session modification, N5 AF session to PCF UpdateNotify to SMF/AMF/NGAP to N4. The UERANSIM patch it needs end to end is planned, not applied (maintainer decision pending).
+Update 2026-12-06, voice end to end on mastermindAI: ADR-0749 (AMF: further PDU sessions while
+registered; uplink NAS COUNT estimated from the received sequence number) found and fixed by the first
+run with the patched UERANSIM (ADR-0747). Still open before the v0.3.0 qualification run: the SMF answers
+the PDU Session Resource Modify Response with 500, so the voice QoS flow is not installed on the UPF.
 Update 2026-12-06, ADR-0750: the SMF's 500 on PDU_RES_MOD_RSP is fixed by installing only the downlink
 voice SDF PDR in the modification (user decision); uplink voice of such a call is charged on the session's
 rating group until Traffic Endpoints (after v0.3.0).
