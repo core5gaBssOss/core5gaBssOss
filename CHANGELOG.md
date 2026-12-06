@@ -8,6 +8,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Fixed
+
+- **SMF sends the PDU session's DNN and S-NSSAI to the CHF on N40** ([ADR-0753](docs/decisions/ADR-0753-smf-sends-the-pdu-session-s-dnn-and-s-nssai-to-the-chf-on.md)).
+  `pDUSessionChargingInformation` was left unset, so DNN- and slice-scoped prices never matched;
+  found by the v0.3.0 qualification run.
+
 ## [0.3.0] - 2026-12-06
 
 The third tagged release. It records the work since v0.2.0 (2026-11-30 to 2026-12-06) on the v0.3.0

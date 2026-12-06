@@ -324,3 +324,7 @@ on mastermind-007 builds from the v0.3.0 tag.
 Update 2026-12-06, CI throughput: ADR-0748 raises the self-hosted `build` and `lint` jobs to 8
 compile jobs on runners with 28 GiB or more (mastermindAI), user-directed, to shorten the v0.3.0
 voice train's CI turnaround. Not yet measured.
+
+Update 2026-12-06, after the v0.3.0 tag: the qualification run found that the SMF sent no
+`pDUSessionChargingInformation` on N40, so DNN- and slice-scoped prices never matched. ADR-0753
+(user-approved) sends pduSessionID, dnnId and S-NSSAI; it targets the release after v0.3.1.
