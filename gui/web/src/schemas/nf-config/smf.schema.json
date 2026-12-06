@@ -82,6 +82,9 @@
       "properties": {
         "internet": {
           "type": "string"
+        },
+        "ims": {
+          "type": "string"
         }
       }
     },
