@@ -43,6 +43,7 @@ enum class IeType : std::uint16_t {
     SourceInterface = 20,
     FTeid = 21,
     UeIpAddress = 93, // TS 29.244 8.2.62 (ADR-0525)
+    SdfFilter = 23,   // TS 29.244 8.2.5 (ADR-0745)
     VolumeThreshold = 31,
     Precedence = 29,
     ReportingTriggers = 37,
@@ -51,6 +52,7 @@ enum class IeType : std::uint16_t {
     DestinationInterface = 42,
     UsageReport = 80,
     UrrId = 81,
+    DownlinkDataReport = 83, // Table 7.5.8.2-1 (grouped, in Session Report Request)
     FSeid = 57,
     NodeId = 60,
     MeasurementMethod = 62,

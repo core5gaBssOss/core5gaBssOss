@@ -130,3 +130,20 @@ TEST(BssSidProduct, ProductSpecificationCharacteristicRoundTrips) {
     EXPECT_EQ(decoded.productSpecCharacteristic[0].name, "5QI");
     EXPECT_TRUE(*decoded.productSpecCharacteristic[0].configurable);
 }
+
+// ADR-0671: TMF620 v4.1.0 lists no required property on ProductSpecificationCharacteristicValueUse,
+// so a use without `id` -- as the E2E load run's provisioning posts the rating group -- parses,
+// and serialises back without inventing one.
+TEST(BssSidProduct, CharacteristicValueUseWithoutIdIsAccepted) {
+    const auto j = nlohmann::json::parse(R"({
+        "name": "ratingGroup",
+        "valueType": "integer",
+        "productSpecCharacteristicValue": [{"value": 1}]
+    })");
+    const auto use = j.get<bss_sid::ProductSpecificationCharacteristicValueUse>();
+    EXPECT_FALSE(use.id.has_value());
+    EXPECT_EQ(use.name, "ratingGroup");
+    nlohmann::json back = use;
+    EXPECT_FALSE(back.contains("id"));
+    EXPECT_EQ(back["name"], "ratingGroup");
+}

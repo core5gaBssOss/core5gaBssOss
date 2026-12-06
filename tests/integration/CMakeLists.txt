@@ -84,6 +84,8 @@ add_executable(integration_tests
     test_smf_handover_n2sminfo.cpp
     test_smf_n2sminfo_dispatch.cpp
     test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
+    test_smf_charging_update_queue.cpp
+    test_smf_dl_data_paging.cpp
     test_amf_ngap_handover.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
     test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
@@ -177,6 +179,9 @@ set_source_files_properties(test_amf_peer_uri_encoding.cpp PROPERTIES
 # file only, so no other test in the target can pick up an SMF-private header by accident.
 set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+# ADR-0668: the SMF's per-ChargingDataRef charging queue (header-only charging_update_queue.hpp).
+set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
@@ -193,7 +198,7 @@ set_source_files_properties(test_amf_paging.cpp PROPERTIES
 target_include_directories(integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src
                                                     ${CMAKE_SOURCE_DIR}/nfs/udr/src
                                                     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src)
-target_link_libraries(integration_tests PRIVATE libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated GTest::gtest GTest::gtest_main)
+target_link_libraries(integration_tests PRIVATE libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core GTest::gtest GTest::gtest_main)
 add_dependencies(integration_tests nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp)
 target_compile_definitions(integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -546,6 +551,13 @@ target_link_libraries(sbi_tls_min_version_tests PRIVATE sbi_core GTest::gtest GT
 target_compile_definitions(sbi_tls_min_version_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_tls_min_version_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0667: the SBI HTTP/2 server under concurrent streams on one TLS connection. In-process server
+# on an ephemeral port; no NF processes.
+add_executable(sbi_server_concurrent_streams_tests test_sbi_server_concurrent_streams.cpp)
+target_link_libraries(sbi_server_concurrent_streams_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(sbi_server_concurrent_streams_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(sbi_server_concurrent_streams_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0491: two real SEPPs (PLMN 001/01 and 001/02) negotiate N32-c with TLS security and relay a
 # consumer's request to PLMN B's real NRF over N32-f. Fixed ports 7820-7823, 7777.
 add_executable(sepp_e2e_integration_tests test_sepp_e2e.cpp)
@@ -631,3 +643,55 @@ add_executable(lab_smoke_tests test_lab_smoke.cpp ngap_test_gnb.cpp ue_nas_drive
 target_link_libraries(lab_smoke_tests PRIVATE
     sbi_core ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
     GTest::gtest GTest::gtest_main)
+
+# ADR-0740: the SIMULATED OAM performance-data source (simulators/oam-pm). Service tests with a
+# fake clock, its routes on an in-process HTTP/2 server, and the real binary on ports 28771-28772.
+add_executable(oam_pm_simulator_tests test_oam_pm_simulator.cpp)
+target_link_libraries(oam_pm_simulator_tests PRIVATE oam_pm_core GTest::gtest GTest::gtest_main)
+add_dependencies(oam_pm_simulator_tests oam-pm)
+target_compile_definitions(oam_pm_simulator_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    OAM_PM_PATH="$<TARGET_FILE:oam-pm>"
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json")
+gtest_discover_tests(oam_pm_simulator_tests PROPERTIES TIMEOUT 90)
+
+# ADR-0741: the NWDAF's OAM data collection (TS 23.288 6.2.3.2) against the real simulators/oam-pm
+# binary (ports 28781-28782) and Valkey (NWDAF_REDIS_URL).
+add_executable(nwdaf_oam_collect_tests test_nwdaf_oam_collect.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/oam_collect.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/collection_store.cpp)
+target_include_directories(nwdaf_oam_collect_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
+target_link_libraries(nwdaf_oam_collect_tests PRIVATE oam_pm_core sa5_generated sbi_core
+    redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nwdaf_oam_collect_tests oam-pm)
+target_compile_definitions(nwdaf_oam_collect_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    OAM_PM_PATH="$<TARGET_FILE:oam-pm>"
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
+    NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
+gtest_discover_tests(nwdaf_oam_collect_tests PROPERTIES TIMEOUT 90)
+
+# ADR-0742: QOS_SUSTAINABILITY from the collected OAM throughput (records built by the simulator's
+# generator, ADR-0740, and the NWDAF collector's parser, ADR-0741). No processes, no network.
+add_executable(nwdaf_qos_sustainability_tests test_nwdaf_qos_sustainability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/qos_sustainability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/oam_collect.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/collection_store.cpp)
+target_include_directories(nwdaf_qos_sustainability_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
+target_link_libraries(nwdaf_qos_sustainability_tests PRIVATE oam_pm_core sa5_generated sbi_generated
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+target_compile_definitions(nwdaf_qos_sustainability_tests PRIVATE
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
+    NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
+gtest_discover_tests(nwdaf_qos_sustainability_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0743: USER_DATA_CONGESTION from the collected OAM throughput. No processes, no network.
+add_executable(nwdaf_user_data_congestion_tests test_nwdaf_user_data_congestion.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/user_data_congestion.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/qos_sustainability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/oam_collect.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/collection_store.cpp)
+target_include_directories(nwdaf_user_data_congestion_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
+target_link_libraries(nwdaf_user_data_congestion_tests PRIVATE oam_pm_core sa5_generated sbi_generated
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+target_compile_definitions(nwdaf_user_data_congestion_tests PRIVATE
+    OAM_PM_CONFIG="${CMAKE_SOURCE_DIR}/config/oam-pm.json"
+    NWDAF_CONFIG="${CMAKE_SOURCE_DIR}/config/nwdaf.json")
+gtest_discover_tests(nwdaf_user_data_congestion_tests PROPERTIES TIMEOUT 60)

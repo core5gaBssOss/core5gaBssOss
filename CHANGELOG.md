@@ -10,12 +10,56 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- CI: one machine can run several jobs at once (ADR-0746). The Test steps run ctest in a container
+  on the job's own Docker network (`scripts/ci/run-in-job-network.sh`): a private loopback for the
+  NFs the tests spawn, and loopback forwarders (`scripts/ci/loopback_forward.py`) to the service
+  containers, which no longer publish host ports. Writers of the shared caches take a flock.
+- pfcp-core: the SDF Filter IE (TS 29.244 8.2.5) and a parser and matcher for its Flow Description
+  (an RFC 6733 IPFilterRule), so a PDR can detect one service data flow such as a voice media
+  flow. The first part of voice over an IMS PDU session; forms outside the 3GPP subset are refused
+  ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
+- Every release is now qualified by a UERANSIM end-to-end run: 100,000 provisioned subscribers and
+  10M CDRs. The first run reached 10,008,711 CDRs with 0 sequence gaps, at about 285 CDR/s on one
+  laptop. The README has the measured results and what they do not show
+  ([ADR-0744](docs/decisions/ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md)).
 - UPF: Nupf_EventExposure USER_DATA_USAGE_MEASURES. A subscription naming the session by
   `ueIpAddress` gets one-time or periodic NotificationData with the URR's total, uplink and
   downlink volumes (and the 201 `reportList` for `immediateFlag`); what the UPF cannot measure is
   refused 400 OPTIONAL_IE_INCORRECT. The UPF input of NWDAF UE Communication analytics. A session
   without a URR has nothing to report
   ([ADR-0661](docs/decisions/ADR-0661-upf-user-data-usage-measures-event-exposure-from-the-urr.md)).
+- SMF: its part of the network triggered service request for downlink data (TS 23.502 4.2.3.3,
+  4.2.6, 4.2.3.2). UpdateSMContext `upCnxState` DEACTIVATED turns downlink buffering on at the UPF
+  (Update FAR, BUFF+NOCP); a PFCP Downlink Data Report leads to an N1N2MessageTransfer with the N2
+  SM information; an unreachable UE or an N1N2TransferFailure notification discards the buffer
+  (Apply Action DROP); ACTIVATING returns the N2 SM information. No UPF sends a Downlink Data
+  Report yet and the AMF does not send DEACTIVATED/ACTIVATING, so it runs only in a test with a
+  scripted UPF ([ADR-0660](docs/decisions/ADR-0660-smf-downlink-data-paging-trigger-buffering-on-at-an-release.md)).
+- A **simulated** OAM performance-data source for the NWDAF (`simulators/oam-pm`, ADR-0740). It
+  serves TS 28.550 measurement jobs and TS 28.532 file data reporting (subscriptions, notifyFileReady,
+  file listing and HTTPS download), generated from the R19 SA5 YAML into the new `libs/sa5-generated`.
+  The values are TS 28.552 NG-RAN UE throughput and air-interface delay and GTP delays, generated from
+  `config/oam-pm.json`, not measured. The PM file is project-defined JSON, not the TS 28.550 format.
+- SMF: Nsmf_EventExposure delivers PDU_SES_EST and PDU_SES_REL, and relays a UPF_EVENT
+  subscription for a SUPI to the Nupf_EventExposure of each of its sessions' UPFs (found through the
+  NRF), so the UPF notifies the consumer directly (TS 23.502 4.15.4.5.2); withdrawn at release and
+  unsubscription. The SMF part of NWDAF UE Communication analytics. One SUPI per UPF_EVENT
+  subscription; no any-UE, group target or UPF relocation
+  ([ADR-0662](docs/decisions/ADR-0662-smf-nsmf-eventexposure-pdu-ses-est-pdu-ses-rel-delivery-and.md)).
+- NWDAF: data collection from OAM (TS 23.288 6.2.3.2, ADR-0741). The NWDAF subscribes to TS 28.532
+  file data reporting, creates its configured TS 28.550 measurement jobs, fetches each notified file
+  from the configured OAM only, and stores one record per cell or N3 endpoint, measurement and period
+  in the `oam_pm` collection timeline. Today the OAM is the simulated source, and every record says
+  so.
+- NWDAF: QOS_SUSTAINABILITY statistics (TS 23.288 6.9, ADR-0742) on Nnwdaf_EventsSubscription. For
+  each granularity period and requested RAN UE throughput threshold (`ranUeThrouThds`), optionally
+  per S-NSSAI or 5QI, it reports the NR cells whose collected throughput was below it. The input is
+  the simulated OAM data; retainability and end-to-end delay thresholds are not computed.
+- NWDAF: USER_DATA_CONGESTION statistics (TS 23.288 6.8, ADR-0743) on Nnwdaf_AnalyticsInfo and
+  Nnwdaf_EventsSubscription: a user-plane congestion level per cell and granularity period
+  (optionally per S-NSSAI), from the collected cell throughput. The level comes from operator-
+  configured throughput bands, because TS 29.520 gives `congLevel` no scale. The input is the
+  simulated OAM data.
 - NWDAF: NETWORK_PERFORMANCE number of UEs (TS 23.288 6.6). The average number of UEs in each TA of
   the Area of Interest over the target period is computed from the same AMF location reports
   UE_MOBILITY collects, as TS 29.520 `nwPerfs` (NUM_OF_UE). The gNB, session and handover types
@@ -65,6 +109,32 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- UPF: the XDP datapath holds 262,144 sessions instead of 64, so beyond 64 UEs sessions are
+  measured and charged again; its packet and usage-report ring buffers are larger. A packet that
+  crosses both the Volume Threshold and the Volume Quota now produces one usage report, not a
+  second near-empty one
+  ([ADR-0669](docs/decisions/ADR-0669-upf-xdp-datapath-holds-262144-sessions-and-a-quota-report.md)).
+- SBI: `SBI_WORKER_THREADS` sets the size of every NF's SBI handler thread pool (default unchanged:
+  one per core). The CHF's handlers wait on outbound calls, so under load it needs more threads than
+  cores ([ADR-0670](docs/decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md)).
+- CHF: with CDR batching on, a batch INSERT into Doris no longer blocks every other CDR write; and a
+  Doris INSERT that loads fewer rows than were sent is now logged instead of silently losing CDRs. CHF requests never wait for a Doris INSERT any more: full batches go to the flusher thread
+  ([ADR-0672](docs/decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md)).
+- Product catalog: a `prodSpecCharValueUse` without `id` is accepted, as TMF620 v4.1.0 allows
+  (no required properties on that schema); before, the catalog rejected TMF620-valid offerings
+  ([ADR-0671](docs/decisions/ADR-0671-tmf620-productspecificationcharacteristicvalueuse-id-is.md)).
+- CI: two runners on one machine no longer rebuild each other's asn1c. The setup scripts build into
+  the canonical shared `build-tools` path under a `flock`; before, each runner saw the other's build
+  as foreign and deleted it, sometimes mid-build ([ADR-0664](docs/decisions/ADR-0664-asn1c-setup-builds-into-the-canonical-shared-build-tools.md)).
+- sbi-core: the HTTP/2 server kept starting a second TLS read while one was pending whenever a
+  worker-pool handler submitted its response, which corrupted the TLS stream and dropped the
+  connection with all its in-flight streams (about every hundred requests at 8 concurrent
+  streams). At most one read is now outstanding per connection ([ADR-0667](docs/decisions/ADR-0667-sbi-http-2-server-keeps-at-most-one-read-outstanding-per.md)).
+- Charging: no more false CDR sequence-gap alarms, and an SMF session's charging Updates reach the
+  CHF in order. The CHF's gap check now flushes its CDR batch first and runs only at Release; the
+  SMF sends each session's Nchf_ConvergedCharging_Update requests one at a time, numbering them as
+  they are sent, instead of one racing thread per usage report
+  ([ADR-0668](docs/decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md)).
 - AMF: a failed NGAP send on a gNB association that has already dropped (sctp_sendmsg EPIPE) now
   ends only that association. Before, the uncaught exception terminated the whole AMF and every
   other gNB's N2 with it ([ADR-0666](docs/decisions/ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md)).
@@ -85,6 +155,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   is now generated by the mouse07410 asn1c fork (BSD-2-Clause, pinned), checked byte for byte against
   pycrate reference encodings; the LI codecs stay on vanilla asn1c
   ([ADR-0659](docs/decisions/ADR-0659-ngap-codec-generated-with-the-mouse07410-asn1c-fork-for.md)).
+- CI: the `PR labels` check runs again. GitHub now restricts `pull_request_target` on public
+  repositories by default, so since 2026-12-02 every run had ended in `startup_failure`. It now runs
+  on `pull_request`, for PRs from branches of this repository only; fork PRs are skipped until
+  outside contributions open
+  ([ADR-0658](docs/decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md)).
 
 ## [0.2.0] - 2026-11-30
 

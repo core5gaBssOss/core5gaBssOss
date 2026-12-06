@@ -125,6 +125,7 @@
 #include <boost/asio/ip/udp.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -143,7 +144,10 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29542_Nsmf_NIDD.hpp"
 #include "ambr.hpp"
+#include "charging_update_queue.hpp"
+#include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
+#include "ee_relay.hpp"
 #include "event_subscription_store.hpp"
 #include "li_poi.hpp"
 #include "n2_sm_info.hpp"
@@ -793,6 +797,131 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
     return std::nullopt;
 }
 
+// ADR-0660: one N4 Session Modification Request carrying `ies` to the session's UPF. True when the
+// UPF answered Request accepted. Blocking: never call it on PfcpPeer's receive thread.
+bool send_n4_modification(smf::PfcpPeer& pfcp_peer,
+                          const json& ctx,
+                          const std::vector<std::uint8_t>& ies,
+                          const char* label) {
+    if (!ctx.contains("upSeid") || !ctx.contains("upfIp")) {
+        spdlog::warn("smf: {}: no N4 session on record", label);
+        return false;
+    }
+    pfcp_core::Header header;
+    header.has_seid = true;
+    header.seid = ctx.at("upSeid").get<std::uint64_t>();
+    header.message_type = pfcp_core::MessageType::SessionModificationRequest;
+    header.sequence_number = pfcp_peer.allocate_sequence_number();
+    auto pdu = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
+    pdu.insert(pdu.end(), ies.begin(), ies.end());
+    const boost::asio::ip::udp::endpoint upf_endpoint(
+        boost::asio::ip::make_address(ctx.at("upfIp").get<std::string>()), g_upf_pfcp_port);
+    const auto resp_ies = pfcp_peer.send_request_and_await_response(
+        upf_endpoint,
+        pdu,
+        pfcp_core::MessageType::SessionModificationResponse,
+        header.sequence_number,
+        label);
+    const auto decoded = resp_ies.has_value() ? pfcp_core::decode_ies(*resp_ies) : std::nullopt;
+    const auto* cause_ie =
+        decoded.has_value()
+            ? pfcp_core::find_ie(*decoded, static_cast<std::uint16_t>(pfcp_core::IeType::Cause))
+            : nullptr;
+    const auto cause =
+        cause_ie != nullptr ? pfcp_core::decode_cause(cause_ie->value) : std::nullopt;
+    return cause.has_value() && *cause == pfcp_core::Cause::RequestAccepted;
+}
+
+// ADR-0660: the PDU Session Resource Setup Request Transfer (TS 38.413 9.3.4.1) for re-activating
+// the user plane, built from the SM context the same way the HANDOVER_REQUIRED branch builds it
+// (UPF N3 F-TEID, the stored QoS flow and Session-AMBR). Empty when the context has no IPv4 N3
+// F-TEID.
+std::vector<std::uint8_t> setup_request_transfer_from(const json& ctx) {
+    const auto ul_ipv4 = ctx.value("ulIpv4", std::vector<std::uint8_t>{});
+    if (!ctx.contains("ulTeid") || ul_ipv4.size() != 4) {
+        return {};
+    }
+    smf::n2::SetupRequestTransferInput n2_in;
+    n2_in.ul_teid = ctx.at("ulTeid").get<std::uint32_t>();
+    std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
+    if (const auto it = ctx.find("qosFlow"); it != ctx.end() && it->is_object()) {
+        n2_in.flow.qfi = it->value("qfi", std::uint8_t{1});
+        n2_in.flow.five_qi = it->value("fiveQi", 9L);
+        n2_in.flow.arp_priority_level = it->value("arpPriorityLevel", 8L);
+        n2_in.flow.arp_may_trigger_pre_emption = it->value("arpMayPreempt", false);
+        n2_in.flow.arp_pre_emptable = it->value("arpPreemptable", false);
+        if (it->contains("ambrUlBps") && it->contains("ambrDlBps")) {
+            n2_in.ambr_ul_bps = it->at("ambrUlBps").get<std::uint64_t>();
+            n2_in.ambr_dl_bps = it->at("ambrDlBps").get<std::uint64_t>();
+        }
+    }
+    return smf::n2::encode_setup_request_transfer(n2_in);
+}
+
+// ADR-0660, TS 23.502 4.2.3.3 step 3a: Namf_Communication_N1N2MessageTransfer with the PDU
+// Session ID and the N2 SM information (PDU_RES_SETUP_REQ), no N1 SM container, and the
+// N1N2TransferFailure Notification Target Address. The callback URI is the SMF's own choice
+// (TS 29.518 lets the consumer pick it); the YAML's callback is '{n1n2FailureTxfNotifURI}' with
+// nothing appended.
+smf::dl_paging::AmfAnswer request_paging_via_amf(sbi_core::http2::Client& amf_client,
+                                                 sbi_core::OAuth2Client& amf_oauth,
+                                                 const std::string& amf_base_url,
+                                                 const std::string& self_base_url,
+                                                 const std::string& sm_context_ref,
+                                                 const json& ctx,
+                                                 const std::vector<std::uint8_t>& n2_bytes) {
+    using smf::dl_paging::AmfAnswer;
+    auto token = amf_oauth.get_bearer_token();
+    if (!token.has_value()) {
+        spdlog::warn("smf: no AMF token for the downlink-data N1N2MessageTransfer: {}",
+                     token.error());
+        return AmfAnswer::kFailed;
+    }
+    sbi_gen::N1N2MessageTransferReqData req{};
+    const auto pdu_session_id = ctx.value("pduSessionId", 0);
+    req.pduSessionId = pdu_session_id;
+    sbi_gen::N2InfoContainer n2_container{};
+    n2_container.n2InformationClass.value = sbi_gen::N2InformationClass::SM;
+    sbi_gen::N2SmInformation sm_info{};
+    sm_info.pduSessionId = pdu_session_id;
+    if (const auto it = ctx.find("sNssai"); it != ctx.end() && it->is_object()) {
+        sm_info.sNssai = it->get<sbi_gen::Snssai>();
+    }
+    sbi_gen::N2InfoContent n2_content{};
+    n2_content.ngapIeType = sbi_gen::NgapIeType_Namf_Communication{};
+    n2_content.ngapIeType->value = sbi_gen::NgapIeType_Namf_Communication::PDU_RES_SETUP_REQ;
+    n2_content.ngapData.contentId = "n2SmInfo";
+    sm_info.n2InfoContent = n2_content;
+    n2_container.smInfo = sm_info;
+    req.n2InfoContainer = n2_container;
+    req.n1n2FailureTxfNotifURI =
+        self_base_url + std::string(kApiRoot) + "/sm-contexts/" + sm_context_ref + "/n1n2-failure";
+
+    sbi_core::multipart::Part json_part;
+    json_part.content_type = "application/json";
+    json_part.body = json(req).dump();
+    sbi_core::multipart::Part n2_part;
+    n2_part.content_type = "application/vnd.3gpp.ngap";
+    n2_part.content_id = "n2SmInfo";
+    n2_part.body.assign(n2_bytes.begin(), n2_bytes.end());
+    const auto encoded = sbi_core::multipart::encode({json_part, n2_part});
+
+    sbi_core::http2::ClientRequest r;
+    r.method = "POST";
+    r.url = amf_base_url + "/namf-comm/v1/ue-contexts/" +
+            sbi_core::uri::encode_path_segment(ctx.value("supi", std::string{})) +
+            "/n1-n2-messages";
+    r.headers.emplace("content-type", encoded.content_type_header);
+    r.headers.emplace("authorization", "Bearer " + *token);
+    r.body = encoded.body;
+    const auto resp = amf_client.send(r);
+    if (!resp.has_value()) {
+        spdlog::warn("smf: downlink-data N1N2MessageTransfer failed: {}", resp.error());
+        return AmfAnswer::kFailed;
+    }
+    return smf::dl_paging::classify_amf_answer(resp->status, resp->body);
+}
+
 // ADR-0308: ambr_to_kbps lives in nfs/smf/src/ambr.{hpp,cpp} so it is testable without
 // linking the whole SMF binary.
 
@@ -1343,7 +1472,8 @@ perform_n40_charging_data_update(sbi_core::http2::Client& chf_client,
                                  std::int64_t invocation_sequence_number,
                                  std::int64_t rating_group,
                                  std::int64_t local_sequence_number,
-                                 std::uint64_t used_total_volume_octets) {
+                                 std::uint64_t used_total_volume_octets,
+                                 bool retransmission = false) {
     auto token = chf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
@@ -1371,6 +1501,12 @@ perform_n40_charging_data_update(sbi_core::http2::Client& chf_client,
     chf_req.nfConsumerIdentification = nf_id;
     chf_req.invocationTimeStamp = sbi_core::format_rfc3339(std::chrono::system_clock::now());
     chf_req.invocationSequenceNumber = invocation_sequence_number;
+    // ADR-0668: a retry of an Update whose answer never arrived carries the same
+    // invocationSequenceNumber and says so (ChargingDataRequest.retransmissionIndicator,
+    // TS32291_Nchf_ConvergedCharging.yaml).
+    if (retransmission) {
+        chf_req.retransmissionIndicator = true;
+    }
     chf_req.subscriberIdentifier = supi;
     chf_req.multipleUnitUsage =
         std::vector<sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging>{unit_usage};
@@ -1979,6 +2115,212 @@ sbi_core::http2::Response n2_sm_info_not_decodable(const std::string& transfer_n
 // One set of steps, three triggers: 1a (UE PDU SESSION RELEASE REQUEST via UpdateSMContext), 1b
 // (PCF SM Policy Association termination request) and 1c (AMF ReleaseSMContext). What each trigger
 // does is in its own route; the steps are here.
+// ADR-0662: what the Nsmf_EventExposure session events and the UPF_EVENT relay need.
+struct EeDeps {
+    sbi_core::http2::Client& client;
+    sbi_core::OAuth2Client& disc_oauth; // nnrf-disc, to find the UPF's nupf-ee endpoint
+    sbi_core::OAuth2Client& upf_oauth;  // nupf-ee
+    const std::string& nrf_base;
+    smf::EventSubscriptionStore& event_subs;
+    smf::ee::UpfLinks& upf_links;
+    smf::ee::Dispatcher& dispatcher;
+};
+
+std::string ee_timestamp() {
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+    gmtime_r(&now, &tm);
+    char buf[32];
+    std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%SZ", &tm);
+    return buf;
+}
+
+// TS29508 callback myNotification: POST {notifUri}, NsmfEventExposureNotification, 204 expected.
+// Not retried; notifications carry no token (TS 33.501 13.4.1.0).
+void ee_notify(sbi_core::http2::Client& client, const smf::ee::Notification& n) {
+    sbi_core::http2::ClientRequest req;
+    req.method = "POST";
+    req.url = n.uri;
+    req.headers.emplace("content-type", "application/json");
+    req.body = n.body.dump();
+    const auto resp = client.send(req);
+    if (!resp.has_value() || resp->status != 204) {
+        spdlog::warn("smf: Nsmf_EventExposure notification to {} not accepted ({})",
+                     n.uri,
+                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+    }
+}
+
+// The UPF's nupf-ee base URL, by Nnrf_NFDiscovery with service-names=nupf-ee.
+std::optional<std::string> discover_nupf_ee(EeDeps& d, const std::string& upf_ip) {
+    const auto token = d.disc_oauth.get_bearer_token();
+    if (!token.has_value()) {
+        spdlog::warn("smf: no nnrf-disc token for nupf-ee discovery: {}", token.error());
+        return std::nullopt;
+    }
+    sbi_core::http2::ClientRequest req;
+    req.method = "GET";
+    req.url =
+        d.nrf_base +
+        "/nnrf-disc/v1/nf-instances?target-nf-type=UPF&requester-nf-type=SMF&service-names=nupf-ee";
+    req.headers.emplace("authorization", "Bearer " + *token);
+    const auto resp = d.client.send(req);
+    if (!resp.has_value() || resp->status != 200) {
+        return std::nullopt;
+    }
+    try {
+        return smf::ee::nupf_ee_base(json::parse(resp->body), upf_ip);
+    } catch (const json::exception&) {
+        return std::nullopt;
+    }
+}
+
+// The outcome of relaying one session's UPF_EVENT subscriptions (TS 23.502 4.15.4.5.2 step 4).
+struct RelayFailure {
+    int status = 500; // 400: the UPF refused the subscription; 502: no UPF answered
+    std::string detail;
+};
+
+std::optional<RelayFailure> relay_upf_event(EeDeps& d,
+                                            const std::string& sub_id,
+                                            const json& sub,
+                                            const smf::ee::SessionInfo& session) {
+    const auto bodies = smf::ee::upf_subscription_bodies(sub, session);
+    if (bodies.empty()) {
+        return std::nullopt;
+    }
+    const auto base = discover_nupf_ee(d, session.upf_ip);
+    if (!base.has_value()) {
+        return RelayFailure{502, "no UPF Nupf_EventExposure endpoint found at the NRF"};
+    }
+    for (const auto& body : bodies) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = *base + "/nupf-ee/v1/ee-subscriptions";
+        req.headers.emplace("content-type", "application/json");
+        if (const auto token = d.upf_oauth.get_bearer_token(); token.has_value()) {
+            req.headers.emplace("authorization", "Bearer " + *token);
+        }
+        req.body = body.dump();
+        const auto resp = d.client.send(req);
+        if (!resp.has_value()) {
+            return RelayFailure{502, "the UPF did not answer: " + resp.error()};
+        }
+        if (resp->status != 201) {
+            std::string detail =
+                "the UPF refused the subscription (HTTP " + std::to_string(resp->status) + ")";
+            try {
+                const auto problem = json::parse(resp->body);
+                if (problem.contains("detail")) {
+                    detail += ": " + problem.at("detail").get<std::string>();
+                }
+            } catch (const json::exception&) {
+            }
+            return RelayFailure{resp->status == 400 ? 400 : 502, detail};
+        }
+        const auto loc = resp->headers.find("location");
+        if (loc == resp->headers.end()) {
+            return RelayFailure{502, "the UPF answered 201 without a Location"};
+        }
+        // The UPF's Location is relative to its API root ({apiRoot}/nupf-ee/v1/...).
+        const std::string url =
+            loc->second.rfind("http", 0) == 0 ? loc->second : *base + loc->second;
+        d.upf_links.add(sub_id, smf::ee::UpfLinks::Link{session.sm_context_ref, url});
+    }
+    return std::nullopt;
+}
+
+void unsubscribe_upf(EeDeps& d, const std::vector<smf::ee::UpfLinks::Link>& links) {
+    for (const auto& link : links) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "DELETE";
+        req.url = link.upf_subscription_url;
+        if (const auto token = d.upf_oauth.get_bearer_token(); token.has_value()) {
+            req.headers.emplace("authorization", "Bearer " + *token);
+        }
+        const auto resp = d.client.send(req);
+        if (!resp.has_value() || (resp->status != 204 && resp->status != 404)) {
+            spdlog::warn("smf: UPF unsubscription {} failed ({})",
+                         link.upf_subscription_url,
+                         resp.has_value() ? std::to_string(resp->status) : resp.error());
+        }
+    }
+}
+
+// PDU session establishment (TS 23.502 4.3.2.2.1) done: PDU_SES_EST notifications, and the UPF
+// subscriptions of every UPF_EVENT subscription that targets this session. On the dispatcher.
+void on_session_established(EeDeps& d, smf::ee::SessionInfo session) {
+    const bool queued = d.dispatcher.post([&d, session = std::move(session)] {
+        const auto subs = d.event_subs.snapshot();
+        for (const auto& n : smf::ee::session_event_notifications(
+                 subs, smf::ee::kPduSesEst, session, ee_timestamp())) {
+            ee_notify(d.client, n);
+        }
+        for (const auto& sub : subs) {
+            if (smf::ee::has_upf_event(sub) && smf::ee::targets(sub, session)) {
+                if (const auto failure =
+                        relay_upf_event(d, sub.value("subId", std::string{}), sub, session)) {
+                    spdlog::warn("smf: UPF_EVENT relay for {} failed: {}",
+                                 session.sm_context_ref,
+                                 failure->detail);
+                }
+            }
+        }
+    });
+    if (!queued) {
+        spdlog::warn("smf: event exposure queue full, PDU_SES_EST work dropped");
+    }
+}
+
+// PDU session release: PDU_SES_REL notifications, and the session's UPF subscriptions removed.
+void on_session_released(EeDeps& d, smf::ee::SessionInfo session) {
+    const bool queued = d.dispatcher.post([&d, session = std::move(session)] {
+        for (const auto& n : smf::ee::session_event_notifications(
+                 d.event_subs.snapshot(), smf::ee::kPduSesRel, session, ee_timestamp())) {
+            ee_notify(d.client, n);
+        }
+        unsubscribe_upf(d, d.upf_links.take_session(session.sm_context_ref));
+    });
+    if (!queued) {
+        spdlog::warn("smf: event exposure queue full, PDU_SES_REL work dropped");
+    }
+}
+
+sbi_core::http2::Response ee_rejection(const smf::ee::Rejection& r) {
+    return sbi_core::http2::problem_response(
+        400,
+        "Bad Request",
+        r.reason,
+        "OPTIONAL_IE_INCORRECT",
+        {sbi_core::invalid_body_ie(json::json_pointer(r.pointer), r.reason)});
+}
+
+// Create/replace with UPF_EVENT: relay for every live session the subscription targets. On a
+// failure every UPF subscription made for it is withdrawn and the failure is the answer.
+std::optional<sbi_core::http2::Response> relay_for_live_sessions(EeDeps& d,
+                                                                 smf::SmContextStore& sm_contexts,
+                                                                 const std::string& sub_id,
+                                                                 const json& sub) {
+    if (!smf::ee::has_upf_event(sub)) {
+        return std::nullopt;
+    }
+    for (const auto& [ref, ctx] : sm_contexts.snapshot_with_refs()) {
+        const auto session = smf::ee::session_info(ref, ctx);
+        if (!smf::ee::targets(sub, session)) {
+            continue;
+        }
+        if (const auto failure = relay_upf_event(d, sub_id, sub, session)) {
+            unsubscribe_upf(d, d.upf_links.take_subscription(sub_id));
+            if (failure->status == 400) {
+                return ee_rejection(smf::ee::Rejection{"/eventSubs", failure->detail});
+            }
+            return sbi_core::http2::problem_response(
+                502, "Bad Gateway", failure->detail, "INBOUND_SERVER_ERROR");
+        }
+    }
+    return std::nullopt;
+}
+
 struct ReleaseDeps {
     smf::SmContextStore& sm_contexts;
     smf::UeIpPool& ue_ip_pool;
@@ -1996,12 +2338,15 @@ struct ReleaseDeps {
     sbi_core::http2::Client& notify_client;
     const std::string& smf_instance_id;
     ChargingDataInvocationSeqStore& charging_data_invocation_seq;
+    smf::ChargingUpdateQueue& charging_update_queue; // ADR-0668
     std::unique_ptr<smf::SmfLiPoi>& li_poi;
     opentelemetry::metrics::Counter<std::uint64_t>& n4_session_deletion_counter;
     opentelemetry::metrics::Counter<std::uint64_t>& pcf_sm_policy_delete_counter;
     opentelemetry::metrics::Counter<std::uint64_t>& chf_charging_data_release_counter;
     opentelemetry::metrics::Counter<std::uint64_t>& release_command_counter;
     opentelemetry::metrics::Counter<std::uint64_t>& release_completed_counter;
+    EeDeps& ee;                                // ADR-0662
+    smf::dl_paging::SessionRefBySeid& dl_refs; // ADR-0660
 };
 
 // Step 2 (2a-2b): N4 Session Release; then 2ch-a (TS 32.255 5.2.2.2.4): Charging Data Request
@@ -2028,12 +2373,21 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
     if (stored.contains("cpSeid")) {
         const auto cp_seid = stored.at("cpSeid").get<std::uint64_t>();
         d.cp_seid_sessions.remove(cp_seid);
+        d.dl_refs.remove(cp_seid); // ADR-0660
         if (d.li_poi) {
             d.li_poi->cc_end(cp_seid); // ADR-0464: withdraw the PFCP session from the CC tasks
         }
     }
     if (stored.contains("chargingDataRef") && stored.contains("supi")) {
         const auto charging_data_ref = stored.at("chargingDataRef").get<std::string>();
+        // ADR-0668: the Release goes after this session's queued Updates, so it carries the last
+        // invocationSequenceNumber and the CHF closes the session after its final usage.
+        if (!charging_data_ref.empty() &&
+            !d.charging_update_queue.wait_idle(charging_data_ref, std::chrono::seconds(5))) {
+            spdlog::warn("smf: Updates for ChargingDataRef={} still queued after 5 s, releasing "
+                         "anyway",
+                         charging_data_ref);
+        }
         if (!charging_data_ref.empty() &&
             perform_n40_charging_data_release(
                 d.chf_client,
@@ -2083,6 +2437,8 @@ void delete_sm_policy(ReleaseDeps& d, const json& stored) {
 // (ADR-0464).
 void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& stored) {
     d.sm_contexts.remove(ref);
+    // ADR-0662: PDU_SES_REL, and the session's UPF_EVENT subscriptions withdrawn.
+    on_session_released(d.ee, smf::ee::session_info(ref, stored));
     // ADR-0525, TS 23.502 4.3.4.2 step 2: the UE's IP address goes back to the DNN's pool.
     if (const auto ip = smf::UeIpPool::parse(stored.value("ueIpv4", std::string{}));
         ip.has_value()) {
@@ -2332,9 +2688,45 @@ int main() {
     // ADR-0050 Stage 3: resolves a real Session Report Request's header SEID back to the session
     // it belongs to -- populated by CreateSMContext's handler, read here.
     CpSeidSessionStore cp_seid_sessions;
+    // ADR-0660: cp_seid -> smContextRef for every N4 session (cp_seid_sessions above holds only
+    // the charged ones), so a Downlink Data Report finds its SM context.
+    smf::dl_paging::SessionRefBySeid dl_refs;
+    // Declared here, ahead of the Session Report handler, because ADR-0660's Downlink Data Report
+    // branch reads it.
+    smf::SmContextStore sm_contexts;
+    // ADR-0660: the Downlink Data Report's N1N2MessageTransfer runs on its own thread off
+    // PfcpPeer's receive thread, so it gets its own AMF client (the same one-client-per-thread rule
+    // as chf_report_client above).
+    sbi_core::http2::TlsConfig amf_report_client_tls{
+        .cert_path = CERTS_DIR "/smf/cert.pem",
+        .key_path = CERTS_DIR "/smf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    };
+    sbi_core::http2::Client amf_report_client(std::move(amf_report_client_tls));
+    sbi_core::OAuth2Client amf_report_oauth(
+        amf_report_client, nrf_base_url + "/oauth2/token", smf_instance_id, "namf-comm", "AMF");
     // Pending-items cleanup turn: the real, single per-ChargingDataRef invocation-sequence
     // counter, shared by Create/Update/Release -- see its own class comment.
     ChargingDataInvocationSeqStore charging_data_invocation_seq;
+    // ADR-0668: N40 work for usage reports, in order per ChargingDataRef, parallel across them.
+    // Each worker waits for the CHF's answer before its next Update, so throughput is at most
+    // workers / CHF latency: the 10M-CDR run measured ~6 Updates/s with 8 workers. Configuration
+    // (config/smf.json `charging_update_workers`, `charging_update_queue_bound`), resource limits
+    // rather than 3GPP values.
+    const auto charging_update_workers =
+        std::clamp(config.value("charging_update_workers", 64), 1, 1024);
+    const auto charging_update_queue_bound =
+        std::max(config.value("charging_update_queue_bound", 65536), 1);
+    // ADR-0668: an Update that gets no answer is retried with the same invocationSequenceNumber,
+    // `charging_update_retries` times with doubling backoff from 500 ms (config/smf.json).
+    const int charging_update_retries =
+        std::clamp(config.value("charging_update_retries", 3), 0, 10);
+    smf::ChargingUpdateQueue charging_update_queue(
+        static_cast<std::size_t>(charging_update_workers),
+        static_cast<std::size_t>(charging_update_queue_bound));
+    spdlog::info("smf: charging update queue: {} workers, at most {} queued reports each",
+                 charging_update_workers,
+                 charging_update_queue_bound);
 
     // ADR-0050 Stage 3/5: the real handler. Decodes the real Usage Report content, looks the
     // session up, calls a real Nchf_ConvergedCharging_Update, and (Stage 5) if CHF re-authorized a
@@ -2354,7 +2746,15 @@ int main() {
     // capture by reference into a detached thread for that reason, not despite it.
     pfcp_peer.set_session_report_handler([&pfcp_peer,
                                           &cp_seid_sessions,
+                                          &dl_refs,
+                                          &sm_contexts,
+                                          &amf_report_client,
+                                          &amf_report_oauth,
+                                          &amf_base_url,
+                                          &self_base_url,
                                           &charging_data_invocation_seq,
+                                          &charging_update_queue,
+                                          charging_update_retries,
                                           &chf_report_client,
                                           &chf_report_oauth,
                                           &chf_base_url,
@@ -2391,9 +2791,98 @@ int main() {
             ies.has_value() ? pfcp_core::find_ie(
                                   *ies, static_cast<std::uint16_t>(pfcp_core::IeType::UsageReport))
                             : nullptr;
+        // ADR-0660, TS 23.502 4.2.3.3 steps 2a-3c: a Downlink Data Report. Step 2b, the ack, went
+        // out above. The N1N2MessageTransfer and any N4 Session Modification are blocking round
+        // trips, so they run on their own thread (the same deadlock rule as the usage branch).
+        const bool has_downlink_data_report =
+            smf::dl_paging::downlink_data_report_pdr_ids(ie_bytes).has_value();
+        if (has_downlink_data_report) {
+            std::thread([&pfcp_peer,
+                         &dl_refs,
+                         &sm_contexts,
+                         &amf_report_client,
+                         &amf_report_oauth,
+                         &amf_base_url,
+                         &self_base_url,
+                         cp_seid = header.seid]() {
+                using smf::dl_paging::AmfAnswer;
+                using smf::dl_paging::Decision;
+                const auto ref = dl_refs.get(cp_seid);
+                auto ctx = ref.has_value() ? sm_contexts.get(*ref) : std::nullopt;
+                if (!ctx.has_value()) {
+                    spdlog::warn("smf: Downlink Data Report for unknown SEID {:#x} -- ignored",
+                                 cp_seid);
+                    return;
+                }
+                const auto decision = smf::dl_paging::decide(*ctx);
+                if (decision != Decision::kNotifyAmf) {
+                    spdlog::info("smf: Downlink Data Report for smContextRef {}: no "
+                                 "N1N2MessageTransfer ({})",
+                                 *ref,
+                                 decision == Decision::kAlreadyPaging ? "AMF already paging"
+                                 : decision == Decision::kUeUnreachable
+                                     ? "UE unreachable"
+                                     : "user plane not deactivated");
+                    return;
+                }
+                const auto n2_bytes = setup_request_transfer_from(*ctx);
+                if (n2_bytes.empty()) {
+                    spdlog::warn("smf: Downlink Data Report for smContextRef {}: no UPF N3 "
+                                 "F-TEID on record, no N2 SM information to send",
+                                 *ref);
+                    return;
+                }
+                (*ctx)[smf::dl_paging::kPagingPendingKey] = true;
+                sm_contexts.update(*ref, *ctx);
+                const auto answer = request_paging_via_amf(amf_report_client,
+                                                           amf_report_oauth,
+                                                           amf_base_url,
+                                                           self_base_url,
+                                                           *ref,
+                                                           *ctx,
+                                                           n2_bytes);
+                auto now = sm_contexts.get(*ref);
+                if (!now.has_value()) {
+                    return;
+                }
+                switch (answer) {
+                    case AmfAnswer::kAccepted:
+                        spdlog::info("smf: downlink data for smContextRef {}: the AMF is reaching "
+                                     "the UE",
+                                     *ref);
+                        return;
+                    case AmfAnswer::kUnreachable:
+                        // Step 3c: stop buffering and discard the buffered data.
+                        (*now)[smf::dl_paging::kPagingPendingKey] = false;
+                        (*now)[smf::dl_paging::kUeUnreachableKey] = true;
+                        sm_contexts.update(*ref, *now);
+                        if (!send_n4_modification(
+                                pfcp_peer,
+                                *now,
+                                smf::dl_paging::build_discard_ies(),
+                                "Session Modification (UE unreachable, discard)")) {
+                            spdlog::warn("smf: UPF did not accept discarding the buffered data for "
+                                         "smContextRef {}",
+                                         *ref);
+                        }
+                        return;
+                    case AmfAnswer::kTemporary:
+                    case AmfAnswer::kFailed:
+                        (*now)[smf::dl_paging::kPagingPendingKey] = false;
+                        sm_contexts.update(*ref, *now);
+                        spdlog::warn("smf: downlink-data N1N2MessageTransfer for smContextRef {} "
+                                     "not accepted; buffering stays on",
+                                     *ref);
+                        return;
+                }
+            }).detach();
+        }
         if (report_type_ie == nullptr ||
             !pfcp_core::decode_report_type_has_usage_report(report_type_ie->value) ||
             usage_report_ie == nullptr) {
+            if (has_downlink_data_report) {
+                return;
+            }
             spdlog::warn("smf: Sx Session Report Request from {} has no real Usage Report "
                          "content, no CHF Update call",
                          sender.address().to_string());
@@ -2437,49 +2926,91 @@ int main() {
             return;
         }
         const CpSeidSessionInfo info = *session;
-        const std::int64_t invocation_seq =
-            charging_data_invocation_seq.get_and_advance(info.charging_data_ref);
         const std::uint32_t ur_seqn_value = *ur_seqn;
         const std::uint64_t used_volume_value = *used_volume;
 
-        std::thread([&pfcp_peer,
-                     &chf_report_client,
-                     &chf_report_oauth,
-                     &chf_base_url,
-                     &smf_instance_id,
-                     info,
-                     invocation_seq,
-                     ur_seqn_value,
-                     used_volume_value]() {
-            const auto update_result =
-                perform_n40_charging_data_update(chf_report_client,
-                                                 chf_report_oauth,
-                                                 chf_base_url,
-                                                 smf_instance_id,
-                                                 info.supi,
-                                                 info.charging_data_ref,
-                                                 invocation_seq,
-                                                 kDefaultRatingGroup,
-                                                 static_cast<std::int64_t>(ur_seqn_value),
-                                                 used_volume_value);
-            if (!update_result.has_value() ||
-                !update_result->granted_total_volume_octets.has_value()) {
-                return;
-            }
-            // ADR-0050 Stage 5: the new Volume Threshold/Volume Quota are computed relative to
-            // this report's own real cumulative Volume Measurement -- the same technique TS
-            // 29.244 §5.2.2.2.1 NOTE 3 itself describes for online charging -- rather than
-            // resetting to a fresh small window, and the same 90%/100% ratio Stage 1's Create
-            // URR already uses. The next crossing is where the newly re-authorized budget
-            // itself runs out, not an arbitrary new baseline.
-            const std::uint64_t new_grant = *update_result->granted_total_volume_octets;
-            const std::uint64_t new_quota = used_volume_value + new_grant;
-            const std::uint64_t new_threshold =
-                used_volume_value +
-                static_cast<std::uint64_t>(static_cast<double>(new_grant) * 0.9);
-            perform_n4_session_modification_update_urr(
-                pfcp_peer, info.upf_ip, info.up_seid, kUrrId, new_threshold, new_quota);
-        }).detach();
+        // ADR-0668: queued per ChargingDataRef instead of a detached thread per report, so this
+        // session's Updates are sent, numbered and answered in order. The invocationSequenceNumber
+        // is allocated when the Update is actually sent.
+        const bool queued = charging_update_queue.enqueue(
+            info.charging_data_ref,
+            [&pfcp_peer,
+             &chf_report_client,
+             &chf_report_oauth,
+             &chf_base_url,
+             &smf_instance_id,
+             &charging_data_invocation_seq,
+             charging_update_retries,
+             info,
+             ur_seqn_value,
+             used_volume_value]() {
+                const std::int64_t invocation_seq =
+                    charging_data_invocation_seq.get_and_advance(info.charging_data_ref);
+                std::optional<ChargingDataUpdateResult> update_result;
+                for (int attempt = 0; attempt <= charging_update_retries; ++attempt) {
+                    if (attempt > 0) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(500) *
+                                                    (1 << (attempt - 1)));
+                    }
+                    update_result =
+                        perform_n40_charging_data_update(chf_report_client,
+                                                         chf_report_oauth,
+                                                         chf_base_url,
+                                                         smf_instance_id,
+                                                         info.supi,
+                                                         info.charging_data_ref,
+                                                         invocation_seq,
+                                                         kDefaultRatingGroup,
+                                                         static_cast<std::int64_t>(ur_seqn_value),
+                                                         used_volume_value,
+                                                         /*retransmission=*/attempt > 0);
+                    if (update_result.has_value()) {
+                        break;
+                    }
+                }
+                if (!update_result.has_value()) {
+                    // ADR-0668: the UPF has latched this crossing and will not report again until
+                    // the URR is re-armed, so giving up here stopped the session's charging for
+                    // good (238 of 448 sessions on the mastermind-007 run, after one timeout
+                    // each). Re-arm one octet above the reported usage instead: the next packet
+                    // triggers a new report, and the Update it causes carries the usage since.
+                    // No volume is granted on the CHF's behalf.
+                    spdlog::error("smf: Nchf_ConvergedCharging_Update for ChargingDataRef={} "
+                                  "failed after {} attempt(s); re-arming the URR at the next "
+                                  "packet so the usage is reported again",
+                                  info.charging_data_ref,
+                                  charging_update_retries + 1);
+                    perform_n4_session_modification_update_urr(pfcp_peer,
+                                                               info.upf_ip,
+                                                               info.up_seid,
+                                                               kUrrId,
+                                                               used_volume_value + 1,
+                                                               used_volume_value + 1);
+                    return;
+                }
+                if (!update_result->granted_total_volume_octets.has_value()) {
+                    return; // answered, nothing granted: no new quota to install
+                }
+                // ADR-0050 Stage 5: the new Volume Threshold/Volume Quota are computed relative to
+                // this report's own real cumulative Volume Measurement -- the same technique TS
+                // 29.244 §5.2.2.2.1 NOTE 3 itself describes for online charging -- rather than
+                // resetting to a fresh small window, and the same 90%/100% ratio Stage 1's Create
+                // URR already uses. The next crossing is where the newly re-authorized budget
+                // itself runs out, not an arbitrary new baseline.
+                const std::uint64_t new_grant = *update_result->granted_total_volume_octets;
+                const std::uint64_t new_quota = used_volume_value + new_grant;
+                const std::uint64_t new_threshold =
+                    used_volume_value +
+                    static_cast<std::uint64_t>(static_cast<double>(new_grant) * 0.9);
+                perform_n4_session_modification_update_urr(
+                    pfcp_peer, info.upf_ip, info.up_seid, kUrrId, new_threshold, new_quota);
+            });
+        if (!queued) {
+            spdlog::error("smf: charging update queue full, usage report UR-SEQN {} for "
+                          "ChargingDataRef={} not sent to the CHF",
+                          ur_seqn_value,
+                          info.charging_data_ref);
+        }
     });
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #107, ADR-0087): real Sx Node Report
@@ -2554,7 +3085,6 @@ int main() {
         pfcp_peer.send_fire_and_forget(sender, resp_pdu);
     });
 
-    smf::SmContextStore sm_contexts;
     // ADR-0525: UE IPv4 pools per DNN (TS 23.501 5.8.2.2.1), operator configuration.
     // ADR-0655: and the optional IPv6 prefix pools per DNN; absent, no DNN serves IPv6.
     smf::UeIpPool ue_ip_pool(
@@ -2604,6 +3134,21 @@ int main() {
     UpfEndpointStore upf_endpoint_store;
     // ADR-0201: Nsmf_EventExposure's subscription resource.
     smf::EventSubscriptionStore event_subs;
+    // ADR-0662: session events and the UPF_EVENT relay. The dispatcher is declared after
+    // everything its tasks use, so it is stopped and joined first.
+    sbi_core::http2::Client ee_client(sbi_core::http2::TlsConfig{
+        .cert_path = CERTS_DIR "/smf/cert.pem",
+        .key_path = CERTS_DIR "/smf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    });
+    sbi_core::OAuth2Client ee_disc_oauth(
+        ee_client, nrf_base_url + "/oauth2/token", smf_instance_id, "nnrf-disc", "NRF");
+    sbi_core::OAuth2Client ee_upf_oauth(
+        ee_client, nrf_base_url + "/oauth2/token", smf_instance_id, "nupf-ee", "UPF");
+    smf::ee::UpfLinks upf_links;
+    smf::ee::Dispatcher ee_dispatcher(1024);
+    EeDeps ee_deps{
+        ee_client, ee_disc_oauth, ee_upf_oauth, nrf_base_url, event_subs, upf_links, ee_dispatcher};
 
     auto meter = sbi_core::get_meter("smf");
     auto create_counter =
@@ -2755,6 +3300,7 @@ int main() {
          &smf_instance_id,
          &pfcp_peer,
          &cp_seid_sessions,
+         &dl_refs, // ADR-0660
          &nsacf_client,
          &nsacf_oauth,
          &nsacf_base_url,
@@ -3059,6 +3605,9 @@ int main() {
                                     // ADR-0655: the /64, released with the session too.
                                     {"ueIpv6Prefix", ue_ipv6_prefix_text},
                                     {"dnn", *body->dnn},
+                                    // ADR-0660: the N2 SM information of a later
+                                    // downlink-data N1N2MessageTransfer names the S-NSSAI.
+                                    {"sNssai", json(*body->sNssai)},
                                     {"smContextStatusUri", body->smContextStatusUri}});
             pcf_sm_policy_create_counter->Add(1);
 
@@ -3199,7 +3748,8 @@ int main() {
                 if (n4_result.has_value()) {
                     if (auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
                         (*stored)["upSeid"] = n4_result->up_seid;
-                        (*stored)["cpSeid"] = n4_result->cp_seid; // ADR-0464: LI CC-TF
+                        (*stored)["cpSeid"] = n4_result->cp_seid;        // ADR-0464: LI CC-TF
+                        dl_refs.put(n4_result->cp_seid, sm_context_ref); // ADR-0660
                         (*stored)["cpAddress"] = smf_node_address();
                         (*stored)["upfIp"] = *upf_ip;
                         // ADR-0328: whether establishment actually installed the session QER.
@@ -3456,12 +4006,15 @@ int main() {
                              amf_client,
                              smf_instance_id,
                              charging_data_invocation_seq,
+                             charging_update_queue,
                              li_poi,
                              *n4_session_deletion_counter,
                              *pcf_sm_policy_delete_counter,
                              *chf_charging_data_release_counter,
                              *release_command_counter,
-                             *release_completed_counter};
+                             *release_completed_counter,
+                             ee_deps,
+                             dl_refs};
 
     // ADR-0262: TS 28.552 clause 5.3.1.3-5, taken around the real handler.
     //
@@ -3488,7 +4041,8 @@ int main() {
          &nsacf_oauth,
          &nsacf_base_url,
          &li_poi,
-         &sm_contexts](const sbi_core::http2::Request& req) {
+         &sm_contexts,
+         &ee_deps](const sbi_core::http2::Request& req) {
             auto resp = create_sm_context_inner(req);
             if (resp.status == 401) {
                 return resp;
@@ -3558,6 +4112,13 @@ int main() {
             pdu_session_creation_req_counter->Add(
                 1, {{"plmn", plmn}, {"snssai", snssai}, {"reqType", req_type}});
             if (resp.status == 201) {
+                // ADR-0662: PDU_SES_EST and the UPF_EVENT relay for the new session.
+                if (const auto loc = resp.headers.find("location"); loc != resp.headers.end()) {
+                    const auto ref = loc->second.substr(loc->second.find_last_of('/') + 1);
+                    if (const auto stored = sm_contexts.get(ref); stored.has_value()) {
+                        on_session_established(ee_deps, smf::ee::session_info(ref, *stored));
+                    }
+                }
                 pdu_session_creation_succ_counter->Add(
                     1, {{"plmn", plmn}, {"snssai", snssai}, {"reqType", req_type}});
 
@@ -3646,6 +4207,50 @@ int main() {
     // ADR-0521 (REVIEW-5ae0ef1 SPEC-05): TS 29.512's callbacks are "{notificationUri}/update"
     // (SmPolicyUpdateNotification) and "{notificationUri}/terminate"
     // (SmPolicyControlTerminationRequestNotification); the bare notificationUri is not served.
+    // ADR-0660: the N1N2TransferFailure Notification (TS29518 callback onN1N2TransferFailure, POST
+    // to the n1n2FailureTxfNotifURI the SMF sent with the downlink-data N1N2MessageTransfer),
+    // e.g. cause UE_NOT_RESPONDING when paging timed out. The SMF takes TS 23.502 4.2.3.3 step 3c:
+    // the buffered data is discarded at the UPF and no further transfer is attempted until the UE
+    // is heard from again (Service Request).
+    server.add_route(
+        "POST",
+        std::string(kApiRoot) + "/sm-contexts/{smContextRef}/n1n2-failure",
+        [&sm_contexts, &pfcp_peer](const sbi_core::http2::Request& req) {
+            // No bearer check: a notification on a URI the SMF supplied itself (TS 33.501
+            // 13.4.1.0 exempts notifications), as for pcf-notify below.
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::N1N2MsgTxfrFailureNotification>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto ref = req.path_params.at("smContextRef");
+            auto ctx = sm_contexts.get(ref);
+            if (!ctx.has_value()) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No SM context " + ref, "CONTEXT_NOT_FOUND");
+            }
+            (*ctx)[smf::dl_paging::kPagingPendingKey] = false;
+            (*ctx)[smf::dl_paging::kUeUnreachableKey] = true;
+            sm_contexts.update(ref, *ctx);
+            if (!send_n4_modification(pfcp_peer,
+                                      *ctx,
+                                      smf::dl_paging::build_discard_ies(),
+                                      "Session Modification (N1N2 transfer failed, discard)")) {
+                spdlog::warn("smf: UPF did not accept discarding the buffered data for "
+                             "smContextRef {}",
+                             ref);
+            }
+            spdlog::info("smf: N1N2 transfer failure ({}) for smContextRef {}: buffered "
+                         "downlink data discarded",
+                         body->cause.value,
+                         ref);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/sm-contexts/{smContextRef}/pcf-notify/update",
@@ -3965,6 +4570,87 @@ int main() {
                     resp.status = 204;
                     return resp;
                 }
+            }
+
+            // ADR-0660, TS 23.502 4.2.6 steps 5-7 (AN release): upCnxState DEACTIVATED. Step 6a,
+            // N4 Session Modification "Buffering on": the downlink FAR buffers and the UPF
+            // reports the first downlink packet (steps 2a-3c of 4.2.3.3 take it from there).
+            if (body->upCnxState.has_value() &&
+                body->upCnxState->value == sbi_gen::UpCnxState::DEACTIVATED) {
+                auto ctx = *stored_ctx;
+                if (!send_n4_modification(pfcp_peer,
+                                          ctx,
+                                          smf::dl_paging::build_buffering_on_ies(),
+                                          "Session Modification (AN release, buffering on)")) {
+                    return sbi_core::http2::problem_response(
+                        500,
+                        "Internal Server Error",
+                        "The UPF did not accept the N4 Session Modification that turns "
+                        "downlink buffering on",
+                        "SYSTEM_FAILURE");
+                }
+                ctx[smf::dl_paging::kUpCnxStateKey] = sbi_gen::UpCnxState::DEACTIVATED;
+                ctx[smf::dl_paging::kPagingPendingKey] = false;
+                sm_contexts.update(sm_context_ref, ctx);
+                sbi_gen::SmContextUpdatedData updated{};
+                updated.upCnxState = sbi_gen::UpCnxState{};
+                updated.upCnxState->value = sbi_gen::UpCnxState::DEACTIVATED;
+                sbi_core::http2::Response resp;
+                resp.status = 200;
+                resp.headers.emplace("content-type", "application/json");
+                resp.body = json(updated).dump();
+                spdlog::info("smf: user plane of smContextRef {} deactivated, downlink buffering "
+                             "on at the UPF",
+                             sm_context_ref);
+                return resp;
+            }
+
+            // ADR-0660, TS 23.502 4.2.3.2 (Service Request), the SMF's answer to upCnxState
+            // ACTIVATING: the N2 SM information (PDU Session Resource Setup Request Transfer,
+            // with the UPF's N3 F-TEID) for the gNB. The gNB's PDU_RES_SETUP_RSP then moves the
+            // downlink FAR back to forwarding (install_downlink_far below), which releases the
+            // UPF's buffer.
+            if (body->upCnxState.has_value() &&
+                body->upCnxState->value == sbi_gen::UpCnxState::ACTIVATING) {
+                const auto setup_bytes = setup_request_transfer_from(*stored_ctx);
+                if (setup_bytes.empty()) {
+                    return sbi_core::http2::problem_response(
+                        500,
+                        "Internal Server Error",
+                        "No UPF N3 F-TEID on record -- cannot build the "
+                        "PDUSessionResourceSetupRequestTransfer",
+                        "SYSTEM_FAILURE");
+                }
+                auto ctx = *stored_ctx;
+                ctx[smf::dl_paging::kUpCnxStateKey] = sbi_gen::UpCnxState::ACTIVATING;
+                ctx[smf::dl_paging::kPagingPendingKey] = false;
+                ctx[smf::dl_paging::kUeUnreachableKey] = false;
+                sm_contexts.update(sm_context_ref, ctx);
+
+                sbi_gen::SmContextUpdatedData resp_data{};
+                resp_data.upCnxState = sbi_gen::UpCnxState{};
+                resp_data.upCnxState->value = sbi_gen::UpCnxState::ACTIVATING;
+                resp_data.n2SmInfoType = sbi_gen::N2SmInfoType{};
+                resp_data.n2SmInfoType->value = sbi_gen::N2SmInfoType::PDU_RES_SETUP_REQ;
+                sbi_gen::RefToBinaryData n2_info_ref{};
+                n2_info_ref.contentId = "n2SmInfo";
+                resp_data.n2SmInfo = n2_info_ref;
+                sbi_core::multipart::Part json_part;
+                json_part.content_type = "application/json";
+                json_part.body = json(resp_data).dump();
+                sbi_core::multipart::Part bin_part;
+                bin_part.content_type = "application/vnd.3gpp.ngap";
+                bin_part.content_id = "n2SmInfo";
+                bin_part.body.assign(setup_bytes.begin(), setup_bytes.end());
+                const auto encoded = sbi_core::multipart::encode({json_part, bin_part});
+                sbi_core::http2::Response resp;
+                resp.status = 200;
+                resp.headers.emplace("content-type", encoded.content_type_header);
+                resp.body = encoded.body;
+                spdlog::info("smf: user plane of smContextRef {} activating: N2 SM information "
+                             "returned to the AMF",
+                             sm_context_ref);
+                return resp;
             }
 
             // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #101, ADR-0092): real
@@ -4409,6 +5095,13 @@ int main() {
                     if (!downlink_match_from(*stored_ctx).session_qer_installed) {
                         record_session_qer_installed(sm_contexts, sm_context_ref);
                     }
+                    // ADR-0660: the downlink FAR forwards again; the user plane is active.
+                    if (auto ctx = sm_contexts.get(sm_context_ref);
+                        ctx.has_value() && ctx->contains(smf::dl_paging::kUpCnxStateKey)) {
+                        (*ctx)[smf::dl_paging::kUpCnxStateKey] = sbi_gen::UpCnxState::ACTIVATED;
+                        (*ctx)[smf::dl_paging::kPagingPendingKey] = false;
+                        sm_contexts.update(sm_context_ref, *ctx);
+                    }
                 } else {
                     spdlog::info("smf: {} carried no downlink endpoint -- acknowledged with no "
                                  "UPF change, which is what an absent OPTIONAL "
@@ -4850,16 +5543,27 @@ int main() {
     server.add_route(
         "POST",
         std::string(kEventExposureApiRoot) + "/subscriptions",
-        [&event_subs, &event_sub_create_counter](const sbi_core::http2::Request& req) {
+        [&event_subs, &event_sub_create_counter, &ee_deps, &sm_contexts](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::NsmfEventExposure>(req, err);
             if (!body.has_value()) {
                 return err;
             }
+            // ADR-0662: a UPF_EVENT subscription is relayed to the UPF of every live session it
+            // targets before it is acknowledged (TS 23.502 4.15.4.5.2 step 4).
+            if (const auto rejection = smf::ee::check_upf_event_subscription(json(*body))) {
+                return ee_rejection(*rejection);
+            }
             const auto sub_id = event_subs.create(*body);
-            event_sub_create_counter->Add(1);
             body->subId = sub_id;
             json j = *body;
+            event_subs.update(sub_id, j);
+            if (auto failure = relay_for_live_sessions(ee_deps, sm_contexts, sub_id, j)) {
+                event_subs.remove(sub_id);
+                return *failure;
+            }
+            event_sub_create_counter->Add(1);
             sbi_core::http2::Response resp;
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
@@ -4887,7 +5591,8 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kEventExposureApiRoot) + "/subscriptions/{subId}",
-        [&event_subs, &event_sub_replace_counter](const sbi_core::http2::Request& req) {
+        [&event_subs, &event_sub_replace_counter, &ee_deps, &sm_contexts](
+            const sbi_core::http2::Request& req) {
             const auto sub_id = req.path_params.at("subId");
             if (!event_subs.get(sub_id).has_value()) {
                 return sbi_core::http2::problem_response(
@@ -4899,28 +5604,38 @@ int main() {
                 return err;
             }
             body->subId = sub_id;
-            event_subs.update(sub_id, *body);
-            event_sub_replace_counter->Add(1);
             json j = *body;
+            // ADR-0662: the UPF subscriptions of the old subscription go; the new one is relayed
+            // afresh. A refused replacement leaves the subscription without UPF subscriptions.
+            if (const auto rejection = smf::ee::check_upf_event_subscription(j)) {
+                return ee_rejection(*rejection);
+            }
+            unsubscribe_upf(ee_deps, ee_deps.upf_links.take_subscription(sub_id));
+            event_subs.update(sub_id, j);
+            if (auto failure = relay_for_live_sessions(ee_deps, sm_contexts, sub_id, j)) {
+                return *failure;
+            }
+            event_sub_replace_counter->Add(1);
             return sbi_core::http2::Response::json(200, j.dump());
         });
 
-    server.add_route("DELETE",
-                     std::string(kEventExposureApiRoot) + "/subscriptions/{subId}",
-                     [&event_subs, &event_sub_delete_counter](const sbi_core::http2::Request& req) {
-                         const auto sub_id = req.path_params.at("subId");
-                         if (!event_subs.get(sub_id).has_value()) {
-                             return sbi_core::http2::problem_response(404,
-                                                                      "Not Found",
-                                                                      "No such subscription",
-                                                                      "SUBSCRIPTION_NOT_FOUND");
-                         }
-                         event_subs.remove(sub_id);
-                         event_sub_delete_counter->Add(1);
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
+    server.add_route(
+        "DELETE",
+        std::string(kEventExposureApiRoot) + "/subscriptions/{subId}",
+        [&event_subs, &event_sub_delete_counter, &ee_deps](const sbi_core::http2::Request& req) {
+            const auto sub_id = req.path_params.at("subId");
+            if (!event_subs.get(sub_id).has_value()) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No such subscription", "SUBSCRIPTION_NOT_FOUND");
+            }
+            event_subs.remove(sub_id);
+            // ADR-0662: and the UPF subscriptions made for it.
+            unsubscribe_upf(ee_deps, ee_deps.upf_links.take_subscription(sub_id));
+            event_sub_delete_counter->Add(1);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
 
     // ---- TS29542_Nsmf_NIDD.yaml (ADR-0201) ----
 
