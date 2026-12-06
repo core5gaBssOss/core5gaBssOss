@@ -172,6 +172,74 @@ bidirectional filters.
   - `nfs/smf/src/main.cpp` passes a syntax-only compile with the build's flags. The full SMF build
     and the other SMF integration tests run in CI.
 
+**Update 2026-12-06 (UPF part): service data flow PDRs inside a session.** The UPF now takes every
+Create PDR, Create URR and Create QER of a request, not only the first (TS 29.244 V19.6.0 7.5.2.2,
+7.5.2.4, 7.5.2.5), in `nfs/upf/src/sdf_classifier.{hpp,cpp}` (pure logic) and `main.cpp`:
+
+- A Create PDR carrying SDF Filter IEs (8.2.5) is an SDF PDR; the first Create PDR without one is
+  the session's default PDR, and the session's URR and QER are the first ones no SDF PDR references.
+  With no SDF PDR in the request every selection is the first IE, as before, so a single-PDR session
+  is handled byte for byte as it was.
+- CHID (8.2.3): an uplink SDF PDR whose F-TEID is a CH request with the same CHOOSE ID as the default
+  PDR gets the session's F-TEID, and a Created PDR of its own with it (Table 7.5.3.1-1: present when
+  the UP function was requested to allocate a local F-TEID for the PDR). The CHOOSE ID is read with
+  pfcp-core's `decode_f_teid_choose_id`.
+- Classification (5.2.1): per session, SDF rules sorted by precedence (lower value wins); only rules
+  with a precedence value below the default PDR's can match, since the default PDR matches every
+  packet. Uplink packets are matched with `pfcp_core::matches_uplink`, downlink with
+  `matches_downlink`, against the IPv4 5-tuple of the T-PDU.
+- Counting and reports: a matched packet counts against its SDF PDR's URR, not the session URR. A
+  threshold or quota crossing sends a Session Report Request with that URR ID (once each, as for the
+  session URR); Update URR with an SDF URR ID re-arms that URR; Session Deletion Response carries a
+  Usage Report for each SDF URR as well as the session URR.
+- Downlink: a G-PDU matched to an SDF PDR is sent with its QER's QFI in the PDU Session Container.
+- Gate Status (8.2.7) of the SDF PDR's QER is enforced: a packet matched to an SDF PDR whose QER
+  has that direction's gate closed is dropped and not counted, on every userspace path (the XDP
+  ring-buffer consumer and the N3 socket uplink, the TUN downlink) -- classified before it is
+  forwarded. The XDP program had already counted a dropped uplink T-PDU for the TEID; userspace
+  gives those octets back to the session URR too. This is what makes the SMF's fail-closed rule
+  work (an SDF flow charged online with no units granted by the CHF has both gates closed; the
+  SMF part of this ADR states its basis -- TS 32.290 is not in `specs/` here, so the UPF part does
+  not cite a clause). An Update QER with an SDF QER's ID updates that QER (its Gate Status and QFI), not
+  the session QER. An SDF Create QER without a decodable Gate Status (mandatory, Table 7.5.2.5-1) is
+  installed with both gates closed rather than left open.
+- The XDP program is unchanged: it keeps the per-TEID uplink counter, which therefore also counts
+  the SDF octets; userspace subtracts the uplink octets the SDF URRs took from it before checking or
+  reporting the session URR.
+
+What is enforced, and what is not (disclosed):
+
+- Classified: IPv4 only, on the userspace paths (the XDP ring-buffer consumer and the N3 socket for
+  the uplink, the TUN reader for the downlink). Not matched: IPv6 packets, ToS/traffic class, SPI,
+  flow label, ports of non-first IP fragments.
+- Not enforced per SDF PDR: the SDF QER's MBR, and any GBR (QFI and Gate Status are the SDF QER
+  fields used). The session QER's gates and uplink MBR (in XDP) still apply to every packet of the
+  TEID, voice included. A closed SDF gate is enforced in userspace, so a dropped uplink packet has
+  already crossed the XDP program (and its session MBR token bucket) before it is dropped.
+- The XDP program's own usage-report event for the session URR fires on the uncorrected per-TEID
+  count; userspace re-checks with the corrected count, so no early report is sent, but the kernel
+  event is consumed.
+- An uplink SDF PDR asking for an F-TEID of its own (CH without CHID, another CHOOSE ID, or an
+  uplink SDF PDR in a Session Modification) is not supported: one N3 tunnel per session. At
+  establishment it is logged and left out (no Created PDR); in a modification the request is
+  rejected rather than acknowledged with the PDR missing.
+- SDF URR reports reach the SMF only when the session also has a session URR (the report address is
+  stored with it). The SMF's voice sessions always carry one when charged online.
+- An Update QER with a QER ID that is neither an SDF QER nor the session's is still applied to the
+  session QER (unchanged; the session QER ID is not cross-checked).
+
+**Verified.** `tests/integration/test_upf_sdf_classifier.cpp` (in `upf_datapath_internal_tests`),
+8 tests, built from the Create PDR shape the SMF sends (`nfs/smf/src/pcc_flows.cpp`): parsing with
+CHID, the default PDR not being an SDF rule, voice matching both ways while other traffic falls to
+the default PDR, an SDF PDR below the default precedence never matching, per-URR threshold then
+quota once each with the kernel-counted uplink tracked, URR/QER parsing, the IPv4 5-tuple, and
+`AClosedSdfQerGateDropsThatFlowBothWays` (a Create QER with both gates closed: the voice flow is
+gate-closed both ways, other traffic is not, dropped kernel octets are given back, Update QER with
+the SDF QER ID reopens the uplink only). They fail without this change (the module and, for the
+gate test, `QerInfo::gate` / `Match::gate_closed` do not exist before it). Run locally under ASan and UBSan
+with the rest of `upf_datapath_internal_tests` (47 tests, all pass, g++ build of the target's sources); the `upf` binary's own sources were syntax-checked,
+not linked, locally (CI builds and links it). No end-to-end voice packet has been sent through the
+UPF yet: that is the test kit's job (phase 1, part C).
 **Update 2026-12-06, phase 2: per-call voice by network-requested PDU session modification.**
 
 **Chain** (TS 23.502 V19.9.0 4.3.3.2, trigger 1b):
@@ -224,7 +292,8 @@ bidirectional filters.
   default flow or by any existing flow. A repeated notification sends nothing for rules already
   installed or in flight.
 - **Uplink PDR.** It carries the session's own N3 F-TEID (`ulTeid`/`ulIpv4`), not CHOOSE:
-  CHOOSE/CHID belongs to establishment.
+  CHOOSE/CHID belongs to establishment. (Superseded 2026-12-06 by ADR-0750: TS 29.244 5.5.1 makes
+  the UPF reject a CP-provided F-TEID, so a modification adds no uplink SDF PDR.)
 - **URR.** Created only when the flow's rating group already has a grant (`grantedByRg`), the same
   rule as establishment.
 - **State.** `pendingSdfFlows` holds the flows from step 3b until step 7; the accepted flows then
@@ -300,3 +369,9 @@ https://github.com/core5gaBssOss/UERANSIM (AGPL-3.0, public), branch
 
 It is built, but it has not been run against this core. No end-to-end voice call over the
 modification path has been made yet. ADR-0747 lists the disclosed gaps.
+
+Update 2026-12-06: the first end-to-end run (mastermindAI, patched UERANSIM, ADR-0747) carried the
+phase 2 MODIFICATION COMMAND to the UE and the COMPLETE back to the SMF, after ADR-0749 fixed two AMF
+defects it found. Open: the SMF's 500 on PDU_RES_MOD_RSP (the voice flow is not installed on the UPF).
+Update 2026-12-06 (ADR-0750): the phase 2 N4 modification installs only the downlink SDF PDR, QER and
+URR; uplink voice of a mid-session call stays on the default uplink PDR until Traffic Endpoints.

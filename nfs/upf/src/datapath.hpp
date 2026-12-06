@@ -25,6 +25,7 @@
 // this stage existed.
 
 #include "measurements.hpp"
+#include "sdf_classifier.hpp"
 #include "usage_meter.hpp"
 
 namespace upf {
@@ -164,6 +165,20 @@ public:
     void set_downlink_qfi(std::uint32_t teid, std::uint8_t qfi);
 
     // ADR-0654: the TS 28.552 N3/N6 measurements counted so far (measurements.hpp). Thread-safe.
+    // ADR-0745: service data flow PDRs inside a session (the IMS voice media PDR). The PFCP
+    // handlers install rules, QER QFIs and SDF URRs here; the userspace packet paths classify
+    // every uplink T-PDU (the XDP ring-buffer consumer and the N3 socket) and every downlink packet
+    // against them, count matched octets against the SDF URR instead of the session URR, and mark
+    // a matched downlink G-PDU with the SDF PDR's QER QFI. A crossing of an SDF URR's threshold or
+    // quota is reported through the handler below (TS 29.244 7.5.8 Session Report Request).
+    using SdfUsageReportHandler =
+        std::function<void(std::uint32_t teid, const sdf::Crossing& crossing)>;
+    void set_sdf_usage_report_handler(SdfUsageReportHandler handler);
+    sdf::Classifier& sdf_classifier();
+    // The final volume of each SDF URR of the session, and forgets its SDF state. Call after
+    // remove_teid (which needs the SDF octets to correct the session URR's kernel count).
+    std::vector<std::pair<std::uint32_t, usage::Volumes>> remove_sdf(std::uint32_t teid);
+
     meas::Snapshot measurements() const;
     // ADR-0661: the session's URR volumes so far (Total, Uplink, Downlink in octets), the sum
     // remove_teid would report, without removing anything. std::nullopt when the session has no
