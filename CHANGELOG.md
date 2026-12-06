@@ -15,6 +15,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   on the job's own Docker network (`scripts/ci/run-in-job-network.sh`): a private loopback for the
   NFs the tests spawn, and loopback forwarders (`scripts/ci/loopback_forward.py`) to the service
   containers, which no longer publish host ports. Writers of the shared caches take a flock.
+- pfcp-core: the SDF Filter IE (TS 29.244 8.2.5) and a parser and matcher for its Flow Description
+  (an RFC 6733 IPFilterRule), so a PDR can detect one service data flow such as a voice media
+  flow. The first part of voice over an IMS PDU session; forms outside the 3GPP subset are refused
+  ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
 - Every release is now qualified by a UERANSIM end-to-end run: 100,000 provisioned subscribers and
   10M CDRs. The first run reached 10,008,711 CDRs with 0 sequence gaps, at about 285 CDR/s on one
   laptop. The README has the measured results and what they do not show
