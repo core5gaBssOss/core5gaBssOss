@@ -2812,20 +2812,10 @@ std::optional<std::string> finish_pcc_modification(smf::PfcpPeer& pfcp_peer,
         sm_contexts.update(ref, *ctx);
         return std::nullopt;
     }
-    const auto ul_ipv4 = ctx->value("ulIpv4", std::vector<std::uint8_t>{});
-    if (!ctx->contains("ulTeid") || ul_ipv4.size() != 4) {
-        sm_contexts.update(ref, *ctx);
-        return std::string("no N3 uplink F-TEID on record for the new SDF PDRs");
-    }
-    std::array<std::uint8_t, 4> n3{};
-    std::copy(ul_ipv4.begin(), ul_ipv4.end(), n3.begin());
+    // ADR-0750: downlink SDF PDRs only, so no N3 uplink F-TEID is needed here.
     const auto granted = granted_by_rg_from(*ctx);
     const auto ies = smf::modification::n4_modification_ies(
-        accepted,
-        ctx->at("ulTeid").get<std::uint32_t>(),
-        n3,
-        smf::UeIpPool::parse(ctx->value("ueIpv4", std::string{})),
-        granted);
+        accepted, smf::UeIpPool::parse(ctx->value("ueIpv4", std::string{})), granted);
     if (!send_n4_modification(pfcp_peer, *ctx, ies, "Session Modification (new SDF QoS flows)")) {
         sm_contexts.update(ref, *ctx);
         return std::string("the UPF did not accept the new SDF flows' PDRs/QERs");
@@ -5550,6 +5540,10 @@ int main() {
                     if (const auto error = finish_pcc_modification(
                             pfcp_peer, sm_contexts, sm_context_ref, mod_accepted_qfis);
                         error.has_value()) {
+                        // ADR-0750: say why, so a 500 here is diagnosable from the SMF log.
+                        spdlog::warn("smf: new SDF QoS flows for smContextRef {} not installed: {}",
+                                     sm_context_ref,
+                                     *error);
                         return sbi_core::http2::problem_response(
                             500, "Internal Server Error", *error, "SYSTEM_FAILURE");
                     }

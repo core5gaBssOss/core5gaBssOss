@@ -75,16 +75,17 @@ tl::expected<Plan, std::string> plan_added_flows(const std::vector<smf::pcc::Sdf
                                                  std::uint8_t pdu_session_id);
 
 // TS 23.502 4.3.3.2 step 8's N4 Session Modification IEs (TS 29.244 7.5.4) for the flows the AN
-// accepted. Per flow: a Create PDR uplink (PDI: Source Interface Access, the session's own N3
-// F-TEID -- not CHOOSE, which belongs to establishment -- the UE address, the SDF Filters, the
-// QFI) and a Create PDR downlink (Source Interface Core, UE address as destination, SDF Filters),
-// both onto the session's existing uplink/downlink FARs; a Create QER (gate open, MBR, QFI); a
-// Create URR only for a flow whose rating group already holds a grant (`granted_octets`, the
+// accepted. Per flow: a Create PDR downlink (Source Interface Core, UE address as destination, SDF
+// Filters) onto the session's existing downlink FAR; a Create QER (gate open, MBR, QFI); a Create
+// URR only for a flow whose rating group already holds a grant (`granted_octets`, the
 // "grantedByRg" of establishment), the same rule as pcc_flows' establishment IEs.
+// ADR-0750: NO uplink SDF PDR. Its PDI would need the session's N3 F-TEID, and TS 29.244 V19.6.0
+// 5.5.1 makes the UP function reject a CP-provided F-TEID; a CHOOSE ID (5.5.3) only spans one
+// request. Uplink packets of the flow stay on the session's default uplink PDR, so their octets are
+// counted on the session's rating group, not the flow's (disclosed; Traffic Endpoints, 5.5.3, are
+// the follow-up).
 std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
-                    std::uint32_t ul_teid,
-                    std::array<std::uint8_t, 4> ul_ipv4,
                     std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
                     const std::map<std::int64_t, std::uint64_t>& granted_octets);
 
