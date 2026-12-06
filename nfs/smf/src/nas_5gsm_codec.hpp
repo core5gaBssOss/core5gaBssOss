@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "pfcp_core/sdf_filter.hpp"
+
 // Minimal TS 24.501 5GSM (Session Management) NAS codec, SMF's side of the PDU Session
 // Establishment procedure (TS 23.502 §4.3.2.2.1 steps 5-11). SMF is the only NF in this project
 // that decodes/encodes real 5GSM content -- AMF deliberately stays opaque to it (see
@@ -142,5 +144,58 @@ std::optional<SmHeader> decode_sm_header(const std::vector<std::uint8_t>& bytes)
 // no Access type: single-access sessions only).
 std::vector<std::uint8_t>
 encode_release_command(std::uint8_t pdu_session_id, std::uint8_t pti, std::uint8_t sm_cause);
+
+// ADR-0745 phase 1: a dedicated QoS rule and its QoS flow, for the voice PCC rule of an IMS PDU
+// session, signalled to the UE in the PDU Session Establishment Accept next to the default rule.
+//
+// TS 24.501 V19.8.0 9.11.4.13 QoS rule: identifier, length, [operation code | DQR | number of
+// packet filters], packet filters ([spare | direction | identifier], length, components),
+// precedence, [spare | segregation | QFI]. Packet filter components (Table 9.11.4.13.1, read from
+// the spec): 0x10 IPv4 remote address (address + mask), 0x30 protocol identifier, 0x40 single
+// local port, 0x41 local port range, 0x50 single remote port, 0x51 remote port range. "Local" is
+// the UE, "remote" the other end, so an IPFilterRule written as for downlink (source = remote,
+// destination = the UE, ADR-0745) maps its source to the remote components and its destination
+// ports to the local ones; "assigned" (the UE's own address) needs no component.
+struct QosRule {
+    std::uint8_t id = 0;
+    std::uint8_t precedence = 0;
+    std::uint8_t qfi = 0;
+    bool default_rule = false; // DQR
+    // Packet filter direction (9.11.4.13): 1 downlink only, 2 uplink only, 3 bidirectional.
+    std::uint8_t direction = 3;
+    std::vector<pfcp_core::IpFilterRule> filters; // at most 15 (4-bit count)
+};
+
+// TS 24.501 9.11.4.12 QoS flow description, "create new QoS flow description" with the parameter
+// list (E bit 1): 5QI (01H) and, for a GBR flow, GFBR/MFBR uplink/downlink (02H-05H), each a unit
+// octet (01H = multiples of 1 Kbps) and a two-octet value.
+struct QosFlowDescription {
+    std::uint8_t qfi = 0;
+    std::uint8_t five_qi = 0;
+    std::optional<std::uint32_t> gfbr_ul_kbps;
+    std::optional<std::uint32_t> gfbr_dl_kbps;
+    std::optional<std::uint32_t> mfbr_ul_kbps;
+    std::optional<std::uint32_t> mfbr_dl_kbps;
+};
+
+// The bytes of one QoS rule, or std::nullopt when it cannot be expressed: more than 15 filters, a
+// filter with more than one port range on one side (one component of each type per filter), or
+// a rate above 65535 Kbps (beyond one unit-1 value; not needed by this build's voice rule).
+std::optional<std::vector<std::uint8_t>> encode_qos_rule(const QosRule& rule);
+std::optional<std::vector<std::uint8_t>> encode_qos_flow_description(const QosFlowDescription& d);
+
+// The Accept above, plus `extra_rules` after the default rule in Authorized QoS rules and
+// `flow_descriptions` as Authorized QoS flow descriptions (Table 8.3.2.1.1, IEI 0x79, TLV-E,
+// after the PDU address). std::nullopt if an extra rule or description cannot be encoded.
+std::optional<std::vector<std::uint8_t>>
+encode_establishment_accept(std::uint8_t pdu_session_id,
+                            std::uint8_t pti,
+                            const std::string& session_ambr_uplink,
+                            const std::string& session_ambr_downlink,
+                            std::uint8_t qfi,
+                            const PduAddress& address,
+                            std::optional<std::uint8_t> sm_cause,
+                            const std::vector<QosRule>& extra_rules,
+                            const std::vector<QosFlowDescription>& flow_descriptions);
 
 } // namespace smf::nas5gsm

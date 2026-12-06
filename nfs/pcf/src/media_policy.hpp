@@ -1,0 +1,51 @@
+#pragma once
+
+// ADR-0745 phase 2: the PCC rules the PCF derives from an N5 AF session (Npcf_PolicyAuthorization
+// Create, TS29514_Npcf_PolicyAuthorization.yaml AppSessionContextReqData.medComponents), pushed
+// to the SMF as an SM policy update (TS 23.502 4.16.5.2, then 4.3.3.2 trigger 1b).
+//
+// NOT the TS 29.513 mapping. TS 29.513 (Policy and Charging Control signalling flows and QoS
+// parameter mapping) is not in this repository, so the media-to-QoS mapping is OPERATOR DATA:
+// config/pcf.json `media_component_policies`, one entry per MediaType (TS 29.514 enum: AUDIO,
+// VIDEO, ...) with the QosData and ChargingData the PCF puts in the rule and the rule's
+// precedence and flowDirection. What the AF request does supply: the service data flow filters
+// (each MediaSubComponent's fDescs) and the component number (medCompN). Not used: marBw*/mirBw*,
+// codecs, flowUsage, fStatus -- the template's values stand instead (disclosed in the ADR).
+//
+// Rule ids: PCC rule "af-<appSessionId>-<medCompN>", its QosData "<rule>-qos", its ChargingData
+// "<rule>-chg" -- unique per AF session and component, so a second call never reuses the first's.
+
+#include <nlohmann/json.hpp>
+
+#include <map>
+#include <string>
+#include <tl/expected.hpp>
+
+namespace pcf::media_policy {
+
+struct Template {
+    int precedence = 0;
+    std::string flow_direction; // TS 29.512 FlowDirection
+    nlohmann::json qos_data;    // QosData without qosId
+    nlohmann::json charging;    // ChargingData without chgId; null when not charged per rule
+};
+using Templates = std::map<std::string, Template>; // keyed by MediaType
+
+// config["media_component_policies"]; an empty map when the key is absent.
+tl::expected<Templates, std::string> parse(const nlohmann::json& config);
+
+// The SmPolicyDecision fragment {pccRules, qosDecs, chgDecs} for the media components of
+// `asc_req_data` whose medType has a template; an empty object when none has. An error when a
+// matching component carries no flow description (an SDF needs one).
+tl::expected<nlohmann::json, std::string> decision_for(const Templates& templates,
+                                                       const std::string& app_session_id,
+                                                       const nlohmann::json& asc_req_data);
+
+// The AF's flow description in this project's SDF filter form (libs/pfcp-core sdf_filter.hpp,
+// TS 24.501 8.2.5 "as for downlink"): remote end as source, the UE as destination written
+// "assigned". A filter written for the uplink (source = `ue_ipv4`) is flipped, so an AF's
+// uplink/downlink pair of one flow becomes one filter (deduplicated in decision_for). A filter
+// with neither end at `ue_ipv4` is returned unchanged (and the SMF will refuse it).
+std::string normalize_flow_description(const std::string& description, const std::string& ue_ipv4);
+
+} // namespace pcf::media_policy

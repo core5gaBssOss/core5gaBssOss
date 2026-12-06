@@ -4509,6 +4509,207 @@
           "type": "string"
         }
       }
+    },
+    "dnn_policy_decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dnn": {
+            "type": "string"
+          },
+          "smPolicyDecision": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "pccRules": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ims-voice-media": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "pccRuleId": {
+                        "type": "string"
+                      },
+                      "precedence": {
+                        "type": "integer"
+                      },
+                      "flowInfos": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "flowDescription": {
+                              "type": "string"
+                            },
+                            "flowDirection": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "refQosData": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "refChgData": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "qosDecs": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "qos-voice": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "qosId": {
+                        "type": "string"
+                      },
+                      "5qi": {
+                        "type": "integer"
+                      },
+                      "gbrUl": {
+                        "type": "string"
+                      },
+                      "gbrDl": {
+                        "type": "string"
+                      },
+                      "maxbrUl": {
+                        "type": "string"
+                      },
+                      "maxbrDl": {
+                        "type": "string"
+                      },
+                      "arp": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "priorityLevel": {
+                            "type": "integer"
+                          },
+                          "preemptCap": {
+                            "type": "string"
+                          },
+                          "preemptVuln": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "chgDecs": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "chg-voice": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "chgId": {
+                        "type": "string"
+                      },
+                      "ratingGroup": {
+                        "type": "integer"
+                      },
+                      "online": {
+                        "type": "boolean"
+                      },
+                      "meteringMethod": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "media_component_policies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "medType": {
+            "type": "string"
+          },
+          "precedence": {
+            "type": "integer"
+          },
+          "flowDirection": {
+            "type": "string"
+          },
+          "qosData": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "5qi": {
+                "type": "integer"
+              },
+              "gbrUl": {
+                "type": "string"
+              },
+              "gbrDl": {
+                "type": "string"
+              },
+              "maxbrUl": {
+                "type": "string"
+              },
+              "maxbrDl": {
+                "type": "string"
+              },
+              "arp": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "priorityLevel": {
+                    "type": "integer"
+                  },
+                  "preemptCap": {
+                    "type": "string"
+                  },
+                  "preemptVuln": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "chargingData": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ratingGroup": {
+                "type": "integer"
+              },
+              "online": {
+                "type": "boolean"
+              },
+              "meteringMethod": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "required": [
@@ -4529,6 +4730,20 @@
   "x-review": [
     "policy_counter_actions[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "v2x_pc5_qos_flows[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "ue_policy_plmn: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "ue_policy_plmn: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[].smPolicyDecision: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[].smPolicyDecision.pccRules: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[].smPolicyDecision.pccRules.ims-voice-media: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[].smPolicyDecision.pccRules.ims-voice-media.flowInfos[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[].smPolicyDecision.qosDecs: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[].smPolicyDecision.qosDecs.qos-voice: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[].smPolicyDecision.qosDecs.qos-voice.arp: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[].smPolicyDecision.chgDecs: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "dnn_policy_decisions[].smPolicyDecision.chgDecs.chg-voice: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "media_component_policies[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "media_component_policies[].qosData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "media_component_policies[].qosData.arp: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "media_component_policies[].chargingData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

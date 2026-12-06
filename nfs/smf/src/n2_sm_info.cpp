@@ -7,6 +7,7 @@
 
 extern "C" {
 #include <AllocationAndRetentionPriority.h>
+#include <GBR-QosInformation.h>
 #include <GTPTunnel.h>
 #include <NonDynamic5QIDescriptor.h>
 #include <PDUSessionAggregateMaximumBitRate.h>
@@ -84,25 +85,54 @@ std::vector<std::uint8_t> encode_setup_request_transfer(const SetupRequestTransf
         ::ngap::make_ie(kIdPduSessionType, Criticality_reject, &asn_DEF_PDUSessionType, &pdu_type));
 
     QosFlowSetupRequestList_t qos_list{};
-    auto* qos_item =
-        static_cast<QosFlowSetupRequestItem_t*>(std::calloc(1, sizeof(QosFlowSetupRequestItem_t)));
-    qos_item->qosFlowIdentifier = in.flow.qfi & 0x3F;
-    auto& qos_params = ::ngap::ensure(qos_item->qosFlowLevelQosParameters);
-    auto& qos_characteristics = ::ngap::ensure(qos_params.qosCharacteristics);
-    qos_characteristics.present = QosCharacteristics_PR_nonDynamic5QI;
-    auto* non_dynamic =
-        static_cast<NonDynamic5QIDescriptor_t*>(std::calloc(1, sizeof(NonDynamic5QIDescriptor_t)));
-    non_dynamic->fiveQI = in.flow.five_qi;
-    qos_characteristics.choice.nonDynamic5QI = non_dynamic;
-    auto& arp = ::ngap::ensure(qos_params.allocationAndRetentionPriority);
-    arp.priorityLevelARP = in.flow.arp_priority_level;
-    arp.pre_emptionCapability = in.flow.arp_may_trigger_pre_emption
-                                    ? Pre_emptionCapability_may_trigger_pre_emption
-                                    : Pre_emptionCapability_shall_not_trigger_pre_emption;
-    arp.pre_emptionVulnerability = in.flow.arp_pre_emptable
-                                       ? Pre_emptionVulnerability_pre_emptable
-                                       : Pre_emptionVulnerability_not_pre_emptable;
-    ASN_SEQUENCE_ADD(&qos_list.list, qos_item);
+    bool encoded = true;
+    const auto add_flow = [&qos_list, &encoded](const QosFlowSetup& flow) {
+        auto* qos_item = static_cast<QosFlowSetupRequestItem_t*>(
+            std::calloc(1, sizeof(QosFlowSetupRequestItem_t)));
+        qos_item->qosFlowIdentifier = flow.qfi & 0x3F;
+        auto& qos_params = ::ngap::ensure(qos_item->qosFlowLevelQosParameters);
+        auto& qos_characteristics = ::ngap::ensure(qos_params.qosCharacteristics);
+        qos_characteristics.present = QosCharacteristics_PR_nonDynamic5QI;
+        auto* non_dynamic = static_cast<NonDynamic5QIDescriptor_t*>(
+            std::calloc(1, sizeof(NonDynamic5QIDescriptor_t)));
+        non_dynamic->fiveQI = flow.five_qi;
+        qos_characteristics.choice.nonDynamic5QI = non_dynamic;
+        auto& arp = ::ngap::ensure(qos_params.allocationAndRetentionPriority);
+        arp.priorityLevelARP = flow.arp_priority_level;
+        arp.pre_emptionCapability = flow.arp_may_trigger_pre_emption
+                                        ? Pre_emptionCapability_may_trigger_pre_emption
+                                        : Pre_emptionCapability_shall_not_trigger_pre_emption;
+        arp.pre_emptionVulnerability = flow.arp_pre_emptable
+                                           ? Pre_emptionVulnerability_pre_emptable
+                                           : Pre_emptionVulnerability_not_pre_emptable;
+        // ADR-0745: a GBR flow (the 5QI 1 voice flow) carries GBR QoS Flow Information (9.3.1.10).
+        // Without it "the NG-RAN node shall report the establishment of the corresponding QoS
+        // flow as failed" (TS 38.413 V19.4.0 8.2.1.4, abnormal conditions).
+        if (flow.gbr.has_value()) {
+            auto* gbr =
+                static_cast<GBR_QosInformation_t*>(std::calloc(1, sizeof(GBR_QosInformation_t)));
+            qos_params.gBR_QosInformation = gbr;
+            const auto set = [&encoded](BitRate_t& field, std::uint64_t bps) {
+                if (asn_ulong2INTEGER(&field, static_cast<unsigned long>(bps)) != 0) {
+                    encoded = false;
+                }
+            };
+            set(gbr->maximumFlowBitRateDL, flow.gbr->mfbr_dl_bps);
+            set(gbr->maximumFlowBitRateUL, flow.gbr->mfbr_ul_bps);
+            set(gbr->guaranteedFlowBitRateDL, flow.gbr->gfbr_dl_bps);
+            set(gbr->guaranteedFlowBitRateUL, flow.gbr->gfbr_ul_bps);
+        }
+        ASN_SEQUENCE_ADD(&qos_list.list, qos_item);
+    };
+    add_flow(in.flow);
+    for (const auto& flow : in.extra_flows) {
+        add_flow(flow);
+    }
+    if (!encoded) {
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_QosFlowSetupRequestList, &qos_list);
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceSetupRequestTransfer, &transfer);
+        return {};
+    }
     ::ngap::add_ie(transfer.protocolIEs,
                    ::ngap::make_ie(kIdQosFlowSetupRequestList,
                                    Criticality_reject,

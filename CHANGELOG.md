@@ -10,6 +10,15 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Voice test kit (ADR-0745 phase 1): a second UERANSIM PDU session on DNN `ims` (`simulators/ransim/config/ue.yaml`) and its SMF pool 10.46.0.0/16; `tools/voice-rtp/rtp_voice.py`, RTP-like media (12-octet RTP header, 160-octet PCMU-silence payload every 20 ms to port 5004; simulated, no SIP/IMS signalling) with an echoing N6-side sink; `scripts/e2e-voice/seed-voice-data-offering.sh`, a LAB offering pricing RG 1 data and RG 2 voice media by volume plus large per-SUPI balances; `scripts/e2e-voice/pilot.sh`, N UEs with data and voice, then CDRs per rating group.
+- Voice phase 2, per-call QoS: an N5 AF session (Npcf_PolicyAuthorization) makes the PCF
+  build a PCC rule per media component from operator templates (`media_component_policies`
+  in `config/pcf.json`) and push it to the SMF. The SMF runs a network-requested PDU session
+  modification (TS 23.502 4.3.3.2): the PDU SESSION MODIFICATION COMMAND and the PDU Session
+  Resource Modify Request Transfer through the AMF, the NGAP PDU SESSION RESOURCE MODIFY
+  REQUEST/RESPONSE, then the N4 SDF PDRs, QER and URR for the QoS flows the gNB accepted.
+  Stock UERANSIM does not handle the modification; the patch plan waits for a decision
+  ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
 - CI: the self-hosted `build` and `lint` jobs use 8 compile jobs on runners with 28 GiB or more;
   `sanitize` stays at 4 (ADR-0748).
 - CI: one machine can run several jobs at once (ADR-0746). The Test steps run ctest in a container
@@ -20,6 +29,22 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   (an RFC 6733 IPFilterRule), so a PDR can detect one service data flow such as a voice media
   flow. The first part of voice over an IMS PDU session; forms outside the 3GPP subset are refused
   ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
+- UPF: service data flow PDRs inside a session (the voice media PDR next to the default PDR). Every
+  Create PDR/URR/QER is decoded; PDRs with the same CHOOSE ID share the session's F-TEID (TS 29.244
+  8.2.3); packets are classified by PDR precedence against the SDF filters; each SDF URR is counted
+  and reported (threshold, quota, deletion) under its own URR ID, and matched downlink G-PDUs carry
+  the SDF QER's QFI; a closed SDF QER gate drops that flow's packets uncounted (the SMF's fail-closed
+  rule when the CHF granted no units). IPv4 only; the SDF QER's MBR is not enforced
+  ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
+- PCF: PCC rules per DNN from configuration (`dnn_policy_decisions` in `config/pcf.json`). An SM
+  policy for DNN `ims` carries the voice media rule, its 5QI 1 QoS decision and its own rating
+  group (2), in the TS 29.512 shapes. A bad entry stops the PCF at startup (ADR-0745).
+- SMF: PCC rules with service data flows are installed (ADR-0745). For the IMS voice rule the SMF
+  adds a second QoS flow (5QI 1, GBR) to the NAS Accept and the N2 PDU Session Resource Setup;
+  on N4 an uplink and a downlink PDR with the SDF filters, a QER, and a URR for the rule's rating
+  group, all on the session's one N3 tunnel (F-TEID CHOOSE ID). The CHF Create asks for units per
+  rating group; usage reports and the final Release are charged to the URR's own rating group. An
+  online flow the CHF gave no units has its gate closed rather than pass uncounted.
 - Every release is now qualified by a UERANSIM end-to-end run: 100,000 provisioned subscribers and
   10M CDRs. The first run reached 10,008,711 CDRs with 0 sequence gaps, at about 285 CDR/s on one
   laptop. The README has the measured results and what they do not show
@@ -111,6 +136,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- AMF: a UE already holding a PDU session can establish another one (TS 24.501 5.4.5.2.3), so the
+  IMS session of the voice pilot comes up next to the internet session; uplink NAS messages are
+  checked against the COUNT estimated from their sequence number (TS 24.501 4.4.3.1), so one
+  unprocessed uplink message no longer breaks every later one (ADR-0749).
+- SMF: a voice call added to a running session (ADR-0745 phase 2) is installed on the UPF again; the
+  N4 modification carries only the downlink SDF PDR, QER and URR, because the UPF rejects a
+  CP-provided F-TEID (TS 29.244 5.5.1). Uplink voice of such a call is rated on the session's rating
+  group until Traffic Endpoints (ADR-0750).
 - UPF: the XDP datapath holds 262,144 sessions instead of 64, so beyond 64 UEs sessions are
   measured and charged again; its packet and usage-report ring buffers are larger. A packet that
   crosses both the Volume Threshold and the Volume Quota now produces one usage report, not a

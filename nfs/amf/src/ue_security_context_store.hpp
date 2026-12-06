@@ -80,6 +80,10 @@ public:
     // ChargingDataStore::add_reserved's own atomic counter.
     std::uint32_t next_uplink_count(std::uint32_t tmsi);
     std::uint32_t next_downlink_count(std::uint32_t tmsi);
+    // ADR-0749: raises the stored uplink COUNT to `next` if it is lower (a Service Request whose
+    // estimated COUNT, TS 24.501 4.4.3.1, is ahead of the stored one). Read then write: two Service
+    // Requests for one TMSI at once are not expected (one NAS signalling connection per UE).
+    void advance_uplink_count(std::uint32_t tmsi, std::uint32_t next);
 
     void remove(std::uint32_t tmsi);
 
