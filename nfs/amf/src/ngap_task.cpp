@@ -933,7 +933,12 @@ void handle_service_request(ngap_core::SctpSocket& assoc,
     // ServiceRequest reconnect still runs its real NAS/NGAP/SMF-release procedure correctly, it
     // just reports no gUTI in its own LI xIRIs (SUPI is still present).
     auth_state.tmsi = *tmsi;
-    auth_state.next_uplink_count = uplink_count + 1;
+    // ADR-0749: the COUNT estimated from the message's sequence number (TS 24.501 4.4.3.1), which
+    // is ahead of the store's when the UE sent uplink messages the store never counted.
+    auth_state.next_uplink_count = info->uplink_count + 1;
+    if (info->uplink_count != uplink_count) {
+        ue_security_contexts.advance_uplink_count(*tmsi, info->uplink_count + 1);
+    }
 
     if (info->uplink_data_status.has_value() && *info->uplink_data_status != 0) {
         spdlog::warn("amf-ngap: ServiceRequest for SUPI {} reports uplinkDataStatus={:#06x} (PDU "
@@ -2048,7 +2053,7 @@ void handle_uplink_nas_transport_registration_complete(const PeerEndpoints& peer
     // ADR-0486: SecurityModeComplete=0 and RegistrationComplete=1 are consumed; from here the
     // uplink COUNT is tracked rather than fixed, because an SMS (any number of them) may now
     // precede the PDU Session Establishment Request.
-    auth_state.next_uplink_count = 2;
+    auth_state.next_uplink_count = outcome->uplink_count + 1; // ADR-0749: 2 unless the UE skipped
 
     // Register this UE's live association so a later Namf_Communication N1N2MessageTransfer call
     // (arriving on the SBI HTTP/2 server's thread, from SMF once it has a real PDU Session
@@ -2185,7 +2190,7 @@ bool try_relay_uplink_sms(const PeerEndpoints& peers,
     if (!ul.has_value() || !ul->mac_valid || ul->payload_container_type != 0x02) {
         return false;
     }
-    auth_state.next_uplink_count += 1;
+    auth_state.next_uplink_count = ul->uplink_count + 1; // ADR-0749: the estimated COUNT
     if (!auth_state.sms_allowed || peers.smsf_base.empty()) {
         spdlog::warn("amf-ngap: UL NAS TRANSPORT (SMS) from SUPI {} but SMS over NAS was not "
                      "allowed at registration -- dropped",
@@ -2265,7 +2270,7 @@ bool try_relay_uplink_sm(const PeerEndpoints& peers,
         !ctx->at("smContextRefs").contains(psi)) {
         return false;
     }
-    auth_state.next_uplink_count += 1;
+    auth_state.next_uplink_count = ul->uplink_count + 1; // ADR-0749: the estimated COUNT
     const auto sm_context_ref = ctx->at("smContextRefs").at(psi).get<std::string>();
 
     const auto token = smf_oauth.get_bearer_token();
@@ -2341,6 +2346,36 @@ bool try_relay_uplink_sm(const PeerEndpoints& peers,
     return true;
 }
 
+// ADR-0749: TS 24.501 V19.8.0 5.4.5.2.3 a) 1) iii) -- an UL NAS TRANSPORT carrying N1 SM
+// information with Request type "initial request" (9.11.3.47, value 1) for a PDU session ID the
+// AMF holds no routing context for starts a further PDU session: the AMF selects an SMF and
+// forwards it (TS 23.502 V19.9.0 4.3.2.2.1, a UE-requested PDU Session Establishment in
+// RM-REGISTERED, the same procedure as the first session). Until ADR-0749 only the first session
+// after registration was handled, so a UE with a data and an IMS session never got the second.
+// Not handled, disclosed: "initial request" for a PDU session ID the AMF already holds (abnormal
+// case, 5.4.5.2.5), and the other request types (existing PDU session, emergency, MA PDU).
+bool is_additional_pdu_session_request(const UeAuthState& auth_state,
+                                       UeContextStore& ue_contexts,
+                                       const InitiatingMessage_t& msg) {
+    if (!auth_state.knas_int.has_value() || !auth_state.knas_enc.has_value()) {
+        return false;
+    }
+    const auto nas = extract_uplink_nas_pdu(msg);
+    if (!nas.has_value()) {
+        return false;
+    }
+    constexpr std::uint8_t kRequestTypeInitialRequest = 0x01;
+    const auto ul = amf::nas::decode_ul_nas_transport(
+        *auth_state.knas_int, *auth_state.knas_enc, auth_state.next_uplink_count, *nas);
+    if (!ul.has_value() || !ul->mac_valid || ul->payload_container_type != 0x01 ||
+        ul->request_type != kRequestTypeInitialRequest) {
+        return false;
+    }
+    const auto ctx = ue_contexts.get(auth_state.supi);
+    return !(ctx.has_value() && ctx->contains("smContextRefs") &&
+             ctx->at("smContextRefs").contains(std::to_string(ul->pdu_session_id)));
+}
+
 void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& peers,
                                                            sbi_core::http2::Client& smf_client,
                                                            sbi_core::OAuth2Client& smf_oauth,
@@ -2387,7 +2422,7 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     auth_state.phase = UeAuthState::Phase::Done;
     // ADR-0393: this UlNasTransport just consumed its uplink COUNT, so this association's next
     // secured uplink message (a Deregistration or, ADR-0486, an SMS) verifies against the next one.
-    auth_state.next_uplink_count = uplink_count + 1;
+    auth_state.next_uplink_count = outcome->uplink_count + 1; // ADR-0749: the estimated COUNT
 
     if (!outcome->dnn.has_value() || !outcome->snssai_sst.has_value()) {
         spdlog::error("amf-ngap: UlNasTransport for SUPI {} is missing DNN and/or S-NSSAI -- this "
@@ -2636,11 +2671,15 @@ void handle_uplink_nas_transport_deregistration(const PeerEndpoints& peers,
         return;
     }
     if (!outcome->mac_valid) {
-        spdlog::warn("amf-ngap: DeregistrationRequest MAC verification FAILED for SUPI {} -- "
-                     "wrong keys, a tampered/replayed message, or a NAS COUNT desync",
+        // ADR-0749: this is the registered state's last resort, so the message may also be a valid
+        // one this AMF does not handle here, not only a MAC failure.
+        spdlog::warn("amf-ngap: uplink NAS message for SUPI {} in the registered state was not "
+                     "handled: not an SMS, a 5GSM message for a held PDU session, a new PDU "
+                     "session request or a DeregistrationRequest whose MAC verifies",
                      auth_state.supi);
         return;
     }
+    auth_state.next_uplink_count = outcome->uplink_count + 1; // ADR-0749: the estimated COUNT
 
     spdlog::info("amf-ngap: DeregistrationRequest verified OK for SUPI {} (switchOff={})",
                  auth_state.supi,
@@ -3180,6 +3219,20 @@ void handle_association(const PeerEndpoints& peers,
                                             ue_contexts,
                                             ue_ngap_registry,
                                             *pdu->choice.initiatingMessage)) {
+                        break;
+                    }
+                    // ADR-0749: a further PDU session (e.g. the IMS session after the data one).
+                    if (is_additional_pdu_session_request(
+                            auth_state, ue_contexts, *pdu->choice.initiatingMessage)) {
+                        handle_uplink_nas_transport_pdu_session_establishment(
+                            peers,
+                            smf_client,
+                            smf_oauth,
+                            amf_instance_id,
+                            auth_state,
+                            ue_contexts,
+                            ue_ngap_registry,
+                            *pdu->choice.initiatingMessage);
                         break;
                     }
                     // ADR-0393: the one post-establishment NAS procedure this AMF implements --

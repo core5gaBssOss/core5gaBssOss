@@ -290,3 +290,7 @@ the full CMake build and ctest run in CI only):
 - `nfs/smf/src/main.cpp`, `nfs/amf/src/main.cpp`, `nfs/amf/src/ngap_task.cpp` and
   `nfs/pcf/src/main.cpp` pass syntax-only compiles. No NF binary was run and no chain was run end
   to end.
+
+Update 2026-12-06: the first end-to-end run (mastermindAI, patched UERANSIM, ADR-0747) carried the
+phase 2 MODIFICATION COMMAND to the UE and the COMPLETE back to the SMF, after ADR-0749 fixed two AMF
+defects it found. Open: the SMF's 500 on PDU_RES_MOD_RSP (the voice flow is not installed on the UPF).
