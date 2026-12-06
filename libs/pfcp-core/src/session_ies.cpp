@@ -96,10 +96,22 @@ std::vector<std::uint8_t> encode_apply_action_drop() {
 namespace {
 constexpr std::uint8_t kFTeidV4Bit = 0x01;
 constexpr std::uint8_t kFTeidChBit = 0x04;
+constexpr std::uint8_t kFTeidChidBit = 0x08;
 } // namespace
 
 std::vector<std::uint8_t> encode_f_teid_choose_ipv4() {
     return {kFTeidV4Bit | kFTeidChBit};
+}
+
+std::vector<std::uint8_t> encode_f_teid_choose_ipv4(std::uint8_t choose_id) {
+    return {kFTeidV4Bit | kFTeidChBit | kFTeidChidBit, choose_id};
+}
+
+std::optional<std::uint8_t> decode_f_teid_choose_id(const std::vector<std::uint8_t>& value) {
+    if (value.size() < 2 || (value[0] & kFTeidChBit) == 0 || (value[0] & kFTeidChidBit) == 0) {
+        return std::nullopt;
+    }
+    return value[1];
 }
 
 std::vector<std::uint8_t> encode_ue_ip_address_ipv4(std::array<std::uint8_t, 4> ipv4,
