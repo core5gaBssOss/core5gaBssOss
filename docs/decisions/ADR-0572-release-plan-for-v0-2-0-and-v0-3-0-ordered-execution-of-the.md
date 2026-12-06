@@ -315,3 +315,8 @@ the PDU Session Resource Modify Response with 500, so the voice QoS flow is not 
 Update 2026-12-06, ADR-0750: the SMF's 500 on PDU_RES_MOD_RSP is fixed by installing only the downlink
 voice SDF PDR in the modification (user decision); uplink voice of such a call is charged on the session's
 rating group until Traffic Endpoints (after v0.3.0).
+Update 2026-12-06, v0.3.0 cut (user-approved): the voice release train passed CI (run 47619567437);
+#139, #143, #142, #141, #144, #148, #149 and #146 merged, with `main` equal to the tested train
+tree. Version 0.3.0 set in CMakeLists.txt and vcpkg.json, CHANGELOG section dated 2026-12-06. Not in
+v0.3.0: the remaining R19 NWDAF analytics IDs, LI CC-POI and TMF664. The ADR-0744 qualification run
+on mastermind-007 builds from the v0.3.0 tag.

@@ -8,6 +8,52 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+The third tagged release. It records the work since v0.2.0 (2026-11-30 to 2026-12-06) on the v0.3.0
+plan of
+[ADR-0572](docs/decisions/ADR-0572-release-plan-for-v0-2-0-and-v0-3-0-ordered-execution-of-the.md).
+It targets 3GPP Release 19. Its CI is the v0.3.0 voice release train (run 47619567437: build,
+ASan/UBSan and TSan green), whose tree `main` equals exactly.
+
+Highlights:
+
+- **Voice over an IMS PDU session, charged per rating group**
+  ([ADR-0745](docs/decisions/ADR-0745-voice-over-an-ims-pdu-session-charged-per-rating-group.md)).
+  The PCF returns PCC rules per DNN from configuration; the SMF installs the voice rule as its own
+  QoS flow with SDF PDRs, QER and URR; the UPF classifies by SDF filter and reports each flow under
+  its own URR, so the CHF charges voice and data on separate rating groups. Per-call voice (phase 2):
+  an N5 AF session makes the PCF push a PCC rule and the SMF runs a network-requested PDU session
+  modification through the AMF and the gNB.
+- **NWDAF analytics:** SLICE_LOAD_LEVEL, NETWORK_PERFORMANCE (number of UEs), UE_MOBILITY,
+  QOS_SUSTAINABILITY and USER_DATA_CONGESTION statistics are new, the last two from a **simulated**
+  OAM performance-data source (`simulators/oam-pm`).
+- **Paging and the network triggered service request** (AMF and SMF parts), PDU session types IPv6
+  and IPv4v6 in the control plane, the UPF's TS 28.552 measurements and USER_DATA_USAGE_MEASURES.
+- **End-to-end fixes found with UERANSIM:** standard Aligned PER for the N2 SM transfers, the
+  Registration Accept in Initial Context Setup, further PDU sessions while registered, UPF maps for
+  262,144 sessions, and the CDR pipeline (no false sequence gaps, batch INSERT outside the writer
+  lock).
+
+Not in this release, or not measured (disclosed):
+
+- Uplink octets of a call added mid-session (phase 2) are charged on the session's rating group,
+  not the voice one, until Traffic Endpoints
+  ([ADR-0750](docs/decisions/ADR-0750-voice-phase-2-n4-modification-installs-only-the-downlink.md)).
+  The SDF QER's MBR is not enforced; SDF classification is IPv4 only. Voice media in the test kit
+  is RTP-like and simulated, with no SIP/IMS signalling.
+- The patched UERANSIM (public AGPL-3.0 fork,
+  [ADR-0747](docs/decisions/ADR-0747-ueransim-is-patched-in-a-public-agpl-3-0-fork-for-network.md))
+  does no uplink QFI marking.
+- The remaining R19 NWDAF analytics IDs, LI CC-POI from the UPF datapath and TMF664 are not in this
+  release. WLAN_PERFORMANCE and RED_TRANS_EXP need features that are not built.
+- No end-to-end user-plane round trip (UE ping through the UPF) has been measured. The release's
+  UERANSIM qualification run builds from the tag, as
+  [ADR-0744](docs/decisions/ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md)
+  requires (this one targets 15M CDRs and 200,000 customers, voice included); its measured results
+  are added to these notes and to the README section "End-to-end scale test — every release" when it
+  is frozen. Until then, nothing in these notes is a v0.3.0 scale measurement.
+
 ### Added
 
 - Voice test kit (ADR-0745 phase 1): a second UERANSIM PDU session on DNN `ims` (`simulators/ransim/config/ue.yaml`) and its SMF pool 10.46.0.0/16; `tools/voice-rtp/rtp_voice.py`, RTP-like media (12-octet RTP header, 160-octet PCMU-silence payload every 20 ms to port 5004; simulated, no SIP/IMS signalling) with an echoing N6-side sink; `scripts/e2e-voice/seed-voice-data-offering.sh`, a LAB offering pricing RG 1 data and RG 2 voice media by volume plus large per-SUPI balances; `scripts/e2e-voice/pilot.sh`, N UEs with data and voice, then CDRs per rating group.
@@ -701,6 +747,7 @@ and is **not deployable in production yet** (see
 - GitHub private vulnerability reporting, code scanning (CodeQL), Dependabot alerts and secret
   scanning with push protection are enabled ([`.github/SECURITY.md`](.github/SECURITY.md)).
 
-[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/core5gaBssOss/core5gaBssOss/releases/tag/v0.1.0
