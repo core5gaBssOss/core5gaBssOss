@@ -526,6 +526,11 @@ reads it after its own cache when the repository variable `VCPKG_SHARED_CACHE` i
 lab reads it with `make lab-build-fast VCPKG_SHARED_CACHE=http://<mastermindAI-tailnet-ip>:8088`.
 Update 2026-12-04 (ADR-0664): the runners of one machine now share one asn1c build in the canonical
 `build-tools` cache path, built under a lock, instead of rebuilding each other's.
+Update 2026-12-05 (ADR-0746): one machine can run several CI jobs at once. The Test steps run
+ctest in a container on the job's own Docker network, so the NFs the tests spawn on fixed 127.0.0.x
+ports no longer collide with another job's. Loopback forwarders keep the tests' service URLs
+unchanged, and the service containers publish no host ports. A second `5gc-lab` runner instance on
+mastermindAI follows once this is merged.
 
 Lab: `docker compose -f deploy/docker/docker-compose.yml up --build`. For the whole lab use `make lab-up`, which adds the generated `deploy/docker/docker-compose.lab.yml`: since ADR-0514 the Valkey NFs log in with their own ACL users, and only the overlay's configs carry them (ADR-0571).
 

@@ -290,3 +290,7 @@ Update 2026-12-04, E2E CDR run: the run's catalog provisioning found the product
 Update 2026-12-04, v0.3.0 E2E: the first UERANSIM pilot (mastermind-007) found that the AMF never sent
 Initial Context Setup, so no gNB UE context and no user plane. ADR-0665 sends the Registration
 Accept in it, with KgNB.
+
+Update 2026-12-05, CI throughput: ADR-0746 lets one machine run several CI jobs (the Test step
+runs in a container on the job's own network), done before the v0.3.0 voice work at the user's
+direction, so the voice PRs and the release train stop queueing behind each other.
