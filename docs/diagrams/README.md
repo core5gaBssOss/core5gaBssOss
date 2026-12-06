@@ -19,7 +19,7 @@ Each SVG links to the repository snapshot it describes. The PNG versions provide
 
 | Diagram | Coverage | PNG |
 |---|---|---|
-| [README overview](crystal/readme-architecture.svg) | Network lifecycle, operator stack and release scope | [PNG](crystal/readme-architecture.png) |
+| [README overview](crystal/readme-architecture.svg) | Network lifecycle, SBI security, roaming, operator stack and the Release 19 roadmap | [PNG](crystal/readme-architecture.png) |
 | [5G Core interface map](crystal/5gc-interface-map.svg) | Individual network functions, wired reference points and protocols | [PNG](crystal/5gc-interface-map.png) |
 | [NWDAF and AI flow](crystal/nwdaf-ai-flow.svg) | Event delivery, analytics, training, inference and CHF quota advice | [PNG](crystal/nwdaf-ai-flow.png) |
 | [Deployment topology](crystal/deployment-topology.svg) | Compose lab, shared infrastructure and Helm dependencies | [PNG](crystal/deployment-topology.png) |
