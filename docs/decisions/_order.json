@@ -641,8 +641,10 @@
   "ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md",
   "ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md",
   "ADR-0747-ueransim-is-patched-in-a-public-agpl-3-0-fork-for-network.md",
+  "ADR-0748-self-hosted-ci-build-and-lint-use-8-jobs-on-runners-with-28.md",
   "ADR-0749-amf-serves-further-pdu-sessions-while-registered-and.md",
   "ADR-0750-voice-phase-2-n4-modification-installs-only-the-downlink.md",
+  "ADR-0751-release-qualification-runs-exercise-more-than-one-network.md",
   "ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md"
  ],
  "split_commit": "0530e4f"

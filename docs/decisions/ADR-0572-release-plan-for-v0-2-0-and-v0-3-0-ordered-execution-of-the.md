@@ -320,3 +320,7 @@ Update 2026-12-06, v0.3.0 cut (user-approved): the voice release train passed CI
 tree. Version 0.3.0 set in CMakeLists.txt and vcpkg.json, CHANGELOG section dated 2026-12-06. Not in
 v0.3.0: the remaining R19 NWDAF analytics IDs, LI CC-POI and TMF664. The ADR-0744 qualification run
 on mastermind-007 builds from the v0.3.0 tag.
+
+Update 2026-12-06, CI throughput: ADR-0748 raises the self-hosted `build` and `lint` jobs to 8
+compile jobs on runners with 28 GiB or more (mastermindAI), user-directed, to shorten the v0.3.0
+voice train's CI turnaround. Not yet measured.

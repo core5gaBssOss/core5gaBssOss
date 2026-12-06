@@ -532,6 +532,11 @@ ports no longer collide with another job's. Loopback forwarders keep the tests' 
 unchanged, and the service containers publish no host ports. A second `5gc-lab` runner instance on
 mastermindAI follows once this is merged.
 
+Update 2026-12-06 (ADR-0748): the self-hosted `build` and `lint` jobs compile with 8 jobs on a runner
+with 28 GiB of RAM or more (the 24-core mastermindAI laptop); smaller runners keep ADR-0582's 2 or 4,
+and `sanitize` keeps 4. mastermindAI's runners 23 and 27 carry a `fast` label, not yet used by any
+workflow. The speed-up is not measured yet.
+
 Lab: `docker compose -f deploy/docker/docker-compose.yml up --build`. For the whole lab use `make lab-up`, which adds the generated `deploy/docker/docker-compose.lab.yml`: since ADR-0514 the Valkey NFs log in with their own ACL users, and only the overlay's configs carry them (ADR-0571).
 
 <h2 align="center">Documentation</h2>
