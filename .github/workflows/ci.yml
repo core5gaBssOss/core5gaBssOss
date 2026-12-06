@@ -308,8 +308,10 @@ jobs:
             mkdir -p "$HOME/.cache/5gc-ci/build-tools" && rm -rf build-tools && ln -s "$HOME/.cache/5gc-ci/build-tools" build-tools
             # ADR-0582: parallelism follows the runner's RAM. 4 on the 15 GB lab host; 2 on a runner
             # under 12 GiB (the ~7 GB laptop swapped 7-15 GB at 4 and ran tsan in 145 min vs ~48).
+            # ADR-0748: 8 on a runner with 28 GiB or more (the 24-core, 30 GiB mastermindAI laptop sat at
+            # load ~5 of 24 at 4). sanitize keeps 4: sanitizer TUs need about twice the memory.
             MEM_GIB=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
-            if [ "$MEM_GIB" -lt 12 ]; then RUNNER_JOBS=2; else RUNNER_JOBS=4; fi
+            if [ "$MEM_GIB" -lt 12 ]; then RUNNER_JOBS=2; elif [ "$MEM_GIB" -ge 28 ]; then RUNNER_JOBS=8; else RUNNER_JOBS=4; fi
             echo "runner RAM ${MEM_GIB} GiB -> CI_JOBS=${RUNNER_JOBS}"
             echo "CI_JOBS=${RUNNER_JOBS}" >> "$GITHUB_ENV"
             # vcpkg ignores CI_JOBS and builds a cache-missing port at nproc+1 (-j9 here), which
@@ -1076,8 +1078,10 @@ jobs:
             mkdir -p "$HOME/.cache/5gc-ci/build-tools" && rm -rf build-tools && ln -s "$HOME/.cache/5gc-ci/build-tools" build-tools
             # ADR-0582: parallelism follows the runner's RAM. 4 on the 15 GB lab host; 2 on a runner
             # under 12 GiB (the ~7 GB laptop swapped 7-15 GB at 4 and ran tsan in 145 min vs ~48).
+            # ADR-0748: 8 on a runner with 28 GiB or more (the 24-core, 30 GiB mastermindAI laptop sat at
+            # load ~5 of 24 at 4). sanitize keeps 4: sanitizer TUs need about twice the memory.
             MEM_GIB=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
-            if [ "$MEM_GIB" -lt 12 ]; then RUNNER_JOBS=2; else RUNNER_JOBS=4; fi
+            if [ "$MEM_GIB" -lt 12 ]; then RUNNER_JOBS=2; elif [ "$MEM_GIB" -ge 28 ]; then RUNNER_JOBS=8; else RUNNER_JOBS=4; fi
             echo "runner RAM ${MEM_GIB} GiB -> CI_JOBS=${RUNNER_JOBS}"
             echo "CI_JOBS=${RUNNER_JOBS}" >> "$GITHUB_ENV"
             # vcpkg ignores CI_JOBS and builds a cache-missing port at nproc+1 (-j9 here), which

@@ -231,3 +231,11 @@ Three machines are registered (ADR-0580, ADR-0581, ADR-0582, ADR-0596):
   the service install (`sudo ./svc.sh install && sudo ./svc.sh start`) needs the user's sudo.
 - A job killed with SIGKILL can leave its test container running. Find it with
   `docker ps --filter name=ci-isolated` and remove it by name, never by killing NF processes by name.
+
+### Update 2026-12-06 (ADR-0748): 8 jobs on 28 GiB runners, `fast` label
+
+- The `build` and `lint` preflights set `CI_JOBS=8` (and `VCPKG_MAX_CONCURRENCY=8`) when `MemTotal`
+  is 28 GiB or more; under that ADR-0582 holds (2 under 12 GiB, else 4). `sanitize` keeps 4.
+- mastermindAI (24 cores, 30 GiB) runs runners `5gc-lab-mastermindAI` (id 23),
+  `5gc-lab-mastermindAI-2` (id 27) and `5gc-lab-mastermindAI-small` (id 24). Ids 23 and 27 carry the
+  extra label `fast` (2026-12-06); no workflow routes on it yet.

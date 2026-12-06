@@ -297,3 +297,6 @@ direction, so the voice PRs and the release train stop queueing behind each othe
 Update 2026-12-05, voice (ADR-0745, maintainer-approved for v0.3.0): voice over an IMS PDU
 session in two phases. Part 1 of phase 1, the PFCP SDF Filter IE and its IPFilterRule matcher, is
 in libs/pfcp-core. The v0.3.0 tag waits for voice.
+Update 2026-12-06, CI throughput: ADR-0748 raises the self-hosted `build` and `lint` jobs to 8
+compile jobs on runners with 28 GiB or more (mastermindAI), user-directed, to shorten the v0.3.0
+voice train's CI turnaround. Not yet measured.
