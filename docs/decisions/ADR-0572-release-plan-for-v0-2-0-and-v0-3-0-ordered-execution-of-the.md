@@ -305,6 +305,9 @@ Voice UPF part (ADR-0745): the UPF installs the SDF PDRs, counts and reports eac
 own URR ID, puts the voice QFI on matched downlink G-PDUs and enforces the voice QER's gates (IPv4;
 the voice QER's MBR is not enforced). Branch feat/upf-sdf-classification, on top of the SMF part.
 Voice phase 2 (ADR-0745, 2026-12-06, open PR): per-call voice by network-requested PDU session modification, N5 AF session to PCF UpdateNotify to SMF/AMF/NGAP to N4. The UERANSIM patch it needs end to end is planned, not applied (maintainer decision pending).
+Update 2026-12-06, voice phase 2 simulator (ADR-0747, open PR): UERANSIM patched in a public AGPL-3.0
+fork so its gNB and UE take part in the network-requested PDU session modification; built, not yet
+run against the core. Needed for phase 2 in the v0.3.0 qualification run.
 Update 2026-12-06, voice end to end on mastermindAI: ADR-0749 (AMF: further PDU sessions while
 registered; uplink NAS COUNT estimated from the received sequence number) found and fixed by the first
 run with the patched UERANSIM (ADR-0747). Still open before the v0.3.0 qualification run: the SMF answers
@@ -312,6 +315,11 @@ the PDU Session Resource Modify Response with 500, so the voice QoS flow is not 
 Update 2026-12-06, ADR-0750: the SMF's 500 on PDU_RES_MOD_RSP is fixed by installing only the downlink
 voice SDF PDR in the modification (user decision); uplink voice of such a call is charged on the session's
 rating group until Traffic Endpoints (after v0.3.0).
+Update 2026-12-06, v0.3.0 cut (user-approved): the voice release train passed CI (run 47619567437);
+#139, #143, #142, #141, #144, #148, #149 and #146 merged, with `main` equal to the tested train
+tree. Version 0.3.0 set in CMakeLists.txt and vcpkg.json, CHANGELOG section dated 2026-12-06. Not in
+v0.3.0: the remaining R19 NWDAF analytics IDs, LI CC-POI and TMF664. The ADR-0744 qualification run
+on mastermind-007 builds from the v0.3.0 tag.
 
 Update 2026-12-06, CI throughput: ADR-0748 raises the self-hosted `build` and `lint` jobs to 8
 compile jobs on runners with 28 GiB or more (mastermindAI), user-directed, to shorten the v0.3.0

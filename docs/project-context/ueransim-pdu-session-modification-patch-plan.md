@@ -2,6 +2,16 @@
 
 **Status: plan only. Not applied. Needs the maintainer's decision** (see "Decision needed" below).
 
+**Update 2026-12-06: decided and applied (ADR-0747).** The maintainer chose option 1 in a public
+AGPL-3.0 fork, https://github.com/core5gaBssOss/UERANSIM, branch `voice-phase2-pdu-session-modification`
+(pinned `34f8db07`), with the gNB and UE parts below ("Signalling first"; step 4, uplink QFI marking,
+deferred). Two points differ from this plan:
+
+- A PSI that is not active gets 5GSM STATUS #43 (TS 24.501 6.3.2.6), not a Command Reject.
+- The vendored-revision check is done: the patch is on upstream v3.3.0, not `master`.
+
+Built; not yet run end to end. The text below is the original plan, kept as written.
+
 Phase 2 of ADR-0745 adds a call's voice QoS flow by a network-requested PDU session modification
 (TS 23.502 4.3.3.2). The core side is implemented: PCF UpdateNotify, SMF N1N2MessageTransfer, AMF
 NGAP PDU SESSION RESOURCE MODIFY REQUEST, and the step 8 N4 Session Modification. Stock UERANSIM
