@@ -138,6 +138,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   IMS session of the voice pilot comes up next to the internet session; uplink NAS messages are
   checked against the COUNT estimated from their sequence number (TS 24.501 4.4.3.1), so one
   unprocessed uplink message no longer breaks every later one (ADR-0749).
+- SMF: a voice call added to a running session (ADR-0745 phase 2) is installed on the UPF again; the
+  N4 modification carries only the downlink SDF PDR, QER and URR, because the UPF rejects a
+  CP-provided F-TEID (TS 29.244 5.5.1). Uplink voice of such a call is rated on the session's rating
+  group until Traffic Endpoints (ADR-0750).
 - UPF: the XDP datapath holds 262,144 sessions instead of 64, so beyond 64 UEs sessions are
   measured and charged again; its packet and usage-report ring buffers are larger. A packet that
   crosses both the Volume Threshold and the Volume Quota now produces one usage report, not a

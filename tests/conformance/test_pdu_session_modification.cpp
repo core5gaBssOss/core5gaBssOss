@@ -157,40 +157,42 @@ TEST(PduSessionModification, NothingNewIsAnEmptyPlanAndTooManyFlowsAnError) {
         smf::modification::plan_added_flows(full, {sdf_flow("one-more", 2)}, 1, 5).has_value());
 }
 
-TEST(PduSessionModification, N4IesUseTheSessionsF_TeidAndAddAUrrOnlyForAGrantedRatingGroup) {
+// ADR-0750, TS 29.244 V19.6.0 5.5.1: the UP function rejects a CP-provided F-TEID, and a CHOOSE ID
+// (5.5.3) only spans one request, so a modification adds no uplink SDF PDR: one Create PDR, the
+// downlink one, with no F-TEID anywhere, onto the downlink FAR; the QER; a URR only when granted.
+TEST(PduSessionModification, N4IesAddOnlyTheDownlinkSdfPdrAndAUrrOnlyForAGrantedRatingGroup) {
     auto flow = sdf_flow("call-1", 2);
     flow.uplink_pdr_id = 10;
     flow.downlink_pdr_id = 20;
     flow.qer_id = flow.urr_id = 10;
     flow.online = true;
     flow.rating_group = 100;
-    const std::array<std::uint8_t, 4> n3{192, 0, 2, 10};
     const std::array<std::uint8_t, 4> ue{10, 45, 0, 7};
 
     const auto plain =
-        pfcp_core::decode_ies(smf::modification::n4_modification_ies({flow}, 0x1234, n3, ue, {}));
+        pfcp_core::decode_ies(smf::modification::n4_modification_ies({flow}, ue, {}));
     ASSERT_TRUE(plain.has_value());
-    EXPECT_EQ(count(*plain, pfcp_core::IeType::CreatePdr), 2U);
+    EXPECT_EQ(count(*plain, pfcp_core::IeType::CreatePdr), 1U);
     EXPECT_EQ(count(*plain, pfcp_core::IeType::CreateQer), 1U);
     EXPECT_EQ(count(*plain, pfcp_core::IeType::CreateUrr), 0U);
-    const auto uplink_pdi = children(*pfcp_core::find_ie(
-        children((*plain)[0]), static_cast<std::uint16_t>(pfcp_core::IeType::Pdi)));
-    const auto* f_teid =
-        pfcp_core::find_ie(uplink_pdi, static_cast<std::uint16_t>(pfcp_core::IeType::FTeid));
-    ASSERT_NE(f_teid, nullptr);
-    const auto teid = pfcp_core::decode_f_teid_allocated_ipv4(f_teid->value);
-    ASSERT_TRUE(teid.has_value());
-    EXPECT_EQ(teid->teid, 0x1234U);
-    EXPECT_EQ(teid->ipv4, n3);
-    EXPECT_EQ(count(uplink_pdi, pfcp_core::IeType::SdfFilter), 1U);
-    const auto downlink_pdi = children(*pfcp_core::find_ie(
-        children((*plain)[1]), static_cast<std::uint16_t>(pfcp_core::IeType::Pdi)));
-    EXPECT_EQ(
-        pfcp_core::find_ie(downlink_pdi, static_cast<std::uint16_t>(pfcp_core::IeType::FTeid)),
-        nullptr);
+    const auto pdr = children((*plain)[0]);
+    const auto* pdr_id =
+        pfcp_core::find_ie(pdr, static_cast<std::uint16_t>(pfcp_core::IeType::PdrId));
+    ASSERT_NE(pdr_id, nullptr);
+    EXPECT_EQ(pfcp_core::decode_pdr_id(pdr_id->value), std::optional<std::uint16_t>(20));
+    const auto pdi =
+        children(*pfcp_core::find_ie(pdr, static_cast<std::uint16_t>(pfcp_core::IeType::Pdi)));
+    EXPECT_EQ(pfcp_core::find_ie(pdi, static_cast<std::uint16_t>(pfcp_core::IeType::FTeid)),
+              nullptr)
+        << "a CP-provided F-TEID is the option TS 29.244 5.5.1 makes the UPF reject";
+    const auto* source =
+        pfcp_core::find_ie(pdi, static_cast<std::uint16_t>(pfcp_core::IeType::SourceInterface));
+    ASSERT_NE(source, nullptr);
+    EXPECT_EQ(source->value, pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Core));
+    EXPECT_EQ(count(pdi, pfcp_core::IeType::SdfFilter), 1U);
 
-    const auto charged = pfcp_core::decode_ies(
-        smf::modification::n4_modification_ies({flow}, 0x1234, n3, ue, {{100, 1000000}}));
+    const auto charged =
+        pfcp_core::decode_ies(smf::modification::n4_modification_ies({flow}, ue, {{100, 1000000}}));
     ASSERT_TRUE(charged.has_value());
     EXPECT_EQ(count(*charged, pfcp_core::IeType::CreateUrr), 1U);
     EXPECT_NE(pfcp_core::find_ie(children((*charged)[0]),

@@ -309,3 +309,6 @@ Update 2026-12-06, voice end to end on mastermindAI: ADR-0749 (AMF: further PDU 
 registered; uplink NAS COUNT estimated from the received sequence number) found and fixed by the first
 run with the patched UERANSIM (ADR-0747). Still open before the v0.3.0 qualification run: the SMF answers
 the PDU Session Resource Modify Response with 500, so the voice QoS flow is not installed on the UPF.
+Update 2026-12-06, ADR-0750: the SMF's 500 on PDU_RES_MOD_RSP is fixed by installing only the downlink
+voice SDF PDR in the modification (user decision); uplink voice of such a call is charged on the session's
+rating group until Traffic Endpoints (after v0.3.0).
