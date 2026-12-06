@@ -29,6 +29,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - PCF: PCC rules per DNN from configuration (`dnn_policy_decisions` in `config/pcf.json`). An SM
   policy for DNN `ims` carries the voice media rule, its 5QI 1 QoS decision and its own rating
   group (2), in the TS 29.512 shapes. A bad entry stops the PCF at startup (ADR-0745).
+- SMF: PCC rules with service data flows are installed (ADR-0745). For the IMS voice rule the SMF
+  adds a second QoS flow (5QI 1, GBR) to the NAS Accept and the N2 PDU Session Resource Setup;
+  on N4 an uplink and a downlink PDR with the SDF filters, a QER, and a URR for the rule's rating
+  group, all on the session's one N3 tunnel (F-TEID CHOOSE ID). The CHF Create asks for units per
+  rating group; usage reports and the final Release are charged to the URR's own rating group. An
+  online flow the CHF gave no units has its gate closed rather than pass uncounted.
 - Every release is now qualified by a UERANSIM end-to-end run: 100,000 provisioned subscribers and
   10M CDRs. The first run reached 10,008,711 CDRs with 0 sequence gaps, at about 285 CDR/s on one
   laptop. The README has the measured results and what they do not show

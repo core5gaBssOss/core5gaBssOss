@@ -462,6 +462,9 @@ struct CpSeidSessionInfo {
     // addressing-rule comment) and the UPF IP to send it to.
     std::uint64_t up_seid = 0;
     std::string upf_ip;
+    // ADR-0745: rating group per URR id (the session URR kUrrId plus one per charged SDF flow), so
+    // a usage report is charged to its own rating group.
+    std::map<std::uint32_t, std::int64_t> urr_rating_groups;
 };
 
 class CpSeidSessionStore {
@@ -731,11 +734,41 @@ struct DownlinkMatch {
     std::optional<std::array<std::uint8_t, 4>> ue_ipv4;
     std::uint8_t qfi = 1;
     bool session_qer_installed = false; // "qerInstalled", ADR-0328
+    // ADR-0745: Create PDR (downlink) per SDF flow, sent once with the first downlink FAR install
+    // ("sdfDownlinkInstalled"); empty when the session has no SDF flows or they are installed.
+    std::vector<std::uint8_t> sdf_ies;
 };
+std::map<std::int64_t, std::uint64_t> granted_by_rg_from(const json& ctx) {
+    std::map<std::int64_t, std::uint64_t> out;
+    if (const auto it = ctx.find("grantedByRg"); it != ctx.end() && it->is_object()) {
+        for (const auto& [rg, octets] : it->items()) {
+            out[std::stoll(rg)] = octets.get<std::uint64_t>();
+        }
+    }
+    return out;
+}
+// ADR-0745: the session URR is the default rating group's; each charged SDF flow's URR is its own.
+std::map<std::uint32_t, std::int64_t> urr_rating_groups_from(const json& ctx) {
+    std::map<std::uint32_t, std::int64_t> out{{kUrrId, kDefaultRatingGroup}};
+    if (const auto it = ctx.find("sdfFlows"); it != ctx.end()) {
+        for (const auto& f : smf::pcc::flows_from_json(*it)) {
+            if (f.rating_group.has_value()) {
+                out[f.urr_id] = *f.rating_group;
+            }
+        }
+    }
+    return out;
+}
 DownlinkMatch downlink_match_from(const json& ctx) {
     DownlinkMatch m;
     m.ue_ipv4 = smf::UeIpPool::parse(ctx.value("ueIpv4", std::string{}));
     m.session_qer_installed = ctx.value("qerInstalled", false);
+    if (!ctx.value("sdfDownlinkInstalled", false) && ctx.contains("sdfFlows")) {
+        smf::pcc::append_downlink_ies(m.sdf_ies,
+                                      smf::pcc::flows_from_json(ctx.at("sdfFlows")),
+                                      m.ue_ipv4,
+                                      granted_by_rg_from(ctx));
+    }
     if (const auto it = ctx.find("qosFlow"); it != ctx.end() && it->is_object()) {
         m.qfi = it->value("qfi", std::uint8_t{1});
     }
@@ -747,6 +780,9 @@ DownlinkMatch downlink_match_from(const json& ctx) {
 void record_session_qer_installed(smf::SmContextStore& store, const std::string& sm_context_ref) {
     if (auto ctx = store.get(sm_context_ref); ctx.has_value()) {
         (*ctx)["qerInstalled"] = true;
+        if (ctx->contains("sdfFlows")) {
+            (*ctx)["sdfDownlinkInstalled"] = true; // ADR-0745: sent with the same message
+        }
         store.update(sm_context_ref, *ctx);
     }
 }
@@ -759,9 +795,11 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
                                                 const char* label,
                                                 std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
                                                 std::uint8_t qfi,
-                                                bool session_qer_installed) {
-    const auto mod_ies = smf::build_downlink_rule_ies(
+                                                bool session_qer_installed,
+                                                const std::vector<std::uint8_t>& sdf_ies = {}) {
+    auto mod_ies = smf::build_downlink_rule_ies(
         gnb_teid, gnb_ipv4, ue_ipv4, qfi, kQerId, /*create_qer=*/!session_qer_installed);
+    mod_ies.insert(mod_ies.end(), sdf_ies.begin(), sdf_ies.end()); // ADR-0745
 
     pfcp_core::Header mod_header;
     mod_header.has_seid = true;
@@ -857,6 +895,11 @@ std::vector<std::uint8_t> setup_request_transfer_from(const json& ctx) {
         if (it->contains("ambrUlBps") && it->contains("ambrDlBps")) {
             n2_in.ambr_ul_bps = it->at("ambrUlBps").get<std::uint64_t>();
             n2_in.ambr_dl_bps = it->at("ambrDlBps").get<std::uint64_t>();
+        }
+    }
+    if (const auto it = ctx.find("sdfFlows"); it != ctx.end()) { // ADR-0745
+        for (const auto& f : smf::pcc::flows_from_json(*it)) {
+            n2_in.extra_flows.push_back(f.qos);
         }
     }
     return smf::n2::encode_setup_request_transfer(n2_in);
@@ -996,7 +1039,11 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     std::optional<std::array<std::uint8_t, 4>> ue_ipv4 = std::nullopt,
     // ADR-0642: the default QoS flow's QFI, put on the session QER (TS 29.244 8.2.89) so the
     // downlink PDR that references it marks downlink packets with this QFI.
-    std::uint8_t qfi = 1) {
+    std::uint8_t qfi = 1,
+    // ADR-0745: the session's SDF flows (PCC rules with flowInfos) and CHF's grant per rating
+    // group, which decides whether a flow gets a URR.
+    const std::vector<smf::pcc::SdfFlow>& sdf_flows = {},
+    const std::map<std::int64_t, std::uint64_t>& granted_by_rg = {}) {
     const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(upf_ip),
                                                       g_upf_pfcp_port);
 
@@ -1007,9 +1054,13 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     pfcp_core::encode_ie(pdi,
                          static_cast<std::uint16_t>(pfcp_core::IeType::SourceInterface),
                          pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Access));
+    // ADR-0745: with SDF flows, every uplink PDR asks for the same F-TEID by CHOOSE ID (TS 29.244
+    // 8.2.3), so the voice PDR detects packets on the session's one N3 tunnel.
     pfcp_core::encode_ie(pdi,
                          static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
-                         pfcp_core::encode_f_teid_choose_ipv4());
+                         sdf_flows.empty()
+                             ? pfcp_core::encode_f_teid_choose_ipv4()
+                             : pfcp_core::encode_f_teid_choose_ipv4(smf::pcc::kChooseId));
     if (ue_ipv4.has_value()) {
         pfcp_core::encode_ie(pdi,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UeIpAddress),
@@ -1148,6 +1199,9 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
         }
     }
 
+    // ADR-0745: per SDF flow, the uplink PDR, its QER and its rating group's URR.
+    smf::pcc::append_establishment_ies(ies, sdf_flows, ue_ipv4, granted_by_rg);
+
     pfcp_core::Header req_header;
     // Sx Session Establishment Request always has S=1 with SEID=0 -- UP's own SEID for this
     // session doesn't exist yet (TS 29.244 §7.2.2.4.2's explicit list of when SEID=0 is used).
@@ -1244,7 +1298,8 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
 // can provision a real Create URR with that exact quota rather than a fabricated one.
 struct ChargingDataCreateResult {
     std::string charging_data_ref;
-    std::optional<std::uint64_t> granted_total_volume_octets;
+    std::optional<std::uint64_t> granted_total_volume_octets; // kDefaultRatingGroup's grant
+    std::map<std::int64_t, std::uint64_t> granted_by_rg;      // ADR-0745: every grant
 };
 
 std::optional<ChargingDataCreateResult>
@@ -1253,7 +1308,8 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
                                  const std::string& chf_base,
                                  const std::string& smf_instance_id,
                                  const std::string& supi,
-                                 std::uint8_t pdu_session_id) {
+                                 std::uint8_t pdu_session_id,
+                                 const std::vector<std::int64_t>& extra_rating_groups = {}) {
     auto token = chf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
@@ -1282,6 +1338,15 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
     unit_usage.ratingGroup = kDefaultRatingGroup;
     chf_req.multipleUnitUsage =
         std::vector<sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging>{unit_usage};
+    // ADR-0745: one MultipleUnitUsage (a units request) per further rating group, e.g. voice.
+    for (const auto rating_group : extra_rating_groups) {
+        if (rating_group == kDefaultRatingGroup) {
+            continue;
+        }
+        sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging extra{};
+        extra.ratingGroup = rating_group;
+        chf_req.multipleUnitUsage->push_back(extra);
+    }
 
     sbi_core::http2::ClientRequest chf_http_req;
     chf_http_req.method = "POST";
@@ -1323,15 +1388,23 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
     // leaves the ChargingDataRef usable, just with no URR provisioned this call (same "grants
     // nothing" fallback ADR-0048 already established for a catalog with no matching offering).
     std::optional<std::uint64_t> granted_total_volume_octets;
+    std::map<std::int64_t, std::uint64_t> granted_by_rg;
     try {
         const auto resp_body =
             json::parse(chf_resp->body).get<sbi_gen::ChargingDataResponse_Nchf_ConvergedCharging>();
-        if (resp_body.multipleUnitInformation.has_value() &&
-            !resp_body.multipleUnitInformation->empty() &&
-            (*resp_body.multipleUnitInformation)[0].grantedUnit.has_value() &&
-            (*resp_body.multipleUnitInformation)[0].grantedUnit->totalVolume.has_value()) {
-            granted_total_volume_octets =
-                *(*resp_body.multipleUnitInformation)[0].grantedUnit->totalVolume;
+        // ADR-0745: each MultipleUnitInformation names its ratingGroup; the default rating group's
+        // grant drives the session URR as before.
+        if (resp_body.multipleUnitInformation.has_value()) {
+            for (const auto& info : *resp_body.multipleUnitInformation) {
+                if (!info.grantedUnit.has_value() || !info.grantedUnit->totalVolume.has_value()) {
+                    continue;
+                }
+                granted_by_rg[info.ratingGroup] =
+                    static_cast<std::uint64_t>(*info.grantedUnit->totalVolume);
+                if (info.ratingGroup == kDefaultRatingGroup) {
+                    granted_total_volume_octets = granted_by_rg[info.ratingGroup];
+                }
+            }
         }
     } catch (const json::exception& e) {
         spdlog::warn("smf: could not parse CHF's ChargingDataResponse body for pduSessionId {}: {}",
@@ -1346,7 +1419,7 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
                  granted_total_volume_octets.has_value()
                      ? std::to_string(*granted_total_volume_octets) + " octets"
                      : "none");
-    return ChargingDataCreateResult{charging_data_ref, granted_total_volume_octets};
+    return ChargingDataCreateResult{charging_data_ref, granted_total_volume_octets, granted_by_rg};
 }
 
 // Real Nchf_ConvergedCharging_Release (TS 32.291, N40, ADR-0046), SMF's side.
@@ -1366,16 +1439,19 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
 struct FinalUsage {
     std::uint32_t ur_seqn = 0;
     std::uint64_t total_volume_octets = 0;
+    std::uint32_t urr_id = kUrrId; // ADR-0745: maps to the report's rating group
 };
 
-bool perform_n40_charging_data_release(sbi_core::http2::Client& chf_client,
-                                       sbi_core::OAuth2Client& chf_oauth,
-                                       const std::string& chf_base,
-                                       const std::string& smf_instance_id,
-                                       const std::string& supi,
-                                       const std::string& charging_data_ref,
-                                       std::int64_t invocation_sequence_number,
-                                       const std::optional<FinalUsage>& final_usage) {
+bool perform_n40_charging_data_release(
+    sbi_core::http2::Client& chf_client,
+    sbi_core::OAuth2Client& chf_oauth,
+    const std::string& chf_base,
+    const std::string& smf_instance_id,
+    const std::string& supi,
+    const std::string& charging_data_ref,
+    std::int64_t invocation_sequence_number,
+    const std::vector<FinalUsage>& final_usages,
+    const std::map<std::uint32_t, std::int64_t>& urr_rating_groups) {
     auto token = chf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
@@ -1403,16 +1479,20 @@ bool perform_n40_charging_data_release(sbi_core::http2::Client& chf_client,
     end_of_session.triggerCategory.value =
         sbi_gen::TriggerCategory_Nchf_ConvergedCharging::IMMEDIATE_REPORT;
     chf_req.triggers = std::vector<sbi_gen::Trigger_Nchf_ConvergedCharging>{end_of_session};
-    if (final_usage.has_value()) {
+    // ADR-0745: one MultipleUnitUsage per final usage report, under its URR's rating group.
+    for (const auto& final_usage : final_usages) {
+        const auto rg = urr_rating_groups.find(final_usage.urr_id);
         sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used_unit{};
-        used_unit.localSequenceNumber = final_usage->ur_seqn;
-        used_unit.totalVolume = static_cast<std::int64_t>(final_usage->total_volume_octets);
+        used_unit.localSequenceNumber = final_usage.ur_seqn;
+        used_unit.totalVolume = static_cast<std::int64_t>(final_usage.total_volume_octets);
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
-        unit_usage.ratingGroup = kDefaultRatingGroup;
+        unit_usage.ratingGroup = rg != urr_rating_groups.end() ? rg->second : kDefaultRatingGroup;
         unit_usage.usedUnitContainer =
             std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used_unit};
-        chf_req.multipleUnitUsage =
-            std::vector<sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging>{unit_usage};
+        if (!chf_req.multipleUnitUsage.has_value()) {
+            chf_req.multipleUnitUsage.emplace();
+        }
+        chf_req.multipleUnitUsage->push_back(unit_usage);
     }
 
     sbi_core::http2::ClientRequest chf_http_req;
@@ -1641,7 +1721,8 @@ smf::n2::QosFlowSetup default_qos_flow_from(const sbi_gen::SmPolicyDecision& dec
 // the Cause and, for a session with a URR, the final Usage Report (IE 79).
 struct N4DeletionResult {
     bool accepted = false;
-    std::optional<FinalUsage> final_usage;
+    std::optional<FinalUsage> final_usage; // the first report (log line)
+    std::vector<FinalUsage> final_usages;  // ADR-0745: every URR's report
 };
 
 N4DeletionResult perform_n4_session_deletion(smf::PfcpPeer& pfcp_peer,
@@ -1682,10 +1763,22 @@ N4DeletionResult perform_n4_session_deletion(smf::PfcpPeer& pfcp_peer,
     }
     result.accepted = true;
 
-    const auto* usage_ie = pfcp_core::find_ie(
-        *resp_ies, static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionDeletion));
-    if (usage_ie != nullptr) {
+    // ADR-0745: one Usage Report per URR (TS 29.244 Table 7.5.7.1-1, the IE may repeat).
+    for (const auto& resp_ie : *resp_ies) {
+        if (resp_ie.type !=
+            static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionDeletion)) {
+            continue;
+        }
+        const auto* usage_ie = &resp_ie;
         const auto usage_ies = pfcp_core::decode_ies(usage_ie->value);
+        const auto* report_urr_ie =
+            usage_ies.has_value()
+                ? pfcp_core::find_ie(*usage_ies,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::UrrId))
+                : nullptr;
+        const auto report_urr = report_urr_ie != nullptr
+                                    ? pfcp_core::decode_urr_id(report_urr_ie->value)
+                                    : std::optional<std::uint32_t>(kUrrId);
         const auto* seqn_ie =
             usage_ies.has_value()
                 ? pfcp_core::find_ie(*usage_ies,
@@ -1701,7 +1794,11 @@ N4DeletionResult perform_n4_session_deletion(smf::PfcpPeer& pfcp_peer,
         const auto volume =
             volume_ie != nullptr ? pfcp_core::decode_volume_total(volume_ie->value) : std::nullopt;
         if (seqn.has_value() && volume.has_value()) {
-            result.final_usage = FinalUsage{*seqn, *volume};
+            const FinalUsage usage{*seqn, *volume, report_urr.value_or(kUrrId)};
+            if (!result.final_usage.has_value()) {
+                result.final_usage = usage;
+            }
+            result.final_usages.push_back(usage);
         } else {
             spdlog::warn("smf: N4 Session Deletion Response (UP F-SEID={:#x}) has a malformed "
                          "Usage Report; no final usage to charge",
@@ -2360,14 +2457,14 @@ struct ReleaseDeps {
 // same context (e.g. the AMF's ReleaseSMContext while a network-requested release waits for the UE)
 // does not release them twice.
 void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, json& stored) {
-    std::optional<FinalUsage> final_usage;
+    std::vector<FinalUsage> final_usages;
     if (stored.contains("upSeid") && stored.contains("upfIp")) {
         const auto n4 = perform_n4_session_deletion(d.pfcp_peer,
                                                     stored.at("upfIp").get<std::string>(),
                                                     stored.at("upSeid").get<std::uint64_t>());
         if (n4.accepted) {
             d.n4_session_deletion_counter.Add(1);
-            final_usage = n4.final_usage;
+            final_usages = n4.final_usages;
         } else {
             spdlog::warn("smf: N4 Session Release for smContextRef {} failed -- the UPF may still "
                          "hold the session",
@@ -2401,7 +2498,8 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
                 stored.at("supi").get<std::string>(),
                 charging_data_ref,
                 d.charging_data_invocation_seq.get_and_advance(charging_data_ref),
-                final_usage)) {
+                final_usages,
+                urr_rating_groups_from(stored))) {
             d.chf_charging_data_release_counter.Add(1);
         }
     }
@@ -2721,15 +2819,7 @@ std::optional<std::string> finish_pcc_modification(smf::PfcpPeer& pfcp_peer,
     }
     std::array<std::uint8_t, 4> n3{};
     std::copy(ul_ipv4.begin(), ul_ipv4.end(), n3.begin());
-    std::map<std::int64_t, std::uint64_t> granted;
-    if (const auto it = ctx->find("grantedByRg"); it != ctx->end() && it->is_object()) {
-        for (const auto& [rg, octets] : it->items()) {
-            try {
-                granted[std::stoll(rg)] = octets.get<std::uint64_t>();
-            } catch (const std::exception&) {
-            }
-        }
-    }
+    const auto granted = granted_by_rg_from(*ctx);
     const auto ies = smf::modification::n4_modification_ies(
         accepted,
         ctx->at("ulTeid").get<std::uint32_t>(),
@@ -2743,6 +2833,9 @@ std::optional<std::string> finish_pcc_modification(smf::PfcpPeer& pfcp_peer,
     auto installed = stored_flows(*ctx, "sdfFlows");
     installed.insert(installed.end(), accepted.begin(), accepted.end());
     (*ctx)["sdfFlows"] = smf::pcc::to_json(installed);
+    // Their downlink PDRs went with this message: a later downlink FAR install (Service Request,
+    // handover) must not create them again (downlink_match_from).
+    (*ctx)["sdfDownlinkInstalled"] = true;
     sm_contexts.update(ref, *ctx);
     spdlog::info("smf: {} new SDF QoS flow(s) installed on the UPF for smContextRef {}",
                  accepted.size(),
@@ -3133,6 +3226,19 @@ int main() {
         const CpSeidSessionInfo info = *session;
         const std::uint32_t ur_seqn_value = *ur_seqn;
         const std::uint64_t used_volume_value = *used_volume;
+        // ADR-0745: the report's URR names the rating group it is charged to.
+        const auto report_urr_id = pfcp_core::decode_urr_id(urr_id_ie->value);
+        std::int64_t report_rating_group = kDefaultRatingGroup;
+        if (report_urr_id.has_value() && info.urr_rating_groups.contains(*report_urr_id)) {
+            report_rating_group = info.urr_rating_groups.at(*report_urr_id);
+        } else if (!report_urr_id.has_value() || *report_urr_id != kUrrId) {
+            spdlog::warn("smf: Usage Report for URR {} on SEID {:#x} matches no rating group of "
+                         "the session, no CHF Update call",
+                         report_urr_id.value_or(0),
+                         header.seid);
+            return;
+        }
+        const std::uint32_t report_urr = report_urr_id.value_or(kUrrId);
 
         // ADR-0668: queued per ChargingDataRef instead of a detached thread per report, so this
         // session's Updates are sent, numbered and answered in order. The invocationSequenceNumber
@@ -3148,7 +3254,9 @@ int main() {
              charging_update_retries,
              info,
              ur_seqn_value,
-             used_volume_value]() {
+             used_volume_value,
+             report_rating_group,
+             report_urr]() {
                 const std::int64_t invocation_seq =
                     charging_data_invocation_seq.get_and_advance(info.charging_data_ref);
                 std::optional<ChargingDataUpdateResult> update_result;
@@ -3165,7 +3273,7 @@ int main() {
                                                          info.supi,
                                                          info.charging_data_ref,
                                                          invocation_seq,
-                                                         kDefaultRatingGroup,
+                                                         report_rating_group,
                                                          static_cast<std::int64_t>(ur_seqn_value),
                                                          used_volume_value,
                                                          /*retransmission=*/attempt > 0);
@@ -3188,7 +3296,7 @@ int main() {
                     perform_n4_session_modification_update_urr(pfcp_peer,
                                                                info.upf_ip,
                                                                info.up_seid,
-                                                               kUrrId,
+                                                               report_urr,
                                                                used_volume_value + 1,
                                                                used_volume_value + 1);
                     return;
@@ -3208,7 +3316,7 @@ int main() {
                     used_volume_value +
                     static_cast<std::uint64_t>(static_cast<double>(new_grant) * 0.9);
                 perform_n4_session_modification_update_urr(
-                    pfcp_peer, info.upf_ip, info.up_seid, kUrrId, new_threshold, new_quota);
+                    pfcp_peer, info.upf_ip, info.up_seid, report_urr, new_threshold, new_quota);
             });
         if (!queued) {
             spdlog::error("smf: charging update queue full, usage report UR-SEQN {} for "
@@ -3823,18 +3931,42 @@ int main() {
             // 2), so the granted quota is known in time to include a real Create URR in the same
             // N4 Session Establishment Request below, not a separate follow-up call. Best-effort:
             // failure is logged, not fatal to CreateSMContext's own 201 response.
+            // ADR-0745: the PCC rules with service data flows (the IMS voice rule): their own QoS
+            // flows, PDRs and rating groups. A rule this SMF cannot install is logged and left
+            // out; the session is still established with its default flow.
+            const auto default_flow_for_sdf = default_qos_flow_from(decision);
+            std::vector<smf::pcc::SdfFlow> sdf_flows;
+            if (auto parsed = smf::pcc::sdf_flows_from(decision, default_flow_for_sdf.qfi);
+                parsed.has_value()) {
+                sdf_flows = std::move(*parsed);
+            } else {
+                spdlog::warn("smf: PCC rules for SUPI {} pduSessionId {} not installed: {}",
+                             *body->supi,
+                             *body->pduSessionId,
+                             parsed.error());
+            }
+            std::vector<std::int64_t> sdf_rating_groups;
+            for (const auto& f : sdf_flows) {
+                if (f.online && f.rating_group.has_value()) {
+                    sdf_rating_groups.push_back(*f.rating_group);
+                }
+            }
+
             std::optional<std::uint64_t> granted_total_volume_octets;
+            std::map<std::int64_t, std::uint64_t> granted_by_rg;
             std::string charging_data_ref;
-            if (const auto charging_result = perform_n40_charging_data_create(
-                    chf_client,
-                    chf_oauth,
-                    chf_base_url,
-                    smf_instance_id,
-                    *body->supi,
-                    static_cast<std::uint8_t>(*body->pduSessionId));
+            if (const auto charging_result =
+                    perform_n40_charging_data_create(chf_client,
+                                                     chf_oauth,
+                                                     chf_base_url,
+                                                     smf_instance_id,
+                                                     *body->supi,
+                                                     static_cast<std::uint8_t>(*body->pduSessionId),
+                                                     sdf_rating_groups);
                 charging_result.has_value()) {
                 chf_charging_data_create_counter->Add(1);
                 granted_total_volume_octets = charging_result->granted_total_volume_octets;
+                granted_by_rg = charging_result->granted_by_rg;
                 charging_data_ref = charging_result->charging_data_ref;
                 // Pending-items cleanup turn: seed the real invocation-sequence counter for this
                 // ChargingDataRef unconditionally (not just when a grant/URR exists) -- Release can
@@ -3929,7 +4061,9 @@ int main() {
                         }
                     },
                     ue_ipv4, // ADR-0655: none for an IPv6 session (no IPv6 UE IP Address IE yet)
-                    flow.qfi);
+                    flow.qfi,
+                    sdf_flows,
+                    granted_by_rg);
                 if (!n4_result.has_value() && cc_triggered_seid.has_value()) {
                     // The establishment failed after the trigger went out; withdraw it.
                     li_poi->cc_end(*cc_triggered_seid);
@@ -3940,10 +4074,15 @@ int main() {
                 // reports against TEIDs a Create URR was registered for, see nfs/upf/src/main.cpp).
                 if (n4_result.has_value() && granted_total_volume_octets.has_value() &&
                     !charging_data_ref.empty()) {
-                    cp_seid_sessions.put(
-                        n4_result->cp_seid,
-                        CpSeidSessionInfo{
-                            *body->supi, charging_data_ref, n4_result->up_seid, *upf_ip});
+                    CpSeidSessionInfo seid_info{
+                        *body->supi, charging_data_ref, n4_result->up_seid, *upf_ip, {}};
+                    seid_info.urr_rating_groups = {{kUrrId, kDefaultRatingGroup}};
+                    for (const auto& f : sdf_flows) { // ADR-0745
+                        if (f.rating_group.has_value() && granted_by_rg.contains(*f.rating_group)) {
+                            seid_info.urr_rating_groups[f.urr_id] = *f.rating_group;
+                        }
+                    }
+                    cp_seid_sessions.put(n4_result->cp_seid, seid_info);
                 }
                 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #101, ADR-0092): persisted
                 // unconditionally (not gated on a granted quota like cp_seid_sessions above --
@@ -3953,6 +4092,14 @@ int main() {
                 if (n4_result.has_value()) {
                     if (auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
                         (*stored)["upSeid"] = n4_result->up_seid;
+                        if (!sdf_flows.empty()) { // ADR-0745
+                            (*stored)["sdfFlows"] = smf::pcc::to_json(sdf_flows);
+                            json grants = json::object();
+                            for (const auto& [rg, octets] : granted_by_rg) {
+                                grants[std::to_string(rg)] = octets;
+                            }
+                            (*stored)["grantedByRg"] = grants;
+                        }
                         (*stored)["cpSeid"] = n4_result->cp_seid;        // ADR-0464: LI CC-TF
                         dl_refs.put(n4_result->cp_seid, sm_context_ref); // ADR-0660
                         (*stored)["cpAddress"] = smf_node_address();
@@ -4038,14 +4185,50 @@ int main() {
                     if (ue_ipv6.has_value()) {
                         pdu_address.ipv6_interface_id = ue_ipv6->interface_id;
                     }
-                    const auto accept_bytes =
-                        smf::nas5gsm::encode_establishment_accept(req_info->pdu_session_id,
-                                                                  req_info->pti,
-                                                                  ambr_ul,
-                                                                  ambr_dl,
-                                                                  qfi,
-                                                                  pdu_address,
-                                                                  type_sel.accept_cause);
+                    // ADR-0745: the SDF flows' QoS rules and QoS flow descriptions go in the same
+                    // Accept (TS 24.501 8.3.2.1, TS 23.502 4.3.2.2.1 step 11).
+                    std::vector<smf::nas5gsm::QosRule> extra_rules;
+                    std::vector<smf::nas5gsm::QosFlowDescription> extra_descriptions;
+                    for (std::size_t i = 0; i < sdf_flows.size(); ++i) {
+                        extra_rules.push_back(smf::pcc::nas_qos_rule(sdf_flows[i], i));
+                        extra_descriptions.push_back(
+                            smf::pcc::nas_qos_flow_description(sdf_flows[i]));
+                    }
+                    std::vector<std::uint8_t> accept_bytes;
+                    if (sdf_flows.empty()) {
+                        accept_bytes =
+                            smf::nas5gsm::encode_establishment_accept(req_info->pdu_session_id,
+                                                                      req_info->pti,
+                                                                      ambr_ul,
+                                                                      ambr_dl,
+                                                                      qfi,
+                                                                      pdu_address,
+                                                                      type_sel.accept_cause);
+                    } else if (auto with_flows = smf::nas5gsm::encode_establishment_accept(
+                                   req_info->pdu_session_id,
+                                   req_info->pti,
+                                   ambr_ul,
+                                   ambr_dl,
+                                   qfi,
+                                   pdu_address,
+                                   type_sel.accept_cause,
+                                   extra_rules,
+                                   extra_descriptions);
+                               with_flows.has_value()) {
+                        accept_bytes = std::move(*with_flows);
+                    } else {
+                        spdlog::warn("smf: SDF QoS rules of pduSessionId {} cannot be encoded in "
+                                     "NAS; the Accept carries the default rule only",
+                                     *body->pduSessionId);
+                        accept_bytes =
+                            smf::nas5gsm::encode_establishment_accept(req_info->pdu_session_id,
+                                                                      req_info->pti,
+                                                                      ambr_ul,
+                                                                      ambr_dl,
+                                                                      qfi,
+                                                                      pdu_address,
+                                                                      type_sel.accept_cause);
+                    }
 
                     auto amf_token = amf_oauth.get_bearer_token();
                     if (!amf_token.has_value()) {
@@ -4085,6 +4268,9 @@ int main() {
                                 n2_in.ul_teid = stored->at("ulTeid").get<std::uint32_t>();
                                 std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
                                 n2_in.flow = flow;
+                                for (const auto& f : sdf_flows) { // ADR-0745
+                                    n2_in.extra_flows.push_back(f.qos);
+                                }
                                 n2_in.ambr_ul_bps = n2_in_ambr_ul_bps;
                                 n2_in.ambr_dl_bps = n2_in_ambr_dl_bps;
                                 n2_bytes = smf::n2::encode_setup_request_transfer(n2_in);
@@ -5074,12 +5260,13 @@ int main() {
                                          is_path_switch ? "PATH_SWITCH_REQ" : "HANDOVER_REQ_ACK",
                                          dl_match.ue_ipv4,
                                          dl_match.qfi,
-                                         dl_match.session_qer_installed);
+                                         dl_match.session_qer_installed,
+                                         dl_match.sdf_ies);
                 if (dl_far_error.has_value()) {
                     return sbi_core::http2::problem_response(
                         500, "Internal Server Error", *dl_far_error, "SYSTEM_FAILURE");
                 }
-                if (!dl_match.session_qer_installed) {
+                if (!dl_match.session_qer_installed || !dl_match.sdf_ies.empty()) {
                     record_session_qer_installed(sm_contexts, sm_context_ref);
                 }
 
@@ -5333,12 +5520,14 @@ int main() {
                                      : (is_mod_rsp ? "PDU_RES_MOD_RSP" : "PDU_RES_MOD_IND"),
                         downlink_match_from(*stored_ctx).ue_ipv4,
                         downlink_match_from(*stored_ctx).qfi,
-                        downlink_match_from(*stored_ctx).session_qer_installed);
+                        downlink_match_from(*stored_ctx).session_qer_installed,
+                        downlink_match_from(*stored_ctx).sdf_ies);
                     if (error.has_value()) {
                         return sbi_core::http2::problem_response(
                             500, "Internal Server Error", *error, "SYSTEM_FAILURE");
                     }
-                    if (!downlink_match_from(*stored_ctx).session_qer_installed) {
+                    if (!downlink_match_from(*stored_ctx).session_qer_installed ||
+                        !downlink_match_from(*stored_ctx).sdf_ies.empty()) {
                         record_session_qer_installed(sm_contexts, sm_context_ref);
                     }
                     // ADR-0660: the downlink FAR forwards again; the user plane is active.
