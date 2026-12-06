@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "bss_sid/product.hpp"
+#include "catalog_candidates.hpp"
 
 // ADR-0445/ADR-0446 increment 1, step 3: the in-memory catalog/policy snapshot that removes
 // `build_rating_grant`'s N+1 `GET /productOfferingPrice/{id}` loop (ADR-0445 finding #1).
@@ -21,11 +22,6 @@
 // (offering, price) pair came from this snapshot or from a live fetch -- so this class cannot
 // silently change what gets rated, only how the data for rating was obtained.
 namespace chf {
-
-struct CatalogCandidate {
-    bss_sid::ProductOffering offering;
-    bss_sid::ProductOfferingPrice price;
-};
 
 class CatalogSnapshot {
 public:

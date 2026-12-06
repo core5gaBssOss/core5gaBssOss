@@ -110,6 +110,8 @@ add_executable(integration_tests
     test_nwdaf_ue_mobility_collection.cpp
     test_proportional_debit.cpp
     test_charging_scope.cpp
+    test_catalog_candidates.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/catalog_candidates.cpp
     test_unit_pooling.cpp
     test_mcp_pii_governance.cpp
     test_protocol_attributes.cpp

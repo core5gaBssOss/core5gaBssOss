@@ -432,8 +432,8 @@ RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
 
     // Live-fetch fallback -- byte-identical to this function's own pre-ADR-0446 behaviour (no
     // snapshot passed, e.g. an existing caller or a not-yet-warmed-up snapshot): one
-    // GET /productOffering, then one GET /productOfferingPrice/{id} PER CANDIDATE, stopping at the
-    // first match exactly as before -- no extra fetches introduced by this refactor.
+    // GET /productOffering, then one GET /productOfferingPrice/{id} PER CANDIDATE (each price ref
+    // of each offering, ADR-0752), stopping at the first match.
     sbi_core::http2::ClientRequest offerings_req;
     offerings_req.method = "GET";
     offerings_req.url = product_catalog_base() + kProductCatalogApiRoot + "/productOffering";
@@ -452,29 +452,34 @@ RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
     }
 
     for (const auto& offering : offerings) {
-        if (offering.productOfferingPrice.empty()) {
-            continue;
-        }
+        // ADR-0752: every price ref of the offering, in its own ref order (same candidate order
+        // as CatalogSnapshot), not only the first.
+        for (const auto& price_ref : offering.productOfferingPrice) {
+            sbi_core::http2::ClientRequest price_req;
+            price_req.method = "GET";
+            price_req.url = product_catalog_base() + kProductCatalogApiRoot +
+                            "/productOfferingPrice/" + price_ref.id;
+            auto price_resp = catalog_client.send(price_req);
+            if (!price_resp.has_value() || price_resp->status != 200) {
+                continue;
+            }
+            bss_sid::ProductOfferingPrice price;
+            try {
+                price = json::parse(price_resp->body).get<bss_sid::ProductOfferingPrice>();
+            } catch (const json::exception&) {
+                continue;
+            }
 
-        sbi_core::http2::ClientRequest price_req;
-        price_req.method = "GET";
-        price_req.url = product_catalog_base() + kProductCatalogApiRoot + "/productOfferingPrice/" +
-                        offering.productOfferingPrice.front().id;
-        auto price_resp = catalog_client.send(price_req);
-        if (!price_resp.has_value() || price_resp->status != 200) {
-            continue;
-        }
-        bss_sid::ProductOfferingPrice price;
-        try {
-            price = json::parse(price_resp->body).get<bss_sid::ProductOfferingPrice>();
-        } catch (const json::exception&) {
-            continue;
-        }
-
-        const auto attempt = try_rate_against(
-            offering, price, rating_group, supi, ai_quota_sizer, quota_feature_store, attributes);
-        if (attempt.matched) {
-            return attempt.result.value_or(RatingResult{});
+            const auto attempt = try_rate_against(offering,
+                                                  price,
+                                                  rating_group,
+                                                  supi,
+                                                  ai_quota_sizer,
+                                                  quota_feature_store,
+                                                  attributes);
+            if (attempt.matched) {
+                return attempt.result.value_or(RatingResult{});
+            }
         }
     }
 

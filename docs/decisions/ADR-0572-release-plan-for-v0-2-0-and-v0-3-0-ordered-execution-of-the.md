@@ -324,3 +324,8 @@ on mastermind-007 builds from the v0.3.0 tag.
 Update 2026-12-06, CI throughput: ADR-0748 raises the self-hosted `build` and `lint` jobs to 8
 compile jobs on runners with 28 GiB or more (mastermindAI), user-directed, to shorten the v0.3.0
 voice train's CI turnaround. Not yet measured.
+
+Update 2026-12-06, after the v0.3.0 tag: the qualification run found that the CHF consulted only an
+offering's first price, so the voice kit's RG 2 price never rated. ADR-0752 (user-approved) makes
+every price a candidate; it targets the release after v0.3.1, which stays equal to the tree the
+qualification run measures.
