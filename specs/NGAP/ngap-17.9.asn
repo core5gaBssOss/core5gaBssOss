@@ -1500,7 +1500,7 @@ PDUSessionResourceReleaseResponseIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 PDUSessionResourceModifyRequest ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PDUSessionResourceModifyRequestIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PDUSessionResourceModifyRequestIEs below, ADR-0031/ADR-0745
 	...
 }
 
@@ -1519,7 +1519,7 @@ PDUSessionResourceModifyRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 PDUSessionResourceModifyResponse ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PDUSessionResourceModifyResponseIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PDUSessionResourceModifyResponseIEs below, ADR-0031/ADR-0745
 	...
 }
 
@@ -8747,7 +8747,7 @@ PDUSessionResourceModifyIndicationUnsuccessfulTransfer-ExtIEs NGAP-PROTOCOL-EXTE
 }
 
 PDUSessionResourceModifyRequestTransfer ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PDUSessionResourceModifyRequestTransferIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PDUSessionResourceModifyRequestTransferIEs below, ADR-0031/ADR-0745
 	...
 }
 

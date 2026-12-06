@@ -86,6 +86,15 @@ target_include_directories(test_ngap_aper_reference PRIVATE ${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_ngap_aper_reference PRIVATE ngap_core ngap_generated GTest::gtest GTest::gtest_main)
 target_compile_features(test_ngap_aper_reference PRIVATE cxx_std_23)
 gtest_discover_tests(test_ngap_aper_reference)
+# ADR-0745 phase 2: the SMF's network-requested PDU session modification messages (N1 command,
+# N2 Modify Request Transfer) -- links the NGAP codec, so its own executable like the one above.
+add_executable(test_pdu_session_modification test_pdu_session_modification.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/pdu_session_modification.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/nas_5gsm_codec.cpp)
+target_include_directories(test_pdu_session_modification PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(test_pdu_session_modification PRIVATE ngap_core ngap_generated pfcp_core GTest::gtest GTest::gtest_main)
+target_compile_features(test_pdu_session_modification PRIVATE cxx_std_23)
+gtest_discover_tests(test_pdu_session_modification)
 
 # ADR-0440: the LI_X1 IdentifierAssociationExtensions gating parse (TS 33.128 table 6.2.2.1.1-1)
 # against the combined ETSI + 3GPP X1 schema set. Its own binary: li_core + gtest only, so it
