@@ -7,7 +7,7 @@ Three checks, each a way the diagram could drift from the code (ADR-0356, ADR-03
    docs/diagrams/architecture.json -- so a JSON edit without a re-render, or a hand edit of the
    SVG, fails the build. This is what makes a rendered image acceptable where ADR-0356 had
    rejected one: the render step is a check, not something to remember.
-2. README.md embeds exactly those two files (light + dark) -- the README is the publish surface.
+2. README.md leads with the overview, links the companion diagrams, and embeds both checked maps.
 3. Every tile drawn solid ("built") names a `source` -- a directory or file in this repository,
    or a service in deploy/docker/docker-compose.yml -- and that source exists. A solid tile for
    something that is not in the tree is the overclaim CLAUDE.md forbids; this makes it a build
@@ -33,11 +33,24 @@ for theme, name in (("light", "architecture.svg"), ("dark", "architecture-dark.s
     elif committed.read_text() != render_architecture.render(data, theme):
         failures.append(f"{name} is stale against architecture.json -- run tools/diagrams/render_architecture.py")
 
-# 2. README embeds them
+# 2. README embeds the overview first and keeps both inventory variants available.
 readme = (root / "README.md").read_text()
+architecture = readme.partition('<h2 align="center">Architecture</h2>')[2]
+architecture = architecture.partition('<h2 align="center">Source of truth</h2>')[0]
+first_image = re.search(r'<img\s+src="([^"]+)"', architecture)
+if not first_image or first_image[1] != "docs/diagrams/crystal/readme-architecture.png":
+    failures.append("README Architecture must lead with the overview image")
 for name in ("docs/diagrams/architecture.svg", "docs/diagrams/architecture-dark.svg"):
-    if name not in readme:
-        failures.append(f"README.md does not embed {name}")
+    if name not in architecture:
+        failures.append(f"README Architecture does not embed the checked map {name}")
+for name in (
+    "readme-architecture", "5gc-interface-map", "nwdaf-ai-flow", "deployment-topology",
+    "charging-bss-oss-flow", "coverage-atlas", "sbi-trust-flow", "5g-aka-registration",
+):
+    for ext in ("svg", "png"):
+        asset = f"docs/diagrams/crystal/{name}.{ext}"
+        if asset not in architecture or not (root / asset).is_file():
+            failures.append(f"README Architecture is missing {asset}")
 if "```mermaid\nflowchart TB" in readme:
     failures.append("README.md still carries the old Mermaid architecture block (ADR-0361 replaced it)")
 
@@ -62,4 +75,4 @@ if failures:
     sys.exit(1)
 built = sum(1 for n in data["nodes"] if not n.get("planned"))
 planned = len(data["nodes"]) - built
-print(f"architecture diagram: SVGs current, README embeds them, {built} built tiles resolve to sources, {planned} planned")
+print(f"architecture diagram: checked SVGs current, README diagram suite present, {built} built tiles resolve to sources, {planned} planned")

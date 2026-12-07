@@ -648,6 +648,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0749](decisions/ADR-0749-amf-serves-further-pdu-sessions-while-registered-and.md) AMF serves further PDU sessions while registered and estimates the uplink NAS COUNT from the received sequence number
 - [0750](decisions/ADR-0750-voice-phase-2-n4-modification-installs-only-the-downlink.md) Voice phase 2 N4 modification installs only the downlink SDF PDR; uplink voice stays on the default uplink PDR until Traffic Endpoints
 - [0751](decisions/ADR-0751-release-qualification-runs-exercise-more-than-one-network.md) Release qualification runs exercise more than one network slice
+- [0666](decisions/ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md) AMF keeps one UE state per RAN-UE-NGAP-ID on a gNB association, so more than one UE per gNB can register
+- [0752](decisions/ADR-0752-chf-rates-every-price-of-an-offering-not-only-the-first.md) CHF rates every price of an offering, not only the first
 - [0753](decisions/ADR-0753-smf-sends-the-pdu-session-s-dnn-and-s-nssai-to-the-chf-on.md) SMF sends the PDU session's DNN and S-NSSAI to the CHF on N40
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
