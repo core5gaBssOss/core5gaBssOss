@@ -11,9 +11,27 @@ and tested, dashed = in scope and not built) are in `../ARCHITECTURE.md`.
 
 | File | What it shows | Published in | Owner of truth |
 |---|---|---|---|
-| `architecture.json` → `architecture.svg`, `architecture-dark.svg` | System architecture: access harness, 5GC control plane with wired reference points, SBI framework, charging, datastores, BSS, AI plane, observability, built/planned distinguished | `README.md` (`<picture>` embed, light + dark) | the JSON; `tools/diagrams/check_readme_sync.py` fails if the SVGs are stale, README does not embed them, or a solid tile's `source` does not exist |
+| `architecture.json` → `architecture.svg`, `architecture-dark.svg` | System architecture: access harness, 5GC control plane with wired reference points, SBI framework, charging, datastores, BSS, AI plane, observability, built/planned distinguished | `README.md` (complete map in expandable section, light + dark) | the JSON; `tools/diagrams/check_readme_sync.py` fails if the SVGs are stale, README does not embed them, or a solid tile's `source` does not exist |
 
-## Pending -- recorded as tasks, 2026-09-14 (user-directed)
+## Crystal architecture series
+
+Each SVG links to the repository snapshot it describes. The PNG versions provide standalone previews.
+
+| Diagram | Coverage | PNG |
+|---|---|---|
+| [README overview](crystal/readme-architecture.svg) | Network lifecycle, SBI security, roaming, operator stack and the Release 19 roadmap | [PNG](crystal/readme-architecture.png) |
+| [5G Core interface map](crystal/5gc-interface-map.svg) | Individual network functions, wired reference points and protocols | [PNG](crystal/5gc-interface-map.png) |
+| [NWDAF and AI flow](crystal/nwdaf-ai-flow.svg) | Event delivery, analytics, training, inference and CHF quota advice | [PNG](crystal/nwdaf-ai-flow.png) |
+| [Deployment topology](crystal/deployment-topology.svg) | Compose lab, shared infrastructure and Helm dependencies | [PNG](crystal/deployment-topology.png) |
+| [Charging, BSS and OSS](crystal/charging-bss-oss-flow.svg) | Activation, charging, CDR storage and billing | [PNG](crystal/charging-bss-oss-flow.png) |
+| [Release 19 coverage atlas](crystal/coverage-atlas.svg) | Complete tile inventory and connection register from the checked map | [PNG](crystal/coverage-atlas.png) |
+| [SBI trust and authorization](crystal/sbi-trust-flow.svg) | NF mutual TLS, NRF tokens, SEPP and operator access | [PNG](crystal/sbi-trust-flow.png) |
+| [5G-AKA and UE registration](crystal/5g-aka-registration.svg) | Selected initial registration exchange from the NGAP tests | [PNG](crystal/5g-aka-registration.png) |
+
+The Deployment, SBI trust, registration, and NWDAF views cover D1, D5, D7, and D10 below.
+The NWDAF, charging, and coverage views together document the D9 pipeline.
+
+## Diagram backlog and coverage history
 
 Each becomes a file here when it is drawn from what exists, never before. A diagram of something
 that is not built is a roadmap slide, and would be labelled as one.

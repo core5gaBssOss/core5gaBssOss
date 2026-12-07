@@ -80,7 +80,7 @@ def table() -> str:
     foot = [
         "",
         f"Totals: {built} built tiles, {len(nodes) - built} in pipeline — the same tiles as the "
-        "architecture diagram below; each tile is counted in exactly one area. A ✅ area can still "
+        "complete architecture map below; each tile is counted in exactly one area. A ✅ area can still "
         "have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.",
         "",
         END,

@@ -1,7 +1,9 @@
 # Architecture diagram — conventions
 
-The diagram and the product/license table live in `README.md`, because that is what a reader
-sees first. This file is the rulebook for keeping them true.
+The `README.md` Architecture section opens with a visual overview and links to focused
+architecture views. It also embeds the complete, generated light and dark maps in a
+collapsible section. The conventions below apply to those complete maps, which remain the
+source of the README inventory counts.
 
 ## Legend
 

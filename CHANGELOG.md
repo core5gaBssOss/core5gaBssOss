@@ -15,6 +15,40 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   never rated its second rating group; found by the v0.3.0 qualification run. First match in
   catalogue order is unchanged.
 
+## [0.3.1] - 2026-12-06
+
+A patch release on v0.3.0. Its AMF is the tree the v0.3.0 qualification run (ADR-0744) is
+measuring: that run, started on 2026-12-06, was built from v0.3.0 plus a local merge of the
+ADR-0666 fix, and `nfs/` and `libs/` of v0.3.1 are identical to that build's source. The fix passed
+CI in run 47663692348 (build, ASan/UBSan, TSan). Its results are added to these notes and the
+README when the run is frozen.
+
+### Fixed
+
+- **AMF keeps one UE state per RAN-UE-NGAP-ID on a gNB association**
+  ([ADR-0666](docs/decisions/ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md), #152).
+  In v0.3.0 only the first UE on a gNB association could register; a second UE's authentication
+  reply reached the first UE's state and was ignored. The per-UE state keeps the v0.3.0 voice
+  changes: further PDU sessions while registered (ADR-0749) and the PDU Session Resource Modify
+  Response, which is now routed to its own UE.
+
+### Changed
+
+- **CI:** self-hosted `build` and `lint` use 8 compile jobs on runners with 28 GiB or more
+  ([ADR-0748](docs/decisions/ADR-0748-self-hosted-ci-build-and-lint-use-8-jobs-on-runners-with-28.md)).
+
+### Known limitations (found by the v0.3.0 qualification run, unchanged in v0.3.1)
+
+- The SMF sends no `pDUSessionChargingInformation` on N40, so DNN- and slice-scoped prices never
+  match (fix: ADR-0753, after v0.3.1).
+- The CHF consults only an offering's first price, so the voice kit's RG 2 price never rates (fix:
+  ADR-0752, after v0.3.1); a single price with `ratingGroup` `[1, 2]` (ADR-0309) works.
+- The CHF rates against the first matching offering in the catalogue, not the subscriber's own
+  product.
+- The AMF does not implement Service Request, and the build has one network slice (multi-slice
+  qualification: [ADR-0751](docs/decisions/ADR-0751-release-qualification-runs-exercise-more-than-one-network.md)).
+- TMF620 has no PATCH and TMF654 no POST /bucket.
+
 ## [0.3.0] - 2026-12-06
 
 The third tagged release. It records the work since v0.2.0 (2026-11-30 to 2026-12-06) on the v0.3.0
@@ -756,7 +790,8 @@ and is **not deployable in production yet** (see
 - GitHub private vulnerability reporting, code scanning (CodeQL), Dependabot alerts and secret
   scanning with push protection are enabled ([`.github/SECURITY.md`](.github/SECURITY.md)).
 
-[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/core5gaBssOss/core5gaBssOss/releases/tag/v0.1.0

@@ -325,6 +325,12 @@ Update 2026-12-06, CI throughput: ADR-0748 raises the self-hosted `build` and `l
 compile jobs on runners with 28 GiB or more (mastermindAI), user-directed, to shorten the v0.3.0
 voice train's CI turnaround. Not yet measured.
 
+Update 2026-12-06, v0.3.1 cut (user-approved: "OK merge and tag"): the qualification run found that
+v0.3.0's AMF registers one UE per gNB association. The fix (ADR-0666) merged as #152 after full CI
+(run 47663692348); v0.3.1 = v0.3.0 + that fix + CI/docs changes (#147, #151). Its `nfs/` and `libs/`
+equal the tree the running qualification run was built from. ADR-0752 and ADR-0753 wait for the
+release after v0.3.1.
+
 Update 2026-12-06, after the v0.3.0 tag: the qualification run found that the CHF consulted only an
 offering's first price, so the voice kit's RG 2 price never rated. ADR-0752 (user-approved) makes
 every price a candidate; it targets the release after v0.3.1, which stays equal to the tree the
