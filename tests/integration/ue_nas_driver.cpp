@@ -573,4 +573,55 @@ build_registration_update_request(const NasKeys& keys,
     return out;
 }
 
+std::vector<std::uint8_t>
+build_service_request(const NasKeys& keys,
+                      std::uint32_t uplink_count,
+                      const std::vector<std::uint8_t>& guti_value,
+                      std::uint8_t service_type,
+                      const std::optional<std::vector<std::uint8_t>>& container_ies) {
+    if (guti_value.size() != 11) {
+        return {};
+    }
+    // 8.2.16.1: header, ngKSI 0 (bits 1-4) | service type (bits 5-8), then the 5G-S-TMSI (5GS
+    // mobile identity 9.11.3.4, length 7): type 0xF4, AMF Set ID and Pointer, 5G-TMSI -- the
+    // GUTI's octets 6-11.
+    constexpr std::uint8_t kMessageTypeServiceRequest = 0x4C;
+    std::vector<std::uint8_t> cleartext{kEpdMobilityManagement,
+                                        kSecurityHeaderNotProtected,
+                                        kMessageTypeServiceRequest,
+                                        static_cast<std::uint8_t>((service_type & 0x0F) << 4),
+                                        0x00,
+                                        0x07,
+                                        0xF4};
+    cleartext.insert(cleartext.end(), guti_value.begin() + 5, guti_value.end());
+
+    std::vector<std::uint8_t> inner = cleartext;
+    if (container_ies.has_value()) {
+        std::vector<std::uint8_t> whole = cleartext;
+        whole.insert(whole.end(), container_ies->begin(), container_ies->end());
+        const auto ciphered = aka_crypto::nea2_apply(
+            keys.knas_enc, uplink_count, kNasBearerId, kDirectionUplink, whole);
+        constexpr std::uint8_t kIeiNasMessageContainer = 0x71;
+        inner.push_back(kIeiNasMessageContainer);
+        inner.push_back(static_cast<std::uint8_t>((ciphered.size() >> 8) & 0xFF));
+        inner.push_back(static_cast<std::uint8_t>(ciphered.size() & 0xFF));
+        inner.insert(inner.end(), ciphered.begin(), ciphered.end());
+    }
+
+    std::vector<std::uint8_t> mac_input{static_cast<std::uint8_t>(uplink_count & 0xFF)};
+    mac_input.insert(mac_input.end(), inner.begin(), inner.end());
+    const auto mac = aka_crypto::nia2_mac(
+        keys.knas_int, uplink_count, kNasBearerId, kDirectionUplink, mac_input);
+    constexpr std::uint8_t kShtIntegrityProtected = 0x01;
+    std::vector<std::uint8_t> out{kEpdMobilityManagement,
+                                  kShtIntegrityProtected,
+                                  static_cast<std::uint8_t>((mac >> 24) & 0xFF),
+                                  static_cast<std::uint8_t>((mac >> 16) & 0xFF),
+                                  static_cast<std::uint8_t>((mac >> 8) & 0xFF),
+                                  static_cast<std::uint8_t>(mac & 0xFF),
+                                  static_cast<std::uint8_t>(uplink_count & 0xFF)};
+    out.insert(out.end(), inner.begin(), inner.end());
+    return out;
+}
+
 } // namespace nf_test

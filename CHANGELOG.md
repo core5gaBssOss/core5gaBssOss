@@ -22,6 +22,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   Request, as the v0.3.1 notes said). It is now accepted with a new 5G-GUTI and a TAI list, or
   rejected with cause #9; both Registration Accepts carry a TAI list, and the downlink NAS COUNT
   survives a reconnect. The UE's PDU sessions are not yet re-activated on the new connection.
+- **AMF re-activates the user plane of a UE that reconnects**
+  ([ADR-0755](docs/decisions/ADR-0755-amf-re-activates-the-user-plane-on-a-service-request-and-a.md)).
+  On an AN release the AMF now tells the SMF the user plane is DEACTIVATED (TS 23.502 4.2.6); on a
+  SERVICE REQUEST or a registration update it asks for ACTIVATING and sends the SMF's N2 SM
+  information with the Accept in one INITIAL CONTEXT SETUP REQUEST (4.2.3.2). The SERVICE
+  REQUEST's Uplink data status is now read from the deciphered NAS message container (TS 24.501
+  4.4.6), and the SERVICE ACCEPT carries the PDU session reactivation result. Not yet verified with
+  UERANSIM.
 
 ## [0.3.1] - 2026-12-06
 

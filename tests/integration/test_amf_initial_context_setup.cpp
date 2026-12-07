@@ -111,3 +111,75 @@ TEST(AmfInitialContextSetup, ResponseAndFailureAreDecodedWithTheirIdsAndCause) {
                      amf::ngap::encode_initial_context_setup_request(in))
                      .has_value());
 }
+
+// ADR-0755, TS 38.413 9.2.2.1: an INITIAL CONTEXT SETUP REQUEST that re-activates user planes
+// (TS 23.502 V19.9.0 4.2.3.2 step 12) carries the PDU Session Resource Setup Request List (id 71)
+// -- per item the PDU session ID, its S-NSSAI and the SMF's transfer unchanged, no PDU Session
+// NAS-PDU -- and the UE Aggregate Maximum Bit Rate its presence condition requires.
+TEST(AmfInitialContextSetup, ReactivatingRequestCarriesTheSessionListAndTheUeAmbr) {
+    amf::ngap::InitialContextSetupInput in;
+    in.amf_ue_id = 9;
+    in.ran_ue_id = 4;
+    in.plmn = {0x99, 0xF9, 0x07};
+    in.allowed_s_nssai.sst = 1;
+    in.allowed_s_nssai.sd = std::array<std::uint8_t, 3>{0x00, 0x00, 0x01};
+    in.security_capabilities = *amf::ngap::ngap_security_capabilities({0xE0, 0xE0});
+    in.nas_pdu = {0x7E, 0x02, 0x11, 0x22, 0x33, 0x44, 0x05, 0x4E};
+
+    NgapTestGnb::InitialContextSetupRequestInfo without;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(
+        amf::ngap::encode_initial_context_setup_request(in), without));
+    EXPECT_FALSE(without.has_ue_ambr);
+    EXPECT_FALSE(without.has_pdu_session_list);
+
+    amf::ngap::InitialContextSetupInput::PduSession five;
+    five.pdu_session_id = 5;
+    five.s_nssai.sst = 1;
+    five.s_nssai.sd = std::array<std::uint8_t, 3>{0x00, 0x00, 0x01};
+    five.setup_request_transfer = {0xDE, 0xAD, 0xBE, 0xEF, 0x05};
+    amf::ngap::InitialContextSetupInput::PduSession seven;
+    seven.pdu_session_id = 7;
+    seven.s_nssai.sst = 2;
+    seven.setup_request_transfer = {0x07};
+    in.pdu_sessions = {five, seven};
+
+    NgapTestGnb::InitialContextSetupRequestInfo out;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(
+        amf::ngap::encode_initial_context_setup_request(in), out));
+    EXPECT_TRUE(out.has_ue_ambr);
+    ASSERT_EQ(out.pdu_sessions.size(), 2u);
+    EXPECT_EQ(out.pdu_sessions[0].pdu_session_id, 5);
+    EXPECT_EQ(out.pdu_sessions[0].sst, 1);
+    EXPECT_EQ(out.pdu_sessions[0].sd, five.s_nssai.sd);
+    EXPECT_FALSE(out.pdu_sessions[0].has_nas_pdu);
+    EXPECT_EQ(out.pdu_sessions[0].setup_request_transfer, five.setup_request_transfer);
+    EXPECT_EQ(out.pdu_sessions[1].pdu_session_id, 7);
+    EXPECT_EQ(out.pdu_sessions[1].sst, 2);
+    EXPECT_FALSE(out.pdu_sessions[1].sd.has_value());
+    EXPECT_EQ(out.pdu_sessions[1].setup_request_transfer, seven.setup_request_transfer);
+    EXPECT_EQ(out.nas_pdu, in.nas_pdu);
+}
+
+// ADR-0755, TS 38.413 9.2.2.2: the RESPONSE's PDU Session Resource Setup Response List (id 72)
+// and Failed to Setup List (id 55) reach the AMF with their transfers, to go to the SMF.
+TEST(AmfInitialContextSetup, ResponseSessionListsAreDecoded) {
+    const auto bytes = NgapTestGnb::build_initial_context_setup_response(
+        11, 6, {{5, {0x01, 0x02, 0x03}}}, {{6, {0x0A}}, {7, {0x0B, 0x0C}}});
+    const auto outcome = amf::ngap::decode_initial_context_setup_outcome(bytes);
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_TRUE(outcome->success);
+    ASSERT_EQ(outcome->setup.size(), 1u);
+    EXPECT_EQ(outcome->setup[0].pdu_session_id, 5);
+    EXPECT_EQ(outcome->setup[0].transfer, (std::vector<std::uint8_t>{0x01, 0x02, 0x03}));
+    ASSERT_EQ(outcome->failed.size(), 2u);
+    EXPECT_EQ(outcome->failed[0].pdu_session_id, 6);
+    EXPECT_EQ(outcome->failed[1].pdu_session_id, 7);
+    EXPECT_EQ(outcome->failed[1].transfer, (std::vector<std::uint8_t>{0x0B, 0x0C}));
+
+    // Without the lists nothing is reported.
+    const auto plain = amf::ngap::decode_initial_context_setup_outcome(
+        NgapTestGnb::build_initial_context_setup_response(11, 6));
+    ASSERT_TRUE(plain.has_value());
+    EXPECT_TRUE(plain->setup.empty());
+    EXPECT_TRUE(plain->failed.empty());
+}

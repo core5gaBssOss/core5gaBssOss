@@ -42,13 +42,19 @@ extern "C" {
 #include <NR-CGI.h>
 #include <PDUSessionResourceAdmittedItem.h>
 #include <PDUSessionResourceAdmittedList.h>
+#include <PDUSessionResourceFailedToSetupItemCxtRes.h>
+#include <PDUSessionResourceFailedToSetupListCxtRes.h>
 #include <PDUSessionResourceHandoverItem.h>
 #include <PDUSessionResourceHandoverList.h>
 #include <PDUSessionResourceItemHORqd.h>
 #include <PDUSessionResourceListHORqd.h>
+#include <PDUSessionResourceSetupItemCxtReq.h>
+#include <PDUSessionResourceSetupItemCxtRes.h>
 #include <PDUSessionResourceSetupItemHOReq.h>
 #include <PDUSessionResourceSetupItemSUReq.h>
 #include <PDUSessionResourceSetupItemSURes.h>
+#include <PDUSessionResourceSetupListCxtReq.h>
+#include <PDUSessionResourceSetupListCxtRes.h>
 #include <PDUSessionResourceSetupListHOReq.h>
 #include <PDUSessionResourceSetupListSUReq.h>
 #include <PDUSessionResourceSetupListSURes.h>
@@ -74,6 +80,7 @@ extern "C" {
 #include <TargetToSource-TransparentContainer.h>
 #include <UEContextReleaseCommand.h>
 #include <UEContextReleaseComplete.h>
+#include <UEContextReleaseRequest.h>
 #include <UESecurityCapabilities.h>
 #include <UPTransportLayerInformation.h>
 #include <UnsuccessfulOutcome.h>
@@ -480,6 +487,42 @@ NgapTestGnb::build_handover_request_acknowledge(std::uint64_t amf_ue_id,
     pdu.choice.successfulOutcome->value.present =
         SuccessfulOutcome__value_PR_HandoverRequestAcknowledge;
     pdu.choice.successfulOutcome->value.choice.HandoverRequestAcknowledge = ack;
+    const auto bytes = ::ngap::encode_pdu(pdu);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
+    return bytes;
+}
+
+std::vector<std::uint8_t> NgapTestGnb::build_ue_context_release_request(std::uint64_t amf_ue_id,
+                                                                        std::uint32_t ran_ue_id,
+                                                                        long radio_network_cause) {
+    UEContextReleaseRequest_t req{};
+    AMF_UE_NGAP_ID_t amf_id{};
+    asn_ulong2INTEGER(&amf_id, static_cast<unsigned long>(amf_ue_id));
+    ::ngap::add_ie(
+        req.protocolIEs,
+        ::ngap::make_ie(
+            10 /* id-AMF-UE-NGAP-ID */, Criticality_reject, &asn_DEF_AMF_UE_NGAP_ID, &amf_id));
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_AMF_UE_NGAP_ID, &amf_id);
+    RAN_UE_NGAP_ID_t ran_id = static_cast<RAN_UE_NGAP_ID_t>(ran_ue_id);
+    ::ngap::add_ie(
+        req.protocolIEs,
+        ::ngap::make_ie(
+            85 /* id-RAN-UE-NGAP-ID */, Criticality_reject, &asn_DEF_RAN_UE_NGAP_ID, &ran_id));
+    Cause_t cause{};
+    cause.present = Cause_PR_radioNetwork;
+    cause.choice.radioNetwork = radio_network_cause;
+    ::ngap::add_ie(req.protocolIEs,
+                   ::ngap::make_ie(15 /* id-Cause */, Criticality_ignore, &asn_DEF_Cause, &cause));
+
+    NGAP_PDU_t pdu{};
+    pdu.present = NGAP_PDU_PR_initiatingMessage;
+    pdu.choice.initiatingMessage =
+        static_cast<InitiatingMessage_t*>(std::calloc(1, sizeof(InitiatingMessage_t)));
+    pdu.choice.initiatingMessage->procedureCode = 42; // id-UEContextReleaseRequest
+    pdu.choice.initiatingMessage->criticality = Criticality_ignore;
+    pdu.choice.initiatingMessage->value.present =
+        InitiatingMessage__value_PR_UEContextReleaseRequest;
+    pdu.choice.initiatingMessage->value.choice.UEContextReleaseRequest = req;
     const auto bytes = ::ngap::encode_pdu(pdu);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
     return bytes;
@@ -1000,13 +1043,43 @@ bool NgapTestGnb::parse_initial_context_setup_request(const std::vector<std::uin
     }
     out.has_ue_ambr = ::ngap::find_ie(container, 110) != nullptr;
     out.has_pdu_session_list = ::ngap::find_ie(container, 71) != nullptr;
+    if (const auto* ie = ::ngap::find_ie(container, 71); ie != nullptr) {
+        auto* list = static_cast<PDUSessionResourceSetupListCxtReq_t*>(
+            ::ngap::decode_ie_value(&asn_DEF_PDUSessionResourceSetupListCxtReq, *ie));
+        if (list != nullptr) {
+            for (int i = 0; i < list->list.count; ++i) {
+                const auto* item = list->list.array[i];
+                if (item == nullptr) {
+                    continue;
+                }
+                InitialContextSetupRequestInfo::PduSession session;
+                session.pdu_session_id = static_cast<std::uint8_t>(item->pDUSessionID);
+                if (item->s_NSSAI != nullptr && item->s_NSSAI->sST.size == 1) {
+                    session.sst = item->s_NSSAI->sST.buf[0];
+                    if (item->s_NSSAI->sD != nullptr && item->s_NSSAI->sD->size == 3) {
+                        session.sd = std::array<std::uint8_t, 3>{item->s_NSSAI->sD->buf[0],
+                                                                 item->s_NSSAI->sD->buf[1],
+                                                                 item->s_NSSAI->sD->buf[2]};
+                    }
+                }
+                session.has_nas_pdu = item->nAS_PDU != nullptr;
+                session.setup_request_transfer =
+                    bytes_of(item->pDUSessionResourceSetupRequestTransfer.buf,
+                             item->pDUSessionResourceSetupRequestTransfer.size);
+                out.pdu_sessions.push_back(std::move(session));
+            }
+            ASN_STRUCT_FREE(asn_DEF_PDUSessionResourceSetupListCxtReq, list);
+        }
+    }
     ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
     return mandatory == 6;
 }
 
 std::vector<std::uint8_t>
 NgapTestGnb::build_initial_context_setup_response(std::uint64_t amf_ue_id,
-                                                  std::uint32_t ran_ue_id) {
+                                                  std::uint32_t ran_ue_id,
+                                                  const std::vector<PduSessionTransfer>& setup,
+                                                  const std::vector<PduSessionTransfer>& failed) {
     InitialContextSetupResponse_t resp{};
     AMF_UE_NGAP_ID_t amf_id{};
     asn_ulong2INTEGER(&amf_id, static_cast<unsigned long>(amf_ue_id));
@@ -1020,6 +1093,45 @@ NgapTestGnb::build_initial_context_setup_response(std::uint64_t amf_ue_id,
         resp.protocolIEs,
         ::ngap::make_ie(
             85 /* id-RAN-UE-NGAP-ID */, Criticality_ignore, &asn_DEF_RAN_UE_NGAP_ID, &ran_id));
+    auto set_octets = [](OCTET_STRING_t& o, const std::vector<std::uint8_t>& v) {
+        o.buf = static_cast<std::uint8_t*>(std::malloc(v.empty() ? 1 : v.size()));
+        if (!v.empty()) {
+            std::memcpy(o.buf, v.data(), v.size());
+        }
+        o.size = v.size();
+    };
+    if (!setup.empty()) {
+        PDUSessionResourceSetupListCxtRes_t list{};
+        for (const auto& [psi, transfer] : setup) {
+            auto* item = static_cast<PDUSessionResourceSetupItemCxtRes_t*>(
+                std::calloc(1, sizeof(PDUSessionResourceSetupItemCxtRes_t)));
+            item->pDUSessionID = psi;
+            set_octets(item->pDUSessionResourceSetupResponseTransfer, transfer);
+            ASN_SEQUENCE_ADD(&list.list, item);
+        }
+        ::ngap::add_ie(resp.protocolIEs,
+                       ::ngap::make_ie(72 /* id-PDUSessionResourceSetupListCxtRes */,
+                                       Criticality_ignore,
+                                       &asn_DEF_PDUSessionResourceSetupListCxtRes,
+                                       &list));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceSetupListCxtRes, &list);
+    }
+    if (!failed.empty()) {
+        PDUSessionResourceFailedToSetupListCxtRes_t list{};
+        for (const auto& [psi, transfer] : failed) {
+            auto* item = static_cast<PDUSessionResourceFailedToSetupItemCxtRes_t*>(
+                std::calloc(1, sizeof(PDUSessionResourceFailedToSetupItemCxtRes_t)));
+            item->pDUSessionID = psi;
+            set_octets(item->pDUSessionResourceSetupUnsuccessfulTransfer, transfer);
+            ASN_SEQUENCE_ADD(&list.list, item);
+        }
+        ::ngap::add_ie(resp.protocolIEs,
+                       ::ngap::make_ie(55 /* id-PDUSessionResourceFailedToSetupListCxtRes */,
+                                       Criticality_ignore,
+                                       &asn_DEF_PDUSessionResourceFailedToSetupListCxtRes,
+                                       &list));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceFailedToSetupListCxtRes, &list);
+    }
 
     NGAP_PDU_t pdu{};
     pdu.present = NGAP_PDU_PR_successfulOutcome;
