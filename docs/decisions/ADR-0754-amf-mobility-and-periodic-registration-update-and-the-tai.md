@@ -71,7 +71,9 @@ V19.9.0 4.2.2.2.2; TS 24.501 V19.8.0 5.5.1.3) and sends a TAI list.
 8. **Registry entry ownership.** `NgapUeRegistry::unregister_ue` removed the entry by SUPI. A late
    UE CONTEXT RELEASE COMPLETE (or an association closing) for the context a UE has already left
    would then remove the entry its reconnect had just registered. It now takes the AMF-UE-NGAP-ID
-   and removes only that context's entry.
+   and the association, and removes only that context's entry. The association matters for N2
+   handover, which keeps the AMF-UE-NGAP-ID: the source gNB's UE CONTEXT RELEASE COMPLETE must not
+   remove the entry the target's HANDOVER NOTIFY re-pointed (found while building ADR-0755).
 
 **Rejected alternatives.**
 

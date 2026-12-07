@@ -1288,7 +1288,8 @@ void handle_ue_context_release_request(ngap_core::SctpSocket& assoc,
 // contexts rather than tearing down the whole association per release -- this lab's "one UE at a
 // time per association" scope (ADR-0031) becomes "one at a time, but the association itself now
 // survives a release" as of this fix.
-void handle_ue_context_release_complete(NgapUeRegistry& ue_ngap_registry,
+void handle_ue_context_release_complete(const ngap_core::SctpSocket& assoc,
+                                        NgapUeRegistry& ue_ngap_registry,
                                         UeSecurityContextStore& ue_security_contexts,
                                         AmfUeIdIndexStore& amf_ue_id_index,
                                         UeAuthState& auth_state,
@@ -1314,7 +1315,7 @@ void handle_ue_context_release_complete(NgapUeRegistry& ue_ngap_registry,
         // ADR-0754: only this UE context's entry, and its downlink COUNT goes back to the stored
         // security context for the UE's next reconnect.
         const auto next_downlink = ue_ngap_registry.unregister_ue(
-            auth_state.supi, static_cast<std::uint32_t>(auth_state.amf_ue_id));
+            auth_state.supi, static_cast<std::uint32_t>(auth_state.amf_ue_id), &assoc);
         if (next_downlink.has_value() && auth_state.tmsi.has_value() && !auth_state.deregistered) {
             ue_security_contexts.advance_downlink_count(*auth_state.tmsi, *next_downlink);
         }
@@ -3406,7 +3407,7 @@ void handle_association(const PeerEndpoints& peers,
                 if (!ue.supi.empty()) {
                     // ADR-0754: only this UE context's entry; keep its downlink COUNT.
                     const auto next_downlink = ue_ngap_registry.unregister_ue(
-                        ue.supi, static_cast<std::uint32_t>(ue.amf_ue_id));
+                        ue.supi, static_cast<std::uint32_t>(ue.amf_ue_id), &assoc);
                     if (next_downlink.has_value() && ue.tmsi.has_value() && !ue.deregistered) {
                         ue_security_contexts.advance_downlink_count(*ue.tmsi, *next_downlink);
                     }
@@ -3699,7 +3700,8 @@ void handle_association(const PeerEndpoints& peers,
             } else if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
                        pdu->choice.successfulOutcome->procedureCode ==
                            41 /* id-UEContextRelease */) {
-                handle_ue_context_release_complete(ue_ngap_registry,
+                handle_ue_context_release_complete(assoc,
+                                                   ue_ngap_registry,
                                                    ue_security_contexts,
                                                    amf_ue_id_index,
                                                    *ue_state,
@@ -3737,11 +3739,13 @@ void NgapUeRegistry::register_ue(const std::string& supi, Entry entry) {
 
 std::optional<std::uint32_t>
 NgapUeRegistry::unregister_ue(const std::string& supi,
-                              std::optional<std::uint32_t> only_amf_ue_id) {
+                              std::optional<std::uint32_t> only_amf_ue_id,
+                              const ngap_core::SctpSocket* only_socket) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = entries_.find(supi);
     if (it == entries_.end() ||
-        (only_amf_ue_id.has_value() && it->second.amf_ue_id != *only_amf_ue_id)) {
+        (only_amf_ue_id.has_value() && it->second.amf_ue_id != *only_amf_ue_id) ||
+        (only_socket != nullptr && it->second.socket != only_socket)) {
         return std::nullopt;
     }
     const auto next = it->second.next_downlink_count;

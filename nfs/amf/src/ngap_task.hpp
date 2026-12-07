@@ -61,11 +61,14 @@ public:
 
     void register_ue(const std::string& supi, Entry entry);
     // ADR-0754: returns the removed entry's next downlink COUNT, so the caller can persist it.
-    // With `only_amf_ue_id`, removes the entry only if it is that UE context's: a late UE CONTEXT
-    // RELEASE COMPLETE for an association the UE already left must not remove the entry its
-    // reconnect (SERVICE REQUEST or registration update) registered.
+    // With `only_amf_ue_id` and `only_socket`, removes the entry only if it is that UE context's
+    // -- that AMF-UE-NGAP-ID on that association: a late UE CONTEXT RELEASE COMPLETE for an
+    // association the UE already left must not remove the entry its reconnect (SERVICE REQUEST or
+    // registration update) registered, nor, after an N2 handover (which keeps the AMF-UE-NGAP-ID),
+    // the entry the target gNB's HANDOVER NOTIFY re-pointed.
     std::optional<std::uint32_t> unregister_ue(const std::string& supi,
-                                               std::optional<std::uint32_t> only_amf_ue_id = {});
+                                               std::optional<std::uint32_t> only_amf_ue_id = {},
+                                               const ngap_core::SctpSocket* only_socket = nullptr);
     // ADR-0754: the live entry's next downlink COUNT, if the UE has one.
     std::optional<std::uint32_t> next_downlink_count(const std::string& supi);
 
