@@ -645,7 +645,8 @@
   "ADR-0749-amf-serves-further-pdu-sessions-while-registered-and.md",
   "ADR-0750-voice-phase-2-n4-modification-installs-only-the-downlink.md",
   "ADR-0751-release-qualification-runs-exercise-more-than-one-network.md",
-  "ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md"
+  "ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md",
+  "ADR-0752-chf-rates-every-price-of-an-offering-not-only-the-first.md"
  ],
  "split_commit": "0530e4f"
 }

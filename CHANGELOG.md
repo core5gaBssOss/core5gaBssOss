@@ -8,6 +8,13 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Fixed
+
+- **CHF rates every price of an offering, not only the first** ([ADR-0752](docs/decisions/ADR-0752-chf-rates-every-price-of-an-offering-not-only-the-first.md)). An
+  offering with separate prices per rating group (the voice kit's RG 1 data + RG 2 voice offering)
+  never rated its second rating group; found by the v0.3.0 qualification run. First match in
+  catalogue order is unchanged.
+
 ## [0.3.1] - 2026-12-06
 
 A patch release on v0.3.0. Its AMF is the tree the v0.3.0 qualification run (ADR-0744) is

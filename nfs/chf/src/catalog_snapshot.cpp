@@ -4,7 +4,6 @@
 #include <spdlog/spdlog.h>
 
 #include <chrono>
-#include <unordered_map>
 
 #include "charging_engine.hpp"
 
@@ -47,32 +46,7 @@ bool CatalogSnapshot::refresh(sbi_core::http2::Client& catalog_client) {
         return false;
     }
 
-    std::unordered_map<std::string, const bss_sid::ProductOfferingPrice*> price_by_id;
-    price_by_id.reserve(prices.size());
-    for (const auto& price : prices) {
-        if (price.id.has_value()) {
-            price_by_id.emplace(*price.id, &price);
-        }
-    }
-
-    // Same order as the real GET /productOffering response -- "first match wins" (the decoy/
-    // wanted-offering ordering test in tests/integration/test_cap_scoped_charging.cpp) depends on
-    // this, so it is preserved exactly rather than re-sorted or grouped by rating group.
-    std::vector<CatalogCandidate> new_candidates;
-    new_candidates.reserve(offerings.size());
-    for (const auto& offering : offerings) {
-        // Mirrors the live-fetch path's own "no price ref at all" skip (charging_engine.cpp) --
-        // only the FIRST price ref is ever consulted there, so only it is cached here.
-        if (offering.productOfferingPrice.empty()) {
-            continue;
-        }
-        const auto it = price_by_id.find(offering.productOfferingPrice.front().id);
-        if (it == price_by_id.end()) {
-            // Mirrors the live-fetch path's own "price GET returned non-200/malformed" skip.
-            continue;
-        }
-        new_candidates.push_back(CatalogCandidate{offering, *it->second});
-    }
+    auto new_candidates = build_catalog_candidates(offerings, prices);
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
