@@ -52,6 +52,16 @@ struct InitialContextSetupInput {
     std::array<std::uint8_t, 32> kgnb{};
     // NAS-PDU (9.3.3.4), passed transparently to the UE (8.3.1.2): the Registration Accept.
     std::vector<std::uint8_t> nas_pdu;
+    // ADR-0755: PDU Session Resource Setup Request List (9.2.2.1, id 71), one item per PDU session
+    // whose user plane is re-activated (TS 23.502 V19.9.0 4.2.3.2 step 12). When it is not empty
+    // the UE Aggregate Maximum Bit Rate (id 110, "C-ifPDUsessionResourceSetup") goes with it.
+    struct PduSession {
+        std::uint8_t pdu_session_id = 0;
+        SNssaiBytes s_nssai;
+        // The SMF's PDU Session Resource Setup Request Transfer (9.3.4.1), unchanged.
+        std::vector<std::uint8_t> setup_request_transfer;
+    };
+    std::vector<PduSession> pdu_sessions;
 };
 
 // Aligned-PER bytes of the whole NGAP-PDU, or empty on an encoding failure.
@@ -63,6 +73,10 @@ struct InitialContextSetupOutcome {
     long ran_ue_id = -1;
     // FAILURE only: the Cause (9.3.1.2) as "<group>/<value>", e.g. "radioNetwork/26".
     std::string cause;
+    // ADR-0755: PDU Session Resource Setup Response List (id 72) and Failed to Setup List (id 55;
+    // in a FAILURE too), each item's transfer opaque to the AMF and relayed to the SMF.
+    std::vector<SetupResponseItem> setup;
+    std::vector<SetupResponseItem> failed;
 };
 
 // Decodes a whole NGAP-PDU; nullopt unless it is a successful or unsuccessful outcome of

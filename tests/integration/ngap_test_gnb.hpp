@@ -112,6 +112,9 @@ public:
     // TARGET's cause rather than substituting one of its own. Value read from the generated
     // enum (CauseRadioNetwork_no_radio_resources_available_in_target_cell = 13), not remembered.
     static constexpr long kCauseRadioNoResourcesInTargetCell = 13;
+    // ADR-0755: CauseRadioNetwork radio-connection-with-ue-lost (index 21 in ngap-17.9.asn), the
+    // cause a gNB gives for a radio link failure.
+    static constexpr long kCauseRadioConnectionWithUeLost = 21;
 
     // Pulls the Cause out of a HandoverPreparationFailure. Returns false if the PDU is not one,
     // or carries no Cause.
@@ -179,13 +182,28 @@ public:
         std::vector<std::uint8_t> nas_pdu; // empty when absent
         bool has_ue_ambr = false;
         bool has_pdu_session_list = false;
+        // ADR-0755: the PDU Session Resource Setup Request List items (id 71).
+        struct PduSession {
+            std::uint8_t pdu_session_id = 0;
+            std::uint8_t sst = 0;
+            std::optional<std::array<std::uint8_t, 3>> sd;
+            bool has_nas_pdu = false;
+            std::vector<std::uint8_t> setup_request_transfer;
+        };
+        std::vector<PduSession> pdu_sessions;
     };
     static bool parse_initial_context_setup_request(const std::vector<std::uint8_t>& pdu_bytes,
                                                     InitialContextSetupRequestInfo& out);
-    // ADR-0665: INITIAL CONTEXT SETUP RESPONSE (9.2.2.2), the two mandatory IDs only; and
-    // INITIAL CONTEXT SETUP FAILURE (9.2.2.3) with a radioNetwork Cause value.
-    static std::vector<std::uint8_t> build_initial_context_setup_response(std::uint64_t amf_ue_id,
-                                                                          std::uint32_t ran_ue_id);
+    // ADR-0665: INITIAL CONTEXT SETUP RESPONSE (9.2.2.2), the two mandatory IDs; ADR-0755: with
+    // a PDU Session Resource Setup Response List (id 72) and Failed to Setup List (id 55) when
+    // given (PDU session ID, transfer). And INITIAL CONTEXT SETUP FAILURE (9.2.2.3) with a
+    // radioNetwork Cause value.
+    using PduSessionTransfer = std::pair<std::uint8_t, std::vector<std::uint8_t>>;
+    static std::vector<std::uint8_t>
+    build_initial_context_setup_response(std::uint64_t amf_ue_id,
+                                         std::uint32_t ran_ue_id,
+                                         const std::vector<PduSessionTransfer>& setup = {},
+                                         const std::vector<PduSessionTransfer>& failed = {});
     static std::vector<std::uint8_t> build_initial_context_setup_failure(std::uint64_t amf_ue_id,
                                                                          std::uint32_t ran_ue_id,
                                                                          long radio_network_cause);
@@ -236,6 +254,11 @@ public:
     // and its ADR-0393 cleanup were never exercised end to end). Mandatory IE set per
     // UEContextReleaseComplete-IEs: AMF-UE-NGAP-ID(10), RAN-UE-NGAP-ID(85) -- both mandatory,
     // everything else in the real IE set is optional and not sent here.
+    // ADR-0755: UE CONTEXT RELEASE REQUEST (TS 38.413 9.2.2.4) with a radioNetwork Cause, as a
+    // gNB sends it after a radio link failure.
+    static std::vector<std::uint8_t> build_ue_context_release_request(std::uint64_t amf_ue_id,
+                                                                      std::uint32_t ran_ue_id,
+                                                                      long radio_network_cause);
     std::vector<std::uint8_t> build_ue_context_release_complete(std::uint64_t amf_ue_id,
                                                                 std::uint32_t ran_ue_id);
 

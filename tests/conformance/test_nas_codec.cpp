@@ -624,7 +624,7 @@ TEST(NasCodec, DecodeServiceRequestAcceptsGenuineMessageAndExtractsFields) {
                                                        /*tmsi=*/0x00000001,
                                                        /*uplink_data_status=*/0x0002);
 
-    const auto info = amf::nas::decode_service_request(knas_int, /*uplink_count=*/3, nas_pdu);
+    const auto info = amf::nas::decode_service_request(knas_int, {}, /*uplink_count=*/3, nas_pdu);
     ASSERT_TRUE(info.has_value());
     EXPECT_TRUE(info->mac_valid);
     EXPECT_EQ(info->service_type, 1);
@@ -640,7 +640,7 @@ TEST(NasCodec, DecodeServiceRequestRejectsTamperedMac) {
     auto nas_pdu = build_genuine_service_request(knas_int, 0, 1, 0, 0x00000001, std::nullopt);
     nas_pdu[2] ^= 0xFF; // tamper the MAC
 
-    const auto info = amf::nas::decode_service_request(knas_int, 0, nas_pdu);
+    const auto info = amf::nas::decode_service_request(knas_int, {}, 0, nas_pdu);
     ASSERT_TRUE(info.has_value());
     EXPECT_FALSE(info->mac_valid);
 }
@@ -671,6 +671,73 @@ TEST(NasCodec, EncodesServiceAcceptWithCorrectEnvelopeAndDecryptsToExpectedInner
     EXPECT_EQ(plain[4], 0x02); // length
     EXPECT_EQ(plain[5], 0x02); // bitmap low byte
     EXPECT_EQ(plain[6], 0x00); // bitmap high byte
+}
+
+// ADR-0755, TS 24.501 V19.8.0 4.4.6 b) 1) and 8.2.16.5: a UE with a security context sends the
+// non-cleartext Uplink data status and PDU session status inside the NAS message container, whose
+// value part (the entire SERVICE REQUEST) is ciphered with this message's NAS COUNT.
+TEST(NasCodecServiceRequest, DecodeDeciphersTheNasMessageContainerWithTheMessagesCount) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x61);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x62);
+    constexpr std::uint32_t kCount = 4;
+    // Cleartext part: header, service type DATA (1) | ngKSI 0, 5G-S-TMSI (9.11.3.4, length 7).
+    const std::vector<std::uint8_t> cleartext{
+        0x7e, 0x00, 0x4c, 0x10, 0x00, 0x07, 0xF4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01};
+    auto whole = cleartext;
+    whole.insert(whole.end(), {0x40, 0x02, 0x20, 0x00, 0x50, 0x02, 0x20, 0x00}); // PSI 5 in each
+    const auto ciphered = aka_crypto::nea2_apply(knas_enc, kCount, 1, 0, whole);
+    auto inner = cleartext;
+    inner.push_back(0x71);
+    inner.push_back(static_cast<std::uint8_t>(ciphered.size() >> 8));
+    inner.push_back(static_cast<std::uint8_t>(ciphered.size()));
+    inner.insert(inner.end(), ciphered.begin(), ciphered.end());
+    const auto mac = nia2_mac_with_seqno_prefix(knas_int, kCount, 1, 0, inner);
+    std::vector<std::uint8_t> pdu{0x7e,
+                                  0x01,
+                                  static_cast<std::uint8_t>(mac >> 24),
+                                  static_cast<std::uint8_t>(mac >> 16),
+                                  static_cast<std::uint8_t>(mac >> 8),
+                                  static_cast<std::uint8_t>(mac),
+                                  static_cast<std::uint8_t>(kCount)};
+    pdu.insert(pdu.end(), inner.begin(), inner.end());
+
+    EXPECT_EQ(amf::nas::peek_service_request_tmsi(pdu), std::optional<std::uint32_t>{1u});
+    const auto info = amf::nas::decode_service_request(knas_int, knas_enc, kCount, pdu);
+    ASSERT_TRUE(info.has_value());
+    ASSERT_TRUE(info->mac_valid);
+    EXPECT_TRUE(info->nas_message_container_present);
+    EXPECT_EQ(info->service_type, 1);
+    EXPECT_EQ(info->uplink_data_status, std::optional<std::uint16_t>{0x0020});
+    EXPECT_EQ(info->pdu_session_status, std::optional<std::uint16_t>{0x0020});
+
+    // Deciphered with the wrong key the container is no SERVICE REQUEST: refused.
+    aka_crypto::NasEncKey wrong{};
+    wrong.fill(0x63);
+    const auto bad = amf::nas::decode_service_request(knas_int, wrong, kCount, pdu);
+    ASSERT_TRUE(bad.has_value());
+    EXPECT_FALSE(bad->mac_valid);
+}
+
+// ADR-0755, TS 24.501 V19.8.0 8.2.17.3 and table 8.2.17.1.1: PDU session reactivation result
+// (IEI 0x26) after the PDU session status; a 1 bit is a session not re-established (9.11.3.42).
+TEST(NasCodecServiceRequest, ServiceAcceptCarriesTheReactivationResultAfterTheStatus) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x64);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x65);
+    const auto nas_pdu = amf::nas::encode_service_accept(knas_int,
+                                                         knas_enc,
+                                                         /*downlink_count=*/6,
+                                                         /*pdu_session_status=*/0x0060,
+                                                         /*reactivation_result=*/0x0040);
+    ASSERT_EQ(nas_pdu.size(), 18u);
+    const std::vector<std::uint8_t> ciphered(nas_pdu.begin() + 7, nas_pdu.end());
+    const auto plain = aka_crypto::nea2_apply(knas_enc, 6, 1, 1, ciphered);
+    EXPECT_EQ(plain,
+              (std::vector<std::uint8_t>{
+                  0x7e, 0x00, 0x4e, 0x50, 0x02, 0x60, 0x00, 0x26, 0x02, 0x40, 0x00}));
 }
 
 TEST(NasCodec, EncodesServiceRejectPlainWithCorrectEnvelope) {

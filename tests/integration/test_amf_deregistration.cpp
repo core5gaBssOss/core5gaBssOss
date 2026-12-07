@@ -923,6 +923,12 @@ TEST(AmfRegistrationUpdate, AMobilityRegistrationUpdateAfterARadioLinkFailureIsA
     const auto new_guti = nf_test::extract_guti_from_registration_accept(*plain);
     ASSERT_TRUE(new_guti.has_value());
     EXPECT_NE(*new_guti, ue.guti_value) << "a mobility registration update reallocates the 5G-GUTI";
+    // ADR-0755: the AMF asks the SMF to re-activate PDU session 5 (step 17), but this lab has no
+    // UPF, so the SMF holds no N3 tunnel and cannot give N2 SM information: no PDU session in the
+    // INITIAL CONTEXT SETUP REQUEST, and PSI 5 stays set in the PDU session reactivation result
+    // (9.11.3.42: requested but not re-established). The success path, with a UPF, is
+    // test_amf_ngap_handover.cpp's AServiceRequestAfterAnAnReleaseReactivatesTheUserPlane.
+    EXPECT_FALSE(ics.has_pdu_session_list);
     std::vector<std::uint8_t> expected_tail = kTaiListIe;
     expected_tail.insert(expected_tail.end(), {0x50, 0x02, 0x20, 0x00, 0x26, 0x02, 0x20, 0x00});
     ASSERT_EQ(plain->size(), 19u + expected_tail.size());

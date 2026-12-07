@@ -22,15 +22,20 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <arpa/inet.h>
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <mutex>
+#include <netinet/in.h>
 #include <string>
+#include <sys/socket.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
+#include "aka_crypto/kdf.hpp"
 #include "location_path.hpp"
 #include "ngap_test_gnb.hpp"
 #include "spawn_guard.hpp"
@@ -138,6 +143,8 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls,
 struct RegisteredUe {
     std::uint64_t amf_ue_id = 0;
     nf_test::NasKeys keys;
+    // ADR-0755: the 5G-GUTI value from the RegistrationAccept, for a later SERVICE REQUEST.
+    std::vector<std::uint8_t> guti_value;
 };
 
 void register_ue(NgapTestGnb& gnb, std::uint32_t ran_ue_id, RegisteredUe& out) {
@@ -210,6 +217,9 @@ void register_ue(NgapTestGnb& gnb, std::uint32_t ran_ue_id, RegisteredUe& out) {
         << "RegistrationAccept's MAC did not verify against the UE's own KNASint";
     ASSERT_GE(accept_plain->size(), 3u);
     ASSERT_EQ((*accept_plain)[2], 0x42) << "deciphered downlink was not a RegistrationAccept";
+    if (const auto guti = nf_test::extract_guti_from_registration_accept(*accept_plain)) {
+        out.guti_value = *guti;
+    }
 }
 
 // ADR-0267's own sequence, factored out so ADR-0269's relay test can reach the same UE state
@@ -1377,4 +1387,200 @@ TEST(AmfNgapTestGnb, PduSessionResourceSetupCarriesTheSmfTransferAndTheGnbTunnel
     EXPECT_TRUE(log_shows(upf_log, "peer TEID=0xa0b0c0d, peer IPv4=127.0.0.9"))
         << "the gNB's downlink tunnel never reached the UPF:\n"
         << read_log(upf_log);
+}
+
+namespace {
+
+// ADR-0755: one Prometheus counter of a spawned NF (a plain HTTP/1.1 GET of /metrics), the same
+// scrape test_amf_deregistration.cpp's scrape_metric_value does; -1 when unreachable, 0 when the
+// counter was never added to. Duplicated per this suite's per-TU convention.
+long scrape_counter(int port, const std::string& name) {
+    const int sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) {
+        return -1;
+    }
+    timeval tv{2, 0};
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<std::uint16_t>(port));
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    if (connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        close(sock);
+        return -1;
+    }
+    const std::string req = "GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    if (send(sock, req.data(), req.size(), 0) < 0) {
+        close(sock);
+        return -1;
+    }
+    std::string body;
+    char buf[4096];
+    ssize_t n = 0;
+    while ((n = recv(sock, buf, sizeof(buf), 0)) > 0) {
+        body.append(buf, static_cast<std::size_t>(n));
+    }
+    close(sock);
+    std::size_t value_start = 0;
+    if (const auto at = body.find("\n" + name + " "); at != std::string::npos) {
+        value_start = at + name.size() + 2;
+    } else if (const auto lb = body.find("\n" + name + "{"); lb != std::string::npos) {
+        const auto brace = body.find('}', lb);
+        if (brace == std::string::npos) {
+            return -1;
+        }
+        value_start = brace + 2;
+    } else {
+        return 0;
+    }
+    try {
+        return std::stol(body.substr(value_start, body.find('\n', value_start) - value_start));
+    } catch (const std::exception&) {
+        return -1;
+    }
+}
+
+constexpr int kSmfMetricsPort = 9466;
+constexpr const char* kSmfUpdateCounter = "smf_update_sm_context_total";
+
+// Polls the SMF's UpdateSMContext counter until it reaches `target` (the AMF calls the SMF from its
+// NGAP thread after the gNB's message, so the count moves shortly after the send).
+long wait_for_smf_updates(long target) {
+    long value = -1;
+    nf_test::wait_until_ready(
+        [&] {
+            value = scrape_counter(kSmfMetricsPort, kSmfUpdateCounter);
+            return value >= target;
+        },
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(100));
+    return value;
+}
+
+} // namespace
+
+// ADR-0755, TS 23.502 V19.9.0 4.2.6 then 4.2.3.2: after a radio link failure the gNB releases the
+// UE context and the AMF deactivates the PDU session's user plane at the SMF (4.2.6 step 5). The
+// UE comes back with a SERVICE REQUEST whose Uplink data status (in the NAS message container,
+// TS 24.501 V19.8.0 4.4.6) names the session: the AMF asks the SMF to re-activate it (step 4),
+// puts the SMF's N2 SM information and the SERVICE ACCEPT in one INITIAL CONTEXT SETUP REQUEST
+// (step 12) and relays the gNB's PDU Session Resource Setup Response Transfer back (step 15).
+// Before ADR-0755 the Accept came alone in a DownlinkNASTransport and the session's user plane
+// never came back.
+TEST(AmfNgapTestGnb, AServiceRequestAfterAnAnReleaseReactivatesTheUserPlane) {
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_GT(nrf.pid(), 0);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    ASSERT_GT(udr.pid(), 0);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    ASSERT_GT(udm.pid(), 0);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    ASSERT_GT(ausf.pid(), 0);
+    nf_test::SpawnedProcess pcf(PCF_PATH);
+    ASSERT_GT(pcf.pid(), 0);
+    // The UPF gives the SMF an N3 tunnel; without it the SMF cannot build the N2 SM information.
+    nf_test::SpawnedProcess upf(UPF_PATH);
+    ASSERT_GT(upf.pid(), 0);
+    nf_test::SpawnedProcess smf(SMF_PATH);
+    ASSERT_GT(smf.pid(), 0);
+    nf_test::SpawnedProcess amf(AMF_PATH);
+    ASSERT_GT(amf.pid(), 0);
+
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    ASSERT_NO_FATAL_FAILURE(wait_for_upf_sx_association());
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kSourceGnbId));
+
+    constexpr std::uint32_t kUeRanId = 1;
+    constexpr std::uint8_t kPduSessionId = 5;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kUeRanId, ue));
+    ASSERT_EQ(ue.guti_value.size(), 11u) << "the RegistrationAccept carried no 5G-GUTI";
+    std::vector<std::uint8_t> setup_pdu;
+    ASSERT_NO_FATAL_FAILURE(
+        establish_pdu_session(gnb, ue, kUeRanId, kPduSessionId, /*pti=*/1, &setup_pdu));
+    NgapTestGnb::PduSessionResourceSetupRequestInfo setup;
+    ASSERT_TRUE(NgapTestGnb::parse_pdu_session_resource_setup_request(setup_pdu, setup))
+        << "with a UPF the Accept comes in a PDUSessionResourceSetupRequest (ADR-0643)";
+    NgapTestGnb::SetupRequestTransferInfo established;
+    ASSERT_TRUE(
+        NgapTestGnb::parse_setup_request_transfer(setup.setup_request_transfer, established));
+
+    // The gNB sets the session up (TS 23.502 4.3.2.2.1 step 14).
+    const long before_setup = scrape_counter(kSmfMetricsPort, kSmfUpdateCounter);
+    ASSERT_GE(before_setup, 0) << "the SMF's metrics endpoint did not answer";
+    gnb.send_raw(gnb.build_pdu_session_resource_setup_response(
+        ue.amf_ue_id,
+        kUeRanId,
+        kPduSessionId,
+        NgapTestGnb::encode_setup_response_transfer(0x00001001, {127, 0, 0, 21}, 1)));
+    ASSERT_GE(wait_for_smf_updates(before_setup + 1), before_setup + 1);
+
+    // Radio link failure: UE CONTEXT RELEASE REQUEST, COMMAND, COMPLETE (4.2.6 steps 1-4).
+    gnb.send_raw(NgapTestGnb::build_ue_context_release_request(
+        ue.amf_ue_id, kUeRanId, NgapTestGnb::kCauseRadioConnectionWithUeLost));
+    const auto command = gnb.receive_raw();
+    ASSERT_FALSE(command.empty()) << "the AMF did not answer the UE CONTEXT RELEASE REQUEST";
+    ASSERT_EQ(NgapTestGnb::summarize(command).procedure_code, NgapTestGnb::kProcUeContextRelease);
+    const long before_release = scrape_counter(kSmfMetricsPort, kSmfUpdateCounter);
+    gnb.send_raw(gnb.build_ue_context_release_complete(ue.amf_ue_id, kUeRanId));
+    // Step 5: UpdateSMContext with upCnxState DEACTIVATED reaches the SMF.
+    EXPECT_GE(wait_for_smf_updates(before_release + 1), before_release + 1)
+        << "the AMF did not deactivate the user plane at the SMF on the AN release";
+
+    // The UE comes back on a new RRC connection with uplink data for PDU session 5: SERVICE
+    // REQUEST (service type "data", 1) at uplink COUNT 3 -- SMC 0, Registration Complete 1, PDU
+    // Session Establishment Request 2. Uplink data status and PDU session status (PSI 5: octet 3
+    // bit 6) are non-cleartext, so they go in the NAS message container.
+    constexpr std::uint32_t kNewRanUeId = 2;
+    const long before_service_request = scrape_counter(kSmfMetricsPort, kSmfUpdateCounter);
+    const std::vector<std::uint8_t> container_ies{0x40, 0x02, 0x20, 0x00, 0x50, 0x02, 0x20, 0x00};
+    gnb.send_raw(gnb.build_initial_ue_message(
+        kNewRanUeId,
+        nf_test::build_service_request(
+            ue.keys, /*uplink_count=*/3, ue.guti_value, /*service_type=*/1, container_ies)));
+
+    const auto ics_pdu = gnb.receive_raw();
+    ASSERT_FALSE(ics_pdu.empty()) << "the AMF did not answer the SERVICE REQUEST";
+    NgapTestGnb::InitialContextSetupRequestInfo ics;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(ics_pdu, ics))
+        << "the SERVICE ACCEPT did not come in an INITIAL CONTEXT SETUP REQUEST";
+    EXPECT_EQ(ics.ran_ue_id, kNewRanUeId);
+    const auto kgnb = aka_crypto::derive_kgnb(ue.keys.kamf, 3, aka_crypto::kAccessType3gpp);
+    EXPECT_EQ(ics.security_key, std::vector<std::uint8_t>(kgnb.begin(), kgnb.end()))
+        << "KgNB is derived from the SERVICE REQUEST's uplink NAS COUNT (TS 33.501 6.8.1.2.2)";
+    // Steps 4 and 11: the SMF was asked, and its N2 SM information is the session's own tunnel.
+    EXPECT_GE(scrape_counter(kSmfMetricsPort, kSmfUpdateCounter), before_service_request + 1);
+    EXPECT_TRUE(ics.has_ue_ambr) << "TS 38.413 9.2.2.1: UE-AMBR goes with a PDU session list";
+    ASSERT_EQ(ics.pdu_sessions.size(), 1u);
+    EXPECT_EQ(ics.pdu_sessions[0].pdu_session_id, kPduSessionId);
+    EXPECT_EQ(ics.pdu_sessions[0].sst, setup.sst);
+    EXPECT_EQ(ics.pdu_sessions[0].sd, setup.sd);
+    EXPECT_FALSE(ics.pdu_sessions[0].has_nas_pdu);
+    NgapTestGnb::SetupRequestTransferInfo reactivated;
+    ASSERT_TRUE(NgapTestGnb::parse_setup_request_transfer(
+        ics.pdu_sessions[0].setup_request_transfer, reactivated));
+    EXPECT_EQ(reactivated.ul_teid, established.ul_teid);
+    EXPECT_EQ(reactivated.ul_ipv4, established.ul_ipv4);
+
+    // The SERVICE ACCEPT at downlink COUNT 3 (SMC 0, Registration Accept 1, the PDU Session
+    // Establishment Accept 2): PDU session status, then the reactivation result with no bit set.
+    const auto accept = nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/3, ics.nas_pdu);
+    ASSERT_TRUE(accept.has_value()) << "the SERVICE ACCEPT did not verify at downlink COUNT 3";
+    EXPECT_EQ(*accept,
+              (std::vector<std::uint8_t>{
+                  0x7e, 0x00, 0x4e, 0x50, 0x02, 0x20, 0x00, 0x26, 0x02, 0x00, 0x00}));
+
+    // Steps 14-15: the gNB's new downlink tunnel goes back to the SMF.
+    const long before_response = scrape_counter(kSmfMetricsPort, kSmfUpdateCounter);
+    gnb.send_raw(NgapTestGnb::build_initial_context_setup_response(
+        ics.amf_ue_id,
+        kNewRanUeId,
+        {{kPduSessionId,
+          NgapTestGnb::encode_setup_response_transfer(0x00002002, {127, 0, 0, 22}, 1)}}));
+    EXPECT_GE(wait_for_smf_updates(before_response + 1), before_response + 1)
+        << "the INITIAL CONTEXT SETUP RESPONSE's PDU session was not relayed to the SMF";
 }

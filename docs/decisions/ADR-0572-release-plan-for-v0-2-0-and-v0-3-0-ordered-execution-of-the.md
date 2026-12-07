@@ -345,3 +345,6 @@ Service Request (the v0.3.1 notes say so; corrected in a docs follow-up). The AM
 mobility registration update a UE sends after a radio link failure. ADR-0754 (user-approved)
 handles it and adds the TAI list; it targets the release after v0.3.1, with ADR-0752 and ADR-0753.
 User-plane re-activation on reconnect (TS 23.502 4.2.2.2.2 step 17, 4.2.3.2) is the next AMF item.
+That item is ADR-0755 (user-approved 2026-12-07), stacked on ADR-0754 and for the same release. The
+run's log showed UERANSIM recovering through a SERVICE REQUEST, so recovered UEs produce CDRs only
+with both.

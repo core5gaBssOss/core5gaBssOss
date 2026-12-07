@@ -1079,7 +1079,56 @@ std::optional<std::uint32_t> peek_service_request_tmsi(const std::vector<std::ui
     return parsed->tmsi;
 }
 
+namespace {
+
+// TS 24.501 V19.8.0 table 8.2.16.1.1: the SERVICE REQUEST's optional IEs after the 5G-S-TMSI.
+// Uplink data status (0x40) and PDU session status (0x50) are TLV with one length octet; the NAS
+// message container (0x71, 9.11.3.33) is TLV-E with two.
+struct ServiceRequestOptionalIes {
+    std::optional<std::uint16_t> uplink_data_status;
+    std::optional<std::uint16_t> pdu_session_status;
+    std::optional<std::vector<std::uint8_t>> nas_message_container;
+};
+
+ServiceRequestOptionalIes walk_service_request_optional_ies(const std::vector<std::uint8_t>& m,
+                                                            std::size_t off) {
+    constexpr std::uint8_t kIeiServiceNasMessageContainer = 0x71;
+    ServiceRequestOptionalIes out;
+    while (off + 2 <= m.size()) {
+        const std::uint8_t iei = m[off];
+        if (iei == kIeiServiceNasMessageContainer) {
+            if (off + 3 > m.size())
+                break;
+            const std::size_t len = (static_cast<std::size_t>(m[off + 1]) << 8) | m[off + 2];
+            if (off + 3 + len > m.size())
+                break;
+            out.nas_message_container.emplace(m.begin() + static_cast<std::ptrdiff_t>(off + 3),
+                                              m.begin() +
+                                                  static_cast<std::ptrdiff_t>(off + 3 + len));
+            off += 3 + len;
+            continue;
+        }
+        const std::uint8_t len = m[off + 1];
+        if (off + 2 + len > m.size())
+            break;
+        if ((iei == kIeiServiceUplinkDataStatus || iei == kIeiServicePduSessionStatus) &&
+            len == 2) {
+            const std::uint16_t bitmap = static_cast<std::uint16_t>(
+                (static_cast<std::uint16_t>(m[off + 3]) << 8) | m[off + 2]);
+            if (iei == kIeiServiceUplinkDataStatus)
+                out.uplink_data_status = bitmap;
+            else
+                out.pdu_session_status = bitmap;
+        }
+        off += 2 + len;
+    }
+    return out;
+}
+
+} // namespace
+
 std::optional<ServiceRequestInfo> decode_service_request(const aka_crypto::NasIntKey& knas_int,
+                                                         const aka_crypto::NasEncKey& knas_enc,
                                                          std::uint32_t uplink_count,
                                                          const std::vector<std::uint8_t>& p) {
     const auto result = decode_secured_uplink(
@@ -1101,46 +1150,36 @@ std::optional<ServiceRequestInfo> decode_service_request(const aka_crypto::NasIn
     out.ngksi = parsed->ngksi;
     out.service_type = parsed->service_type;
 
-    // Optional IEs (TS 24.501 §8.2.20 / msg.cpp's own onBuild order: uplinkDataStatus IEI 0x40,
-    // pduSessionStatus IEI 0x50, allowedPduSessionStatus IEI 0x25, nasMessageContainer IEI 0x71).
-    // Only the two this project's real N2-PDU-session-resource-setup-on-ServiceRequest use needs
-    // are decoded; allowedPduSessionStatus/nasMessageContainer are walked past if present, not
-    // surfaced -- disclosed, not silently misparsed (a real, valid TLV is still skipped by its
-    // own length, so a later IE isn't corrupted by an earlier one being ignored).
-    const auto& plain_inner = result->plain_inner;
-    std::size_t off = parsed->offset_after_tmsi;
-    while (off < plain_inner.size()) {
-        const std::uint8_t iei = plain_inner[off];
-        if (iei == kIeiServiceUplinkDataStatus || iei == kIeiServicePduSessionStatus) {
-            if (off + 2 > plain_inner.size())
-                break;
-            const std::uint8_t len = plain_inner[off + 1];
-            if (len != 2 || off + 2 + len > plain_inner.size())
-                break;
-            const std::uint16_t bitmap = static_cast<std::uint16_t>(
-                (static_cast<std::uint16_t>(plain_inner[off + 3]) << 8) | plain_inner[off + 2]);
-            if (iei == kIeiServiceUplinkDataStatus)
-                out.uplink_data_status = bitmap;
-            else
-                out.pdu_session_status = bitmap;
-            off += 2 + len;
-        } else if (off + 2 <= plain_inner.size()) {
-            // Any other Type-4/6 IE this stage doesn't decode (allowedPduSessionStatus,
-            // nasMessageContainer) -- skip by its own real length so parsing doesn't desync.
-            const std::uint8_t len = plain_inner[off + 1];
-            off += 2 + len;
-        } else {
-            break;
+    auto ies = walk_service_request_optional_ies(result->plain_inner, parsed->offset_after_tmsi);
+    if (ies.nas_message_container.has_value()) {
+        // ADR-0755, TS 24.501 V19.8.0 4.4.6: Uplink data status and PDU session status are not
+        // cleartext IEs, so a UE with a security context sends them in the NAS message container,
+        // whose value part is ciphered with this message's NAS COUNT (4.4.3.4). The SERVICE
+        // REQUEST inside it is the message that triggered the procedure.
+        out.nas_message_container_present = true;
+        const auto inner = aka_crypto::nea2_apply(knas_enc,
+                                                  result->uplink_count,
+                                                  kNasBearerId,
+                                                  kDirectionUplink,
+                                                  *ies.nas_message_container);
+        const auto inner_parsed = parse_service_request_inner(inner);
+        if (!inner_parsed.has_value()) {
+            out.mac_valid = false; // the container does not decipher to a SERVICE REQUEST
+            return out;
         }
+        ies = walk_service_request_optional_ies(inner, inner_parsed->offset_after_tmsi);
     }
-
+    out.uplink_data_status = ies.uplink_data_status;
+    out.pdu_session_status = ies.pdu_session_status;
     return out;
 }
 
-std::vector<std::uint8_t> encode_service_accept(const aka_crypto::NasIntKey& knas_int,
-                                                const aka_crypto::NasEncKey& knas_enc,
-                                                std::uint32_t downlink_count,
-                                                std::uint16_t pdu_session_status) {
+std::vector<std::uint8_t>
+encode_service_accept(const aka_crypto::NasIntKey& knas_int,
+                      const aka_crypto::NasEncKey& knas_enc,
+                      std::uint32_t downlink_count,
+                      std::uint16_t pdu_session_status,
+                      std::optional<std::uint16_t> pdu_session_reactivation_result) {
     // Inner plaintext message (TS 24.501 §8.2.19): own header, no mandatory IEs (ServiceAccept
     // has none -- confirmed against
     // simulators/ransim/vendor/UERANSIM/src/lib/nas/msg.hpp's own `struct ServiceAccept` having
@@ -1155,6 +1194,16 @@ std::vector<std::uint8_t> encode_service_accept(const aka_crypto::NasIntKey& kna
     inner.push_back(0x02); // length
     inner.push_back(static_cast<std::uint8_t>(pdu_session_status & 0xFF));
     inner.push_back(static_cast<std::uint8_t>((pdu_session_status >> 8) & 0xFF));
+    // ADR-0755, TS 24.501 V19.8.0 8.2.17.3: included when the SERVICE REQUEST carried an Uplink
+    // data status (table 8.2.17.1.1, IEI 0x26). 9.11.3.42: a bit set to 1 means user-plane
+    // resources of that PDU session were requested but could not be re-established.
+    if (pdu_session_reactivation_result.has_value()) {
+        constexpr std::uint8_t kIeiServicePduSessionReactivationResult = 0x26;
+        inner.push_back(kIeiServicePduSessionReactivationResult);
+        inner.push_back(0x02);
+        inner.push_back(static_cast<std::uint8_t>(*pdu_session_reactivation_result & 0xFE));
+        inner.push_back(static_cast<std::uint8_t>((*pdu_session_reactivation_result >> 8) & 0xFF));
+    }
 
     return encode_secured_downlink(knas_int,
                                    knas_enc,

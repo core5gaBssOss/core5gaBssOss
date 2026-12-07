@@ -652,6 +652,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0752](decisions/ADR-0752-chf-rates-every-price-of-an-offering-not-only-the-first.md) CHF rates every price of an offering, not only the first
 - [0753](decisions/ADR-0753-smf-sends-the-pdu-session-s-dnn-and-s-nssai-to-the-chf-on.md) SMF sends the PDU session's DNN and S-NSSAI to the CHF on N40
 - [0754](decisions/ADR-0754-amf-mobility-and-periodic-registration-update-and-the-tai.md) AMF mobility and periodic registration update, and the TAI list in the Registration Accept
+- [0755](decisions/ADR-0755-amf-re-activates-the-user-plane-on-a-service-request-and-a.md) AMF re-activates the user plane on a Service Request and a registration update, and deactivates it on AN release
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

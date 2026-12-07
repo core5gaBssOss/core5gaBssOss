@@ -17,10 +17,19 @@ extern "C" {
 #include <InitiatingMessage.h>
 #include <NAS-PDU.h>
 #include <NGAP-PDU.h>
+#include <PDUSessionResourceFailedToSetupItemCxtFail.h>
+#include <PDUSessionResourceFailedToSetupItemCxtRes.h>
+#include <PDUSessionResourceFailedToSetupListCxtFail.h>
+#include <PDUSessionResourceFailedToSetupListCxtRes.h>
+#include <PDUSessionResourceSetupItemCxtReq.h>
+#include <PDUSessionResourceSetupItemCxtRes.h>
+#include <PDUSessionResourceSetupListCxtReq.h>
+#include <PDUSessionResourceSetupListCxtRes.h>
 #include <RAN-UE-NGAP-ID.h>
 #include <S-NSSAI.h>
 #include <SecurityKey.h>
 #include <SuccessfulOutcome.h>
+#include <UEAggregateMaximumBitRate.h>
 #include <UESecurityCapabilities.h>
 #include <UnsuccessfulOutcome.h>
 }
@@ -42,6 +51,14 @@ constexpr long kIdNasPdu = 38;
 constexpr long kIdRanUeNgapId = 85;
 constexpr long kIdSecurityKey = 94;
 constexpr long kIdUeSecurityCapabilities = 119;
+// ADR-0755 (specs/NGAP/ngap-17.9.asn): id-PDUSessionResourceSetupListCxtReq 71,
+// id-PDUSessionResourceSetupListCxtRes 72, id-PDUSessionResourceFailedToSetupListCxtRes 55,
+// id-PDUSessionResourceFailedToSetupListCxtFail 132, id-UEAggregateMaximumBitRate 110.
+constexpr long kIdSetupListCxtReq = 71;
+constexpr long kIdSetupListCxtRes = 72;
+constexpr long kIdFailedToSetupListCxtRes = 55;
+constexpr long kIdFailedToSetupListCxtFail = 132;
+constexpr long kIdUeAggregateMaximumBitRate = 110;
 
 void set_octets(OCTET_STRING_t& out, const std::uint8_t* data, std::size_t len) {
     out.buf = static_cast<std::uint8_t*>(std::malloc(len == 0 ? 1 : len));
@@ -142,6 +159,19 @@ std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialCont
         req.protocolIEs,
         ::ngap::make_ie(kIdRanUeNgapId, Criticality_reject, &asn_DEF_RAN_UE_NGAP_ID, &ran_ue_id));
 
+    // ADR-0755, 9.2.2.1: UE Aggregate Maximum Bit Rate, "C-ifPDUsessionResourceSetup".
+    if (!in.pdu_sessions.empty()) {
+        UEAggregateMaximumBitRate_t ambr{};
+        asn_ulong2INTEGER(&ambr.uEAggregateMaximumBitRateDL, kLabUeAmbrDlBitsPerSecond);
+        asn_ulong2INTEGER(&ambr.uEAggregateMaximumBitRateUL, kLabUeAmbrUlBitsPerSecond);
+        ::ngap::add_ie(req.protocolIEs,
+                       ::ngap::make_ie(kIdUeAggregateMaximumBitRate,
+                                       Criticality_reject,
+                                       &asn_DEF_UEAggregateMaximumBitRate,
+                                       &ambr));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UEAggregateMaximumBitRate, &ambr);
+    }
+
     GUAMI_t guami{};
     set_octets(guami.pLMNIdentity, in.plmn.data(), in.plmn.size());
     set_bits(guami.aMFRegionID, &in.amf_region_id, 8);
@@ -153,6 +183,32 @@ std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialCont
     ::ngap::add_ie(req.protocolIEs,
                    ::ngap::make_ie(kIdGuami, Criticality_reject, &asn_DEF_GUAMI, &guami));
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_GUAMI, &guami);
+
+    // ADR-0755: PDU Session Resource Setup Request List, after the GUAMI as in 9.2.2.1. No PDU
+    // Session NAS-PDU: re-activation carries no N1 SM message.
+    if (!in.pdu_sessions.empty()) {
+        PDUSessionResourceSetupListCxtReq_t list{};
+        for (const auto& session : in.pdu_sessions) {
+            auto* item = static_cast<PDUSessionResourceSetupItemCxtReq_t*>(
+                std::calloc(1, sizeof(PDUSessionResourceSetupItemCxtReq_t)));
+            item->pDUSessionID = session.pdu_session_id;
+            auto& s_nssai = ::ngap::ensure(item->s_NSSAI);
+            set_octets(s_nssai.sST, &session.s_nssai.sst, 1);
+            if (session.s_nssai.sd.has_value()) {
+                set_octets(::ngap::ensure(s_nssai.sD), session.s_nssai.sd->data(), 3);
+            }
+            set_octets(item->pDUSessionResourceSetupRequestTransfer,
+                       session.setup_request_transfer.data(),
+                       session.setup_request_transfer.size());
+            ASN_SEQUENCE_ADD(&list.list, item);
+        }
+        ::ngap::add_ie(req.protocolIEs,
+                       ::ngap::make_ie(kIdSetupListCxtReq,
+                                       Criticality_reject,
+                                       &asn_DEF_PDUSessionResourceSetupListCxtReq,
+                                       &list));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceSetupListCxtReq, &list);
+    }
 
     AllowedNSSAI_t allowed{};
     auto* item = static_cast<AllowedNSSAI_Item_t*>(std::calloc(1, sizeof(AllowedNSSAI_Item_t)));
@@ -207,6 +263,42 @@ std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialCont
     return bytes;
 }
 
+namespace {
+
+// ADR-0755: the items of a PDU session list IE whose items all carry pDUSessionID and one OCTET
+// STRING transfer (the CxtRes and CxtFail lists of 9.2.2.2 / 9.2.2.3).
+template <typename ListT, typename ItemT, typename IesT, typename TransferOf>
+void read_session_list(const IesT& ies,
+                       long id,
+                       const asn_TYPE_descriptor_t* list_type,
+                       TransferOf transfer_of,
+                       std::vector<SetupResponseItem>& out) {
+    const auto* ie = ::ngap::find_ie(ies, id);
+    if (ie == nullptr) {
+        return;
+    }
+    auto* list = static_cast<ListT*>(::ngap::decode_ie_value(list_type, *ie));
+    if (list == nullptr) {
+        return;
+    }
+    for (int i = 0; i < list->list.count; ++i) {
+        const ItemT* item = list->list.array[i];
+        if (item == nullptr) {
+            continue;
+        }
+        const OCTET_STRING_t& t = transfer_of(*item);
+        SetupResponseItem out_item;
+        out_item.pdu_session_id = item->pDUSessionID;
+        if (t.buf != nullptr) {
+            out_item.transfer.assign(t.buf, t.buf + t.size);
+        }
+        out.push_back(std::move(out_item));
+    }
+    ASN_STRUCT_FREE(*list_type, list);
+}
+
+} // namespace
+
 std::optional<InitialContextSetupOutcome>
 decode_initial_context_setup_outcome(const std::vector<std::uint8_t>& pdu_bytes) {
     NGAP_PDU_t* pdu = ::ngap::decode_pdu(pdu_bytes);
@@ -220,14 +312,42 @@ decode_initial_context_setup_outcome(const std::vector<std::uint8_t>& pdu_bytes)
             SuccessfulOutcome__value_PR_InitialContextSetupResponse) {
         const auto* ies =
             pdu->choice.successfulOutcome->value.choice.InitialContextSetupResponse.protocolIEs;
-        out = InitialContextSetupOutcome{true, read_amf_ue_id(ies), read_ran_ue_id(ies), {}};
+        out =
+            InitialContextSetupOutcome{true, read_amf_ue_id(ies), read_ran_ue_id(ies), {}, {}, {}};
+        read_session_list<PDUSessionResourceSetupListCxtRes_t, PDUSessionResourceSetupItemCxtRes_t>(
+            ies,
+            kIdSetupListCxtRes,
+            &asn_DEF_PDUSessionResourceSetupListCxtRes,
+            [](const PDUSessionResourceSetupItemCxtRes_t& i) -> const OCTET_STRING_t& {
+                return i.pDUSessionResourceSetupResponseTransfer;
+            },
+            out->setup);
+        read_session_list<PDUSessionResourceFailedToSetupListCxtRes_t,
+                          PDUSessionResourceFailedToSetupItemCxtRes_t>(
+            ies,
+            kIdFailedToSetupListCxtRes,
+            &asn_DEF_PDUSessionResourceFailedToSetupListCxtRes,
+            [](const PDUSessionResourceFailedToSetupItemCxtRes_t& i) -> const OCTET_STRING_t& {
+                return i.pDUSessionResourceSetupUnsuccessfulTransfer;
+            },
+            out->failed);
     } else if (pdu->present == NGAP_PDU_PR_unsuccessfulOutcome &&
                pdu->choice.unsuccessfulOutcome->procedureCode == kProcedureInitialContextSetup &&
                pdu->choice.unsuccessfulOutcome->value.present ==
                    UnsuccessfulOutcome__value_PR_InitialContextSetupFailure) {
         const auto* ies =
             pdu->choice.unsuccessfulOutcome->value.choice.InitialContextSetupFailure.protocolIEs;
-        InitialContextSetupOutcome failure{false, read_amf_ue_id(ies), read_ran_ue_id(ies), {}};
+        InitialContextSetupOutcome failure{
+            false, read_amf_ue_id(ies), read_ran_ue_id(ies), {}, {}, {}};
+        read_session_list<PDUSessionResourceFailedToSetupListCxtFail_t,
+                          PDUSessionResourceFailedToSetupItemCxtFail_t>(
+            ies,
+            kIdFailedToSetupListCxtFail,
+            &asn_DEF_PDUSessionResourceFailedToSetupListCxtFail,
+            [](const PDUSessionResourceFailedToSetupItemCxtFail_t& i) -> const OCTET_STRING_t& {
+                return i.pDUSessionResourceSetupUnsuccessfulTransfer;
+            },
+            failure.failed);
         if (const auto* ie = ::ngap::find_ie(ies, kIdCause); ie != nullptr) {
             auto* cause = static_cast<Cause_t*>(::ngap::decode_ie_value(&asn_DEF_Cause, *ie));
             if (cause != nullptr) {

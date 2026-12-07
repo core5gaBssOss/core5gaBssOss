@@ -444,29 +444,37 @@ struct ServiceRequestInfo {
     // reporting which PDU sessions the UE itself still considers active (lets AMF/SMF detect and
     // clean up a session the UE already silently dropped). std::nullopt if absent.
     std::optional<std::uint16_t> pdu_session_status;
+    // ADR-0755: the two bitmaps above came from the deciphered NAS message container (IEI 0x71,
+    // TS 24.501 V19.8.0 4.4.6), where a UE with a security context puts its non-cleartext IEs.
+    bool nas_message_container_present = false;
 };
 
 // Step 2: called once the caller has looked up a UeSecurityContext for peek_service_request_tmsi's
 // own returned TMSI -- verifies the MAC (never deciphers, see this section's own header comment)
 // using that context's knas_int and the NEXT expected uplink_count
 // (UeSecurityContextStore::next_uplink_count's own return value for this same TMSI).
+// ADR-0755: knas_enc deciphers a NAS message container (TS 24.501 V19.8.0 4.4.6, 8.2.16.5); a
+// container that does not decipher to a SERVICE REQUEST gives mac_valid=false.
 std::optional<ServiceRequestInfo> decode_service_request(const aka_crypto::NasIntKey& knas_int,
+                                                         const aka_crypto::NasEncKey& knas_enc,
                                                          std::uint32_t uplink_count,
                                                          const std::vector<std::uint8_t>& nas_pdu);
 
-// Encodes a ServiceAccept (TS 24.501 §8.2.19, network->UE) responding to a real ServiceRequest --
-// integrity-protected AND ciphered (TS 24.501 §4.4.4.3: unlike the request itself, the network's
-// response uses full protection since by this point the existing security context is already
-// confirmed valid, the same "normal secured message" case RegistrationAccept uses). Only the
-// mandatory-in-practice pduSessionStatus IE this project's real UE-context-cleanup use needs is
-// encoded (TS 24.501 defines it optional; every other optional IE --
-// pduSessionReactivationResult/ErrorCause, eapMessage -- is out of scope, disclosed, not silently
-// dropped support for a case this build hits). pdu_session_status: the real, current bitmap AMF
-// itself tracks (mirrors the UE's own IE shape), so the UE can reconcile.
-std::vector<std::uint8_t> encode_service_accept(const aka_crypto::NasIntKey& knas_int,
-                                                const aka_crypto::NasEncKey& knas_enc,
-                                                std::uint32_t downlink_count,
-                                                std::uint16_t pdu_session_status);
+// Encodes a ServiceAccept (TS 24.501 V19.8.0 8.2.17, network->UE) responding to a real
+// ServiceRequest -- integrity-protected AND ciphered (TS 24.501 §4.4.4.3: unlike the request
+// itself, the network's response uses full protection since by this point the existing security
+// context is already confirmed valid, the same "normal secured message" case RegistrationAccept
+// uses). Encoded optional IEs: PDU session status (0x50) and, ADR-0755, PDU session reactivation
+// result (0x26); the reactivation result error cause, EAP message and the rest of table
+// 8.2.17.1.1 are not, disclosed. pdu_session_status: the bitmap the UE sent, echoed.
+// ADR-0755: pdu_session_reactivation_result (9.11.3.42, IEI 0x26) is sent when set -- TS 24.501
+// V19.8.0 8.2.17.3 requires it whenever the SERVICE REQUEST carried an Uplink data status.
+std::vector<std::uint8_t>
+encode_service_accept(const aka_crypto::NasIntKey& knas_int,
+                      const aka_crypto::NasEncKey& knas_enc,
+                      std::uint32_t downlink_count,
+                      std::uint16_t pdu_session_status,
+                      std::optional<std::uint16_t> pdu_session_reactivation_result = std::nullopt);
 
 // Encodes a PLAIN (unprotected) ServiceReject (TS 24.501 §8.2.21, network->UE) -- real, disclosed
 // scope: only the plain/unprotected case is encoded (used for the real "no matching persisted
