@@ -234,6 +234,70 @@ std::optional<SecuredUplinkResult> decode_secured_uplink(const aka_crypto::NasIn
     return result;
 }
 
+// ADR-0486 / ADR-0754: walks a plain REGISTRATION REQUEST's optional IEs from `scan` (just past
+// the 5GS mobile identity) in the three formats TS 24.501 V19.8.0 table 8.2.6.1.1 uses: Type-1 TV
+// (IEI 0x8-..0xC-, one octet), TV 0x52 (Last visited registered TAI, 7 octets), TLV-E (0x7-,
+// 2-octet length), everything else TLV. Shared by the SUCI and the 5G-GUTI decoders.
+struct RegistrationRequestOptionalIes {
+    std::vector<std::uint8_t> ue_security_capability;               // IEI 0x2E
+    bool sms_requested = false;                                     // IEI 0x53, octet 3 bit 1
+    std::optional<std::uint16_t> uplink_data_status;                // IEI 0x40
+    std::optional<std::uint16_t> pdu_session_status;                // IEI 0x50
+    std::optional<std::vector<std::uint8_t>> nas_message_container; // IEI 0x71, value part
+};
+
+RegistrationRequestOptionalIes
+walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::size_t scan) {
+    constexpr std::uint8_t kIei5gsUpdateType = 0x53;
+    constexpr std::uint8_t kIeiLastVisitedTai = 0x52;
+    constexpr std::uint8_t kIeiUplinkDataStatus = 0x40;
+    constexpr std::uint8_t kIeiPduSessionStatus = 0x50;
+    constexpr std::uint8_t kIeiNasMessageContainer = 0x71;
+    RegistrationRequestOptionalIes out;
+    while (scan < p.size()) {
+        const std::uint8_t iei = p[scan];
+        if (iei >= 0x80) { // Type-1: IEI in the high nibble, value in the low nibble
+            scan += 1;
+            continue;
+        }
+        if (iei == kIeiLastVisitedTai) {
+            scan += 7;
+            continue;
+        }
+        std::size_t len = 0;
+        std::size_t header = 0;
+        if ((iei & 0xF0) == 0x70) { // TLV-E
+            if (scan + 3 > p.size())
+                break;
+            len = (static_cast<std::size_t>(p[scan + 1]) << 8) | p[scan + 2];
+            header = 3;
+        } else {
+            if (scan + 2 > p.size())
+                break;
+            len = p[scan + 1];
+            header = 2;
+        }
+        if (scan + header + len > p.size())
+            break;
+        const auto* value = p.data() + scan + header;
+        if (iei == kIeiUeSecurityCapability) {
+            out.ue_security_capability.assign(value, value + len);
+        } else if (iei == kIei5gsUpdateType && len >= 1) {
+            out.sms_requested = (value[0] & 0x01) != 0;
+        } else if ((iei == kIeiUplinkDataStatus || iei == kIeiPduSessionStatus) && len >= 2) {
+            // PSI(0)-PSI(7) in octet 3, PSI(8)-PSI(15) in octet 4 (9.11.3.57, 9.11.3.44).
+            const auto bitmap =
+                static_cast<std::uint16_t>((static_cast<std::uint16_t>(value[1]) << 8) | value[0]);
+            (iei == kIeiUplinkDataStatus ? out.uplink_data_status : out.pdu_session_status) =
+                bitmap;
+        } else if (iei == kIeiNasMessageContainer) {
+            out.nas_message_container = std::vector<std::uint8_t>(value, value + len);
+        }
+        scan += header + len;
+    }
+    return out;
+}
+
 } // namespace
 
 std::optional<RegistrationRequestInfo>
@@ -334,44 +398,114 @@ decode_registration_request(const std::vector<std::uint8_t>& p) {
     // Request's optional IEs, so a UE that sends any of them no longer desyncs it: Type-1 TV
     // (IEI 0x8-/0x9-/0xA-/0xB-/0xC-, one octet), TV 0x52 (Last visited registered TAI, 7 octets),
     // TLV-E (0x70/0x71/0x72/0x74/0x77/0x7B, 2-octet length), everything else TLV.
-    constexpr std::uint8_t kIei5gsUpdateType = 0x53;
-    constexpr std::uint8_t kIeiLastVisitedTai = 0x52;
-    std::size_t scan = off + id_len;
-    while (scan < p.size()) {
-        const std::uint8_t iei = p[scan];
-        if (iei >= 0x80) { // Type-1: IEI in the high nibble, value in the low nibble
-            scan += 1;
-            continue;
-        }
-        if (iei == kIeiLastVisitedTai) {
-            scan += 7;
-            continue;
-        }
-        std::size_t len = 0;
-        std::size_t header = 0;
-        if ((iei & 0xF0) == 0x70) { // TLV-E
-            if (scan + 3 > p.size())
-                break;
-            len = (static_cast<std::size_t>(p[scan + 1]) << 8) | p[scan + 2];
-            header = 3;
-        } else {
-            if (scan + 2 > p.size())
-                break;
-            len = p[scan + 1];
-            header = 2;
-        }
-        if (scan + header + len > p.size())
-            break;
-        const auto* value = p.data() + scan + header;
-        if (iei == kIeiUeSecurityCapability) {
-            info.ue_security_capability.assign(value, value + len);
-        } else if (iei == kIei5gsUpdateType && len >= 1) {
-            info.sms_requested = (value[0] & 0x01) != 0;
-        }
-        scan += header + len;
-    }
+    const auto optional_ies = walk_registration_request_optional_ies(p, off + id_len);
+    info.ue_security_capability = optional_ies.ue_security_capability;
+    info.sms_requested = optional_ies.sms_requested;
 
     return info;
+}
+
+namespace {
+
+// ADR-0754: the plain REGISTRATION REQUEST's mandatory part when its 5GS mobile identity is a
+// 5G-GUTI. Octet 4: ngKSI (bits 5-8) | 5GS registration type (bits 1-4: FOR bit 4, value bits
+// 1-3), TS 24.501 V19.8.0 table 8.2.6.1.1 and 9.11.3.7. The 5G-GUTI value (9.11.3.4, figure
+// 9.11.3.4.1) is 11 octets: type of identity "010" with the spare bits set (0xF2), MCC/MNC (3),
+// AMF Region ID (1), AMF Set ID (10 bits) | AMF Pointer (6 bits) (2), 5G-TMSI (4). Returns the
+// offset just past the identity in `offset_after`.
+std::optional<GutiRegistrationPeek>
+parse_guti_registration_inner(const std::vector<std::uint8_t>& m, std::size_t& offset_after) {
+    if (m.size() < 6 || m[0] != kEpdMobilityManagement || m[1] != kSecurityHeaderNotProtected ||
+        m[2] != kMessageTypeRegistrationRequest) {
+        return std::nullopt;
+    }
+    GutiRegistrationPeek out;
+    out.registration_type = static_cast<std::uint8_t>(m[3] & 0b111);
+    out.ngksi = static_cast<std::uint8_t>((m[3] >> 4) & 0x0F);
+    const std::size_t id_len = (static_cast<std::size_t>(m[4]) << 8) | m[5];
+    constexpr std::size_t kGutiValueLength = 11;
+    if (id_len != kGutiValueLength || 6 + id_len > m.size() || (m[6] & 0b111) != 0b010) {
+        return std::nullopt;
+    }
+    const auto* g = m.data() + 6;
+    out.plmn = {g[1], g[2], g[3]};
+    out.amf_region_id = g[4];
+    out.amf_set_id =
+        static_cast<std::uint16_t>((static_cast<std::uint16_t>(g[5]) << 2) | (g[6] >> 6));
+    out.amf_pointer = static_cast<std::uint8_t>(g[6] & 0b111111);
+    out.tmsi = (static_cast<std::uint32_t>(g[7]) << 24) | (static_cast<std::uint32_t>(g[8]) << 16) |
+               (static_cast<std::uint32_t>(g[9]) << 8) | static_cast<std::uint32_t>(g[10]);
+    offset_after = 6 + id_len;
+    return out;
+}
+
+} // namespace
+
+std::optional<GutiRegistrationPeek>
+peek_guti_registration_request(const std::vector<std::uint8_t>& p) {
+    // The outer envelope is security header type 1, integrity protected and not ciphered (TS
+    // 24.501 4.4.6 b)), so the cleartext IEs are readable without a key.
+    if (p.size() < 7 || p[0] != kEpdMobilityManagement || p[1] != kShtIntegrityProtected)
+        return std::nullopt;
+    const std::vector<std::uint8_t> plain(p.begin() + 7, p.end());
+    std::size_t after = 0;
+    return parse_guti_registration_inner(plain, after);
+}
+
+std::optional<GutiRegistrationRequestInfo>
+decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
+                                 const aka_crypto::NasEncKey& knas_enc,
+                                 std::uint32_t uplink_count,
+                                 const std::vector<std::uint8_t>& p) {
+    const auto result = decode_secured_uplink(
+        knas_int, knas_enc, kShtIntegrityProtected, /*ciphered=*/false, uplink_count, p);
+    if (!result.has_value())
+        return std::nullopt;
+    // Not ciphered, so the transmitted bytes are the plain message whether or not the MAC holds
+    // (decode_secured_uplink fills plain_inner only for a valid MAC).
+    const std::vector<std::uint8_t> wire_inner(p.begin() + 7, p.end());
+    std::size_t after = 0;
+    const auto cleartext = parse_guti_registration_inner(wire_inner, after);
+    if (!cleartext.has_value())
+        return std::nullopt;
+
+    GutiRegistrationRequestInfo out;
+    out.mac_valid = result->mac_valid;
+    out.uplink_count = result->uplink_count;
+    out.cleartext = *cleartext;
+    if (!out.mac_valid)
+        return out;
+
+    auto ies = walk_registration_request_optional_ies(wire_inner, after);
+    if (ies.nas_message_container.has_value()) {
+        // TS 24.501 4.4.6: decipher the value part with the NAS COUNT of this message (4.4.3.4)
+        // and treat the REGISTRATION REQUEST inside as the message that triggered the procedure.
+        out.nas_message_container_present = true;
+        const auto inner = aka_crypto::nea2_apply(knas_enc,
+                                                  result->uplink_count,
+                                                  kNasBearerId,
+                                                  kDirectionUplink,
+                                                  *ies.nas_message_container);
+        std::size_t inner_after = 0;
+        if (!parse_guti_registration_inner(inner, inner_after).has_value()) {
+            out.mac_valid = false; // the container does not decipher to a REGISTRATION REQUEST
+            return out;
+        }
+        ies = walk_registration_request_optional_ies(inner, inner_after);
+    }
+    out.uplink_data_status = ies.uplink_data_status;
+    out.pdu_session_status = ies.pdu_session_status;
+    out.ue_security_capability = std::move(ies.ue_security_capability);
+    return out;
+}
+
+std::vector<std::uint8_t> encode_registration_reject_plain(std::uint8_t mm_cause) {
+    // Plain 5GS NAS message (TS 24.501 9.1.1, security header type 0) with the one mandatory IE,
+    // the 5GMM cause (8.2.8), as encode_service_reject_plain does for SERVICE REJECT.
+    return {kEpdMobilityManagement,
+            kSecurityHeaderNotProtected,
+            kMessageTypeRegistrationReject,
+            mm_cause};
 }
 
 std::vector<std::uint8_t> encode_authentication_request(const std::array<std::uint8_t, 16>& rand,
@@ -541,7 +675,8 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
                                                      std::uint8_t amf_region_id,
                                                      std::uint16_t amf_set_id,
                                                      std::uint8_t amf_pointer,
-                                                     bool sms_allowed) {
+                                                     bool sms_allowed,
+                                                     const RegistrationAcceptExtras& extras) {
     // Inner plaintext message (TS 24.501 §8.2.7): own header, then the ONLY mandatory IE,
     // registrationResult (Type-4, 1 octet: smsOverNasAllowed bit3 | registrationResult bits0-2,
     // confirmed against
@@ -585,6 +720,32 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
     inner.push_back(static_cast<std::uint8_t>((guti_value.size() >> 8) & 0xFF));
     inner.push_back(static_cast<std::uint8_t>(guti_value.size() & 0xFF));
     inner.insert(inner.end(), guti_value.begin(), guti_value.end());
+
+    // ADR-0754: TS 24.501 V19.8.0 table 8.2.7.1.1 order -- TAI list (0x54), then PDU session
+    // status (0x50), then PDU session reactivation result (0x26).
+    if (extras.tai.has_value()) {
+        // 9.11.3.9: one partial list, octet 1 = spare 0 | type of list "00" (non-consecutive TACs
+        // of one PLMN) | number of elements 0 0 0 0 0 (one element); then MCC/MNC, then the TAC.
+        constexpr std::uint8_t kIeiTaiList = 0x54;
+        inner.push_back(kIeiTaiList);
+        inner.push_back(7);
+        inner.push_back(0x00);
+        inner.insert(inner.end(), extras.tai->plmn.begin(), extras.tai->plmn.end());
+        inner.insert(inner.end(), extras.tai->tac.begin(), extras.tai->tac.end());
+    }
+    const auto push_psi_bitmap = [&inner](std::uint8_t iei, std::uint16_t bitmap) {
+        // PSI(0)-PSI(7) in octet 3 (PSI(0) spare, zero), PSI(8)-PSI(15) in octet 4.
+        inner.push_back(iei);
+        inner.push_back(2);
+        inner.push_back(static_cast<std::uint8_t>(bitmap & 0xFE));
+        inner.push_back(static_cast<std::uint8_t>((bitmap >> 8) & 0xFF));
+    };
+    if (extras.pdu_session_status.has_value())
+        push_psi_bitmap(kIeiServicePduSessionStatus, *extras.pdu_session_status);
+    if (extras.pdu_session_reactivation_result.has_value()) {
+        constexpr std::uint8_t kIeiPduSessionReactivationResult = 0x26;
+        push_psi_bitmap(kIeiPduSessionReactivationResult, *extras.pdu_session_reactivation_result);
+    }
 
     return encode_secured_downlink(knas_int,
                                    knas_enc,
