@@ -130,6 +130,8 @@ struct RegisteredUe {
     // ADR-0665: the InitialContextSetupRequest that carried the RegistrationAccept.
     bool accept_in_initial_context_setup = false;
     NgapTestGnb::InitialContextSetupRequestInfo ics;
+    // ADR-0754: the deciphered RegistrationAccept, to check its TAI list.
+    std::vector<std::uint8_t> accept_plain;
 };
 
 // Identical to test_amf_ngap_handover.cpp's own register_ue, plus capturing the real 5G-GUTI this
@@ -188,6 +190,7 @@ void register_ue(NgapTestGnb& gnb, std::uint32_t ran_ue_id, RegisteredUe& out) {
     ASSERT_TRUE(guti_value.has_value())
         << "RegistrationAccept carried no 5G-GUTI IE (ADR-0075 says this AMF always sends one)";
     out.guti_value = *guti_value;
+    out.accept_plain = *accept_plain;
 }
 
 // Identical to test_amf_ngap_handover.cpp's own establish_pdu_session -- see that file for the
@@ -850,4 +853,134 @@ TEST(PduSessionRelease, PcfRequestedReleaseReachesTheUeAndCompletes) {
         completed = scrape_metric_value(kSmfMetricsPort, "smf_pdu_session_release_completed_total");
     }
     EXPECT_EQ(completed, 1);
+}
+
+// ADR-0754: TS 23.502 V19.9.0 4.2.2.2.2, the same-AMF mobility registration update, as a UE sends
+// it after a radio link failure (TS 24.501 V19.8.0 5.5.1.3.2 f)): on a new RRC connection, an
+// InitialUEMessage whose REGISTRATION REQUEST is identified by the 5G-GUTI, integrity protected,
+// with the Uplink data status and PDU session status in a ciphered NAS message container (4.4.6).
+// Step 1 is verified with the stored context, step 8 is skipped, steps 9c/21 come back as an
+// INITIAL CONTEXT SETUP REQUEST carrying the Accept (new 5G-GUTI, TAI list, PDU session status,
+// reactivation result) and KgNB from this message's uplink NAS COUNT, and step 22's REGISTRATION
+// COMPLETE leaves the UE registered under the new 5G-GUTI -- a deregistration with it succeeds.
+// The old UE context is never released, so the AMF must continue from the downlink COUNT the old
+// association reached (the PDU Session Establishment Accept used 2).
+TEST(AmfRegistrationUpdate, AMobilityRegistrationUpdateAfterARadioLinkFailureIsAccepted) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+
+    constexpr std::uint32_t kRanUeId = 1;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kRanUeId, ue));
+    // The initial Accept now carries the TAI list (the test gNB's TAI: PLMN 999/70, TAC 1) after
+    // the 19 octets up to the end of the 5G-GUTI, so trigger a) no longer fires on every RRC
+    // connection.
+    const std::vector<std::uint8_t> kTaiListIe{
+        0x54, 0x07, 0x00, 0x99, 0xF9, 0x07, 0x00, 0x00, 0x01};
+    ASSERT_GE(ue.accept_plain.size(), 19u + kTaiListIe.size());
+    EXPECT_EQ(
+        std::vector<std::uint8_t>(ue.accept_plain.begin() + 19, ue.accept_plain.begin() + 19 + 9),
+        kTaiListIe);
+    gnb.send_raw(NgapTestGnb::build_initial_context_setup_response(ue.amf_ue_id, kRanUeId));
+    ASSERT_NO_FATAL_FAILURE(establish_pdu_session(gnb, ue, kRanUeId, /*pdu_session_id=*/5, 1));
+
+    // Radio link failure: the UE comes back on a new RRC connection (RAN-UE-NGAP-ID 2). Uplink
+    // COUNT 3 (SMC 0, Registration Complete 1, PDU Session Establishment Request 2).
+    constexpr std::uint32_t kNewRanUeId = 2;
+    const std::vector<std::uint8_t> container_ies{0x40, 0x02, 0x20, 0x00, 0x50, 0x02, 0x20, 0x00};
+    gnb.send_raw(gnb.build_initial_ue_message(
+        kNewRanUeId,
+        nf_test::build_registration_update_request(ue.keys,
+                                                   /*uplink_count=*/3,
+                                                   ue.guti_value,
+                                                   /*mobility updating*/ 0b010,
+                                                   container_ies)));
+
+    const auto accept_pdu = gnb.receive_raw();
+    ASSERT_FALSE(accept_pdu.empty()) << "the AMF did not answer the registration update";
+    NgapTestGnb::DownlinkNas dl;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(accept_pdu, dl));
+    ASSERT_TRUE(dl.from_initial_context_setup)
+        << "the Accept did not come in an InitialContextSetupRequest";
+    NgapTestGnb::InitialContextSetupRequestInfo ics;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(accept_pdu, ics));
+    EXPECT_EQ(ics.ran_ue_id, kNewRanUeId);
+    EXPECT_NE(ics.amf_ue_id, ue.amf_ue_id);
+    const auto kgnb = aka_crypto::derive_kgnb(ue.keys.kamf, 3, aka_crypto::kAccessType3gpp);
+    EXPECT_EQ(ics.security_key, std::vector<std::uint8_t>(kgnb.begin(), kgnb.end()));
+
+    const auto plain = nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/3, dl.nas_pdu);
+    ASSERT_TRUE(plain.has_value())
+        << "the Accept did not verify at downlink COUNT 3 -- a reused COUNT is the ADR-0754 bug";
+    ASSERT_GE(plain->size(), 3u);
+    EXPECT_EQ((*plain)[2], 0x42) << "expected a RegistrationAccept";
+    const auto new_guti = nf_test::extract_guti_from_registration_accept(*plain);
+    ASSERT_TRUE(new_guti.has_value());
+    EXPECT_NE(*new_guti, ue.guti_value) << "a mobility registration update reallocates the 5G-GUTI";
+    std::vector<std::uint8_t> expected_tail = kTaiListIe;
+    expected_tail.insert(expected_tail.end(), {0x50, 0x02, 0x20, 0x00, 0x26, 0x02, 0x20, 0x00});
+    ASSERT_EQ(plain->size(), 19u + expected_tail.size());
+    EXPECT_EQ(std::vector<std::uint8_t>(plain->begin() + 19, plain->end()), expected_tail);
+
+    gnb.send_raw(NgapTestGnb::build_initial_context_setup_response(ics.amf_ue_id, kNewRanUeId));
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        ics.amf_ue_id, kNewRanUeId, nf_test::build_registration_complete(ue.keys, 4)));
+
+    // Registered under the new 5G-GUTI: a deregistration on the new UE context succeeds.
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        ics.amf_ue_id,
+        kNewRanUeId,
+        nf_test::build_deregistration_request(ue.keys, /*uplink_count=*/5, *new_guti)));
+    const auto dereg_pdu = gnb.receive_raw();
+    ASSERT_FALSE(dereg_pdu.empty()) << "no answer to the deregistration after the update";
+    NgapTestGnb::DownlinkNas dereg_dl;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(dereg_pdu, dereg_dl));
+    const auto dereg_plain =
+        nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/4, dereg_dl.nas_pdu);
+    ASSERT_TRUE(dereg_plain.has_value());
+    EXPECT_EQ((*dereg_plain)[2], 0x46) << "expected a DeregistrationAccept";
+}
+
+// ADR-0754, TS 24.501 V19.8.0 5.5.1.3.5: a registration update the AMF cannot tie to a security
+// context -- an unknown 5G-GUTI, or a known one whose integrity check fails -- gets an unprotected
+// REGISTRATION REJECT with 5GMM cause #9, which TS 24.501 4.4.4.2 e) has the UE accept and which
+// makes it register afresh with its SUCI. Before ADR-0754 it got no answer at all.
+TEST(AmfRegistrationUpdate, AnUnknownGutiOrAFailedIntegrityCheckIsRejectedWithCause9) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, /*ran_ue_id=*/1, ue));
+
+    const std::vector<std::uint8_t> kReject9{0x7e, 0x00, 0x44, 0x09};
+    auto unknown_guti = ue.guti_value;
+    unknown_guti.back() ^= 0xFF; // a 5G-TMSI this AMF never assigned
+    gnb.send_raw(gnb.build_initial_ue_message(
+        2, nf_test::build_registration_update_request(ue.keys, 2, unknown_guti, 0b010)));
+    const auto reject_pdu = gnb.receive_raw();
+    ASSERT_FALSE(reject_pdu.empty()) << "an unknown 5G-GUTI got no answer";
+    NgapTestGnb::DownlinkNas dl;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(reject_pdu, dl));
+    EXPECT_EQ(dl.nas_pdu, kReject9);
+
+    nf_test::NasKeys wrong_keys = ue.keys;
+    wrong_keys.knas_int.fill(0x5A); // the UE's own 5G-GUTI, a MAC that does not verify
+    gnb.send_raw(gnb.build_initial_ue_message(
+        3, nf_test::build_registration_update_request(wrong_keys, 2, ue.guti_value, 0b011)));
+    const auto reject2_pdu = gnb.receive_raw();
+    ASSERT_FALSE(reject2_pdu.empty()) << "a failed integrity check got no answer";
+    NgapTestGnb::DownlinkNas dl2;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(reject2_pdu, dl2));
+    EXPECT_EQ(dl2.nas_pdu, kReject9);
 }
