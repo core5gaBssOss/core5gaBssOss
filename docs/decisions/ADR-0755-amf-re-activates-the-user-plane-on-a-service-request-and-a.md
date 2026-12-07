@@ -140,6 +140,10 @@ runner's build tree):
   - the INITIAL CONTEXT SETUP RESPONSE's setup item reaching the SMF.
 - `tests/integration/test_amf_deregistration.cpp`: ADR-0754's registration-update test now asserts
   the no-UPF case: no session list, and PSI 5 still set in the reactivation result.
-- These integration tests compile against the CI runner's headers but were **not run locally** (no
-  current local build of the NFs). CI runs them.
+- These integration tests were not run locally (no current local build of the NFs). They ran in
+  CI on 2026-12-07, run 47753549036 (head a57f5498), sanitize (asan-ubsan): "100% tests passed out
+  of 1709". `AServiceRequestAfterAnAnReleaseReactivatesTheUserPlane` passed (18.95 s), and so did
+  `ReactivatingRequestCarriesTheSessionListAndTheUeAmbr`, `ResponseSessionListsAreDecoded`, both
+  `NasCodecServiceRequest.*`, ADR-0754's `AmfRegistrationUpdate.*` and
+  `FullN2HandoverRelayThroughExecutionAndSourceRelease`.
 - **Not yet verified end to end with UERANSIM.**
