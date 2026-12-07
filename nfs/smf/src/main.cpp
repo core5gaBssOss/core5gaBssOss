@@ -154,6 +154,7 @@
 #include "nas_5gsm_codec.hpp"
 #include "ngap_core/ngap_codec.hpp"
 #include "pcc_flows.hpp"
+#include "pdu_session_charging_info.hpp"
 #include "pdu_session_modification.hpp"
 #include "pdu_session_type.hpp"
 #include "pfcp_core/common_ies.hpp"
@@ -465,6 +466,8 @@ struct CpSeidSessionInfo {
     // ADR-0745: rating group per URR id (the session URR kUrrId plus one per charged SDF flow), so
     // a usage report is charged to its own rating group.
     std::map<std::uint32_t, std::int64_t> urr_rating_groups;
+    // ADR-0753: the session's PDU Session Charging Information, sent on every Update.
+    std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging> pdu_charging;
 };
 
 class CpSeidSessionStore {
@@ -1285,11 +1288,11 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
 }
 
 // Real Nchf_ConvergedCharging_Create (TS 32.291, N40, ADR-0044), SMF's side -- see this file's own
-// header for the approved Phase 4 scope. Sends only the 3 mandatory ChargingDataRequest fields
-// plus subscriberIdentifier; pDUSessionChargingInformation is deliberately left unset, matching
-// nfs/chf/src/main.cpp's own disclosed "no real rating engine yet" scope -- nothing on the CHF
-// side would use richer charging information yet, so sending it would be padding, not real
-// content. invocationSequenceNumber is always 1: this is the first (and, this stage, only)
+// header for the approved Phase 4 scope. Sends the 3 mandatory ChargingDataRequest fields plus
+// subscriberIdentifier and, since ADR-0753, pDUSessionChargingInformation (pduSessionID, dnnId,
+// S-NSSAI from `sm_context`): it was left unset while the CHF had no rating engine, and stayed
+// unset after the CHF began scoping prices on dnnId/sNSSAI (ADR-0303), so such prices never
+// matched on N40. invocationSequenceNumber is always 1: this is the first (and, this stage, only)
 // charging data invocation SMF ever sends for a given PDU session -- see chf's own file header for
 // why the response doesn't get independently sequenced either. Best-effort: see file header.
 // Returns the allocated ChargingDataRef (parsed from CHF's `location` header, same extraction
@@ -1309,6 +1312,7 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
                                  const std::string& smf_instance_id,
                                  const std::string& supi,
                                  std::uint8_t pdu_session_id,
+                                 const json& sm_context,
                                  const std::vector<std::int64_t>& extra_rating_groups = {}) {
     auto token = chf_oauth.get_bearer_token();
     if (!token.has_value()) {
@@ -1329,6 +1333,8 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
     chf_req.invocationTimeStamp = sbi_core::format_rfc3339(std::chrono::system_clock::now());
     chf_req.invocationSequenceNumber = 1;
     chf_req.subscriberIdentifier = supi;
+    // ADR-0753: the session's DNN and S-NSSAI, so the CHF can rate DNN- or slice-scoped prices.
+    chf_req.pDUSessionChargingInformation = smf::pdu_session_charging_information_from(sm_context);
     // ADR-0048: a real online-charging quota request. ratingGroup is TS 32.291's one mandatory
     // field on MultipleUnitUsage (confirmed directly against the vendored YAML's `required:`
     // block); requestedUnit is deliberately omitted -- this build has no real traffic-volume
@@ -1424,10 +1430,10 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
 
 // Real Nchf_ConvergedCharging_Release (TS 32.291, N40, ADR-0046), SMF's side.
 // POST /chargingdata/{ChargingDataRef}/release, same real spec shape as Create's request body
-// (ChargingDataRequest) -- sent with the same minimal 3-mandatory-fields-plus-subscriberIdentifier
-// content as Create, since there's no richer charging information collected between Create and
-// Release in this build either. Best-effort: matches DeleteSMPolicy's discipline in
-// ReleaseSMContext's handler -- local session release must not get stuck on CHF being unreachable.
+// (ChargingDataRequest) -- sent with the same content as Create: the 3 mandatory fields,
+// subscriberIdentifier and the session's pDUSessionChargingInformation (ADR-0753). Best-effort:
+// matches DeleteSMPolicy's discipline in ReleaseSMContext's handler -- local session release must
+// not get stuck on CHF being unreachable.
 //
 // `invocation_sequence_number` is real, caller-supplied (via ChargingDataInvocationSeqStore), not
 // a hardcoded literal -- see that store's own comment for the real TS 32.291 "strictly increasing
@@ -1451,7 +1457,9 @@ bool perform_n40_charging_data_release(
     const std::string& charging_data_ref,
     std::int64_t invocation_sequence_number,
     const std::vector<FinalUsage>& final_usages,
-    const std::map<std::uint32_t, std::int64_t>& urr_rating_groups) {
+    const std::map<std::uint32_t, std::int64_t>& urr_rating_groups,
+    const std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging>&
+        pdu_charging) {
     auto token = chf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
@@ -1471,6 +1479,7 @@ bool perform_n40_charging_data_release(
     chf_req.invocationTimeStamp = sbi_core::format_rfc3339(std::chrono::system_clock::now());
     chf_req.invocationSequenceNumber = invocation_sequence_number;
     chf_req.subscriberIdentifier = supi;
+    chf_req.pDUSessionChargingInformation = pdu_charging; // ADR-0753
     // ADR-0522, TS 32.255 5.2.2.2.4 step 2ch-a: trigger "End of PDU session", which TS 32.291
     // encodes as triggerType FINAL on session level; reported immediately (TS 32.255 table
     // 5.2.1.4.1).
@@ -1546,18 +1555,20 @@ struct ChargingDataUpdateResult {
     std::optional<std::uint64_t> granted_total_volume_octets;
 };
 
-std::optional<ChargingDataUpdateResult>
-perform_n40_charging_data_update(sbi_core::http2::Client& chf_client,
-                                 sbi_core::OAuth2Client& chf_oauth,
-                                 const std::string& chf_base,
-                                 const std::string& smf_instance_id,
-                                 const std::string& supi,
-                                 const std::string& charging_data_ref,
-                                 std::int64_t invocation_sequence_number,
-                                 std::int64_t rating_group,
-                                 std::int64_t local_sequence_number,
-                                 std::uint64_t used_total_volume_octets,
-                                 bool retransmission = false) {
+std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
+    sbi_core::http2::Client& chf_client,
+    sbi_core::OAuth2Client& chf_oauth,
+    const std::string& chf_base,
+    const std::string& smf_instance_id,
+    const std::string& supi,
+    const std::string& charging_data_ref,
+    std::int64_t invocation_sequence_number,
+    std::int64_t rating_group,
+    std::int64_t local_sequence_number,
+    std::uint64_t used_total_volume_octets,
+    const std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging>&
+        pdu_charging,
+    bool retransmission = false) {
     auto token = chf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
@@ -1585,6 +1596,7 @@ perform_n40_charging_data_update(sbi_core::http2::Client& chf_client,
     chf_req.nfConsumerIdentification = nf_id;
     chf_req.invocationTimeStamp = sbi_core::format_rfc3339(std::chrono::system_clock::now());
     chf_req.invocationSequenceNumber = invocation_sequence_number;
+    chf_req.pDUSessionChargingInformation = pdu_charging; // ADR-0753
     // ADR-0668: a retry of an Update whose answer never arrived carries the same
     // invocationSequenceNumber and says so (ChargingDataRequest.retransmissionIndicator,
     // TS32291_Nchf_ConvergedCharging.yaml).
@@ -2499,7 +2511,8 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
                 charging_data_ref,
                 d.charging_data_invocation_seq.get_and_advance(charging_data_ref),
                 final_usages,
-                urr_rating_groups_from(stored))) {
+                urr_rating_groups_from(stored),
+                smf::pdu_session_charging_information_from(stored))) {
             d.chf_charging_data_release_counter.Add(1);
         }
     }
@@ -3266,6 +3279,7 @@ int main() {
                                                          report_rating_group,
                                                          static_cast<std::int64_t>(ur_seqn_value),
                                                          used_volume_value,
+                                                         info.pdu_charging,
                                                          /*retransmission=*/attempt > 0);
                     if (update_result.has_value()) {
                         break;
@@ -3945,6 +3959,10 @@ int main() {
             std::optional<std::uint64_t> granted_total_volume_octets;
             std::map<std::int64_t, std::uint64_t> granted_by_rg;
             std::string charging_data_ref;
+            // ADR-0753: the same fields the SM context stores above.
+            const json charging_context{{"pduSessionId", *body->pduSessionId},
+                                        {"dnn", *body->dnn},
+                                        {"sNssai", json(*body->sNssai)}};
             if (const auto charging_result =
                     perform_n40_charging_data_create(chf_client,
                                                      chf_oauth,
@@ -3952,6 +3970,7 @@ int main() {
                                                      smf_instance_id,
                                                      *body->supi,
                                                      static_cast<std::uint8_t>(*body->pduSessionId),
+                                                     charging_context,
                                                      sdf_rating_groups);
                 charging_result.has_value()) {
                 chf_charging_data_create_counter->Add(1);
@@ -4065,8 +4084,10 @@ int main() {
                 if (n4_result.has_value() && granted_total_volume_octets.has_value() &&
                     !charging_data_ref.empty()) {
                     CpSeidSessionInfo seid_info{
-                        *body->supi, charging_data_ref, n4_result->up_seid, *upf_ip, {}};
+                        *body->supi, charging_data_ref, n4_result->up_seid, *upf_ip, {}, {}};
                     seid_info.urr_rating_groups = {{kUrrId, kDefaultRatingGroup}};
+                    seid_info.pdu_charging = // ADR-0753
+                        smf::pdu_session_charging_information_from(charging_context);
                     for (const auto& f : sdf_flows) { // ADR-0745
                         if (f.rating_group.has_value() && granted_by_rg.contains(*f.rating_group)) {
                             seid_info.urr_rating_groups[f.urr_id] = *f.rating_group;
