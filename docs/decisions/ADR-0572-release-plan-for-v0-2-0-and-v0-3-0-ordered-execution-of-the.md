@@ -335,3 +335,7 @@ Update 2026-12-06, after the v0.3.0 tag: the qualification run found that the CH
 offering's first price, so the voice kit's RG 2 price never rated. ADR-0752 (user-approved) makes
 every price a candidate; it targets the release after v0.3.1, which stays equal to the tree the
 qualification run measures.
+
+Update 2026-12-06, after the v0.3.0 tag: the qualification run found that the SMF sent no
+`pDUSessionChargingInformation` on N40, so DNN- and slice-scoped prices never matched. ADR-0753
+(user-approved) sends pduSessionID, dnnId and S-NSSAI; it targets the release after v0.3.1.
