@@ -14,6 +14,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   offering with separate prices per rating group (the voice kit's RG 1 data + RG 2 voice offering)
   never rated its second rating group; found by the v0.3.0 qualification run. First match in
   catalogue order is unchanged.
+- **AMF answers the mobility and periodic registration update**
+  ([ADR-0754](docs/decisions/ADR-0754-amf-mobility-and-periodic-registration-update-and-the-tai.md)).
+  After a radio link failure, or on entering a TAI outside its (empty) TAI list, a UE sends a
+  REGISTRATION REQUEST with its 5G-GUTI (TS 24.501 5.5.1.3.2); the AMF ignored it, so the UE never
+  recovered -- the cause of the dead UEs in the v0.3.x qualification run (not a missing Service
+  Request, as the v0.3.1 notes said). It is now accepted with a new 5G-GUTI and a TAI list, or
+  rejected with cause #9; both Registration Accepts carry a TAI list, and the downlink NAS COUNT
+  survives a reconnect. The UE's PDU sessions are not yet re-activated on the new connection.
 
 ## [0.3.1] - 2026-12-06
 

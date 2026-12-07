@@ -335,3 +335,9 @@ Update 2026-12-06, after the v0.3.0 tag: the qualification run found that the CH
 offering's first price, so the voice kit's RG 2 price never rated. ADR-0752 (user-approved) makes
 every price a candidate; it targets the release after v0.3.1, which stays equal to the tree the
 qualification run measures.
+
+Update 2026-12-07, after the v0.3.1 tag: the dead UEs of the qualification run were not a missing
+Service Request (the v0.3.1 notes say so; corrected in a docs follow-up). The AMF ignored the
+mobility registration update a UE sends after a radio link failure. ADR-0754 (user-approved)
+handles it and adds the TAI list; it targets the release after v0.3.1, with ADR-0752 and ADR-0753.
+User-plane re-activation on reconnect (TS 23.502 4.2.2.2.2 step 17, 4.2.3.2) is the next AMF item.

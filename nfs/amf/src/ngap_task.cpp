@@ -377,6 +377,9 @@ struct UeAuthState {
     // Deregistration on this SAME association can report it and clean up the tmsi-keyed persisted
     // stores.
     std::optional<std::uint32_t> tmsi;
+    // ADR-0754: during a registration update, the 5G-TMSI the UE registered with. Its stored
+    // security context is removed once REGISTRATION COMPLETE acknowledges the new 5G-GUTI.
+    std::optional<std::uint32_t> previous_tmsi;
     std::optional<GutiParts> guti;
     // ADR-0393: the PCF AM Policy Association's own polAssoId, captured from the Location header
     // of PCF's 201 (same ADR-0249 pattern SMF's smContextRef capture already established) so
@@ -415,6 +418,9 @@ struct UeAuthState {
         // line).
         AwaitingRegistrationComplete,
         AwaitingPduSessionEstablishmentRequest,
+        // ADR-0754: REGISTRATION ACCEPT of a mobility or periodic registration update sent with a
+        // new 5G-GUTI; the UE owes REGISTRATION COMPLETE (TS 24.501 V19.8.0 5.5.1.3.4).
+        AwaitingRegistrationUpdateComplete,
         Done,
     };
     Phase phase = Phase::AwaitingAuthenticationResponse;
@@ -898,6 +904,11 @@ void handle_service_request(ngap_core::SctpSocket& assoc,
     auth_state.kamf = ctx->kamf;
     auth_state.ue_security_capability = ctx->ue_security_capability;
 
+    // ADR-0754: a UE context the gNB has not released yet still counts its downlink messages in
+    // the registry; continue from there.
+    if (const auto live = ue_ngap_registry.next_downlink_count(ctx->supi)) {
+        ue_security_contexts.advance_downlink_count(*tmsi, *live);
+    }
     const auto downlink_count = ue_security_contexts.next_downlink_count(*tmsi);
     const auto accept_nas = amf::nas::encode_service_accept(
         knas_int, knas_enc, downlink_count, info->pdu_session_status.value_or(0));
@@ -949,6 +960,204 @@ void handle_service_request(ngap_core::SctpSocket& assoc,
                      ctx->supi,
                      *info->uplink_data_status);
     }
+}
+
+// ADR-0754: the mobility and periodic registration update, same-AMF case (TS 23.502 V19.9.0
+// 4.2.2.2.2; TS 24.501 V19.8.0 5.5.1.3). A registered UE sends it, not a SERVICE REQUEST, when its
+// current TAI is not in its TAI list or when the lower layers report an RRC connection failure
+// (5.5.1.3.2 a), f)) -- the radio link failure case. Before this the AMF decoded only a
+// SUCI-identified REGISTRATION REQUEST, so this one fell through to handle_service_request, was
+// logged "neither ... ignoring" and never answered, and the UE stayed unreachable.
+//
+// Steps: 1 (the request, identified by 5G-GUTI, integrity checked with the stored context); 2-5
+// do not apply (one AMF, the GUTI is its own); 8 is skipped when the integrity check passes; 9c
+// (INITIAL CONTEXT SETUP, KgNB from this message's uplink NAS COUNT, TS 33.501 V19.7.0
+// 6.8.1.2.2); 21 (REGISTRATION ACCEPT with a new 5G-GUTI, mandatory for a mobility update and
+// "should" for a periodic one, 5.5.1.3.4, plus the TAI list); 22 in
+// handle_uplink_nas_transport_registration_update_complete.
+//
+// Disclosed: step 17 is not done -- PDU sessions the UE lists in its Uplink data status are not
+// re-activated; the Accept reports them as not re-established (PDU session reactivation result,
+// 9.11.3.42). The PDU session status is echoed from the UE, as handle_service_request does. An
+// unknown 5G-GUTI or a failed integrity check gets REGISTRATION REJECT #9 (the UE then registers
+// afresh with its SUCI) instead of the identification and authentication of 4.4.4.3. An INITIAL
+// registration identified by a 5G-GUTI is not handled (it needs the identification procedure).
+void handle_guti_registration_request(ngap_core::SctpSocket& assoc,
+                                      UeSecurityContextStore& ue_security_contexts,
+                                      AmfUeIdIndexStore& amf_ue_id_index,
+                                      NgapUeRegistry& ue_ngap_registry,
+                                      UeAuthState& auth_state,
+                                      unsigned long ran_ue_id,
+                                      const std::vector<std::uint8_t>& nas_pdu_bytes,
+                                      const amf::nas::GutiRegistrationPeek& peek,
+                                      const ConcreteProtocolIE_Container* container,
+                                      std::uint8_t amf_region_id,
+                                      std::uint16_t amf_set_id,
+                                      std::uint8_t amf_pointer) {
+    if (peek.registration_type != amf::nas::kRegistrationTypeMobilityUpdating &&
+        peek.registration_type != amf::nas::kRegistrationTypePeriodicUpdating) {
+        spdlog::warn("amf-ngap: REGISTRATION REQUEST with a 5G-GUTI and registration type {} -- "
+                     "only mobility and periodic registration updating are handled (ADR-0754), "
+                     "ignoring",
+                     peek.registration_type);
+        return;
+    }
+    const auto fresh_amf_ue_id = g_next_amf_ue_ngap_id.fetch_add(1);
+    const auto reject = [&](const char* why) {
+        constexpr std::uint8_t kMmCauseUeIdentityCannotBeDerived = 0x09; // TS 24.501 9.11.3.2
+        spdlog::warn("amf-ngap: registration update for 5G-TMSI {:08x} rejected with 5GMM cause "
+                     "#9 -- {}",
+                     peek.tmsi,
+                     why);
+        send_downlink_nas_transport(
+            assoc,
+            fresh_amf_ue_id,
+            ran_ue_id,
+            amf::nas::encode_registration_reject_plain(kMmCauseUeIdentityCannotBeDerived));
+    };
+
+    std::array<std::uint8_t, 3> own_plmn{};
+    encode_plmn_identity(kMcc, kMnc, own_plmn.data());
+    if (peek.plmn != own_plmn || peek.amf_region_id != amf_region_id ||
+        peek.amf_set_id != amf_set_id || peek.amf_pointer != amf_pointer) {
+        reject("the 5G-GUTI was not assigned by this AMF");
+        return;
+    }
+    const auto ctx = ue_security_contexts.get(peek.tmsi);
+    if (!ctx.has_value()) {
+        reject("no security context for this 5G-GUTI (unknown UE, or the AMF restarted)");
+        return;
+    }
+    const auto knas_int =
+        aka_crypto::derive_knas_int(ctx->kamf, aka_crypto::kNia2AlgorithmIdentity);
+    const auto knas_enc =
+        aka_crypto::derive_knas_enc(ctx->kamf, aka_crypto::kNea2AlgorithmIdentity);
+    const auto uplink_count = ue_security_contexts.next_uplink_count(peek.tmsi);
+    const auto info =
+        amf::nas::decode_guti_registration_request(knas_int, knas_enc, uplink_count, nas_pdu_bytes);
+    if (!info.has_value() || !info->mac_valid) {
+        reject("the integrity check failed");
+        return;
+    }
+    if (info->cleartext.ngksi != ctx->ngksi) {
+        reject("its ngKSI does not match the stored security context");
+        return;
+    }
+    if (info->uplink_count != uplink_count) {
+        ue_security_contexts.advance_uplink_count(peek.tmsi, info->uplink_count + 1);
+    }
+    spdlog::info("amf-ngap: {} registration update verified for SUPI {} (5G-TMSI {:08x}{})",
+                 peek.registration_type == amf::nas::kRegistrationTypeMobilityUpdating ? "mobility"
+                                                                                       : "periodic",
+                 ctx->supi,
+                 peek.tmsi,
+                 info->nas_message_container_present ? ", NAS message container deciphered" : "");
+
+    // A new 5G-GUTI (5.5.1.3.4). The stored context is copied to it with the next COUNTs; the
+    // old one stays until REGISTRATION COMPLETE, so a UE that misses the Accept can retry.
+    const auto new_tmsi = ue_security_contexts.allocate_tmsi();
+    if (const auto live = ue_ngap_registry.next_downlink_count(ctx->supi)) {
+        ue_security_contexts.advance_downlink_count(peek.tmsi, *live);
+    }
+    const auto downlink_count = ue_security_contexts.next_downlink_count(peek.tmsi);
+    amf::UeSecurityContext new_ctx = *ctx;
+    new_ctx.uplink_count = info->uplink_count + 1;
+    new_ctx.downlink_count = downlink_count + 1;
+    ue_security_contexts.put(new_tmsi, new_ctx);
+
+    amf::nas::RegistrationAcceptExtras extras;
+    const auto tai = paging::nr_tai_from_ies(container);
+    if (tai.has_value()) {
+        extras.tai = amf::nas::TrackingAreaIdentity{tai->plmn, tai->tac};
+    }
+    extras.pdu_session_status = info->pdu_session_status;
+    if (info->uplink_data_status.has_value()) {
+        extras.pdu_session_reactivation_result = *info->uplink_data_status;
+    }
+    const auto accept_nas = amf::nas::encode_registration_accept(knas_int,
+                                                                 knas_enc,
+                                                                 downlink_count,
+                                                                 new_tmsi,
+                                                                 amf_region_id,
+                                                                 amf_set_id,
+                                                                 amf_pointer,
+                                                                 /*sms_allowed=*/false,
+                                                                 extras);
+
+    // Step 9c / 21: the Accept in INITIAL CONTEXT SETUP REQUEST, as for an initial registration
+    // (ADR-0665), so the gNB gets the UE context and KgNB. KgNB from this message's uplink NAS
+    // COUNT and the current KAMF (TS 33.501 V19.7.0 6.8.1.2.2: no NAS SMC ran).
+    std::vector<std::uint8_t> ics_bytes;
+    if (const auto security_caps =
+            amf::ngap::ngap_security_capabilities(ctx->ue_security_capability)) {
+        amf::ngap::InitialContextSetupInput ics;
+        ics.amf_ue_id = static_cast<std::uint32_t>(fresh_amf_ue_id);
+        ics.ran_ue_id = static_cast<std::uint32_t>(ran_ue_id);
+        encode_plmn_identity(kMcc, kMnc, ics.plmn.data());
+        ics.amf_region_id = amf_region_id;
+        ics.amf_set_id = amf_set_id;
+        ics.amf_pointer = amf_pointer;
+        ics.allowed_s_nssai.sst = kSst;
+        ics.allowed_s_nssai.sd = std::array<std::uint8_t, 3>{static_cast<std::uint8_t>(kSd >> 16),
+                                                             static_cast<std::uint8_t>(kSd >> 8),
+                                                             static_cast<std::uint8_t>(kSd)};
+        ics.security_capabilities = *security_caps;
+        ics.kgnb =
+            aka_crypto::derive_kgnb(ctx->kamf, info->uplink_count, aka_crypto::kAccessType3gpp);
+        ics.nas_pdu = accept_nas;
+        ics_bytes = amf::ngap::encode_initial_context_setup_request(ics);
+    }
+    if (!ics_bytes.empty()) {
+        assoc.send(ics_bytes);
+    } else {
+        send_downlink_nas_transport(assoc, fresh_amf_ue_id, ran_ue_id, accept_nas);
+    }
+    spdlog::info("amf-ngap: sent RegistrationAccept for the registration update of SUPI {} in {} "
+                 "(new 5G-TMSI {:08x}{}), AMF-UE-NGAP-ID={}",
+                 ctx->supi,
+                 ics_bytes.empty() ? "DownlinkNASTransport" : "InitialContextSetupRequest",
+                 new_tmsi,
+                 extras.tai.has_value() ? ", TAI list"
+                                        : ", no TAI (no NR User Location Information)",
+                 fresh_amf_ue_id);
+
+    auth_state.amf_ue_id = fresh_amf_ue_id;
+    auth_state.ran_ue_id = ran_ue_id;
+    auth_state.supi = ctx->supi;
+    auth_state.knas_int = knas_int;
+    auth_state.knas_enc = knas_enc;
+    auth_state.kamf = ctx->kamf;
+    auth_state.ue_security_capability = ctx->ue_security_capability;
+    auth_state.previous_tmsi = peek.tmsi;
+    auth_state.tmsi = new_tmsi;
+    GutiParts guti;
+    guti.mcc = kMcc;
+    guti.mnc = kMnc;
+    guti.amf_region_id = amf_region_id;
+    guti.amf_set_id = amf_set_id;
+    guti.amf_pointer = amf_pointer;
+    guti.five_g_tmsi = new_tmsi;
+    auth_state.guti = guti;
+    auth_state.next_uplink_count = info->uplink_count + 1;
+    auth_state.phase = UeAuthState::Phase::AwaitingRegistrationUpdateComplete;
+
+    ue_ngap_registry.register_ue(auth_state.supi,
+                                 NgapUeRegistry::Entry{&assoc,
+                                                       static_cast<std::uint32_t>(fresh_amf_ue_id),
+                                                       static_cast<std::uint32_t>(ran_ue_id),
+                                                       knas_int,
+                                                       knas_enc,
+                                                       downlink_count + 1});
+    amf_ue_id_index.put(fresh_amf_ue_id, new_tmsi);
+    if (g_paging != nullptr) {
+        g_paging->note_registered(
+            auth_state.supi,
+            paging::PagingTarget{.s_tmsi = paging::FiveGSTmsi{amf_set_id, amf_pointer, new_tmsi},
+                                 .last_tai = tai});
+    }
+    // A UE being paged may answer with this registration update (5.5.1.3.4 stops T3513); the
+    // stored N1/N2 information goes out on the new association, as after a SERVICE REQUEST.
+    deliver_paged_transfer(ue_ngap_registry, auth_state.supi);
 }
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100/ADR-0075, part 2/ADR-0078): NGAP
@@ -1102,7 +1311,13 @@ void handle_ue_context_release_complete(NgapUeRegistry& ue_ngap_registry,
                  auth_state.supi.empty() ? "(none)" : auth_state.supi);
 
     if (!auth_state.supi.empty()) {
-        ue_ngap_registry.unregister_ue(auth_state.supi);
+        // ADR-0754: only this UE context's entry, and its downlink COUNT goes back to the stored
+        // security context for the UE's next reconnect.
+        const auto next_downlink = ue_ngap_registry.unregister_ue(
+            auth_state.supi, static_cast<std::uint32_t>(auth_state.amf_ue_id));
+        if (next_downlink.has_value() && auth_state.tmsi.has_value() && !auth_state.deregistered) {
+            ue_security_contexts.advance_downlink_count(*auth_state.tmsi, *next_downlink);
+        }
     }
     // ADR-0393: only remove the persisted security context when THIS release is a real
     // Deregistration completing (auth_state.deregistered, set by
@@ -1407,8 +1622,12 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
                                sbi_core::http2::Client& ausf_client,
                                sbi_core::OAuth2Client& ausf_oauth,
                                UeSecurityContextStore& ue_security_contexts,
+                               AmfUeIdIndexStore& amf_ue_id_index,
                                NgapUeRegistry& ue_ngap_registry,
                                UeAuthState& auth_state,
+                               std::uint8_t amf_region_id,
+                               std::uint16_t amf_set_id,
+                               std::uint8_t amf_pointer,
                                const InitiatingMessage_t& msg) {
     const auto& container = msg.value.choice.InitialUEMessage.protocolIEs;
 
@@ -1443,6 +1662,23 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
 
     const auto reg_info = amf::nas::decode_registration_request(nas_pdu_bytes);
     if (!reg_info.has_value()) {
+        // ADR-0754: a REGISTRATION REQUEST identified by 5G-GUTI -- the mobility or periodic
+        // registration update of a UE already registered here.
+        if (const auto peek = amf::nas::peek_guti_registration_request(nas_pdu_bytes)) {
+            handle_guti_registration_request(assoc,
+                                             ue_security_contexts,
+                                             amf_ue_id_index,
+                                             ue_ngap_registry,
+                                             auth_state,
+                                             ran_ue_id,
+                                             nas_pdu_bytes,
+                                             *peek,
+                                             container,
+                                             amf_region_id,
+                                             amf_set_id,
+                                             amf_pointer);
+            return;
+        }
         // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100/ADR-0075): not every
         // InitialUEMessage is a RegistrationRequest -- a UE resuming from CM-IDLE on a fresh
         // association sends ServiceRequest instead, real, dominant, previously entirely
@@ -1863,6 +2099,13 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     }
 
     const auto tmsi = ue_security_contexts.allocate_tmsi();
+    // ADR-0754: the TAI list (TS 24.501 V19.8.0 table 8.2.7.1.1, 9.11.3.9) -- the TAI of this
+    // message's NR User Location Information. Without one the UE's TAI list is empty, so TS 24.501
+    // 5.5.1.3.2 a) makes every later RRC connection a mobility registration update.
+    amf::nas::RegistrationAcceptExtras accept_extras;
+    if (const auto tai = paging::nr_tai_from_ies(msg.value.choice.UplinkNASTransport.protocolIEs)) {
+        accept_extras.tai = amf::nas::TrackingAreaIdentity{tai->plmn, tai->tac};
+    }
     const auto reg_accept_nas = amf::nas::encode_registration_accept(*auth_state.knas_int,
                                                                      *auth_state.knas_enc,
                                                                      /*downlink_count=*/1,
@@ -1870,7 +2113,8 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
                                                                      amf_region_id,
                                                                      amf_set_id,
                                                                      amf_pointer,
-                                                                     auth_state.sms_allowed);
+                                                                     auth_state.sms_allowed,
+                                                                     accept_extras);
     // ADR-0665: TS 23.502 4.2.2.2.2 step 21 / TS 38.413 8.3.1 -- the Registration Accept goes in an
     // INITIAL CONTEXT SETUP REQUEST, so the gNB sets up the UE context (and the AS security context
     // from KgNB) that a later PDU Session Resource Setup needs. KgNB per TS 33.501 Annex A.9 from
@@ -1999,6 +2243,44 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     amf_ue_id_index.put(auth_state.amf_ue_id, tmsi);
 
     auth_state.phase = UeAuthState::Phase::AwaitingRegistrationComplete;
+}
+
+// ADR-0754, TS 23.502 V19.9.0 4.2.2.2.2 step 22 / TS 24.501 V19.8.0 5.5.1.3.4: REGISTRATION
+// COMPLETE acknowledging the new 5G-GUTI of a registration update. The UE is then registered under
+// it: the old 5G-GUTI's security context is removed, and the association serves the procedures of
+// a registered UE (Phase::Done). Unlike the initial registration's handler there is nothing to set
+// up at the PCF, SMSF or NSACF -- the UE never left this AMF.
+void handle_uplink_nas_transport_registration_update_complete(
+    UeSecurityContextStore& ue_security_contexts,
+    UeAuthState& auth_state,
+    const InitiatingMessage_t& msg) {
+    const auto nas_pdu_bytes_opt = extract_uplink_nas_pdu(msg);
+    if (!nas_pdu_bytes_opt.has_value() || !auth_state.knas_int.has_value() ||
+        !auth_state.knas_enc.has_value() || !auth_state.tmsi.has_value()) {
+        return;
+    }
+    const auto outcome = amf::nas::decode_registration_complete(*auth_state.knas_int,
+                                                                *auth_state.knas_enc,
+                                                                auth_state.next_uplink_count,
+                                                                *nas_pdu_bytes_opt);
+    if (!outcome.has_value() || !outcome->mac_valid) {
+        spdlog::warn(
+            "amf-ngap: expected the RegistrationComplete of SUPI {}'s registration update, "
+            "got a message that is not one or does not verify -- ignoring",
+            auth_state.supi);
+        return;
+    }
+    auth_state.next_uplink_count = outcome->uplink_count + 1;
+    ue_security_contexts.advance_uplink_count(*auth_state.tmsi, auth_state.next_uplink_count);
+    if (auth_state.previous_tmsi.has_value()) {
+        ue_security_contexts.remove(*auth_state.previous_tmsi);
+        auth_state.previous_tmsi.reset();
+    }
+    auth_state.phase = UeAuthState::Phase::Done;
+    spdlog::info("amf-ngap: RegistrationComplete verified for SUPI {} -- registration update done, "
+                 "5G-TMSI {:08x}",
+                 auth_state.supi,
+                 *auth_state.tmsi);
 }
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100/ADR-0075): real RegistrationComplete
@@ -3122,7 +3404,12 @@ void handle_association(const PeerEndpoints& peers,
             spdlog::info("amf-ngap: gNB association closed ({} UE context(s))", ues.size());
             for (const auto& [ran_ue_id, ue] : ues) {
                 if (!ue.supi.empty()) {
-                    ue_ngap_registry.unregister_ue(ue.supi);
+                    // ADR-0754: only this UE context's entry; keep its downlink COUNT.
+                    const auto next_downlink = ue_ngap_registry.unregister_ue(
+                        ue.supi, static_cast<std::uint32_t>(ue.amf_ue_id));
+                    if (next_downlink.has_value() && ue.tmsi.has_value() && !ue.deregistered) {
+                        ue_security_contexts.advance_downlink_count(*ue.tmsi, *next_downlink);
+                    }
                 }
             }
             if (this_gnb_id.has_value()) {
@@ -3268,8 +3555,12 @@ void handle_association(const PeerEndpoints& peers,
                                           ausf_client,
                                           ausf_oauth,
                                           ue_security_contexts,
+                                          amf_ue_id_index,
                                           ue_ngap_registry,
                                           *ue_state,
+                                          amf_region_id,
+                                          amf_set_id,
+                                          amf_pointer,
                                           *pdu->choice.initiatingMessage);
             } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                        pdu->choice.initiatingMessage->procedureCode ==
@@ -3309,6 +3600,10 @@ void handle_association(const PeerEndpoints& peers,
                             assoc,
                             *ue_state,
                             *pdu->choice.initiatingMessage);
+                        break;
+                    case UeAuthState::Phase::AwaitingRegistrationUpdateComplete:
+                        handle_uplink_nas_transport_registration_update_complete(
+                            ue_security_contexts, *ue_state, *pdu->choice.initiatingMessage);
                         break;
                     case UeAuthState::Phase::AwaitingPduSessionEstablishmentRequest:
                         // ADR-0486: an SMS may arrive before (or instead of) the PDU session
@@ -3440,9 +3735,27 @@ void NgapUeRegistry::register_ue(const std::string& supi, Entry entry) {
     entries_[supi] = entry;
 }
 
-void NgapUeRegistry::unregister_ue(const std::string& supi) {
+std::optional<std::uint32_t>
+NgapUeRegistry::unregister_ue(const std::string& supi,
+                              std::optional<std::uint32_t> only_amf_ue_id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    entries_.erase(supi);
+    const auto it = entries_.find(supi);
+    if (it == entries_.end() ||
+        (only_amf_ue_id.has_value() && it->second.amf_ue_id != *only_amf_ue_id)) {
+        return std::nullopt;
+    }
+    const auto next = it->second.next_downlink_count;
+    entries_.erase(it);
+    return next;
+}
+
+std::optional<std::uint32_t> NgapUeRegistry::next_downlink_count(const std::string& supi) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = entries_.find(supi);
+    if (it == entries_.end()) {
+        return std::nullopt;
+    }
+    return it->second.next_downlink_count;
 }
 
 bool NgapUeRegistry::has_live_association(const std::string& supi) {

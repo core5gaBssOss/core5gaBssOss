@@ -174,4 +174,18 @@ std::vector<std::uint8_t> build_deregistration_request(const NasKeys& keys,
                                                        const std::vector<std::uint8_t>& guti_value,
                                                        bool switch_off = false);
 
+// ADR-0754: the REGISTRATION REQUEST of a mobility (registration_type 0b010) or periodic (0b011)
+// registration update (TS 24.501 V19.8.0 8.2.6, 5.5.1.3.2): identified by `guti_value` (the 11
+// octets extract_guti_from_registration_accept returns), integrity protected with security header
+// type 1 and NOT ciphered (4.4.6 b)), carrying the cleartext UE security capability. When
+// `container_ies` is given (non-cleartext IEs such as Uplink data status 0x40 or PDU session
+// status 0x50, already TLV-encoded), the entire message with them goes in a NAS message container
+// IE (0x71) whose value part is ciphered with the same NAS COUNT (4.4.6 b) 1), 4.4.3.4).
+std::vector<std::uint8_t> build_registration_update_request(
+    const NasKeys& keys,
+    std::uint32_t uplink_count,
+    const std::vector<std::uint8_t>& guti_value,
+    std::uint8_t registration_type,
+    const std::optional<std::vector<std::uint8_t>>& container_ies = {});
+
 } // namespace nf_test

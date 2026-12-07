@@ -84,6 +84,11 @@ public:
     // estimated COUNT, TS 24.501 4.4.3.1, is ahead of the stored one). Read then write: two Service
     // Requests for one TMSI at once are not expected (one NAS signalling connection per UE).
     void advance_uplink_count(std::uint32_t tmsi, std::uint32_t next);
+    // ADR-0754: raises the stored downlink COUNT to `next` if it is lower. The live association
+    // counts its downlink messages in NgapUeRegistry, not here; without this a reconnect (SERVICE
+    // REQUEST or registration update) reuses a COUNT the UE has already seen, its estimate
+    // (TS 24.501 V19.8.0 4.4.3.1) lands one overflow higher and the MAC check fails.
+    void advance_downlink_count(std::uint32_t tmsi, std::uint32_t next);
 
     void remove(std::uint32_t tmsi);
 

@@ -61,6 +61,77 @@ struct RegistrationRequestInfo {
 std::optional<RegistrationRequestInfo>
 decode_registration_request(const std::vector<std::uint8_t>& nas_pdu);
 
+// ADR-0754: the mobility and periodic registration update (TS 24.501 V19.8.0 5.5.1.3, TS 23.502
+// V19.9.0 4.2.2.2.2). A registered UE sends a REGISTRATION REQUEST identifying itself with its
+// 5G-GUTI, integrity protected with its current 5G NAS security context and not ciphered (TS
+// 24.501 4.4.6 b)); any non-cleartext IEs travel inside a NAS message container IE whose value
+// part is ciphered (4.4.6 b) 1), 4.4.3.4).
+//
+// 5GS registration type values, TS 24.501 table 9.11.3.7.1 (bits 1 to 3).
+inline constexpr std::uint8_t kRegistrationTypeInitial = 0b001;
+inline constexpr std::uint8_t kRegistrationTypeMobilityUpdating = 0b010;
+inline constexpr std::uint8_t kRegistrationTypePeriodicUpdating = 0b011;
+
+// Step 1: the cleartext part, read before any key is known (the 5G-GUTI says which security
+// context to verify with). nullopt unless the NAS-PDU is an integrity protected (security header
+// type 1) REGISTRATION REQUEST whose 5GS mobile identity is a 5G-GUTI (TS 24.501 9.11.3.4). No MAC
+// is checked, so this alone never authenticates the UE.
+struct GutiRegistrationPeek {
+    std::uint8_t registration_type = 0; // 5GS registration type value, bits 1-3
+    std::uint8_t ngksi = 0;             // NAS key set identifier, TS 24.501 9.11.3.32
+    std::array<std::uint8_t, 3> plmn{}; // the 5G-GUTI's MCC/MNC octets, as encoded
+    std::uint8_t amf_region_id = 0;
+    std::uint16_t amf_set_id = 0;
+    std::uint8_t amf_pointer = 0;
+    std::uint32_t tmsi = 0;
+};
+std::optional<GutiRegistrationPeek>
+peek_guti_registration_request(const std::vector<std::uint8_t>& nas_pdu);
+
+struct GutiRegistrationRequestInfo {
+    bool mac_valid = false;
+    // The uplink NAS COUNT estimated from the sequence number (TS 24.501 4.4.3.1), used for the
+    // MAC check and to decipher the NAS message container.
+    std::uint32_t uplink_count = 0;
+    GutiRegistrationPeek cleartext;
+    // From the NAS message container when the UE sent one (it then holds the entire REGISTRATION
+    // REQUEST, which TS 24.501 4.4.6 makes the message that triggered the procedure), otherwise
+    // from the cleartext message. Bitmaps as in ServiceRequestInfo: bit N is PSI(N).
+    std::optional<std::uint16_t> uplink_data_status; // TS 24.501 9.11.3.57, IEI 0x40
+    std::optional<std::uint16_t> pdu_session_status; // TS 24.501 9.11.3.44, IEI 0x50
+    std::vector<std::uint8_t> ue_security_capability;
+    bool nas_message_container_present = false;
+};
+
+// Step 2: verifies the MAC with the context the caller found for the peeked 5G-TMSI, then
+// deciphers the NAS message container if present. nullopt when the envelope is not a
+// GUTI-identified REGISTRATION REQUEST at all; mac_valid=false when it is but does not verify
+// (or its deciphered container is not a REGISTRATION REQUEST).
+std::optional<GutiRegistrationRequestInfo>
+decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
+                                 const aka_crypto::NasEncKey& knas_enc,
+                                 std::uint32_t uplink_count,
+                                 const std::vector<std::uint8_t>& nas_pdu);
+
+// A tracking area identity as NGAP and NAS carry it: PLMN identity (3 octets, TS 24.008
+// 10.5.1.13 BCD) and TAC (3 octets).
+struct TrackingAreaIdentity {
+    std::array<std::uint8_t, 3> plmn{};
+    std::array<std::uint8_t, 3> tac{};
+};
+
+// The optional REGISTRATION ACCEPT IEs ADR-0754 adds (TS 24.501 V19.8.0 table 8.2.7.1.1), encoded
+// in the table's order after the 5G-GUTI.
+struct RegistrationAcceptExtras {
+    // TAI list, IEI 0x54 (9.11.3.9): one partial list of type "00" with this one TAI.
+    std::optional<TrackingAreaIdentity> tai;
+    // PDU session status, IEI 0x50 (9.11.3.44).
+    std::optional<std::uint16_t> pdu_session_status;
+    // PDU session reactivation result, IEI 0x26 (9.11.3.42): bit PSI(N)=1 means the UE asked for
+    // the user plane of PDU session N in its Uplink data status and it was not re-established.
+    std::optional<std::uint16_t> pdu_session_reactivation_result;
+};
+
 // ngksi: 0-6, a fresh key set identifier this AMF is allocating for this authentication run (no
 // prior security context exists yet, so any fresh value is correct; this lab's single-UE-at-a-time
 // scope, see ADR-0031, makes a fixed value 0 unambiguous -- disclosed, not a spec-mandated value).
@@ -159,7 +230,8 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
 // simulators/ransim/vendor/UERANSIM/src/lib/nas/msg.cpp's own RegistrationAccept::onBuild) --
 // without a GUTI, a UE has no TMSI to identify itself with on a later ServiceRequest, so this was
 // a real, load-bearing prerequisite, not an independent nice-to-have. Still-disclosed IEs left
-// out: allowed NSSAI, TAI list, network feature support, etc. -- out of this project's scope.
+// out: allowed NSSAI, network feature support, etc. -- out of this project's scope. ADR-0754
+// added the TAI list, PDU session status and PDU session reactivation result (`extras`).
 //
 // tmsi: the fresh 5G-TMSI this AMF is assigning (allocated by the caller, e.g. via a Redis INCR --
 // see ngap_task.cpp -- so it's unique across this AMF instance's own lifetime, matching
@@ -180,7 +252,15 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
                                                      std::uint8_t amf_region_id,
                                                      std::uint16_t amf_set_id,
                                                      std::uint8_t amf_pointer,
-                                                     bool sms_allowed = false);
+                                                     bool sms_allowed = false,
+                                                     const RegistrationAcceptExtras& extras = {});
+
+// ADR-0754: REGISTRATION REJECT without NAS security protection, for a registration update whose
+// 5G-GUTI has no security context here or whose integrity check fails -- there is no context to
+// protect it with. TS 24.501 4.4.4.2 e) has the UE accept it unprotected (cause not #76, #78, #81
+// or #82). With cause #9 "UE identity cannot be derived by the network" the UE deletes its
+// 5G-GUTI and TAI list and starts an initial registration (5.5.1.3.5).
+std::vector<std::uint8_t> encode_registration_reject_plain(std::uint8_t mm_cause);
 
 // RegistrationReject (TS 24.501 §8.2.8) -- ADR-0278, sent when Network Slice Admission Control
 // refuses the UE's slice. SECURED, because this is only reachable after SecurityModeComplete has
@@ -223,6 +303,8 @@ struct RegistrationCompleteOutcome {
 // RegistrationComplete. It is called: handle_uplink_nas_transport_registration_complete in
 // nfs/amf/src/ngap_task.cpp, on the AwaitingRegistrationComplete phase, and ADR-0267's test drives
 // it end to end.
+// ADR-0754: uplink_count is now whatever COUNT the caller expects next (1 after an initial
+// registration; the stored context's next value after a registration update).
 std::optional<RegistrationCompleteOutcome>
 decode_registration_complete(const aka_crypto::NasIntKey& knas_int,
                              const aka_crypto::NasEncKey& knas_enc,
@@ -352,7 +434,7 @@ struct ServiceRequestInfo {
     // 6=ELEVATED_SIGNALLING (confirmed against
     // simulators/ransim/vendor/UERANSIM/src/lib/nas/enums.hpp's EServiceType, not guessed).
     std::uint8_t service_type = 0;
-    // TS 24.501 §9.11.3.56 Uplink data status -- a real bitmap of which PDU session IDs (1-15,
+    // TS 24.501 §9.11.3.57 Uplink data status -- a real bitmap of which PDU session IDs (1-15,
     // bit N-1 for PDU session N) have uplink data pending, the real signal that drives N2 PDU
     // session resource setup as part of this same procedure (TS 23.502 §4.2.3.2). Only present
     // (and only meaningfully non-empty) for serviceType=DATA. std::nullopt if the UE didn't

@@ -773,3 +773,181 @@ TEST(NasCodec, UlNasTransportSmsDecodesAndDlNasTransportSmsEncodes) {
     const auto plain = aka_crypto::nea2_apply(knas_enc, 4, 1, 1, dl_ciphered);
     EXPECT_EQ(plain, (std::vector<std::uint8_t>{0x7e, 0x00, 0x68, 0x02, 0x00, 0x02, 0xB9, 0x04}));
 }
+
+// ADR-0754: the mobility and periodic registration update's REGISTRATION REQUEST (TS 24.501
+// V19.8.0 8.2.6, 4.4.6 b)): integrity protected (security header type 1), not ciphered, identified
+// by 5G-GUTI. Built by hand from the spec layout, independently of the codec.
+namespace {
+
+constexpr std::array<std::uint8_t, 3> kLabPlmn{0x99, 0xF9, 0x07}; // MCC 999, MNC 70
+
+std::vector<std::uint8_t> guti_registration_cleartext(std::uint8_t registration_type,
+                                                      std::uint8_t ngksi,
+                                                      std::uint32_t tmsi) {
+    std::vector<std::uint8_t> m{
+        0x7e, 0x00, 0x41, static_cast<std::uint8_t>((ngksi << 4) | registration_type)};
+    // 5GS mobile identity, 5G-GUTI (9.11.3.4): length 11; 0xF2; PLMN; AMF Region ID 0x02;
+    // AMF Set ID 0x005 (10 bits) | AMF Pointer 0x03 (6 bits) = 0x01 0x43; 5G-TMSI.
+    m.insert(m.end(), {0x00, 0x0B, 0xF2, kLabPlmn[0], kLabPlmn[1], kLabPlmn[2], 0x02, 0x01, 0x43});
+    m.push_back(static_cast<std::uint8_t>(tmsi >> 24));
+    m.push_back(static_cast<std::uint8_t>(tmsi >> 16));
+    m.push_back(static_cast<std::uint8_t>(tmsi >> 8));
+    m.push_back(static_cast<std::uint8_t>(tmsi));
+    m.insert(m.end(), {0x2E, 0x02, 0xE0, 0xE0}); // UE security capability (cleartext)
+    return m;
+}
+
+std::vector<std::uint8_t> seal_integrity_only(const aka_crypto::NasIntKey& knas_int,
+                                              std::uint32_t count,
+                                              const std::vector<std::uint8_t>& inner) {
+    const auto mac = nia2_mac_with_seqno_prefix(knas_int, count, 1, 0, inner);
+    std::vector<std::uint8_t> out{0x7e,
+                                  0x01,
+                                  static_cast<std::uint8_t>(mac >> 24),
+                                  static_cast<std::uint8_t>(mac >> 16),
+                                  static_cast<std::uint8_t>(mac >> 8),
+                                  static_cast<std::uint8_t>(mac),
+                                  static_cast<std::uint8_t>(count & 0xFF)};
+    out.insert(out.end(), inner.begin(), inner.end());
+    return out;
+}
+
+} // namespace
+
+TEST(NasCodecRegistrationUpdate, PeekReadsTypeNgksiAndTheWholeGutiWithoutAKey) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x41);
+    const auto pdu =
+        seal_integrity_only(knas_int, 4, guti_registration_cleartext(0b010, 0, 0xA1B2C3D4));
+    const auto peek = amf::nas::peek_guti_registration_request(pdu);
+    ASSERT_TRUE(peek.has_value());
+    EXPECT_EQ(peek->registration_type, amf::nas::kRegistrationTypeMobilityUpdating);
+    EXPECT_EQ(peek->ngksi, 0);
+    EXPECT_EQ(peek->plmn, kLabPlmn);
+    EXPECT_EQ(peek->amf_region_id, 0x02);
+    EXPECT_EQ(peek->amf_set_id, 0x005);
+    EXPECT_EQ(peek->amf_pointer, 0x03);
+    EXPECT_EQ(peek->tmsi, 0xA1B2C3D4u);
+    // The SUCI decoder still refuses it, so the two paths cannot both claim a message.
+    EXPECT_FALSE(amf::nas::decode_registration_request(pdu).has_value());
+}
+
+TEST(NasCodecRegistrationUpdate, PeekRefusesASuciRegistrationAndAServiceRequest) {
+    // A plain SUCI registration (security header type 0) is not a registration update.
+    const std::vector<std::uint8_t> suci_plain{0x7e, 0x00, 0x41, 0x71, 0x00, 0x0d, 0x01};
+    EXPECT_FALSE(amf::nas::peek_guti_registration_request(suci_plain).has_value());
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x42);
+    const auto service_request =
+        build_genuine_service_request(knas_int, 0, 1, 0, 0x00000001, std::nullopt);
+    EXPECT_FALSE(amf::nas::peek_guti_registration_request(service_request).has_value());
+}
+
+TEST(NasCodecRegistrationUpdate, DecodeVerifiesTheMacOfAPeriodicUpdateWithoutAContainer) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x43);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x44);
+    const auto pdu =
+        seal_integrity_only(knas_int, 7, guti_registration_cleartext(0b011, 0, 0x00000009));
+    const auto info = amf::nas::decode_guti_registration_request(knas_int, knas_enc, 7, pdu);
+    ASSERT_TRUE(info.has_value());
+    EXPECT_TRUE(info->mac_valid);
+    EXPECT_EQ(info->uplink_count, 7u);
+    EXPECT_EQ(info->cleartext.registration_type, amf::nas::kRegistrationTypePeriodicUpdating);
+    EXPECT_FALSE(info->nas_message_container_present);
+    EXPECT_FALSE(info->uplink_data_status.has_value());
+    EXPECT_EQ(info->ue_security_capability, (std::vector<std::uint8_t>{0xE0, 0xE0}));
+}
+
+TEST(NasCodecRegistrationUpdate, DecodeDeciphersTheNasMessageContainerWithTheMessagesCount) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x45);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x46);
+    constexpr std::uint32_t kCount = 3;
+    // 4.4.6 b) 1): the entire message, with the non-cleartext Uplink data status (0x40) and PDU
+    // session status (0x50) -- PSI 5 in each (octet 3 bit 6 = 0x20) -- in a container whose value
+    // part is ciphered with this message's NAS COUNT (4.4.3.4).
+    auto whole = guti_registration_cleartext(0b010, 0, 0x00000005);
+    whole.insert(whole.end(), {0x40, 0x02, 0x20, 0x00, 0x50, 0x02, 0x20, 0x00});
+    const auto ciphered = aka_crypto::nea2_apply(knas_enc, kCount, 1, 0, whole);
+    auto inner = guti_registration_cleartext(0b010, 0, 0x00000005);
+    inner.push_back(0x71);
+    inner.push_back(static_cast<std::uint8_t>(ciphered.size() >> 8));
+    inner.push_back(static_cast<std::uint8_t>(ciphered.size()));
+    inner.insert(inner.end(), ciphered.begin(), ciphered.end());
+    const auto pdu = seal_integrity_only(knas_int, kCount, inner);
+
+    const auto info = amf::nas::decode_guti_registration_request(knas_int, knas_enc, kCount, pdu);
+    ASSERT_TRUE(info.has_value());
+    ASSERT_TRUE(info->mac_valid);
+    EXPECT_TRUE(info->nas_message_container_present);
+    ASSERT_TRUE(info->uplink_data_status.has_value());
+    EXPECT_EQ(*info->uplink_data_status, 0x0020);
+    ASSERT_TRUE(info->pdu_session_status.has_value());
+    EXPECT_EQ(*info->pdu_session_status, 0x0020);
+
+    // Deciphered with the wrong key, the container is not a REGISTRATION REQUEST: refused.
+    aka_crypto::NasEncKey wrong{};
+    wrong.fill(0x47);
+    const auto bad = amf::nas::decode_guti_registration_request(knas_int, wrong, kCount, pdu);
+    ASSERT_TRUE(bad.has_value());
+    EXPECT_FALSE(bad->mac_valid);
+}
+
+TEST(NasCodecRegistrationUpdate, DecodeRejectsATamperedMac) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x48);
+    auto pdu = seal_integrity_only(knas_int, 2, guti_registration_cleartext(0b010, 0, 1));
+    pdu[3] ^= 0x01;
+    const auto info = amf::nas::decode_guti_registration_request(knas_int, {}, 2, pdu);
+    ASSERT_TRUE(info.has_value());
+    EXPECT_FALSE(info->mac_valid);
+}
+
+TEST(NasCodecRegistrationUpdate, AcceptCarriesTaiListPduSessionStatusAndReactivationResult) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x49);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x4A);
+    amf::nas::RegistrationAcceptExtras extras;
+    extras.tai = amf::nas::TrackingAreaIdentity{kLabPlmn, {0x00, 0x00, 0x01}};
+    extras.pdu_session_status = 0x0020;
+    extras.pdu_session_reactivation_result = 0x0020;
+    const auto pdu = amf::nas::encode_registration_accept(
+        knas_int, knas_enc, 5, 0x00000002, 0, 0, 0, false, extras);
+    const std::vector<std::uint8_t> ciphered(pdu.begin() + 7, pdu.end());
+    const auto plain = aka_crypto::nea2_apply(knas_enc, 5, 1, 1, ciphered);
+    // 19 octets up to the end of the 5G-GUTI (see the test above), then table 8.2.7.1.1's order.
+    const std::vector<std::uint8_t> expected_tail{0x54,
+                                                  0x07,
+                                                  0x00,
+                                                  0x99,
+                                                  0xF9,
+                                                  0x07,
+                                                  0x00,
+                                                  0x00,
+                                                  0x01, // TAI list: type 00, 1 element
+                                                  0x50,
+                                                  0x02,
+                                                  0x20,
+                                                  0x00, // PDU session status: PSI 5
+                                                  0x26,
+                                                  0x02,
+                                                  0x20,
+                                                  0x00}; // reactivation result: PSI 5 failed
+    ASSERT_EQ(plain.size(), 19u + expected_tail.size());
+    EXPECT_EQ(std::vector<std::uint8_t>(plain.begin() + 19, plain.end()), expected_tail);
+}
+
+TEST(NasCodecRegistrationUpdate, AcceptWithoutExtrasIsUnchanged) {
+    aka_crypto::NasIntKey knas_int{};
+    aka_crypto::NasEncKey knas_enc{};
+    EXPECT_EQ(amf::nas::encode_registration_accept(knas_int, knas_enc, 1, 1, 0, 0, 0).size(), 26u);
+}
+
+TEST(NasCodecRegistrationUpdate, PlainRegistrationRejectCarriesTheCause) {
+    EXPECT_EQ(amf::nas::encode_registration_reject_plain(0x09),
+              (std::vector<std::uint8_t>{0x7e, 0x00, 0x44, 0x09}));
+}
