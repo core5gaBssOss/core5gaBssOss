@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **SMF sends the PDU session's DNN and S-NSSAI to the CHF on N40** ([ADR-0753](docs/decisions/ADR-0753-smf-sends-the-pdu-session-s-dnn-and-s-nssai-to-the-chf-on.md)).
+  `pDUSessionChargingInformation` was left unset, so DNN- and slice-scoped prices never matched;
+  found by the v0.3.0 qualification run.
 - **CHF rates every price of an offering, not only the first** ([ADR-0752](docs/decisions/ADR-0752-chf-rates-every-price-of-an-offering-not-only-the-first.md)). An
   offering with separate prices per rating group (the voice kit's RG 1 data + RG 2 voice offering)
   never rated its second rating group; found by the v0.3.0 qualification run. First match in

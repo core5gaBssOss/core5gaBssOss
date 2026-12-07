@@ -336,6 +336,10 @@ offering's first price, so the voice kit's RG 2 price never rated. ADR-0752 (use
 every price a candidate; it targets the release after v0.3.1, which stays equal to the tree the
 qualification run measures.
 
+Update 2026-12-06, after the v0.3.0 tag: the qualification run found that the SMF sent no
+`pDUSessionChargingInformation` on N40, so DNN- and slice-scoped prices never matched. ADR-0753
+(user-approved) sends pduSessionID, dnnId and S-NSSAI; it targets the release after v0.3.1.
+
 Update 2026-12-07, after the v0.3.1 tag: the dead UEs of the qualification run were not a missing
 Service Request (the v0.3.1 notes say so; corrected in a docs follow-up). The AMF ignored the
 mobility registration update a UE sends after a radio link failure. ADR-0754 (user-approved)

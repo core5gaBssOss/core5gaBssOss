@@ -647,6 +647,7 @@
   "ADR-0751-release-qualification-runs-exercise-more-than-one-network.md",
   "ADR-0666-amf-keeps-one-ue-state-per-ran-ue-ngap-id-on-a-gnb.md",
   "ADR-0752-chf-rates-every-price-of-an-offering-not-only-the-first.md",
+  "ADR-0753-smf-sends-the-pdu-session-s-dnn-and-s-nssai-to-the-chf-on.md",
   "ADR-0754-amf-mobility-and-periodic-registration-update-and-the-tai.md"
  ],
  "split_commit": "0530e4f"

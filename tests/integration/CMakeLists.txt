@@ -112,6 +112,8 @@ add_executable(integration_tests
     test_charging_scope.cpp
     test_catalog_candidates.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/catalog_candidates.cpp
+    test_smf_pdu_session_charging_info.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/pdu_session_charging_info.cpp
     test_unit_pooling.cpp
     test_mcp_pii_governance.cpp
     test_protocol_attributes.cpp
