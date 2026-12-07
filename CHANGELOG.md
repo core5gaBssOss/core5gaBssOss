@@ -64,8 +64,20 @@ README when the run is frozen.
   ADR-0752, after v0.3.1); a single price with `ratingGroup` `[1, 2]` (ADR-0309) works.
 - The CHF rates against the first matching offering in the catalogue, not the subscriber's own
   product.
-- The AMF does not implement Service Request, and the build has one network slice (multi-slice
-  qualification: [ADR-0751](docs/decisions/ADR-0751-release-qualification-runs-exercise-more-than-one-network.md)).
+- The build has one network slice (multi-slice qualification:
+  [ADR-0751](docs/decisions/ADR-0751-release-qualification-runs-exercise-more-than-one-network.md)).
+- **Corrected 2026-12-07:** these notes first said "The AMF does not implement Service Request".
+  That was wrong. The AMF has handled SERVICE REQUEST since
+  [ADR-0656](docs/decisions/ADR-0656-amf-paging-and-the-network-triggered-service-request-ngap.md).
+  The run's dead UEs had two other causes, both fixed on main after v0.3.1 and not yet verified
+  with UERANSIM:
+  - The AMF ignored the GUTI-based mobility registration update a UE sends after a radio link
+    failure, and sent no TAI list
+    ([ADR-0754](docs/decisions/ADR-0754-amf-mobility-and-periodic-registration-update-and-the-tai.md),
+    #159).
+  - The AMF never re-activated the user plane when a UE reconnected
+    ([ADR-0755](docs/decisions/ADR-0755-amf-re-activates-the-user-plane-on-a-service-request-and-a.md),
+    #161).
 - TMF620 has no PATCH and TMF654 no POST /bucket.
 
 ## [0.3.0] - 2026-12-06
