@@ -290,6 +290,43 @@ What this run does **not** show:
   subscribers share one test K/OPc; the tariff is zero-rated.
 - **Not a production capacity claim:** this is one laptop, with no redundancy.
 
+**Target from v0.3.x on (ADR-0744, update 2026-12-06):** the target is set per release and never
+shrinks. For v0.3.x it is **15 million CDRs and 200,000 fresh subscribers**, half consumer
+(prepaid) and half enterprise (postpaid). It supersedes the 100,000 / 10 million figures above.
+
+**v0.3.1 run, 2026-12-06 on TESTMASTER, in progress** (ADR-0744). Built from the head of the
+v0.3.0 release PR (#150), identical to tag v0.3.0 in `nfs/` and `libs/`, plus the AMF fix (#152).
+That tree is identical to tag v0.3.1 in `nfs/` and `libs/`, so this run qualifies v0.3.1's code.
+Results marked `[TBD]` are filled in when the run is frozen.
+
+| | Measured |
+|---|---|
+| Subscribers provisioned | 200,000 fresh, 100,000 consumer (prepaid) and 100,000 enterprise (postpaid), through the BSS order saga at concurrency 64: 200,000 of 200,000 orders returned HTTP 201, 0 failures. Consumer 224.2 orders/s (p50 302 ms, p99 1,053 ms); enterprise 219.1 orders/s (p50 297 ms, p99 1,151 ms). The baseline's 100,000 were kept on a separate IMSI range. |
+| Tariff | One priced offering, 0.001 EUR per 0.01 MB, so every CDR reserves and debits a balance. The baseline was zero-rated. |
+| Attached at once | 500 UEs on 10 gNBs, then 620; after gNB crashes, 250 fresh UEs on 10 fresh gNBs. Only about 100–170 of the 620 produced CDRs. |
+| Traffic | Uplink ICMP, 1,400-byte packets every 50 ms, plus 60 s voice calls with simulated RTP (no SIP) |
+| CDRs | `[TBD: final count]`; 1,388,993 by 17:47:58Z |
+| Integrity | `[TBD: sequence gaps, lost rows]` |
+| Sustained rate | 127.0 CDR/s with 500 UEs (14:41–16:26Z); 115.2 CDR/s with 620 UEs (16:33–16:44Z); 100.5 CDR/s while gNBs crashed (16:44–17:33Z); 176.3 CDR/s with 250 fresh UEs, all live (17:36–17:47Z); later windows `[TBD]` |
+| Machine | TESTMASTER (hostname mastermind-007), 8 threads. Two laptops carry that hostname, and which one ran the baseline is not recorded. |
+| Software | Release build; UERANSIM fork `34f8db07`; Apache Doris 4.1.3 |
+
+What this run does **not** show, so far:
+
+- **Rate is not a capacity ceiling yet:** no host resource was saturated, and COMMIT was the top
+  database statement. The fastest segment had the fewest UEs, all live, which suggests that dead
+  UEs' uplink traffic, and not only the per-CDR balance writes, held the rate down. That is an
+  inference, not a measurement.
+- **Most UEs went idle:** UERANSIM UEs lose their radio link under load. The AMF then ignored the
+  mobility registration update they send to recover (TS 24.501 5.5.1.3.2), so they never came
+  back. This was found after the run; the fix (#159, ADR-0754) is not in v0.3.1. gNBs crashed at 16:00Z, 16:56Z and about 17:24Z.
+- **The count includes a discarded relaunch** after a stop-script incident at about 17:27Z.
+- **Known limits:** the SMF sends no PDU-session charging information (fix in open PR #154); the CHF uses
+  only an offering's first price (fixed on main by #153 after the run, not in v0.3.1) and rates by the first matching offering, not the
+  subscriber's product; one network slice; per-call voice, roaming, throttling and bill
+  generation are not exercised.
+- **Correction:** the baseline above ran an AMF from the `e2e-run` branch, not from a released tag.
+
 <h2 align="center">Open-source products</h2>
 
 **With the license each actually ships under** (from the vcpkg port
