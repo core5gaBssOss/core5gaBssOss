@@ -188,4 +188,17 @@ std::vector<std::uint8_t> build_registration_update_request(
     std::uint8_t registration_type,
     const std::optional<std::vector<std::uint8_t>>& container_ies = {});
 
+// ADR-0755: SERVICE REQUEST (TS 24.501 V19.8.0 8.2.16) from a UE with a security context: the
+// cleartext IEs (4.4.6) -- ngKSI 0 | service type, and the 5G-S-TMSI taken from `guti_value` (the
+// 11 octets extract_guti_from_registration_accept returns) -- integrity protected with security
+// header type 1, not ciphered. `container_ies` (e.g. Uplink data status 0x40, PDU session status
+// 0x50, TLV-encoded) go with the entire message in a NAS message container (0x71) whose value
+// part is ciphered with the same NAS COUNT (4.4.6 b) 1), 8.2.16.5).
+std::vector<std::uint8_t>
+build_service_request(const NasKeys& keys,
+                      std::uint32_t uplink_count,
+                      const std::vector<std::uint8_t>& guti_value,
+                      std::uint8_t service_type,
+                      const std::optional<std::vector<std::uint8_t>>& container_ies = {});
+
 } // namespace nf_test

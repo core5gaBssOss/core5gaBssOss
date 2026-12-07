@@ -618,8 +618,8 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
     // This lab's own fixed default UE-AMBR -- no real per-subscriber AMBR tracked anywhere in
     // this project yet (same real, disclosed gap class as kSst/kSd's own fixed S-NSSAI).
     UEAggregateMaximumBitRate_t ambr{};
-    asn_ulong2INTEGER(&ambr.uEAggregateMaximumBitRateDL, 1000000000UL);
-    asn_ulong2INTEGER(&ambr.uEAggregateMaximumBitRateUL, 500000000UL);
+    asn_ulong2INTEGER(&ambr.uEAggregateMaximumBitRateDL, amf::ngap::kLabUeAmbrDlBitsPerSecond);
+    asn_ulong2INTEGER(&ambr.uEAggregateMaximumBitRateUL, amf::ngap::kLabUeAmbrUlBitsPerSecond);
     ::ngap::add_ie(req.protocolIEs,
                    ::ngap::make_ie(110 /* id-UEAggregateMaximumBitRate */,
                                    Criticality_reject,

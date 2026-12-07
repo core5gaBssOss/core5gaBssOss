@@ -698,11 +698,259 @@ void send_downlink_nas_transport(ngap_core::SctpSocket& assoc,
     assoc.send(bytes);
 }
 
-// ADR-0665: TS 38.413 8.3.1.2 / 8.3.1.3. The RESPONSE needs nothing more from this AMF (it sent no
-// PDU Session Resource Setup List); a FAILURE leaves the UE registered (its Registration Accept was
-// in the same message, which the gNB may not have delivered) and is logged with its cause. Both
-// are counted in amf_ngap_initial_context_setup_total{result}.
-void handle_initial_context_setup_outcome(const std::vector<std::uint8_t>& bytes) {
+// ADR-0755: defined with the other N2 relays further down.
+void forward_n2_sm_info_to_smf(const PeerEndpoints& peers,
+                               sbi_core::http2::Client& smf_client,
+                               sbi_core::OAuth2Client& smf_oauth,
+                               const std::optional<nlohmann::json>& ctx,
+                               const std::string& supi,
+                               long pdu_session_id,
+                               const std::vector<std::uint8_t>& transfer,
+                               const std::string& n2_sm_info_type,
+                               const char* step);
+
+namespace {
+
+// ADR-0755: the S-NSSAI of a PDU session, recorded when its SM context was created
+// ("smContextSnssais"). A session created before ADR-0755 has none and gets the AMF's one allowed
+// S-NSSAI (kSst/kSd), the only one a session here can be established on.
+amf::ngap::SNssaiBytes session_s_nssai(const std::optional<nlohmann::json>& ctx,
+                                       const std::string& psi) {
+    amf::ngap::SNssaiBytes out;
+    out.sst = static_cast<std::uint8_t>(kSst);
+    out.sd = std::array<std::uint8_t, 3>{static_cast<std::uint8_t>(kSd >> 16),
+                                         static_cast<std::uint8_t>(kSd >> 8),
+                                         static_cast<std::uint8_t>(kSd)};
+    if (!ctx.has_value()) {
+        return out;
+    }
+    const auto it = ctx->find("smContextSnssais");
+    if (it == ctx->end() || !it->is_object() || !it->contains(psi)) {
+        return out;
+    }
+    const auto& recorded = it->at(psi);
+    out.sst = recorded.value("sst", static_cast<std::uint8_t>(kSst));
+    out.sd = recorded.contains("sd") ? amf::ngap::parse_sd(recorded.at("sd").get<std::string>())
+                                     : std::nullopt;
+    return out;
+}
+
+// ADR-0755: Nsmf_PDUSession_UpdateSMContext (POST .../sm-contexts/{smContextRef}/modify) with a
+// JSON-only SmContextUpdateData.
+tl::expected<sbi_core::http2::ClientResponse, std::string>
+post_sm_context_update(const PeerEndpoints& peers,
+                       sbi_core::http2::Client& smf_client,
+                       sbi_core::OAuth2Client& smf_oauth,
+                       const std::string& sm_context_ref,
+                       const sbi_gen::SmContextUpdateData_Nsmf_PDUSession& update) {
+    const auto token = smf_oauth.get_bearer_token();
+    if (!token.has_value()) {
+        return tl::make_unexpected("no SMF token: " + token.error());
+    }
+    sbi_core::http2::ClientRequest http_req;
+    http_req.method = "POST";
+    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" + sm_context_ref + "/modify";
+    http_req.headers.emplace("content-type", "application/json");
+    http_req.headers.emplace("authorization", "Bearer " + *token);
+    http_req.body = nlohmann::json(update).dump();
+    return smf_client.send(http_req);
+}
+
+// ADR-0755, TS 23.502 V19.9.0 4.2.3.2 steps 4 and 11: for each PDU session in `requested` (the
+// UE's Uplink data status, bit N for PSI N) the SMF is asked for upCnxState ACTIVATING and answers
+// with the N2 SM information -- a PDU Session Resource Setup Request Transfer -- for the gNB.
+// A session with no SM context here, or that the SMF does not answer with that transfer, stays
+// set in not_reactivated (TS 24.501 V19.8.0 9.11.3.42).
+struct UserPlaneActivation {
+    std::vector<amf::ngap::InitialContextSetupInput::PduSession> sessions;
+    std::uint16_t not_reactivated = 0;
+};
+
+UserPlaneActivation activate_user_planes(const PeerEndpoints& peers,
+                                         sbi_core::http2::Client& smf_client,
+                                         sbi_core::OAuth2Client& smf_oauth,
+                                         UeContextStore& ue_contexts,
+                                         const std::string& supi,
+                                         std::uint16_t requested) {
+    UserPlaneActivation out;
+    const auto ctx = ue_contexts.get(supi);
+    for (std::uint8_t psi = 1; psi <= 15; ++psi) {
+        const auto bit = static_cast<std::uint16_t>(1U << psi);
+        if ((requested & bit) == 0) {
+            continue;
+        }
+        const auto psi_key = std::to_string(psi);
+        if (!ctx.has_value() || !ctx->contains("smContextRefs") ||
+            !ctx->at("smContextRefs").contains(psi_key)) {
+            spdlog::warn("amf-ngap: SUPI {} asks to re-activate PDU session {}, which has no SM "
+                         "context here -- reported as not re-activated",
+                         supi,
+                         psi);
+            out.not_reactivated |= bit;
+            continue;
+        }
+        const auto sm_context_ref = ctx->at("smContextRefs").at(psi_key).get<std::string>();
+        sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
+        update.upCnxState = sbi_gen::UpCnxState{};
+        update.upCnxState->value = sbi_gen::UpCnxState::ACTIVATING;
+        update.anType = sbi_gen::AccessType{};
+        update.anType->value = sbi_gen::AccessType::V3GPP_ACCESS;
+        const auto resp =
+            post_sm_context_update(peers, smf_client, smf_oauth, sm_context_ref, update);
+
+        std::vector<std::uint8_t> transfer;
+        std::string why;
+        if (!resp.has_value()) {
+            why = resp.error();
+        } else if (resp->status != 200) {
+            why = fmt::format("SMF answered {}", resp->status);
+        } else {
+            const auto ct = resp->headers.find("content-type");
+            const auto parts =
+                ct == resp->headers.end()
+                    ? tl::expected<std::vector<sbi_core::multipart::Part>, std::string>(
+                          tl::unexpect, "no content-type")
+                    : sbi_core::multipart::parse_any(ct->second, resp->body);
+            if (!parts.has_value() || parts->empty()) {
+                why = "the 200 is not a multipart body with the N2 SM information";
+            } else {
+                try {
+                    const auto updated = nlohmann::json::parse((*parts)[0].body)
+                                             .get<sbi_gen::SmContextUpdatedData>();
+                    if (!updated.n2SmInfo.has_value() || !updated.n2SmInfoType.has_value() ||
+                        updated.n2SmInfoType->value != sbi_gen::N2SmInfoType::PDU_RES_SETUP_REQ) {
+                        why = "the SMF returned no PDU_RES_SETUP_REQ N2 SM information";
+                    } else {
+                        for (const auto& part : *parts) {
+                            if (part.content_id.has_value() &&
+                                *part.content_id == updated.n2SmInfo->contentId) {
+                                transfer.assign(part.body.begin(), part.body.end());
+                                break;
+                            }
+                        }
+                        if (transfer.empty()) {
+                            why = "the N2 SM information part is missing";
+                        }
+                    }
+                } catch (const nlohmann::json::exception& e) {
+                    why = std::string("malformed SmContextUpdatedData: ") + e.what();
+                }
+            }
+        }
+        if (transfer.empty()) {
+            spdlog::warn("amf-ngap: user plane of PDU session {} of SUPI {} not re-activated "
+                         "(smContextRef {}): {}",
+                         psi,
+                         supi,
+                         sm_context_ref,
+                         why);
+            out.not_reactivated |= bit;
+            continue;
+        }
+        amf::ngap::InitialContextSetupInput::PduSession session;
+        session.pdu_session_id = psi;
+        session.s_nssai = session_s_nssai(ctx, psi_key);
+        session.setup_request_transfer = std::move(transfer);
+        out.sessions.push_back(std::move(session));
+        spdlog::info("amf-ngap: SMF returned the N2 SM information to re-activate PDU session {} "
+                     "of SUPI {} (TS 23.502 4.2.3.2 step 11)",
+                     psi,
+                     supi);
+    }
+    return out;
+}
+
+// ADR-0755, TS 23.502 V19.9.0 4.2.6 step 5 (AN release): upCnxState DEACTIVATED for each PDU
+// session of the UE. The SMF has the UPF buffer downlink data (steps 6a-7, ADR-0660). Disclosed:
+// every PDU session the AMF holds an SM context for, not only those in the release complete's
+// "PDU Session Resource List" (id 60), and no NGAP cause is passed on (SmContextUpdateData
+// ngApCause).
+void deactivate_user_planes(const PeerEndpoints& peers,
+                            sbi_core::http2::Client& smf_client,
+                            sbi_core::OAuth2Client& smf_oauth,
+                            UeContextStore& ue_contexts,
+                            const std::string& supi) {
+    const auto ctx = ue_contexts.get(supi);
+    if (!ctx.has_value() || !ctx->contains("smContextRefs")) {
+        return;
+    }
+    for (const auto& [psi, ref] : ctx->at("smContextRefs").items()) {
+        sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
+        update.upCnxState = sbi_gen::UpCnxState{};
+        update.upCnxState->value = sbi_gen::UpCnxState::DEACTIVATED;
+        update.anType = sbi_gen::AccessType{};
+        update.anType->value = sbi_gen::AccessType::V3GPP_ACCESS;
+        const auto sm_context_ref = ref.get<std::string>();
+        const auto resp =
+            post_sm_context_update(peers, smf_client, smf_oauth, sm_context_ref, update);
+        if (!resp.has_value() || resp->status != 200) {
+            spdlog::warn("amf-ngap: upCnxState DEACTIVATED for PDU session {} of SUPI {} "
+                         "(smContextRef {}) not accepted: {}",
+                         psi,
+                         supi,
+                         sm_context_ref,
+                         resp.has_value() ? fmt::format("SMF answered {}", resp->status)
+                                          : resp.error());
+            continue;
+        }
+        spdlog::info("amf-ngap: user plane of PDU session {} of SUPI {} deactivated on AN release "
+                     "(TS 23.502 4.2.6 step 5)",
+                     psi,
+                     supi);
+    }
+}
+
+// ADR-0754, ADR-0755: the INITIAL CONTEXT SETUP REQUEST that carries the NAS answer to a UE that
+// reconnects with its stored security context (a SERVICE ACCEPT, or the REGISTRATION ACCEPT of a
+// registration update), with the PDU sessions whose user plane is re-activated. KgNB from the
+// KAMF and the uplink NAS COUNT of the message that made the UE CM-CONNECTED (TS 33.501 V19.7.0
+// 6.8.1.2.2: no NAS SMC ran). Empty when the UE security capability does not map onto NGAP.
+std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
+    std::uint32_t amf_ue_id,
+    std::uint32_t ran_ue_id,
+    std::uint8_t amf_region_id,
+    std::uint16_t amf_set_id,
+    std::uint8_t amf_pointer,
+    const std::vector<std::uint8_t>& ue_security_capability,
+    const aka_crypto::Kamf& kamf,
+    std::uint32_t uplink_count,
+    std::vector<std::uint8_t> nas_pdu,
+    std::vector<amf::ngap::InitialContextSetupInput::PduSession> pdu_sessions) {
+    const auto security_caps = amf::ngap::ngap_security_capabilities(ue_security_capability);
+    if (!security_caps.has_value()) {
+        return {};
+    }
+    amf::ngap::InitialContextSetupInput ics;
+    ics.amf_ue_id = amf_ue_id;
+    ics.ran_ue_id = ran_ue_id;
+    encode_plmn_identity(kMcc, kMnc, ics.plmn.data());
+    ics.amf_region_id = amf_region_id;
+    ics.amf_set_id = amf_set_id;
+    ics.amf_pointer = amf_pointer;
+    ics.allowed_s_nssai.sst = kSst;
+    ics.allowed_s_nssai.sd = std::array<std::uint8_t, 3>{static_cast<std::uint8_t>(kSd >> 16),
+                                                         static_cast<std::uint8_t>(kSd >> 8),
+                                                         static_cast<std::uint8_t>(kSd)};
+    ics.security_capabilities = *security_caps;
+    ics.kgnb = aka_crypto::derive_kgnb(kamf, uplink_count, aka_crypto::kAccessType3gpp);
+    ics.nas_pdu = std::move(nas_pdu);
+    ics.pdu_sessions = std::move(pdu_sessions);
+    return amf::ngap::encode_initial_context_setup_request(ics);
+}
+
+} // namespace
+
+// ADR-0665: TS 38.413 8.3.1.2 / 8.3.1.3, counted in amf_ngap_initial_context_setup_total{result}.
+// A FAILURE leaves the UE registered (its NAS answer was in the same message, which the gNB may
+// not have delivered) and is logged with its cause. ADR-0755: the PDU sessions the request set up
+// go to their SMF -- PDU Session Resource Setup Response Transfer as PDU_RES_SETUP_RSP, an
+// Unsuccessful Transfer as PDU_RES_SETUP_FAIL (TS 23.502 V19.9.0 4.2.3.2 step 15).
+void handle_initial_context_setup_outcome(const PeerEndpoints& peers,
+                                          sbi_core::http2::Client& smf_client,
+                                          sbi_core::OAuth2Client& smf_oauth,
+                                          UeContextStore& ue_contexts,
+                                          const UeAuthState& auth_state,
+                                          const std::vector<std::uint8_t>& bytes) {
     const auto outcome = amf::ngap::decode_initial_context_setup_outcome(bytes);
     if (!outcome.has_value()) {
         spdlog::warn("amf-ngap: undecodable InitialContextSetup outcome, ignoring");
@@ -712,16 +960,52 @@ void handle_initial_context_setup_outcome(const std::vector<std::uint8_t>& bytes
         g_ics_outcome_hook(outcome->success);
     }
     if (outcome->success) {
-        spdlog::info("amf-ngap: InitialContextSetupResponse, AMF-UE-NGAP-ID={} RAN-UE-NGAP-ID={}",
+        spdlog::info("amf-ngap: InitialContextSetupResponse, AMF-UE-NGAP-ID={} RAN-UE-NGAP-ID={}, "
+                     "{} PDU session(s) set up, {} failed",
                      outcome->amf_ue_id,
-                     outcome->ran_ue_id);
+                     outcome->ran_ue_id,
+                     outcome->setup.size(),
+                     outcome->failed.size());
+    } else {
+        spdlog::warn("amf-ngap: InitialContextSetupFailure, AMF-UE-NGAP-ID={} RAN-UE-NGAP-ID={}, "
+                     "cause {} -- the UE stays registered with no UE context at the gNB",
+                     outcome->amf_ue_id,
+                     outcome->ran_ue_id,
+                     outcome->cause);
+    }
+    if (outcome->setup.empty() && outcome->failed.empty()) {
         return;
     }
-    spdlog::warn("amf-ngap: InitialContextSetupFailure, AMF-UE-NGAP-ID={} RAN-UE-NGAP-ID={}, "
-                 "cause {} -- the UE stays registered with no UE context at the gNB",
-                 outcome->amf_ue_id,
-                 outcome->ran_ue_id,
-                 outcome->cause);
+    if (auth_state.supi.empty() ||
+        static_cast<unsigned long>(outcome->amf_ue_id) != auth_state.amf_ue_id) {
+        spdlog::warn("amf-ngap: InitialContextSetup outcome for AMF-UE-NGAP-ID={} does not match "
+                     "this UE context, its PDU session results are not relayed",
+                     outcome->amf_ue_id);
+        return;
+    }
+    const auto ctx = ue_contexts.get(auth_state.supi);
+    for (const auto& item : outcome->setup) {
+        forward_n2_sm_info_to_smf(peers,
+                                  smf_client,
+                                  smf_oauth,
+                                  ctx,
+                                  auth_state.supi,
+                                  item.pdu_session_id,
+                                  item.transfer,
+                                  sbi_gen::N2SmInfoType::PDU_RES_SETUP_RSP,
+                                  "4.2.3.2 step 15");
+    }
+    for (const auto& item : outcome->failed) {
+        forward_n2_sm_info_to_smf(peers,
+                                  smf_client,
+                                  smf_oauth,
+                                  ctx,
+                                  auth_state.supi,
+                                  item.pdu_session_id,
+                                  item.transfer,
+                                  sbi_gen::N2SmInfoType::PDU_RES_SETUP_FAIL,
+                                  "4.2.3.2 step 15");
+    }
 }
 
 // Calls real AUSF's Nausf_UEAuthentication (POST .../ue-authentications), optionally carrying
@@ -831,18 +1115,28 @@ bool initiate_5g_aka_authentication(
 // (TS 24.501 §5.6.1) -- a UE reconnecting on a FRESH NG association (this function is only ever
 // reached from handle_initial_ue_message, i.e. a NEW association, exactly the real scenario
 // ServiceRequest exists for), reusing an EXISTING, persisted NAS security context instead of
-// running the full authentication procedure again. Real, disclosed scope boundary: this closes
-// the CM-IDLE->CM-CONNECTED transition itself; it does NOT drive real N2 PDU Session Resource
-// Setup for any PDU session `uplinkDataStatus` reports as having pending data -- that's SMF's own
-// `UpdateSMContext` real N2SmInfo dispatch, a separate, already-tracked gap
-// (docs/CAPABILITY_GAP_ANALYSIS.md task #101), not fabricated here just because this function
-// could technically send SOMETHING.
-void handle_service_request(ngap_core::SctpSocket& assoc,
+// running the full authentication procedure again.
+//
+// ADR-0755, TS 23.502 V19.9.0 4.2.3.2: the PDU sessions in the UE's Uplink data status get their
+// user plane back -- step 4 (UpdateSMContext, upCnxState ACTIVATING), 11 (the SMF's N2 SM
+// information), 12 (INITIAL CONTEXT SETUP REQUEST with the PDU Session Resource Setup List and the
+// SERVICE ACCEPT, KgNB from this message's uplink NAS COUNT), 15 in
+// handle_initial_context_setup_outcome. The SERVICE ACCEPT carries the PDU session reactivation
+// result (TS 24.501 V19.8.0 8.2.17.3). Before ADR-0755 the Accept went in a DownlinkNASTransport,
+// so the gNB got no UE context and the UE's PDU sessions had no user plane after a reconnect.
+void handle_service_request(const PeerEndpoints& peers,
+                            ngap_core::SctpSocket& assoc,
+                            sbi_core::http2::Client& smf_client,
+                            sbi_core::OAuth2Client& smf_oauth,
+                            UeContextStore& ue_contexts,
                             UeSecurityContextStore& ue_security_contexts,
                             NgapUeRegistry& ue_ngap_registry,
                             UeAuthState& auth_state,
                             unsigned long ran_ue_id,
-                            const std::vector<std::uint8_t>& nas_pdu_bytes) {
+                            const std::vector<std::uint8_t>& nas_pdu_bytes,
+                            std::uint8_t amf_region_id,
+                            std::uint16_t amf_set_id,
+                            std::uint8_t amf_pointer) {
     const auto tmsi = amf::nas::peek_service_request_tmsi(nas_pdu_bytes);
     if (!tmsi.has_value()) {
         spdlog::warn("amf-ngap: InitialUEMessage's NAS-PDU is neither a supported "
@@ -868,7 +1162,8 @@ void handle_service_request(ngap_core::SctpSocket& assoc,
     const auto knas_enc =
         aka_crypto::derive_knas_enc(ctx->kamf, aka_crypto::kNea2AlgorithmIdentity);
     const auto uplink_count = ue_security_contexts.next_uplink_count(*tmsi);
-    const auto info = amf::nas::decode_service_request(knas_int, uplink_count, nas_pdu_bytes);
+    const auto info =
+        amf::nas::decode_service_request(knas_int, knas_enc, uplink_count, nas_pdu_bytes);
     if (!info.has_value()) {
         spdlog::warn("amf-ngap: NAS-PDU matched ServiceRequest's own envelope shape but failed to "
                      "parse for tmsi={:08x} (SUPI {}), ignoring",
@@ -910,13 +1205,46 @@ void handle_service_request(ngap_core::SctpSocket& assoc,
         ue_security_contexts.advance_downlink_count(*tmsi, *live);
     }
     const auto downlink_count = ue_security_contexts.next_downlink_count(*tmsi);
-    const auto accept_nas = amf::nas::encode_service_accept(
-        knas_int, knas_enc, downlink_count, info->pdu_session_status.value_or(0));
-    send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, accept_nas);
-    spdlog::info(
-        "amf-ngap: sent DownlinkNASTransport with ServiceAccept ({} bytes), AMF-UE-NGAP-ID={}",
-        accept_nas.size(),
-        auth_state.amf_ue_id);
+
+    // ADR-0755, steps 4 and 11: the user plane of the PDU sessions with pending uplink data.
+    UserPlaneActivation activation;
+    if (info->uplink_data_status.has_value() && *info->uplink_data_status != 0) {
+        activation = activate_user_planes(
+            peers, smf_client, smf_oauth, ue_contexts, ctx->supi, *info->uplink_data_status);
+    }
+    std::optional<std::uint16_t> reactivation_result;
+    if (info->uplink_data_status.has_value()) {
+        reactivation_result = activation.not_reactivated;
+    }
+    const auto session_count = activation.sessions.size();
+    const auto accept_nas = amf::nas::encode_service_accept(knas_int,
+                                                            knas_enc,
+                                                            downlink_count,
+                                                            info->pdu_session_status.value_or(0),
+                                                            reactivation_result);
+    // Step 12.
+    const auto ics_bytes =
+        encode_reconnect_initial_context_setup(static_cast<std::uint32_t>(auth_state.amf_ue_id),
+                                               static_cast<std::uint32_t>(auth_state.ran_ue_id),
+                                               amf_region_id,
+                                               amf_set_id,
+                                               amf_pointer,
+                                               ctx->ue_security_capability,
+                                               ctx->kamf,
+                                               info->uplink_count,
+                                               accept_nas,
+                                               std::move(activation.sessions));
+    if (!ics_bytes.empty()) {
+        assoc.send(ics_bytes);
+    } else {
+        send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, accept_nas);
+    }
+    spdlog::info("amf-ngap: sent ServiceAccept ({} bytes) in {}, {} PDU session(s) to set up, "
+                 "AMF-UE-NGAP-ID={}",
+                 accept_nas.size(),
+                 ics_bytes.empty() ? "DownlinkNASTransport" : "InitialContextSetupRequest",
+                 ics_bytes.empty() ? 0 : session_count,
+                 auth_state.amf_ue_id);
 
     // Re-register this UE's now-live (new) association -- the old one's own registry entry is
     // long gone (unregister_ue fires when an association's socket closes, see handle_association's
@@ -951,15 +1279,6 @@ void handle_service_request(ngap_core::SctpSocket& assoc,
     if (info->uplink_count != uplink_count) {
         ue_security_contexts.advance_uplink_count(*tmsi, info->uplink_count + 1);
     }
-
-    if (info->uplink_data_status.has_value() && *info->uplink_data_status != 0) {
-        spdlog::warn("amf-ngap: ServiceRequest for SUPI {} reports uplinkDataStatus={:#06x} (PDU "
-                     "session(s) with pending uplink data) -- real N2 PDU Session Resource Setup "
-                     "triggered by this is a separate, disclosed gap (SMF's own real N2SmInfo "
-                     "dispatch, docs/CAPABILITY_GAP_ANALYSIS.md task #101), not implemented here",
-                     ctx->supi,
-                     *info->uplink_data_status);
-    }
 }
 
 // ADR-0754: the mobility and periodic registration update, same-AMF case (TS 23.502 V19.9.0
@@ -976,13 +1295,19 @@ void handle_service_request(ngap_core::SctpSocket& assoc,
 // "should" for a periodic one, 5.5.1.3.4, plus the TAI list); 22 in
 // handle_uplink_nas_transport_registration_update_complete.
 //
-// Disclosed: step 17 is not done -- PDU sessions the UE lists in its Uplink data status are not
-// re-activated; the Accept reports them as not re-established (PDU session reactivation result,
-// 9.11.3.42). The PDU session status is echoed from the UE, as handle_service_request does. An
+// ADR-0755: step 17 -- PDU sessions the UE lists in its Uplink data status get their user plane
+// back as in a SERVICE REQUEST (activate_user_planes), in the same INITIAL CONTEXT SETUP REQUEST;
+// the PDU session reactivation result (9.11.3.42) reports the ones that could not be.
+//
+// Disclosed: the PDU session status is echoed from the UE, as handle_service_request does. An
 // unknown 5G-GUTI or a failed integrity check gets REGISTRATION REJECT #9 (the UE then registers
 // afresh with its SUCI) instead of the identification and authentication of 4.4.4.3. An INITIAL
 // registration identified by a 5G-GUTI is not handled (it needs the identification procedure).
-void handle_guti_registration_request(ngap_core::SctpSocket& assoc,
+void handle_guti_registration_request(const PeerEndpoints& peers,
+                                      ngap_core::SctpSocket& assoc,
+                                      sbi_core::http2::Client& smf_client,
+                                      sbi_core::OAuth2Client& smf_oauth,
+                                      UeContextStore& ue_contexts,
                                       UeSecurityContextStore& ue_security_contexts,
                                       AmfUeIdIndexStore& amf_ue_id_index,
                                       NgapUeRegistry& ue_ngap_registry,
@@ -1071,8 +1396,14 @@ void handle_guti_registration_request(ngap_core::SctpSocket& assoc,
         extras.tai = amf::nas::TrackingAreaIdentity{tai->plmn, tai->tac};
     }
     extras.pdu_session_status = info->pdu_session_status;
+    // ADR-0755, step 17.
+    UserPlaneActivation activation;
+    if (info->uplink_data_status.has_value() && *info->uplink_data_status != 0) {
+        activation = activate_user_planes(
+            peers, smf_client, smf_oauth, ue_contexts, ctx->supi, *info->uplink_data_status);
+    }
     if (info->uplink_data_status.has_value()) {
-        extras.pdu_session_reactivation_result = *info->uplink_data_status;
+        extras.pdu_session_reactivation_result = activation.not_reactivated;
     }
     const auto accept_nas = amf::nas::encode_registration_accept(knas_int,
                                                                  knas_enc,
@@ -1085,28 +1416,20 @@ void handle_guti_registration_request(ngap_core::SctpSocket& assoc,
                                                                  extras);
 
     // Step 9c / 21: the Accept in INITIAL CONTEXT SETUP REQUEST, as for an initial registration
-    // (ADR-0665), so the gNB gets the UE context and KgNB. KgNB from this message's uplink NAS
-    // COUNT and the current KAMF (TS 33.501 V19.7.0 6.8.1.2.2: no NAS SMC ran).
-    std::vector<std::uint8_t> ics_bytes;
-    if (const auto security_caps =
-            amf::ngap::ngap_security_capabilities(ctx->ue_security_capability)) {
-        amf::ngap::InitialContextSetupInput ics;
-        ics.amf_ue_id = static_cast<std::uint32_t>(fresh_amf_ue_id);
-        ics.ran_ue_id = static_cast<std::uint32_t>(ran_ue_id);
-        encode_plmn_identity(kMcc, kMnc, ics.plmn.data());
-        ics.amf_region_id = amf_region_id;
-        ics.amf_set_id = amf_set_id;
-        ics.amf_pointer = amf_pointer;
-        ics.allowed_s_nssai.sst = kSst;
-        ics.allowed_s_nssai.sd = std::array<std::uint8_t, 3>{static_cast<std::uint8_t>(kSd >> 16),
-                                                             static_cast<std::uint8_t>(kSd >> 8),
-                                                             static_cast<std::uint8_t>(kSd)};
-        ics.security_capabilities = *security_caps;
-        ics.kgnb =
-            aka_crypto::derive_kgnb(ctx->kamf, info->uplink_count, aka_crypto::kAccessType3gpp);
-        ics.nas_pdu = accept_nas;
-        ics_bytes = amf::ngap::encode_initial_context_setup_request(ics);
-    }
+    // (ADR-0665), so the gNB gets the UE context and KgNB, with the re-activated PDU sessions
+    // (ADR-0755). KgNB from this message's uplink NAS COUNT and the current KAMF (TS 33.501
+    // V19.7.0 6.8.1.2.2: no NAS SMC ran).
+    const auto ics_bytes =
+        encode_reconnect_initial_context_setup(static_cast<std::uint32_t>(fresh_amf_ue_id),
+                                               static_cast<std::uint32_t>(ran_ue_id),
+                                               amf_region_id,
+                                               amf_set_id,
+                                               amf_pointer,
+                                               ctx->ue_security_capability,
+                                               ctx->kamf,
+                                               info->uplink_count,
+                                               accept_nas,
+                                               std::move(activation.sessions));
     if (!ics_bytes.empty()) {
         assoc.send(ics_bytes);
     } else {
@@ -1289,6 +1612,10 @@ void handle_ue_context_release_request(ngap_core::SctpSocket& assoc,
 // time per association" scope (ADR-0031) becomes "one at a time, but the association itself now
 // survives a release" as of this fix.
 void handle_ue_context_release_complete(const ngap_core::SctpSocket& assoc,
+                                        const PeerEndpoints& peers,
+                                        sbi_core::http2::Client& smf_client,
+                                        sbi_core::OAuth2Client& smf_oauth,
+                                        UeContextStore& ue_contexts,
                                         NgapUeRegistry& ue_ngap_registry,
                                         UeSecurityContextStore& ue_security_contexts,
                                         AmfUeIdIndexStore& amf_ue_id_index,
@@ -1318,6 +1645,13 @@ void handle_ue_context_release_complete(const ngap_core::SctpSocket& assoc,
             auth_state.supi, static_cast<std::uint32_t>(auth_state.amf_ue_id), &assoc);
         if (next_downlink.has_value() && auth_state.tmsi.has_value() && !auth_state.deregistered) {
             ue_security_contexts.advance_downlink_count(*auth_state.tmsi, *next_downlink);
+        }
+        // ADR-0755, TS 23.502 V19.9.0 4.2.6 step 5: the UE goes CM-IDLE, so its PDU sessions'
+        // user plane is deactivated. Only when this context still owned the UE's registry entry:
+        // a release that arrives after the UE has reconnected (its entry is the new context's)
+        // must not deactivate the user plane the reconnect just re-activated.
+        if (next_downlink.has_value() && !auth_state.deregistered) {
+            deactivate_user_planes(peers, smf_client, smf_oauth, ue_contexts, auth_state.supi);
         }
     }
     // ADR-0393: only remove the persisted security context when THIS release is a real
@@ -1622,6 +1956,9 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
                                ngap_core::SctpSocket& assoc,
                                sbi_core::http2::Client& ausf_client,
                                sbi_core::OAuth2Client& ausf_oauth,
+                               sbi_core::http2::Client& smf_client,
+                               sbi_core::OAuth2Client& smf_oauth,
+                               UeContextStore& ue_contexts,
                                UeSecurityContextStore& ue_security_contexts,
                                AmfUeIdIndexStore& amf_ue_id_index,
                                NgapUeRegistry& ue_ngap_registry,
@@ -1666,7 +2003,11 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
         // ADR-0754: a REGISTRATION REQUEST identified by 5G-GUTI -- the mobility or periodic
         // registration update of a UE already registered here.
         if (const auto peek = amf::nas::peek_guti_registration_request(nas_pdu_bytes)) {
-            handle_guti_registration_request(assoc,
+            handle_guti_registration_request(peers,
+                                             assoc,
+                                             smf_client,
+                                             smf_oauth,
+                                             ue_contexts,
                                              ue_security_contexts,
                                              amf_ue_id_index,
                                              ue_ngap_registry,
@@ -1684,8 +2025,19 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
         // InitialUEMessage is a RegistrationRequest -- a UE resuming from CM-IDLE on a fresh
         // association sends ServiceRequest instead, real, dominant, previously entirely
         // unhandled traffic this project's own gap-analysis sweep found missing.
-        handle_service_request(
-            assoc, ue_security_contexts, ue_ngap_registry, auth_state, ran_ue_id, nas_pdu_bytes);
+        handle_service_request(peers,
+                               assoc,
+                               smf_client,
+                               smf_oauth,
+                               ue_contexts,
+                               ue_security_contexts,
+                               ue_ngap_registry,
+                               auth_state,
+                               ran_ue_id,
+                               nas_pdu_bytes,
+                               amf_region_id,
+                               amf_set_id,
+                               amf_pointer);
         return;
     }
     spdlog::info(
@@ -2874,6 +3226,9 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
         auto ue_ctx = ue_contexts.get(auth_state.supi);
         nlohmann::json ctx = ue_ctx.has_value() ? *ue_ctx : nlohmann::json::object();
         ctx["smContextRefs"][std::to_string(outcome->pdu_session_id)] = sm_context_ref;
+        // ADR-0755: the session's S-NSSAI, for the INITIAL CONTEXT SETUP REQUEST that re-activates
+        // its user plane (session_s_nssai).
+        ctx["smContextSnssais"][std::to_string(outcome->pdu_session_id)] = nlohmann::json(snssai);
         ue_contexts.put(auth_state.supi, ctx);
     }
 
@@ -3555,6 +3910,9 @@ void handle_association(const PeerEndpoints& peers,
                                           assoc,
                                           ausf_client,
                                           ausf_oauth,
+                                          smf_client,
+                                          smf_oauth,
+                                          ue_contexts,
                                           ue_security_contexts,
                                           amf_ue_id_index,
                                           ue_ngap_registry,
@@ -3696,11 +4054,16 @@ void handle_association(const PeerEndpoints& peers,
                        (pdu->present == NGAP_PDU_PR_unsuccessfulOutcome &&
                         pdu->choice.unsuccessfulOutcome->procedureCode ==
                             14 /* id-InitialContextSetup */)) {
-                handle_initial_context_setup_outcome(bytes);
+                handle_initial_context_setup_outcome(
+                    peers, smf_client, smf_oauth, ue_contexts, *ue_state, bytes);
             } else if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
                        pdu->choice.successfulOutcome->procedureCode ==
                            41 /* id-UEContextRelease */) {
                 handle_ue_context_release_complete(assoc,
+                                                   peers,
+                                                   smf_client,
+                                                   smf_oauth,
+                                                   ue_contexts,
                                                    ue_ngap_registry,
                                                    ue_security_contexts,
                                                    amf_ue_id_index,

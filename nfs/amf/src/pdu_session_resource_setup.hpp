@@ -12,6 +12,12 @@
 // to the AMF"); it builds only the message around them.
 namespace amf::ngap {
 
+// This lab's fixed UE-AMBR (TS 38.413 9.3.1.58), shared by Handover Request and, ADR-0755, an
+// INITIAL CONTEXT SETUP REQUEST that sets up PDU sessions. Disclosed: not per subscriber -- the
+// AMF does not read the subscribed UE-AMBR from the UDM's Access and Mobility Subscription Data.
+inline constexpr unsigned long kLabUeAmbrDlBitsPerSecond = 1000000000UL;
+inline constexpr unsigned long kLabUeAmbrUlBitsPerSecond = 500000000UL;
+
 struct SNssaiBytes {
     std::uint8_t sst = 0;
     std::optional<std::array<std::uint8_t, 3>> sd;
