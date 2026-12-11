@@ -9,15 +9,15 @@
 
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/A-horizontal-lockup.svg">
-    <img src="docs/assets/logo/A-horizontal-lockup.svg" alt="core5gaBssOss logo: AI-Boosted 5G-Advanced Core, BSS and OSS — 3GPP Release 19"
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/A-horizontal-lockup.png">
+    <img src="docs/assets/logo/A-horizontal-lockup.png" alt="core5gaBssOss logo: AI-Boosted 5G-Advanced Core, BSS and OSS — 3GPP Release 19"
          width="920">
   </picture>
 </h1>
 
 <p align="center">
-  <img src="docs/assets/hero-diagram.svg"
-       alt="Sovereign AI stack: own it, trust nothing, spec in core out, sell anything, see it coming, what's next, around an AI-built 5G tower, with the promise AI-built, sovereign by design, spec-bound, human-governed" width="920">
+  <a href="docs/assets/hero-diagram.svg">Hero diagram (SVG)</a>:
+       Sovereign AI stack: own it, trust nothing, spec in core out, sell anything, see it coming, what's next, around an AI-built 5G tower, with the promise AI-built, sovereign by design, spec-bound, human-governed
 </p>
 
 <p align="center">
