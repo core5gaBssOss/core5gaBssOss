@@ -68,6 +68,9 @@ public:
     // replica takes the collection over.
     bool open_collection(const std::string& source, const nlohmann::json& record);
     std::optional<nlohmann::json> get_collection(const std::string& source);
+    // Overwrite the record of a collection this replica holds (ADR-0756: the SMF subscription's
+    // Location, once the SMF answered 201).
+    void put_collection(const std::string& source, const nlohmann::json& record);
     void close_collection(const std::string& source);
     void touch_holder(const std::string& source, std::chrono::milliseconds ttl);
     bool holder_alive(const std::string& source);

@@ -94,6 +94,10 @@ std::optional<nlohmann::json> CollectionStore::get_collection(const std::string&
     return nlohmann::json::parse(*raw);
 }
 
+void CollectionStore::put_collection(const std::string& source, const nlohmann::json& record) {
+    redis_->set(kCollPrefix + source, record.dump());
+}
+
 void CollectionStore::close_collection(const std::string& source) {
     redis_->del(kCollPrefix + source);
     redis_->del(kCollPrefix + source + ":alive");
