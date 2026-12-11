@@ -106,7 +106,7 @@ TEST(NwdafPhaseA, AnUnsupportedAnalyticsIdIsA404NotAnEmpty200) {
     ASSERT_TRUE(wait_up(c, std::string(kNwdaf) + kAnalyticsRoot + "/context", 30s));
     sbi_core::http2::ClientRequest req;
     req.method = "GET";
-    req.url = std::string(kNwdaf) + kAnalyticsRoot + "/analytics?event-id=UE_COMMUNICATION";
+    req.url = std::string(kNwdaf) + kAnalyticsRoot + "/analytics?event-id=DN_PERFORMANCE";
     auto r = c.send(req);
     ASSERT_TRUE(r.has_value());
     EXPECT_EQ(r->status, 404) << "an analytic this NWDAF does not compute must say so";

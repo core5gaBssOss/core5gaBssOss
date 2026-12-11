@@ -8,6 +8,17 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- **NWDAF: UE_COMMUNICATION statistics for one SUPI** ([ADR-0756](docs/decisions/ADR-0756-nwdaf-ue-communication-statistics-from-the-upf-usage.md)), TS 23.288 6.7.3, on
+  Nnwdaf_AnalyticsInfo and Nnwdaf_EventsSubscription. A subscription makes the NWDAF subscribe at
+  the SMF (Nsmf_EventExposure UPF_EVENT, ADR-0662) for the UPF's per-session usage reports
+  (ADR-0661), which the UPF sends to the NWDAF directly. A communication is a run of reports whose
+  volume grew; per DNN and S-NSSAI, the NWDAF reports the average and variance of start time,
+  duration and UL/DL volume, and whether the UE communicates periodically. Statistics only: no
+  predictions, no UE groups, no per-application analytics (appIds are refused), and start and stop
+  are known to the reporting period (10 s) only.
+
 ### Fixed
 
 - **SMF sends the PDU session's DNN and S-NSSAI to the CHF on N40** ([ADR-0753](docs/decisions/ADR-0753-smf-sends-the-pdu-session-s-dnn-and-s-nssai-to-the-chf-on.md)).
