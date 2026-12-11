@@ -5,7 +5,7 @@ The project's logo kit, supplied by the maintainer on 2026-12-06 and added to th
 
 | File | Use |
 |---|---|
-| `A-horizontal-lockup.svg` / `.png` (1280 × 400) | README title image; basis of `../social-preview.png` |
+| `A-horizontal-lockup.svg` / `.png` (1280 × 400) | The PNG is the README title image (maintainer's choice, 2026-12-11); the SVG is the basis of `../social-preview.png` |
 | `A-navy.svg` / `.png` | Primary mark on the navy background |
 | `A-white-background.svg` / `.png` | Primary mark for light surfaces |
 | `A-monochrome-white.svg` / `.png` | Transparent background, for dark surfaces only |
@@ -23,6 +23,12 @@ Release 19 (5G-Advanced). 6G has no stage-3 specification yet and nothing here i
 `docs/project-context/project-name-rationale.md`, which keeps 6G out of the project's title for
 that reason. The README already states the intent to carry this architecture forward when
 Release 20 defines 6G.
+
+## The README's top
+
+On 2026-12-11 the maintainer chose the lockup PNG as the README's title image. The older hero
+diagram (`../hero-diagram.svg`) is no longer shown under it. The README keeps it as a text link with
+its description, because the README is append/update only (CLAUDE.md guardrail 10).
 
 ## `../social-preview.png`
 
