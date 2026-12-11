@@ -107,6 +107,7 @@
 #include <mutex>
 #include <netdb.h>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -132,6 +133,7 @@
 #include "qos_sustainability.hpp"
 #include "subscription_store.hpp"
 #include "training_executor.hpp"
+#include "ue_communication.hpp"
 #include "user_data_congestion.hpp"
 #include "vfl_subscription_store.hpp"
 
@@ -176,6 +178,11 @@ constexpr const char* kNsacfPduCollection = "nsacf_pdu";
 // ADR-0652: the AMF's TS 29.518 LOCATION_REPORT notifications (Namf_EventExposure, ADR-0651),
 // collected through the DCCF for every UE (anyUE) onto one timeline the UE_MOBILITY analytic reads.
 constexpr const char* kAmfSource = "amf";
+// ADR-0756: the UPF's USER_DATA_USAGE_MEASURES reports for UE_COMMUNICATION (TS 23.288 6.7.3),
+// requested per SUPI through the SMF's UPF_EVENT relay and delivered by the UPF to /ue-comm, all
+// onto one timeline. The SMF subscription held for a SUPI is the collection "smf_ue_comm:<supi>".
+constexpr const char* kUpfUeCommSource = "upf_ue_comm";
+constexpr const char* kSmfUeCommPrefix = "smf_ue_comm:";
 
 // ADR-0381: state the energy-efficiency observable gauge's callback reads on each scrape. The
 // callback is a captureless function pointer (OTel AddCallback takes void* state), so what it
@@ -362,6 +369,9 @@ struct Analytics {
     // USER_DATA_CONGESTION uses (absent: that analytic is not computed).
     std::vector<nwdaf::OamCell> oam_cells;
     std::optional<nwdaf::UserDataCongestionConfig> user_data_congestion;
+    // ADR-0756: UE_COMMUNICATION is computed only when the SMF it collects through is configured.
+    bool ue_communication = false;
+    nwdaf::UeCommunicationConfig ue_comm;
 };
 
 // One collected NRF NotificationData (TS 29.510 6.1.6.2.x) as an NF-status observation: the
@@ -722,6 +732,44 @@ compute(const std::string& event_id,
         return data;
     }
 
+    if (event_id == sbi_gen::NwdafEvent::UE_COMMUNICATION && cfg.ue_communication) {
+        // TS 23.288 6.7.3 (ADR-0756): statistics for the one SUPI from the UPF's usage reports
+        // collected over the Analytics target period. A period in the future asks for
+        // predictions (Table 6.7.3.3-2), which are not built.
+        if (nwdaf::ue_communication_target_error(target)) {
+            return data; // the callers answer 400 before computing; nothing to report here
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> items;
+        for (const auto& e : collected.events(kUpfUeCommSource, p.window_start, p.now)) {
+            items.push_back(e.event);
+        }
+        nwdaf::UeCommunicationQuery q;
+        q.supi = target->supis->front();
+        if (filter) {
+            q.dnns = filter->dnns;
+            q.snssais = filter->snssais;
+            if (filter->ueCommReqs && !filter->ueCommReqs->empty()) {
+                const auto& r = filter->ueCommReqs->front();
+                if (r.orderCriterion) {
+                    q.order_criterion = r.orderCriterion->value;
+                }
+                if (r.orderDirection) {
+                    q.order_direction = r.orderDirection->value;
+                }
+            }
+        }
+        q.from = p.from;
+        q.to = p.to;
+        q.max_objects = p.max_objects;
+        q.periodic_max_cv = cfg.ue_comm.periodic_max_cv;
+        auto comms = nwdaf::ue_communication(items, q);
+        if (!comms.empty()) {
+            data.ueComms = std::move(comms);
+        }
+        return data;
+    }
+
     if (event_id == sbi_gen::NwdafEvent::USER_DATA_CONGESTION && cfg.user_data_congestion) {
         // TS 23.288 6.8 (ADR-0743): the collected OAM cell throughput (ADR-0741) as a
         // configured congestion level, per cell and granularity period of the target period.
@@ -932,6 +980,11 @@ int main() {
     if (qos_sustainability_direction != "DL" && qos_sustainability_direction != "UL") {
         nf_config::fatal("nwdaf: qos_sustainability_direction must be DL or UL");
     }
+    std::string ue_comm_error;
+    const auto ue_comm_cfg = nwdaf::parse_ue_communication_config(config, ue_comm_error);
+    if (!ue_comm_cfg) {
+        nf_config::fatal("nwdaf: " + ue_comm_error);
+    }
     auto udc_cfg = nwdaf::parse_user_data_congestion_config(config);
     if (!udc_cfg.has_value()) {
         nf_config::fatal("nwdaf: " + udc_cfg.error());
@@ -1063,6 +1116,8 @@ int main() {
 
     Analytics analytics;
     analytics.oam_cells = oam_cells;
+    analytics.ue_communication = smf_base.has_value(); // ADR-0756: collected through that SMF
+    analytics.ue_comm = *ue_comm_cfg;
     if (oam_pm_base) { // ADR-0743: only with the OAM collection it reads
         analytics.user_data_congestion = *udc_cfg;
     }
@@ -1499,6 +1554,26 @@ int main() {
                         {sbi_core::invalid_query_param("tgt-ue", *why)});
                 }
             }
+            if (ev->second == sbi_gen::NwdafEvent::UE_COMMUNICATION) {
+                // ADR-0756: one SUPI; no Application IDs (the UPF measures per session).
+                if (const auto why = nwdaf::ue_communication_target_error(target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        *why,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param("tgt-ue", *why)});
+                }
+                if (const auto why =
+                        nwdaf::ue_communication_app_error(filter ? filter->appIds : std::nullopt)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        *why,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param("event-filter", *why)});
+                }
+            }
             if (ev->second == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE) {
                 if (const auto bad = network_perf_request_error(
                         filter ? filter->networkArea : std::nullopt, target)) {
@@ -1543,8 +1618,8 @@ int main() {
                               "' is not computed by this NWDAF (NF_LOAD, "
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
                               "UE_MOBILITY, NETWORK_PERFORMANCE, USER_DATA_CONGESTION when "
-                              "OAM collection is configured; QOS_SUSTAINABILITY on "
-                              "subscriptions)";
+                              "OAM collection is configured, UE_COMMUNICATION when an SMF is "
+                              "configured; QOS_SUSTAINABILITY on subscriptions)";
                 return sbi_core::http2::problem_response(404, "Not Found", why, std::nullopt);
             }
             analytics_counter->Add(1);
@@ -1600,6 +1675,24 @@ int main() {
                                                                       std::to_string(i) +
                                                                       "/ranUeThrouThds"),
                                                    *why)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::UE_COMMUNICATION) {
+                // ADR-0756: one SUPI, whose collection the subscription starts; no appIds.
+                const auto target_why = nwdaf::ue_communication_target_error(es.tgtUe);
+                const auto app_why = nwdaf::ue_communication_app_error(es.appIds);
+                if (target_why || app_why) {
+                    const auto& why = target_why ? *target_why : *app_why;
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        why,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(
+                            json::json_pointer("/eventSubscriptions/" + std::to_string(i) +
+                                               (target_why ? "/tgtUe" : "/appIds")),
+                            why)});
                 }
                 continue;
             }
@@ -1975,6 +2068,32 @@ int main() {
             return resp;
         },
         // ADR-0499: TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation.
+        sbi_core::http2::RouteAuth::None);
+
+    // ---- inbound: the UPF's USER_DATA_USAGE_MEASURES reports (ADR-0756) -----------------------
+    // TS 23.288 6.7.3.4 step 2f: the UPF notifies the NWDAF directly (the eventNotifyUri the SMF
+    // relayed, TS 23.502 4.15.4.5.2 step 5). Each item naming a SUPI goes onto the timeline.
+    server.add_route(
+        "POST",
+        std::string(kInboundPrefix) + "/ue-comm",
+        [&](const sbi_core::http2::Request& req) {
+            json body;
+            try {
+                body = json::parse(req.body);
+            } catch (const json::parse_error& e) {
+                return sbi_core::http2::problem_response(
+                    400, "Malformed JSON", e.what(), "INVALID_MSG_FORMAT");
+            }
+            const auto items = nwdaf::usage_items(body);
+            for (const auto& item : items) {
+                collected.append(kUpfUeCommSource, item);
+            }
+            collected_counter->Add(items.size());
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation.
         sbi_core::http2::RouteAuth::None);
 
     // ---- inbound: Nnwdaf_MLModelProvision_Notify from the MTLF (ADR-0369) -------------------
@@ -2776,6 +2895,8 @@ int main() {
                     } else if (data &&
                                ((es.event.value == sbi_gen::NwdafEvent::UE_MOBILITY &&
                                  !data->ueMobs) ||
+                                (es.event.value == sbi_gen::NwdafEvent::UE_COMMUNICATION &&
+                                 !data->ueComms) ||
                                 (es.event.value == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE &&
                                  !data->nwPerfs))) {
                         // ADR-0652: no location report for the UE in the period.
@@ -2784,6 +2905,7 @@ int main() {
                         en.failNotifyCode = fc;
                     } else if (data) {
                         en.ueMobs = data->ueMobs;
+                        en.ueComms = data->ueComms;
                         en.nwPerfs = data->nwPerfs;
                         en.nfLoadLevelInfos = data->nfLoadLevelInfos;
                         en.abnorBehavrs = data->abnorBehavrs;
@@ -2941,6 +3063,9 @@ int main() {
         if (analytics.user_data_congestion) { // ADR-0743
             nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::USER_DATA_CONGESTION);
         }
+        if (analytics.ue_communication) { // ADR-0756
+            nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::UE_COMMUNICATION);
+        }
     }
     if (is_mtlf) {
         nwdaf_info.update(mtlf.nrf_profile_info());
@@ -3014,6 +3139,109 @@ int main() {
         }
     });
 
+    // ADR-0756: per-SUPI collection for UE_COMMUNICATION (TS 23.288 6.7.3.4 step 2c). Every
+    // interval: each SUPI a stored UE_COMMUNICATION subscription targets gets one
+    // Nsmf_EventExposure UPF_EVENT subscription at the SMF (one replica, open_collection lock); a
+    // SUPI no subscription targets any more has its SMF subscription deleted. Only the replica that
+    // created an SMF subscription deletes it; one that dies leaves it behind (disclosed, as for
+    // QOS_MON).
+    std::thread ue_comm_thread([&] {
+        if (!is_anlf || !analytics.ue_communication) {
+            return;
+        }
+        std::set<std::string> held; // SUPIs whose SMF subscription this replica created
+        const auto notif_uri = self_base + std::string(kInboundPrefix) + "/ue-comm";
+        const auto smf_send = [&](const std::string& method,
+                                  const std::string& url,
+                                  const std::string& body) -> std::pair<long, std::string> {
+            const std::lock_guard<std::mutex> lock(client_mutex);
+            auto token = oauth_smf.get_bearer_token();
+            sbi_core::http2::ClientRequest req;
+            req.method = method;
+            req.url = url;
+            if (!body.empty()) {
+                req.headers.emplace("content-type", "application/json");
+                req.body = body;
+            }
+            if (token) {
+                req.headers.emplace("authorization", "Bearer " + *token);
+            }
+            auto resp = client.send(req);
+            if (!resp) {
+                return {-1, resp.error()};
+            }
+            const auto loc = resp->headers.find("location");
+            return {resp->status, loc == resp->headers.end() ? std::string{} : loc->second};
+        };
+        while (pause(static_cast<int>(analytics.ue_comm.report_period_seconds))) {
+            std::set<std::string> wanted;
+            try {
+                for (const auto& [id, sub] : store.all_subscriptions()) {
+                    for (const auto& es : sub.eventSubscriptions) {
+                        if (es.event.value == sbi_gen::NwdafEvent::UE_COMMUNICATION && es.tgtUe &&
+                            es.tgtUe->supis && es.tgtUe->supis->size() == 1) {
+                            wanted.insert(es.tgtUe->supis->front());
+                        }
+                    }
+                }
+            } catch (const std::exception& e) {
+                spdlog::error("nwdaf: UE_COMMUNICATION collection could not read subscriptions: {}",
+                              e.what());
+                continue;
+            }
+            for (const auto& supi : wanted) {
+                const auto source = std::string(kSmfUeCommPrefix) + supi;
+                if (held.count(supi) != 0 ||
+                    !collected.open_collection(source, json{{"replica", instance_id}})) {
+                    continue; // this or another replica already collects for the SUPI
+                }
+                const auto body =
+                    nwdaf::smf_usage_subscription(supi,
+                                                  "nwdaf-uecomm-" + instance_id + "-" + supi,
+                                                  notif_uri,
+                                                  analytics.ue_comm.report_period_seconds);
+                const auto [status, location] = smf_send(
+                    "POST", *smf_base + "/nsmf-event-exposure/v1/subscriptions", body.dump());
+                if (status != 201) {
+                    collected.close_collection(source); // retried on the next interval
+                    spdlog::warn("nwdaf: SMF UE_COMMUNICATION subscription for {} not accepted "
+                                 "(status {} {}), retrying",
+                                 supi,
+                                 status,
+                                 location);
+                    continue;
+                }
+                collected.put_collection(source,
+                                         json{{"replica", instance_id}, {"location", location}});
+                held.insert(supi);
+                spdlog::info(
+                    "nwdaf: collecting UE_COMMUNICATION for {} via the SMF ({})", supi, location);
+            }
+            for (auto it = held.begin(); it != held.end();) {
+                if (wanted.count(*it) != 0) {
+                    ++it;
+                    continue;
+                }
+                const auto source = std::string(kSmfUeCommPrefix) + *it;
+                const auto record = collected.get_collection(source);
+                const auto location = record ? record->value("location", std::string{}) : "";
+                if (!location.empty()) {
+                    const auto url =
+                        location.rfind("http", 0) == 0 ? location : *smf_base + location;
+                    const auto [status, unused] = smf_send("DELETE", url, "");
+                    if (status != 204 && status != 404) {
+                        spdlog::warn(
+                            "nwdaf: SMF UE_COMMUNICATION unsubscribe {} answered {}", url, status);
+                        ++it;
+                        continue; // retried on the next interval
+                    }
+                }
+                collected.close_collection(source);
+                it = held.erase(it);
+            }
+        }
+    });
+
     // ADR-0741: subscribe to the OAM's file data reporting and create the configured measurement
     // jobs (TS 23.288 6.2.3.2). One replica does it (open_collection lock), retrying until the
     // OAM answers; like the QOS_MON subscription, no takeover and no unsubscribe (disclosed).
@@ -3050,6 +3278,9 @@ int main() {
     }
     if (oam_setup_thread.joinable()) {
         oam_setup_thread.join();
+    }
+    if (ue_comm_thread.joinable()) {
+        ue_comm_thread.join();
     }
     return 0;
 }
