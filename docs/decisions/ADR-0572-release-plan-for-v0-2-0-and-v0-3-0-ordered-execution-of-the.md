@@ -349,6 +349,10 @@ That item is ADR-0755 (user-approved 2026-12-07), stacked on ADR-0754 and for th
 run's log showed UERANSIM recovering through a SERVICE REQUEST, so recovered UEs produce CDRs only
 with both.
 
+Update 2026-12-07: the v0.3.1 notes in `CHANGELOG.md` are corrected. They had said the AMF does not
+implement Service Request; it does (ADR-0656). The dead UEs' causes, ADR-0754 (#159) and ADR-0755
+(#161), are both merged on main after v0.3.1.
+
 Update 2026-12-11 (user: "v0.3.2 after NWDAF"): the next release is v0.3.2, cut after NWDAF
 UE_COMMUNICATION (ADR-0756, the third PR of the 2026-12-03 order) merges. It carries ADR-0752..0755
 too. The first UE_COMMUNICATION implementation (2026-12-07) was lost uncommitted in a reboot and was
