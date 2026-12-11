@@ -277,7 +277,9 @@ TEST(NwdafUeCommunicationSmf, ASubscriptionStartsAndItsDeletionStopsTheSmfCollec
         },
         60s))
         << "the NWDAF never subscribed at the SMF for " << supi;
-    EXPECT_EQ(smf_location.rfind("/nsmf-event-exposure/v1/subscriptions/", 0), 0U) << smf_location;
+    // The SMF's Location is absolute ({apiRoot}/nsmf-event-exposure/v1/subscriptions/{id}).
+    EXPECT_NE(smf_location.find("/nsmf-event-exposure/v1/subscriptions/"), std::string::npos)
+        << smf_location;
 
     const auto path = location->second.rfind("https://", 0) == 0
                           ? location->second.substr(location->second.find('/', 8))

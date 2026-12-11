@@ -177,10 +177,16 @@ TEST(NwdafOamCollect, CollectsFromTheRealSimulatorIntoTheOamPmTimeline) {
     }
     ASSERT_TRUE(ready) << "subscription and jobs not created at the simulator";
 
-    // Both jobs report every second: wait for records of both object classes.
+    // Both jobs report every second: wait for records of both object classes, and for the second
+    // delivery's outcome, which is counted after its records reach the store (ADR-0756: the CI run
+    // of PR #162 read the count 6 ms too early).
     bool cells = false;
     bool n3 = false;
-    for (int i = 0; i < 100 && !(cells && n3); ++i) {
+    const auto collected_twice = [&] {
+        const std::lock_guard lock(outcomes_mutex);
+        return outcomes["collected"] >= 2;
+    };
+    for (int i = 0; i < 100 && !(cells && n3 && collected_twice()); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         const auto now = std::chrono::system_clock::now();
         for (const auto& e :

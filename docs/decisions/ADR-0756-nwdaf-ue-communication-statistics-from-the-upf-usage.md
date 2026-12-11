@@ -100,6 +100,13 @@ Disclosed simplifications, stubs and non-conformance:
   The latter is the NWDAF → SMF leg ADR-0662 deferred to this PR.
 - `NwdafPhaseA.AnUnsupportedAnalyticsIdIsA404NotAnEmpty200` now asks for DN_PERFORMANCE, which is
   still not computed.
+- CI run 48751039492, build job, attempt 1 (2026-12-11): 1713 of 1715 passed.
+  - `NwdafUeCommunicationSmf.*` reached the real SMF: the NWDAF logged its subscription
+    `evtsub-1`. It failed only on the test's assumption of a relative Location; the SMF's is
+    absolute. The test now accepts an absolute Location.
+  - `NwdafOamCollect.CollectsFromTheRealSimulatorIntoTheOamPmTimeline` (ADR-0741, not changed by
+    this ADR) read the delivery count 6 ms before the second delivery was counted. It now waits for
+    the count as well. That is a test-only change.
 
 **Rejected alternatives.**
 
