@@ -9,8 +9,8 @@
 
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/title-dark.svg">
-    <img src="docs/assets/title.svg" alt="AI-Boosted 5G-Advanced Core, BSS and OSS — 3GPP Release 19"
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/A-horizontal-lockup.svg">
+    <img src="docs/assets/logo/A-horizontal-lockup.svg" alt="core5gaBssOss logo: AI-Boosted 5G-Advanced Core, BSS and OSS — 3GPP Release 19"
          width="920">
   </picture>
 </h1>
@@ -146,6 +146,15 @@ Each diagram links to the repository snapshot it describes.
 Additional architecture views.
 
 - [Release 19 coverage atlas](docs/diagrams/crystal/coverage-atlas.svg) · [PNG](docs/diagrams/crystal/coverage-atlas.png)
+
+<p align="center">
+  <a href="docs/diagrams/crystal/coverage-atlas.svg">
+    <img src="docs/diagrams/crystal/coverage-atlas.png"
+         alt="Release 19 coverage atlas: the tile and connection inventory of the architecture map — core platform, Release 19 extensions (solid tile = in the repository, dashed = pipeline) and the connection register"
+         width="100%">
+  </a>
+</p>
+
 - [SBI trust and authorization](docs/diagrams/crystal/sbi-trust-flow.svg) · [PNG](docs/diagrams/crystal/sbi-trust-flow.png)
 - [5G-AKA and UE registration](docs/diagrams/crystal/5g-aka-registration.svg) · [PNG](docs/diagrams/crystal/5g-aka-registration.png)
 

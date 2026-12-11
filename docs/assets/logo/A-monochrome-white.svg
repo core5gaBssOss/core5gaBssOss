@@ -1,0 +1,35 @@
+<?xml version="1.0" ?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" role="img" aria-labelledby="title desc">
+  <title id="title">Sovereign Core in white</title>
+  <desc id="desc">One-color white logo on transparent background.</desc>
+  <defs/>
+  <clipPath id="stepCut">
+    <path clip-rule="evenodd" d="M0 0H1200V1200H0Z M447 441 H533 V389 H601 V330 H660 V214 H745 V289 H744 V390 H652 V440 H585 V496 H447 Z"/>
+  </clipPath>
+  <g clip-path="url(#stepCut)">
+    <path d="M600,298 L943,439 L925,714 L600,970 L275,714 L257,439 Z" fill="none" stroke="#FFFFFF" stroke-width="23" stroke-linejoin="round"/>
+    <path d="M565,448 L786,495 L769,667 L597,808 L430,676 L411,505 Z" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linejoin="round"/>
+    <path d="M600 298L565 448" fill="none" stroke="#FFFFFF" stroke-width="11"/>
+    <path d="M943 439L786 495" fill="none" stroke="#FFFFFF" stroke-width="11"/>
+    <path d="M925 714L769 667" fill="none" stroke="#FFFFFF" stroke-width="11"/>
+    <path d="M600 970L597 808" fill="none" stroke="#FFFFFF" stroke-width="11"/>
+    <path d="M275 714L430 676" fill="none" stroke="#FFFFFF" stroke-width="11"/>
+    <path d="M257 439L411 505" fill="none" stroke="#FFFFFF" stroke-width="11"/>
+    <path d="M559,505 L723,537 L707,651 L596,743 L493,655 L472,549 Z" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M559 505L593 617" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+    <circle cx="559" cy="505" r="13" fill="#FFFFFF" stroke="none" stroke-width="1"/>
+    <path d="M723 537L593 617" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+    <circle cx="723" cy="537" r="13" fill="#FFFFFF" stroke="none" stroke-width="1"/>
+    <path d="M707 651L593 617" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+    <circle cx="707" cy="651" r="13" fill="#FFFFFF" stroke="none" stroke-width="1"/>
+    <path d="M596 743L593 617" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+    <circle cx="596" cy="743" r="13" fill="#FFFFFF" stroke="none" stroke-width="1"/>
+    <path d="M493 655L593 617" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+    <circle cx="493" cy="655" r="13" fill="#FFFFFF" stroke="none" stroke-width="1"/>
+    <path d="M472 549L593 617" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+    <circle cx="472" cy="549" r="13" fill="#FFFFFF" stroke="none" stroke-width="1"/>
+    <circle cx="593" cy="617" r="19" fill="#FFFFFF" stroke="none" stroke-width="4"/>
+  </g>
+  <path d="M468 469 H559 V414 H626 V355 H705" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linejoin="round"/>
+  <path d="M706 351 H720 V267 H793 M690 344 V235 H793" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linejoin="round"/>
+</svg>
