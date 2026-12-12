@@ -123,3 +123,15 @@ Disclosed simplifications, stubs and non-conformance:
   with the target period.
 - *Count the first report's volume from the subscription's `startTime`.* That is wrong: the URR
   counts from the session's start, not the subscription's.
+
+## Update 2026-12-12: compiler warnings in the collection test
+
+The v0.3.2 CI build warned four times in `tests/integration/test_nwdaf_ue_communication_collection.cpp`:
+
+- the volumes were `int` tuple elements passed as `std::uint64_t` (two `-Wsign-conversion` warnings);
+- `url_encode` iterated a `std::string` as `unsigned char`, another `-Wsign-conversion` warning;
+- the `TlsConfig` initializer left `verify` out (`-Wmissing-field-initializers`).
+
+The volumes are now `std::uint64_t`, the character is cast explicitly, and `verify` is set to `{}` (no
+extra check, as before). Test-only: no behaviour changes. Checked with a syntax-only compile with
+`-Wconversion` (no warnings left in the file); CI runs the test.
