@@ -357,3 +357,8 @@ Update 2026-12-11 (user: "v0.3.2 after NWDAF"): the next release is v0.3.2, cut 
 UE_COMMUNICATION (ADR-0756, the third PR of the 2026-12-03 order) merges. It carries ADR-0752..0755
 too. The first UE_COMMUNICATION implementation (2026-12-07) was lost uncommitted in a reboot and was
 redone.
+
+Update 2026-12-12: B11 is ADR-0762, partly closed. Versioned migrations with a runner
+(`scripts/db/migrate.py`) for the udr, adrf and charging stores, and a backup/restore procedure run
+once and measured. Still open in B11: the other PostgreSQL stores, migrations at deployment start-up,
+point-in-time recovery, scheduled backups, DR with a measured RPO/RTO, and rolling upgrades.

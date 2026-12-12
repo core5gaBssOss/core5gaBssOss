@@ -1,0 +1,36 @@
+{
+  "_comment": "ADR-0762: the ordered schema migrations of each PostgreSQL store. A store lists its migrations explicitly (files) or takes every NN-*.sql / NNNN-*.sql file of a directory in numeric order (dir). Never edit a migration once released: add a new file with a higher number. scripts/db/migrate.py applies them and records each in the store's public.schema_migrations table.",
+  "stores": {
+    "udr": {
+      "database": "udr",
+      "url_env": "MIGRATE_URL_UDR",
+      "files": [
+        {
+          "version": "0001",
+          "file": "nfs/udr/schema.postgres.sql"
+        }
+      ],
+      "dir": "deploy/db/migrations/udr"
+    },
+    "adrf": {
+      "database": "adrf",
+      "url_env": "MIGRATE_URL_ADRF",
+      "files": [
+        {
+          "version": "0001",
+          "file": "nfs/adrf/schema.sql"
+        }
+      ],
+      "dir": "deploy/db/migrations/adrf"
+    },
+    "charging": {
+      "database": "charging",
+      "url_env": "MIGRATE_URL_CHARGING",
+      "dir": "deploy/db/charging",
+      "non_transactional": [
+        "0070"
+      ],
+      "_non_transactional": "0070 calls partman.run_maintenance_proc(), which commits by itself and cannot run inside a transaction; it is applied without one and recorded after it succeeds (ADR-0762)."
+    }
+  }
+}
