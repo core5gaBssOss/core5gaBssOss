@@ -6,10 +6,16 @@
 
 namespace smf {
 
-PfcpPeer::PfcpPeer()
+PfcpPeer::PfcpPeer() : PfcpPeer(1) {}
+
+PfcpPeer::PfcpPeer(std::uint32_t first_sequence_number)
     : socket_(ioc_,
               boost::asio::ip::udp::endpoint(boost::asio::ip::udp::v4(),
-                                             pfcp_core::kSmfCpFunctionPfcpPort)) {
+                                             pfcp_core::kSmfCpFunctionPfcpPort)),
+      next_sequence_number_(first_sequence_number >= 1 &&
+                                    first_sequence_number <= kMaxSequenceNumber
+                                ? first_sequence_number
+                                : 1) {
     // SO_RCVTIMEO purely so receive_loop wakes periodically to check stop_ on shutdown -- distinct
     // from send_request_and_await_response's own T1 retry timing, which uses response_cv_'s own
     // wait_for below, not this socket-level timeout.
@@ -54,7 +60,18 @@ void PfcpPeer::set_node_report_handler(NodeReportHandler handler) {
 }
 
 std::uint32_t PfcpPeer::allocate_sequence_number() {
-    return next_sequence_number_++;
+    // ADR-0758: 1..kMaxSequenceNumber, then back to 1 (TS 29.244 7.2.2, 3 octets).
+    std::uint32_t current = next_sequence_number_.load();
+    std::uint32_t next = 0;
+    do {
+        next = current >= kMaxSequenceNumber ? 1 : current + 1;
+    } while (!next_sequence_number_.compare_exchange_weak(current, next));
+    return current;
+}
+
+std::size_t PfcpPeer::pending_response_count() {
+    const std::lock_guard<std::mutex> lock(response_mutex_);
+    return pending_responses_.size();
 }
 
 void PfcpPeer::receive_loop() {
@@ -117,6 +134,15 @@ void PfcpPeer::receive_loop() {
 
         {
             std::lock_guard<std::mutex> lock(response_mutex_);
+            // ADR-0758: keep a response only while its request is awaited. A late answer (after
+            // the caller gave up) or a stray one would otherwise stay in the map for good, and
+            // could be taken for the answer to a later request reusing the number after the wrap.
+            if (!awaited_.contains(header->sequence_number)) {
+                spdlog::debug("smf: PFCP response with sequence number {} matches no outstanding "
+                              "request, dropping",
+                              header->sequence_number);
+                continue;
+            }
             pending_responses_[header->sequence_number] =
                 PendingResponse{header->message_type, std::move(ie_bytes)};
         }
@@ -132,6 +158,26 @@ PfcpPeer::send_request_and_await_response(const boost::asio::ip::udp::endpoint& 
                                           const std::string& procedure_name) {
     constexpr int kN1Retries = 3;
     constexpr auto kT1Timeout = std::chrono::seconds(2);
+
+    // ADR-0758: from here until this function returns, a response with this sequence number is
+    // kept for this caller; anything left under the number from before is not its answer.
+    {
+        const std::lock_guard<std::mutex> lock(response_mutex_);
+        pending_responses_.erase(sequence_number);
+        awaited_.insert(sequence_number);
+    }
+    struct StopAwaiting {
+        PfcpPeer& peer;
+        std::uint32_t sequence_number;
+        StopAwaiting(PfcpPeer& p, std::uint32_t seq) : peer(p), sequence_number(seq) {}
+        StopAwaiting(const StopAwaiting&) = delete;
+        StopAwaiting& operator=(const StopAwaiting&) = delete;
+        ~StopAwaiting() {
+            const std::lock_guard<std::mutex> lock(peer.response_mutex_);
+            peer.awaited_.erase(sequence_number);
+            peer.pending_responses_.erase(sequence_number);
+        }
+    } stop_awaiting(*this, sequence_number);
 
     for (int attempt = 0; attempt < kN1Retries; ++attempt) {
         {
