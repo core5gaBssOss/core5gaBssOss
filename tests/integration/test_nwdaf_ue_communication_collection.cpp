@@ -16,6 +16,7 @@
 
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -42,6 +43,7 @@ sbi_core::http2::Client make_client() {
         .cert_path = CERTS_DIR "/hello-nf/cert.pem",
         .key_path = CERTS_DIR "/hello-nf/key.pem",
         .ca_path = CERTS_DIR "/ca/ca.crt",
+        .verify = {},
     };
     return sbi_core::http2::Client(std::move(tls));
 }
@@ -62,7 +64,8 @@ bool valkey_reachable() {
 
 std::string url_encode(const std::string& s) {
     std::string out;
-    for (const unsigned char c : s) {
+    for (const char ch : s) {
+        const auto c = static_cast<unsigned char>(ch);
         if (std::isalnum(c) != 0 || c == '-' || c == '_' || c == '.' || c == '~') {
             out += static_cast<char>(c);
         } else {
@@ -157,10 +160,11 @@ TEST_F(NwdafUeCommunicationE2e, UpfUsageReportsBecomeUeCommunicationStatistics) 
     const auto now = std::chrono::system_clock::now();
     const auto started = now - 60s;
     // Baseline, then 20 s of growth, then idle.
-    for (const auto& [at, ul, dl] : {std::tuple{now - 40s, 1000, 1000},
-                                     std::tuple{now - 30s, 1500, 3000},
-                                     std::tuple{now - 20s, 2000, 5000},
-                                     std::tuple{now - 10s, 2000, 5000}}) {
+    for (const auto& [at, ul, dl] :
+         {std::tuple{now - 40s, std::uint64_t{1000}, std::uint64_t{1000}},
+          std::tuple{now - 30s, std::uint64_t{1500}, std::uint64_t{3000}},
+          std::tuple{now - 20s, std::uint64_t{2000}, std::uint64_t{5000}},
+          std::tuple{now - 10s, std::uint64_t{2000}, std::uint64_t{5000}}}) {
         const auto posted =
             send("POST", "/nwdaf-inbound/v1/ue-comm", upf_usage(supi, at, started, ul, dl).dump());
         ASSERT_TRUE(posted.has_value());
