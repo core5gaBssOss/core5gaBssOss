@@ -8,6 +8,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- **NSSF runs with two replicas in Kubernetes** ([ADR-0763](docs/decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md)).
+  The NSSF chart takes `replicaCount` (default 1). In a kind cluster, two NSSF pods registered with
+  the NRF and were both discovered, and 45 of 45 NSSelection requests succeeded while one pod was
+  deleted. The deleted pod stays discoverable for about 35 s, because the NSSF does not deregister
+  on shutdown.
+
 ### Fixed
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
