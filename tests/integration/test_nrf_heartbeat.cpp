@@ -10,8 +10,10 @@
 #include <boost/asio/io_context.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <map>
 #include <mutex>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -170,3 +172,34 @@ TEST_F(NrfHeartbeat, AnUnreachableNrfIsAFailedHeartbeatWithoutARegistration) {
 }
 
 } // namespace
+
+// ADR-0757: an NRF lifecycle thread the NF joins before main() returns must end promptly once it is
+// asked to stop, not after its heartbeat interval (the UDR's interval is 15 s).
+TEST_F(NrfHeartbeat, AStopRequestEndsTheHeartbeatLoopWithinItsWait) {
+    ASSERT_TRUE(sbi_core::nrf::register_instance(client, reg));
+    std::stop_source stop;
+    std::atomic<bool> returned{false};
+    std::thread loop([&] {
+        sbi_core::nrf::run_heartbeats(client, reg, std::chrono::seconds(30), stop.get_token());
+        returned = true;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const auto asked = std::chrono::steady_clock::now();
+    stop.request_stop();
+    loop.join();
+    EXPECT_TRUE(returned);
+    EXPECT_LT(std::chrono::steady_clock::now() - asked, std::chrono::seconds(2));
+    // The 30 s wait was cut short: no heartbeat was sent.
+    const std::lock_guard lock(nrf.mutex_);
+    EXPECT_EQ(nrf.patches, 0);
+}
+
+TEST(NrfHeartbeatSleep, SleepUnlessStoppedReportsWhetherTheWholeDurationPassed) {
+    std::stop_source stop;
+    EXPECT_TRUE(
+        sbi_core::nrf::sleep_unless_stopped(stop.get_token(), std::chrono::milliseconds(10)));
+    stop.request_stop();
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(sbi_core::nrf::sleep_unless_stopped(stop.get_token(), std::chrono::seconds(30)));
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+}

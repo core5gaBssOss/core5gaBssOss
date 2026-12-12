@@ -4,6 +4,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 
 namespace sbi_core::nrf {
@@ -69,6 +71,24 @@ void run_heartbeats(http2::Client& client, const Registration& reg, std::chrono:
         std::this_thread::sleep_for(interval);
         static_cast<void>(heartbeat(client, reg));
     }
+}
+
+void run_heartbeats(http2::Client& client,
+                    const Registration& reg,
+                    std::chrono::seconds interval,
+                    const std::stop_token& stop) {
+    while (sleep_unless_stopped(stop, interval)) {
+        static_cast<void>(heartbeat(client, reg));
+    }
+}
+
+bool sleep_unless_stopped(const std::stop_token& stop, std::chrono::milliseconds duration) {
+    std::mutex mutex;
+    std::condition_variable_any cv;
+    std::unique_lock lock(mutex);
+    // The predicate is never true: only the timeout or a stop request ends the wait.
+    static_cast<void>(cv.wait_for(lock, stop, duration, [] { return false; }));
+    return !stop.stop_requested();
 }
 
 } // namespace sbi_core::nrf

@@ -8,6 +8,15 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Fixed
+
+- **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
+  handlers cleaned up OpenSSL (found by the v0.3.2 ASan run). It is now a `std::jthread` that is
+  stopped and joined before `main()` returns; `libs/sbi-core` gained a stop-aware
+  `run_heartbeats` and `sleep_unless_stopped`. Shutdown may wait for one in-flight NRF request.
+  The other 24 NFs still detach theirs.
+
 ## [0.3.2] - 2026-12-11
 
 A patch release on v0.3.1, targeting 3GPP Release 19 (5G-Advanced). It carries the fixes found by

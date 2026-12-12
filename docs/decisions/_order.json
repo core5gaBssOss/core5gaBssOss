@@ -650,7 +650,8 @@
   "ADR-0753-smf-sends-the-pdu-session-s-dnn-and-s-nssai-to-the-chf-on.md",
   "ADR-0754-amf-mobility-and-periodic-registration-update-and-the-tai.md",
   "ADR-0755-amf-re-activates-the-user-plane-on-a-service-request-and-a.md",
-  "ADR-0756-nwdaf-ue-communication-statistics-from-the-upf-usage.md"
+  "ADR-0756-nwdaf-ue-communication-statistics-from-the-upf-usage.md",
+  "ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
  ],
  "split_commit": "0530e4f"
 }
