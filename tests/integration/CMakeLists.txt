@@ -286,6 +286,15 @@ target_compile_definitions(nwdaf_fl_client_tests PRIVATE
     FL_PYTHON="${Python3_EXECUTABLE}")
 gtest_discover_tests(nwdaf_fl_client_tests PROPERTIES TIMEOUT 120)
 
+# ADR-0758: the SMF's PFCP sequence number wraps within 3 octets. Compiles nfs/smf's pfcp_peer.cpp
+# directly (the SMF is an executable, not a library). Binds the SMF's PFCP port 8806 and a loopback
+# stand-in UPF on an ephemeral port; no NF processes.
+add_executable(smf_pfcp_sequence_wrap_tests test_smf_pfcp_sequence_wrap.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/pfcp_peer.cpp)
+target_include_directories(smf_pfcp_sequence_wrap_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(smf_pfcp_sequence_wrap_tests PRIVATE pfcp_core sbi_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(smf_pfcp_sequence_wrap_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0476: the duplicate-JSON-member detector (no ports, no NFs).
 add_executable(sbi_json_duplicate_keys_tests test_sbi_json_duplicate_keys.cpp)
 target_link_libraries(sbi_json_duplicate_keys_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
