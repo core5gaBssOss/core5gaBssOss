@@ -38,7 +38,13 @@ add_fuzz_target(fuzz_ss7_transport SOURCES fuzz_ss7_transport.cpp LIBS ss7_core)
 # ADR-0364: X2/X3 PDU framing + BER XIRIPayload -- what the MDF2 will parse off the wire.
 add_fuzz_target(fuzz_li_x2x3 SOURCES fuzz_li_x2x3.cpp LIBS li_core)
 
-# Not yet fuzzed, real disclosed deferred item: libs/pfcp-core (N4/Sx, Phase 3) and libs/ngap-generated
-# (asn1c-generated Aligned PER, Phase "AMF/NGAP") both also decode untrusted wire bytes but are
-# out of this pass's scope -- this pass targets exactly P4.5's own protocol-translator stack
-# (Diameter/TCAP/MAP/CAP/M3UA/SCCP), not a repo-wide fuzzing sweep.
+# ADR-0761 (v0.4.0 track B9): the 5G user-plane codecs. PFCP (N4/Sx) header, IE region and IE value
+# decoders, and the UPF's N3 GTP-U parser, compiled from its own source (it depends only on its
+# header) so the harness needs no libbpf.
+add_fuzz_target(fuzz_pfcp SOURCES fuzz_pfcp.cpp LIBS pfcp_core)
+add_fuzz_target(fuzz_gtpu SOURCES fuzz_gtpu.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp)
+target_include_directories(fuzz_gtpu PRIVATE ${CMAKE_SOURCE_DIR}/nfs/upf/src)
+
+# Not yet fuzzed, real disclosed deferred item: libs/ngap-generated (asn1c-generated Aligned PER,
+# Phase "AMF/NGAP") and the NAS codecs also decode untrusted wire bytes; the PFCP message-level
+# parsers inside nfs/smf and nfs/upf (beyond pfcp-core's decoders) are not reached either.

@@ -651,7 +651,8 @@
   "ADR-0754-amf-mobility-and-periodic-registration-update-and-the-tai.md",
   "ADR-0755-amf-re-activates-the-user-plane-on-a-service-request-and-a.md",
   "ADR-0756-nwdaf-ue-communication-statistics-from-the-upf-usage.md",
-  "ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
+  "ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0761-nightly-line-coverage-and-pfcp-and-gtp-u-fuzzing-v0-4-0.md"
  ],
  "split_commit": "0530e4f"
 }

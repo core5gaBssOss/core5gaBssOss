@@ -8,6 +8,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- **Nightly line coverage, and PFCP and GTP-U fuzzing** ([ADR-0761](docs/decisions/ADR-0761-nightly-line-coverage-and-pfcp-and-gtp-u-fuzzing-v0-4-0.md)).
+  `coverage-nightly.yml` dispatches ci.yml with a gcov/gcovr coverage leg (report artifact, 30
+  days), and the fuzz nightly gains `fuzz_pfcp` and `fuzz_gtpu`. No coverage figure is measured yet.
+
 ### Fixed
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).

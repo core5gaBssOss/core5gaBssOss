@@ -14,6 +14,10 @@ on:
         description: "clang-tidy every .cpp under libs/ and nfs/ (default: files changed by the push)"
         type: boolean
         default: true
+      coverage:
+        description: "ADR-0761: add a gcov/gcovr line-coverage leg to the sanitize matrix (coverage-nightly.yml sets this)"
+        type: boolean
+        default: false
 
 # Real fix (docs/DECISIONS.md ADR-0132): this repo pushes small commits in rapid succession
 # (~15-30 min apart), each triggering a full 4-job run (build/lint/sanitize x2) that takes longer
@@ -26,7 +30,9 @@ on:
 # this is a real, standard mitigation for the evidenced pattern, not a proven root-cause fix --
 # GitHub's own external scheduling behavior is not something a workflow file can fully control.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # ADR-0761: a coverage run (coverage-nightly.yml dispatches one on main) gets its own group, so it
+  # neither cancels nor is cancelled by the push run for the same ref.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.coverage && '-coverage' || '' }}
   cancel-in-progress: true
 
 # Real fix (docs/DECISIONS.md ADR-0138): actions/checkout and actions/cache were pinned to @v4,
@@ -611,7 +617,8 @@ jobs:
       # state; one leg's infra hiccup should not discard the other's real signal.
       fail-fast: false
       matrix:
-        sanitizer: [asan-ubsan, tsan]
+        # ADR-0761: a third, coverage leg only when dispatched with coverage=true (nightly).
+        sanitizer: ${{ fromJSON(inputs.coverage && '["asan-ubsan","tsan","coverage"]' || '["asan-ubsan","tsan"]') }}
     # See the build job's identical services block comment (ADR-0054/P4.7).
     services:
       # Real PostgreSQL for tests/integration/test_udr_context_data.cpp (ADR-0068, deferred-item closure
@@ -833,6 +840,18 @@ jobs:
           -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DCMAKE_BUILD_TYPE=Debug -D5GC_ENABLE_TSAN=ON
 
+      # ADR-0761: gcc --coverage, no sanitizer; the Test step below writes the .gcda files and the
+      # Coverage report step turns them into a gcovr summary and an artifact.
+      - name: Configure (coverage)
+        if: matrix.sanitizer == 'coverage'
+        run: >
+          flock "$CI_SETUP_LOCK"
+          cmake -S . -B build -G Ninja
+          -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_FLAGS=--coverage -DCMAKE_CXX_FLAGS=--coverage
+          -DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage
+
       # Real, disclosed mitigation (docs/DECISIONS.md ADR-0163, extended by ADR-0222) for a real,
       # recurring pattern: `sanitize (asan-ubsan)` repeatedly ended in a genuine job "failure" (not
       # "cancelled") from "The runner has received a shutdown signal", consistently late in the
@@ -955,6 +974,7 @@ jobs:
           echo "NWDAF_TRAINING_PYTHON=$VENV/bin/python3" >> "$GITHUB_ENV"
 
       - name: Test
+        id: test
         # --timeout 120: defense in depth. A single spawned-NF-process crash/hang (real one hit
         # here: missing certs killed AMF on startup, which left ctest waiting its full default
         # timeout instead of failing fast, then every later test failed too from port contention
@@ -1039,6 +1059,36 @@ jobs:
           # ADR-0746: in a container on this job's network (own loopback), services via the forwarders.
           scripts/ci/run-in-job-network.sh ${{ job.services.redis.id }} $CI_SERVICE_FORWARDS -- \
             $RUN ctest --test-dir build --output-on-failure --timeout 300
+
+      # ADR-0761: line and function coverage of the project's own code (nfs/, libs/, bss/), the
+      # generated libraries (libs/*-generated, asn1c/OpenAPI output) and tests excluded. Runs even
+      # when a test failed, so a red night still reports a number; the summary names that case.
+      - name: Coverage report
+        if: always() && matrix.sanitizer == 'coverage'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/gcovr-venv"
+          "$RUNNER_TEMP/gcovr-venv/bin/pip" install -q 'gcovr>=8,<9'
+          mkdir -p coverage
+          "$RUNNER_TEMP/gcovr-venv/bin/gcovr" --root . --object-directory build \
+            --filter '^(nfs|libs|bss)/' --exclude '^libs/[a-z0-9-]*-generated/' --exclude '^tests/' \
+            --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
+            --print-summary --txt-summary \
+            --json-summary-pretty --json-summary coverage/summary.json \
+            --cobertura coverage/coverage.xml --html-details coverage/index.html \
+            | tee coverage/summary.txt
+          {
+            echo "### Line coverage (nfs/, libs/, bss/; generated libraries excluded)"
+            echo; echo '```'; tail -n 5 coverage/summary.txt; echo '```'
+            echo "Test step outcome: ${{ steps.test.outcome }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the coverage report
+        if: always() && matrix.sanitizer == 'coverage'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ github.run_id }}
+          path: coverage/
+          retention-days: 30
 
   lint:
     # ADR-0580: lint runs on the laptop runner (label 5gc-lab-small) so build/sanitize keep the lab host.
