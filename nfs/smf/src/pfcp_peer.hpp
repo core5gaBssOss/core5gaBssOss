@@ -12,6 +12,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "pfcp_core/header.hpp"
@@ -57,7 +58,13 @@ public:
     // principle, harmless in practice given how this project starts up) is simply logged and
     // dropped by the default handler.
     PfcpPeer();
+    // ADR-0758: as above, with the first sequence number given (1..kMaxSequenceNumber), so a test
+    // can start just below the 24-bit wrap.
+    explicit PfcpPeer(std::uint32_t first_sequence_number);
     ~PfcpPeer();
+
+    // TS 29.244 7.2.2: the PFCP header carries a 3-octet Sequence Number.
+    static constexpr std::uint32_t kMaxSequenceNumber = 0xFFFFFF;
 
     PfcpPeer(const PfcpPeer&) = delete;
     PfcpPeer& operator=(const PfcpPeer&) = delete;
@@ -71,7 +78,18 @@ public:
     // gets a genuinely unique value now that one shared socket serves every concurrent caller
     // (unlike the old per-call-socket code, which could safely hardcode sequence_number=1
     // everywhere since each call had its own private socket).
+    //
+    // ADR-0758: the value fits the header's 3 octets, 1..kMaxSequenceNumber, wrapping back to 1.
+    // TS 29.244 6.4 asks only that it be unique per outstanding request; 2^24 - 1 values are far
+    // more than the requests ever outstanding at once. Before ADR-0758 it was a 32-bit counter: the
+    // header kept its low 24 bits, the response came back with those, and after 2^24 requests no
+    // response matched the 32-bit value awaited -- every PFCP request timed out (the v0.3.1
+    // qualification run, after 16,777,214 requests).
     std::uint32_t allocate_sequence_number();
+
+    // Responses held for a waiting caller (ADR-0758: a response nobody waits for is dropped, so
+    // this stays bounded). For tests.
+    std::size_t pending_response_count();
 
     // Sends request_pdu to target and waits for a response matching expected_response_type +
     // sequence_number, retrying (T1=2s, N1=3 attempts per TS 29.244 §6.4 -- unchanged from the
@@ -109,6 +127,8 @@ private:
         std::vector<std::uint8_t> ie_bytes;
     };
     std::unordered_map<std::uint32_t, PendingResponse> pending_responses_;
+    // ADR-0758: sequence numbers a caller is waiting on; only their responses are kept.
+    std::unordered_set<std::uint32_t> awaited_;
 };
 
 } // namespace smf
