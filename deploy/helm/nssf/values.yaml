@@ -1,3 +1,7 @@
+# ADR-0763: 2 replicas measured in a kind cluster (registration, discovery, a pod deleted under
+# load). A deleted pod stays discoverable at the NRF for up to ~35 s (no NFDeregister on SIGTERM).
+replicaCount: 1
+
 image:
   repository: 5gc-nssf
   tag: latest
