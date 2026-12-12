@@ -32,7 +32,9 @@ its description, because the README is append/update only (CLAUDE.md guardrail 1
 
 On 2026-12-12 the maintainer said the lockup is not the logo and asked for the README's earlier top
 back for the time being: `../title.svg` (`../title-dark.svg` in dark mode) as the title and the hero
-diagram shown as an image again. The maintainer is drafting the final logo and README top.
+diagram shown as an image again. The maintainer is drafting the final logo and README top. The
+hero image is now the maintainer's `../hero-diagram-v0.3.2.png` (3200 × 2500); the earlier
+`../hero-diagram.svg` stays in the repository.
 
 ## `../social-preview.png`
 

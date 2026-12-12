@@ -16,8 +16,8 @@
 </h1>
 
 <p align="center">
-  <img src="docs/assets/hero-diagram.svg"
-       alt="Hero diagram (SVG): Sovereign AI stack: own it, trust nothing, spec in core out, sell anything, see it coming, what's next, around an AI-built 5G tower, with the promise AI-built, sovereign by design, spec-bound, human-governed" width="920">
+  <img src="docs/assets/hero-diagram-v0.3.2.png"
+       alt="Hero diagram (v0.3.2): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. Measured lab baseline: 100,000 subscribers provisioned, 10,008,711 CDRs, 0 CDR sequence gaps. v0.3.2 release status for charging, analytics and AMF. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
 </p>
 
 <p align="center">
