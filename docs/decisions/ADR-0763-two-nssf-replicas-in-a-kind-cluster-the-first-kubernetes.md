@@ -81,6 +81,9 @@ Results:
   open in A4: charts for Postgres, Valkey, Doris and Kafka; NRF/AMF state externalised; a multi-node
   run.
 - *No readiness probes.* The charts have none, so a pod is "Ready" as soon as its process starts.
-- *Chart value not rendered locally.* The `replicaCount` value in this PR differs from the one used
-  in the run (`| default 1` dropped). The rendered `replicas:` is the same for 1 and 2. CI's
-  `helm lint`/`helm template` checks the chart.
+- *Chart template differs from the run.* The template in this PR drops the `| default 1` the run
+  used. It was checked on this branch (`0ce8db1e`) with Helm v4.3.3:
+  - `helm lint deploy/helm/nssf` gave 1 chart linted, 0 failed (only the usual icon INFO line).
+  - `helm template` rendered `replicas: 1` with no values, `replicas: 2` with
+    `--set replicaCount=2`, and `replicas: 0` with `--set replicaCount=0`.
+  - The Deployment the run used rendered the same `replicas: 2`.
