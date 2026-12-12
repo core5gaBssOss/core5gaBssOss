@@ -9,15 +9,15 @@
 
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/A-horizontal-lockup.png">
-    <img src="docs/assets/logo/A-horizontal-lockup.png" alt="core5gaBssOss logo: AI-Boosted 5G-Advanced Core, BSS and OSS — 3GPP Release 19"
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/title-dark.svg">
+    <img src="docs/assets/title.svg" alt="core5gaBssOss title: AI-Boosted 5G-Advanced Core, BSS and OSS — 3GPP Release 19"
          width="920">
   </picture>
 </h1>
 
 <p align="center">
-  <a href="docs/assets/hero-diagram.svg">Hero diagram (SVG)</a>:
-       Sovereign AI stack: own it, trust nothing, spec in core out, sell anything, see it coming, what's next, around an AI-built 5G tower, with the promise AI-built, sovereign by design, spec-bound, human-governed
+  <img src="docs/assets/hero-diagram-v0.3.2.png"
+       alt="Hero diagram (v0.3.2): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. Measured lab baseline: 100,000 subscribers provisioned, 10,008,711 CDRs, 0 CDR sequence gaps. v0.3.2 release status for charging, analytics and AMF. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
 </p>
 
 <p align="center">

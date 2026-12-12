@@ -5,7 +5,7 @@ The project's logo kit, supplied by the maintainer on 2026-12-06 and added to th
 
 | File | Use |
 |---|---|
-| `A-horizontal-lockup.svg` / `.png` (1280 × 400) | The PNG is the README title image (maintainer's choice, 2026-12-11); the SVG is the basis of `../social-preview.png` |
+| `A-horizontal-lockup.svg` / `.png` (1280 × 400) | Not the logo (maintainer, 2026-12-12) and not used in the README; the SVG was the basis of `../social-preview.png` |
 | `A-navy.svg` / `.png` | Primary mark on the navy background |
 | `A-white-background.svg` / `.png` | Primary mark for light surfaces |
 | `A-monochrome-white.svg` / `.png` | Transparent background, for dark surfaces only |
@@ -29,6 +29,12 @@ Release 20 defines 6G.
 On 2026-12-11 the maintainer chose the lockup PNG as the README's title image. The older hero
 diagram (`../hero-diagram.svg`) is no longer shown under it. The README keeps it as a text link with
 its description, because the README is append/update only (CLAUDE.md guardrail 10).
+
+On 2026-12-12 the maintainer said the lockup is not the logo and asked for the README's earlier top
+back for the time being: `../title.svg` (`../title-dark.svg` in dark mode) as the title and the hero
+diagram shown as an image again. The maintainer is drafting the final logo and README top. The
+hero image is now the maintainer's `../hero-diagram-v0.3.2.png` (3200 × 2500); the earlier
+`../hero-diagram.svg` stays in the repository.
 
 ## `../social-preview.png`
 
