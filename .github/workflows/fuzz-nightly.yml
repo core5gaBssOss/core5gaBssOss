@@ -37,7 +37,7 @@ env:
 jobs:
   fuzz:
     runs-on: [self-hosted, linux, x64, 5gc-lab]
-    # Build (ccache-warm: minutes; cold: the codec libraries only) + 7 targets x budget + slack.
+    # Build (ccache-warm: minutes; cold: the codec libraries only) + 9 targets x budget + slack.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
@@ -109,7 +109,7 @@ jobs:
         run: >
           cmake --build build-fuzz -- -j"${CI_JOBS:-2}"
           fuzz_diameter fuzz_tcap_message fuzz_dialogue_portion fuzz_map_operations
-          fuzz_cap_operations fuzz_ss7_transport fuzz_li_x2x3
+          fuzz_cap_operations fuzz_ss7_transport fuzz_li_x2x3 fuzz_pfcp fuzz_gtpu
 
       # One corpus directory per target outside the workspace, so a night starts from what the
       # previous nights found. A target that finds a crash writes crash-*/oom-*/timeout-* into
@@ -120,7 +120,7 @@ jobs:
           rm -rf fuzz-artifacts && mkdir -p fuzz-artifacts
           failed=0
           for t in fuzz_diameter fuzz_tcap_message fuzz_dialogue_portion fuzz_map_operations \
-                   fuzz_cap_operations fuzz_ss7_transport fuzz_li_x2x3; do
+                   fuzz_cap_operations fuzz_ss7_transport fuzz_li_x2x3 fuzz_pfcp fuzz_gtpu; do
             mkdir -p "$corpus_root/$t" "fuzz-artifacts/$t"
             echo "::group::$t (${SECONDS_PER_TARGET}s)"
             # `timeout` is the runner's guard against a target that hangs outside libFuzzer's own

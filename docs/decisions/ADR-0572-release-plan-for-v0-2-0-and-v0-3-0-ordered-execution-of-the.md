@@ -357,3 +357,8 @@ Update 2026-12-11 (user: "v0.3.2 after NWDAF"): the next release is v0.3.2, cut 
 UE_COMMUNICATION (ADR-0756, the third PR of the 2026-12-03 order) merges. It carries ADR-0752..0755
 too. The first UE_COMMUNICATION implementation (2026-12-07) was lost uncommitted in a reboot and was
 redone.
+
+Update 2026-12-12 (user: "move to next phase build", v0.4.0 tracks B9, B11, A4 and small fixes
+approved): B9 is ADR-0761 -- a nightly gcov/gcovr coverage leg of ci.yml, and PFCP and GTP-U
+harnesses in the fuzz nightly. B11 (schema migrations, backup/restore) and A4 (a kind cluster with
+two NSSF replicas) follow as their own PRs and ADRs.

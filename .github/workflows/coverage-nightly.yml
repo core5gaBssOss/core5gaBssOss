@@ -1,0 +1,26 @@
+# ADR-0761 (track B9 of ADR-0572's v0.4.0 plan): a nightly line-coverage measurement of main.
+# It dispatches ci.yml with coverage=true rather than copying ci.yml's service containers and test
+# setup: the run's sanitize job gains a third, gcc --coverage leg whose ctest writes the .gcda
+# files, and its "Coverage report" step publishes a gcovr summary and an artifact. ci.yml gives a
+# coverage run its own concurrency group, so it neither cancels nor is cancelled by a push run.
+name: coverage-nightly
+
+on:
+  schedule:
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch ci.yml on main with the coverage leg
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ci.yml --ref main -f coverage=true -f full_lint=false
