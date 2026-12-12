@@ -8,6 +8,20 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- **Versioned schema migrations and a tested backup/restore for PostgreSQL** ([ADR-0762](docs/decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md)).
+  `scripts/db/migrate.py` (`status`, `up`, `baseline`) applies the migrations listed in
+  `deploy/db/migrations.json` for the udr, adrf and charging stores and records them in
+  `schema_migrations`. The procedure is in `docs/operations/schema-migrations-and-backup.md`, with
+  one measured dump and restore. Not wired into compose or Helm start-up yet.
+
+- **NSSF runs with two replicas in Kubernetes** ([ADR-0763](docs/decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md)).
+  The NSSF chart takes `replicaCount` (default 1). In a kind cluster, two NSSF pods registered with
+  the NRF and were both discovered, and 45 of 45 NSSelection requests succeeded while one pod was
+  deleted. The deleted pod stays discoverable for about 35 s, because the NSSF does not deregister
+  on shutdown.
+
 ### Fixed
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
@@ -21,7 +35,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   matched and every Session Modification timed out -- the cause of the v0.3.1 qualification run's
   drop from 176 to 10.6 CDR/s after 16,777,214 requests. It now wraps 1..0xFFFFFF (TS 29.244
   7.2.2), and a response is kept only while its request is waiting for it. The UPF's own counter
-  is unchanged (it does not wait for matched responses).
+  wraps the same way (ADR-0759, below).
+- **UPF PFCP sequence number wraps within its 3 octets** ([ADR-0759](docs/decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md)).
+  The Sx Session Report Request's Sequence Number was a 32-bit counter that the header cut to 24
+  bits. It now wraps 1..0xFFFFFF, as the SMF's does (ADR-0758). The UPF does not match Session
+  Report Responses yet, so this changed no observed behaviour; it removes a latent mismatch.
 
 ## [0.3.2] - 2026-12-11
 
