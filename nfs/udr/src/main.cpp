@@ -914,8 +914,11 @@ void notify_group_id_map_change(udr::NfGroupIdSubscriptionStore& nf_group_id_sub
 }
 
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as
-// nfs/amf/src/main.cpp's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019).
-void run_nrf_lifecycle(const std::string& udr_instance_id,
+// nfs/amf/src/main.cpp's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019). The thread is a
+// std::jthread that main() stops and joins before it returns (ADR-0757): detached, it could still
+// be inside OpenSSL while the exit handlers freed OpenSSL's locks, and the UDR crashed at SIGTERM.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& udr_instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4) {
     sbi_core::http2::TlsConfig client_tls{
@@ -932,7 +935,9 @@ void run_nrf_lifecycle(const std::string& udr_instance_id,
         if (http_client.send(probe).has_value()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
     }
 
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
@@ -949,7 +954,7 @@ void run_nrf_lifecycle(const std::string& udr_instance_id,
         {"heartBeatTimer", kHeartbeatSeconds},
     };
 
-    while (true) {
+    while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + udr_instance_id;
@@ -967,7 +972,9 @@ void run_nrf_lifecycle(const std::string& udr_instance_id,
             break;
         }
         spdlog::warn("udr: NRF registration attempt failed, retrying in 5s");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
 
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
@@ -977,7 +984,8 @@ void run_nrf_lifecycle(const std::string& udr_instance_id,
                                    .profile = profile,
                                    .log_name = "udr",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(kHeartbeatSeconds / 2));
+                                  std::chrono::seconds(kHeartbeatSeconds / 2),
+                                  stop);
 }
 
 // ADR-0564 (REVIEW-5ae0ef1 SUS-02): a create the subscription quota refused. TS 29.504 table
@@ -8794,7 +8802,8 @@ int main() {
                          return sbi_core::http2::Response::json(200, data->dump());
                      });
 
-    std::thread(run_nrf_lifecycle, udr_instance_id, nrf_base_url, profile_ipv4).detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, udr_instance_id, nrf_base_url, profile_ipv4);
 
     // --- ADR-0253: Nudr_DataRepository `application-data` traffic-influence family ---
     // Paths taken from TS29504_Nudr_DR.yaml (which $refs TS29519_Application_Data.yaml, where the

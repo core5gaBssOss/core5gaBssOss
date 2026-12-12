@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <functional>
+#include <stop_token>
 #include <string>
 
 // The NF side of the NRF heart-beat (TS 29.510 5.2.2.3.2), shared by every NF's NRF lifecycle
@@ -52,5 +53,18 @@ HeartbeatResult heartbeat(http2::Client& client, const Registration& reg);
 // heartbeat() every `interval`, for the life of the process.
 [[noreturn]] void
 run_heartbeats(http2::Client& client, const Registration& reg, std::chrono::seconds interval);
+
+// heartbeat() every `interval` until `stop` is requested; returns within the wait once it is (a
+// heartbeat already in flight completes first). For an NRF lifecycle thread that the NF joins
+// before main() returns, so no thread is inside OpenSSL while the process's exit handlers clean it
+// up (ADR-0757: the UDR crashed in OpenSSL at SIGTERM from its detached lifecycle thread).
+void run_heartbeats(http2::Client& client,
+                    const Registration& reg,
+                    std::chrono::seconds interval,
+                    const std::stop_token& stop);
+
+// Sleeps for `duration` unless `stop` is requested first. True if the whole duration passed, false
+// once stop is requested (at once if it already was).
+bool sleep_unless_stopped(const std::stop_token& stop, std::chrono::milliseconds duration);
 
 } // namespace sbi_core::nrf
