@@ -655,6 +655,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0755](decisions/ADR-0755-amf-re-activates-the-user-plane-on-a-service-request-and-a.md) AMF re-activates the user plane on a Service Request and a registration update, and deactivates it on AN release
 - [0756](decisions/ADR-0756-nwdaf-ue-communication-statistics-from-the-upf-usage.md) NWDAF UE_COMMUNICATION statistics from the UPF usage reports collected per SUPI through the SMF
 - [0757](decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The UDR stops and joins its NRF lifecycle thread before it exits
+- [0760](decisions/ADR-0760-reject-every-ai-tool-s-co-author-trailer-not-only-claude-s.md) Reject every AI tool's co-author trailer, not only Claude's
 - [0758](decisions/ADR-0758-the-smf-s-pfcp-sequence-number-wraps-within-its-three-octets.md) The SMF's PFCP sequence number wraps within its three octets
 - [0762](decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md) Versioned schema migrations and a tested backup and restore for the PostgreSQL stores (v0.4.0 track B11)
 - [0763](decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md) Two NSSF replicas in a kind cluster: the first Kubernetes run (v0.4.0 track A4, step 1)

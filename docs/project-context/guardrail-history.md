@@ -23,6 +23,11 @@ layers.
    `835081c`, and the `attribution-check` job is the only layer that can even see it, after the
    fact.
 
+   Since ADR-0760 (2026-12-12) the hook and the `attribution-check` range scan also reject a
+   co-author or "Generated with" line naming Codex, OpenAI, ChatGPT, Copilot or Gemini. Three
+   squash-merges on main (#156-#158, 2026-12-06/07) carried `Co-authored-by: Codex`, which made
+   GitHub list Codex as a contributor; the maintainer force-pushed a rewritten main without those three lines on 2026-12-12 (`a3ccd79c` -> `00c85bad`, no file changed), and the CI full-history scan now checks the same list.
+
 From CLAUDE.md "Session start":
 
 Before the first commit of the session: never add a `Co-Authored-By: Claude...`, `Claude-Session:`,

@@ -13,10 +13,17 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP
 sequence number (ADR-0758), which wrapped wrongly after 2^24 requests and stopped the v0.3.1
 qualification run's charging at 16,777,214 PFCP requests. The UPF's counter gets the same fix
-(ADR-0759), and the UDR no longer crashes in OpenSSL at shutdown (ADR-0757). It also carries the
-first v0.4.0 work: versioned schema migrations with a tested backup/restore (ADR-0762), and the
-NSSF chart's replica count, run with two replicas in a kind cluster (ADR-0763). The qualification
-run of v0.3.2 with the SMF fix had not yet crossed 2^24 PFCP requests when this version was set.
+(ADR-0759), and the UDR no longer crashes in OpenSSL at shutdown (ADR-0757). The commit hook and
+CI now reject every AI tool's co-author trailer (ADR-0760). It also carries the first v0.4.0 work:
+versioned schema migrations with a tested backup/restore (ADR-0762), and the NSSF chart's replica
+count, run with two replicas in a kind cluster (ADR-0763). The qualification run of v0.3.2 with the
+SMF fix had not yet crossed 2^24 PFCP requests when this version was set.
+
+### Changed
+
+- **Commit hook and CI reject every AI tool's co-author trailer** ([ADR-0760](docs/decisions/ADR-0760-reject-every-ai-tool-s-co-author-trailer-not-only-claude-s.md)).
+  `.githooks/commit-msg` and the `attribution-check` job now reject Codex, OpenAI, ChatGPT, Copilot
+  and Gemini co-author and "Generated with" lines as well as Claude's.
 
 ### Added
 
