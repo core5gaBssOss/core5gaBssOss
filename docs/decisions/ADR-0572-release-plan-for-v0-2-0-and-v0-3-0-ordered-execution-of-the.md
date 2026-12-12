@@ -357,3 +357,9 @@ Update 2026-12-11 (user: "v0.3.2 after NWDAF"): the next release is v0.3.2, cut 
 UE_COMMUNICATION (ADR-0756, the third PR of the 2026-12-03 order) merges. It carries ADR-0752..0755
 too. The first UE_COMMUNICATION implementation (2026-12-07) was lost uncommitted in a reboot and was
 redone.
+
+Update 2026-12-12: A4 step 1 is ADR-0763. The first Kubernetes run (kind, one node) had NRF ×1 and
+NSSF ×2: both NSSF instances registered and were discovered, and the service held through a pod
+kill (45/45 requests 200). The deleted instance stayed discoverable for 33.5 s, because the NSSF
+sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF state externalised,
+readiness probes, and a multi-node run.
