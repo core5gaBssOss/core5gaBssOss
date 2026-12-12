@@ -105,6 +105,7 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/pfd_ies.hpp"
 #include "pfcp_core/session_ies.hpp"
+#include "pfcp_sequence.hpp"
 #include "sdf_classifier.hpp"
 #include "usage_exposure.hpp"
 
@@ -2280,6 +2281,7 @@ int main() {
     // a real, node-level counter, deliberately NOT the same value as UR-SEQN (TeidSessionStore's
     // per-URR counter): the two are different real fields with different scopes/lifetimes in the
     // spec, and conflating them was considered and rejected while writing this.
+    // Wraps within the 3-octet field (TS 29.244 7.2.2.3, ADR-0759).
     std::atomic<std::uint32_t> next_pfcp_sequence_number{1};
 
     // ADR-0745: `sdf_urr_id` is set for an SDF URR's crossing; the session URR's otherwise.
@@ -2332,7 +2334,7 @@ int main() {
         // session's Establishment Request.
         header.has_seid = true;
         header.seid = session.cp_seid;
-        header.sequence_number = next_pfcp_sequence_number.fetch_add(1);
+        header.sequence_number = upf::allocate_pfcp_sequence_number(next_pfcp_sequence_number);
 
         auto bytes = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
         bytes.insert(bytes.end(), ies.begin(), ies.end());

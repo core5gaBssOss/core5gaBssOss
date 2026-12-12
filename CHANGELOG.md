@@ -16,6 +16,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   stopped and joined before `main()` returns; `libs/sbi-core` gained a stop-aware
   `run_heartbeats` and `sleep_unless_stopped`. Shutdown may wait for one in-flight NRF request.
   The other 24 NFs still detach theirs.
+- **UPF PFCP sequence number wraps within its 3 octets** ([ADR-0759](docs/decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md)).
+  The Sx Session Report Request's Sequence Number was a 32-bit counter that the header cut to 24
+  bits. It now wraps 1..0xFFFFFF, as the SMF's does (ADR-0758). The UPF does not match Session
+  Report Responses yet, so this changed no observed behaviour; it removes a latent mismatch.
 
 ## [0.3.2] - 2026-12-11
 
