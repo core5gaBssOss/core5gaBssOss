@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Versioned schema migrations and a tested backup/restore for PostgreSQL** ([ADR-0762](docs/decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md)).
+  `scripts/db/migrate.py` (`status`, `up`, `baseline`) applies the migrations listed in
+  `deploy/db/migrations.json` for the udr, adrf and charging stores and records them in
+  `schema_migrations`. The procedure is in `docs/operations/schema-migrations-and-backup.md`, with
+  one measured dump and restore. Not wired into compose or Helm start-up yet.
+
 - **NSSF runs with two replicas in Kubernetes** ([ADR-0763](docs/decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md)).
   The NSSF chart takes `replicaCount` (default 1). In a kind cluster, two NSSF pods registered with
   the NRF and were both discovered, and 45 of 45 NSSelection requests succeeded while one pod was
