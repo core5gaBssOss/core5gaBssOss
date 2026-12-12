@@ -60,3 +60,9 @@ AKA); `spawn_guard.hpp` gained `wait_tcp_listening`. Verified locally 2026-09-25
 `udr_amf_context` row); AmfNgapTestGnb 10/10, including real UE registration and PDU session
 establishment through AMF -> AUSF -> UDM -> UDR.
 
+
+Update 2026-12-12: `test_udm_ueau_gap_closure_214.cpp` waited only for the UDR to listen on 7781, not
+for its NFRegister. The UDM gets its nudr-dr token only once a UDR is registered (ADR-0499), so in
+the v0.3.2 ASan run `GenerateGbaAvProducesRealN3GAkaVector` asked the UDM 2 ms early and got 503
+"UDR unavailable". `spawn_nrf_udm` now also waits (up to ~10 s) until NRF discovery finds a UDR.
+Test-only; verified by a syntax-only compile here and by CI.
