@@ -22,8 +22,11 @@ PfcpPeer::PfcpPeer(std::uint32_t first_sequence_number)
     constexpr timeval kPollTimeout{.tv_sec = 1, .tv_usec = 0};
     setsockopt(
         socket_.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &kPollTimeout, sizeof(kPollTimeout));
-    receive_thread_ = std::thread(&PfcpPeer::receive_loop, this);
+    // Log before the receive thread starts: the first spdlog call creates the default logger, and
+    // the receive thread logs too (a stray datagram logs at once). TSan found the two racing on a
+    // fresh process (ADR-0758 CI, 2026-12-12).
     spdlog::info("smf: PFCP peer listening on 0.0.0.0:{}", pfcp_core::kSmfCpFunctionPfcpPort);
+    receive_thread_ = std::thread(&PfcpPeer::receive_loop, this);
 }
 
 PfcpPeer::~PfcpPeer() {

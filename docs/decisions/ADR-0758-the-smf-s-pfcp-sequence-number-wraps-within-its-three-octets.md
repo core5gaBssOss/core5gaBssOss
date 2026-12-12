@@ -65,3 +65,12 @@ passed. With the old counter put back into the same build, the first two failed 
 allocation test got 16777216 and 16777217 instead of 1 and 2. In the round-trip test, "request 2
 with sequence number 16777216 got no response" and request 3 the same, after 12 s of T1 retries.
 That is the v0.3.1 failure in miniature. CI runs the target, ASan/UBSan and TSan included.
+
+CI, first run (2026-12-12): build 1,721/1,721 passed, these three included. TSan failed
+`AResponseNobodyAwaitsIsNotKept` with a data race in `spdlog::logger::should_log`: the
+`PfcpPeer` constructor started its receive thread and then made the process's first spdlog call,
+which creates the default logger, while the thread was already logging the test's stray datagram.
+The constructor now logs before it starts the thread. Reproduced locally with a g++ `-fsanitize=thread` build of the test:
+before the change, the race report came in 8 of 8 runs of that test alone; after it, in 0 of 20
+(and 0 of 8 runs of all three tests). The race could only bite a process whose first
+log line comes from `PfcpPeer`, which the SMF binary never is.
