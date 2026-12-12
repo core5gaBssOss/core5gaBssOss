@@ -1,0 +1,5 @@
+# udr migrations after 0001
+
+Migration 0001 of the `udr` store is its original schema file (see `deploy/db/migrations.json`).
+Every later change goes here as `NNNN-short-name.sql`, numbered above 0001, and is applied by
+`scripts/db/migrate.py up --store udr` (ADR-0762). A released migration is never edited.

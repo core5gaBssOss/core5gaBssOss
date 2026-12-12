@@ -1134,6 +1134,9 @@ jobs:
           python3 scripts/check_no_restricted.py
           python3 tools/sage-import/test_sage_import.py
 
+      - name: Schema migration runner unit tests (ADR-0762)
+        run: python3 scripts/db/test_migrate.py
+
       # ADR-0745: the voice E2E kit's RTP-like generator (framing, 20 ms pacing, loopback echo).
       - name: Voice test kit tools
         run: python3 tools/voice-rtp/test_rtp_voice.py

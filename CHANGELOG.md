@@ -8,6 +8,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- **Versioned schema migrations and a tested backup/restore for PostgreSQL** ([ADR-0762](docs/decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md)).
+  `scripts/db/migrate.py` (`status`, `up`, `baseline`) applies the migrations listed in
+  `deploy/db/migrations.json` for the udr, adrf and charging stores and records them in
+  `schema_migrations`. The procedure is in `docs/operations/schema-migrations-and-backup.md`, with
+  one measured dump and restore. Not wired into compose or Helm start-up yet.
+
 ### Fixed
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
