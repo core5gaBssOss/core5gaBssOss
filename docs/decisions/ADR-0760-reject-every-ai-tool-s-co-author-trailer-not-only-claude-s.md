@@ -16,11 +16,11 @@ pattern did not name the tool.
   Copilot or Gemini. They also reject a "Generated with" line naming Claude Code, Codex, ChatGPT,
   Copilot or Gemini. A human co-author, and a message that merely mentions one of these words
   (e.g. "docs: fix the codex diagram label"), still pass.
-- The full-history scan stays Claude-only until main is rewritten; otherwise it would fail every
-  run on the three existing trailers. Main's rewrite drops only those three trailer lines, with
-  every commit's tree verified identical. The maintainer force-pushes it, because the "Protect main"
-  ruleset forbids force-push and has no bypass actor. The follow-up then extends the full-history
-  scan to the same list.
+- Main is rewritten to drop only those three trailer lines: the same 17 commits from #156 on, each
+  commit's tree, author and date verified identical, and raw messages identical apart from the
+  removed line. The maintainer force-pushed it on 2026-12-12 (`a3ccd79c` -> `00c85bad`), turning
+  the "Protect main" ruleset off for the push and back on (it has no bypass actor). The full-history
+  scan then takes the same list as the range scan.
 
 **Rejected alternatives.**
 - *Only rewrite history.* ADR-0485 shows this fails on its own: a cleanup around 2026-09-10 removed
@@ -37,7 +37,7 @@ pattern did not name the tool.
   checks.
 - GitHub may cache the contributor list for some time after the rewrite.
 
-**Verified.** The hook, run locally on six messages, rejected `Co-authored-by: Codex
+**Verified.** After the force-push, `git log origin/main --format=%B | grep -ci "co-authored-by: codex"` printed 0, and `git diff a3ccd79c 00c85bad` listed no file. The hook, run locally on six messages, rejected `Co-authored-by: Codex
 <codex@openai.com>`, `co-authored-by: GitHub Copilot <...>`, `Generated with Codex` and
 `Co-Authored-By: Claude <noreply@anthropic.com>`, and passed `docs: fix the codex diagram label`
 and `Co-authored-by: Jane Doe <jane@example.com>`. The CI job uses the same pattern string; its run
