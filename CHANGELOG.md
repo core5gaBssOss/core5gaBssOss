@@ -8,6 +8,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Changed
+
+- **Commit hook and CI reject every AI tool's co-author trailer** ([ADR-0760](docs/decisions/ADR-0760-reject-every-ai-tool-s-co-author-trailer-not-only-claude-s.md)).
+  `.githooks/commit-msg` and the `attribution-check` job now reject Codex, OpenAI, ChatGPT, Copilot
+  and Gemini co-author and "Generated with" lines as well as Claude's.
+
 ### Fixed
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).

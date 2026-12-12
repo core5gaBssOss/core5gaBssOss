@@ -132,7 +132,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          pattern='Co-[Aa]uthored-[Bb]y:.*([Cc]laude|[Aa]nthropic)|Claude-Session:|Generated[[:space:]]+with[[:space:]]+\[?Claude[[:space:]]+Code\]?'
+          pattern='[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:.*([Cc]laude|[Aa]nthropic|[Cc]odex|[Oo]pen[Aa][Ii]|[Cc]hat[Gg][Pp][Tt]|[Cc]opilot|[Gg]emini)|Claude-Session:|Generated[[:space:]]+with[[:space:]]+\[?(Claude[[:space:]]+Code|Codex|ChatGPT|Copilot|Gemini)\]?'
           fail=0
           if [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ] \
              && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
@@ -156,6 +156,9 @@ jobs:
       # `Claude-Session:` lines survived a history rewrite unnoticed. Scan the whole history too.
       - name: Scan full history for AI attribution trailers
         run: |
+          # ADR-0760: still Claude-only here. The range scan above also rejects Codex, OpenAI,
+          # ChatGPT, Copilot and Gemini; this full-history scan takes the same list once main's 3
+          # "Co-authored-by: Codex" commits (#156-#158) are rewritten by the maintainer.
           pattern='co-authored-by:.*(claude|anthropic)|claude-session:|generated[[:space:]]+with[[:space:]]+\[?claude[[:space:]]+code'
           bad=$(git log --format='%H %B' HEAD | grep -ciE "$pattern" || true)
           if [ "$bad" != "0" ]; then
