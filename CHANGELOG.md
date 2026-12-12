@@ -8,6 +8,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-11
+
+A patch release on v0.3.1, targeting 3GPP Release 19 (5G-Advanced). It carries the fixes found by
+the v0.3.0 and v0.3.1 qualification runs (ADR-0744) -- CHF rating, the SMF's N40 DNN and S-NSSAI,
+the AMF's registration update and user-plane re-activation -- and the NWDAF's UE_COMMUNICATION
+statistics. The AMF's user-plane re-activation (ADR-0755) is not yet verified with UERANSIM; the
+v0.3.2 qualification run is to measure it.
+
 ### Added
 
 - **NWDAF: UE_COMMUNICATION statistics for one SUPI** ([ADR-0756](docs/decisions/ADR-0756-nwdaf-ue-communication-statistics-from-the-upf-usage.md)), TS 23.288 6.7.3, on
@@ -832,7 +840,8 @@ and is **not deployable in production yet** (see
 - GitHub private vulnerability reporting, code scanning (CodeQL), Dependabot alerts and secret
   scanning with push protection are enabled ([`.github/SECURITY.md`](.github/SECURITY.md)).
 
-[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.1.0...v0.2.0
