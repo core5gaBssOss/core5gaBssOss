@@ -36,9 +36,25 @@ measured, so no coverage figure can be quoted.
   dependencies through vcpkg. gcc and gcov reuse the toolchain and vcpkg cache the CI already has.
 
 **Disclosed.**
-- No coverage number exists yet. The first nightly produces it, and it will be quoted only from
-  that artifact. The one-off local coverage build on the MASTERMIND-007 laptop (in progress on 2026-12-12)
-  is a separate measurement.
+- No CI coverage number exists yet; the first nightly produces it. A one-off local baseline was
+  measured on MASTERMIND-007 on 2026-12-12. It measures less than CI would, because services were
+  missing.
+  - Setup: main `a3ccd79c` (same tree as `00c85bad`), Debug, gcc 15.2 `--coverage`, without
+    `-fprofile-update=atomic`.
+  - Services: Postgres ×3 (the charging database built as CI does) and Valkey. No Doris, Kafka, LI
+    Postgres or NWDAF training sidecar.
+  - Tests: `ctest -j1` with the 21 Doris-backed tests excluded by name. 1,603 of 1,696 passed and 39
+    were skipped.
+    - The 54 that did not pass all trace to missing services: the CHF (16), NWDAF (21) and ADRF (14)
+      exit at start-up without Doris; one needs pyyaml; one needs Valkey on CI's port.
+    - One more was a load flake that passed when re-run alone.
+  - gcovr 8.9, same filters as this ADR:
+    - lines 58.0% (59,900 of 103,296), functions 57.9% (6,081 of 10,500), branches 28.9%;
+    - `nfs/` 59.8% of lines, `libs/` 52.8%, `bss/` 89.3%;
+    - lowest: `nfs/li-admf` 25% (no LI Postgres), `libs/sbi-core` 32%, `nfs/chf` and `nfs/nwdaf`
+      34% (no Doris).
+  - gcov reported negative hit counts in 4 files: counter races in multithreaded code. The CI leg
+    therefore adds `-fprofile-update=atomic`.
 - Coverage counts only what ctest exercises. Tests skipped for a missing datastore or numpy (e.g.
   `nwdaf_fl_python_tests`) lower it.
 - A push to main does not cancel a nightly coverage run, but the coverage leg still needs the

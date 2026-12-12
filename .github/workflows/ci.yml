@@ -841,7 +841,9 @@ jobs:
           -DCMAKE_BUILD_TYPE=Debug -D5GC_ENABLE_TSAN=ON
 
       # ADR-0761: gcc --coverage, no sanitizer; the Test step below writes the .gcda files and the
-      # Coverage report step turns them into a gcovr summary and an artifact.
+      # Coverage report step turns them into a gcovr summary and an artifact. -fprofile-update=atomic:
+      # without it, multithreaded NF code raced its counters (negative hit counts in 4 files in the
+      # first local measurement, which gcovr then zeroes).
       - name: Configure (coverage)
         if: matrix.sanitizer == 'coverage'
         run: >
@@ -849,7 +851,8 @@ jobs:
           cmake -S . -B build -G Ninja
           -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DCMAKE_BUILD_TYPE=Debug
-          -DCMAKE_C_FLAGS=--coverage -DCMAKE_CXX_FLAGS=--coverage
+          "-DCMAKE_C_FLAGS=--coverage -fprofile-update=atomic"
+          "-DCMAKE_CXX_FLAGS=--coverage -fprofile-update=atomic"
           -DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage
 
       # Real, disclosed mitigation (docs/DECISIONS.md ADR-0163, extended by ADR-0222) for a real,
