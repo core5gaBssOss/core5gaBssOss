@@ -16,6 +16,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   `schema_migrations`. The procedure is in `docs/operations/schema-migrations-and-backup.md`, with
   one measured dump and restore. Not wired into compose or Helm start-up yet.
 
+- **NSSF runs with two replicas in Kubernetes** ([ADR-0763](docs/decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md)).
+  The NSSF chart takes `replicaCount` (default 1). In a kind cluster, two NSSF pods registered with
+  the NRF and were both discovered, and 45 of 45 NSSelection requests succeeded while one pod was
+  deleted. The deleted pod stays discoverable for about 35 s, because the NSSF does not deregister
+  on shutdown.
+
 ### Fixed
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
@@ -24,6 +30,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   stopped and joined before `main()` returns; `libs/sbi-core` gained a stop-aware
   `run_heartbeats` and `sleep_unless_stopped`. Shutdown may wait for one in-flight NRF request.
   The other 24 NFs still detach theirs.
+- **UPF PFCP sequence number wraps within its 3 octets** ([ADR-0759](docs/decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md)).
+  The Sx Session Report Request's Sequence Number was a 32-bit counter that the header cut to 24
+  bits. It now wraps 1..0xFFFFFF, as the SMF's does (ADR-0758). The UPF does not match Session
+  Report Responses yet, so this changed no observed behaviour; it removes a latent mismatch.
 
 ## [0.3.2] - 2026-12-11
 

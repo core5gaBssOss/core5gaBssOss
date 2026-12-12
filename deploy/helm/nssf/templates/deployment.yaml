@@ -6,8 +6,9 @@ metadata:
     app.kubernetes.io/name: nssf
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
-  # Single replica: running more than one has not been verified for this NF in a cluster.
-  replicas: 1
+  # ADR-0763: verified with 2 replicas in a kind cluster. Each pod registers with the NRF under its
+  # own nfInstanceId and pod IP; the NSSF keeps no state across requests.
+  replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
       app.kubernetes.io/name: nssf
