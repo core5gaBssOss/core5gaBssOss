@@ -5,7 +5,7 @@ if(POLICY CMP0167)
 endif()
 
 project(5gc-r19
-    VERSION 0.3.1
+    VERSION 0.3.2
     DESCRIPTION "5G Advanced Core and Charging R-19"
     LANGUAGES CXX C
 )
