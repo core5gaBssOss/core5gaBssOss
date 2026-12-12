@@ -42,3 +42,13 @@ pattern did not name the tool.
 `Co-Authored-By: Claude <noreply@anthropic.com>`, and passed `docs: fix the codex diagram label`
 and `Co-authored-by: Jane Doe <jane@example.com>`. The CI job uses the same pattern string; its run
 on this PR is in the PR.
+
+**Update 2026-12-12 (maintainer-approved: "force push yes").** The two release tags whose history
+still reached the old commits were force-moved to their rewritten twins on main. Each twin has an
+identical tree, and each tag keeps its original message, tagger and date:
+- `v0.3.1`: `03d19454` → `fbeb99aa`
+- `v0.3.2`: `f8f51b3a` → `32d51f1b`
+
+The GitHub Releases stayed attached and published. No tag now reaches a commit with an AI co-author
+trailer. GitHub's cached contributor list, and the pull-request refs of #156–#158, can only be
+refreshed or removed by GitHub Support.
