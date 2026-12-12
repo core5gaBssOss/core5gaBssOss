@@ -69,6 +69,38 @@ struct Duo {
     nf_test::SpawnedProcess udr;
 };
 
+// Waits (up to ~10 s) until NRF discovery finds a registered UDR. The UDM gets its nudr-dr token
+// only then (ADR-0499); before it, the UDM answers 503 "UDR unavailable". Listening on 7781 is not
+// enough: in the v0.3.2 ASan run the UDM was asked 2 ms before the UDR's NFRegister landed.
+bool wait_udr_registered() {
+    sbi_core::http2::ClientRequest token_req;
+    token_req.method = "POST";
+    token_req.url = "https://127.0.0.1:7777/oauth2/token";
+    token_req.headers.emplace("content-type", "application/x-www-form-urlencoded");
+    token_req.body =
+        "grant_type=client_credentials&nfInstanceId=" + std::string(nf_test::kTestAfInstanceId) +
+        "&scope=nnrf-disc&targetNfType=NRF";
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        auto token = nf_test::send_token_request(token_req);
+        if (token.has_value() && token->status == 200) {
+            sbi_core::http2::ClientRequest disc;
+            disc.method = "GET";
+            disc.url = "https://127.0.0.1:7777/nnrf-disc/v1/"
+                       "nf-instances?target-nf-type=UDR&requester-nf-type=AF";
+            disc.headers.emplace(
+                "authorization",
+                "Bearer " + json::parse(token->body).at("access_token").get<std::string>());
+            auto r = nf_test::test_af_client().send(disc);
+            if (r.has_value() && r->status == 200 &&
+                !json::parse(r->body).value("nfInstances", json::array()).empty()) {
+                return true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return false;
+}
+
 Duo spawn_nrf_udm() {
     nf_test::SpawnedProcess nrf(NRF_PATH);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -76,6 +108,7 @@ Duo spawn_nrf_udm() {
     // ADR-0383: UDM reads authentication data from the UDR over Nudr.
     nf_test::SpawnedProcess udr(UDR_PATH);
     nf_test::wait_tcp_listening(7781);
+    EXPECT_TRUE(wait_udr_registered()) << "the UDR never registered with the NRF";
     return Duo{std::move(nrf), std::move(udm), std::move(udr)};
 }
 
