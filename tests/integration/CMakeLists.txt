@@ -49,6 +49,7 @@ add_executable(integration_tests
     test_eir_authorization.cpp
     test_gmlc_authorization.cpp
     test_lmf_authorization.cpp
+    test_lmf_shutdown.cpp
     test_nssf_authorization.cpp
     test_bsf_authorization.cpp
     test_bsf_existing_binding.cpp
