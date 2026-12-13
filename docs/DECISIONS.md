@@ -661,6 +661,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0762](decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md) Versioned schema migrations and a tested backup and restore for the PostgreSQL stores (v0.4.0 track B11)
 - [0763](decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md) Two NSSF replicas in a kind cluster: the first Kubernetes run (v0.4.0 track A4, step 1)
 - [0759](decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md) The UPF's PFCP sequence number wraps within its three octets
+- [0782](decisions/ADR-0782-the-nwdaf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The NWDAF stops and joins its NRF lifecycle thread before it exits
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
