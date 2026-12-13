@@ -8,6 +8,18 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-13
+
+A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP
+sequence number (ADR-0758), which wrapped wrongly after 2^24 requests and stopped the v0.3.1
+qualification run's charging at 16,777,214 PFCP requests. The UPF's counter gets the same fix
+(ADR-0759), and the UDR no longer crashes in OpenSSL at shutdown (ADR-0757). The commit hook and
+CI now reject every AI tool's co-author trailer (ADR-0760). It also carries the first v0.4.0 work:
+nightly line coverage with PFCP and GTP-U fuzzing (ADR-0761), versioned schema migrations with a
+tested backup/restore (ADR-0762), and the NSSF chart's replica count, run with two replicas in a
+kind cluster (ADR-0763). The qualification run of v0.3.2 with the SMF fix had not yet crossed 2^24
+PFCP requests when this version was set.
+
 ### Added
 
 - **Nightly line coverage, and PFCP and GTP-U fuzzing** ([ADR-0761](docs/decisions/ADR-0761-nightly-line-coverage-and-pfcp-and-gtp-u-fuzzing-v0-4-0.md)).
@@ -885,7 +897,8 @@ and is **not deployable in production yet** (see
 - GitHub private vulnerability reporting, code scanning (CodeQL), Dependabot alerts and secret
   scanning with push protection are enabled ([`.github/SECURITY.md`](.github/SECURITY.md)).
 
-[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.2.0...v0.3.0
