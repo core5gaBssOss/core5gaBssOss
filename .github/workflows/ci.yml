@@ -311,7 +311,10 @@ jobs:
           if [ "$RUNNER_ENVIRONMENT" != "self-hosted" ] && [ "${{ inputs.hosted }}" = "true" ]; then
             MEM_GIB=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
             echo "ADR-0790 hosted trial: ${MEM_GIB} GiB RAM, $(nproc) CPUs"
-            if [ "$MEM_GIB" -ge 14 ]; then echo "CI_JOBS=4" >> "$GITHUB_ENV"; echo "VCPKG_MAX_CONCURRENCY=4" >> "$GITHUB_ENV"; fi
+            # Sanitizer TUs need about twice the memory: the first trial's asan-ubsan leg at -j4 lost its
+            # 15 GiB hosted runner ("received a shutdown signal") while compiling sbi_generated.
+            if [ "${{ github.job }}" = "build" ]; then J=4; else J=2; fi
+            if [ "$MEM_GIB" -ge 14 ]; then echo "CI_JOBS=$J" >> "$GITHUB_ENV"; echo "VCPKG_MAX_CONCURRENCY=$J" >> "$GITHUB_ENV"; fi
           fi
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             mkdir -p "$HOME/.cache/5gc-ci"
@@ -759,7 +762,10 @@ jobs:
           if [ "$RUNNER_ENVIRONMENT" != "self-hosted" ] && [ "${{ inputs.hosted }}" = "true" ]; then
             MEM_GIB=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
             echo "ADR-0790 hosted trial: ${MEM_GIB} GiB RAM, $(nproc) CPUs"
-            if [ "$MEM_GIB" -ge 14 ]; then echo "CI_JOBS=4" >> "$GITHUB_ENV"; echo "VCPKG_MAX_CONCURRENCY=4" >> "$GITHUB_ENV"; fi
+            # Sanitizer TUs need about twice the memory: the first trial's asan-ubsan leg at -j4 lost its
+            # 15 GiB hosted runner ("received a shutdown signal") while compiling sbi_generated.
+            if [ "${{ github.job }}" = "build" ]; then J=4; else J=2; fi
+            if [ "$MEM_GIB" -ge 14 ]; then echo "CI_JOBS=$J" >> "$GITHUB_ENV"; echo "VCPKG_MAX_CONCURRENCY=$J" >> "$GITHUB_ENV"; fi
           fi
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             mkdir -p "$HOME/.cache/5gc-ci"
@@ -1143,7 +1149,10 @@ jobs:
           if [ "$RUNNER_ENVIRONMENT" != "self-hosted" ] && [ "${{ inputs.hosted }}" = "true" ]; then
             MEM_GIB=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
             echo "ADR-0790 hosted trial: ${MEM_GIB} GiB RAM, $(nproc) CPUs"
-            if [ "$MEM_GIB" -ge 14 ]; then echo "CI_JOBS=4" >> "$GITHUB_ENV"; echo "VCPKG_MAX_CONCURRENCY=4" >> "$GITHUB_ENV"; fi
+            # Sanitizer TUs need about twice the memory: the first trial's asan-ubsan leg at -j4 lost its
+            # 15 GiB hosted runner ("received a shutdown signal") while compiling sbi_generated.
+            if [ "${{ github.job }}" = "build" ]; then J=4; else J=2; fi
+            if [ "$MEM_GIB" -ge 14 ]; then echo "CI_JOBS=$J" >> "$GITHUB_ENV"; echo "VCPKG_MAX_CONCURRENCY=$J" >> "$GITHUB_ENV"; fi
           fi
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             mkdir -p "$HOME/.cache/5gc-ci"
