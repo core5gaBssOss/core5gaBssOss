@@ -48,6 +48,7 @@ add_executable(integration_tests
     test_http2_authorizer.cpp
     test_eir_authorization.cpp
     test_gmlc_authorization.cpp
+    test_gmlc_shutdown.cpp
     test_lmf_authorization.cpp
     test_nssf_authorization.cpp
     test_bsf_authorization.cpp
