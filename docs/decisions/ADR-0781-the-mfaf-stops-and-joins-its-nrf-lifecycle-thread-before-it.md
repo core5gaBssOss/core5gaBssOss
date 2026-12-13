@@ -30,7 +30,7 @@ the v0.3.2 ASan run. It disclosed that 24 other NFs start the same thread with
   the new join, not the crash.
 - *No NFDeregister on SIGTERM.* The MFAF sends none, so the NRF keeps the instance until its heartbeat
   expires. Unchanged here.
-- *6 NFs still detach the thread* once this merges. The fourth agreed batch is AANF, MFAF and NWDAF; the SCP, UPF and AMF follow as the fifth.
+- *6 NFs still detach the thread* once this and ADR-0780 (AANF) merge: the NWDAF, SCP, UPF, AMF, CHF and SMF. The fourth agreed batch is AANF, MFAF and NWDAF; the SCP, UPF and AMF follow as the fifth.
 
 **Rejected alternatives.**
 - *All remaining NFs in one PR.* Against one subsystem per PR (CLAUDE.md working style), as in ADR-0757.
