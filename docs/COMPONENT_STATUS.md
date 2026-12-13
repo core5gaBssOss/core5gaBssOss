@@ -49,7 +49,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | 25 | GMLC | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0634) |
 | 26 | NSSAAF | 🕒 Already in Pipeline |
 | 27 | AAnF | ⚠️ Partial: AKMA anchor key, application key, context removal with the AUSF/UDM sides, GPSI, NEF path, roaming check (ADR-0495..0497); service-disable notification in pipeline (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0639) |
-| 28 | UDSF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0608) |
+| 28 | UDSF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0608; 2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0773, open PR) |
 | 29 | SEPP (vSEPP / hSEPP, N32) | ⚠️ Partial: N32-c + N32-f with TLS security (ADR-0491), telescopic FQDN (ADR-0492), PRINS with JOSE-protected forwarding (ADR-0493/0494), certificate-bound N32-c sender and N32-f correlation (ADR-0491), per-PLMN trust anchors (ADR-0529); not built: roaming intermediaries, N32-f keepalive PINGs, TLSCOR OPTIONS, SNDN32F, topology hiding, message filtering, URI_PARAM and multipart protection, replay detection, renegotiation, the N32-f/N32-c certificate PLMN subset check; 2026-11-23: NOTE 1 answers carry `invalidParams` (ADR-0610) |
 
 ## 5G Core, Tier 3: all 18 already in pipeline
