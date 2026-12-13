@@ -79,6 +79,9 @@ PFCP requests when this version was set.
 - **GMLC stops and joins its NRF lifecycle thread before it exits** ([ADR-0776](docs/decisions/ADR-0776-the-gmlc-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the GMLC: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No GMLC crash had been observed.
+- **LMF stops and joins its NRF lifecycle thread before it exits** ([ADR-0777](docs/decisions/ADR-0777-the-lmf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the LMF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No LMF crash had been observed.
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit

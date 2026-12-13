@@ -387,3 +387,4 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the NEF, ADR-0772. Next
 Update 2026-12-13: the ADR-0757 follow-up continues with the UDSF, ADR-0773. This is the last NF of the second agreed batch (UDM, NSACF, SMSF, NEF, UDSF).
 Update 2026-12-13: the ADR-0757 follow-up continues with the DCCF, ADR-0775. Next in this batch: GMLC, LMF, TSCTSF (the ADRF is ADR-0774).
 Update 2026-12-13: the ADR-0757 follow-up continues with the GMLC, ADR-0776. Next in this batch: LMF, TSCTSF.
+Update 2026-12-13: the ADR-0757 follow-up continues with the LMF, ADR-0777. Next in this batch: TSCTSF.
