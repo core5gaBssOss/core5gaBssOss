@@ -668,6 +668,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0768](decisions/ADR-0768-the-pcf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The PCF stops and joins its NRF lifecycle thread before it exits
 - [0769](decisions/ADR-0769-the-udm-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The UDM stops and joins its NRF lifecycle thread before it exits
 - [0770](decisions/ADR-0770-the-nsacf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The NSACF stops and joins its NRF lifecycle thread before it exits
+- [0771](decisions/ADR-0771-the-smsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The SMSF stops and joins its NRF lifecycle thread before it exits
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
