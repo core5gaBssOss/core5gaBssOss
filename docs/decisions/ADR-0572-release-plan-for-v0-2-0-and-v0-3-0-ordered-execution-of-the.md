@@ -379,3 +379,4 @@ per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF
 Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next in the agreed order: EIR, AUSF, PCF, one PR each.
 Update 2026-12-13: the ADR-0757 follow-up continues with the 5G-EIR, ADR-0766. Next in the agreed order: AUSF, PCF, one PR each.
 Update 2026-12-13: the ADR-0757 follow-up continues with the AUSF, ADR-0767. Next in the agreed order: PCF.
+Update 2026-12-13: the ADR-0757 follow-up continues with the PCF, ADR-0768. This is the last NF of the agreed order (NSSF, BSF, EIR, AUSF, PCF); 19 NFs remain.
