@@ -373,3 +373,5 @@ NSSF ×2: both NSSF instances registered and were discovered, and the service he
 kill (45/45 requests 200). The deleted instance stayed discoverable for 33.5 s, because the NSSF
 sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF state externalised,
 readiness probes, and a multi-node run.
+
+Update 2026-12-13: ADR-0795 records network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) as its own pipeline track with a README status row; not in v0.3.x scope.

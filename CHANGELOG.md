@@ -8,6 +8,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- Network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) recorded as its own pipeline track with a README status row (ADR-0795); no code yet.
+
 ## [0.3.3] - 2026-12-13
 
 A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP
