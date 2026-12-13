@@ -55,6 +55,9 @@ PFCP requests when this version was set.
 - **AUSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0767](docs/decisions/ADR-0767-the-ausf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the AUSF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No AUSF crash had been observed.
+- **PCF stops and joins its NRF lifecycle thread before it exits** ([ADR-0768](docs/decisions/ADR-0768-the-pcf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the PCF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No PCF crash had been observed.
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
