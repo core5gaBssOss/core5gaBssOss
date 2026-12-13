@@ -64,6 +64,7 @@ add_executable(integration_tests
     test_nrf_invalid_params.cpp
     test_chf_nwdaf_adrf_authorization.cpp
     test_scp_authorization.cpp
+    test_scp_shutdown.cpp
     test_patch_conformance.cpp
     test_sbi_robustness.cpp
     test_udr_gap_closure_212.cpp
