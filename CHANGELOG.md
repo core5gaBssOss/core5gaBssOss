@@ -46,6 +46,10 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **The CHF stops and joins its NRF lifecycle, catalog snapshot refresh and CDR retention threads
+  before it exits** ([ADR-0786](docs/decisions/ADR-0786-the-chf-stops-and-joins-its-nrf-lifecycle-catalog-snapshot.md)). They were detached and never ended; their
+  waits now end on shutdown. The ADR-0353 CDR flush still runs first.
+
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
   handlers cleaned up OpenSSL (found by the v0.3.2 ASan run). It is now a `std::jthread` that is
