@@ -46,6 +46,11 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **A spawned NF that ignores SIGTERM fails the test instead of hanging it** ([ADR-0779](docs/decisions/ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md)).
+  The integration tests' `SpawnedProcess` teardown waited without a bound after SIGTERM; a shutdown
+  regression hung a run for 540 s (ADR-0778). It now SIGKILLs the child after 10 s (scaled for
+  sanitizer builds) and fails the test, naming the pid.
+
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
   handlers cleaned up OpenSSL (found by the v0.3.2 ASan run). It is now a `std::jthread` that is
