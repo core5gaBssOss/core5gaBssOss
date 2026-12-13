@@ -17,8 +17,8 @@ qualification run's charging at 16,777,214 PFCP requests. The UPF's counter gets
 CI now reject every AI tool's co-author trailer (ADR-0760). It also carries the first v0.4.0 work:
 nightly line coverage with PFCP and GTP-U fuzzing (ADR-0761), versioned schema migrations with a
 tested backup/restore (ADR-0762), and the NSSF chart's replica count, run with two replicas in a
-kind cluster (ADR-0763). The qualification run of v0.3.2 with the
-SMF fix had not yet crossed 2^24 PFCP requests when this version was set.
+kind cluster (ADR-0763). The qualification run of v0.3.2 with the SMF fix had not yet crossed 2^24
+PFCP requests when this version was set.
 
 ### Added
 
