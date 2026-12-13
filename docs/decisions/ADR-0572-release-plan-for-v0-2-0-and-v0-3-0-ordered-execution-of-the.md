@@ -390,3 +390,6 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the GMLC, ADR-0776. Nex
 Update 2026-12-13: the ADR-0757 follow-up continues with the LMF, ADR-0777. Next in this batch: TSCTSF.
 Update 2026-12-13: the ADR-0757 follow-up continues with the TSCTSF, ADR-0778. This is the last NF of the third agreed batch (ADRF, DCCF, GMLC, LMF, TSCTSF).
 Update 2026-12-13: the ADR-0757 follow-up continues with the ADRF, ADR-0774. Next in this batch: DCCF, GMLC, LMF, TSCTSF.
+Update 2026-12-13: test infrastructure, ADR-0779 -- `SpawnedProcess` teardown bounded (SIGTERM, 10 s
+scaled, SIGKILL, test failure), so an ADR-0757-series shutdown regression fails CI instead of
+hanging it.

@@ -676,6 +676,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0777](decisions/ADR-0777-the-lmf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The LMF stops and joins its NRF lifecycle thread before it exits
 - [0778](decisions/ADR-0778-the-tsctsf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The TSCTSF stops and joins its NRF lifecycle thread before it exits
 - [0774](decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The ADRF stops and joins its NRF lifecycle thread before it exits
+- [0779](decisions/ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md) A spawned NF that ignores SIGTERM fails the test instead of hanging it
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
