@@ -46,6 +46,10 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **The NRF stops and joins its heartbeat-expiry sweeper before it exits** ([ADR-0787](docs/decisions/ADR-0787-the-nrf-stops-and-joins-its-heartbeat-expiry-sweeper-before.md)).
+  It was a detached thread that could be inside OpenSSL during exit; its wait now ends on shutdown.
+  The sweep interval is configuration: `heartbeat_sweep_interval_seconds` (default 5).
+
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
   handlers cleaned up OpenSSL (found by the v0.3.2 ASan run). It is now a `std::jthread` that is
