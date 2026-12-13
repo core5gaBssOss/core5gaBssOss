@@ -1,7 +1,7 @@
 ## ADR-0793: UPF usage reports: cumulative counts or counts since the last report
 
-**Date:** 2026-12-13. **Status:** Proposed. The maintainer chooses between the two options below. No
-code changes with this ADR.
+**Date:** 2026-12-13. **Status:** Accepted, option B (maintainer, 2026-12-13). No
+code changes with this ADR; the work lands as staged PRs after the running qualification run ends.
 
 **Context.**
 
@@ -82,7 +82,7 @@ Consequences of the current design:
 - Benefit: conformant on N4 and N40; interoperable with third-party UPF/CHF; CDR rows and billing
   lines carry interval usage, which is what downstream rating and billing expect.
 
-**Recommendation:** B, staged: UPF and SMF together, then the CHF settlement, with a re-qualification
+**Decision:** B (chosen by the maintainer 2026-12-13), staged: UPF and SMF together, then the CHF settlement, with a re-qualification
 run before the next release. A remains available as an interim if the change cannot land before v0.4.0.
 
 **Disclosed.**
