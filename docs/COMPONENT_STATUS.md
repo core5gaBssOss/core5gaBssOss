@@ -24,7 +24,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | 5 | PCF | ✅ Built (2026-11-30: SUPI encoded in the UDR sm-data path and the serviceParamData query, ADR-0641, #92; V2X/A2X UE policy, ADR-0551/0555/0563; 2026-12-05: PCC rules per DNN from configuration, the IMS voice rule with its own rating group, ADR-0745) 2026-12-06: N5 AF session media components become PCC rules from operator templates (`media_component_policies`; TS 29.513 not in the repo) pushed to the SMF as an SM policy update, ADR-0745 phase 2, open PR. |
 | 6 | UDM | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0614) |
 | 7 | UDR | ✅ Built (2026-11-23: NOTE 1 answers carry `invalidParams`; Subs To Notify collection GET reachable again, ADR-0609; 2026-12-12: the NRF lifecycle thread is stopped and joined before exit, no more OpenSSL SEGV at SIGTERM, ADR-0757, open PR) |
-| 8 | AUSF | ✅ Built |
+| 8 | AUSF | ✅ Built (2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0767, open PR) |
 | 9 | NSSF | ✅ Built (2026-11-29: NSSelection answers 403 SNSSAI_NOT_SUPPORTED and checks NSSAI availability per TA, ADR-0640, #91; 2026-12-12: two replicas run in a kind cluster, registered, discovered and serving through a pod kill; no NFDeregister on SIGTERM, so a deleted pod stays discoverable ~35 s, ADR-0763, open PR) |
 | 10 | NEF | ✅ Built (2026-11-23: traffic-influence id and UE ids encoded in UDR/UDM URIs, ADR-0606; 2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0623) |
 | 11 | SCP | ✅ Built |
