@@ -46,6 +46,10 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **AAnF stops and joins its NRF lifecycle thread before it exits** ([ADR-0780](docs/decisions/ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the AAnF: a `std::jthread` whose registration
+  retries and heartbeats end on a stop request. No AAnF crash had been observed.
+
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
   handlers cleaned up OpenSSL (found by the v0.3.2 ASan run). It is now a `std::jthread` that is
