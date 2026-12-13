@@ -358,6 +358,11 @@ UE_COMMUNICATION (ADR-0756, the third PR of the 2026-12-03 order) merges. It car
 too. The first UE_COMMUNICATION implementation (2026-12-07) was lost uncommitted in a reboot and was
 redone.
 
+Update 2026-12-12 (user: "move to next phase build", v0.4.0 tracks B9, B11, A4 and small fixes
+approved): B9 is ADR-0761 -- a nightly gcov/gcovr coverage leg of ci.yml, and PFCP and GTP-U
+harnesses in the fuzz nightly. B11 (schema migrations, backup/restore) and A4 (a kind cluster with
+two NSSF replicas) follow as their own PRs and ADRs.
+
 Update 2026-12-12: B11 is ADR-0762, partly closed. Versioned migrations with a runner
 (`scripts/db/migrate.py`) for the udr, adrf and charging stores, and a backup/restore procedure run
 once and measured. Still open in B11: the other PostgreSQL stores, migrations at deployment start-up,
