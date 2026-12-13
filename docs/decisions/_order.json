@@ -657,7 +657,8 @@
   "ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md",
   "ADR-0758-the-smf-s-pfcp-sequence-number-wraps-within-its-three-octets.md",
   "ADR-0760-reject-every-ai-tool-s-co-author-trailer-not-only-claude-s.md",
-  "ADR-0761-nightly-line-coverage-and-pfcp-and-gtp-u-fuzzing-v0-4-0.md"
+  "ADR-0761-nightly-line-coverage-and-pfcp-and-gtp-u-fuzzing-v0-4-0.md",
+  "ADR-0785-the-amf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
  ],
  "split_commit": "0530e4f"
 }
