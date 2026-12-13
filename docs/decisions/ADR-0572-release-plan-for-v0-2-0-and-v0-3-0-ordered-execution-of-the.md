@@ -373,3 +373,5 @@ NSSF ×2: both NSSF instances registered and were discovered, and the service he
 kill (45/45 requests 200). The deleted instance stayed discoverable for 33.5 s, because the NSSF
 sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF state externalised,
 readiness probes, and a multi-node run.
+
+Update 2026-12-13: ADR-0793 (Proposed) records that the UPF reports cumulative usage where TS 29.244 5.2.2.3.1 and TS 32.255 5.2.1.2.1 want counts since the last report, with two options for the maintainer. It decides the SMF queue-full recovery design (ADR-0791, held).
