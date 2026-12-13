@@ -384,3 +384,4 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the UDM, ADR-0769. Next
 Update 2026-12-13: the ADR-0757 follow-up continues with the NSACF, ADR-0770. Next in the agreed order: SMSF, NEF, UDSF, one PR each.
 Update 2026-12-13: the ADR-0757 follow-up continues with the SMSF, ADR-0771. Next in the agreed order: NEF, UDSF, one PR each.
 Update 2026-12-13: the ADR-0757 follow-up continues with the NEF, ADR-0772. Next in the agreed order: UDSF.
+Update 2026-12-13: the ADR-0757 follow-up continues with the UDSF, ADR-0773. This is the last NF of the second agreed batch (UDM, NSACF, SMSF, NEF, UDSF).
