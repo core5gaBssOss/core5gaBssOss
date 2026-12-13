@@ -576,6 +576,13 @@ target_link_libraries(sbi_tls_min_version_tests PRIVATE sbi_core GTest::gtest GT
 target_compile_definitions(sbi_tls_min_version_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_tls_min_version_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0794: TlsConfig::require_client_cert (default mTLS unchanged; opt-out for the CCF onboarding
+# listener). In-process server on an ephemeral port; no NF processes.
+add_executable(sbi_tls_client_cert_optional_tests test_sbi_tls_client_cert_optional.cpp)
+target_link_libraries(sbi_tls_client_cert_optional_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(sbi_tls_client_cert_optional_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(sbi_tls_client_cert_optional_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0667: the SBI HTTP/2 server under concurrent streams on one TLS connection. In-process server
 # on an ephemeral port; no NF processes.
 add_executable(sbi_server_concurrent_streams_tests test_sbi_server_concurrent_streams.cpp)
