@@ -49,6 +49,9 @@ PFCP requests when this version was set.
 - **BSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0765](docs/decisions/ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the BSF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No BSF crash had been observed.
+- **5G-EIR stops and joins its NRF lifecycle thread before it exits** ([ADR-0766](docs/decisions/ADR-0766-the-5g-eir-stops-and-joins-its-nrf-lifecycle-thread-before.md)).
+  The same change as the UDR's (ADR-0757), for the 5G-EIR: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No 5G-EIR crash had been observed.
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
