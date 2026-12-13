@@ -41,6 +41,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   `run_heartbeats` and `sleep_unless_stopped`. Shutdown may wait for one in-flight NRF request.
   The other 24 NFs still detach theirs.
 
+- **NSSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0764](docs/decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the NSSF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
+  23 NFs still detach theirs.
+
 - **SMF PFCP sequence number wraps within its 3 octets** ([ADR-0758](docs/decisions/ADR-0758-the-smf-s-pfcp-sequence-number-wraps-within-its-three-octets.md)).
   It was a 32-bit counter that the header cut to 24 bits; after 2^24 PFCP requests no response
   matched and every Session Modification timed out -- the cause of the v0.3.1 qualification run's
