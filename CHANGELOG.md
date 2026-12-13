@@ -86,6 +86,9 @@ PFCP requests when this version was set.
   The same change as the UDR's (ADR-0757), for the TSCTSF: a `std::jthread` whose registration
   retries and heartbeats end on a stop request (it has no NRF probe loop). No TSCTSF crash had been
   observed.
+- **ADRF stops and joins its NRF lifecycle thread before it exits** ([ADR-0774](docs/decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the ADRF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No ADRF crash had been observed.
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
