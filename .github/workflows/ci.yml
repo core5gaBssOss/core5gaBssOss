@@ -18,6 +18,10 @@ on:
         description: "ADR-0761: add a gcov/gcovr line-coverage leg to the sanitize matrix (coverage-nightly.yml sets this)"
         type: boolean
         default: false
+      hosted:
+        description: "ADR-0790 trial: run build and sanitize on GitHub-hosted ubuntu-latest instead of the self-hosted lab runners"
+        type: boolean
+        default: false
 
 # Real fix (docs/DECISIONS.md ADR-0132): this repo pushes small commits in rapid succession
 # (~15-30 min apart), each triggering a full 4-job run (build/lint/sanitize x2) that takes longer
@@ -176,7 +180,8 @@ jobs:
     # ADR-0469: after `lint` (fast, catches formatting/tidy/diagram drift first) and only when code changed.
     needs: [changes, lint]
     if: needs.changes.outputs.code == 'true'
-    runs-on: [self-hosted, linux, x64, 5gc-lab]
+    # ADR-0790: GitHub-hosted only when dispatched with hosted=true (a trial); push and PR runs are unchanged.
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","5gc-lab"]') }}
     # ADR-0468: bounded well under GitHub's 6 h default so a stuck job fails fast. Measured on the lab
     # runner: ~34 min (build), ~40 min (sanitize legs); 240 leaves room for a cold ccache/vcpkg cache.
     timeout-minutes: 240
@@ -301,6 +306,13 @@ jobs:
           # ADR-0746: jobs that share this machine serialise their writes to the shared caches.
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then lock="$HOME/.cache/5gc-ci/setup.lock"; else lock="$RUNNER_TEMP/setup.lock"; fi
           mkdir -p "$(dirname "$lock")" && echo "CI_SETUP_LOCK=$lock" >> "$GITHUB_ENV"
+          # ADR-0790 trial: a hosted runner with 14 GiB or more builds at -j4 (the -j2/-j1 caps were set for
+          # the 7 GB hosted runners of ADR-0222/0225/0229).
+          if [ "$RUNNER_ENVIRONMENT" != "self-hosted" ] && [ "${{ inputs.hosted }}" = "true" ]; then
+            MEM_GIB=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
+            echo "ADR-0790 hosted trial: ${MEM_GIB} GiB RAM, $(nproc) CPUs"
+            if [ "$MEM_GIB" -ge 14 ]; then echo "CI_JOBS=4" >> "$GITHUB_ENV"; echo "VCPKG_MAX_CONCURRENCY=4" >> "$GITHUB_ENV"; fi
+          fi
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             mkdir -p "$HOME/.cache/5gc-ci"
             echo "VCPKG_ROOT=$HOME/.cache/5gc-ci/vcpkg" >> "$GITHUB_ENV"
@@ -607,7 +619,8 @@ jobs:
     # ADR-0469: the two sanitizer legs are ~85 min of the run; do not start them if `build` or `lint` failed.
     needs: [changes, lint, build]
     if: needs.changes.outputs.code == 'true'
-    runs-on: [self-hosted, linux, x64, 5gc-lab]
+    # ADR-0790: GitHub-hosted only when dispatched with hosted=true (a trial); push and PR runs are unchanged.
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","5gc-lab"]') }}
     # ADR-0468: bounded well under GitHub's 6 h default so a stuck job fails fast. Measured on the lab
     # runner: ~34 min (build), ~40 min (sanitize legs); 240 leaves room for a cold ccache/vcpkg cache.
     timeout-minutes: 240
@@ -741,6 +754,13 @@ jobs:
           # ADR-0746: jobs that share this machine serialise their writes to the shared caches.
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then lock="$HOME/.cache/5gc-ci/setup.lock"; else lock="$RUNNER_TEMP/setup.lock"; fi
           mkdir -p "$(dirname "$lock")" && echo "CI_SETUP_LOCK=$lock" >> "$GITHUB_ENV"
+          # ADR-0790 trial: a hosted runner with 14 GiB or more builds at -j4 (the -j2/-j1 caps were set for
+          # the 7 GB hosted runners of ADR-0222/0225/0229).
+          if [ "$RUNNER_ENVIRONMENT" != "self-hosted" ] && [ "${{ inputs.hosted }}" = "true" ]; then
+            MEM_GIB=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
+            echo "ADR-0790 hosted trial: ${MEM_GIB} GiB RAM, $(nproc) CPUs"
+            if [ "$MEM_GIB" -ge 14 ]; then echo "CI_JOBS=4" >> "$GITHUB_ENV"; echo "VCPKG_MAX_CONCURRENCY=4" >> "$GITHUB_ENV"; fi
+          fi
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             mkdir -p "$HOME/.cache/5gc-ci"
             echo "VCPKG_ROOT=$HOME/.cache/5gc-ci/vcpkg" >> "$GITHUB_ENV"
@@ -1118,6 +1138,13 @@ jobs:
           # ADR-0746: jobs that share this machine serialise their writes to the shared caches.
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then lock="$HOME/.cache/5gc-ci/setup.lock"; else lock="$RUNNER_TEMP/setup.lock"; fi
           mkdir -p "$(dirname "$lock")" && echo "CI_SETUP_LOCK=$lock" >> "$GITHUB_ENV"
+          # ADR-0790 trial: a hosted runner with 14 GiB or more builds at -j4 (the -j2/-j1 caps were set for
+          # the 7 GB hosted runners of ADR-0222/0225/0229).
+          if [ "$RUNNER_ENVIRONMENT" != "self-hosted" ] && [ "${{ inputs.hosted }}" = "true" ]; then
+            MEM_GIB=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
+            echo "ADR-0790 hosted trial: ${MEM_GIB} GiB RAM, $(nproc) CPUs"
+            if [ "$MEM_GIB" -ge 14 ]; then echo "CI_JOBS=4" >> "$GITHUB_ENV"; echo "VCPKG_MAX_CONCURRENCY=4" >> "$GITHUB_ENV"; fi
+          fi
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
             mkdir -p "$HOME/.cache/5gc-ci"
             echo "VCPKG_ROOT=$HOME/.cache/5gc-ci/vcpkg" >> "$GITHUB_ENV"

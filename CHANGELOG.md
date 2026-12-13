@@ -8,6 +8,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Changed
+
+- **CI can run build and sanitize on GitHub-hosted runners when dispatched with `hosted=true`** ([ADR-0790](docs/decisions/ADR-0790-trial-of-github-hosted-runners-for-the-build-and-sanitize.md)).
+  A trial to add CI capacity; push and PR runs still use the self-hosted lab runners.
+
 ## [0.3.3] - 2026-12-13
 
 A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP

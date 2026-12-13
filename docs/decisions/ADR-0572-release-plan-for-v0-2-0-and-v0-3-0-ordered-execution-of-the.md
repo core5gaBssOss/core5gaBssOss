@@ -373,3 +373,5 @@ NSSF ×2: both NSSF instances registered and were discovered, and the service he
 kill (45/45 requests 200). The deleted instance stayed discoverable for 33.5 s, because the NSSF
 sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF state externalised,
 readiness probes, and a multi-node run.
+
+Update 2026-12-13, B10 (user: "go ahead", improve CI capacity now): the 073 runner `mastermind-073-small` carries `5gc-lab` again, so it takes build and sanitize jobs (slower; ~7 GB RAM, ADR-0582); the master's small runner is back online; the ADR-0757 follow-up PRs #178-#193 are tested together in one CI train (#194); and ADR-0790 adds a dispatch-only trial of GitHub-hosted runners for build and sanitize. B10 stays open until the trial is measured.
