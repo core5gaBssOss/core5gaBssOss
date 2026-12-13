@@ -8,42 +8,6 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
-## [0.3.3] - 2026-12-13
-
-A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP
-sequence number (ADR-0758), which wrapped wrongly after 2^24 requests and stopped the v0.3.1
-qualification run's charging at 16,777,214 PFCP requests. The UPF's counter gets the same fix
-(ADR-0759), and the UDR no longer crashes in OpenSSL at shutdown (ADR-0757). The commit hook and
-CI now reject every AI tool's co-author trailer (ADR-0760). It also carries the first v0.4.0 work:
-nightly line coverage with PFCP and GTP-U fuzzing (ADR-0761), versioned schema migrations with a
-tested backup/restore (ADR-0762), and the NSSF chart's replica count, run with two replicas in a
-kind cluster (ADR-0763). The qualification run of v0.3.2 with the SMF fix had not yet crossed 2^24
-PFCP requests when this version was set.
-
-### Added
-
-- **Nightly line coverage, and PFCP and GTP-U fuzzing** ([ADR-0761](docs/decisions/ADR-0761-nightly-line-coverage-and-pfcp-and-gtp-u-fuzzing-v0-4-0.md)).
-  `coverage-nightly.yml` dispatches ci.yml with a gcov/gcovr coverage leg (report artifact, 30
-  days), and the fuzz nightly gains `fuzz_pfcp` and `fuzz_gtpu`. No coverage figure is measured yet.
-
-- **Versioned schema migrations and a tested backup/restore for PostgreSQL** ([ADR-0762](docs/decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md)).
-  `scripts/db/migrate.py` (`status`, `up`, `baseline`) applies the migrations listed in
-  `deploy/db/migrations.json` for the udr, adrf and charging stores and records them in
-  `schema_migrations`. The procedure is in `docs/operations/schema-migrations-and-backup.md`, with
-  one measured dump and restore. Not wired into compose or Helm start-up yet.
-
-- **NSSF runs with two replicas in Kubernetes** ([ADR-0763](docs/decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md)).
-  The NSSF chart takes `replicaCount` (default 1). In a kind cluster, two NSSF pods registered with
-  the NRF and were both discovered, and 45 of 45 NSSelection requests succeeded while one pod was
-  deleted. The deleted pod stays discoverable for about 35 s, because the NSSF does not deregister
-  on shutdown.
-
-### Changed
-
-- **Commit hook and CI reject every AI tool's co-author trailer** ([ADR-0760](docs/decisions/ADR-0760-reject-every-ai-tool-s-co-author-trailer-not-only-claude-s.md)).
-  `.githooks/commit-msg` and the `attribution-check` job now reject Codex, OpenAI, ChatGPT, Copilot
-  and Gemini co-author and "Generated with" lines as well as Claude's.
-
 ### Fixed
 
 - **BSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0765](docs/decisions/ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
@@ -93,6 +57,48 @@ PFCP requests when this version was set.
   The integration tests' `SpawnedProcess` teardown waited without a bound after SIGTERM; a shutdown
   regression hung a run for 540 s (ADR-0778). It now SIGKILLs the child after 10 s (scaled for
   sanitizer builds) and fails the test, naming the pid.
+- **NSSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0764](docs/decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the NSSF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
+  23 NFs still detach theirs.
+
+## [0.3.3] - 2026-12-13
+
+A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP
+sequence number (ADR-0758), which wrapped wrongly after 2^24 requests and stopped the v0.3.1
+qualification run's charging at 16,777,214 PFCP requests. The UPF's counter gets the same fix
+(ADR-0759), and the UDR no longer crashes in OpenSSL at shutdown (ADR-0757). The commit hook and
+CI now reject every AI tool's co-author trailer (ADR-0760). It also carries the first v0.4.0 work:
+nightly line coverage with PFCP and GTP-U fuzzing (ADR-0761), versioned schema migrations with a
+tested backup/restore (ADR-0762), and the NSSF chart's replica count, run with two replicas in a
+kind cluster (ADR-0763). The qualification run of v0.3.2 with the SMF fix had not yet crossed 2^24
+PFCP requests when this version was set.
+
+### Added
+
+- **Nightly line coverage, and PFCP and GTP-U fuzzing** ([ADR-0761](docs/decisions/ADR-0761-nightly-line-coverage-and-pfcp-and-gtp-u-fuzzing-v0-4-0.md)).
+  `coverage-nightly.yml` dispatches ci.yml with a gcov/gcovr coverage leg (report artifact, 30
+  days), and the fuzz nightly gains `fuzz_pfcp` and `fuzz_gtpu`. No coverage figure is measured yet.
+
+- **Versioned schema migrations and a tested backup/restore for PostgreSQL** ([ADR-0762](docs/decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md)).
+  `scripts/db/migrate.py` (`status`, `up`, `baseline`) applies the migrations listed in
+  `deploy/db/migrations.json` for the udr, adrf and charging stores and records them in
+  `schema_migrations`. The procedure is in `docs/operations/schema-migrations-and-backup.md`, with
+  one measured dump and restore. Not wired into compose or Helm start-up yet.
+
+- **NSSF runs with two replicas in Kubernetes** ([ADR-0763](docs/decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md)).
+  The NSSF chart takes `replicaCount` (default 1). In a kind cluster, two NSSF pods registered with
+  the NRF and were both discovered, and 45 of 45 NSSelection requests succeeded while one pod was
+  deleted. The deleted pod stays discoverable for about 35 s, because the NSSF does not deregister
+  on shutdown.
+
+### Changed
+
+- **Commit hook and CI reject every AI tool's co-author trailer** ([ADR-0760](docs/decisions/ADR-0760-reject-every-ai-tool-s-co-author-trailer-not-only-claude-s.md)).
+  `.githooks/commit-msg` and the `attribution-check` job now reject Codex, OpenAI, ChatGPT, Copilot
+  and Gemini co-author and "Generated with" lines as well as Claude's.
+
+### Fixed
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
@@ -100,11 +106,6 @@ PFCP requests when this version was set.
   stopped and joined before `main()` returns; `libs/sbi-core` gained a stop-aware
   `run_heartbeats` and `sleep_unless_stopped`. Shutdown may wait for one in-flight NRF request.
   The other 24 NFs still detach theirs.
-
-- **NSSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0764](docs/decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
-  The same change as the UDR's (ADR-0757), for the NSSF: a `std::jthread` whose NRF probe loop,
-  registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
-  23 NFs still detach theirs.
 
 - **SMF PFCP sequence number wraps within its 3 octets** ([ADR-0758](docs/decisions/ADR-0758-the-smf-s-pfcp-sequence-number-wraps-within-its-three-octets.md)).
   It was a 32-bit counter that the header cut to 24 bits; after 2^24 PFCP requests no response
