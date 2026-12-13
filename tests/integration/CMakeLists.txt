@@ -57,6 +57,7 @@ add_executable(integration_tests
     test_upf_ausf_authorization.cpp
     test_udr_authorization.cpp
     test_udm_authorization.cpp
+    test_udm_shutdown.cpp
     test_pcf_authorization.cpp
     test_smf_amf_authorization.cpp
     test_nef_authorization.cpp
