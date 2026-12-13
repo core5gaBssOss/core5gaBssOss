@@ -8,13 +8,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
-### Changed
-
-- **Commit hook and CI reject every AI tool's co-author trailer** ([ADR-0760](docs/decisions/ADR-0760-reject-every-ai-tool-s-co-author-trailer-not-only-claude-s.md)).
-  `.githooks/commit-msg` and the `attribution-check` job now reject Codex, OpenAI, ChatGPT, Copilot
-  and Gemini co-author and "Generated with" lines as well as Claude's.
-
 ### Added
+
+- **Nightly line coverage, and PFCP and GTP-U fuzzing** ([ADR-0761](docs/decisions/ADR-0761-nightly-line-coverage-and-pfcp-and-gtp-u-fuzzing-v0-4-0.md)).
+  `coverage-nightly.yml` dispatches ci.yml with a gcov/gcovr coverage leg (report artifact, 30
+  days), and the fuzz nightly gains `fuzz_pfcp` and `fuzz_gtpu`. No coverage figure is measured yet.
 
 - **Versioned schema migrations and a tested backup/restore for PostgreSQL** ([ADR-0762](docs/decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md)).
   `scripts/db/migrate.py` (`status`, `up`, `baseline`) applies the migrations listed in
@@ -28,6 +26,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   deleted. The deleted pod stays discoverable for about 35 s, because the NSSF does not deregister
   on shutdown.
 
+### Changed
+
+- **Commit hook and CI reject every AI tool's co-author trailer** ([ADR-0760](docs/decisions/ADR-0760-reject-every-ai-tool-s-co-author-trailer-not-only-claude-s.md)).
+  `.githooks/commit-msg` and the `attribution-check` job now reject Codex, OpenAI, ChatGPT, Copilot
+  and Gemini co-author and "Generated with" lines as well as Claude's.
+
 ### Fixed
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
@@ -36,12 +40,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   stopped and joined before `main()` returns; `libs/sbi-core` gained a stop-aware
   `run_heartbeats` and `sleep_unless_stopped`. Shutdown may wait for one in-flight NRF request.
   The other 24 NFs still detach theirs.
+
 - **SMF PFCP sequence number wraps within its 3 octets** ([ADR-0758](docs/decisions/ADR-0758-the-smf-s-pfcp-sequence-number-wraps-within-its-three-octets.md)).
   It was a 32-bit counter that the header cut to 24 bits; after 2^24 PFCP requests no response
   matched and every Session Modification timed out -- the cause of the v0.3.1 qualification run's
   drop from 176 to 10.6 CDR/s after 16,777,214 requests. It now wraps 1..0xFFFFFF (TS 29.244
   7.2.2), and a response is kept only while its request is waiting for it. The UPF's own counter
   wraps the same way (ADR-0759, below).
+
 - **UPF PFCP sequence number wraps within its 3 octets** ([ADR-0759](docs/decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md)).
   The Sx Session Report Request's Sequence Number was a 32-bit counter that the header cut to 24
   bits. It now wraps 1..0xFFFFFF, as the SMF's does (ADR-0758). The UPF does not match Session
