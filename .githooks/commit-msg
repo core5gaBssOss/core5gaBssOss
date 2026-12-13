@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Rejects a commit whose message carries an AI attribution trailer -- "Co-Authored-By: Claude...",
-# "Claude-Session:", or a "Generated with Claude Code" footer. Real incident, not a hypothetical:
+# "Claude-Session:", or a "Generated with Claude Code" footer. Since ADR-0760 also a co-author or
+# "Generated with" line naming Codex, OpenAI, ChatGPT, Copilot or Gemini (3 commits on main carried
+# "Co-authored-by: Codex", 2026-12-06/07). Real incident, not a hypothetical:
 # 76 commits across this repo's history carried one of these (2026-09-05 to 2026-10-13), driven by
 # a per-session default that re-asserts itself regardless of CLAUDE.md or settings.json (both are
 # reported, in filed upstream issues, to be overridden by the built-in attribution instruction --
@@ -19,7 +21,7 @@
 set -euo pipefail
 
 msg_file="$1"
-pattern='Co-[Aa]uthored-[Bb]y:.*([Cc]laude|[Aa]nthropic)|Claude-Session:|Generated[[:space:]]+with[[:space:]]+\[?Claude[[:space:]]+Code\]?'
+pattern='[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:.*([Cc]laude|[Aa]nthropic|[Cc]odex|[Oo]pen[Aa][Ii]|[Cc]hat[Gg][Pp][Tt]|[Cc]opilot|[Gg]emini)|Claude-Session:|Generated[[:space:]]+with[[:space:]]+\[?(Claude[[:space:]]+Code|Codex|ChatGPT|Copilot|Gemini)\]?'
 
 if grep -qE "$pattern" "$msg_file"; then
     echo "" >&2
@@ -27,7 +29,7 @@ if grep -qE "$pattern" "$msg_file"; then
     echo "" >&2
     grep -nE "$pattern" "$msg_file" >&2 || true
     echo "" >&2
-    echo "Remove the Co-Authored-By/Claude-Session/Generated-with-Claude-Code line(s) above and" >&2
+    echo "Remove the AI co-author / Claude-Session / Generated-with line(s) above and" >&2
     echo "commit again. See CLAUDE.md's commit-attribution guardrail for why this is rejected" >&2
     echo "rather than silently stripped." >&2
     echo "" >&2

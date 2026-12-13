@@ -362,3 +362,14 @@ Update 2026-12-12 (user: "move to next phase build", v0.4.0 tracks B9, B11, A4 a
 approved): B9 is ADR-0761 -- a nightly gcov/gcovr coverage leg of ci.yml, and PFCP and GTP-U
 harnesses in the fuzz nightly. B11 (schema migrations, backup/restore) and A4 (a kind cluster with
 two NSSF replicas) follow as their own PRs and ADRs.
+
+Update 2026-12-12: B11 is ADR-0762, partly closed. Versioned migrations with a runner
+(`scripts/db/migrate.py`) for the udr, adrf and charging stores, and a backup/restore procedure run
+once and measured. Still open in B11: the other PostgreSQL stores, migrations at deployment start-up,
+point-in-time recovery, scheduled backups, DR with a measured RPO/RTO, and rolling upgrades.
+
+Update 2026-12-12: A4 step 1 is ADR-0763. The first Kubernetes run (kind, one node) had NRF ×1 and
+NSSF ×2: both NSSF instances registered and were discovered, and the service held through a pod
+kill (45/45 requests 200). The deleted instance stayed discoverable for 33.5 s, because the NSSF
+sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF state externalised,
+readiness probes, and a multi-node run.
