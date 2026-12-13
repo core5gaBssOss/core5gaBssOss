@@ -73,6 +73,9 @@ PFCP requests when this version was set.
 - **UDSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0773](docs/decisions/ADR-0773-the-udsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the UDSF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No UDSF crash had been observed.
+- **DCCF stops and joins its NRF lifecycle thread before it exits** ([ADR-0775](docs/decisions/ADR-0775-the-dccf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the DCCF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No DCCF crash had been observed.
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit

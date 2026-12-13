@@ -55,6 +55,7 @@ add_executable(integration_tests
     test_ausf_shutdown.cpp
     test_nsacf_shutdown.cpp
     test_smsf_shutdown.cpp
+    test_dccf_shutdown.cpp
     test_bsf_authorization.cpp
     test_bsf_shutdown.cpp
     test_bsf_existing_binding.cpp
