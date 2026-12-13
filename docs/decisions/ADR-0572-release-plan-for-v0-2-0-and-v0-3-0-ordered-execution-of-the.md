@@ -373,3 +373,5 @@ NSSF ×2: both NSSF instances registered and were discovered, and the service he
 kill (45/45 requests 200). The deleted instance stayed discoverable for 33.5 s, because the NSSF
 sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF state externalised,
 readiness probes, and a multi-node run.
+
+Update 2026-12-13: ADR-0789 -- the SMF's Downlink Data Report thread (its other detached thread, found in the ADR-0757 follow-up) becomes a bounded queue joined at exit.
