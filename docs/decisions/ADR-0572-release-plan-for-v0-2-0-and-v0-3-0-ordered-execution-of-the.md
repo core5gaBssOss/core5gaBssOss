@@ -394,3 +394,4 @@ Update 2026-12-13: ADR-0792 -- the LI MDF2/MDF3 keepalive wait ends on shutdown;
 Update 2026-12-13: test infrastructure, ADR-0779 -- `SpawnedProcess` teardown bounded (SIGTERM, 10 s
 scaled, SIGKILL, test failure), so an ADR-0757-series shutdown regression fails CI instead of
 hanging it.
+Update 2026-12-13: the ADR-0757 follow-up continues with the MFAF, ADR-0781. The fourth agreed batch is AANF, MFAF and NWDAF; the SCP, UPF and AMF follow as the fifth.
