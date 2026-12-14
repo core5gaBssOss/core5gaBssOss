@@ -662,6 +662,15 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0763](decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md) Two NSSF replicas in a kind cluster: the first Kubernetes run (v0.4.0 track A4, step 1)
 - [0759](decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md) The UPF's PFCP sequence number wraps within its three octets
 - [0773](decisions/ADR-0773-the-udsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The UDSF stops and joins its NRF lifecycle thread before it exits
+- [0772](decisions/ADR-0772-the-nef-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The NEF stops and joins its NRF lifecycle thread before it exits
+- [0771](decisions/ADR-0771-the-smsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The SMSF stops and joins its NRF lifecycle thread before it exits
+- [0770](decisions/ADR-0770-the-nsacf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The NSACF stops and joins its NRF lifecycle thread before it exits
+- [0769](decisions/ADR-0769-the-udm-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The UDM stops and joins its NRF lifecycle thread before it exits
+- [0768](decisions/ADR-0768-the-pcf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The PCF stops and joins its NRF lifecycle thread before it exits
+- [0767](decisions/ADR-0767-the-ausf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The AUSF stops and joins its NRF lifecycle thread before it exits
+- [0766](decisions/ADR-0766-the-5g-eir-stops-and-joins-its-nrf-lifecycle-thread-before.md) The 5G-EIR stops and joins its NRF lifecycle thread before it exits
+- [0765](decisions/ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The BSF stops and joins its NRF lifecycle thread before it exits
+- [0764](decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The NSSF stops and joins its NRF lifecycle thread before it exits
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
