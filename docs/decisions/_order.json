@@ -665,6 +665,7 @@
   "ADR-0766-the-5g-eir-stops-and-joins-its-nrf-lifecycle-thread-before.md",
   "ADR-0767-the-ausf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0768-the-pcf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md",
   "ADR-0769-the-udm-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0770-the-nsacf-stops-and-joins-its-nrf-lifecycle-thread-before.md",
   "ADR-0771-the-smsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",

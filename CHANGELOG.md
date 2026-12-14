@@ -80,6 +80,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   published, and with CAPIF_Ext1 the rest go in "failureReasons". Deregistering a provider domain
   unpublishes its APIs. Every merge-patch now applies only its *Patch schema's members. Topology
   hiding, the Service API Update notifications and CAPIF-6 interconnection are not built.
+- **The UDR opens one bounded PostgreSQL pool instead of a connection per store** ([ADR-0800](docs/decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md)). 83 store classes opened 89 connections at start-up (measured); they now lease from one `nf_config::PgPool` of `db_pool_size` (default 8) connections. Start-up-flake fix 2 ("udr never became reachable").
 
 ## [0.3.3] - 2026-12-13
 
