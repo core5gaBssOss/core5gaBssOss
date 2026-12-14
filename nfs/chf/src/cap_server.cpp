@@ -169,12 +169,14 @@ CapServer::CapServer(std::uint16_t port,
 
 CapServer::~CapServer() {
     stop_ = true;
-    // ADR-0353: SctpSocket::close() now wakes a blocked accept() itself, which is what lets the
-    // join below return.
-    listener_.close();
+    // ADR-0786 (TSan, train 3): wake the blocked accept() without closing the socket under it,
+    // join the accept thread, and only then close. close() from here while accept() ran was a
+    // data race on the fd (ss7_core::SctpSocket::wake).
+    listener_.wake();
     if (accept_thread_.joinable()) {
         accept_thread_.join();
     }
+    listener_.close();
 }
 
 void CapServer::set_tps_limit(double sustained_tps, double burst_capacity) {
