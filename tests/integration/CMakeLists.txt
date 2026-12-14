@@ -353,6 +353,16 @@ target_compile_definitions(li_mdf_integration_tests PRIVATE
 add_dependencies(li_mdf_integration_tests li-mdf)
 gtest_discover_tests(li_mdf_integration_tests)
 
+# ADR-0792: li-mdf and li-mdf3 exit promptly on SIGTERM (their keepalive wait ends on shutdown).
+# Needs Valkey; skips without it.
+add_executable(li_mdf_shutdown_tests test_li_mdf_shutdown.cpp)
+target_link_libraries(li_mdf_shutdown_tests PRIVATE GTest::gtest GTest::gtest_main)
+target_compile_definitions(li_mdf_shutdown_tests PRIVATE
+    LI_MDF_PATH="$<TARGET_FILE:li-mdf>"
+    LI_MDF3_PATH="$<TARGET_FILE:li-mdf3>")
+add_dependencies(li_mdf_shutdown_tests li-mdf li-mdf3)
+gtest_discover_tests(li_mdf_shutdown_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0462: the ADMF's LI_HI1 receiver at three levels -- Hi1Service (no deps), the PostgreSQL
 # store and the real li-admf process over mTLS (both skip without the postgres-li database).
 add_executable(li_admf_integration_tests test_li_admf.cpp test_li_admf_lipf.cpp test_li_admf_lifecycle.cpp)
