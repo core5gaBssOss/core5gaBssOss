@@ -44,6 +44,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -112,7 +113,11 @@ json udsf_info(const udsf::Settings& settings) {
     return json{{"storageIdRanges", ranges}};
 }
 
-void run_nrf_lifecycle(const std::string& instance_id,
+// Runs on its own thread. The thread is a std::jthread that main() stops and joins before it
+// returns, as the UDR's (ADR-0757): detached, it could still be inside OpenSSL while the exit
+// handlers freed OpenSSL's locks.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4,
                        unsigned short port,
@@ -131,7 +136,9 @@ void run_nrf_lifecycle(const std::string& instance_id,
         if (http_client.send(probe).has_value()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
     }
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
     // NRF issues one (after NFRegister, TS 33.501 13.4.1.1.2) requests go without.
@@ -165,7 +172,7 @@ void run_nrf_lifecycle(const std::string& instance_id,
          json::array({service("nudsf-dr", "1.3.0", udsf::kDrFeatures),
                       service("nudsf-timer", "1.3.0", udsf::kTimerFeatures)})},
     };
-    while (true) {
+    while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + instance_id;
@@ -180,7 +187,9 @@ void run_nrf_lifecycle(const std::string& instance_id,
         }
         spdlog::warn("udsf: NRF registration failed ({}), retrying",
                      put_resp ? std::to_string(put_resp->status) : put_resp.error());
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
     sbi_core::nrf::run_heartbeats(http_client,
@@ -189,7 +198,8 @@ void run_nrf_lifecycle(const std::string& instance_id,
                                    .profile = profile,
                                    .log_name = "udsf",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(heartbeat_seconds / 2));
+                                  std::chrono::seconds(heartbeat_seconds / 2),
+                                  stop);
 }
 
 } // namespace
@@ -308,14 +318,16 @@ int main() {
     std::thread worker_thread([&] { worker.run(); });
     sbi_core::on_shutdown_signal([&] { worker.stop(); });
 
-    std::thread(run_nrf_lifecycle,
-                instance_id,
-                nrf_base,
-                profile_ipv4,
-                port,
-                heartbeat_seconds,
-                udsf_info(settings))
-        .detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    // The worker thread is joined explicitly below, after run_multi_threaded(); this one is joined
+    // at the return, after it, and still before the exit handlers.
+    std::jthread nrf_lifecycle(run_nrf_lifecycle,
+                               instance_id,
+                               nrf_base,
+                               profile_ipv4,
+                               port,
+                               heartbeat_seconds,
+                               udsf_info(settings));
     server.start();
     spdlog::info("udsf: listening on https://{}:{} (TLS 1.3 + mTLS), {} storage(s)",
                  sbi_bind_address,

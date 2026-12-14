@@ -47,19 +47,33 @@ add_executable(integration_tests
     test_tmf640_events.cpp
     test_http2_authorizer.cpp
     test_eir_authorization.cpp
+    test_eir_shutdown.cpp
     test_gmlc_authorization.cpp
+    test_gmlc_shutdown.cpp
     test_lmf_authorization.cpp
+    test_lmf_shutdown.cpp
     test_nssf_authorization.cpp
+    test_adrf_shutdown.cpp
+    test_tsctsf_shutdown.cpp
+    test_dccf_shutdown.cpp
+    test_smsf_shutdown.cpp
+    test_nsacf_shutdown.cpp
+    test_ausf_shutdown.cpp
+    test_nssf_shutdown.cpp
     test_bsf_authorization.cpp
+    test_bsf_shutdown.cpp
     test_bsf_existing_binding.cpp
     test_nsacf_smsf_tsctsf_authorization.cpp
     test_dccf_mfaf_authorization.cpp
     test_upf_ausf_authorization.cpp
     test_udr_authorization.cpp
     test_udm_authorization.cpp
+    test_udm_shutdown.cpp
     test_pcf_authorization.cpp
+    test_pcf_shutdown.cpp
     test_smf_amf_authorization.cpp
     test_nef_authorization.cpp
+    test_nef_shutdown.cpp
     test_nrf_authorization.cpp
     test_nrf_invalid_params.cpp
     test_chf_nwdaf_adrf_authorization.cpp
@@ -339,6 +353,16 @@ target_compile_definitions(li_mdf_integration_tests PRIVATE
 add_dependencies(li_mdf_integration_tests li-mdf)
 gtest_discover_tests(li_mdf_integration_tests)
 
+# ADR-0792: li-mdf and li-mdf3 exit promptly on SIGTERM (their keepalive wait ends on shutdown).
+# Needs Valkey; skips without it.
+add_executable(li_mdf_shutdown_tests test_li_mdf_shutdown.cpp)
+target_link_libraries(li_mdf_shutdown_tests PRIVATE GTest::gtest GTest::gtest_main)
+target_compile_definitions(li_mdf_shutdown_tests PRIVATE
+    LI_MDF_PATH="$<TARGET_FILE:li-mdf>"
+    LI_MDF3_PATH="$<TARGET_FILE:li-mdf3>")
+add_dependencies(li_mdf_shutdown_tests li-mdf li-mdf3)
+gtest_discover_tests(li_mdf_shutdown_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0462: the ADMF's LI_HI1 receiver at three levels -- Hi1Service (no deps), the PostgreSQL
 # store and the real li-admf process over mTLS (both skip without the postgres-li database).
 add_executable(li_admf_integration_tests test_li_admf.cpp test_li_admf_lipf.cpp test_li_admf_lifecycle.cpp)
@@ -507,7 +531,7 @@ gtest_discover_tests(amf_sms_integration_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0400: the UDSF suite -- its own binary (depends only on nrf + udsf, like the MTLF suite), so
 # it builds without the whole NF estate. Also carries the UDSF logic unit tests (no processes).
-add_executable(udsf_integration_tests test_udsf.cpp)
+add_executable(udsf_integration_tests test_udsf.cpp test_udsf_shutdown.cpp)
 target_link_libraries(udsf_integration_tests PRIVATE udsf_core sbi_core sbi_generated redis++::redis++_static GTest::gtest GTest::gtest_main)
 add_dependencies(udsf_integration_tests nrf udsf)
 target_compile_definitions(udsf_integration_tests PRIVATE
