@@ -672,7 +672,8 @@
   "ADR-0776-the-gmlc-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0777-the-lmf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0778-the-tsctsf-stops-and-joins-its-nrf-lifecycle-thread-before.md",
-  "ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
+  "ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md"
  ],
  "split_commit": "0530e4f"
 }
