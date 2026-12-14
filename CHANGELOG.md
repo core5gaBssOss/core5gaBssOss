@@ -8,6 +8,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- **v0.3.1 and v0.3.2 qualification results** ([ADR-0744](docs/decisions/ADR-0744-every-release-is-qualified-by-a-10m-cdr-ueransim-end-to-end.md)): v0.3.1 19,316,168 CDRs with 0 gaps; v0.3.2 plus the ADR-0758 SMF fix 21,093,963 CDRs, octets CDR = UPF exactly, 0 PFCP timeouts across the 2^24 sequence wrap, 1,526 SMF-to-CHF timeouts explained.
+
 ### Fixed
 
 - **ADRF stops and joins its NRF lifecycle thread before it exits** ([ADR-0774](docs/decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
