@@ -28,6 +28,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -348,10 +349,29 @@ int main() {
 
     // Clause 6.6.2's timers run on their own thread: the NE asserts the ADMF is alive, and a long
     // silence is a fault it must report.
+    //
+    // ADR-0792: the 10 s wait between ticks ends at once when shutdown is requested (stop_keepalive
+    // below), so SIGTERM is not held up for up to 10 s by the join at the end of main(). While
+    // running, the thread ticks every 10 s exactly as before.
     std::atomic<bool> running{true};
+    std::mutex keepalive_wait_mutex;
+    std::condition_variable keepalive_wait;
+    const auto stop_keepalive = [&] {
+        {
+            const std::lock_guard<std::mutex> lock(keepalive_wait_mutex);
+            running.store(false);
+        }
+        keepalive_wait.notify_all();
+    };
     std::thread keepalive_thread([&] {
-        while (running.load()) {
-            std::this_thread::sleep_for(std::chrono::seconds(10));
+        for (;;) {
+            {
+                std::unique_lock<std::mutex> lock(keepalive_wait_mutex);
+                if (keepalive_wait.wait_for(
+                        lock, std::chrono::seconds(10), [&] { return !running.load(); })) {
+                    break; // shutdown requested: no further tick
+                }
+            }
             li_core::x1::KeepaliveMonitor::Action action{};
             {
                 const std::lock_guard<std::mutex> lock(monitor_mutex);
@@ -382,7 +402,7 @@ int main() {
     });
 
     sbi_core::on_shutdown_signal([&] {
-        running.store(false);
+        stop_keepalive();
         x2x3_server.stop();
     });
 
@@ -394,7 +414,7 @@ int main() {
     spdlog::info("li-mdf3: Prometheus metrics at http://{}/metrics", metrics_bind_address);
     sbi_core::run_multi_threaded(ioc);
 
-    running.store(false);
+    stop_keepalive();
     if (keepalive_thread.joinable()) {
         keepalive_thread.join();
     }
