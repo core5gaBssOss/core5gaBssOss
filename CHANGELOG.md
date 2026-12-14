@@ -8,6 +8,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Fixed
+
+- **The UDR opens one bounded PostgreSQL pool instead of a connection per store** ([ADR-0800](docs/decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md)). 83 store classes each opened their own connection at start-up; they now lease from one `nf_config::PgPool` of `db_pool_size` (default 8) connections. Start-up-flake fix 2 ("udr never became reachable").
+
 ## [0.3.3] - 2026-12-13
 
 A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP

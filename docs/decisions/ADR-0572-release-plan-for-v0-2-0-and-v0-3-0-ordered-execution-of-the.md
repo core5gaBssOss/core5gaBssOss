@@ -380,3 +380,5 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the 5G-EIR, ADR-0766. N
 Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next in the agreed order: EIR, AUSF, PCF, one PR each.
 Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined at exit, one NF
 per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
+
+Update 2026-12-14: ADR-0800, the UDR's stores share one bounded PostgreSQL pool (start-up-flake fix 2; fix 1 is ADR-0799).
