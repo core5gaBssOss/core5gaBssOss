@@ -53,6 +53,7 @@ add_executable(integration_tests
     test_lmf_authorization.cpp
     test_lmf_shutdown.cpp
     test_nssf_authorization.cpp
+    test_nrf_shutdown.cpp
     test_amf_shutdown.cpp
     test_upf_shutdown.cpp
     test_adrf_shutdown.cpp

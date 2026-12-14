@@ -96,6 +96,9 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **The NRF stops and joins its heartbeat-expiry sweeper before it exits** ([ADR-0787](docs/decisions/ADR-0787-the-nrf-stops-and-joins-its-heartbeat-expiry-sweeper-before.md)).
+  It was a detached thread that could be inside OpenSSL during exit; its wait now ends on shutdown.
+  The sweep interval is configuration: `heartbeat_sweep_interval_seconds` (default 5).
 - **AMF stops and joins its NRF lifecycle thread before it exits** ([ADR-0785](docs/decisions/ADR-0785-the-amf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the AMF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No AMF crash had been observed.

@@ -43,6 +43,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/otel.hpp"
 #include "sbi_core/problem_details.hpp"
 #include "sbi_core/rate_limit.hpp"
@@ -50,13 +51,17 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <initializer_list>
 #include <memory>
 #include <regex>
 #include <sstream>
+#include <stop_token>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -451,17 +456,34 @@ int main() {
     // Interval/margin are this lab's own reasonable, disclosed choice -- open5GS's own specific
     // numeric margin isn't published/known, not claimed to match it. Only NFs that themselves
     // supplied heartBeatTimer are ever swept (see NfRegistry::sweep_expired's own comment).
-    constexpr std::chrono::seconds kHeartbeatSweepInterval{5};
+    //
+    // ADR-0787: the interval is configuration (`heartbeat_sweep_interval_seconds`, default 5 s, the
+    // value it always had), and the sweeper is a std::jthread that main() stops and joins when it
+    // returns, so it is never inside OpenSSL (a notification) when the exit handlers clean OpenSSL
+    // up (the race ADR-0757 found in the UDR). The wait ends at once on the stop request. A sweep
+    // that is running finishes the NF whose NF_DEREGISTERED notifications are being sent, then
+    // stops; the NFs after it in that sweep are deregistered without a notification, as they would
+    // have been when the detached thread was cut off at exit.
+    const std::chrono::seconds heartbeat_sweep_interval{std::max<std::int64_t>(
+        nf_config::optional<std::int64_t>(
+            config, "heartbeat_sweep_interval_seconds", "NRF_HEARTBEAT_SWEEP_INTERVAL_SECONDS")
+            .value_or(5),
+        1)};
     constexpr std::chrono::seconds kHeartbeatExpiryMargin{5};
-    std::thread([nf_registry, notify, kHeartbeatSweepInterval, kHeartbeatExpiryMargin]() {
-        while (true) {
-            std::this_thread::sleep_for(kHeartbeatSweepInterval);
+    std::jthread heartbeat_sweeper([nf_registry,
+                                    notify,
+                                    heartbeat_sweep_interval,
+                                    kHeartbeatExpiryMargin](const std::stop_token& stop) {
+        while (sbi_core::nrf::sleep_unless_stopped(stop, heartbeat_sweep_interval)) {
             for (const auto& id : nf_registry->sweep_expired(kHeartbeatExpiryMargin)) {
+                if (stop.stop_requested()) {
+                    return;
+                }
                 spdlog::warn("nrf: NF instance {} missed its heartBeatTimer -- deregistering", id);
                 notify("NF_DEREGISTERED", id, std::nullopt);
             }
         }
-    }).detach();
+    });
 
     boost::asio::io_context ioc;
     // 0.0.0.0, not 127.0.0.1: found via actual Docker verification, not assumed -- a
