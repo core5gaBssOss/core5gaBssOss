@@ -165,6 +165,7 @@
 #include "qos_mon_producer.hpp"
 #include "sm_context_store.hpp"
 #include "ue_ip_pool.hpp"
+#include "usage_reporting.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
 #include "nf_config/nf_config.hpp"
@@ -2458,8 +2459,10 @@ struct ReleaseDeps {
     opentelemetry::metrics::Counter<std::uint64_t>& chf_charging_data_release_counter;
     opentelemetry::metrics::Counter<std::uint64_t>& release_command_counter;
     opentelemetry::metrics::Counter<std::uint64_t>& release_completed_counter;
-    EeDeps& ee;                                // ADR-0662
-    smf::dl_paging::SessionRefBySeid& dl_refs; // ADR-0660
+    EeDeps& ee;                                     // ADR-0662
+    smf::dl_paging::SessionRefBySeid& dl_refs;      // ADR-0660
+    smf::usage::ReportingMode usage_reporting_mode; // ADR-0802
+    smf::usage::CarryForward& usage_carry;          // ADR-0802
 };
 
 // Step 2 (2a-2b): N4 Session Release; then 2ch-a (TS 32.255 5.2.2.2.4): Charging Data Request
@@ -2500,6 +2503,26 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
             spdlog::warn("smf: Updates for ChargingDataRef={} still queued after 5 s, releasing "
                          "anyway",
                          charging_data_ref);
+        }
+        // ADR-0802: since-last-report intervals no CHF request carried yet go in the Release,
+        // on the session URR's final usage.
+        if (!charging_data_ref.empty() &&
+            d.usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport) {
+            if (const std::uint64_t carried = d.usage_carry.take(charging_data_ref); carried > 0) {
+                auto session_urr =
+                    std::find_if(final_usages.begin(), final_usages.end(), [](const FinalUsage& f) {
+                        return f.urr_id == kUrrId;
+                    });
+                if (session_urr == final_usages.end()) {
+                    final_usages.push_back(FinalUsage{0, 0, kUrrId});
+                    session_urr = std::prev(final_usages.end());
+                }
+                session_urr->total_volume_octets += carried;
+                spdlog::info("smf: {} octets not yet charged for ChargingDataRef={} added to its "
+                             "Release",
+                             carried,
+                             charging_data_ref);
+            }
         }
         if (!charging_data_ref.empty() &&
             perform_n40_charging_data_release(
@@ -3022,6 +3045,23 @@ int main() {
     // `charging_update_retries` times with doubling backoff from 500 ms (config/smf.json).
     const int charging_update_retries =
         std::clamp(config.value("charging_update_retries", 3), 0, 10);
+    // ADR-0802 (ADR-0793 option B, stage 1): what the UPF's Usage Reports carry, and so what the
+    // SMF forwards and how it re-arms the URR. Must match the UPF's usage_reporting_mode, and may
+    // only be switched together with the CHF settlement change (ADR-0793 stage 2).
+    const auto usage_reporting_mode_text =
+        nf_config::optional<std::string>(config, "usage_reporting_mode", "SMF_USAGE_REPORTING_MODE")
+            .value_or("cumulative");
+    const auto parsed_usage_reporting_mode =
+        smf::usage::parse_reporting_mode(usage_reporting_mode_text);
+    if (!parsed_usage_reporting_mode.has_value()) {
+        spdlog::critical("smf: FATAL: usage_reporting_mode \"{}\" is neither \"cumulative\" nor "
+                         "\"since_last_report\" -- exiting",
+                         usage_reporting_mode_text);
+        return 1;
+    }
+    const smf::usage::ReportingMode usage_reporting_mode = *parsed_usage_reporting_mode;
+    smf::usage::CarryForward usage_carry;
+    spdlog::info("smf: usage reporting mode {}", usage_reporting_mode_text);
     smf::ChargingUpdateQueue charging_update_queue(
         static_cast<std::size_t>(charging_update_workers),
         static_cast<std::size_t>(charging_update_queue_bound));
@@ -3056,6 +3096,8 @@ int main() {
                                           &charging_data_invocation_seq,
                                           &charging_update_queue,
                                           charging_update_retries,
+                                          &usage_carry,
+                                          usage_reporting_mode,
                                           &chf_report_client,
                                           &chf_report_oauth,
                                           &chf_base_url,
@@ -3254,6 +3296,8 @@ int main() {
              &chf_base_url,
              &smf_instance_id,
              &charging_data_invocation_seq,
+             &usage_carry,
+             usage_reporting_mode,
              charging_update_retries,
              info,
              ur_seqn_value,
@@ -3262,6 +3306,15 @@ int main() {
              report_urr]() {
                 const std::int64_t invocation_seq =
                     charging_data_invocation_seq.get_and_advance(info.charging_data_ref);
+                // ADR-0802: since-last-report, an earlier interval no CHF request carried rides
+                // on this Update (the session URR only; an SDF URR's interval stays with its own
+                // rating group's next report).
+                const bool since_last_report =
+                    usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport;
+                const std::uint64_t carried = since_last_report && report_urr == kUrrId
+                                                  ? usage_carry.take(info.charging_data_ref)
+                                                  : 0;
+                const std::uint64_t charged_volume = used_volume_value + carried;
                 std::optional<ChargingDataUpdateResult> update_result;
                 for (int attempt = 0; attempt <= charging_update_retries; ++attempt) {
                     if (attempt > 0) {
@@ -3278,7 +3331,7 @@ int main() {
                                                          invocation_seq,
                                                          report_rating_group,
                                                          static_cast<std::int64_t>(ur_seqn_value),
-                                                         used_volume_value,
+                                                         charged_volume,
                                                          info.pdu_charging,
                                                          /*retransmission=*/attempt > 0);
                     if (update_result.has_value()) {
@@ -3297,12 +3350,17 @@ int main() {
                                   "packet so the usage is reported again",
                                   info.charging_data_ref,
                                   charging_update_retries + 1);
+                    if (since_last_report && report_urr == kUrrId) {
+                        usage_carry.add(info.charging_data_ref, charged_volume); // ADR-0802
+                    }
+                    const auto rearm = smf::usage::rearm_after_failed_update(usage_reporting_mode,
+                                                                             used_volume_value);
                     perform_n4_session_modification_update_urr(pfcp_peer,
                                                                info.upf_ip,
                                                                info.up_seid,
                                                                report_urr,
-                                                               used_volume_value + 1,
-                                                               used_volume_value + 1);
+                                                               rearm.volume_threshold,
+                                                               rearm.volume_quota);
                     return;
                 }
                 if (!update_result->granted_total_volume_octets.has_value()) {
@@ -3314,19 +3372,30 @@ int main() {
                 // resetting to a fresh small window, and the same 90%/100% ratio Stage 1's Create
                 // URR already uses. The next crossing is where the newly re-authorized budget
                 // itself runs out, not an arbitrary new baseline.
-                const std::uint64_t new_grant = *update_result->granted_total_volume_octets;
-                const std::uint64_t new_quota = used_volume_value + new_grant;
-                const std::uint64_t new_threshold =
-                    used_volume_value +
-                    static_cast<std::uint64_t>(static_cast<double>(new_grant) * 0.9);
-                perform_n4_session_modification_update_urr(
-                    pfcp_peer, info.upf_ip, info.up_seid, report_urr, new_threshold, new_quota);
+                // ADR-0802: since-last-report, the values are relative to the UP function's reset
+                // count (TS 29.244 5.2.2.3.1), not above a running total.
+                const auto rearm =
+                    smf::usage::rearm_after_grant(usage_reporting_mode,
+                                                  used_volume_value,
+                                                  *update_result->granted_total_volume_octets);
+                perform_n4_session_modification_update_urr(pfcp_peer,
+                                                           info.upf_ip,
+                                                           info.up_seid,
+                                                           report_urr,
+                                                           rearm.volume_threshold,
+                                                           rearm.volume_quota);
             });
         if (!queued) {
             spdlog::error("smf: charging update queue full, usage report UR-SEQN {} for "
                           "ChargingDataRef={} not sent to the CHF",
                           ur_seqn_value,
                           info.charging_data_ref);
+            // ADR-0802: since-last-report, the interval is kept for this session's next Update
+            // or its Release instead of being lost (cumulative: the next report carries it).
+            if (usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport &&
+                report_urr == kUrrId) {
+                usage_carry.add(info.charging_data_ref, used_volume_value);
+            }
         }
     });
 
@@ -4416,7 +4485,9 @@ int main() {
                              *release_command_counter,
                              *release_completed_counter,
                              ee_deps,
-                             dl_refs};
+                             dl_refs,
+                             usage_reporting_mode,
+                             usage_carry};
 
     // ADR-0262: TS 28.552 clause 5.3.1.3-5, taken around the real handler.
     //

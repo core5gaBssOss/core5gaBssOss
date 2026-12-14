@@ -744,3 +744,10 @@ target_include_directories(nwdaf_ue_communication_tests PRIVATE ${CMAKE_SOURCE_D
 target_link_libraries(nwdaf_ue_communication_tests PRIVATE sbi_generated sbi_core
     GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nwdaf_ue_communication_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0802: the SMF's usage reporting arithmetic (header-only nfs/smf/src/usage_reporting.hpp).
+# Its own small target: pure logic, no ports, no generated code.
+add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
+target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
+gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)

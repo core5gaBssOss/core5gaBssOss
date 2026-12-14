@@ -174,6 +174,9 @@ public:
     using SdfUsageReportHandler =
         std::function<void(std::uint32_t teid, const sdf::Crossing& crossing)>;
     void set_sdf_usage_report_handler(SdfUsageReportHandler handler);
+    // ADR-0802: what Usage Reports carry, for the session URR and the SDF URRs (cumulative, or
+    // since the last report per TS 29.244 5.2.2.3.1). Set once, before any session exists.
+    void set_reporting_mode(usage::ReportingMode mode);
     sdf::Classifier& sdf_classifier();
     // The final volume of each SDF URR of the session, and forgets its SDF state. Call after
     // remove_teid (which needs the SDF octets to correct the session URR's kernel count).
