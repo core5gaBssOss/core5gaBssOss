@@ -8,6 +8,15 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- HSS, increment 1 (ADR-0796): a new NF, `nfs/hss`, serving the TS 29.563 UDM-HSS interworking
+  services Nhss_UEAU (GenerateAV: 5G HE AKA and EAP-AKA' vectors, SQN resynchronisation),
+  Nhss_SDM (UE context in PGW data, subscriptions), Nhss_UECM (DeregisterSN, IMEIUpdate,
+  RoamingStatusUpdate), Nhss_EE and Nhss_PP, registered with the NRF with `hssInfo`. Subscriber
+  data is seeded from `config/hss.json` into memory; no S6a/Diameter; EE monitoring is refused 501
+  (no MME). Docker image, compose entry and Helm chart.
+
 ## [0.3.3] - 2026-12-13
 
 A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP

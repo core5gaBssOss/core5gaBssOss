@@ -380,3 +380,9 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the 5G-EIR, ADR-0766. N
 Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next in the agreed order: EIR, AUSF, PCF, one PR each.
 Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined at exit, one NF
 per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
+
+Update 2026-12-14: outside the A/B items, the IMS track (ADR-0545) starts with ADR-0796: HSS
+increment 1, a new NF `nfs/hss` serving the five TS 29.563 UDM-HSS interworking services and
+registering `hssInfo` with the NRF. Disclosed: subscriber data seeded from config into memory (one
+replica, not persisted), no S6a/Diameter, EE monitoring refused 501, the UDM does not call the HSS
+yet. TS 29.562 (Nhss_ims*) and the other IMS functions stay in pipeline.

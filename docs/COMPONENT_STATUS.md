@@ -105,7 +105,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | 60 | RAN simulator | ✅ Built (2026-12-04: plus a **SIMULATED** OAM performance-data source, `simulators/oam-pm`, for the NWDAF group C analytics: TS 28.550 measurement jobs and TS 28.532 file data reporting, TS 28.552 NG-RAN and GTP delay values generated from config, in a project-defined JSON file that is not the TS 28.550 format, ADR-0740; 2026-12-06: voice test kit, an IMS PDU session on DNN `ims` in the UE config and an RTP-like media generator, `tools/voice-rtp`, simulated media without SIP/IMS signalling, ADR-0745); 2026-12-06: UERANSIM from the project's public AGPL-3.0 fork, v3.3.0 plus a patch: gNB PDU Session Resource Modify, UE network-requested PDU Session Modification Command/Complete, built, not yet run against the core, no uplink QFI marking, ADR-0747, open PR |
 | 61 | hello-nf (test/demo) | ✅ Built |
 
-## R19 completeness (ADR-0539): all 25 in pipeline
+## R19 completeness (ADR-0539): 24 in pipeline, 1 partial
 
 Added 2026-11-01. Every REL-19 OpenAPI file that no code uses yet is listed, with its owning ADR, in
 [`R19_COMPLETENESS.md`](R19_COMPLETENESS.md). The rows below are the components behind those files
@@ -129,7 +129,7 @@ MSGin5G, MNPF, PIN, SEAL, SEALDD, ADAES, CAPIF and EIF are rows 20–47).
 | 74 | ETC configuration (TS 24.549) | 🕒 Already in Pipeline, ADR-0544 |
 | 75 | SS AADRF (TS 29.549) | 🕒 Already in Pipeline, ADR-0544 |
 | 76 | VFL inference `Naf_VFLInference` (TS 29.530) | 🕒 Already in Pipeline, ADR-0544 |
-| 77 | HSS `Nhss` services (TS 29.562, TS 29.563) | 🕒 Already in Pipeline, ADR-0545 |
+| 77 | HSS `Nhss` services (TS 29.562, TS 29.563) | ⚠️ Partial (2026-12-14, ADR-0796): `nfs/hss` serves the TS 29.563 UDM-HSS interworking services -- Nhss_UEAU GenerateAV (5G HE AKA and EAP-AKA' vectors with SQN resynchronisation), Nhss_SDM ue-context-in-pgw-data with subscriptions, Nhss_UECM DeregisterSN / IMEIUpdate / RoamingStatusUpdate, Nhss_EE (every monitoring event refused 501: no MME), Nhss_PP -- and registers `hssInfo` with the NRF; subscriber data seeded from config into memory, no S6a/Diameter, the UDM does not call it yet. TS 29.562 (Nhss_ims*) still in pipeline, ADR-0545 |
 | 78 | GBA BSF (TS 29.309) | 🕒 Already in Pipeline, ADR-0545 |
 | 79 | SMS router (TS 29.577) | 🕒 Already in Pipeline, ADR-0545 |
 | 80 | IWK-MSC `Niwmsc` (TS 29.579) | 🕒 Already in Pipeline, ADR-0545 |
@@ -187,7 +187,7 @@ implementation.
 | Network functions, Tiers 1–3 | 23 of 47 (+ SEPP, AAnF, TSCTSF partial) | 21 |
 | LI functions | 3 complete, 2 partial | 1 (SIRF) |
 | Charging/BSS and platform | 9 of 9 | 0 |
-| R19 completeness (ADR-0539) | 0 of 25 | 25 |
+| R19 completeness (ADR-0539) | 0 of 25 (+ HSS partial, ADR-0796) | 24 |
 | mmt-studio-5g6g survey (ADR-0550) | 0 of 18 | 18 |
 | Reference-architecture adoptions (ADR-0556..0562) | 0 of 7 (+ TMF640 partial, ADR-0558) | 6 |
 

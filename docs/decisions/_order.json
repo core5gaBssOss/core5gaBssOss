@@ -662,7 +662,8 @@
   "ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0766-the-5g-eir-stops-and-joins-its-nrf-lifecycle-thread-before.md",
   "ADR-0767-the-ausf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
-  "ADR-0768-the-pcf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
+  "ADR-0768-the-pcf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md"
  ],
  "split_commit": "0530e4f"
 }

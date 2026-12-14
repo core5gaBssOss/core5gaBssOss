@@ -3421,7 +3421,7 @@ int main() {
          &home_plmns,
          subscription_max_lifetime](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription>(req, err);
+            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription_Nudm_EE>(req, err);
             if (!body.has_value()) {
                 return err;
             }
@@ -3487,8 +3487,8 @@ int main() {
             ee_subscribe_counter->Add(1);
 
             j["subscriptionId"] = *id;
-            sbi_gen::CreatedEeSubscription created{};
-            created.eeSubscription = j.get<sbi_gen::EeSubscription>();
+            sbi_gen::CreatedEeSubscription_Nudm_EE created{};
+            created.eeSubscription = j.get<sbi_gen::EeSubscription_Nudm_EE>();
             json resp_j = created;
             if (!reports.empty()) {
                 resp_j["eventReports"] = reports;

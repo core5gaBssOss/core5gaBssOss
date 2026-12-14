@@ -7485,9 +7485,9 @@ int main() {
                              sub_id,
                              af_id);
             } else {
-                sbi_gen::MonitoringConfiguration config{};
+                sbi_gen::MonitoringConfiguration_Nudm_EE config{};
                 config.eventType.value = *ee_event;
-                sbi_gen::EeSubscription ee{};
+                sbi_gen::EeSubscription_Nudm_EE ee{};
                 // UDM reports to NEF, which then notifies the AF -- the same reason ADR-0315 points
                 // PCF at NEF rather than at the AF.
                 // ADR-0317: the callback carries WHICH AF subscription it belongs to. UDM echoes
