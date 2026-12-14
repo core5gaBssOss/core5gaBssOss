@@ -147,10 +147,14 @@ MapServer::MapServer(std::uint16_t port,
 
 MapServer::~MapServer() {
     stop_ = true;
-    listener_.close();
+    // Wake the blocked accept() without closing the socket under it, join the accept thread, and
+    // only then close. close() here while accept() ran was a data race on the fd, the one TSan
+    // reported for the CHF's CAP listener in train 3 (ss7_core::SctpSocket::wake).
+    listener_.wake();
     if (accept_thread_.joinable()) {
         accept_thread_.join();
     }
+    listener_.close();
 }
 
 void MapServer::accept_loop() {
