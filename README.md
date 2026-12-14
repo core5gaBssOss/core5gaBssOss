@@ -143,9 +143,21 @@ Each diagram links to the repository snapshot it describes.
 | Deployment topology | Compose lab, shared infrastructure and Helm dependencies | [SVG](docs/diagrams/crystal/deployment-topology.svg) · [PNG](docs/diagrams/crystal/deployment-topology.png) |
 | Charging, BSS and OSS | Activation, charging, CDR storage and billing | [SVG](docs/diagrams/crystal/charging-bss-oss-flow.svg) · [PNG](docs/diagrams/crystal/charging-bss-oss-flow.png) |
 
-**[Release 19 protocol map (4K PNG)](docs/diagrams/architecture-protocols-4k.png)** · [Zoomable SVG](docs/diagrams/architecture-protocols-4k.svg)
+### Release 19 reference points from N0 through N100
 
-The dark map pairs the 93-tile architecture with a reference-point guide. On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286.
+[![Release 19 network functions and their 84 numbered connections, with protocols and 3GPP specifications](docs/diagrams/r19-nf-connections-4k.png)](docs/diagrams/r19-nf-connections-4k.svg)
+
+| 4K view | PNG | Zoomable SVG |
+|---|---|---|
+| All 93 project tiles alongside the N0–N100 reference points | [Architecture](docs/diagrams/architecture-protocols-4k.png) | [Architecture](docs/diagrams/architecture-protocols-4k.svg) |
+| Connections grouped by network function | [NF connections](docs/diagrams/r19-nf-connections-4k.png) | [NF connections](docs/diagrams/r19-nf-connections-4k.svg) |
+| Endpoints, protocols and specifications in number order | [N0–N100](docs/diagrams/r19-n0-n100-4k.png) | [N0–N100](docs/diagrams/r19-n0-n100-4k.svg) |
+
+The diagrams show 84 reference points across 82 numbers plus N16a and N88a. Each double-ended arrow joins two peers and identifies a protocol or representative service. A single reference point can support several procedures. The solid and dashed architecture tiles track project implementation separately.
+
+The numbering follows 3GPP TS 23.501 §§4.2.7, 4.3 and 4.4.2.2. TS 32.240 assigns N44–N49 and N100 for charging. TS 33.535 covers AKMA, TS 33.220 and 33.223 cover GBA, and TS 23.228 defines the IMS links including N72, N91 and N92. The map marks N90 and N93–N95 as reserved under the policy allocation in TS 23.501. The cited register has no entries for N0, N25, N39, N53–N54, N64, N69, N73–N79 or N98.
+
+On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286.
 
 The map counts 49 built tiles and 44 pipeline tiles. Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
 

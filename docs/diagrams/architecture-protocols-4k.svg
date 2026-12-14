@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160" role="img" aria-labelledby="overview-title"><title id="overview-title">5G-Advanced core, charging and operations with Release 19 reference points</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160" role="img" aria-labelledby="map-title"><title id="map-title">Release 19 • N0 through N100 • 84 reference points with endpoints, protocols and specifications</title>
+<rect x="0.0" y="0.0" width="3840.0" height="2160.0" rx="0" fill="#0f1216" stroke="none"/>
 <svg xmlns="http://www.w3.org/2000/svg" width="1700" height="2160" viewBox="0 0 1700 2160" role="img" aria-labelledby="title">
 <title id="title">AI-Boosted 5G-Advanced Core, BSS and OSS — Release 19 · architecture</title>
 <defs>
@@ -1126,149 +1127,1023 @@
 <text x="1676.0" y="2130.0" text-anchor="end" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:10px;font-weight:500;font-style:italic;">docs/diagrams/architecture.json → render_architecture.py · checked in CI · updated as part of every NF's definition of done</text>
 </svg>
 
-<rect x="1700" y="0" width="2140" height="2160" rx="0" fill="#0f1216" stroke="none"/>
-<rect x="1700" y="0" width="2" height="2160" rx="0" fill="#414c59" stroke="none"/>
-<text x="1750" y="66" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="24" font-weight="700">5GC   /   RELEASE 19</text>
-<text x="1750" y="148" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="68" font-weight="700">Charging and core interfaces</text>
-<text x="1750" y="201" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="400">Numbered reference points, protocol endpoints and 3GPP specifications</text>
-<rect x="1750" y="244" width="2040" height="495" rx="18" fill="#161a20" stroke="#35404b"/>
-<text x="1784" y="297" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="36" font-weight="700">Policy and charging loop</text>
-<text x="1784" y="342" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="400">The SMF reports session usage. The CHF can notify the PCF when a spending-limit status changes.</text>
-<rect x="1810" y="431" width="206" height="118" rx="16" fill="#9a4a14" stroke="none"/>
-<text x="1829" y="485" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="43" font-weight="700">CHF</text>
-<text x="1829" y="523" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="400">Charging</text>
-<rect x="2664" y="431" width="206" height="118" rx="16" fill="#344e9a" stroke="none"/>
-<text x="2683" y="485" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="43" font-weight="700">PCF</text>
-<text x="2683" y="523" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="400">Policy control</text>
-<rect x="3518" y="431" width="206" height="118" rx="16" fill="#216c69" stroke="none"/>
-<text x="3537" y="485" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="43" font-weight="700">SMF</text>
-<text x="3537" y="523" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="400">Session mgmt</text>
-<text x="2144" y="402" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700">N28   ·   TS 29.594</text>
-<path d="M2635 446 H2052" fill="none" stroke="#f0904a" stroke-width="4"/><path d="M2040 446 l15 -8 v16 Z" fill="#f0904a"/>
-<text x="2116" y="479" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400">Nchf_SpendingLimitControl</text>
-<path d="M2040 508 H2623" fill="none" stroke="#f0904a" stroke-width="4"/><path d="M2635 508 l-15 -8 v16 Z" fill="#f0904a"/>
-<text x="2122" y="543" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400">Subscription / association above  ·  notification below</text>
-<text x="2998" y="402" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700">N7   ·   TS 29.512</text>
-<path d="M3489 446 H2906" fill="none" stroke="#f0904a" stroke-width="4"/><path d="M2894 446 l15 -8 v16 Z" fill="#f0904a"/>
-<text x="2970" y="479" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400">Npcf_SMPolicyControl</text>
-<path d="M2894 508 H3477" fill="none" stroke="#f0904a" stroke-width="4"/><path d="M3489 508 l-15 -8 v16 Z" fill="#f0904a"/>
-<text x="2976" y="543" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="400">Subscription / association above  ·  notification below</text>
-<path d="M3621 550 V644 H1913 V560" fill="none" stroke="#f0904a" stroke-width="4"/><path d="M1913 551 l-8 16 h16 Z" fill="#f0904a"/>
-<rect x="2280" y="619" width="1020" height="48" rx="0" fill="#161a20" stroke="none"/>
-<text x="2310" y="654" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="35" font-weight="700">N40   ·   Nchf_ConvergedCharging   ·   TS 32.291</text>
-<text x="1784" y="708" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="24" font-weight="400">SMF → CHF    Create, update and release the charging resource. Quota and usage travel in the N40 exchange.</text>
-<text x="1750" y="817" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="43" font-weight="700">Reference points by function</text>
-<text x="1750" y="866" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="27" font-weight="400">→ selected request direction     ↔ two-way exchange     SBI services use HTTP/2 and JSON (TS 29.500).</text>
-<rect x="1750" y="910" width="1008" height="1060" rx="16" fill="#161a20" stroke="#35404b"/>
-<text x="1774" y="970" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">Access, sessions and identity</text>
-<rect x="1770" y="1000" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1039" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N1</text>
-<text x="1894" y="1038" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">UE ↔ AMF</text>
-<text x="1894" y="1070" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">NAS (logical, via gNB)</text>
-<text x="2446" y="1039" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 24.501</text>
-<rect x="1770" y="1086" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1125" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N2</text>
-<text x="1894" y="1124" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">gNB ↔ AMF</text>
-<text x="1894" y="1156" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">NGAP over SCTP</text>
-<text x="2446" y="1125" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 38.413 / 38.412</text>
-<rect x="1770" y="1172" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1211" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N3</text>
-<text x="1894" y="1210" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">gNB ↔ UPF</text>
-<text x="1894" y="1242" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">GTP-U over UDP/IP</text>
-<text x="2446" y="1211" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.281</text>
-<rect x="1770" y="1258" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1297" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N4</text>
-<text x="1894" y="1296" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">SMF ↔ UPF</text>
-<text x="1894" y="1328" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">PFCP over UDP/IP</text>
-<text x="2446" y="1297" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.244</text>
-<rect x="1770" y="1344" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1383" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N6</text>
-<text x="1894" y="1382" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">UPF ↔ DN</text>
-<text x="1894" y="1414" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">IP user traffic for an IP PDU session</text>
-<text x="2446" y="1383" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 23.501 §5.8</text>
-<rect x="1770" y="1430" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1469" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N11</text>
-<text x="1894" y="1468" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">AMF ↔ SMF</text>
-<text x="1894" y="1500" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nsmf_PDUSession / Namf_Communication</text>
-<text x="2446" y="1469" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.502 / 29.518</text>
-<rect x="1770" y="1516" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1555" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N12</text>
-<text x="1894" y="1554" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">AMF → AUSF</text>
-<text x="1894" y="1586" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nausf_UEAuthentication</text>
-<text x="2446" y="1555" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.509</text>
-<rect x="1770" y="1602" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1641" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N13</text>
-<text x="1894" y="1640" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">AUSF → UDM</text>
-<text x="1894" y="1672" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nudm_UEAuthentication</text>
-<text x="2446" y="1641" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.503</text>
-<rect x="1770" y="1688" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1727" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N15</text>
-<text x="1894" y="1726" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">AMF → PCF</text>
-<text x="1894" y="1758" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Npcf_AMPolicyControl</text>
-<text x="2446" y="1727" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.507</text>
-<rect x="1770" y="1774" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1813" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N20</text>
-<text x="1894" y="1812" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">AMF ↔ SMSF</text>
-<text x="1894" y="1844" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nsmsf_SMService / Namf_MT</text>
-<text x="2446" y="1813" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.540 / 29.518</text>
-<rect x="1770" y="1860" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="1774" y="1899" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N32</text>
-<text x="1894" y="1898" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">SEPP ↔ SEPP</text>
-<text x="1894" y="1930" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">N32-c negotiation and N32-f forwarding</text>
-<text x="2446" y="1899" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.573 / 33.501</text>
-<rect x="2782" y="910" width="1008" height="1060" rx="16" fill="#161a20" stroke="#35404b"/>
-<text x="2806" y="970" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">Exposure, data and time-sensitive services</text>
-<rect x="2802" y="1000" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1039" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N30</text>
-<text x="2926" y="1038" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">NEF → PCF</text>
-<text x="2926" y="1070" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Npcf_PolicyAuthorization</text>
-<text x="3478" y="1039" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.514</text>
-<rect x="2802" y="1086" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1125" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N35</text>
-<text x="2926" y="1124" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">UDM → UDR</text>
-<text x="2926" y="1156" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nudr_DataRepository · subscription data</text>
-<text x="3478" y="1125" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.504 / 29.505</text>
-<rect x="2802" y="1172" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1211" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N36</text>
-<text x="2926" y="1210" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">PCF → UDR</text>
-<text x="2926" y="1242" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nudr_DataRepository · policy data</text>
-<text x="3478" y="1211" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.504 / 29.519</text>
-<rect x="2802" y="1258" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1297" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N37</text>
-<text x="2926" y="1296" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">NEF → UDR</text>
-<text x="2926" y="1328" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nudr_DataRepository · application data</text>
-<text x="3478" y="1297" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.504 / 29.519</text>
-<rect x="2802" y="1344" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1383" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N52</text>
-<text x="2926" y="1382" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">NEF → UDM</text>
-<text x="2926" y="1414" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nudm_EventExposure</text>
-<text x="3478" y="1383" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.503</text>
-<rect x="2802" y="1430" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1469" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N80</text>
-<text x="2926" y="1468" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">AMF → NSACF</text>
-<text x="2926" y="1500" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nnsacf_NSAC · UE admission</text>
-<text x="3478" y="1469" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.536</text>
-<rect x="2802" y="1516" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1555" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N81</text>
-<text x="2926" y="1554" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">SMF → NSACF</text>
-<text x="2926" y="1586" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nnsacf_NSAC · PDU session admission</text>
-<text x="3478" y="1555" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.536</text>
-<rect x="2802" y="1602" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1641" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N84</text>
-<text x="2926" y="1640" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">TSCTSF → PCF</text>
-<text x="2926" y="1672" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Npcf_PolicyAuthorization</text>
-<text x="3478" y="1641" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.514</text>
-<rect x="2802" y="1688" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1727" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N85</text>
-<text x="2926" y="1726" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">NEF → TSCTSF</text>
-<text x="2926" y="1758" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Ntsctsf_QoSandTSCAssistance</text>
-<text x="3478" y="1727" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.565</text>
-<rect x="2802" y="1774" width="968" height="1" rx="0" fill="#35404b" stroke="none"/>
-<text x="2806" y="1813" fill="#f6b27a" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700">N87</text>
-<text x="2926" y="1812" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">TSCTSF → UDM</text>
-<text x="2926" y="1844" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Nudm_SubscriberDataManagement</text>
-<text x="3478" y="1813" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400">TS 29.503</text>
-<text x="1750" y="2023" fill="#e6edf3" font-family="DejaVu Sans, sans-serif" font-size="29" font-weight="700">Implementation status</text>
-<text x="1750" y="2067" fill="#b7c0ca" font-family="DejaVu Sans, sans-serif" font-size="24" font-weight="400">49 built tiles · 44 in pipeline. SEPP supports TLS and PRINS with partial N32 coverage. TSCTSF covers AF-requested QoS.</text>
-<text x="1750" y="2122" fill="#9cc3ff" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400">Source  ·  core5gaBssOss / c91eecc     |     3GPP TS 23.501 §4.2.7 and service specifications shown above</text>
+<rect x="1700.0" y="0.0" width="2.0" height="2160.0" rx="0" fill="#3e4751" stroke="none"/>
+<text x="1728.0" y="63.0" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="47.00" fill="#f7aa42" text-anchor="start">Release 19   /   N0–N100</text>
+<text x="3795.0" y="60.0" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="24.00" fill="#9cc3ff" text-anchor="end">84 REFERENCE POINTS    •    82 NUMBERS + N16a + N88a</text>
+<text x="1728.0" y="107.0" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="25.00" fill="#e6edf3" text-anchor="start">Arrows connect peer endpoints. Each link shows a protocol or representative service and its 3GPP TS.</text>
+<text x="1728.0" y="143.0" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="21.00" fill="#aebed0" text-anchor="start">SBI uses HTTP/2 and JSON (TS 29.500). The reference points describe standards coverage. Project status applies to the architecture tiles.</text>
+<g id="ref-N1"><title>N1 · UE ↔ AMF · NAS · 5GMM / 5GSM · TS 24.501</title>
+<rect x="1728.0" y="165.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="176.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="1786.5" y="201.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UE</text>
+<rect x="2298.7" y="176.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="201.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<path d="M2031.8333333333335 195.5 H1843.0000000000002 l8 -4 M1843.0000000000002 195.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 195.5 H2292.666666666667 l-8 -4 M2292.666666666667 195.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="201.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N1</text>
+<text x="2067.8" y="186.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">NAS · 5GMM / 5GSM</text>
+<text x="2067.8" y="219.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 24.501</text>
+</g>
+<g id="ref-N2"><title>N2 · (R)AN ↔ AMF · NGAP / SCTP · TS 38.413 / 38.412</title>
+<rect x="1728.0" y="230.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="241.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="1786.5" y="266.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">(R)AN</text>
+<rect x="2298.7" y="241.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="266.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<path d="M2031.8333333333335 260.5 H1843.0000000000002 l8 -4 M1843.0000000000002 260.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 260.5 H2292.666666666667 l-8 -4 M2292.666666666667 260.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="266.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N2</text>
+<text x="2067.8" y="251.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">NGAP / SCTP</text>
+<text x="2067.8" y="284.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 38.413 / 38.412</text>
+</g>
+<g id="ref-N3"><title>N3 · (R)AN ↔ UPF · GTP-U / UDP · TS 29.281</title>
+<rect x="1728.0" y="295.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="306.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="1786.5" y="331.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">(R)AN</text>
+<rect x="2298.7" y="306.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="331.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UPF</text>
+<path d="M2031.8333333333335 325.5 H1843.0000000000002 l8 -4 M1843.0000000000002 325.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 325.5 H2292.666666666667 l-8 -4 M2292.666666666667 325.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="331.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N3</text>
+<text x="2067.8" y="316.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">GTP-U / UDP</text>
+<text x="2067.8" y="349.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.281</text>
+</g>
+<g id="ref-N4"><title>N4 · SMF ↔ UPF · PFCP / UDP · TS 29.244</title>
+<rect x="1728.0" y="360.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="371.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="396.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<rect x="2298.7" y="371.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="396.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UPF</text>
+<path d="M2031.8333333333335 390.5 H1843.0000000000002 l8 -4 M1843.0000000000002 390.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 390.5 H2292.666666666667 l-8 -4 M2292.666666666667 390.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="396.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N4</text>
+<text x="2067.8" y="381.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">PFCP / UDP</text>
+<text x="2067.8" y="414.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.244</text>
+</g>
+<g id="ref-N5"><title>N5 · AF / TSN AF ↔ PCF · Npcf_PolicyAuthorization · TS 29.514</title>
+<rect x="1728.0" y="425.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="436.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="461.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="14.17" fill="#f4f8ff" text-anchor="middle">AF / TSN AF</text>
+<rect x="2298.7" y="436.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="461.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<path d="M2031.8333333333335 455.5 H1843.0000000000002 l8 -4 M1843.0000000000002 455.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 455.5 H2292.666666666667 l-8 -4 M2292.666666666667 455.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="461.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N5</text>
+<text x="2067.8" y="446.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Npcf_PolicyAuthorization</text>
+<text x="2067.8" y="479.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.514</text>
+</g>
+<g id="ref-N6"><title>N6 · UPF ↔ DN · IP / Ethernet / unstructured · TS 23.501 §5.8</title>
+<rect x="1728.0" y="490.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="501.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="1786.5" y="526.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UPF</text>
+<rect x="2298.7" y="501.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="526.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">DN</text>
+<path d="M2031.8333333333335 520.5 H1843.0000000000002 l8 -4 M1843.0000000000002 520.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 520.5 H2292.666666666667 l-8 -4 M2292.666666666667 520.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="526.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N6</text>
+<text x="2067.8" y="511.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">IP / Ethernet / unstructured</text>
+<text x="2067.8" y="544.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 23.501 §5.8</text>
+</g>
+<g id="ref-N7"><title>N7 · SMF ↔ PCF · Npcf_SMPolicyControl · TS 29.512</title>
+<rect x="1728.0" y="555.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="566.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="591.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<rect x="2298.7" y="566.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="591.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<path d="M2031.8333333333335 585.5 H1843.0000000000002 l8 -4 M1843.0000000000002 585.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 585.5 H2292.666666666667 l-8 -4 M2292.666666666667 585.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="591.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N7</text>
+<text x="2067.8" y="576.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Npcf_SMPolicyControl</text>
+<text x="2067.8" y="609.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.512</text>
+</g>
+<g id="ref-N8"><title>N8 · AMF ↔ UDM · Nudm_UECM / SDM · TS 29.503</title>
+<rect x="1728.0" y="620.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="631.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="656.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2298.7" y="631.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="656.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDM</text>
+<path d="M2031.8333333333335 650.5 H1843.0000000000002 l8 -4 M1843.0000000000002 650.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 650.5 H2292.666666666667 l-8 -4 M2292.666666666667 650.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="656.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N8</text>
+<text x="2067.8" y="641.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudm_UECM / SDM</text>
+<text x="2067.8" y="674.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.503</text>
+</g>
+<g id="ref-N9"><title>N9 · UPF ↔ UPF · GTP-U / UDP · TS 29.281</title>
+<rect x="1728.0" y="685.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="696.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="1786.5" y="721.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UPF</text>
+<rect x="2298.7" y="696.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="721.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UPF</text>
+<path d="M2031.8333333333335 715.5 H1843.0000000000002 l8 -4 M1843.0000000000002 715.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 715.5 H2292.666666666667 l-8 -4 M2292.666666666667 715.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="721.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N9</text>
+<text x="2067.8" y="706.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">GTP-U / UDP</text>
+<text x="2067.8" y="739.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.281</text>
+</g>
+<g id="ref-N10"><title>N10 · SMF ↔ UDM · Nudm_UECM / SDM · TS 29.503</title>
+<rect x="1728.0" y="750.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="761.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="786.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<rect x="2298.7" y="761.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="786.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDM</text>
+<path d="M2031.8333333333335 780.5 H1843.0000000000002 l8 -4 M1843.0000000000002 780.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 780.5 H2292.666666666667 l-8 -4 M2292.666666666667 780.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="786.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N10</text>
+<text x="2067.8" y="771.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudm_UECM / SDM</text>
+<text x="2067.8" y="804.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.503</text>
+</g>
+<g id="ref-N11"><title>N11 · AMF ↔ SMF · Nsmf_PDUSession / Namf_Communication · TS 29.502 / 29.518</title>
+<rect x="1728.0" y="815.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="826.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="851.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2298.7" y="826.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="851.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<path d="M2031.8333333333335 845.5 H1843.0000000000002 l8 -4 M1843.0000000000002 845.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 845.5 H2292.666666666667 l-8 -4 M2292.666666666667 845.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="851.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N11</text>
+<text x="2067.8" y="836.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nsmf_PDUSession / Namf_Communication</text>
+<text x="2067.8" y="869.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.502 / 29.518</text>
+</g>
+<g id="ref-N12"><title>N12 · AMF ↔ AUSF · Nausf_UEAuthentication · TS 29.509</title>
+<rect x="1728.0" y="880.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="891.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="916.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2298.7" y="891.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="2349.2" y="916.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AUSF</text>
+<path d="M2031.8333333333335 910.5 H1843.0000000000002 l8 -4 M1843.0000000000002 910.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 910.5 H2292.666666666667 l-8 -4 M2292.666666666667 910.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="916.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N12</text>
+<text x="2067.8" y="901.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nausf_UEAuthentication</text>
+<text x="2067.8" y="934.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.509</text>
+</g>
+<g id="ref-N13"><title>N13 · AUSF ↔ UDM · Nudm_UEAuthentication · TS 29.503</title>
+<rect x="1728.0" y="945.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="956.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="1786.5" y="981.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AUSF</text>
+<rect x="2298.7" y="956.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="981.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDM</text>
+<path d="M2031.8333333333335 975.5 H1843.0000000000002 l8 -4 M1843.0000000000002 975.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 975.5 H2292.666666666667 l-8 -4 M2292.666666666667 975.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="981.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N13</text>
+<text x="2067.8" y="966.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudm_UEAuthentication</text>
+<text x="2067.8" y="999.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.503</text>
+</g>
+<g id="ref-N14"><title>N14 · AMF ↔ AMF · Namf_Communication · TS 29.518</title>
+<rect x="1728.0" y="1010.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="1021.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1046.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2298.7" y="1021.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="1046.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<path d="M2031.8333333333335 1040.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1040.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1040.5 H2292.666666666667 l-8 -4 M2292.666666666667 1040.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1046.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N14</text>
+<text x="2067.8" y="1031.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Namf_Communication</text>
+<text x="2067.8" y="1064.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.518</text>
+</g>
+<g id="ref-N15"><title>N15 · AMF ↔ PCF · Npcf_AMPolicyControl / UEPolicyControl · TS 29.507 / 29.525</title>
+<rect x="1728.0" y="1075.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="1086.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1111.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2298.7" y="1086.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="1111.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<path d="M2031.8333333333335 1105.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1105.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1105.5 H2292.666666666667 l-8 -4 M2292.666666666667 1105.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1111.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N15</text>
+<text x="2067.8" y="1096.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Npcf_AMPolicyControl / UEPolicyControl</text>
+<text x="2067.8" y="1129.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.507 / 29.525</text>
+</g>
+<g id="ref-N16"><title>N16 · SMF ↔ SMF · Nsmf_PDUSession · TS 29.502</title>
+<rect x="1728.0" y="1140.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="1151.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1176.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<rect x="2298.7" y="1151.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="1176.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<path d="M2031.8333333333335 1170.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1170.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1170.5 H2292.666666666667 l-8 -4 M2292.666666666667 1170.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1176.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N16</text>
+<text x="2067.8" y="1161.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nsmf_PDUSession</text>
+<text x="2067.8" y="1194.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.502</text>
+</g>
+<g id="ref-N16a"><title>N16a · I-SMF ↔ SMF · Nsmf_PDUSession · TS 29.502</title>
+<rect x="1728.0" y="1205.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="1216.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1241.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">I-SMF</text>
+<rect x="2298.7" y="1216.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="1241.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<path d="M2031.8333333333335 1235.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1235.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1235.5 H2292.666666666667 l-8 -4 M2292.666666666667 1235.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1241.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N16a</text>
+<text x="2067.8" y="1226.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nsmf_PDUSession</text>
+<text x="2067.8" y="1259.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.502</text>
+</g>
+<g id="ref-N17"><title>N17 · AMF ↔ 5G-EIR · N5g-eir_EquipmentIdentityCheck · TS 29.511</title>
+<rect x="1728.0" y="1270.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="1281.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1306.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2298.7" y="1281.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="2349.2" y="1306.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">5G-EIR</text>
+<path d="M2031.8333333333335 1300.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1300.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1300.5 H2292.666666666667 l-8 -4 M2292.666666666667 1300.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1306.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N17</text>
+<text x="2067.8" y="1291.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">N5g-eir_EquipmentIdentityCheck</text>
+<text x="2067.8" y="1324.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.511</text>
+</g>
+<g id="ref-N18"><title>N18 · Any NF ↔ UDSF · Nudsf_DataRepository · TS 29.598</title>
+<rect x="1728.0" y="1335.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="1346.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1371.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">Any NF</text>
+<rect x="2298.7" y="1346.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="1371.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDSF</text>
+<path d="M2031.8333333333335 1365.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1365.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1365.5 H2292.666666666667 l-8 -4 M2292.666666666667 1365.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1371.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N18</text>
+<text x="2067.8" y="1356.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudsf_DataRepository</text>
+<text x="2067.8" y="1389.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.598</text>
+</g>
+<g id="ref-N19"><title>N19 · PSA UPF ↔ PSA UPF · GTP-U · 5G LAN · TS 29.281 / 23.501</title>
+<rect x="1728.0" y="1400.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="1411.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="1786.5" y="1436.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PSA UPF</text>
+<rect x="2298.7" y="1411.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="1436.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PSA UPF</text>
+<path d="M2031.8333333333335 1430.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1430.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1430.5 H2292.666666666667 l-8 -4 M2292.666666666667 1430.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1436.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N19</text>
+<text x="2067.8" y="1421.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">GTP-U · 5G LAN</text>
+<text x="2067.8" y="1454.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.281 / 23.501</text>
+</g>
+<g id="ref-N20"><title>N20 · AMF ↔ SMSF · Nsmsf_SMService / Namf_MT · TS 29.540 / 29.518</title>
+<rect x="1728.0" y="1465.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="1476.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1501.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2298.7" y="1476.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="1501.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMSF</text>
+<path d="M2031.8333333333335 1495.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1495.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1495.5 H2292.666666666667 l-8 -4 M2292.666666666667 1495.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1501.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N20</text>
+<text x="2067.8" y="1486.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nsmsf_SMService / Namf_MT</text>
+<text x="2067.8" y="1519.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.540 / 29.518</text>
+</g>
+<g id="ref-N21"><title>N21 · SMSF ↔ UDM · Nudm_UECM / SDM · TS 29.503</title>
+<rect x="1728.0" y="1530.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="1541.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1566.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMSF</text>
+<rect x="2298.7" y="1541.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="1566.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDM</text>
+<path d="M2031.8333333333335 1560.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1560.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1560.5 H2292.666666666667 l-8 -4 M2292.666666666667 1560.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1566.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N21</text>
+<text x="2067.8" y="1551.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudm_UECM / SDM</text>
+<text x="2067.8" y="1584.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.503</text>
+</g>
+<g id="ref-N22"><title>N22 · AMF ↔ NSSF · Nnssf_NSSelection · TS 29.531</title>
+<rect x="1728.0" y="1595.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="1606.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1631.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2298.7" y="1606.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="1631.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSSF</text>
+<path d="M2031.8333333333335 1625.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1625.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1625.5 H2292.666666666667 l-8 -4 M2292.666666666667 1625.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1631.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N22</text>
+<text x="2067.8" y="1616.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnssf_NSSelection</text>
+<text x="2067.8" y="1649.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.531</text>
+</g>
+<g id="ref-N23"><title>N23 · PCF ↔ NWDAF · Nnwdaf_AnalyticsInfo · TS 29.520</title>
+<rect x="1728.0" y="1660.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="1671.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1696.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<rect x="2298.7" y="1671.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2349.2" y="1696.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NWDAF</text>
+<path d="M2031.8333333333335 1690.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1690.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1690.5 H2292.666666666667 l-8 -4 M2292.666666666667 1690.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1696.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N23</text>
+<text x="2067.8" y="1681.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnwdaf_AnalyticsInfo</text>
+<text x="2067.8" y="1714.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.520</text>
+</g>
+<g id="ref-N24"><title>N24 · V-PCF ↔ H-PCF · Npcf_UEPolicyControl · TS 29.525</title>
+<rect x="1728.0" y="1725.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="1736.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1761.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">V-PCF</text>
+<rect x="2298.7" y="1736.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="1761.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">H-PCF</text>
+<path d="M2031.8333333333335 1755.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1755.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1755.5 H2292.666666666667 l-8 -4 M2292.666666666667 1755.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1761.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N24</text>
+<text x="2067.8" y="1746.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Npcf_UEPolicyControl</text>
+<text x="2067.8" y="1779.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.525</text>
+</g>
+<g id="ref-N26"><title>N26 · AMF ↔ MME · GTPv2-C · EPS interworking · TS 29.274</title>
+<rect x="1728.0" y="1790.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="1801.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1826.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2298.7" y="1801.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="2349.2" y="1826.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">MME</text>
+<path d="M2031.8333333333335 1820.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1820.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1820.5 H2292.666666666667 l-8 -4 M2292.666666666667 1820.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1826.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N26</text>
+<text x="2067.8" y="1811.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">GTPv2-C · EPS interworking</text>
+<text x="2067.8" y="1844.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.274</text>
+</g>
+<g id="ref-N27"><title>N27 · V-NRF ↔ H-NRF · Nnrf_NFDiscovery · TS 29.510</title>
+<rect x="1728.0" y="1855.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="1736.0" y="1866.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1891.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">V-NRF</text>
+<rect x="2298.7" y="1866.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2349.2" y="1891.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">H-NRF</text>
+<path d="M2031.8333333333335 1885.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1885.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1885.5 H2292.666666666667 l-8 -4 M2292.666666666667 1885.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1891.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N27</text>
+<text x="2067.8" y="1876.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnrf_NFDiscovery</text>
+<text x="2067.8" y="1909.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.510</text>
+</g>
+<g id="ref-N28"><title>N28 · PCF ↔ CHF · Nchf_SpendingLimitControl · TS 29.594</title>
+<rect x="1728.0" y="1920.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="1736.0" y="1931.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="1786.5" y="1956.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<rect x="2298.7" y="1931.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="2349.2" y="1956.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">CHF</text>
+<path d="M2031.8333333333335 1950.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1950.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2103.8333333333335 1950.5 H2292.666666666667 l-8 -4 M2292.666666666667 1950.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2067.8" y="1956.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N28</text>
+<text x="2067.8" y="1941.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf_SpendingLimitControl</text>
+<text x="2067.8" y="1974.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.594</text>
+</g>
+<g id="ref-N29"><title>N29 · NEF ↔ SMF · Nsmf_EventExposure / NIDD · TS 29.508 / 29.542</title>
+<rect x="2422.7" y="165.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="176.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="201.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="2993.3" y="176.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="201.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<path d="M2726.5 195.5 H2537.6666666666665 l8 -4 M2537.6666666666665 195.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 195.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 195.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="201.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N29</text>
+<text x="2762.5" y="186.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nsmf_EventExposure / NIDD</text>
+<text x="2762.5" y="219.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.508 / 29.542</text>
+</g>
+<g id="ref-N30"><title>N30 · NEF ↔ PCF · Npcf_PolicyAuthorization · TS 29.514</title>
+<rect x="2422.7" y="230.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="241.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="266.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="2993.3" y="241.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="266.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<path d="M2726.5 260.5 H2537.6666666666665 l8 -4 M2537.6666666666665 260.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 260.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 260.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="266.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N30</text>
+<text x="2762.5" y="251.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Npcf_PolicyAuthorization</text>
+<text x="2762.5" y="284.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.514</text>
+</g>
+<g id="ref-N31"><title>N31 · V-NSSF ↔ H-NSSF · Nnssf_NSSelection · TS 29.531</title>
+<rect x="2422.7" y="295.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="306.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="331.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">V-NSSF</text>
+<rect x="2993.3" y="306.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="331.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">H-NSSF</text>
+<path d="M2726.5 325.5 H2537.6666666666665 l8 -4 M2537.6666666666665 325.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 325.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 325.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="331.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N31</text>
+<text x="2762.5" y="316.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnssf_NSSelection</text>
+<text x="2762.5" y="349.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.531</text>
+</g>
+<g id="ref-N32"><title>N32 · SEPP ↔ SEPP · N32-c / N32-f · TLS or PRINS¹ · TS 29.573 / 33.501</title>
+<rect x="2422.7" y="360.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="371.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="2481.2" y="396.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SEPP</text>
+<rect x="2993.3" y="371.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3043.8" y="396.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SEPP</text>
+<path d="M2726.5 390.5 H2537.6666666666665 l8 -4 M2537.6666666666665 390.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 390.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 390.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="396.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N32</text>
+<text x="2762.5" y="381.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">N32-c / N32-f · TLS or PRINS¹</text>
+<text x="2762.5" y="414.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.573 / 33.501</text>
+</g>
+<g id="ref-N33"><title>N33 · AF ↔ NEF · Nnef · exposure APIs · TS 29.522</title>
+<rect x="2422.7" y="425.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="436.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="461.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AF</text>
+<rect x="2993.3" y="436.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3043.8" y="461.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<path d="M2726.5 455.5 H2537.6666666666665 l8 -4 M2537.6666666666665 455.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 455.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 455.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="461.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N33</text>
+<text x="2762.5" y="446.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnef · exposure APIs</text>
+<text x="2762.5" y="479.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.522</text>
+</g>
+<g id="ref-N34"><title>N34 · NSSF ↔ NWDAF · Nnwdaf_AnalyticsInfo · TS 29.520</title>
+<rect x="2422.7" y="490.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="501.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="526.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSSF</text>
+<rect x="2993.3" y="501.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3043.8" y="526.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NWDAF</text>
+<path d="M2726.5 520.5 H2537.6666666666665 l8 -4 M2537.6666666666665 520.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 520.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 520.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="526.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N34</text>
+<text x="2762.5" y="511.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnwdaf_AnalyticsInfo</text>
+<text x="2762.5" y="544.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.520</text>
+</g>
+<g id="ref-N35"><title>N35 · UDM ↔ UDR · Nudr_DataRepository · subscription · TS 29.504 / 29.505</title>
+<rect x="2422.7" y="555.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="566.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="2481.2" y="591.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDM</text>
+<rect x="2993.3" y="566.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3043.8" y="591.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDR</text>
+<path d="M2726.5 585.5 H2537.6666666666665 l8 -4 M2537.6666666666665 585.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 585.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 585.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="591.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N35</text>
+<text x="2762.5" y="576.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudr_DataRepository · subscription</text>
+<text x="2762.5" y="609.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.504 / 29.505</text>
+</g>
+<g id="ref-N36"><title>N36 · PCF ↔ UDR · Nudr_DataRepository · policy · TS 29.504 / 29.519</title>
+<rect x="2422.7" y="620.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="631.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="656.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<rect x="2993.3" y="631.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3043.8" y="656.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDR</text>
+<path d="M2726.5 650.5 H2537.6666666666665 l8 -4 M2537.6666666666665 650.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 650.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 650.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="656.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N36</text>
+<text x="2762.5" y="641.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudr_DataRepository · policy</text>
+<text x="2762.5" y="674.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.504 / 29.519</text>
+</g>
+<g id="ref-N37"><title>N37 · NEF ↔ UDR · Nudr_DataRepository · application · TS 29.504 / 29.519</title>
+<rect x="2422.7" y="685.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="696.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="721.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="2993.3" y="696.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3043.8" y="721.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDR</text>
+<path d="M2726.5 715.5 H2537.6666666666665 l8 -4 M2537.6666666666665 715.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 715.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 715.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="721.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N37</text>
+<text x="2762.5" y="706.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudr_DataRepository · application</text>
+<text x="2762.5" y="739.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.504 / 29.519</text>
+</g>
+<g id="ref-N38"><title>N38 · I/V-SMF ↔ I/V-SMF · Nsmf_PDUSession · peer relocation · TS 29.502 / 23.502</title>
+<rect x="2422.7" y="750.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="761.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="786.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">I/V-SMF</text>
+<rect x="2993.3" y="761.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="786.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">I/V-SMF</text>
+<path d="M2726.5 780.5 H2537.6666666666665 l8 -4 M2537.6666666666665 780.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 780.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 780.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="786.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N38</text>
+<text x="2762.5" y="771.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nsmf_PDUSession · peer relocation</text>
+<text x="2762.5" y="804.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.502 / 23.502</text>
+</g>
+<g id="ref-N40"><title>N40 · SMF ↔ CHF · Nchf_ConvergedCharging · TS 32.291 / 32.255</title>
+<rect x="2422.7" y="815.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="826.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="851.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<rect x="2993.3" y="826.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3043.8" y="851.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">CHF</text>
+<path d="M2726.5 845.5 H2537.6666666666665 l8 -4 M2537.6666666666665 845.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 845.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 845.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="851.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N40</text>
+<text x="2762.5" y="836.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf_ConvergedCharging</text>
+<text x="2762.5" y="869.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.255</text>
+</g>
+<g id="ref-N41"><title>N41 · AMF ↔ H-CHF · Nchf · home charging · TS 32.291 / 32.256</title>
+<rect x="2422.7" y="880.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="891.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="916.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2993.3" y="891.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3043.8" y="916.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">H-CHF</text>
+<path d="M2726.5 910.5 H2537.6666666666665 l8 -4 M2537.6666666666665 910.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 910.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 910.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="916.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N41</text>
+<text x="2762.5" y="901.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · home charging</text>
+<text x="2762.5" y="934.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.256</text>
+</g>
+<g id="ref-N42"><title>N42 · AMF ↔ V-CHF · Nchf · visited charging · TS 32.291 / 32.256</title>
+<rect x="2422.7" y="945.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="956.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="981.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2993.3" y="956.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3043.8" y="981.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">V-CHF</text>
+<path d="M2726.5 975.5 H2537.6666666666665 l8 -4 M2537.6666666666665 975.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 975.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 975.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="981.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N42</text>
+<text x="2762.5" y="966.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · visited charging</text>
+<text x="2762.5" y="999.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.256</text>
+</g>
+<g id="ref-N43"><title>N43 · PCF ↔ PCF · Npcf_UEPolicyControl / PolicyAuthorization · TS 29.525 / 29.514</title>
+<rect x="2422.7" y="1010.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="1021.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="1046.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<rect x="2993.3" y="1021.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="1046.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<path d="M2726.5 1040.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1040.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1040.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1040.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1046.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N43</text>
+<text x="2762.5" y="1031.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Npcf_UEPolicyControl / PolicyAuthorization</text>
+<text x="2762.5" y="1064.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.525 / 29.514</text>
+</g>
+<g id="ref-N44"><title>N44 · NEF ↔ CHF · Nchf · exposure charging · TS 32.291 / 32.254</title>
+<rect x="2422.7" y="1075.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="1086.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="1111.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="2993.3" y="1086.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3043.8" y="1111.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">CHF</text>
+<path d="M2726.5 1105.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1105.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1105.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1105.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1111.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N44</text>
+<text x="2762.5" y="1096.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · exposure charging</text>
+<text x="2762.5" y="1129.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.254</text>
+</g>
+<g id="ref-N45"><title>N45 · IMS node ↔ CHF · Nchf · IMS charging · TS 32.291 / 32.260</title>
+<rect x="2422.7" y="1140.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="1151.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="1176.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">IMS node</text>
+<rect x="2993.3" y="1151.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3043.8" y="1176.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">CHF</text>
+<path d="M2726.5 1170.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1170.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1170.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1170.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1176.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N45</text>
+<text x="2762.5" y="1161.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · IMS charging</text>
+<text x="2762.5" y="1194.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.260</text>
+</g>
+<g id="ref-N46"><title>N46 · SMSF ↔ CHF · Nchf · SMS charging · TS 32.291 / 32.274</title>
+<rect x="2422.7" y="1205.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="1216.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="1241.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMSF</text>
+<rect x="2993.3" y="1216.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3043.8" y="1241.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">CHF</text>
+<path d="M2726.5 1235.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1235.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1235.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1235.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1241.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N46</text>
+<text x="2762.5" y="1226.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · SMS charging</text>
+<text x="2762.5" y="1259.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.274</text>
+</g>
+<g id="ref-N47"><title>N47 · V-SMF ↔ H-CHF · Nchf · inter-PLMN charging · TS 32.291 / 32.255</title>
+<rect x="2422.7" y="1270.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="1281.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="1306.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">V-SMF</text>
+<rect x="2993.3" y="1281.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3043.8" y="1306.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">H-CHF</text>
+<path d="M2726.5 1300.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1300.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1300.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1300.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1306.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N47</text>
+<text x="2762.5" y="1291.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · inter-PLMN charging</text>
+<text x="2762.5" y="1324.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.255</text>
+</g>
+<g id="ref-N48"><title>N48 · 5G DDNMF ↔ CHF · Nchf · ProSe charging · TS 32.291 / 32.277</title>
+<rect x="2422.7" y="1335.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="1346.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="1371.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="15.40" fill="#f4f8ff" text-anchor="middle">5G DDNMF</text>
+<rect x="2993.3" y="1346.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3043.8" y="1371.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">CHF</text>
+<path d="M2726.5 1365.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1365.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1365.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1365.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1371.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N48</text>
+<text x="2762.5" y="1356.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · ProSe charging</text>
+<text x="2762.5" y="1389.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.277</text>
+</g>
+<g id="ref-N49"><title>N49 · EES ↔ CHF · Nchf · edge charging · TS 32.291 / 32.257</title>
+<rect x="2422.7" y="1400.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="1411.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="1436.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">EES</text>
+<rect x="2993.3" y="1411.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3043.8" y="1436.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">CHF</text>
+<path d="M2726.5 1430.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1430.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1430.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1430.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1436.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N49</text>
+<text x="2762.5" y="1421.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · edge charging</text>
+<text x="2762.5" y="1454.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.257</text>
+</g>
+<g id="ref-N50"><title>N50 · CBCF ↔ AMF · Namf_Communication · PWS · TS 29.518 / 23.041</title>
+<rect x="2422.7" y="1465.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="1476.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="1501.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">CBCF</text>
+<rect x="2993.3" y="1476.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="1501.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<path d="M2726.5 1495.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1495.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1495.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1495.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1501.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N50</text>
+<text x="2762.5" y="1486.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Namf_Communication · PWS</text>
+<text x="2762.5" y="1519.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.518 / 23.041</text>
+</g>
+<g id="ref-N51"><title>N51 · NEF ↔ AMF · Namf_EventExposure · TS 29.518</title>
+<rect x="2422.7" y="1530.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="1541.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="1566.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="2993.3" y="1541.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="1566.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<path d="M2726.5 1560.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1560.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1560.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1560.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1566.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N51</text>
+<text x="2762.5" y="1551.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Namf_EventExposure</text>
+<text x="2762.5" y="1584.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.518</text>
+</g>
+<g id="ref-N52"><title>N52 · NEF ↔ UDM · Nudm_EventExposure / SDM · TS 29.503</title>
+<rect x="2422.7" y="1595.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="1606.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="1631.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="2993.3" y="1606.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3043.8" y="1631.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDM</text>
+<path d="M2726.5 1625.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1625.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1625.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1625.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1631.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N52</text>
+<text x="2762.5" y="1616.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudm_EventExposure / SDM</text>
+<text x="2762.5" y="1649.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.503</text>
+</g>
+<g id="ref-N55"><title>N55 · AMF ↔ UCMF · Nucmf_UERCM · TS 29.673</title>
+<rect x="2422.7" y="1660.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="1671.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="1696.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2993.3" y="1671.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="1696.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UCMF</text>
+<path d="M2726.5 1690.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1690.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1690.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1690.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1696.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N55</text>
+<text x="2762.5" y="1681.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nucmf_UERCM</text>
+<text x="2762.5" y="1714.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.673</text>
+</g>
+<g id="ref-N56"><title>N56 · NEF ↔ UCMF · Nucmf_Provisioning · TS 29.675</title>
+<rect x="2422.7" y="1725.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="1736.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="1761.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="2993.3" y="1736.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="1761.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UCMF</text>
+<path d="M2726.5 1755.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1755.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1755.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1755.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1761.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N56</text>
+<text x="2762.5" y="1746.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nucmf_Provisioning</text>
+<text x="2762.5" y="1779.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.675</text>
+</g>
+<g id="ref-N57"><title>N57 · AF ↔ UCMF · Nucmf_Provisioning · TS 29.675</title>
+<rect x="2422.7" y="1790.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="1801.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="2481.2" y="1826.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AF</text>
+<rect x="2993.3" y="1801.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3043.8" y="1826.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UCMF</text>
+<path d="M2726.5 1820.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1820.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1820.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1820.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1826.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N57</text>
+<text x="2762.5" y="1811.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nucmf_Provisioning</text>
+<text x="2762.5" y="1844.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.675</text>
+</g>
+<g id="ref-N58"><title>N58 · AMF ↔ NSSAAF · Nnssaaf_NSSAA · TS 29.526</title>
+<rect x="2422.7" y="1855.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="2430.7" y="1866.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="2481.2" y="1891.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="2993.3" y="1866.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3043.8" y="1891.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSSAAF</text>
+<path d="M2726.5 1885.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1885.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1885.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1885.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1891.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N58</text>
+<text x="2762.5" y="1876.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnssaaf_NSSAA</text>
+<text x="2762.5" y="1909.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.526</text>
+</g>
+<g id="ref-N59"><title>N59 · NSSAAF ↔ UDM · Nudm_UECM · TS 29.503</title>
+<rect x="2422.7" y="1920.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="2430.7" y="1931.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="2481.2" y="1956.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSSAAF</text>
+<rect x="2993.3" y="1931.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3043.8" y="1956.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDM</text>
+<path d="M2726.5 1950.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1950.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M2798.5 1950.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1950.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="2762.5" y="1956.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N59</text>
+<text x="2762.5" y="1941.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudm_UECM</text>
+<text x="2762.5" y="1974.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.503</text>
+</g>
+<g id="ref-N60"><title>N60 · NSWOF ↔ AUSF · Nausf_UEAuthentication · TS 29.509 / 33.501</title>
+<rect x="3117.3" y="165.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="176.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3175.8" y="201.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSWOF</text>
+<rect x="3688.0" y="176.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3738.5" y="201.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AUSF</text>
+<path d="M3421.1666666666665 195.5 H3232.333333333333 l8 -4 M3232.333333333333 195.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 195.5 H3682.0 l-8 -4 M3682.0 195.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="201.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N60</text>
+<text x="3457.2" y="186.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nausf_UEAuthentication</text>
+<text x="3457.2" y="219.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.509 / 33.501</text>
+</g>
+<g id="ref-N61"><title>N61 · AUSF ↔ AAnF · Naanf_AKMA · key registration · TS 29.535 / 33.535</title>
+<rect x="3117.3" y="230.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="241.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3175.8" y="266.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AUSF</text>
+<rect x="3688.0" y="241.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3738.5" y="266.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AAnF</text>
+<path d="M3421.1666666666665 260.5 H3232.333333333333 l8 -4 M3232.333333333333 260.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 260.5 H3682.0 l-8 -4 M3682.0 260.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="266.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N61</text>
+<text x="3457.2" y="251.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Naanf_AKMA · key registration</text>
+<text x="3457.2" y="284.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.535 / 33.535</text>
+</g>
+<g id="ref-N62"><title>N62 · Internal AF ↔ AAnF · Naanf_AKMA · application key · TS 29.535 / 33.535</title>
+<rect x="3117.3" y="295.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="306.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="331.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="14.84" fill="#f4f8ff" text-anchor="middle">Internal AF</text>
+<rect x="3688.0" y="306.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3738.5" y="331.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AAnF</text>
+<path d="M3421.1666666666665 325.5 H3232.333333333333 l8 -4 M3232.333333333333 325.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 325.5 H3682.0 l-8 -4 M3682.0 325.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="331.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N62</text>
+<text x="3457.2" y="316.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Naanf_AKMA · application key</text>
+<text x="3457.2" y="349.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.535 / 33.535</text>
+</g>
+<g id="ref-N63"><title>N63 · NEF ↔ AAnF · Naanf_AKMA · external AF access · TS 29.535 / 33.535</title>
+<rect x="3117.3" y="360.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="371.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="396.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="3688.0" y="371.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3738.5" y="396.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AAnF</text>
+<path d="M3421.1666666666665 390.5 H3232.333333333333 l8 -4 M3232.333333333333 390.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 390.5 H3682.0 l-8 -4 M3682.0 390.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="396.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N63</text>
+<text x="3457.2" y="381.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Naanf_AKMA · external AF access</text>
+<text x="3457.2" y="414.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.535 / 33.535</text>
+</g>
+<g id="ref-N65"><title>N65 · GBA BSF ↔ HSS · Nhss_GbaUEAuthentication / GbaSDM · TS 29.562 / 33.220</title>
+<rect x="3117.3" y="425.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="436.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3175.8" y="461.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">GBA BSF</text>
+<rect x="3688.0" y="436.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3738.5" y="461.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">HSS</text>
+<path d="M3421.1666666666665 455.5 H3232.333333333333 l8 -4 M3232.333333333333 455.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 455.5 H3682.0 l-8 -4 M3682.0 455.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="461.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N65</text>
+<text x="3457.2" y="446.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nhss_GbaUEAuthentication / GbaSDM</text>
+<text x="3457.2" y="479.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.562 / 33.220</text>
+</g>
+<g id="ref-N66"><title>N66 · NAF ↔ GBA BSF · Nbsp_GBA · bootstrapping · TS 29.309 / 33.220</title>
+<rect x="3117.3" y="490.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="501.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="526.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NAF</text>
+<rect x="3688.0" y="501.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3738.5" y="526.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">GBA BSF</text>
+<path d="M3421.1666666666665 520.5 H3232.333333333333 l8 -4 M3232.333333333333 520.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 520.5 H3682.0 l-8 -4 M3682.0 520.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="526.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N66</text>
+<text x="3457.2" y="511.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nbsp_GBA · bootstrapping</text>
+<text x="3457.2" y="544.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.309 / 33.220</text>
+</g>
+<g id="ref-N67"><title>N67 · Push-NAF ↔ GBA BSF · Nbsp_GBA · GBA Push · TS 29.309 / 33.223</title>
+<rect x="3117.3" y="555.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="566.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="591.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">Push-NAF</text>
+<rect x="3688.0" y="566.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3738.5" y="591.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">GBA BSF</text>
+<path d="M3421.1666666666665 585.5 H3232.333333333333 l8 -4 M3232.333333333333 585.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 585.5 H3682.0 l-8 -4 M3682.0 585.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="591.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N67</text>
+<text x="3457.2" y="576.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nbsp_GBA · GBA Push</text>
+<text x="3457.2" y="609.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.309 / 33.223</text>
+</g>
+<g id="ref-N68"><title>N68 · GBA BSF ↔ UDM · Nudm_UEAuthentication · GetGbaAv · TS 29.503 / 33.220</title>
+<rect x="3117.3" y="620.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="631.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3175.8" y="656.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">GBA BSF</text>
+<rect x="3688.0" y="631.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3738.5" y="656.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDM</text>
+<path d="M3421.1666666666665 650.5 H3232.333333333333 l8 -4 M3232.333333333333 650.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 650.5 H3682.0 l-8 -4 M3682.0 650.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="656.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N68</text>
+<text x="3457.2" y="641.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudm_UEAuthentication · GetGbaAv</text>
+<text x="3457.2" y="674.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.503 / 33.220</text>
+</g>
+<g id="ref-N70"><title>N70 · I/S-CSCF ↔ HSS · Nhss · IMS registration · TS 29.562 / 23.228</title>
+<rect x="3117.3" y="685.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="696.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="721.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">I/S-CSCF</text>
+<rect x="3688.0" y="696.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3738.5" y="721.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">HSS</text>
+<path d="M3421.1666666666665 715.5 H3232.333333333333 l8 -4 M3232.333333333333 715.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 715.5 H3682.0 l-8 -4 M3682.0 715.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="721.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N70</text>
+<text x="3457.2" y="706.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nhss · IMS registration</text>
+<text x="3457.2" y="739.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.562 / 23.228</text>
+</g>
+<g id="ref-N71"><title>N71 · IMS AS ↔ HSS · Nhss · IMS subscriber data · TS 29.562 / 23.228</title>
+<rect x="3117.3" y="750.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="761.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="786.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">IMS AS</text>
+<rect x="3688.0" y="761.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3738.5" y="786.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">HSS</text>
+<path d="M3421.1666666666665 780.5 H3232.333333333333 l8 -4 M3232.333333333333 780.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 780.5 H3682.0 l-8 -4 M3682.0 780.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="786.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N71</text>
+<text x="3457.2" y="771.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nhss · IMS subscriber data</text>
+<text x="3457.2" y="804.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.562 / 23.228</text>
+</g>
+<g id="ref-N72"><title>N72 · DCSF ↔ HSS · Nhss · IMS data channel · TS 29.562 / 23.228</title>
+<rect x="3117.3" y="815.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="826.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="851.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">DCSF</text>
+<rect x="3688.0" y="826.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3738.5" y="851.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">HSS</text>
+<path d="M3421.1666666666665 845.5 H3232.333333333333 l8 -4 M3232.333333333333 845.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 845.5 H3682.0 l-8 -4 M3682.0 845.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="851.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N72</text>
+<text x="3457.2" y="836.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nhss · IMS data channel</text>
+<text x="3457.2" y="869.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.562 / 23.228</text>
+</g>
+<g id="ref-N80"><title>N80 · AMF ↔ NSACF · Nnsacf_NSAC · UE admission · TS 29.536</title>
+<rect x="3117.3" y="880.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="891.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3175.8" y="916.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<rect x="3688.0" y="891.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3738.5" y="916.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSACF</text>
+<path d="M3421.1666666666665 910.5 H3232.333333333333 l8 -4 M3232.333333333333 910.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 910.5 H3682.0 l-8 -4 M3682.0 910.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="916.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N80</text>
+<text x="3457.2" y="901.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnsacf_NSAC · UE admission</text>
+<text x="3457.2" y="934.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.536</text>
+</g>
+<g id="ref-N81"><title>N81 · SMF ↔ NSACF · Nnsacf_NSAC · PDU sessions · TS 29.536</title>
+<rect x="3117.3" y="945.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="956.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3175.8" y="981.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<rect x="3688.0" y="956.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3738.5" y="981.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSACF</text>
+<path d="M3421.1666666666665 975.5 H3232.333333333333 l8 -4 M3232.333333333333 975.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 975.5 H3682.0 l-8 -4 M3682.0 975.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="981.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N81</text>
+<text x="3457.2" y="966.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnsacf_NSAC · PDU sessions</text>
+<text x="3457.2" y="999.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.536</text>
+</g>
+<g id="ref-N82"><title>N82 · NEF ↔ NSACF · Nnsacf_SliceEventExposure · TS 29.536</title>
+<rect x="3117.3" y="1010.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="1021.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1046.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="3688.0" y="1021.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3738.5" y="1046.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSACF</text>
+<path d="M3421.1666666666665 1040.5 H3232.333333333333 l8 -4 M3232.333333333333 1040.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1040.5 H3682.0 l-8 -4 M3682.0 1040.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1046.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N82</text>
+<text x="3457.2" y="1031.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnsacf_SliceEventExposure</text>
+<text x="3457.2" y="1064.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.536</text>
+</g>
+<g id="ref-N83"><title>N83 · AUSF ↔ NSSAAF · Nnssaaf_AIW · AAA interworking · TS 29.526</title>
+<rect x="3117.3" y="1075.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="1086.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3175.8" y="1111.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AUSF</text>
+<rect x="3688.0" y="1086.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
+<text x="3738.5" y="1111.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSSAAF</text>
+<path d="M3421.1666666666665 1105.5 H3232.333333333333 l8 -4 M3232.333333333333 1105.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1105.5 H3682.0 l-8 -4 M3682.0 1105.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1111.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N83</text>
+<text x="3457.2" y="1096.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnssaaf_AIW · AAA interworking</text>
+<text x="3457.2" y="1129.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.526</text>
+</g>
+<g id="ref-N84"><title>N84 · TSCTSF ↔ PCF · Npcf_PolicyAuthorization · TS 29.514</title>
+<rect x="3117.3" y="1140.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="1151.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1176.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">TSCTSF</text>
+<rect x="3688.0" y="1151.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3738.5" y="1176.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
+<path d="M3421.1666666666665 1170.5 H3232.333333333333 l8 -4 M3232.333333333333 1170.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1170.5 H3682.0 l-8 -4 M3682.0 1170.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1176.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N84</text>
+<text x="3457.2" y="1161.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Npcf_PolicyAuthorization</text>
+<text x="3457.2" y="1194.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.514</text>
+</g>
+<g id="ref-N85"><title>N85 · NEF ↔ TSCTSF · Ntsctsf_QoSandTSCAssistance · TS 29.565</title>
+<rect x="3117.3" y="1205.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="1216.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1241.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="3688.0" y="1216.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3738.5" y="1241.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">TSCTSF</text>
+<path d="M3421.1666666666665 1235.5 H3232.333333333333 l8 -4 M3232.333333333333 1235.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1235.5 H3682.0 l-8 -4 M3682.0 1235.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1241.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N85</text>
+<text x="3457.2" y="1226.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Ntsctsf_QoSandTSCAssistance</text>
+<text x="3457.2" y="1259.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.565</text>
+</g>
+<g id="ref-N86"><title>N86 · AF ↔ TSCTSF · Ntsctsf_TimeSynchronization · TS 29.565</title>
+<rect x="3117.3" y="1270.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="1281.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1306.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AF</text>
+<rect x="3688.0" y="1281.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3738.5" y="1306.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">TSCTSF</text>
+<path d="M3421.1666666666665 1300.5 H3232.333333333333 l8 -4 M3232.333333333333 1300.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1300.5 H3682.0 l-8 -4 M3682.0 1300.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1306.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N86</text>
+<text x="3457.2" y="1291.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Ntsctsf_TimeSynchronization</text>
+<text x="3457.2" y="1324.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.565</text>
+</g>
+<g id="ref-N87"><title>N87 · TSCTSF ↔ UDM · Nudm_SDM · subscription data · TS 29.503</title>
+<rect x="3117.3" y="1335.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="1346.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1371.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">TSCTSF</text>
+<rect x="3688.0" y="1346.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3738.5" y="1371.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">UDM</text>
+<path d="M3421.1666666666665 1365.5 H3232.333333333333 l8 -4 M3232.333333333333 1365.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1365.5 H3682.0 l-8 -4 M3682.0 1365.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1371.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N87</text>
+<text x="3457.2" y="1356.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudm_SDM · subscription data</text>
+<text x="3457.2" y="1389.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.503</text>
+</g>
+<g id="ref-N88"><title>N88 · SMF ↔ EASDF · Neasdf_DNSContext · TS 29.556</title>
+<rect x="3117.3" y="1400.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="1411.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3175.8" y="1436.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">SMF</text>
+<rect x="3688.0" y="1411.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3738.5" y="1436.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">EASDF</text>
+<path d="M3421.1666666666665 1430.5 H3232.333333333333 l8 -4 M3232.333333333333 1430.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1430.5 H3682.0 l-8 -4 M3682.0 1430.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1436.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N88</text>
+<text x="3457.2" y="1421.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Neasdf_DNSContext</text>
+<text x="3457.2" y="1454.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.556</text>
+</g>
+<g id="ref-N88a"><title>N88a · I-SMF ↔ EASDF · Neasdf_DNSContext · TS 29.556</title>
+<rect x="3117.3" y="1465.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="1476.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3175.8" y="1501.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">I-SMF</text>
+<rect x="3688.0" y="1476.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3738.5" y="1501.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">EASDF</text>
+<path d="M3421.1666666666665 1495.5 H3232.333333333333 l8 -4 M3232.333333333333 1495.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1495.5 H3682.0 l-8 -4 M3682.0 1495.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1501.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N88a</text>
+<text x="3457.2" y="1486.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Neasdf_DNSContext</text>
+<text x="3457.2" y="1519.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.556</text>
+</g>
+<g id="ref-N89"><title>N89 · TSCTSF ↔ AMF · Namf_EventExposure / Communication · TS 29.518</title>
+<rect x="3117.3" y="1530.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="1541.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1566.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">TSCTSF</text>
+<rect x="3688.0" y="1541.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3738.5" y="1566.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
+<path d="M3421.1666666666665 1560.5 H3232.333333333333 l8 -4 M3232.333333333333 1560.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1560.5 H3682.0 l-8 -4 M3682.0 1560.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1566.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N89</text>
+<text x="3457.2" y="1551.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Namf_EventExposure / Communication</text>
+<text x="3457.2" y="1584.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.518</text>
+</g>
+<g id="ref-N91"><title>N91 · NEF ↔ HSS · Nhss_ImsEE · IMS events · TS 29.562 / 23.228</title>
+<rect x="3117.3" y="1595.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="1606.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1631.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="3688.0" y="1606.5" width="101.0" height="38.0" rx="7" fill="#174d49" stroke="#48576a"/>
+<text x="3738.5" y="1631.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">HSS</text>
+<path d="M3421.1666666666665 1625.5 H3232.333333333333 l8 -4 M3232.333333333333 1625.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1625.5 H3682.0 l-8 -4 M3682.0 1625.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1631.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N91</text>
+<text x="3457.2" y="1616.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nhss_ImsEE · IMS events</text>
+<text x="3457.2" y="1649.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.562 / 23.228</text>
+</g>
+<g id="ref-N92"><title>N92 · NEF ↔ IMS AS · Nimsas_ImsEE · IMS events · TS 29.175 / 23.228</title>
+<rect x="3117.3" y="1660.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="1671.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1696.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NEF</text>
+<rect x="3688.0" y="1671.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3738.5" y="1696.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">IMS AS</text>
+<path d="M3421.1666666666665 1690.5 H3232.333333333333 l8 -4 M3232.333333333333 1690.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1690.5 H3682.0 l-8 -4 M3682.0 1690.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1696.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N92</text>
+<text x="3457.2" y="1681.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nimsas_ImsEE · IMS events</text>
+<text x="3457.2" y="1714.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.175 / 23.228</text>
+</g>
+<g id="ref-N96"><title>N96 · TSCTSF ↔ NRF · Nnrf_NFDiscovery · TS 29.510</title>
+<rect x="3117.3" y="1725.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="1736.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1761.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">TSCTSF</text>
+<rect x="3688.0" y="1736.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3738.5" y="1761.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NRF</text>
+<path d="M3421.1666666666665 1755.5 H3232.333333333333 l8 -4 M3232.333333333333 1755.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1755.5 H3682.0 l-8 -4 M3682.0 1755.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1761.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N96</text>
+<text x="3457.2" y="1746.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnrf_NFDiscovery</text>
+<text x="3457.2" y="1779.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.510</text>
+</g>
+<g id="ref-N97"><title>N97 · NSACF ↔ NSACF · Nnsacf_NSAC · inter-PLMN · TS 29.536 / 23.501</title>
+<rect x="3117.3" y="1790.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="1801.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3175.8" y="1826.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSACF</text>
+<rect x="3688.0" y="1801.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3738.5" y="1826.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSACF</text>
+<path d="M3421.1666666666665 1820.5 H3232.333333333333 l8 -4 M3232.333333333333 1820.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1820.5 H3682.0 l-8 -4 M3682.0 1820.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1826.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N97</text>
+<text x="3457.2" y="1811.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnsacf_NSAC · inter-PLMN</text>
+<text x="3457.2" y="1844.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.536 / 23.501</text>
+</g>
+<g id="ref-N99"><title>N99 · NSACF ↔ NSACF · Nnsacf_NSAC · intra-PLMN · TS 29.536 / 23.501</title>
+<rect x="3117.3" y="1855.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
+<rect x="3125.3" y="1866.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3175.8" y="1891.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSACF</text>
+<rect x="3688.0" y="1866.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
+<text x="3738.5" y="1891.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">NSACF</text>
+<path d="M3421.1666666666665 1885.5 H3232.333333333333 l8 -4 M3232.333333333333 1885.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1885.5 H3682.0 l-8 -4 M3682.0 1885.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1891.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N99</text>
+<text x="3457.2" y="1876.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnsacf_NSAC · intra-PLMN</text>
+<text x="3457.2" y="1909.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.536 / 23.501</text>
+</g>
+<g id="ref-N100"><title>N100 · MMS node ↔ CHF · Nchf · MMS charging · TS 32.291 / 32.270</title>
+<rect x="3117.3" y="1920.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
+<rect x="3125.3" y="1931.5" width="101.0" height="38.0" rx="7" fill="#344156" stroke="#48576a"/>
+<text x="3175.8" y="1956.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="15.89" fill="#f4f8ff" text-anchor="middle">MMS node</text>
+<rect x="3688.0" y="1931.5" width="101.0" height="38.0" rx="7" fill="#703f24" stroke="#48576a"/>
+<text x="3738.5" y="1956.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">CHF</text>
+<path d="M3421.1666666666665 1950.5 H3232.333333333333 l8 -4 M3232.333333333333 1950.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<path d="M3493.1666666666665 1950.5 H3682.0 l-8 -4 M3682.0 1950.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
+<text x="3457.2" y="1956.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N100</text>
+<text x="3457.2" y="1941.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · MMS charging</text>
+<text x="3457.2" y="1974.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.270</text>
+</g>
+<rect x="1728.0" y="1995.0" width="2070.0" height="2.0" rx="0" fill="#455264" stroke="none"/>
+<text x="1728.0" y="2035.0" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="23.00" fill="#f6b27a" text-anchor="start">Numbering gaps</text>
+<text x="1973.0" y="2035.0" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="20.00" fill="#d0dae4" text-anchor="start">N0, N25, N39, N53–N54, N64, N69, N73–N79 and N98 have no entry in the cited Release 19 register.</text>
+<text x="1728.0" y="2073.0" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="19.00" fill="#c5d1de" text-anchor="start">TS 23.501 §4.2.7 reserves N90–N95 for policy allocation. TS 23.228 defines N91 and N92 for IMS. N90 and N93–N95 are shown as reserved.</text>
+<text x="1728.0" y="2108.0" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="18.00" fill="#b8c5d3" text-anchor="start">¹ N32-c negotiates security over TLS. N32-f uses TLS or PRINS. N38 joins two I-SMFs or two V-SMFs. H and V denote home and visited networks.</text>
+<text x="1728.0" y="2142.0" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="18.00" fill="#92b8eb" text-anchor="start">3GPP TS 23.501 §§4.2.7, 4.4.2.2, 4.3   •   TS 32.240 §4.2.3   •   TS 23.228   •   TS 33.535   •   TS 33.220 / 33.223   •   TS 23.502</text>
 </svg>
