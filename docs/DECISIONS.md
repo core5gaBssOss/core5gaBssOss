@@ -681,6 +681,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0781](decisions/ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The MFAF stops and joins its NRF lifecycle thread before it exits
 - [0780](decisions/ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The AAnF stops and joins its NRF lifecycle thread before it exits
 - [0783](decisions/ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The SCP stops and joins its NRF lifecycle thread before it exits
+- [0784](decisions/ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The UPF stops and joins its NRF lifecycle thread before it exits
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

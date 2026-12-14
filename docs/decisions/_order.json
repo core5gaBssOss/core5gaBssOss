@@ -658,6 +658,7 @@
   "ADR-0758-the-smf-s-pfcp-sequence-number-wraps-within-its-three-octets.md",
   "ADR-0760-reject-every-ai-tool-s-co-author-trailer-not-only-claude-s.md",
   "ADR-0761-nightly-line-coverage-and-pfcp-and-gtp-u-fuzzing-v0-4-0.md",
+  "ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
