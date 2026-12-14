@@ -1,0 +1,349 @@
+// ADR-0794. The CAPIF core function, PR 1, against a real capif process over TLS 1.3 HTTP/2 with
+// Valkey:
+//  - Onboard_API_Invoker (TS 29.222 5.5.2.2) on the onboarding listener (server-certificate TLS,
+//    TS 29.222 10.2) with an OAuth 2.0 onboarding credential (TS 33.122 6.1): no credential 401
+//    with a Bearer challenge, a credential for another audience 401, an unusable public key 400
+//    MANDATORY_IE_INCORRECT naming the IE, unmet CAPIF_Ext1 onboarding criteria 403
+//    ONBOARDING_CRI_NOT_MET, and a good request 201 with an absolute Location and a client
+//    certificate whose subject CN is the API invoker ID;
+//  - Update_API_Invoker_Details (5.5.2.5) and Offboard_API_Invoker (5.5.2.3) over mutual TLS with
+//    that certificate: PUT 200, PATCH 200 (application/merge-patch+json; application/json 415),
+//    another client's certificate 403, DELETE 204, then 404;
+//  - Register_API_Provider (5.11.2.2) with a regSec credential: 201 with the domain and function
+//    IDs, certificates and the regSec; a bad regSec 403; a function with an unusable key left out
+//    with a failReason (5.11.2.2.2 c); Update_API_Provider (5.11.2.3) PUT and PATCH 200 with the
+//    API management function's certificate and 403 with the AEF's; Deregister_API_Provider
+//    (5.11.2.4) 204, then 404.
+// Needs Valkey (CAPIF_REDIS_URL, default config/capif.json) and scripts/gen-lab-pki.sh capif.
+#include "sbi_core/http2_client.hpp"
+#include "sbi_core/jwt.hpp"
+
+#include <nlohmann/json.hpp>
+#include <openssl/bio.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <unistd.h>
+
+#include "spawn_guard.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using nlohmann::json;
+namespace http2 = sbi_core::http2;
+
+constexpr const char* kOnboard =
+    "https://127.0.0.1:7827/api-invoker-management/v1/onboardedInvokers";
+constexpr const char* kInvokers =
+    "https://127.0.0.1:7826/api-invoker-management/v1/onboardedInvokers";
+constexpr const char* kRegistrations =
+    "https://127.0.0.1:7826/api-provider-management/v1/registrations";
+constexpr const char* kCcfId = "capif-ccf-lab";             // config/capif.json ccf_id
+constexpr const char* kIss = "capif-lab-credential-issuer"; // its credential_issuers[0]
+
+struct PkeyFree {
+    void operator()(EVP_PKEY* k) const { EVP_PKEY_free(k); }
+};
+struct BioFree {
+    void operator()(BIO* b) const { BIO_free(b); }
+};
+struct X509Free {
+    void operator()(X509* c) const { X509_free(c); }
+};
+
+std::string bio_string(BIO* bio) {
+    char* data = nullptr;
+    const long len = BIO_get_mem_data(bio, &data);
+    return {data, static_cast<std::size_t>(len)};
+}
+
+// A key pair of an API invoker or API provider function: its public key as the request carries it
+// (PEM SubjectPublicKeyInfo) and its private key in a file, for a client to present the
+// certificate the CCF issues for it.
+struct KeyPair {
+    std::unique_ptr<EVP_PKEY, PkeyFree> key{EVP_EC_gen("P-256")};
+    std::filesystem::path dir;
+    explicit KeyPair(const std::string& name) {
+        dir = std::filesystem::temp_directory_path() /
+              ("capif-it-" + std::to_string(::getpid()) + "-" + name);
+        std::filesystem::create_directories(dir);
+        std::FILE* f = std::fopen((dir / "key.pem").c_str(), "wb");
+        PEM_write_PrivateKey(f, key.get(), nullptr, nullptr, 0, nullptr, nullptr);
+        std::fclose(f);
+    }
+    ~KeyPair() { std::filesystem::remove_all(dir); }
+    KeyPair(const KeyPair&) = delete;
+    KeyPair& operator=(const KeyPair&) = delete;
+    std::string public_pem() const {
+        std::unique_ptr<BIO, BioFree> bio(BIO_new(BIO_s_mem()));
+        PEM_write_bio_PUBKEY(bio.get(), key.get());
+        return bio_string(bio.get());
+    }
+    // A client presenting `cert_pem` (issued by the CCF) with this key.
+    http2::Client client(const std::string& cert_pem) const {
+        std::ofstream(dir / "cert.pem") << cert_pem;
+        return http2::Client(http2::TlsConfig{
+            .cert_path = (dir / "cert.pem").string(),
+            .key_path = (dir / "key.pem").string(),
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+            .verify = {},
+        });
+    }
+};
+
+std::string subject_cn(const std::string& pem) {
+    std::unique_ptr<BIO, BioFree> bio(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())));
+    std::unique_ptr<X509, X509Free> cert(PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr));
+    if (!cert) {
+        return {};
+    }
+    char buf[256] = {};
+    X509_NAME_get_text_by_NID(X509_get_subject_name(cert.get()), NID_commonName, buf, sizeof(buf));
+    return buf;
+}
+
+std::string credential(const std::string& aud = kCcfId) {
+    sbi_core::jwt::Issuer issuer(CERTS_DIR "/capif-issuer/private.pem", kIss);
+    return issuer.issue("capif-integration-test", aud, "", std::chrono::seconds(300)).token;
+}
+
+http2::ClientResponse send(http2::Client& c,
+                           const std::string& method,
+                           const std::string& url,
+                           const std::string& body = {},
+                           const std::string& content_type = "application/json",
+                           const std::string& bearer = {}) {
+    http2::ClientRequest req;
+    req.method = method;
+    req.url = url;
+    req.body = body;
+    if (!body.empty()) {
+        req.headers.emplace("content-type", content_type);
+    }
+    if (!bearer.empty()) {
+        req.headers.emplace("authorization", "Bearer " + bearer);
+    }
+    auto resp = c.send(req);
+    EXPECT_TRUE(resp.has_value()) << method << " " << url;
+    return resp.has_value() ? *resp : http2::ClientResponse{};
+}
+
+std::string header(const http2::ClientResponse& r, const std::string& name) {
+    const auto it = r.headers.find(name);
+    return it == r.headers.end() ? std::string{} : it->second;
+}
+
+json body_of(const http2::ClientResponse& r) {
+    return json::parse(r.body, nullptr, false);
+}
+
+// The onboarding listener requests no client certificate; the client still has one configured
+// (sbi_core::http2::Client requires it), which the server never asks for.
+http2::Client onboarding_client() {
+    return http2::Client(http2::TlsConfig{
+        .cert_path = CERTS_DIR "/hello-nf/cert.pem",
+        .key_path = CERTS_DIR "/hello-nf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+        .verify = {},
+    });
+}
+
+json onboarding_request(const KeyPair& kp) {
+    return json{{"onboardingInformation", {{"apiInvokerPublicKey", kp.public_pem()}}},
+                {"notificationDestination", "https://invoker.example/notify"},
+                {"apiInvokerInformation", "integration test"},
+                {"supportedFeatures", "24"}};
+}
+
+class CapifCcf : public ::testing::Test {
+protected:
+    nf_test::SpawnedProcess capif_{CAPIF_PATH};
+    http2::Client onboarding_ = onboarding_client();
+
+    void SetUp() override {
+        ASSERT_GT(capif_.pid(), 0) << "failed to fork capif";
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7826)) << "capif not listening on 7826";
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7827)) << "capif not listening on 7827";
+    }
+};
+
+} // namespace
+
+TEST_F(CapifCcf, OnboardingWithoutACredentialIsChallenged) {
+    KeyPair kp("nocred");
+    const auto r = send(onboarding_, "POST", kOnboard, onboarding_request(kp).dump());
+    EXPECT_EQ(r.status, 401) << r.body;
+    EXPECT_EQ(header(r, "www-authenticate").rfind("Bearer realm=", 0), 0U)
+        << header(r, "www-authenticate");
+}
+
+TEST_F(CapifCcf, OnboardingWithACredentialForAnotherAudienceIsRefused) {
+    KeyPair kp("aud");
+    const auto r = send(onboarding_,
+                        "POST",
+                        kOnboard,
+                        onboarding_request(kp).dump(),
+                        "application/json",
+                        credential("another-ccf"));
+    EXPECT_EQ(r.status, 401) << r.body;
+    EXPECT_NE(header(r, "www-authenticate").find("invalid_token"), std::string::npos);
+}
+
+TEST_F(CapifCcf, AnUnusablePublicKeyIsMandatoryIeIncorrect) {
+    auto req = json{{"onboardingInformation", {{"apiInvokerPublicKey", "not a key"}}},
+                    {"notificationDestination", "https://invoker.example/notify"},
+                    {"supportedFeatures", "0"}};
+    const auto r =
+        send(onboarding_, "POST", kOnboard, req.dump(), "application/json", credential());
+    ASSERT_EQ(r.status, 400) << r.body;
+    const auto p = body_of(r);
+    EXPECT_EQ(p.value("cause", ""), "MANDATORY_IE_INCORRECT");
+    ASSERT_TRUE(p.contains("invalidParams")) << r.body;
+    EXPECT_EQ(p["invalidParams"][0].value("param", ""),
+              "/onboardingInformation/apiInvokerPublicKey");
+}
+
+TEST_F(CapifCcf, UnmetOnboardingCriteriaAreRefusedWithCapifExt1) {
+    KeyPair kp("criteria");
+    auto req = onboarding_request(kp);
+    // config/capif.json supports PKI and OAUTH, not PSK.
+    req["onboardingInformation"]["onboardingCriteria"] = json::array({{{"secMethods", {"PSK"}}}});
+    const auto r =
+        send(onboarding_, "POST", kOnboard, req.dump(), "application/json", credential());
+    EXPECT_EQ(r.status, 403) << r.body;
+    EXPECT_EQ(body_of(r).value("cause", ""), "ONBOARDING_CRI_NOT_MET");
+}
+
+TEST_F(CapifCcf, OnboardUpdateAndOffboardAnApiInvoker) {
+    KeyPair kp("invoker");
+    const auto created = send(onboarding_,
+                              "POST",
+                              kOnboard,
+                              onboarding_request(kp).dump(),
+                              "application/json",
+                              credential());
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto inv = body_of(created);
+    const auto id = inv.value("apiInvokerId", "");
+    ASSERT_FALSE(id.empty()) << created.body;
+    EXPECT_EQ(header(created, "location"), std::string(kInvokers) + "/" + id);
+    EXPECT_EQ(inv.value("supportedFeatures", ""), "24");
+    const auto cert = inv["onboardingInformation"].value("apiInvokerCertificate", "");
+    EXPECT_EQ(subject_cn(cert), id);
+
+    auto mtls = kp.client(cert);
+    const std::string url = std::string(kInvokers) + "/" + id;
+
+    auto put_body = inv;
+    put_body["apiInvokerInformation"] = "updated by PUT";
+    const auto put = send(mtls, "PUT", url, put_body.dump());
+    EXPECT_EQ(put.status, 200) << put.body;
+    EXPECT_EQ(body_of(put).value("apiInvokerInformation", ""), "updated by PUT");
+
+    const auto patch_json = send(mtls, "PATCH", url, R"({"apiInvokerInformation":"x"})");
+    EXPECT_EQ(patch_json.status, 415) << patch_json.body;
+    const auto patch = send(mtls,
+                            "PATCH",
+                            url,
+                            R"({"apiInvokerInformation":"updated by PATCH"})",
+                            "application/merge-patch+json");
+    EXPECT_EQ(patch.status, 200) << patch.body;
+    EXPECT_EQ(body_of(patch).value("apiInvokerInformation", ""), "updated by PATCH");
+
+    // Another API invoker's certificate does not own this resource.
+    KeyPair other("other");
+    const auto other_created = send(onboarding_,
+                                    "POST",
+                                    kOnboard,
+                                    onboarding_request(other).dump(),
+                                    "application/json",
+                                    credential());
+    ASSERT_EQ(other_created.status, 201) << other_created.body;
+    const auto other_inv = body_of(other_created);
+    auto other_mtls =
+        other.client(other_inv["onboardingInformation"].value("apiInvokerCertificate", ""));
+    EXPECT_EQ(send(other_mtls, "DELETE", url).status, 403);
+
+    EXPECT_EQ(send(mtls, "DELETE", url).status, 204);
+    EXPECT_EQ(send(mtls, "DELETE", url).status, 404);
+    EXPECT_EQ(send(other_mtls,
+                   "DELETE",
+                   std::string(kInvokers) + "/" + other_inv.value("apiInvokerId", ""))
+                  .status,
+              204);
+}
+
+TEST_F(CapifCcf, RegisterUpdateAndDeregisterAnApiProviderDomain) {
+    KeyPair amf("prov-amf");
+    KeyPair aef("prov-aef");
+    // A provider-side client for the registration itself: the lab NF certificate, which the
+    // mutual-TLS listener's trust bundle (lab root + CCF CA) accepts.
+    auto apf_bootstrap = onboarding_client();
+    const json req{
+        {"regSec", credential()},
+        {"apiProvFuncs",
+         json::array(
+             {{{"regInfo", {{"apiProvPubKey", amf.public_pem()}}}, {"apiProvFuncRole", "AMF"}},
+              {{"regInfo", {{"apiProvPubKey", aef.public_pem()}}}, {"apiProvFuncRole", "AEF"}},
+              {{"regInfo", {{"apiProvPubKey", "not a key"}}}, {"apiProvFuncRole", "APF"}}})},
+        {"apiProvDomInfo", "integration test domain"},
+        {"suppFeat", "1"}};
+
+    auto bad = req;
+    bad["regSec"] = "not a credential";
+    EXPECT_EQ(send(apf_bootstrap, "POST", kRegistrations, bad.dump()).status, 403);
+
+    const auto created = send(apf_bootstrap, "POST", kRegistrations, req.dump());
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto dom = body_of(created);
+    const auto dom_id = dom.value("apiProvDomId", "");
+    ASSERT_FALSE(dom_id.empty());
+    EXPECT_EQ(header(created, "location"), std::string(kRegistrations) + "/" + dom_id);
+    EXPECT_EQ(dom.value("regSec", ""), req["regSec"]);
+    EXPECT_EQ(dom.value("suppFeat", ""), "1");
+    // TS 29.222 5.11.2.2.2 c: the APF with an unusable key is left out and reported.
+    ASSERT_EQ(dom["apiProvFuncs"].size(), 2U) << created.body;
+    EXPECT_NE(dom.value("failReason", "").find("apiProvFuncs/2"), std::string::npos)
+        << created.body;
+
+    std::string amf_cert, aef_cert;
+    for (const auto& f : dom["apiProvFuncs"]) {
+        const auto cert = f["regInfo"].value("apiProvCert", "");
+        EXPECT_EQ(subject_cn(cert), f.value("apiProvFuncId", ""));
+        (f.value("apiProvFuncRole", "") == "AMF" ? amf_cert : aef_cert) = cert;
+    }
+    auto amf_client = amf.client(amf_cert);
+    auto aef_client = aef.client(aef_cert);
+    const std::string url = std::string(kRegistrations) + "/" + dom_id;
+
+    auto put_body = dom;
+    put_body.erase("failReason");
+    put_body["apiProvDomInfo"] = "updated by PUT";
+    EXPECT_EQ(send(aef_client, "PUT", url, put_body.dump()).status, 403);
+    const auto put = send(amf_client, "PUT", url, put_body.dump());
+    EXPECT_EQ(put.status, 200) << put.body;
+    EXPECT_EQ(body_of(put).value("apiProvDomInfo", ""), "updated by PUT");
+    // Unchanged keys keep their certificates and identities.
+    EXPECT_EQ(body_of(put)["apiProvFuncs"], dom["apiProvFuncs"]);
+
+    const auto patch = send(amf_client,
+                            "PATCH",
+                            url,
+                            R"({"apiProvDomInfo":"updated by PATCH"})",
+                            "application/merge-patch+json");
+    EXPECT_EQ(patch.status, 200) << patch.body;
+    EXPECT_EQ(body_of(patch).value("apiProvDomInfo", ""), "updated by PATCH");
+
+    EXPECT_EQ(send(aef_client, "DELETE", url).status, 403);
+    EXPECT_EQ(send(amf_client, "DELETE", url).status, 204);
+    EXPECT_EQ(send(amf_client, "DELETE", url).status, 404);
+}
