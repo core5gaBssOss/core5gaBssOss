@@ -185,5 +185,8 @@ Other behaviour:
   - the image build (`deploy/docker/capif.Dockerfile`);
   - a compose or Kubernetes deployment of the CCF.
   CI runs the first; the other two are not exercised by any test.
-- **Pre-existing, not changed here:** the NSSF answers two 404s with the cause
-  "RESOURCE_NOT_FOUND", which is not in TS 29.500 Table 5.2.7.2-1 (V19.7.1).
+- **404 cause:** the CCF sends 404 without a cause. TS 29.500 V19.7.1 Table 5.2.7.2-1 has no cause
+  for a missing resource, and TS 29.222 defines none for these APIs. "RESOURCE_NOT_FOUND" is an
+  API-specific cause: TS 29.531 V19.7.0 Table 6.2.7.3-1 defines it for Nnssf_NSSAIAvailability, so
+  the NSSF's use of it is conformant. An earlier draft of this ADR called that use invented; that
+  was wrong.
