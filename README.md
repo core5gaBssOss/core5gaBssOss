@@ -143,6 +143,12 @@ Each diagram links to the repository snapshot it describes.
 | Deployment topology | Compose lab, shared infrastructure and Helm dependencies | [SVG](docs/diagrams/crystal/deployment-topology.svg) · [PNG](docs/diagrams/crystal/deployment-topology.png) |
 | Charging, BSS and OSS | Activation, charging, CDR storage and billing | [SVG](docs/diagrams/crystal/charging-bss-oss-flow.svg) · [PNG](docs/diagrams/crystal/charging-bss-oss-flow.png) |
 
+**[Release 19 protocol map (4K PNG)](docs/diagrams/architecture-protocols-4k.png)** · [Zoomable SVG](docs/diagrams/architecture-protocols-4k.svg)
+
+The dark map pairs the 93-tile architecture with a reference-point guide. On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286.
+
+The map counts 49 built tiles and 44 pipeline tiles. Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
+
 Additional architecture views.
 
 - [Release 19 coverage atlas](docs/diagrams/crystal/coverage-atlas.svg) · [PNG](docs/diagrams/crystal/coverage-atlas.png)
