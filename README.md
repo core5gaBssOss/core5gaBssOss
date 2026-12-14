@@ -111,8 +111,8 @@ Every major area of the project, with what is built and what is already in the p
 | Security (AAnF · NSSAAF) | 1 — AAnF | 1 — NSSAAF | — | ✅ Built + 🕒 extensions Already in Pipeline |
 | Lawful interception | 1 — LI | 0 | — | ✅ Built |
 | V2X · A2X | 1 — PCF V2X | 4 — AMF V2X, NRF V2X, CHF V2X, VAE | ADR-0540 · 0542 · 0551 | ✅ PCF V2X/A2X UE policy built (ADR-0551 · 0555 · 0563; P6b and P7 re-delivery deferred) + 🕒 rest Already in Pipeline |
-| Ambient IoT | 0 | 3 — AIOTF, ADM, AIoT | ADR-0543 | 🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797) |
 | UAS — drones · UAE | 0 | 3 — USS, UAE, UAV | ADR-0541 | 🕒 Already in Pipeline (first step in progress: the NEF relays UUAA to a USS over `Naf_Authentication`, tested with a USS test double, ADR-0798) |
+| Ambient IoT | 0 | 3 — AIOTF, ADM, AIoT | ADR-0543 | 🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797) |
 | Edge (EES/ECS · EASDF) | 0 | 2 — EES/ECS, EASDF | ADR-0544 | 🕒 Already in Pipeline |
 | Enablers (SEAL · CAPIF · NSCE · AIMLE …) | 1 — CAPIF | 11 — NSCE, SM/SAn, AIMLE, LMS, ETC, SEAL, ADAES, AADRF, SEALDD, VFL, PIN | ADR-0544 | ✅ Built + 🕒 extensions Already in Pipeline |
 | IMS and messaging | 0 | 8 — HSS, GBA BSF, IMS AS, MF, MMTel, SMS-R, IWK-MSC, MSGin5G | ADR-0545 | 🕒 Already in Pipeline |
