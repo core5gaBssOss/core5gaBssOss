@@ -472,11 +472,13 @@ TEST_F(CapifCcf, PublishDiscoverAndOnboardAgainstPublishedServiceApis) {
     const auto patch = send(apf_client,
                             "PATCH",
                             url,
-                            R"({"description":"updated by PATCH"})",
+                            R"({"description":"updated by PATCH","apiName":"renamed"})",
                             "application/merge-patch+json");
     EXPECT_EQ(patch.status, 200) << patch.body;
     EXPECT_EQ(body_of(patch).value("description", ""), "updated by PATCH");
     EXPECT_EQ(body_of(patch).value("apiId", ""), api_id);
+    // "apiName" is not a ServiceAPIDescriptionPatch member, so the PATCH does not apply it.
+    EXPECT_EQ(body_of(patch).value("apiName", ""), "nnef-pfdmanagement");
 
     // An API invoker that asks for the published API and an unpublished one (CAPIF_Ext1).
     KeyPair kp("discoverer");

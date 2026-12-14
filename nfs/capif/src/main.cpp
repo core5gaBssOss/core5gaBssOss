@@ -89,6 +89,23 @@ constexpr std::string_view kProvRoot = "/api-provider-management/v1";
 constexpr std::string_view kInvRoot = "/api-invoker-management/v1";
 constexpr std::string_view kPubRoot = "/published-apis/v1";
 constexpr std::string_view kDiscRoot = "/service-apis/v1";
+
+// A merge-patch body reduced to the members of its *Patch schema (APIProviderEnrolmentDetailsPatch,
+// APIInvokerEnrolmentDetailsPatch, ServiceAPIDescriptionPatch): a member the schema does not
+// define is not applied, so a PATCH cannot change what only a PUT may (ADR-0794 PR 2).
+nlohmann::json patch_members(const nlohmann::json& body,
+                             std::initializer_list<const char*> members) {
+    nlohmann::json out = nlohmann::json::object();
+    if (!body.is_object()) {
+        return out;
+    }
+    for (const char* m : members) {
+        if (const auto it = body.find(m); it != body.end()) {
+            out[m] = *it;
+        }
+    }
+    return out;
+}
 constexpr const char* kJson = "application/json";
 constexpr const char* kMergePatch = "application/merge-patch+json";
 
@@ -570,7 +587,8 @@ int main() {
                 return not_owner("an API management function of " + id);
             }
             json merged = current->first;
-            merged.merge_patch(json::parse(req.body));
+            merged.merge_patch(
+                patch_members(json::parse(req.body), {"apiProvFuncs", "apiProvDomInfo"}));
             sbi_gen::APIProviderEnrolmentDetails next;
             try {
                 next = merged.get<sbi_gen::APIProviderEnrolmentDetails>();
@@ -852,7 +870,12 @@ int main() {
                 return not_found("onboarded API invoker " + id);
             }
             json merged = *current;
-            merged.merge_patch(json::parse(req.body));
+            merged.merge_patch(patch_members(json::parse(req.body),
+                                             {"onboardingInformation",
+                                              "notificationDestination",
+                                              "apiList",
+                                              "apiInvokerInformation",
+                                              "expTime"}));
             sbi_gen::APIInvokerEnrolmentDetails next;
             try {
                 next = merged.get<sbi_gen::APIInvokerEnrolmentDetails>();
@@ -1131,7 +1154,15 @@ int main() {
                 return not_found("published service API " + api_id);
             }
             json merged = *current;
-            merged.merge_patch(json::parse(req.body));
+            merged.merge_patch(patch_members(json::parse(req.body),
+                                             {"apiStatus",
+                                              "aefProfiles",
+                                              "description",
+                                              "shareableInfo",
+                                              "serviceAPICategory",
+                                              "apiSuppFeats",
+                                              "pubApiPath",
+                                              "ccfId"}));
             sbi_gen::ServiceAPIDescription next;
             try {
                 next = merged.get<sbi_gen::ServiceAPIDescription>();
