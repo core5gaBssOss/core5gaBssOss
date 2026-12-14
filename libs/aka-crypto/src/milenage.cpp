@@ -1,5 +1,6 @@
 #include "aka_crypto/milenage.hpp"
 
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
@@ -154,7 +155,9 @@ verify_and_decode_auts(const Key128& opc, const Key128& k, const Key128& rand, c
     const Mac64 expected_mac_s = f1_star(opc, k, rand, sqn_ms);
     Mac64 received_mac_s{};
     std::copy(auts.begin() + 6, auts.end(), received_mac_s.begin());
-    if (expected_mac_s != received_mac_s) {
+    // Constant-time compare (CRYPTO_memcmp, as the AUSF's RES* check): MAC-S authenticates the
+    // resynchronisation token, and an early-exit compare leaks how many leading bytes matched.
+    if (CRYPTO_memcmp(expected_mac_s.data(), received_mac_s.data(), expected_mac_s.size()) != 0) {
         return std::nullopt;
     }
     return sqn_ms;
