@@ -46,6 +46,9 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **UDSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0773](docs/decisions/ADR-0773-the-udsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the UDSF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No UDSF crash had been observed.
 - **NEF stops and joins its NRF lifecycle thread before it exits** ([ADR-0772](docs/decisions/ADR-0772-the-nef-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the NEF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No NEF crash had been observed.

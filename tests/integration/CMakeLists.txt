@@ -516,7 +516,7 @@ gtest_discover_tests(amf_sms_integration_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0400: the UDSF suite -- its own binary (depends only on nrf + udsf, like the MTLF suite), so
 # it builds without the whole NF estate. Also carries the UDSF logic unit tests (no processes).
-add_executable(udsf_integration_tests test_udsf.cpp)
+add_executable(udsf_integration_tests test_udsf.cpp test_udsf_shutdown.cpp)
 target_link_libraries(udsf_integration_tests PRIVATE udsf_core sbi_core sbi_generated redis++::redis++_static GTest::gtest GTest::gtest_main)
 add_dependencies(udsf_integration_tests nrf udsf)
 target_compile_definitions(udsf_integration_tests PRIVATE
