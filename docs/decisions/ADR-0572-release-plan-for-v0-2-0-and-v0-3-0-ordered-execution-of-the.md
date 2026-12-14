@@ -375,3 +375,14 @@ sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF st
 readiness probes, and a multi-node run.
 
 Update 2026-12-13: the ADR-0757 follow-up continues with the DCCF, ADR-0775. Next in this batch: GMLC, LMF, TSCTSF (the ADRF is ADR-0774).
+Update 2026-12-13: the ADR-0757 follow-up continues with the UDSF, ADR-0773. This is the last NF of the second agreed batch (UDM, NSACF, SMSF, NEF, UDSF).
+Update 2026-12-13: the ADR-0757 follow-up continues with the NEF, ADR-0772. Next in the agreed order: UDSF.
+Update 2026-12-13: the ADR-0757 follow-up continues with the SMSF, ADR-0771. Next in the agreed order: NEF, UDSF, one PR each.
+Update 2026-12-13: the ADR-0757 follow-up continues with the NSACF, ADR-0770. Next in the agreed order: SMSF, NEF, UDSF, one PR each.
+Update 2026-12-13: the ADR-0757 follow-up continues with the UDM, ADR-0769. Next in the agreed order: NSACF, SMSF, NEF, UDSF, one PR each.
+Update 2026-12-13: the ADR-0757 follow-up continues with the PCF, ADR-0768. This is the last NF of the agreed order (NSSF, BSF, EIR, AUSF, PCF); 19 NFs remain.
+Update 2026-12-13: the ADR-0757 follow-up continues with the AUSF, ADR-0767. Next in the agreed order: PCF.
+Update 2026-12-13: the ADR-0757 follow-up continues with the 5G-EIR, ADR-0766. Next in the agreed order: AUSF, PCF, one PR each.
+Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next in the agreed order: EIR, AUSF, PCF, one PR each.
+Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined at exit, one NF
+per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
