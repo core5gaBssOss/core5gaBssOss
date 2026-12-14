@@ -800,3 +800,9 @@ target_compile_definitions(capif_integration_tests PRIVATE
     CAPIF_PATH="$<TARGET_FILE:capif>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(capif_integration_tests PROPERTIES TIMEOUT 120)
+# ADR-0803: the SMF's usage reporting arithmetic (header-only nfs/smf/src/usage_reporting.hpp).
+# Its own small target: pure logic, no ports, no generated code.
+add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
+target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
+gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
