@@ -39,8 +39,8 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | 15 | DCCF | ✅ Built (2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0775, open PR) |
 | 16 | ADRF | ✅ Built |
 | 17 | MFAF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0637) |
+| 19 | TSCTSF | ⚠️ Partial: Ntsctsf_QoSandTSCAssistance (AF requested QoS by UE address or GPSI) with PCF-BSF binding registration and NEF GPSI routing (ADR-0498); TSC assistance, time synchronization, ASTI in pipeline (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0638; 2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0778, open PR) |
 | 18 | NSACF | ✅ Built (2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0770, open PR) |
-| 19 | TSCTSF | ⚠️ Partial: Ntsctsf_QoSandTSCAssistance (AF requested QoS by UE address or GPSI) with PCF-BSF binding registration and NEF GPSI routing (ADR-0498); TSC assistance, time synchronization, ASTI in pipeline (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0638) |
 | 20 | EASDF | 🕒 Already in Pipeline |
 | 21 | UCMF | 🕒 Already in Pipeline |
 | 24 | LMF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0636; 2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0777, open PR) |
