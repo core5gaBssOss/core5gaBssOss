@@ -266,3 +266,9 @@ Disclosed for PR 2:
   unpublished either; it is decided at onboarding and update time only.
 - **Discovery reads every published API from Valkey on each request** (bounded by
   `max_service_apis`), with no index.
+- **Merge-patch members (all three PATCH routes, a change to PR 1's two):** a merge-patch body is
+  reduced to the members of its *Patch schema (APIProviderEnrolmentDetailsPatch,
+  APIInvokerEnrolmentDetailsPatch, ServiceAPIDescriptionPatch) before it is applied. Any other
+  member is ignored, not refused. Before this, PR 1 applied e.g. "apiProvDomId" or "regSec" from a
+  PATCH body, and the update checks then applied as for a PUT. That was not a privilege gain, but
+  it was non-conformant.

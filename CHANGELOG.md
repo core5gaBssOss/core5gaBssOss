@@ -18,6 +18,15 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   `TlsConfig::require_client_cert` (default unchanged). New config `config/capif.json`, compose
   service, Helm chart, `scripts/gen-lab-pki.sh capif` and `tools/capif/mint_credential.py`.
   Publish/Discover (PR 2) and Security/Events (PR 3) follow.
+- **CAPIF core function, PR 2: Publish Service API and Discover Service API** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md), update).
+  An API publishing function publishes, retrieves, updates (PUT, merge-patch PATCH) and
+  unpublishes service APIs for the API exposing functions of its own provider domain
+  (`/published-apis/v1`). An onboarded API invoker discovers them with the TS 29.222 filters
+  (`/service-apis/v1/allServiceAPIs`), including ApiSupportedFeatureQuery and
+  MultiStepDiscovery. An invoker's allowed "apiList" is now the requested APIs that are
+  published, and with CAPIF_Ext1 the rest go in "failureReasons". Deregistering a provider domain
+  unpublishes its APIs. Every merge-patch now applies only its *Patch schema's members. Topology
+  hiding, the Service API Update notifications and CAPIF-6 interconnection are not built.
 
 ## [0.3.3] - 2026-12-13
 

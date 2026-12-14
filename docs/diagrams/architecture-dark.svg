@@ -937,7 +937,7 @@
 <rect x="634.0" y="1962.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
 <use href="#g-api" x="646.0" y="1974.0" width="32" height="32"/>
 <rect x="657.4" y="1946.0" width="40.6" height="14" rx="7" fill="#1c2a44"/>
-<text x="677.7" y="1956.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">2 APIs</text>
+<text x="677.7" y="1956.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">4 APIs</text>
 <text x="662.0" y="2035.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">CAPIF</text>
 <text x="662.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Common API framework</text>
 <text x="662.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.222</text>
