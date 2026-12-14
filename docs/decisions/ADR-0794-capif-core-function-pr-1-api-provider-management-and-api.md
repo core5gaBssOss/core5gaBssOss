@@ -190,3 +190,103 @@ Other behaviour:
   API-specific cause: TS 29.531 V19.7.0 Table 6.2.7.3-1 defines it for Nnssf_NSSAIAvailability, so
   the NSSF's use of it is conformant. An earlier draft of this ADR called that use invented; that
   was wrong.
+
+**Update (2026-12-14), PR 2: CAPIF_Publish_Service_API and CAPIF_Discover_Service_API.**
+
+Scope is the approved list, TS 23.222 8.3-8.7:
+
+- Publish_Service_API (TS 29.222 5.3.2.2), CreateAPFPubAPIs;
+- Unpublish_Service_API (5.3.2.3), DeleteIndAPFPubAPI;
+- Get_Service_API (5.3.2.4), GetAPFPubAPIs and GetIndAPFPubAPI;
+- Update_Service_API (5.3.2.5), UpdateIndAPFPubAPI (PUT) and ModifyIndAPFPubAPI (PATCH,
+  `application/merge-patch+json` with ServiceAPIDescriptionPatch, otherwise 415);
+- Discover_Service_API (5.2.2.2), GetPubServAPIs.
+
+Both are served on the mutual-TLS listener, at `{apiRoot}/published-apis/v1` and
+`{apiRoot}/service-apis/v1`, generated from TS29222_CAPIF_Publish_Service_API.yaml and
+TS29222_CAPIF_Discover_Service_API.yaml. Neither API defines application errors (tables 8.2.5.3-1
+and 8.1.5.3-1 are empty), so only TS 29.500 causes are used. A published API is stored in Valkey
+at `capif:svcapi:<apiId>` together with the APF that published it, and is bounded by
+`max_service_apis` (500 INSUFFICIENT_RESOURCES).
+
+Design points E1-E6. Each is visible on the wire. All were sent for approval as option (a), and
+the code implements (a):
+
+- **E1, who may publish:** the client certificate CN equals `{apfId}`, and `{apfId}` is a
+  registered function with role APF; otherwise 403 with no cause. Every `aefProfiles[i].aefId`
+  is a registered AEF of the APF's own provider domain; otherwise 400 MANDATORY_IE_INCORRECT
+  with invalidParams. Get, Update and Unpublish are limited to the publishing APF; another APF's
+  API answers 404.
+- **E2, the invoker's allowed apiList** (onboarding, PUT and PATCH): a requested API is allowed
+  when it is published, matched by "apiId" when given and otherwise by "apiName". The response
+  "apiList" carries the published descriptions without "shareableInfo". With CAPIF_Ext1, the
+  requested APIs that match nothing go in "failureReasons" with failureCode UNSPECIFIED. This
+  replaces PR 1's interim behaviour, which allowed nothing.
+- **E3, discovery:** api-invoker-id is mandatory; if it is missing, the answer is 400
+  MANDATORY_QUERY_PARAM_MISSING. It must equal the client certificate CN of an onboarded
+  invoker; otherwise 403. Every published API that matches the filters is returned. No discovery
+  policy is configured (5.2.2.2 step 2b, "if any"). "shareableInfo" is removed (step 2c). With no
+  match the answer is 200 with no "serviceAPIDescriptions" (minItems 1); the table lists no 404
+  for this case.
+- **E4, provider lifecycle:** deregistering a provider domain also unpublishes every API that its
+  APFs published.
+- **E5, features:**
+  - Publish supports 1 ApiSupportedFeaturePublishing and 2 PatchUpdate (0x3).
+  - Discover supports 1 ApiSupportedFeatureQuery and 6 MultiStepDiscovery (0x21).
+  - The base filters are api-name, api-version, comm-type (matched on resources and custom
+    operations), protocol, aef-id, data-format and api-cat.
+  - api-supported-features applies only when ApiSupportedFeatureQuery is negotiated, and only
+    together with api-name; otherwise 400 INVALID_QUERY_PARAM.
+  - api-ids applies only when MultiStepDiscovery is negotiated. Per NOTE 3, every other query
+    parameter except supported-features and api-invoker-id must be absent; otherwise 400
+    INVALID_QUERY_PARAM.
+- **E6, PATCH body:** ServiceAPIDescriptionPatch as merge-patch. "apiId" and the negotiated
+  "supportedFeatures" stay those of the resource, and a PUT that changes "apiId" is 400.
+
+Disclosed for PR 2:
+
+- **Not supported, and the attributes are dropped from stored and returned descriptions:**
+  - Publish: ExtendedIntfDesc, MultipleCustomOperations, ProtocDataFormats_Ext1,
+    ApiStatusMonitoring ("apiStatus"), EdgeApp_2 ("serviceKpis"), RNAA ("apiProvName",
+    "ueIpRange", "grantTypes"), VendorExt, SliceBasedAPIExposure ("netSliceInfo").
+  - "apiSuppFeats" is kept only with ApiSupportedFeaturePublishing.
+  - "pubApiPath" and "ccfId" are dropped, because CAPIF-6/6e interconnection is not served.
+- **Discover filters not applied:** VendSpecQueryParams, RNAA, SliceBasedAPIExposure and
+  CAPIF_Ext1 (res-ops) are not supported. req-api-prov-name, ue-ip-addr, service-kpis,
+  net-slice-info, grant-types, res-ops and vendor-specific parameters are ignored.
+  preferred-aef-loc is accepted but does not influence the result ("shall try", and ignorable
+  when nothing matches).
+- **Out of scope:**
+  - topology hiding (TS 23.222 8.13/8.24; 5.3.2.2 step 2b);
+  - the Service API Update notifications to subscribed invokers (5.3.2.2 step 2d, 5.3.2.5
+    step 2d), which need CAPIF_Events_API (PR 3);
+  - 307/308 redirection to another CCF.
+- **No re-check of already-onboarded invokers:** a provider update that drops an APF or an AEF
+  leaves the APIs that name it published. Their "apiList" is not recomputed when an API is
+  unpublished either; it is decided at onboarding and update time only.
+- **Discovery reads every published API from Valkey on each request** (bounded by
+  `max_service_apis`), with no index.
+- **Merge-patch members (all three PATCH routes, a change to PR 1's two):** a merge-patch body is
+  reduced to the members of its *Patch schema (APIProviderEnrolmentDetailsPatch,
+  APIInvokerEnrolmentDetailsPatch, ServiceAPIDescriptionPatch) before it is applied. Any other
+  member is ignored, not refused. Before this, PR 1 applied e.g. "apiProvDomId" or "regSec" from a
+  PATCH body, and the update checks then applied as for a PUT. That was not a privilege gain, but
+  it was non-conformant.
+
+**Verified, PR 2** (2026-12-14, local Debug build with coverage, Valkey 8 in a container, `ctest -j1`).
+
+- **Targeted ctest:** `ctest -R Capif` passed 30 of 30 on two runs in a row, with no flush between
+  them. That is CapifCcf 8, including
+  `PublishDiscoverAndOnboardAgainstPublishedServiceApis` (real capif process), and Capif*
+  conformance 22.
+- **Conformance binary:** `conformance_tests` passed 779 of 779.
+- **Fails without the fix:** with each mutation of the CCF, the matching assertion fails:
+  - a PATCH that applies every member: "apiName" renamed;
+  - discovery that keeps "shareableInfo";
+  - deregistration that leaves the domain's APIs published;
+  - no client-certificate check for the APF: an AMF publishes, 201;
+  - an allowed apiList that is never filled.
+- **Test isolation:** the test's apiName is unique per run. An earlier draft matched APIs left in
+  Valkey by an aborted run.
+- **Not run here:** the full ctest suite, the image build, and a compose or Kubernetes
+  deployment.

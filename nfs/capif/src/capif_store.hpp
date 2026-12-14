@@ -18,7 +18,11 @@
 //   capif:provfunc:<apiProvFuncId>  -> the apiProvDomId it belongs to (PR 2 checks APF/AEF IDs)
 //   capif:invoker:<apiInvokerId>    -> the "Individual On-boarded API Invoker" resource
 //                                      (TS 29.222 8.4.2.3)
-//   capif:provdoms, capif:invokers  -> the sets of IDs, which the limits count
+//   capif:svcapi:<apiId>            -> {"apfId": <publisher>, "api": <ServiceAPIDescription>}, the
+//                                      "Individual APF published API" resource (TS 29.222 8.2.2.3)
+//                                      and the APF that published it (PR 2)
+//   capif:provdoms, capif:invokers,
+//   capif:svcapis                   -> the sets of IDs, which the limits count
 // No secret is kept in clear (REVIEW-5ae0ef1 SEC-12): "regSec" is sealed
 // (APIProviderEnrolmentDetails requires it in every response, so it must be recoverable). This CCF
 // provides no "onboardingSecret" (TS 29.222 table 8.4.4.2.5-1: "provided by the CCF"; TS 33.122 6.1
@@ -30,9 +34,10 @@ class CapifStore {
 public:
     CapifStore(std::shared_ptr<sw::redis::Redis> redis,
                std::size_t max_provider_domains,
-               std::size_t max_invokers)
+               std::size_t max_invokers,
+               std::size_t max_service_apis)
         : redis_(std::move(redis)), max_provider_domains_(max_provider_domains),
-          max_invokers_(max_invokers) {}
+          max_invokers_(max_invokers), max_service_apis_(max_service_apis) {}
 
     // Creates a provider domain and its function index entries atomically. false when the store
     // already holds max_provider_domains domains (nothing written).
@@ -61,10 +66,19 @@ public:
     bool replace_invoker(const std::string& invoker_id, const nlohmann::json& doc);
     bool delete_invoker(const std::string& invoker_id);
 
+    // Published service APIs. `doc` is {"apfId", "api"}. create: false at max_service_apis.
+    bool create_service_api(const std::string& api_id, const nlohmann::json& doc);
+    std::optional<nlohmann::json> service_api(const std::string& api_id);
+    bool replace_service_api(const std::string& api_id, const nlohmann::json& doc);
+    bool delete_service_api(const std::string& api_id);
+    // Every stored {"apfId", "api"} document.
+    std::vector<nlohmann::json> service_apis();
+
 private:
     std::shared_ptr<sw::redis::Redis> redis_;
     std::size_t max_provider_domains_;
     std::size_t max_invokers_;
+    std::size_t max_service_apis_;
 };
 
 } // namespace capif

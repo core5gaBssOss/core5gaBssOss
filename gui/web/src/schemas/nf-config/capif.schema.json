@@ -90,6 +90,9 @@
     },
     "max_api_invokers": {
       "type": "integer"
+    },
+    "max_service_apis": {
+      "type": "integer"
     }
   },
   "required": [

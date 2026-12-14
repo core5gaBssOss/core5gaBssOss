@@ -1,5 +1,7 @@
 #include "capif_store.hpp"
 
+#include <iterator>
+
 namespace capif {
 
 namespace {
@@ -10,6 +12,8 @@ const std::string kInvokerPrefix = "capif:invoker:";
 const std::string kRegSecPrefix = "capif:provdom-regsec:";
 const std::string kDomSet = "capif:provdoms";
 const std::string kInvokerSet = "capif:invokers";
+const std::string kApiPrefix = "capif:svcapi:";
+const std::string kApiSet = "capif:svcapis";
 
 // KEYS[1] the ID set, KEYS[2] the document key. ARGV[1] the limit, ARGV[2] the ID, ARGV[3] the
 // document. The count and the writes run as one script, so concurrent creates cannot both pass a
@@ -155,6 +159,59 @@ bool CapifStore::delete_invoker(const std::string& invoker_id) {
     const bool existed = redis_->del(kInvokerPrefix + invoker_id) == 1;
     redis_->srem(kInvokerSet, invoker_id);
     return existed;
+}
+
+bool CapifStore::create_service_api(const std::string& api_id, const nlohmann::json& doc) {
+    const std::vector<std::string> keys{kApiSet, kApiPrefix + api_id};
+    const std::vector<std::string> args{std::to_string(max_service_apis_), api_id, doc.dump()};
+    return redis_->eval<long long>(kCreate, keys.begin(), keys.end(), args.begin(), args.end()) ==
+           1;
+}
+
+std::optional<nlohmann::json> CapifStore::service_api(const std::string& api_id) {
+    const auto v = redis_->get(kApiPrefix + api_id);
+    if (!v) {
+        return std::nullopt;
+    }
+    return std::optional<nlohmann::json>(nlohmann::json::parse(*v, nullptr, false));
+}
+
+bool CapifStore::replace_service_api(const std::string& api_id, const nlohmann::json& doc) {
+    return redis_->set(kApiPrefix + api_id,
+                       doc.dump(),
+                       std::chrono::milliseconds(0),
+                       sw::redis::UpdateType::EXIST);
+}
+
+bool CapifStore::delete_service_api(const std::string& api_id) {
+    const bool existed = redis_->del(kApiPrefix + api_id) == 1;
+    redis_->srem(kApiSet, api_id);
+    return existed;
+}
+
+std::vector<nlohmann::json> CapifStore::service_apis() {
+    std::vector<std::string> ids;
+    redis_->smembers(kApiSet, std::back_inserter(ids));
+    std::vector<nlohmann::json> out;
+    if (ids.empty()) {
+        return out;
+    }
+    std::vector<std::string> keys;
+    keys.reserve(ids.size());
+    for (const auto& id : ids) {
+        keys.push_back(kApiPrefix + id);
+    }
+    std::vector<sw::redis::OptionalString> values;
+    redis_->mget(keys.begin(), keys.end(), std::back_inserter(values));
+    for (const auto& v : values) {
+        if (v) {
+            auto j = nlohmann::json::parse(*v, nullptr, false);
+            if (!j.is_discarded()) {
+                out.push_back(std::move(j));
+            }
+        }
+    }
+    return out;
 }
 
 } // namespace capif

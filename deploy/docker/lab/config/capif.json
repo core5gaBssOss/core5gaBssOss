@@ -24,6 +24,7 @@
   ],
   "max_provider_domains": 1000,
   "max_api_invokers": 10000,
+  "max_service_apis": 10000,
   "redis_user": "capif",
   "redis_password_file": "/build/certs/capif/valkey.password"
 }
