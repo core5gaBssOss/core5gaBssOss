@@ -3,6 +3,9 @@
 // TS29222_CAPIF_API_Invoker_Management_API.yaml (round trips with the YAML's attribute names and
 // required members), SupportedFeatures negotiation (TS 29.571 5.2.2, TS 29.222 tables 8.4.6-1 and
 // 8.9.6-1), the CAPIF_Ext1 onboarding criteria check, and the certificate issuer (TS 33.122 6.1).
+// PR 2: the DTOs of TS29222_CAPIF_Publish_Service_API.yaml and
+// TS29222_CAPIF_Discover_Service_API.yaml, the GetPubServAPIs filters (TS 29.222
+// table 8.1.2.2.3.1-1) and the invoker's allowed apiList.
 
 #include <nlohmann/json.hpp>
 #include <openssl/bio.h>
@@ -19,6 +22,8 @@
 
 #include "TS29222_CAPIF_API_Invoker_Management_API.hpp"
 #include "TS29222_CAPIF_API_Provider_Management_API.hpp"
+#include "TS29222_CAPIF_Discover_Service_API.hpp"
+#include "TS29222_CAPIF_Publish_Service_API.hpp"
 #include "capif_logic.hpp"
 #include "cert_issuer.hpp"
 
@@ -257,4 +262,135 @@ TEST_F(CapifCertIssuer, RefusesACaKeyThatDoesNotMatchItsCertificate) {
     PEM_write_PrivateKey(f, other.get(), nullptr, nullptr, 0, nullptr, nullptr);
     std::fclose(f);
     EXPECT_THROW(issuer(), std::runtime_error);
+}
+
+// ---- PR 2: Publish / Discover -----------------------------------------------------------------
+
+namespace {
+
+sbi_gen::ServiceAPIDescription sample_api(const std::string& id, const std::string& name) {
+    return json::parse(R"({
+      "apiName": ")" + name +
+                       R"(",
+      "apiId": ")" + id +
+                       R"(",
+      "aefProfiles": [{
+        "aefId": "AEF-1",
+        "versions": [{
+          "apiVersion": "v1",
+          "resources": [{"resourceName": "r", "commType": "REQUEST_RESPONSE", "uri": "/r"}],
+          "custOperations": [{"commType": "SUBSCRIBE_NOTIFY", "custOpName": "subscribe"}]
+        }],
+        "protocol": "HTTP_2",
+        "dataFormat": "JSON"
+      }],
+      "shareableInfo": {"isShareable": true, "capifProvDoms": ["dom-1"]},
+      "serviceAPICategory": "cat-a",
+      "apiSuppFeats": "5"
+    })")
+        .get<sbi_gen::ServiceAPIDescription>();
+}
+
+} // namespace
+
+TEST(CapifDtos, ServiceApiDescriptionRoundTripsWithTheYamlNames) {
+    const json in = sample_api("api-1", "n-a");
+    const auto out = json(in.get<sbi_gen::ServiceAPIDescription>());
+    EXPECT_EQ(out, in);
+    EXPECT_THROW((void)json::parse(R"({"apiId":"x"})").get<sbi_gen::ServiceAPIDescription>(),
+                 json::exception); // apiName is required
+}
+
+TEST(CapifDtos, ServiceApiDescriptionPatchHasNoApiNameOrApiId) {
+    const auto p = json::parse(R"({"description":"d","serviceAPICategory":"c"})")
+                       .get<sbi_gen::ServiceAPIDescriptionPatch>();
+    const auto out = json(p);
+    EXPECT_FALSE(out.contains("apiName"));
+    EXPECT_FALSE(out.contains("apiId"));
+    EXPECT_EQ(out.value("description", ""), "d");
+}
+
+TEST(CapifDtos, DiscoveredApisOmitsAnEmptyList) {
+    sbi_gen::DiscoveredAPIs d;
+    EXPECT_EQ(json(d), json::object()); // serviceAPIDescriptions has minItems 1
+    d.serviceAPIDescriptions = std::vector{sample_api("api-1", "n-a")};
+    d.suppFeat = "20";
+    const auto out = json(d);
+    EXPECT_EQ(out["serviceAPIDescriptions"].size(), 1U);
+    EXPECT_EQ(out.value("suppFeat", ""), "20");
+}
+
+TEST(CapifDiscover, EveryPresentFilterMustMatch) {
+    const auto api = sample_api("api-1", "n-a");
+    capif::DiscoverQuery q;
+    EXPECT_TRUE(capif::matches(api, q));
+    q.api_name = "n-a";
+    q.api_version = "v1";
+    q.protocol = "HTTP_2";
+    q.data_format = "JSON";
+    q.aef_id = "AEF-1";
+    q.api_cat = "cat-a";
+    EXPECT_TRUE(capif::matches(api, q));
+    for (auto mutate : std::vector<void (*)(capif::DiscoverQuery&)>{
+             [](capif::DiscoverQuery& x) { x.api_name = "n-b"; },
+             [](capif::DiscoverQuery& x) { x.api_version = "v2"; },
+             [](capif::DiscoverQuery& x) { x.protocol = "HTTP_1_1"; },
+             [](capif::DiscoverQuery& x) { x.data_format = "XML"; },
+             [](capif::DiscoverQuery& x) { x.aef_id = "AEF-2"; },
+             [](capif::DiscoverQuery& x) { x.api_cat = "cat-b"; }}) {
+        auto miss = q;
+        mutate(miss);
+        EXPECT_FALSE(capif::matches(api, miss));
+    }
+}
+
+TEST(CapifDiscover, CommTypeMatchesResourcesAndCustomOperations) {
+    const auto api = sample_api("api-1", "n-a");
+    capif::DiscoverQuery q;
+    q.comm_type = "REQUEST_RESPONSE";
+    EXPECT_TRUE(capif::matches(api, q));
+    q.comm_type = "SUBSCRIBE_NOTIFY";
+    EXPECT_TRUE(capif::matches(api, q));
+    q.comm_type = "OTHER";
+    EXPECT_FALSE(capif::matches(api, q));
+}
+
+TEST(CapifDiscover, ApiSupportedFeaturesAndApiIds) {
+    const auto api = sample_api("api-1", "n-a"); // apiSuppFeats "5": features 1 and 3
+    capif::DiscoverQuery q;
+    q.api_supported_features = "4";
+    EXPECT_TRUE(capif::matches(api, q));
+    q.api_supported_features = "6"; // feature 2 not offered
+    EXPECT_FALSE(capif::matches(api, q));
+    q = {};
+    q.api_ids = {"api-9", "api-1"};
+    EXPECT_TRUE(capif::matches(api, q));
+    q.api_ids = {"api-9"};
+    EXPECT_FALSE(capif::matches(api, q));
+}
+
+TEST(CapifDiscover, InvokersNeverSeeShareableInformation) {
+    EXPECT_FALSE(json(capif::for_invoker(sample_api("api-1", "n-a"))).contains("shareableInfo"));
+}
+
+TEST(CapifAllowedApis, MatchesByApiIdOrElseByNameAndReportsTheRest) {
+    const std::vector published{
+        sample_api("api-1", "n-a"), sample_api("api-2", "n-a"), sample_api("api-3", "n-b")};
+    sbi_gen::ServiceAPIDescription by_name;
+    by_name.apiName = "n-a";
+    sbi_gen::ServiceAPIDescription by_id;
+    by_id.apiName = "n-b";
+    by_id.apiId = "api-3";
+    sbi_gen::ServiceAPIDescription wrong_id;
+    wrong_id.apiName = "n-a";
+    wrong_id.apiId = "api-9";
+    sbi_gen::ServiceAPIDescription missing;
+    missing.apiName = "n-z";
+    const auto r = capif::allowed_apis({by_name, by_id, by_name, wrong_id, missing}, published);
+    ASSERT_EQ(r.allowed.size(), 3U); // api-1, api-2, api-3, each once
+    EXPECT_EQ(r.allowed[0].apiId, "api-1");
+    EXPECT_EQ(r.allowed[1].apiId, "api-2");
+    EXPECT_EQ(r.allowed[2].apiId, "api-3");
+    EXPECT_FALSE(r.allowed[0].shareableInfo.has_value());
+    EXPECT_EQ(r.unmatched, (std::vector<std::string>{"n-a", "n-z"}));
 }
