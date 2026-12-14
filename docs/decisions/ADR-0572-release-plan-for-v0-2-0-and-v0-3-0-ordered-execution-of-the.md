@@ -400,3 +400,4 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the SCP, ADR-0783. The 
 Update 2026-12-13: the ADR-0757 follow-up continues with the UPF, ADR-0784. The fifth agreed batch is SCP, UPF and AMF; the CHF and SMF follow with their other threads.
 Update 2026-12-13: the ADR-0757 follow-up continues with the AMF, ADR-0785. This is the last NF of the fifth agreed batch (SCP, UPF, AMF); the CHF and SMF follow with their other threads.
 Update 2026-12-13: ADR-0787 -- the NRF's heartbeat-expiry sweeper is stopped and joined at exit (ADR-0757 follow-up); its interval becomes the `heartbeat_sweep_interval_seconds` key.
+Update 2026-12-13: the ADR-0757 follow-up continues with the NWDAF, ADR-0782 (the last of the fourth batch: AAnF, MFAF, NWDAF). The SCP, UPF and AMF follow in ADR-0783..0785; the CHF and SMF with their other threads (ADR-0786, ADR-0788).
