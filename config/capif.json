@@ -12,16 +12,10 @@
   "ccf_ca_key_path": "capif-ca/ca.key",
   "regsec_kek_file": "capif/regsec.kek",
   "credential_issuers": [
-    {
-      "iss": "capif-lab-credential-issuer",
-      "public_key_path": "capif-issuer/public.pem"
-    }
+    {"iss": "capif-lab-credential-issuer", "public_key_path": "capif-issuer/public.pem"}
   ],
   "issued_cert_validity_hours": 720,
-  "supported_security_methods": [
-    "PKI",
-    "OAUTH"
-  ],
+  "supported_security_methods": ["PKI", "OAUTH"],
   "max_provider_domains": 1000,
   "max_api_invokers": 10000,
   "max_service_apis": 10000
