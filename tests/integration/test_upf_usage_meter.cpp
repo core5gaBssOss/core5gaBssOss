@@ -112,9 +112,9 @@ TEST(UpfUsageMeter, TheUserspaceUplinkAddsToTheKernelUplink) {
     EXPECT_FALSE(meter.add_uplink(kTeid, 1));
 }
 
-// ADR-0802 (ADR-0793 option B, stage 1): since-last-report, TS 29.244 V19.6.0 5.2.2.3.1. Each
-// expectation below fails in the cumulative mode (the ADR-0071 behaviour), checked by running
-// these tests with kMode set to Cumulative.
+// ADR-0803 (ADR-0793 option B, stage 1): since-last-report, TS 29.244 V19.6.0 5.2.2.3.1. The first
+// three tests fail when UrrReporting always takes its cumulative path (the ADR-0071 behaviour),
+// checked on 2026-12-14.
 namespace {
 constexpr auto kSinceLast = upf::usage::ReportingMode::SinceLastReport;
 } // namespace

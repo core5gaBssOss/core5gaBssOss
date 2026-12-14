@@ -10,7 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
-- **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0802](docs/decisions/ADR-0802-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
+- **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
 
 ### Fixed
 

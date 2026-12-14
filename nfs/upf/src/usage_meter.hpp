@@ -42,7 +42,7 @@ struct Crossing {
     bool quota_exhausted = false; // false: Volume Threshold reached
 };
 
-// ADR-0802 (ADR-0793 option B, stage 1): what a Usage Report carries.
+// ADR-0803 (ADR-0793 option B, stage 1): what a Usage Report carries.
 //   Cumulative: the URR's usage since it was created, thresholds and quota compared against that
 //     running total, each reported once until the CP re-arms it (this project's behaviour since
 //     ADR-0071; the default).
@@ -89,7 +89,7 @@ private:
 // and check.
 class Meter {
 public:
-    // ADR-0802: set once at start-up, before any URR is provisioned.
+    // ADR-0803: set once at start-up, before any URR is provisioned.
     void set_mode(ReportingMode mode);
     ReportingMode mode() const;
     // Create URR (Session Establishment): a fresh measurement, downlink count 0, latches clear.
@@ -112,7 +112,7 @@ public:
     std::optional<Counts> counts(std::uint32_t teid) const;
     // Session Deletion: forgets the session and returns what the meter counted.
     std::optional<Counts> remove(std::uint32_t teid);
-    // ADR-0802: Session Deletion's Usage Report -- the volumes for `kernel_uplink_octets` plus the
+    // ADR-0803: Session Deletion's Usage Report -- the volumes for `kernel_uplink_octets` plus the
     // meter's counts, as the reporting mode reports them (all of it, or since the last report);
     // forgets the session. std::nullopt when the session has no URR.
     std::optional<Volumes> remove_final(std::uint32_t teid, std::uint64_t kernel_uplink_octets);

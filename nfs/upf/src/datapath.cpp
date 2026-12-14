@@ -498,7 +498,7 @@ struct Datapath::Impl {
         }
         // ADR-0646: the kernel only sees the uplink, so once the session has downlink octets an
         // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.
-        // ADR-0802: since-last-report re-applies the threshold after each report, while the
+        // ADR-0803: since-last-report re-applies the threshold after each report, while the
         // kernel's latch fires once until the CP re-arms it, so every uplink T-PDU is checked.
         const auto counted = impl->usage_meter.counts(rec.teid);
         if (counted.has_value() &&
@@ -813,7 +813,7 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     // first, so a T-PDU the downlink thread forwards after this point is not counted.
     impl_->downlink_rules.remove(teid);
     impl_->uplink_sessions.remove(teid); // ADR-0647
-    // ADR-0802: the meter reports the session URR's final usage in the configured mode -- the
+    // ADR-0803: the meter reports the session URR's final usage in the configured mode -- the
     // whole session's usage, or the usage since the last Usage Report (TS 29.244 5.2.2.3.1).
     if (bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) == 0) {
         volumes = impl_->usage_meter.remove_final(

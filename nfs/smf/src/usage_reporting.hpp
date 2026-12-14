@@ -7,7 +7,7 @@
 #include <string_view>
 #include <unordered_map>
 
-// ADR-0802 (ADR-0793 option B, stage 1): the SMF's side of the usage reporting mode.
+// ADR-0803 (ADR-0793 option B, stage 1): the SMF's side of the usage reporting mode.
 //
 //   Cumulative (default, ADR-0071/ADR-0050): each Usage Report carries the URR's usage since the
 //     session started; the SMF forwards it as is, and re-arms the URR with absolute values above

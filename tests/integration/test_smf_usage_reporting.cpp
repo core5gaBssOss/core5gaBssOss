@@ -1,4 +1,4 @@
-// ADR-0802 (ADR-0793 option B, stage 1): the SMF's usage reporting arithmetic
+// ADR-0803 (ADR-0793 option B, stage 1): the SMF's usage reporting arithmetic
 // (nfs/smf/src/usage_reporting.hpp). Pure logic, no ports.
 
 #include <cstdint>

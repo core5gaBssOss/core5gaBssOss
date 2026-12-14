@@ -348,7 +348,7 @@ std::optional<Crossing> Classifier::count(std::uint32_t teid,
         s->second.kernel_uplink_octets += octets;
     }
     const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
-    // ADR-0802: the same reporting rules as the session URR (upf::usage::UrrReporting).
+    // ADR-0803: the same reporting rules as the session URR (upf::usage::UrrReporting).
     const auto crossing = urr.reporting.evaluate(v, mode_);
     if (!crossing.has_value()) {
         return std::nullopt;

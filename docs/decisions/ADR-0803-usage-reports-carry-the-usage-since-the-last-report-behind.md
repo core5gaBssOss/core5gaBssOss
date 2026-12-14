@@ -1,4 +1,4 @@
-## ADR-0802: Usage reports carry the usage since the last report, behind a UPF and SMF switch (ADR-0793 stage 1)
+## ADR-0803: Usage reports carry the usage since the last report, behind a UPF and SMF switch (ADR-0793 stage 1)
 
 **Date:** 2026-12-14. **Status:** Accepted (ADR-0793 option B stage 1, user-chosen 2026-12-13). The switch stays at "cumulative" until ADR-0793 stage 2 (CHF settlement) lands. Depends on PR #207 (ADR-0793).
 
@@ -51,8 +51,11 @@ session on the sum of its intervals instead of its Release alone (ADR-0297).
 (upf_datapath_internal_tests): two consecutive reports carry intervals that, with the Deletion
 remainder, add up to the session's usage; the quota is reduced by each report; an Update is compared
 with the counts since the last report. `SmfUsageReporting.*` (smf_usage_reporting_tests): the
-re-arm arithmetic in both modes and the carry-forward. Each since-last-report expectation was run
-against the cumulative behaviour and failed there.
+re-arm arithmetic in both modes and the carry-forward. Verified 2026-12-14 in a Debug build: smf_usage_reporting_tests 4/4 and
+upf_datapath_internal_tests 52/52 pass. With `UrrReporting` and the SMF re-arm helpers forced onto
+their cumulative path (today's behaviour), the 4 UPF since-last-report tests and
+`SmfUsageReporting.SinceLastReportReArmsRelativeToTheResetCount` fail; the carry-forward and parse
+tests cover new code with no old counterpart.
 
 **Disclosed limits.**
 - In since-last-report mode a quota report that also reaches the threshold re-applies the threshold

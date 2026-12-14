@@ -266,7 +266,7 @@ TEST(UpfSdf, AClosedSdfQerGateDropsThatFlowBothWays) {
 }
 
 TEST(UpfSdf, SinceLastReportTheSdfUrrReportsIntervalsAndTheDeletionTheRemainder) {
-    // ADR-0802: the SDF URRs follow the same mode as the session URR (TS 29.244 5.2.2.3.1).
+    // ADR-0803: the SDF URRs follow the same mode as the session URR (TS 29.244 5.2.2.3.1).
     upf::sdf::Classifier c;
     c.set_reporting_mode(upf::usage::ReportingMode::SinceLastReport);
     voice_session(c); // 900 threshold, 1000 quota

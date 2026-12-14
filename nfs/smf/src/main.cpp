@@ -2461,8 +2461,8 @@ struct ReleaseDeps {
     opentelemetry::metrics::Counter<std::uint64_t>& release_completed_counter;
     EeDeps& ee;                                     // ADR-0662
     smf::dl_paging::SessionRefBySeid& dl_refs;      // ADR-0660
-    smf::usage::ReportingMode usage_reporting_mode; // ADR-0802
-    smf::usage::CarryForward& usage_carry;          // ADR-0802
+    smf::usage::ReportingMode usage_reporting_mode; // ADR-0803
+    smf::usage::CarryForward& usage_carry;          // ADR-0803
 };
 
 // Step 2 (2a-2b): N4 Session Release; then 2ch-a (TS 32.255 5.2.2.2.4): Charging Data Request
@@ -2504,7 +2504,7 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
                          "anyway",
                          charging_data_ref);
         }
-        // ADR-0802: since-last-report intervals no CHF request carried yet go in the Release,
+        // ADR-0803: since-last-report intervals no CHF request carried yet go in the Release,
         // on the session URR's final usage.
         if (!charging_data_ref.empty() &&
             d.usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport) {
@@ -3045,7 +3045,7 @@ int main() {
     // `charging_update_retries` times with doubling backoff from 500 ms (config/smf.json).
     const int charging_update_retries =
         std::clamp(config.value("charging_update_retries", 3), 0, 10);
-    // ADR-0802 (ADR-0793 option B, stage 1): what the UPF's Usage Reports carry, and so what the
+    // ADR-0803 (ADR-0793 option B, stage 1): what the UPF's Usage Reports carry, and so what the
     // SMF forwards and how it re-arms the URR. Must match the UPF's usage_reporting_mode, and may
     // only be switched together with the CHF settlement change (ADR-0793 stage 2).
     const auto usage_reporting_mode_text =
@@ -3306,7 +3306,7 @@ int main() {
              report_urr]() {
                 const std::int64_t invocation_seq =
                     charging_data_invocation_seq.get_and_advance(info.charging_data_ref);
-                // ADR-0802: since-last-report, an earlier interval no CHF request carried rides
+                // ADR-0803: since-last-report, an earlier interval no CHF request carried rides
                 // on this Update (the session URR only; an SDF URR's interval stays with its own
                 // rating group's next report).
                 const bool since_last_report =
@@ -3351,7 +3351,7 @@ int main() {
                                   info.charging_data_ref,
                                   charging_update_retries + 1);
                     if (since_last_report && report_urr == kUrrId) {
-                        usage_carry.add(info.charging_data_ref, charged_volume); // ADR-0802
+                        usage_carry.add(info.charging_data_ref, charged_volume); // ADR-0803
                     }
                     const auto rearm = smf::usage::rearm_after_failed_update(usage_reporting_mode,
                                                                              used_volume_value);
@@ -3372,7 +3372,7 @@ int main() {
                 // resetting to a fresh small window, and the same 90%/100% ratio Stage 1's Create
                 // URR already uses. The next crossing is where the newly re-authorized budget
                 // itself runs out, not an arbitrary new baseline.
-                // ADR-0802: since-last-report, the values are relative to the UP function's reset
+                // ADR-0803: since-last-report, the values are relative to the UP function's reset
                 // count (TS 29.244 5.2.2.3.1), not above a running total.
                 const auto rearm =
                     smf::usage::rearm_after_grant(usage_reporting_mode,
@@ -3390,7 +3390,7 @@ int main() {
                           "ChargingDataRef={} not sent to the CHF",
                           ur_seqn_value,
                           info.charging_data_ref);
-            // ADR-0802: since-last-report, the interval is kept for this session's next Update
+            // ADR-0803: since-last-report, the interval is kept for this session's next Update
             // or its Release instead of being lost (cumulative: the next report carries it).
             if (usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport &&
                 report_urr == kUrrId) {

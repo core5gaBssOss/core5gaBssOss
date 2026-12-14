@@ -122,7 +122,7 @@ struct Crossing {
 
 class Classifier {
 public:
-    // ADR-0802: how the SDF URRs report (as upf::usage::Meter); set once at start-up.
+    // ADR-0803: how the SDF URRs report (as upf::usage::Meter); set once at start-up.
     void set_reporting_mode(usage::ReportingMode mode);
     // The session's default PDR precedence: an SDF rule only matches when its precedence value
     // is lower. Without it every SDF rule is considered.
@@ -162,7 +162,7 @@ public:
 
     // Per SDF URR volumes since each URR was created, in URR ID order.
     std::vector<std::pair<std::uint32_t, usage::Volumes>> volumes(std::uint32_t teid) const;
-    // Session Deletion: per SDF URR, what the Deletion Response reports (ADR-0802: all of it, or
+    // Session Deletion: per SDF URR, what the Deletion Response reports (ADR-0803: all of it, or
     // since the last report), and forgets the session.
     std::vector<std::pair<std::uint32_t, usage::Volumes>> remove(std::uint32_t teid);
 
