@@ -96,6 +96,9 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **AAnF stops and joins its NRF lifecycle thread before it exits** ([ADR-0780](docs/decisions/ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the AAnF: a `std::jthread` whose registration
+  retries and heartbeats end on a stop request. No AAnF crash had been observed.
 - **A spawned NF that ignores SIGTERM fails the test instead of hanging it** ([ADR-0779](docs/decisions/ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md)).
   The integration tests' `SpawnedProcess` teardown waited without a bound after SIGTERM; a shutdown
   regression hung a run for 540 s (ADR-0778). It now SIGKILLs the child after 10 s (scaled for
