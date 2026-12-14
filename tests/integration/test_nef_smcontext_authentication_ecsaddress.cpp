@@ -216,13 +216,15 @@ TEST(NefAuthenticationIntegration, UAVAuthenticationReturnsRealHonest403NoBacken
     req.body = req_body.dump();
     auto resp = client.send(req);
     ASSERT_TRUE(resp.has_value());
-    // Real, disclosed gap (ADR-0208): no real UAS-NF/USS authentication backend exists in this
-    // build; 403 UAVAuthFailure is the honest, real-spec-documented response, not a fabricated
-    // 200 success.
+    // ADR-0208 answered every request with a fixed 403. ADR-0798: the NEF relays to the USS, but
+    // the shipped config/nef.json names no USS (uss_base_urls {}, no default), so a request is
+    // still a 403 UAVAuthFailure -- now SERVICE_NOT_ALLOWED, and no USS is contacted. The relay
+    // itself is tested in test_nef_uas_uuaa.cpp.
     EXPECT_EQ(resp->status, 403) << resp->body;
     if (resp->status == 403) {
         const auto failure = json::parse(resp->body);
         EXPECT_EQ(failure.at("error").at("status"), 403);
+        EXPECT_EQ(failure.at("error").value("cause", ""), "SERVICE_NOT_ALLOWED");
     }
 }
 
