@@ -398,3 +398,4 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the MFAF, ADR-0781. The
 Update 2026-12-13: the ADR-0757 follow-up continues with the AAnF, ADR-0780. The fourth agreed batch is AAnF, MFAF and NWDAF; the SCP, UPF and AMF follow as the fifth.
 Update 2026-12-13: the ADR-0757 follow-up continues with the SCP, ADR-0783. The fifth agreed batch is SCP, UPF and AMF; the CHF and SMF follow with their other threads.
 Update 2026-12-13: the ADR-0757 follow-up continues with the UPF, ADR-0784. The fifth agreed batch is SCP, UPF and AMF; the CHF and SMF follow with their other threads.
+Update 2026-12-13: the ADR-0757 follow-up continues with the AMF, ADR-0785. This is the last NF of the fifth agreed batch (SCP, UPF, AMF); the CHF and SMF follow with their other threads.
