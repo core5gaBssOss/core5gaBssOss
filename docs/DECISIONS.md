@@ -661,6 +661,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0762](decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md) Versioned schema migrations and a tested backup and restore for the PostgreSQL stores (v0.4.0 track B11)
 - [0763](decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md) Two NSSF replicas in a kind cluster: the first Kubernetes run (v0.4.0 track A4, step 1)
 - [0759](decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md) The UPF's PFCP sequence number wraps within its three octets
+- [0787](decisions/ADR-0787-the-nrf-stops-and-joins-its-heartbeat-expiry-sweeper-before.md) The NRF stops and joins its heartbeat-expiry sweeper before it exits; the sweep interval is configuration
 - [0785](decisions/ADR-0785-the-amf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The AMF stops and joins its NRF lifecycle thread before it exits
 - [0784](decisions/ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The UPF stops and joins its NRF lifecycle thread before it exits
 - [0783](decisions/ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The SCP stops and joins its NRF lifecycle thread before it exits
