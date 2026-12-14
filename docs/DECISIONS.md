@@ -677,6 +677,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0765](decisions/ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The BSF stops and joins its NRF lifecycle thread before it exits
 - [0764](decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The NSSF stops and joins its NRF lifecycle thread before it exits
 - [0792](decisions/ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md) The LI MDF2 and MDF3 keepalive wait ends on shutdown, so SIGTERM is not held up for 10 s
+- [0779](decisions/ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md) A spawned NF that ignores SIGTERM fails the test instead of hanging it
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

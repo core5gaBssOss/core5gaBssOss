@@ -391,3 +391,6 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next
 Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined at exit, one NF
 per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
 Update 2026-12-13: ADR-0792 -- the LI MDF2/MDF3 keepalive wait ends on shutdown; found by ADR-0779's bounded teardown in CI run 49101580397, which #193 needs before it can merge.
+Update 2026-12-13: test infrastructure, ADR-0779 -- `SpawnedProcess` teardown bounded (SIGTERM, 10 s
+scaled, SIGKILL, test failure), so an ADR-0757-series shutdown regression fails CI instead of
+hanging it.
