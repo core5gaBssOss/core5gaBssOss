@@ -680,7 +680,8 @@
   "ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0785-the-amf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0787-the-nrf-stops-and-joins-its-heartbeat-expiry-sweeper-before.md",
-  "ADR-0788-the-smf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
+  "ADR-0788-the-smf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md"
  ],
  "split_commit": "0530e4f"
 }
