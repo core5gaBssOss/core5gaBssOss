@@ -308,7 +308,7 @@ TEST_F(CapifCcf, RegisterUpdateAndDeregisterAnApiProviderDomain) {
     const auto dom_id = dom.value("apiProvDomId", "");
     ASSERT_FALSE(dom_id.empty());
     EXPECT_EQ(header(created, "location"), std::string(kRegistrations) + "/" + dom_id);
-    EXPECT_EQ(dom.value("regSec", ""), req["regSec"]);
+    EXPECT_EQ(dom.value("regSec", ""), req["regSec"].get<std::string>());
     EXPECT_EQ(dom.value("suppFeat", ""), "1");
     // TS 29.222 5.11.2.2.2 c: the APF with an unusable key is left out and reported.
     ASSERT_EQ(dom["apiProvFuncs"].size(), 2U) << created.body;

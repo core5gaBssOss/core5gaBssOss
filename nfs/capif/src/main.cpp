@@ -146,9 +146,10 @@ http2::Response not_owner(const std::string& what) {
         403, "Forbidden", "the client certificate does not identify " + what, std::nullopt);
 }
 
+// TS 29.500 5.2.7.2: a target resource that does not exist is 404; Table 5.2.7.2-1 has no cause for
+// it (RESOURCE_URI_STRUCTURE_NOT_FOUND is for a path that matches no resource structure).
 http2::Response not_found(const std::string& what) {
-    return http2::problem_response(
-        404, "Not Found", what + " does not exist", "RESOURCE_NOT_FOUND");
+    return http2::problem_response(404, "Not Found", what + " does not exist", std::nullopt);
 }
 
 // TS 29.500 Table 5.2.7.2-1 / ADR-0535: a create refused by a configured store limit.
@@ -325,6 +326,9 @@ int main() {
     onboarding_tls.require_client_cert = false; // TS 29.222 10.2: server certificate only
 
     boost::asio::io_context ioc;
+    // No Authorizer is set: the CAPIF APIs authenticate the caller by its TLS client certificate
+    // (TS 33.122 6.3, 6.6), not by an NRF access token -- the CCF is outside the NRF's domain. The
+    // onboarding route checks its own credential (below).
     http2::Server server(ioc, bind, port, mutual_tls);
     http2::Server onboarding_server(ioc, bind, onboarding_port, onboarding_tls);
 
@@ -459,6 +463,7 @@ int main() {
                 out.apiProvFuncs = funcs;
             }
             out.failReason = failures.empty() ? std::nullopt : std::optional<std::string>(failures);
+            out.apiProvName = std::nullopt; // RNAA (feature 2) not supported
             if (body->suppFeat.has_value()) {
                 out.suppFeat =
                     capif::negotiate_features(body->suppFeat, capif::kProviderMgmtFeatures);
@@ -497,6 +502,8 @@ int main() {
         }
         next.apiProvDomId = id;
         next.failReason = std::nullopt;
+        next.apiProvName = std::nullopt;   // RNAA (feature 2) not supported
+        next.suppFeat = previous.suppFeat; // negotiated at registration (TS 29.222 7.8)
         json stored = stored_doc(next);
         if (!store.replace_provider_domain(id, stored, func_ids(next))) {
             return not_found("API provider domain registration " + id);

@@ -8,6 +8,17 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- **CAPIF core function, PR 1: API Provider Management and API Invoker Management** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)).
+  New `nfs/capif` (TS 23.222 / TS 29.222 / TS 33.122): API provider domains register with a regSec
+  credential, API invokers onboard with an OAuth 2.0 credential on a server-certificate-only
+  listener (port 7827), and the CCF issues each a client certificate (CN = its ID) for mutual TLS
+  on port 7826. Resources are in Valkey. sbi-core gains an opt-in
+  `TlsConfig::require_client_cert` (default unchanged). New config `config/capif.json`, compose
+  service, Helm chart, `scripts/gen-lab-pki.sh capif` and `tools/capif/mint_credential.py`.
+  Publish/Discover (PR 2) and Security/Events (PR 3) follow.
+
 ## [0.3.3] - 2026-12-13
 
 A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP
