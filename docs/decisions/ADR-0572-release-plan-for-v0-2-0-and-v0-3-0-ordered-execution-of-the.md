@@ -396,3 +396,4 @@ scaled, SIGKILL, test failure), so an ADR-0757-series shutdown regression fails 
 hanging it.
 Update 2026-12-13: the ADR-0757 follow-up continues with the MFAF, ADR-0781. The fourth agreed batch is AANF, MFAF and NWDAF; the SCP, UPF and AMF follow as the fifth.
 Update 2026-12-13: the ADR-0757 follow-up continues with the AAnF, ADR-0780. The fourth agreed batch is AAnF, MFAF and NWDAF; the SCP, UPF and AMF follow as the fifth.
+Update 2026-12-13: the ADR-0757 follow-up continues with the SCP, ADR-0783. The fifth agreed batch is SCP, UPF and AMF; the CHF and SMF follow with their other threads.
