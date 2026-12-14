@@ -22,7 +22,7 @@ generated from `specs/3gpp/TS29563_Nhss_{UEAU,SDM,UECM,EE,PP}.yaml` (REL-19, add
 | Nhss_UECM | IMEIUpdate `POST /imei-update` | 5.4.2.3 | 200 with the previous IMEI/IMEISV, 204 when none was stored |
 | Nhss_UECM | RoamingStatusUpdate `POST /roaming-status-update` | 5.4.2.4 | stores the PLMN, 204 |
 | Nhss_EE | Create / Update / Delete subscription | 5.5.2.2-5.5.2.4 | see the disclosure below: every monitoring configuration is 501 UNSUPPORTED_MONITORING_EVENT_TYPE with `failedMonitoringConfigs`; a subscription without configurations is stored (201 + Location); adding configurations by PATCH is 403 MODIFICATION_NOT_ALLOWED |
-| Nhss_PP | Create (PUT) / Update (PATCH) / Delete / Get `/{ueId}/pp-data-store/{afInstanceId}` | 5.6.2.2-5.6.2.5 | 201/204; an IMSI must be known (404 USER_NOT_FOUND); `mtcProviderInformation` must be on the subscriber's allowed list (403 MTC_PROVIDER_NOT_ALLOWED) |
+| Nhss_PP | Create and Update (PUT), Delete, Get `/{ueId}/pp-data-store/{afInstanceId}` | 5.6.2.2-5.6.2.5 | 201/204; an IMSI must be known (404 USER_NOT_FOUND); `mtcProviderInformation` must be on the subscriber's allowed list (403 MTC_PROVIDER_NOT_ALLOWED) |
 
 NRF: NFRegister/heartbeat with the ADR-0757 stop-aware `std::jthread`; the profile carries the five
 `nfServices` and `hssInfo{groupId, imsiRanges}` from `config/hss.json`. Store sizes are bounded
@@ -48,6 +48,12 @@ configs and GUI schema; `hss` added to the PKI lists (compose `pki-init`, CI).
   (17 structs, 4 aliases, ADR-0017 disambiguation); the uses in nfs/nef, nfs/udm and nfs/udr were
   renamed (`EeSubscription_Nudm_EE`, `CreatedEeSubscription_Nudm_EE`,
   `MonitoringConfiguration_Nudm_EE`, `PpDataEntry_Nudm_PP`).
+- SDM Subscribe for a resource other than this UE's ue-context-in-pgw-data is answered 501 with
+  no `cause`: TS 29.500 Table 5.2.7.2-1 has no cause for 501 (as the UDM's and NEF's 501s).
+- Found while checking this increment, not changed by it: libs/aka-crypto's
+  `verify_and_decode_auts` compares MAC-S with `std::array::operator!=`, not in constant time
+  (Never-repeat item 6). The UDM's resynchronisation uses the same function; a follow-up fixes it
+  in the library for both.
 - The UDM does not call the HSS yet (no UDM-side interworking); TS 29.562 (Nhss_ims*) is still in
   pipeline.
 
