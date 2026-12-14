@@ -146,6 +146,7 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29554_Npcf_BDTPolicyControl.yaml
     TS29541_Nnef_SMContext.yaml
     TS29256_Nnef_Authentication.yaml
+    TS29255_Naf_Authentication.yaml
     TS29591_Nnef_ECSAddress.yaml
     TS29522_ECSAddress.yaml
     TS29591_Nnef_EventExposure.yaml
@@ -320,6 +321,7 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29554_Npcf_BDTPolicyControl.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29541_Nnef_SMContext.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29256_Nnef_Authentication.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29255_Naf_Authentication.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29522_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_EventExposure.yaml

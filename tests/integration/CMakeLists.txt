@@ -60,6 +60,7 @@ add_executable(integration_tests
     test_pcf_authorization.cpp
     test_smf_amf_authorization.cpp
     test_nef_authorization.cpp
+    test_nef_uas_uuaa.cpp
     test_nrf_authorization.cpp
     test_nrf_invalid_params.cpp
     test_chf_nwdaf_adrf_authorization.cpp
@@ -730,3 +731,10 @@ target_include_directories(nwdaf_ue_communication_tests PRIVATE ${CMAKE_SOURCE_D
 target_link_libraries(nwdaf_ue_communication_tests PRIVATE sbi_generated sbi_core
     GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nwdaf_ue_communication_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
+# (TS29255). Pure logic, no ports.
+add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)
+target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
+target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)

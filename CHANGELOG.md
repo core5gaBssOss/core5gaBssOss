@@ -8,6 +8,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- NEF: `Nnef_Authentication` relays UUAA (TS 23.256 5.2.2.2, 5.2.3) to the USS over `Naf_Authentication` (TS 29.255, now generated), and relays the USS's re-authentication, update and revocation notifications to the consumer; USS chosen by configuration; a USS test double for the tests (ADR-0798). Replaces the fixed 403.
+
 ## [0.3.3] - 2026-12-13
 
 A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP
