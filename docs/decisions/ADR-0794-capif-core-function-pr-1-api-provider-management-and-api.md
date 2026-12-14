@@ -272,3 +272,21 @@ Disclosed for PR 2:
   member is ignored, not refused. Before this, PR 1 applied e.g. "apiProvDomId" or "regSec" from a
   PATCH body, and the update checks then applied as for a PUT. That was not a privilege gain, but
   it was non-conformant.
+
+**Verified, PR 2** (2026-12-14, local Debug build with coverage, Valkey 8 in a container, `ctest -j1`).
+
+- **Targeted ctest:** `ctest -R Capif` passed 30 of 30 on two runs in a row, with no flush between
+  them. That is CapifCcf 8, including
+  `PublishDiscoverAndOnboardAgainstPublishedServiceApis` (real capif process), and Capif*
+  conformance 22.
+- **Conformance binary:** `conformance_tests` passed 779 of 779.
+- **Fails without the fix:** with each mutation of the CCF, the matching assertion fails:
+  - a PATCH that applies every member: "apiName" renamed;
+  - discovery that keeps "shareableInfo";
+  - deregistration that leaves the domain's APIs published;
+  - no client-certificate check for the APF: an AMF publishes, 201;
+  - an allowed apiList that is never filled.
+- **Test isolation:** the test's apiName is unique per run. An earlier draft matched APIs left in
+  Valkey by an aborted run.
+- **Not run here:** the full ctest suite, the image build, and a compose or Kubernetes
+  deployment.

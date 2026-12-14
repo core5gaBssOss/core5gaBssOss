@@ -426,9 +426,11 @@ TEST_F(CapifCcf, PublishDiscoverAndOnboardAgainstPublishedServiceApis) {
     auto apf_client = apf.client(apf_cert);
     auto amf_client = amf.client(amf_cert);
     const std::string coll = std::string(kPublished) + "/" + apf_id + "/service-apis";
+    // Unique per run, so that APIs another run left in Valkey never match by name.
+    const std::string api_name = "nnef-pfdmanagement-" + apf_id;
 
     const json api{
-        {"apiName", "nnef-pfdmanagement"},
+        {"apiName", api_name},
         {"aefProfiles",
          json::array({{{"aefId", aef_id},
                        {"versions",
@@ -478,23 +480,24 @@ TEST_F(CapifCcf, PublishDiscoverAndOnboardAgainstPublishedServiceApis) {
     EXPECT_EQ(body_of(patch).value("description", ""), "updated by PATCH");
     EXPECT_EQ(body_of(patch).value("apiId", ""), api_id);
     // "apiName" is not a ServiceAPIDescriptionPatch member, so the PATCH does not apply it.
-    EXPECT_EQ(body_of(patch).value("apiName", ""), "nnef-pfdmanagement");
+    EXPECT_EQ(body_of(patch).value("apiName", ""), api_name);
 
     // An API invoker that asks for the published API and an unpublished one (CAPIF_Ext1).
     KeyPair kp("discoverer");
     auto onboard = onboarding_request(kp);
     onboard["supportedFeatures"] = "20"; // CAPIF_Ext1 (feature 6) of table 8.4.6-1 only
-    onboard["apiList"] = {
-        {"serviceAPIDescriptions",
-         json::array({{{"apiName", "nnef-pfdmanagement"}}, {{"apiName", "not-published"}}})}};
+    onboard["apiList"] = {{"serviceAPIDescriptions",
+                           json::array({{{"apiName", api_name}}, {{"apiName", "not-published"}}})}};
     const auto onboarded =
         send(onboarding_, "POST", kOnboard, onboard.dump(), "application/json", credential());
     ASSERT_EQ(onboarded.status, 201) << onboarded.body;
     const auto inv = body_of(onboarded);
     const auto inv_id = inv.value("apiInvokerId", "");
+    ASSERT_TRUE(inv.contains("apiList")) << onboarded.body;
     ASSERT_EQ(inv["apiList"]["serviceAPIDescriptions"].size(), 1U) << onboarded.body;
     EXPECT_EQ(inv["apiList"]["serviceAPIDescriptions"][0].value("apiId", ""), api_id);
     EXPECT_FALSE(inv["apiList"]["serviceAPIDescriptions"][0].contains("shareableInfo"));
+    ASSERT_TRUE(inv.contains("failureReasons")) << onboarded.body;
     ASSERT_EQ(inv["failureReasons"].size(), 1U) << onboarded.body;
     EXPECT_EQ(inv["failureReasons"][0]["apiName"], json::array({"not-published"}));
     EXPECT_EQ(inv["failureReasons"][0].value("failureCode", ""), "UNSPECIFIED");
@@ -503,8 +506,7 @@ TEST_F(CapifCcf, PublishDiscoverAndOnboardAgainstPublishedServiceApis) {
     const std::string disc = std::string(kDiscover) + "?api-invoker-id=" + inv_id;
     EXPECT_EQ(send(inv_client, "GET", std::string(kDiscover)).status, 400);
     EXPECT_EQ(send(apf_client, "GET", disc).status, 403); // not the invoker's certificate
-    const auto found =
-        send(inv_client, "GET", disc + "&api-name=nnef-pfdmanagement&protocol=HTTP_2");
+    const auto found = send(inv_client, "GET", disc + "&api-name=" + api_name + "&protocol=HTTP_2");
     ASSERT_EQ(found.status, 200) << found.body;
     const auto apis = body_of(found)["serviceAPIDescriptions"];
     ASSERT_EQ(apis.size(), 1U) << found.body;
@@ -534,7 +536,7 @@ TEST_F(CapifCcf, PublishDiscoverAndOnboardAgainstPublishedServiceApis) {
                    std::string(kRegistrations) + "/" + dom.value("apiProvDomId", ""))
                   .status,
               204);
-    const auto after = send(inv_client, "GET", disc + "&api-name=nnef-pfdmanagement");
+    const auto after = send(inv_client, "GET", disc + "&api-name=" + api_name);
     ASSERT_EQ(after.status, 200) << after.body;
     EXPECT_FALSE(body_of(after).contains("serviceAPIDescriptions")) << after.body;
     EXPECT_EQ(send(inv_client, "DELETE", std::string(kInvokers) + "/" + inv_id).status, 204);
