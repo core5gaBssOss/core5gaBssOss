@@ -404,3 +404,5 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the NWDAF, ADR-0782 (th
 Update 2026-12-13: the ADR-0757 follow-up continues with the SMF, ADR-0788 (NRF lifecycle only). The SMF's Downlink Data Report thread moves to a joined queue separately (ADR-0789); the CHF's threads are ADR-0786.
 Update 2026-12-13: ADR-0786 -- the CHF's NRF lifecycle, catalog snapshot refresh and CDR retention threads are stopped and joined at exit (ADR-0757 follow-up), keeping the ADR-0353 flush order.
 Update 2026-12-13: ADR-0789 -- the SMF's Downlink Data Report thread (its other detached thread, found in the ADR-0757 follow-up) becomes a bounded queue joined at exit.
+
+Update 2026-12-14: ADR-0799 moves 57 integration-test readiness waits onto the ADR-0617 scaled deadline (start-up flake "never became reachable").

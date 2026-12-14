@@ -671,6 +671,7 @@
   "ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md",
   "ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md",
   "ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md",
   "ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0766-the-5g-eir-stops-and-joins-its-nrf-lifecycle-thread-before.md",
   "ADR-0767-the-ausf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
