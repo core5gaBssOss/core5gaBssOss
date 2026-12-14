@@ -3211,7 +3211,10 @@ int main() {
                             return;
                     }
                 });
-            if (!dl_queued) {
+            if (!dl_queued && dl_reports_stopping.load()) {
+                spdlog::info("smf: stopping, Downlink Data Report for SEID {:#x} not acted on",
+                             header.seid);
+            } else if (!dl_queued) {
                 dl_reports_dropped_counter->Add(1);
                 spdlog::error("smf: downlink data report queue full, Downlink Data Report for "
                               "SEID {:#x} not acted on (no N1N2MessageTransfer)",
@@ -6331,5 +6334,17 @@ int main() {
     if (qos_mon_thread.has_value()) {
         qos_mon_thread->join();
     }
+    // ADR-0789, TSan (train 3): the PFCP receive thread feeds both queues from the session-report
+    // handler, and pfcp_peer is declared before them, so it outlived them: a report arriving while
+    // a queue was destroyed enqueued into it. Now, in order:
+    //  1. the DL report queue closes while PFCP still runs, so the report in flight gets its
+    //     Session Modification Response; later Downlink Data Reports are refused (logged);
+    //  2. the receive thread stops: no handler runs after this;
+    //  3. the charging queue closes and drains every usage report received up to step 2 to the
+    //     CHF, as before. A usage task whose CHF answer needs a Session Modification now waits out
+    //     the PFCP retries (TS 29.244 6.4, T1 x N1) instead of getting a response.
+    dl_report_queue.close();
+    pfcp_peer.stop();
+    charging_update_queue.close();
     return 0;
 }
