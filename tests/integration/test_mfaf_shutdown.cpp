@@ -13,7 +13,23 @@
 
 #include <gtest/gtest.h>
 
+#if defined(__SANITIZE_THREAD__)
+#define MFAF_SHUTDOWN_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define MFAF_SHUTDOWN_TSAN 1
+#endif
+#endif
+
 TEST(MfafShutdown, SigtermExitsPromptlyWhileTheNrfLifecycleThreadIsStillProbing) {
+#ifdef MFAF_SHUTDOWN_TSAN
+    // Train 3: under TSan the mfaf stopped after creating its event bus producer and never
+    // listened (50 s, "did not answer on 7800"). librdkafka's broker threads are C11 thrd_create
+    // threads, invisible to ThreadSanitizer, and the MFAF cannot run without its bus
+    // (event_bus_brokers is required). Skipped, not passed, as every other MFAF test (ADR-0781).
+    GTEST_SKIP() << "librdkafka's C11-thread broker threads are invisible to ThreadSanitizer -- "
+                    "MFAF test skipped, not passed (as test_mfaf.cpp)";
+#endif
     nf_test::SpawnedProcess mfaf(MFAF_PATH);
     ASSERT_GT(mfaf.pid(), 0) << "failed to fork mfaf";
 
