@@ -90,6 +90,7 @@
 #include <mutex>
 #include <set>
 #include <span>
+#include <stop_token>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
@@ -322,7 +323,11 @@ json upf_service(const char* name,
     };
 }
 
-void run_nrf_lifecycle(const std::string& upf_instance_id,
+// The thread is a std::jthread that main() stops and joins before it returns, as the UDR's
+// (ADR-0757): detached, it could still be inside OpenSSL while the exit handlers freed OpenSSL's
+// locks.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& upf_instance_id,
                        const std::string& nrf_base,
                        const std::string& advertised_ipv4,
                        unsigned short sbi_port) {
@@ -340,7 +345,9 @@ void run_nrf_lifecycle(const std::string& upf_instance_id,
         if (http_client.send(probe).has_value()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
     }
 
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
@@ -375,7 +382,7 @@ void run_nrf_lifecycle(const std::string& upf_instance_id,
                       upf_service("nupf-gueip", "1.1.1", advertised_ipv4, sbi_port)})},
     };
 
-    while (true) {
+    while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + upf_instance_id;
@@ -393,7 +400,9 @@ void run_nrf_lifecycle(const std::string& upf_instance_id,
             break;
         }
         spdlog::warn("upf: NRF registration attempt failed, retrying in 5s");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
 
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
@@ -403,7 +412,8 @@ void run_nrf_lifecycle(const std::string& upf_instance_id,
                                    .profile = profile,
                                    .log_name = "upf",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(kHeartbeatSeconds / 2));
+                                  std::chrono::seconds(kHeartbeatSeconds / 2),
+                                  stop);
 }
 
 // ADR-0661: a subscription this UPF cannot report, as TS 29.500 Table 5.2.7.2-1's
@@ -2464,8 +2474,9 @@ int main() {
             dp));
     }
 
-    std::thread(run_nrf_lifecycle, upf_instance_id, nrf_base_url, advertised_ipv4_str, sbi_port)
-        .detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    std::jthread nrf_lifecycle(
+        run_nrf_lifecycle, upf_instance_id, nrf_base_url, advertised_ipv4_str, sbi_port);
     // ADR-0394 (extended): NOT detached -- run_sbi_server holds a reference to event_subs, which
     // main() destructs on return; a detached copy of this exact bug (an unjoined thread using a
     // soon-to-be-destructed local) is what caused a real, reproduced crash in NSACF's own
