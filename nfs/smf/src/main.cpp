@@ -137,6 +137,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <sys/socket.h>
 #include <thread>
 #include <unordered_map>
@@ -294,7 +295,11 @@ constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as
 // nfs/amf/src/main.cpp's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019).
-void run_nrf_lifecycle(const std::string& smf_instance_id,
+// The thread is a std::jthread that main() stops and joins before it returns, as the UDR's
+// (ADR-0757): detached, it could still be inside OpenSSL while the exit handlers freed OpenSSL's
+// locks.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& smf_instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4) {
     sbi_core::http2::TlsConfig client_tls{
@@ -311,7 +316,9 @@ void run_nrf_lifecycle(const std::string& smf_instance_id,
         if (http_client.send(probe).has_value()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
     }
 
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
@@ -328,7 +335,7 @@ void run_nrf_lifecycle(const std::string& smf_instance_id,
         {"heartBeatTimer", kHeartbeatSeconds},
     };
 
-    while (true) {
+    while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + smf_instance_id;
@@ -346,7 +353,9 @@ void run_nrf_lifecycle(const std::string& smf_instance_id,
             break;
         }
         spdlog::warn("smf: NRF registration attempt failed, retrying in 5s");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
 
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
@@ -356,7 +365,8 @@ void run_nrf_lifecycle(const std::string& smf_instance_id,
                                    .profile = profile,
                                    .log_name = "smf",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(kHeartbeatSeconds / 2));
+                                  std::chrono::seconds(kHeartbeatSeconds / 2),
+                                  stop);
 }
 
 // Discovers UPF via a real Nnrf_NFDiscovery call (TS 29.510 SearchNFInstances,
@@ -6192,7 +6202,8 @@ int main() {
             return resp;
         });
 
-    std::thread(run_nrf_lifecycle, smf_instance_id, nrf_base_url, profile_ipv4).detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, smf_instance_id, nrf_base_url, profile_ipv4);
     // ADR-0394 (extended): NOT detached -- this thread holds references to upf_endpoint_store/
     // pfcp_peer, both main()-local and destructed on return. While UPF association hasn't yet
     // succeeded (its own retry loop, real in this project's own test logs: "smf: no UPF
