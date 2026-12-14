@@ -47,17 +47,25 @@ add_executable(integration_tests
     test_tmf640_events.cpp
     test_http2_authorizer.cpp
     test_eir_authorization.cpp
+    test_eir_shutdown.cpp
     test_gmlc_authorization.cpp
     test_lmf_authorization.cpp
     test_nssf_authorization.cpp
+    test_smsf_shutdown.cpp
+    test_nsacf_shutdown.cpp
+    test_ausf_shutdown.cpp
+    test_nssf_shutdown.cpp
     test_bsf_authorization.cpp
+    test_bsf_shutdown.cpp
     test_bsf_existing_binding.cpp
     test_nsacf_smsf_tsctsf_authorization.cpp
     test_dccf_mfaf_authorization.cpp
     test_upf_ausf_authorization.cpp
     test_udr_authorization.cpp
     test_udm_authorization.cpp
+    test_udm_shutdown.cpp
     test_pcf_authorization.cpp
+    test_pcf_shutdown.cpp
     test_smf_amf_authorization.cpp
     test_nef_authorization.cpp
     test_nef_shutdown.cpp
