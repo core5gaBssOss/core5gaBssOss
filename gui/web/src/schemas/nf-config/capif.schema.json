@@ -90,6 +90,10 @@
     },
     "max_api_invokers": {
       "type": "integer"
+    },
+    "max_service_apis": {
+      "type": "integer",
+      "description": "Upper bound on the published service APIs held (TS 29.222 CAPIF_Publish_Service_API); a publication beyond it is answered 500 INSUFFICIENT_RESOURCES (ADR-0794 PR 2)."
     }
   },
   "required": [

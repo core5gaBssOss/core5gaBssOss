@@ -2,6 +2,7 @@
 
 #include <openssl/crypto.h>
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdint>
@@ -82,6 +83,114 @@ unmet_criteria(const std::vector<sbi_gen::OnboardingCriteria>& criteria,
 
 bool constant_time_equal(const std::string& a, const std::string& b) {
     return a.size() == b.size() && CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0;
+}
+
+bool supports_all(const std::string& offered, const std::string& required) {
+    for (unsigned n = 1; n <= 4 * required.size(); ++n) {
+        if (has_feature(required, n) && !has_feature(offered, n)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+namespace {
+
+template <typename Pred> bool any_profile(const sbi_gen::ServiceAPIDescription& api, Pred&& pred) {
+    if (!api.aefProfiles) {
+        return false;
+    }
+    return std::ranges::any_of(*api.aefProfiles, pred);
+}
+
+bool has_comm_type(const sbi_gen::AefProfile& p, const std::string& comm) {
+    const auto ops_match =
+        [&comm](const std::optional<std::vector<sbi_gen::CustomOperation>>& ops) {
+            return ops && std::ranges::any_of(*ops, [&comm](const sbi_gen::CustomOperation& o) {
+                       return o.commType.value == comm;
+                   });
+        };
+    return std::ranges::any_of(p.versions, [&](const sbi_gen::Version& v) {
+        if (ops_match(v.custOperations)) {
+            return true;
+        }
+        return v.resources && std::ranges::any_of(*v.resources, [&](const sbi_gen::Resource& r) {
+                   return r.commType.value == comm || ops_match(r.custOperations);
+               });
+    });
+}
+
+} // namespace
+
+bool matches(const sbi_gen::ServiceAPIDescription& api, const DiscoverQuery& q) {
+    if (!q.api_ids.empty() &&
+        (!api.apiId || std::ranges::find(q.api_ids, *api.apiId) == q.api_ids.end())) {
+        return false;
+    }
+    if (q.api_name && api.apiName != *q.api_name) {
+        return false;
+    }
+    if (q.api_cat && api.serviceAPICategory != q.api_cat) {
+        return false;
+    }
+    if (q.api_supported_features &&
+        !supports_all(api.apiSuppFeats.value_or(""), *q.api_supported_features)) {
+        return false;
+    }
+    if (q.aef_id &&
+        !any_profile(api, [&](const sbi_gen::AefProfile& p) { return p.aefId == *q.aef_id; })) {
+        return false;
+    }
+    if (q.api_version && !any_profile(api, [&](const sbi_gen::AefProfile& p) {
+            return std::ranges::any_of(p.versions, [&](const sbi_gen::Version& v) {
+                return v.apiVersion == *q.api_version;
+            });
+        })) {
+        return false;
+    }
+    if (q.protocol && !any_profile(api, [&](const sbi_gen::AefProfile& p) {
+            return p.protocol && p.protocol->value == *q.protocol;
+        })) {
+        return false;
+    }
+    if (q.data_format && !any_profile(api, [&](const sbi_gen::AefProfile& p) {
+            return p.dataFormat && p.dataFormat->value == *q.data_format;
+        })) {
+        return false;
+    }
+    if (q.comm_type && !any_profile(api, [&](const sbi_gen::AefProfile& p) {
+            return has_comm_type(p, *q.comm_type);
+        })) {
+        return false;
+    }
+    return true;
+}
+
+sbi_gen::ServiceAPIDescription for_invoker(sbi_gen::ServiceAPIDescription api) {
+    api.shareableInfo = std::nullopt;
+    return api;
+}
+
+AllowedApis allowed_apis(const std::vector<sbi_gen::ServiceAPIDescription>& requested,
+                         const std::vector<sbi_gen::ServiceAPIDescription>& published) {
+    AllowedApis out;
+    std::set<std::string> added;
+    for (const auto& r : requested) {
+        bool found = false;
+        for (const auto& p : published) {
+            const bool hit = r.apiId ? p.apiId == r.apiId : p.apiName == r.apiName;
+            if (hit) {
+                found = true;
+                if (p.apiId && added.insert(*p.apiId).second) {
+                    out.allowed.push_back(for_invoker(p));
+                }
+            }
+        }
+        if (!found) {
+            out.unmatched.push_back(r.apiName);
+        }
+    }
+    return out;
 }
 
 } // namespace capif

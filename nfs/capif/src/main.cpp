@@ -71,6 +71,7 @@
 
 #include "TS29222_CAPIF_API_Invoker_Management_API.hpp"
 #include "TS29222_CAPIF_API_Provider_Management_API.hpp"
+#include "TS29222_CAPIF_Discover_Service_API.hpp"
 #include "aka_crypto/aead.hpp"
 #include "aka_crypto/hex.hpp"
 #include "capif_logic.hpp"
@@ -86,6 +87,8 @@ using json = nlohmann::json;
 
 constexpr std::string_view kProvRoot = "/api-provider-management/v1";
 constexpr std::string_view kInvRoot = "/api-invoker-management/v1";
+constexpr std::string_view kPubRoot = "/published-apis/v1";
+constexpr std::string_view kDiscRoot = "/service-apis/v1";
 constexpr const char* kJson = "application/json";
 constexpr const char* kMergePatch = "application/merge-patch+json";
 
@@ -288,6 +291,7 @@ int main() {
                                                   supported_methods_list.end());
     const auto max_domains = config.value("max_provider_domains", std::size_t{1000});
     const auto max_invokers = config.value("max_api_invokers", std::size_t{10000});
+    const auto max_service_apis = config.value("max_service_apis", std::size_t{10000});
 
     std::vector<TrustedIssuer> issuers;
     for (const auto& i : config.value("credential_issuers", json::array())) {
@@ -314,7 +318,7 @@ int main() {
 
     auto redis =
         nf_config::connect_redis_or_die(redis_url, "capif", nf_config::redis_auth(config, "CAPIF"));
-    capif::CapifStore store(redis, max_domains, max_invokers);
+    capif::CapifStore store(redis, max_domains, max_invokers, max_service_apis);
 
     const http2::TlsConfig mutual_tls{
         .cert_path = certs_dir + "/capif/cert.pem",
@@ -596,43 +600,64 @@ int main() {
                              return not_owner("an API management function of " + id);
                          }
                          store.delete_provider_domain(id);
+                         // ADR-0794 PR 2, E4: the APIs the domain's APFs published go with it.
+                         for (const auto& doc : store.service_apis()) {
+                             const auto publisher = doc.value("apfId", "");
+                             const auto& funcs = current->first.apiProvFuncs;
+                             if (funcs && std::ranges::any_of(*funcs, [&](const auto& f) {
+                                     return f.apiProvFuncId == publisher;
+                                 })) {
+                                 store.delete_service_api(
+                                     doc.at("api").value("apiId", std::string{}));
+                             }
+                         }
                          spdlog::info("capif: API provider domain {} deregistered", id);
                          return no_content();
                      });
 
     // ---- API invoker: helpers -------------------------------------------------------------------
 
-    // CAPIF_Ext1 (TS 29.222 table 8.4.6-1): every requested API that is not allowed is reported.
-    // Nothing is published before PR 2, so no requested API can be allowed (ADR-0794).
-    const auto unallowed_apis = [](const std::optional<sbi_gen::APIList>& requested) {
-        std::vector<sbi_gen::EnrolFailReason> reasons;
-        if (!requested || !requested->serviceAPIDescriptions ||
-            requested->serviceAPIDescriptions->empty()) {
-            return reasons;
+    // The published service APIs (PR 2), as generated DTOs; a stored document that no longer
+    // parses is skipped.
+    const auto published_apis = [&store]() {
+        std::vector<sbi_gen::ServiceAPIDescription> out;
+        for (const auto& doc : store.service_apis()) {
+            try {
+                out.push_back(doc.at("api").get<sbi_gen::ServiceAPIDescription>());
+            } catch (const json::exception&) {
+                spdlog::warn("capif: a stored service API does not parse; skipped");
+            }
         }
-        sbi_gen::EnrolFailReason r;
-        r.apiName = json::array();
-        for (const auto& d : *requested->serviceAPIDescriptions) {
-            r.apiName.push_back(d.apiName);
-        }
-        r.failureCode.value = "UNSPECIFIED";
-        reasons.push_back(std::move(r));
-        return reasons;
+        return out;
     };
 
-    // The parts of an onboarding the CCF decides: no allowed apiList yet (PR 2), the failure
-    // reasons when CAPIF_Ext1 is in use, and attributes of features it does not support removed.
-    const auto settle_invoker = [&unallowed_apis](sbi_gen::APIInvokerEnrolmentDetails& d,
+    // The parts of an onboarding the CCF decides (ADR-0794 PR 2, E2): the "apiList" is the
+    // requested APIs that are published; with CAPIF_Ext1 every requested API that is not is
+    // reported in "failureReasons" with failureCode UNSPECIFIED (no other EnrolFailCause fits an
+    // API that is simply not published). Attributes of features the CCF does not support are
+    // removed.
+    const auto settle_invoker = [&published_apis](sbi_gen::APIInvokerEnrolmentDetails& d,
                                                   const std::optional<sbi_gen::APIList>& requested,
                                                   bool ext1) {
         d.apiList = std::nullopt;
         d.failureReasons = std::nullopt;
-        if (ext1) {
-            auto reasons = unallowed_apis(requested);
-            if (!reasons.empty()) {
-                d.failureReasons = std::move(reasons);
+        if (requested && requested->serviceAPIDescriptions &&
+            !requested->serviceAPIDescriptions->empty()) {
+            const auto result =
+                capif::allowed_apis(*requested->serviceAPIDescriptions, published_apis());
+            if (!result.allowed.empty()) {
+                sbi_gen::APIList list;
+                list.serviceAPIDescriptions = result.allowed;
+                d.apiList = std::move(list);
             }
-        } else {
+            if (ext1 && !result.unmatched.empty()) {
+                sbi_gen::EnrolFailReason r;
+                r.apiName = result.unmatched;
+                r.failureCode.value = sbi_gen::EnrolFailCause::UNSPECIFIED;
+                d.failureReasons = std::vector<sbi_gen::EnrolFailReason>{std::move(r)};
+            }
+        }
+        if (!ext1) {
             d.onboardingInformation.onboardingCriteria = std::nullopt;
         }
         d.onboardingInformation.onboardingSecret = std::nullopt;
@@ -838,7 +863,7 @@ int main() {
                                                    e.what(),
                                                http2::dto_error_cause(e));
             }
-            return apply_invoker_update(id, next, *current, patch->apiList);
+            return apply_invoker_update(id, next, *current, next.apiList);
         });
 
     // ---- Offboard_API_Invoker (5.5.2.3), DeleteIndOnboardedAPIInvoker ---------------------------
@@ -857,6 +882,370 @@ int main() {
                          spdlog::info("capif: API invoker {} offboarded", id);
                          return no_content();
                      });
+
+    // ---- CAPIF_Publish_Service_API (TS 29.222 5.3, ADR-0794 PR 2) -----------------------------
+
+    // The provider domain a function ID belongs to, and that function's role there.
+    const auto function_of =
+        [&store, &load_domain](
+            const std::string& func_id) -> std::optional<std::pair<std::string, std::string>> {
+        const auto dom = store.domain_of_function(func_id);
+        if (!dom) {
+            return std::nullopt;
+        }
+        const auto d = load_domain(*dom);
+        if (!d) {
+            return std::nullopt;
+        }
+        for (const auto& f :
+             d->first.apiProvFuncs.value_or(std::vector<sbi_gen::APIProviderFunctionDetails>{})) {
+            if (f.apiProvFuncId == func_id) {
+                return std::make_pair(*dom, f.apiProvFuncRole.value);
+            }
+        }
+        return std::nullopt;
+    };
+
+    // E1: the caller is the APF {apfId} -- its client certificate's CN, a registered function with
+    // role APF. nullopt when it is, else the 403 to answer. On success `apf_domain` is its domain.
+    const auto authorize_apf =
+        [&function_of](const http2::Request& req,
+                       const std::string& apf_id,
+                       std::string& apf_domain) -> std::optional<http2::Response> {
+        if (req.peer_cert_cn.empty() || req.peer_cert_cn != apf_id) {
+            return not_owner("the API publishing function " + apf_id);
+        }
+        const auto f = function_of(apf_id);
+        if (!f || f->second != sbi_gen::ApiProviderFuncRole::APF) {
+            return http2::problem_response(403,
+                                           "Forbidden",
+                                           apf_id + " is not a registered API publishing function",
+                                           std::nullopt);
+        }
+        apf_domain = f->first;
+        return std::nullopt;
+    };
+
+    // E1: every AEF a published API names is a registered AEF of the APF's own domain; E5: the
+    // attributes of features the CCF does not support are removed, and "apiSuppFeats" is kept only
+    // with ApiSupportedFeaturePublishing. nullopt when the description is accepted.
+    const auto settle_api =
+        [&function_of](sbi_gen::ServiceAPIDescription& api,
+                       const std::string& apf_domain,
+                       const std::string& features) -> std::optional<http2::Response> {
+        if (api.aefProfiles) {
+            for (std::size_t i = 0; i < api.aefProfiles->size(); ++i) {
+                auto& p = (*api.aefProfiles)[i];
+                const auto f = function_of(p.aefId);
+                if (!f || f->first != apf_domain ||
+                    f->second != sbi_gen::ApiProviderFuncRole::AEF) {
+                    return invalid_ie("/aefProfiles/" + std::to_string(i) + "/aefId",
+                                      "not a registered API exposing function of the publishing "
+                                      "function's API provider domain");
+                }
+                p.serviceKpis = std::nullopt; // EdgeApp_2
+                p.ueIpRange = std::nullopt;   // RNAA
+                p.grantTypes = std::nullopt;  // RNAA
+            }
+        }
+        if (!capif::has_feature(features, capif::kFeatureApiSupportedFeaturePublishing)) {
+            api.apiSuppFeats = std::nullopt;
+        }
+        api.apiStatus = std::nullopt;    // ApiStatusMonitoring
+        api.apiProvName = std::nullopt;  // RNAA
+        api.netSliceInfo = std::nullopt; // SliceBasedAPIExposure
+        api.pubApiPath = std::nullopt;   // CAPIF-6 interconnection, not served
+        api.ccfId = std::nullopt;        // CAPIF-6 interconnection, not served
+        return std::nullopt;
+    };
+
+    const auto api_location = [&api_root](const std::string& apf_id, const std::string& api_id) {
+        return api_root + std::string(kPubRoot) + "/" + apf_id + "/service-apis/" + api_id;
+    };
+
+    // The published API `api_id` if `apf_id` published it.
+    const auto load_api =
+        [&store](const std::string& apf_id,
+                 const std::string& api_id) -> std::optional<sbi_gen::ServiceAPIDescription> {
+        const auto doc = store.service_api(api_id);
+        if (!doc || doc->is_discarded() || doc->value("apfId", "") != apf_id) {
+            return std::nullopt;
+        }
+        try {
+            return doc->at("api").get<sbi_gen::ServiceAPIDescription>();
+        } catch (const json::exception&) {
+            return std::nullopt;
+        }
+    };
+
+    // Publish_Service_API (5.3.2.2), CreateAPFPubAPIs
+    server.add_route(
+        "POST", std::string(kPubRoot) + "/{apfId}/service-apis", [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "CreateAPFPubAPIs"}});
+            const auto apf_id = req.path_params.at("apfId");
+            std::string apf_domain;
+            if (auto r = authorize_apf(req, apf_id, apf_domain)) {
+                refused->Add(1, {{"reason", "not_owner"}});
+                return *r;
+            }
+            if (auto r = wrong_media_type(req, kJson)) {
+                return *r;
+            }
+            http2::Response err;
+            auto api = http2::parse_json_body<sbi_gen::ServiceAPIDescription>(req, err);
+            if (!api) {
+                return err;
+            }
+            // Table 8.2.4.2.2-1: "apiId" shall not be present in the POST request.
+            if (api->apiId.has_value()) {
+                return invalid_ie("/apiId", "assigned by the CCF, not present in the request");
+            }
+            const auto features =
+                capif::negotiate_features(api->supportedFeatures, capif::kPublishFeatures);
+            if (auto r = settle_api(*api, apf_domain, features)) {
+                return *r;
+            }
+            api->apiId = sbi_core::generate_uuid_v4();
+            if (api->supportedFeatures.has_value()) {
+                api->supportedFeatures = features;
+            }
+            if (!store.create_service_api(*api->apiId,
+                                          json{{"apfId", apf_id}, {"api", json(*api)}})) {
+                refused->Add(1, {{"reason", "store_full"}});
+                return store_full("published service APIs");
+            }
+            auto r = json_response(201, json(*api));
+            r.headers.emplace("location", api_location(apf_id, *api->apiId));
+            spdlog::info(
+                "capif: {} published service API {} ({})", apf_id, *api->apiId, api->apiName);
+            return r;
+        });
+
+    // Get_Service_API (5.3.2.4), GetAPFPubAPIs
+    server.add_route(
+        "GET", std::string(kPubRoot) + "/{apfId}/service-apis", [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "GetAPFPubAPIs"}});
+            const auto apf_id = req.path_params.at("apfId");
+            std::string apf_domain;
+            if (auto r = authorize_apf(req, apf_id, apf_domain)) {
+                refused->Add(1, {{"reason", "not_owner"}});
+                return *r;
+            }
+            json out = json::array();
+            for (const auto& doc : store.service_apis()) {
+                if (doc.value("apfId", "") == apf_id && doc.contains("api")) {
+                    out.push_back(doc.at("api"));
+                }
+            }
+            return json_response(200, out);
+        });
+
+    // Get_Service_API (5.3.2.4), GetIndAPFPubAPI
+    server.add_route("GET",
+                     std::string(kPubRoot) + "/{apfId}/service-apis/{serviceApiId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "GetIndAPFPubAPI"}});
+                         const auto apf_id = req.path_params.at("apfId");
+                         const auto api_id = req.path_params.at("serviceApiId");
+                         std::string apf_domain;
+                         if (auto r = authorize_apf(req, apf_id, apf_domain)) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return *r;
+                         }
+                         const auto api = load_api(apf_id, api_id);
+                         if (!api) {
+                             return not_found("published service API " + api_id);
+                         }
+                         return json_response(200, json(*api));
+                     });
+
+    // Update_Service_API (5.3.2.5): PUT and PATCH. Replaces the stored API with `next` after the
+    // same checks as a publication; "apiId" and the negotiated features stay those of the resource.
+    const auto apply_api_update = [&](const std::string& apf_id,
+                                      const std::string& api_id,
+                                      const std::string& apf_domain,
+                                      sbi_gen::ServiceAPIDescription next,
+                                      const sbi_gen::ServiceAPIDescription& current) {
+        if (next.apiId.has_value() && next.apiId != current.apiId) {
+            return invalid_ie("/apiId", "shall remain " + api_id);
+        }
+        next.apiId = api_id;
+        next.supportedFeatures = current.supportedFeatures;
+        if (auto r = settle_api(next, apf_domain, current.supportedFeatures.value_or("0"))) {
+            return *r;
+        }
+        if (!store.replace_service_api(api_id, json{{"apfId", apf_id}, {"api", json(next)}})) {
+            return not_found("published service API " + api_id);
+        }
+        return json_response(200, json(next));
+    };
+
+    server.add_route("PUT",
+                     std::string(kPubRoot) + "/{apfId}/service-apis/{serviceApiId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "UpdateIndAPFPubAPI"}});
+                         const auto apf_id = req.path_params.at("apfId");
+                         const auto api_id = req.path_params.at("serviceApiId");
+                         std::string apf_domain;
+                         if (auto r = authorize_apf(req, apf_id, apf_domain)) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return *r;
+                         }
+                         if (auto r = wrong_media_type(req, kJson)) {
+                             return *r;
+                         }
+                         http2::Response err;
+                         auto body =
+                             http2::parse_json_body<sbi_gen::ServiceAPIDescription>(req, err);
+                         if (!body) {
+                             return err;
+                         }
+                         const auto current = load_api(apf_id, api_id);
+                         if (!current) {
+                             return not_found("published service API " + api_id);
+                         }
+                         return apply_api_update(apf_id, api_id, apf_domain, *body, *current);
+                     });
+
+    server.add_route(
+        "PATCH",
+        std::string(kPubRoot) + "/{apfId}/service-apis/{serviceApiId}",
+        [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "ModifyIndAPFPubAPI"}});
+            const auto apf_id = req.path_params.at("apfId");
+            const auto api_id = req.path_params.at("serviceApiId");
+            std::string apf_domain;
+            if (auto r = authorize_apf(req, apf_id, apf_domain)) {
+                refused->Add(1, {{"reason", "not_owner"}});
+                return *r;
+            }
+            if (auto r = wrong_media_type(req, kMergePatch)) {
+                return *r;
+            }
+            http2::Response err;
+            if (!http2::parse_json_body<sbi_gen::ServiceAPIDescriptionPatch>(req, err)) {
+                return err;
+            }
+            const auto current = load_api(apf_id, api_id);
+            if (!current) {
+                return not_found("published service API " + api_id);
+            }
+            json merged = *current;
+            merged.merge_patch(json::parse(req.body));
+            sbi_gen::ServiceAPIDescription next;
+            try {
+                next = merged.get<sbi_gen::ServiceAPIDescription>();
+            } catch (const json::exception& e) {
+                return http2::problem_response(400,
+                                               "Bad Request",
+                                               std::string("the patched resource is invalid: ") +
+                                                   e.what(),
+                                               http2::dto_error_cause(e));
+            }
+            return apply_api_update(apf_id, api_id, apf_domain, next, *current);
+        });
+
+    // Unpublish_Service_API (5.3.2.3), DeleteIndAPFPubAPI
+    server.add_route("DELETE",
+                     std::string(kPubRoot) + "/{apfId}/service-apis/{serviceApiId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "DeleteIndAPFPubAPI"}});
+                         const auto apf_id = req.path_params.at("apfId");
+                         const auto api_id = req.path_params.at("serviceApiId");
+                         std::string apf_domain;
+                         if (auto r = authorize_apf(req, apf_id, apf_domain)) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return *r;
+                         }
+                         if (!load_api(apf_id, api_id) || !store.delete_service_api(api_id)) {
+                             return not_found("published service API " + api_id);
+                         }
+                         spdlog::info("capif: {} unpublished service API {}", apf_id, api_id);
+                         return no_content();
+                     });
+
+    // ---- CAPIF_Discover_Service_API (TS 29.222 5.2, ADR-0794 PR 2), GetPubServAPIs -------------
+    server.add_route(
+        "GET", std::string(kDiscRoot) + "/allServiceAPIs", [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "GetPubServAPIs"}});
+            const auto param = [&req](const char* name) -> std::optional<std::string> {
+                const auto it = req.query_params.find(name);
+                if (it == req.query_params.end()) {
+                    return std::nullopt;
+                }
+                return it->second;
+            };
+            // Table 8.1.2.2.3.1-1: api-invoker-id is mandatory; E3: it is the caller.
+            const auto invoker_id = param("api-invoker-id");
+            if (!invoker_id) {
+                return http2::problem_response(
+                    400,
+                    "Bad Request",
+                    "the api-invoker-id query parameter is missing",
+                    "MANDATORY_QUERY_PARAM_MISSING",
+                    {sbi_core::invalid_query_param("api-invoker-id", "missing")});
+            }
+            if (req.peer_cert_cn.empty() || req.peer_cert_cn != *invoker_id ||
+                !store.invoker(*invoker_id)) {
+                refused->Add(1, {{"reason", "not_owner"}});
+                return not_owner("the onboarded API invoker " + *invoker_id);
+            }
+            const auto features =
+                capif::negotiate_features(param("supported-features"), capif::kDiscoverFeatures);
+            capif::DiscoverQuery q;
+            q.api_name = param("api-name");
+            q.api_version = param("api-version");
+            q.comm_type = param("comm-type");
+            q.protocol = param("protocol");
+            q.aef_id = param("aef-id");
+            q.data_format = param("data-format");
+            q.api_cat = param("api-cat");
+            if (capif::has_feature(features, capif::kFeatureApiSupportedFeatureQuery)) {
+                q.api_supported_features = param("api-supported-features");
+                if (q.api_supported_features && !q.api_name) {
+                    return http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "api-supported-features may only be present with api-name",
+                        "INVALID_QUERY_PARAM",
+                        {sbi_core::invalid_query_param("api-supported-features",
+                                                       "only with api-name")});
+                }
+            }
+            if (capif::has_feature(features, capif::kFeatureMultiStepDiscovery)) {
+                if (const auto ids = param("api-ids")) {
+                    q.api_ids = http2::split_form_array(*ids);
+                    // NOTE 3: with api-ids, every other filter shall be absent.
+                    const bool others = std::ranges::any_of(req.query_params, [](const auto& kv) {
+                        return kv.first != "api-ids" && kv.first != "supported-features" &&
+                               kv.first != "api-invoker-id";
+                    });
+                    if (others) {
+                        return http2::problem_response(
+                            400,
+                            "Bad Request",
+                            "api-ids excludes every other filter (TS 29.222 table 8.1.2.2.3.1-1 "
+                            "NOTE 3)",
+                            "INVALID_QUERY_PARAM",
+                            {sbi_core::invalid_query_param("api-ids", "other filters present")});
+                    }
+                }
+            }
+            sbi_gen::DiscoveredAPIs out;
+            std::vector<sbi_gen::ServiceAPIDescription> found;
+            for (const auto& api : published_apis()) {
+                if (capif::matches(api, q)) {
+                    found.push_back(capif::for_invoker(api));
+                }
+            }
+            if (!found.empty()) {
+                out.serviceAPIDescriptions = std::move(found);
+            }
+            if (param("supported-features")) {
+                out.suppFeat = features;
+            }
+            return json_response(200, json(out));
+        });
 
     server.start();
     onboarding_server.start();
