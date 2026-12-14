@@ -29,7 +29,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | 9 | NSSF | ✅ Built (2026-11-29: NSSelection answers 403 SNSSAI_NOT_SUPPORTED and checks NSSAI availability per TA, ADR-0640, #91; 2026-12-12: two replicas run in a kind cluster, registered, discovered and serving through a pod kill; no NFDeregister on SIGTERM, so a deleted pod stays discoverable ~35 s, ADR-0763, open PR; 2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0764, open PR) |
 | 12 | BSF | ✅ Built (2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0765, open PR) |
 | 11 | SCP | ✅ Built (2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0783, open PR) |
-| 13 | CHF | ✅ Built (2026-12-04: CDR sequence-gap check flushes the batch first and runs at Release only, no false gap alarms, ADR-0668; 2026-12-04: batch CDR insert outside the writer lock, short Doris loads logged, ADR-0672; 2026-12-06: every price of an offering is a rating candidate, not only the first, ADR-0752) |
+| 13 | CHF | ✅ Built (2026-12-04: CDR sequence-gap check flushes the batch first and runs at Release only, no false gap alarms, ADR-0668; 2026-12-04: batch CDR insert outside the writer lock, short Doris loads logged, ADR-0672; 2026-12-06: every price of an offering is a rating candidate, not only the first, ADR-0752; 2026-12-13: NRF lifecycle, catalog refresh and CDR retention threads stopped and joined at exit, ADR-0786, open PR) |
 
 ## 5G Core, Tier 2: 10 built, 3 partial, 3 already in pipeline
 

@@ -66,6 +66,7 @@ add_executable(integration_tests
     test_nrf_shutdown.cpp
     test_nwdaf_shutdown.cpp
     test_smf_shutdown.cpp
+    test_chf_shutdown.cpp
     test_bsf_authorization.cpp
     test_bsf_shutdown.cpp
     test_bsf_existing_binding.cpp
@@ -241,6 +242,7 @@ target_compile_definitions(integration_tests PRIVATE
     AUSF_PATH="$<TARGET_FILE:ausf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
     CHF_PATH="$<TARGET_FILE:chf>"
+    CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
     # ADR-0353: the CAP scoping test needs the charging backends running, not just CHF --
     # a rating decision cannot be made without a catalog to rate against and a balance to
     # reserve from, which is exactly why the ceilings test could not assert one.

@@ -402,3 +402,4 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the AMF, ADR-0785. This
 Update 2026-12-13: ADR-0787 -- the NRF's heartbeat-expiry sweeper is stopped and joined at exit (ADR-0757 follow-up); its interval becomes the `heartbeat_sweep_interval_seconds` key.
 Update 2026-12-13: the ADR-0757 follow-up continues with the NWDAF, ADR-0782 (the last of the fourth batch: AAnF, MFAF, NWDAF). The SCP, UPF and AMF follow in ADR-0783..0785; the CHF and SMF with their other threads (ADR-0786, ADR-0788).
 Update 2026-12-13: the ADR-0757 follow-up continues with the SMF, ADR-0788 (NRF lifecycle only). The SMF's Downlink Data Report thread moves to a joined queue separately (ADR-0789); the CHF's threads are ADR-0786.
+Update 2026-12-13: ADR-0786 -- the CHF's NRF lifecycle, catalog snapshot refresh and CDR retention threads are stopped and joined at exit (ADR-0757 follow-up), keeping the ADR-0353 flush order.
