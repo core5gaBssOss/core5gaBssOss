@@ -662,6 +662,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0763](decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md) Two NSSF replicas in a kind cluster: the first Kubernetes run (v0.4.0 track A4, step 1)
 - [0759](decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md) The UPF's PFCP sequence number wraps within its three octets
 - [0764](decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The NSSF stops and joins its NRF lifecycle thread before it exits
+- [0799](decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md) Integration tests wait for NF readiness on the scaled deadline everywhere
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

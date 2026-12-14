@@ -8,6 +8,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Fixed
+
+- **Integration tests wait for NF start-up on the sanitizer-scaled deadline** ([ADR-0799](docs/decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md)). 57 test files used an unscaled 100 ms x attempts loop; CI kept reporting "never became reachable" under ASan/TSan.
+
 ## [0.3.3] - 2026-12-13
 
 A patch release on v0.3.2, targeting 3GPP Release 19 (5G-Advanced). Its main fix is the SMF's PFCP
