@@ -96,6 +96,10 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **A spawned NF that ignores SIGTERM fails the test instead of hanging it** ([ADR-0779](docs/decisions/ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md)).
+  The integration tests' `SpawnedProcess` teardown waited without a bound after SIGTERM; a shutdown
+  regression hung a run for 540 s (ADR-0778). It now SIGKILLs the child after 10 s (scaled for
+  sanitizer builds) and fails the test, naming the pid.
 - **LI MDF2 and MDF3 exit promptly on SIGTERM** ([ADR-0792](docs/decisions/ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md)). Their
   keepalive thread slept 10 s between ticks and was joined at exit, so shutdown waited up to 10 s;
   the wait now ends on the shutdown request. The 10 s tick is unchanged while running.

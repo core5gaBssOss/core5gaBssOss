@@ -374,6 +374,9 @@ kill (45/45 requests 200). The deleted instance stayed discoverable for 33.5 s, 
 sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF state externalised,
 readiness probes, and a multi-node run.
 
+Update 2026-12-13: test infrastructure, ADR-0779 -- `SpawnedProcess` teardown bounded (SIGTERM, 10 s
+scaled, SIGKILL, test failure), so an ADR-0757-series shutdown regression fails CI instead of
+hanging it.
 Update 2026-12-13: ADR-0792 -- the LI MDF2/MDF3 keepalive wait ends on shutdown; found by ADR-0779's bounded teardown in CI run 49101580397, which #193 needs before it can merge.
 Update 2026-12-13: the ADR-0757 follow-up continues with the ADRF, ADR-0774. Next in this batch: DCCF, GMLC, LMF, TSCTSF.
 Update 2026-12-13: the ADR-0757 follow-up continues with the TSCTSF, ADR-0778. This is the last NF of the third agreed batch (ADRF, DCCF, GMLC, LMF, TSCTSF).
