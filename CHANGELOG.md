@@ -96,6 +96,9 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **UPF stops and joins its NRF lifecycle thread before it exits** ([ADR-0784](docs/decisions/ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the UPF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No UPF crash had been observed.
 - **SCP stops and joins its NRF lifecycle thread before it exits** ([ADR-0783](docs/decisions/ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the SCP: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No SCP crash had been observed.
