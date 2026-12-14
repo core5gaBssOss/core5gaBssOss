@@ -46,7 +46,7 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | 22 | SMSF | ✅ Built (2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0771, open PR) |
 | 23 | 5G-EIR | ✅ Built (2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0766, open PR) |
 | 24 | LMF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0636) |
-| 25 | GMLC | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0634) |
+| 25 | GMLC | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0634; 2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0776, open PR) |
 | 26 | NSSAAF | 🕒 Already in Pipeline |
 | 27 | AAnF | ⚠️ Partial: AKMA anchor key, application key, context removal with the AUSF/UDM sides, GPSI, NEF path, roaming check (ADR-0495..0497); service-disable notification in pipeline (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0639) |
 | 28 | UDSF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0608; 2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0773, open PR) |
