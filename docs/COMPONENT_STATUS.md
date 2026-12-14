@@ -80,8 +80,8 @@ Last updated: 2026-11-27 (rows re-checked against `main` 4182d213; no status cha
 | # | Component | Status |
 |---|---|---|
 | 48 | LI-ADMF (with LIPF) | ✅ Built |
-| 49 | LI-MDF2 | ✅ Built |
-| 50 | LI-MDF3 | ✅ Built |
+| 49 | LI-MDF2 | ✅ Built (2026-12-13: exits promptly on SIGTERM, the keepalive wait ends on shutdown, ADR-0792, open PR) |
+| 50 | LI-MDF3 | ✅ Built (2026-12-13: exits promptly on SIGTERM, the keepalive wait ends on shutdown, ADR-0792, open PR) |
 | 51 | SIRF (in NRF) | 🕒 Already in Pipeline. TS 33.128 leaves its LI_SI interface "for further study". |
 | 52 | IRI-POIs in NFs | ⚠️ Partial: built in AMF, SMF, UDM, SMSF, NEF, CHF and NWDAF |
 | 52 | CC-POI in UPF | ⚠️ Partial: the POI exists, but nothing in the UPF datapath calls it |
