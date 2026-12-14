@@ -46,6 +46,9 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **AUSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0767](docs/decisions/ADR-0767-the-ausf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the AUSF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No AUSF crash had been observed.
 - **5G-EIR stops and joins its NRF lifecycle thread before it exits** ([ADR-0766](docs/decisions/ADR-0766-the-5g-eir-stops-and-joins-its-nrf-lifecycle-thread-before.md)).
   The same change as the UDR's (ADR-0757), for the 5G-EIR: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No 5G-EIR crash had been observed.
