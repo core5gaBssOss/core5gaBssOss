@@ -28,3 +28,5 @@ COMPONENT_STATUS already lists SEAL, SEALDD, ADAES and CAPIF (rows 43-46).
 - *One enabler mega-binary.* Rejected: every NF is an independent binary.
 - *Hand-writing DTOs or paths ahead of the YAML.* Rejected: CLAUDE.md source-of-truth rule; every type is generated from `specs/5G_APIs-REL-19/`.
 - *Building all of it in one change.* Rejected: one NF or subsystem per turn, procedure list approved first (guardrail 2).
+
+Update 2026-12-14: CAPIF PR 1 of 3 (API Provider Management, API Invoker Management) is ADR-0794; Publish/Discover and Security/Events follow as PR 2 and PR 3.

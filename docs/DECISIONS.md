@@ -686,6 +686,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0764](decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The NSSF stops and joins its NRF lifecycle thread before it exits
 - [0799](decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md) Integration tests wait for NF readiness on the scaled deadline everywhere
 - [0797](decisions/ADR-0797-nrf-discovery-of-aiotfs-by-aiot-area-aiot-area-ids-first.md) NRF discovery of AIOTFs by AIoT area (aiot-area-ids), first step of Ambient IoT
+- [0794](decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md) CAPIF core function, PR 1: API Provider Management and API Invoker Management, with CCF-issued certificates and server-certificate onboarding
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

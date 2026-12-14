@@ -1,0 +1,871 @@
+// CAPIF core function (CCF) -- TS 23.222 (stage 2), TS 29.222 (stage 3), TS 33.122 (security).
+// ADR-0794, PR 1 of 3: CAPIF_API_Provider_Management_API v1.3.0 and
+// CAPIF_API_Invoker_Management_API v1.4.0, the DTOs generated (tools/sbi-codegen) from
+// specs/5G_APIs-REL-19/TS29222_CAPIF_API_Provider_Management_API.yaml and
+// specs/5G_APIs-REL-19/TS29222_CAPIF_API_Invoker_Management_API.yaml (3GPP 5G_APIs, branch REL-19,
+// commit bca84b60a37773133bcae97e5c6c0d10a93b47b6).
+//
+// Procedures (TS 23.222 clause -> TS 29.222 service operation -> YAML operation):
+//  8.28 registering API provider domain functions -> Register_API_Provider (5.11.2.2)
+//       -> CreateApiProvRegist, POST {apiRoot}/api-provider-management/v1/registrations
+//  8.29 updating their registration -> Update_API_Provider (5.11.2.3)
+//       -> UpdateIndApiProvDomainRegist (PUT), ModifyIndApiProvDomainRegist (PATCH, PatchUpdate)
+//  8.30 deregistering them -> Deregister_API_Provider (5.11.2.4) -> DeleteIndApiProvDomainRegist
+//  8.1  onboarding the API invoker -> Onboard_API_Invoker (5.5.2.2)
+//       -> CreateOnboardedAPIInvoker, POST {apiRoot}/api-invoker-management/v1/onboardedInvokers
+//  8.26 updating the API invoker's API list -> Update_API_Invoker_Details (5.5.2.5)
+//       -> UpdateIndOnboardedAPIInvoker (PUT), ModifyIndOnboardedAPIInvoker (PATCH, PatchUpdate)
+//  8.2  offboarding the API invoker -> Offboard_API_Invoker (5.5.2.3)
+//       -> DeleteIndOnboardedAPIInvoker
+//
+// Security (TS 29.222 10.2, TS 33.122 6.1, 6.3, 6.6):
+//  - CreateOnboardedAPIInvoker is served on its own listener with server-certificate-only TLS
+//    (`onboarding_port`); the API invoker presents its onboarding credential, an OAuth 2.0 access
+//    token (JWT, ES256) from an issuer the CCF is configured to trust, whose "aud" names this CCF.
+//  - Every other operation is served with certificate-based mutual TLS (`port`) against a
+//    configured trust bundle (the deployment's CA and the CCF's own CA). The CCF issues the API
+//    invoker's and each API provider domain function's client certificate (subject CN = its ID),
+//    and an operation on an individual resource is authorized by that certificate: the API invoker
+//    by CN = its apiInvokerId, a provider domain by CN = the apiProvFuncId of one of its API
+//    management functions (role AMF).
+//  - The registration's "regSec" is a JWT checked like the onboarding credential.
+//
+// Not a 5GC NF (TS 23.501): the CCF does not register with the NRF (TS 29.510 NFType has no CCF
+// value); API invokers and API provider domains are configured with its address (TS 33.122 6.1
+// step 1: pre-provisioned enrolment information). Disclosed in ADR-0794.
+//
+// Disclosed simplifications (ADR-0794):
+//  - the grant is decided by the CCF itself (TS 23.222 8.1.3 NOTE 1): onboarding and its update are
+//    answered at once (201/200), never 202, so Notify_Onboarding_Completion is not sent;
+//  - before CAPIF_Publish_Service_API (PR 2) nothing is published, so no API can be allowed: the
+//    "apiList" of a response is absent and, with CAPIF_Ext1, every requested API is reported in
+//    "failureReasons" with failureCode UNSPECIFIED;
+//  - no "onboardingSecret" is issued; an API invoker certificate issued by a third party (TS 33.122
+//    6.1 NOTE 2) is not trusted, the CCF issues its own;
+//  - the events of offboarding (TS 33.122 6.8 step 7) need CAPIF_Events_API (PR 3).
+
+#include "sbi_core/authorizer.hpp"
+#include "sbi_core/http2_server.hpp"
+#include "sbi_core/io_context_pool.hpp"
+#include "sbi_core/json_body.hpp"
+#include "sbi_core/jwt.hpp"
+#include "sbi_core/logging.hpp"
+#include "sbi_core/metrics.hpp"
+#include "sbi_core/otel.hpp"
+#include "sbi_core/problem_details.hpp"
+#include "sbi_core/uuid.hpp"
+
+#include <boost/asio/io_context.hpp>
+#include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "TS29222_CAPIF_API_Invoker_Management_API.hpp"
+#include "TS29222_CAPIF_API_Provider_Management_API.hpp"
+#include "aka_crypto/aead.hpp"
+#include "aka_crypto/hex.hpp"
+#include "capif_logic.hpp"
+#include "capif_store.hpp"
+#include "cert_issuer.hpp"
+#include "nf_config/nf_config.hpp"
+#include "nf_config/redis.hpp"
+
+namespace {
+
+namespace http2 = sbi_core::http2;
+using json = nlohmann::json;
+
+constexpr std::string_view kProvRoot = "/api-provider-management/v1";
+constexpr std::string_view kInvRoot = "/api-invoker-management/v1";
+constexpr const char* kJson = "application/json";
+constexpr const char* kMergePatch = "application/merge-patch+json";
+
+// The request's media type, lower-cased and without parameters.
+std::string media_type(const http2::Request& req) {
+    const auto it = req.headers.find("content-type");
+    if (it == req.headers.end()) {
+        return {};
+    }
+    std::string type = it->second.substr(0, it->second.find(';'));
+    while (!type.empty() && (type.back() == ' ' || type.back() == '\t')) {
+        type.pop_back();
+    }
+    std::ranges::transform(
+        type, type.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return type;
+}
+
+// 415 when the body is not of the media type the YAML declares for the operation (TS 29.500
+// 5.2.7.2; Table 5.2.7.2-1 defines no 415 cause). A PATCH also names what it accepts.
+std::optional<http2::Response> wrong_media_type(const http2::Request& req, const char* want) {
+    if (media_type(req) == want) {
+        return std::nullopt;
+    }
+    auto r = http2::problem_response(
+        415, "Unsupported Media Type", std::string("this operation takes ") + want, std::nullopt);
+    if (std::string_view(want) == kMergePatch) {
+        r.headers.emplace("accept-patch", kMergePatch);
+    }
+    return r;
+}
+
+http2::Response json_response(int status, const json& body) {
+    return http2::Response::json(status, body.dump());
+}
+
+http2::Response no_content() {
+    http2::Response r;
+    r.status = 204;
+    return r;
+}
+
+http2::Response invalid_ie(const std::string& pointer,
+                           const std::string& reason,
+                           const char* cause = "MANDATORY_IE_INCORRECT") {
+    return http2::problem_response(
+        400,
+        "Bad Request",
+        pointer + ": " + reason,
+        cause,
+        {sbi_core::invalid_body_ie(json::json_pointer(pointer), reason)});
+}
+
+// 403 for a request whose client certificate does not identify the owner of the resource. TS 29.500
+// Table 5.2.7.2-1 and TS 29.222 define no cause for it.
+http2::Response not_owner(const std::string& what) {
+    return http2::problem_response(
+        403, "Forbidden", "the client certificate does not identify " + what, std::nullopt);
+}
+
+// TS 29.500 5.2.7.2: a target resource that does not exist is 404; Table 5.2.7.2-1 has no cause for
+// it (RESOURCE_URI_STRUCTURE_NOT_FOUND is for a path that matches no resource structure).
+http2::Response not_found(const std::string& what) {
+    return http2::problem_response(404, "Not Found", what + " does not exist", std::nullopt);
+}
+
+// TS 29.500 Table 5.2.7.2-1 / ADR-0535: a create refused by a configured store limit.
+http2::Response store_full(const std::string& what) {
+    return http2::problem_response(500,
+                                   "Internal Server Error",
+                                   "the CCF holds its limit of " + what,
+                                   "INSUFFICIENT_RESOURCES");
+}
+
+// ---- Credentials (TS 33.122 6.1 steps 3-4; regSec, TS 29.222 5.11.2.2.2) -----------------------
+
+struct TrustedIssuer {
+    std::string iss;
+    std::shared_ptr<sbi_core::jwt::Verifier> verifier;
+};
+
+// Checks a JWT against the configured issuers: a valid ES256 signature of one of them, its "iss",
+// "exp" present and not passed, and "aud" naming this CCF. nullopt when accepted, else why not.
+std::optional<std::string> check_credential(const std::string& token,
+                                            const std::vector<TrustedIssuer>& issuers,
+                                            const std::string& ccf_id) {
+    std::string why = "no configured issuer";
+    for (const auto& issuer : issuers) {
+        const auto r = issuer.verifier->verify(token);
+        if (!r.valid) {
+            why = r.error;
+            continue;
+        }
+        if (std::ranges::find(r.missing_claims, "exp") != r.missing_claims.end()) {
+            return "the token has no exp claim";
+        }
+        if (std::ranges::find(r.audiences, ccf_id) == r.audiences.end()) {
+            return "the token's aud does not name this CCF (" + ccf_id + ")";
+        }
+        return std::nullopt;
+    }
+    return why;
+}
+
+std::optional<std::string> bearer_token(const http2::Request& req) {
+    const auto it = req.headers.find("authorization");
+    if (it == req.headers.end()) {
+        return std::nullopt;
+    }
+    constexpr std::string_view kBearer = "Bearer ";
+    if (it->second.size() <= kBearer.size() ||
+        !std::equal(kBearer.begin(), kBearer.end(), it->second.begin(), [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) ==
+                   std::tolower(static_cast<unsigned char>(b));
+        })) {
+        return std::nullopt;
+    }
+    return it->second.substr(kBearer.size());
+}
+
+// RFC 6750 3.1: a request without credentials gets a challenge without an error code.
+http2::Response credential_missing(const std::string& api_uri) {
+    auto r = http2::problem_response(
+        401, "Unauthorized", "the onboarding credential (Bearer token) is missing", std::nullopt);
+    r.headers.emplace("www-authenticate", "Bearer realm=\"" + api_uri + "\"");
+    return r;
+}
+
+// ---- Configuration
+// -------------------------------------------------------------------------------
+
+aka_crypto::Aes256Key read_kek(const std::string& path) {
+    std::ifstream in(path);
+    std::string text;
+    in >> text;
+    const auto kek = aka_crypto::from_hex<32>(text);
+    if (!kek) {
+        nf_config::fatal("capif: the regSec key-encryption key " + path +
+                         " is missing or not 64 hexadecimal digits");
+    }
+    return *kek;
+}
+
+std::string
+seal_hex(const aka_crypto::Aes256Key& kek, const std::string& plaintext, const std::string& aad) {
+    const std::vector<std::uint8_t> bytes(plaintext.begin(), plaintext.end());
+    const auto sealed = aka_crypto::aes256gcm_seal(kek, bytes, aad);
+    return sealed ? aka_crypto::to_hex(*sealed) : std::string{};
+}
+
+std::optional<std::string>
+open_hex(const aka_crypto::Aes256Key& kek, const std::string& sealed_hex, const std::string& aad) {
+    const auto bytes = aka_crypto::from_hex(sealed_hex);
+    if (!bytes) {
+        return std::nullopt;
+    }
+    const auto opened = aka_crypto::aes256gcm_open(kek, *bytes, aad);
+    if (!opened) {
+        return std::nullopt;
+    }
+    return std::string(opened->begin(), opened->end());
+}
+
+} // namespace
+
+int main() {
+    sbi_core::init_logging("capif");
+    sbi_core::init_tracing("capif");
+
+    const auto config = nf_config::load("capif", CONFIG_DIR);
+    const auto bind = nf_config::require<std::string>(config, "sbi_bind_address");
+    const auto port = nf_config::require<unsigned short>(config, "port", "CAPIF_PORT");
+    const auto onboarding_port =
+        nf_config::require<unsigned short>(config, "onboarding_port", "CAPIF_ONBOARDING_PORT");
+    const auto metrics_bind_address = nf_config::require<std::string>(
+        config, "metrics_bind_address", "CAPIF_METRICS_BIND_ADDRESS");
+    // {apiRoot} of the mutual-TLS listener: the Location of a created resource, since every later
+    // operation on it is served there (TS 29.222 10.2).
+    const auto api_root = nf_config::require<std::string>(config, "api_root", "CAPIF_API_ROOT");
+    // {apiRoot} of the onboarding listener, for the WWW-Authenticate realm (TS 29.500 6.7.3).
+    const auto onboarding_api_root =
+        nf_config::require<std::string>(config, "onboarding_api_root", "CAPIF_ONBOARDING_API_ROOT");
+    const auto ccf_id = nf_config::require<std::string>(config, "ccf_id", "CAPIF_CCF_ID");
+    const auto redis_url = nf_config::require<std::string>(config, "redis_url", "CAPIF_REDIS_URL");
+    // Every file below is configured relative to CERTS_DIR (as the SEPP's, ADR-0529), or absolute.
+    const std::string certs_dir = CERTS_DIR;
+    const auto in_certs = [&certs_dir](const std::string& p) {
+        return !p.empty() && p.front() == '/' ? p : certs_dir + "/" + p;
+    };
+    const auto trust_bundle =
+        in_certs(nf_config::require<std::string>(config, "trust_bundle_path"));
+    const auto ca_cert = in_certs(nf_config::require<std::string>(config, "ccf_ca_cert_path"));
+    const auto ca_key = in_certs(nf_config::require<std::string>(config, "ccf_ca_key_path"));
+    const auto kek_file = in_certs(nf_config::require<std::string>(config, "regsec_kek_file"));
+    const auto validity =
+        std::chrono::hours(nf_config::require<int>(config, "issued_cert_validity_hours"));
+    const auto supported_methods_list =
+        config.value("supported_security_methods", std::vector<std::string>{});
+    const std::set<std::string> supported_methods(supported_methods_list.begin(),
+                                                  supported_methods_list.end());
+    const auto max_domains = config.value("max_provider_domains", std::size_t{1000});
+    const auto max_invokers = config.value("max_api_invokers", std::size_t{10000});
+
+    std::vector<TrustedIssuer> issuers;
+    for (const auto& i : config.value("credential_issuers", json::array())) {
+        const auto iss = i.at("iss").get<std::string>();
+        issuers.push_back({iss,
+                           std::make_shared<sbi_core::jwt::Verifier>(
+                               in_certs(i.at("public_key_path").get<std::string>()), iss)});
+    }
+    if (issuers.empty()) {
+        spdlog::warn("capif: no credential_issuers configured -- every onboarding and every "
+                     "API provider registration will be refused");
+    }
+
+    const auto kek = read_kek(kek_file);
+    const capif::CertIssuer cert_issuer(ca_cert, ca_key, validity);
+
+    sbi_core::init_metrics(metrics_bind_address);
+    auto meter = sbi_core::get_meter("capif");
+    auto ops = meter->CreateUInt64Counter(
+        "capif_requests_total", "CAPIF Provider and Invoker Management requests, by operation");
+    auto refused = meter->CreateUInt64Counter(
+        "capif_refusals_total",
+        "CAPIF Provider and Invoker Management requests refused, by reason");
+
+    auto redis =
+        nf_config::connect_redis_or_die(redis_url, "capif", nf_config::redis_auth(config, "CAPIF"));
+    capif::CapifStore store(redis, max_domains, max_invokers);
+
+    const http2::TlsConfig mutual_tls{
+        .cert_path = certs_dir + "/capif/cert.pem",
+        .key_path = certs_dir + "/capif/key.pem",
+        .ca_path = trust_bundle,
+        .verify = {},
+    };
+    http2::TlsConfig onboarding_tls = mutual_tls;
+    onboarding_tls.require_client_cert = false; // TS 29.222 10.2: server certificate only
+
+    boost::asio::io_context ioc;
+    // No Authorizer is set: the CAPIF APIs authenticate the caller by its TLS client certificate
+    // (TS 33.122 6.3, 6.6), not by an NRF access token -- the CCF is outside the NRF's domain. The
+    // onboarding route checks its own credential (below).
+    http2::Server server(ioc, bind, port, mutual_tls);
+    http2::Server onboarding_server(ioc, bind, onboarding_port, onboarding_tls);
+
+    // ---- Provider domain functions: helpers shared by POST, PUT and PATCH ---------------------
+
+    // Assigns identities to the functions that have none (or whose identity is not one of this
+    // domain's, TS 29.222 5.11.2.3.2 2.b) and issues each a client certificate, re-using the one
+    // already issued when the public key is unchanged. Functions whose public key is not accepted
+    // are left out and described in the returned failure text (5.11.2.2.2 c, "failReason").
+    const auto process_functions =
+        [&cert_issuer](
+            std::vector<sbi_gen::APIProviderFunctionDetails>& funcs,
+            const std::vector<sbi_gen::APIProviderFunctionDetails>& previous) -> std::string {
+        std::string failures;
+        std::vector<sbi_gen::APIProviderFunctionDetails> kept;
+        for (std::size_t i = 0; i < funcs.size(); ++i) {
+            auto f = funcs[i];
+            const sbi_gen::APIProviderFunctionDetails* old = nullptr;
+            if (f.apiProvFuncId.has_value()) {
+                const auto it = std::ranges::find_if(
+                    previous, [&](const auto& p) { return p.apiProvFuncId == f.apiProvFuncId; });
+                old = it == previous.end() ? nullptr : &*it;
+            }
+            if (old == nullptr) {
+                f.apiProvFuncId = f.apiProvFuncRole.value + "-" + sbi_core::generate_uuid_v4();
+            }
+            if (old != nullptr && old->regInfo.apiProvPubKey == f.regInfo.apiProvPubKey &&
+                old->regInfo.apiProvCert.has_value()) {
+                f.regInfo.apiProvCert = old->regInfo.apiProvCert;
+            } else {
+                const auto cert = cert_issuer.issue(f.regInfo.apiProvPubKey, *f.apiProvFuncId);
+                if (!cert.has_value()) {
+                    failures += (failures.empty() ? "" : "; ") + std::string("apiProvFuncs/") +
+                                std::to_string(i) + " (" + f.apiProvFuncRole.value +
+                                "): apiProvPubKey not accepted: " + cert.error();
+                    continue;
+                }
+                f.regInfo.apiProvCert = *cert;
+            }
+            kept.push_back(std::move(f));
+        }
+        funcs = std::move(kept);
+        return failures;
+    };
+
+    const auto func_ids = [](const sbi_gen::APIProviderEnrolmentDetails& d) {
+        std::vector<std::string> ids;
+        for (const auto& f :
+             d.apiProvFuncs.value_or(std::vector<sbi_gen::APIProviderFunctionDetails>{})) {
+            if (f.apiProvFuncId) {
+                ids.push_back(*f.apiProvFuncId);
+            }
+        }
+        return ids;
+    };
+
+    // The stored document of a domain (no regSec) and the regSec opened from its sealed copy.
+    const auto load_domain = [&store, &kek](const std::string& id)
+        -> std::optional<std::pair<sbi_gen::APIProviderEnrolmentDetails, std::string>> {
+        auto doc = store.provider_domain(id);
+        const auto sealed = store.regsec_sealed(id);
+        if (!doc || doc->is_discarded() || !sealed) {
+            return std::nullopt;
+        }
+        const auto regsec = open_hex(kek, *sealed, capif::CapifStore::regsec_key(id));
+        if (!regsec) {
+            return std::nullopt;
+        }
+        (*doc)["regSec"] = *regsec;
+        try {
+            return std::make_pair(doc->get<sbi_gen::APIProviderEnrolmentDetails>(), *regsec);
+        } catch (const json::exception&) {
+            return std::nullopt;
+        }
+    };
+
+    // The document stored for a domain: the resource without regSec.
+    const auto stored_doc = [](const sbi_gen::APIProviderEnrolmentDetails& d) {
+        json j = d;
+        j.erase("regSec");
+        return j;
+    };
+
+    // Whether the client certificate is one the CCF issued to an API management function of `d`.
+    const auto is_domain_amf = [](const http2::Request& req,
+                                  const sbi_gen::APIProviderEnrolmentDetails& d) {
+        for (const auto& f :
+             d.apiProvFuncs.value_or(std::vector<sbi_gen::APIProviderFunctionDetails>{})) {
+            if (f.apiProvFuncRole.value == sbi_gen::ApiProviderFuncRole::AMF &&
+                f.apiProvFuncId == req.peer_cert_cn && !req.peer_cert_cn.empty()) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // ---- Register_API_Provider (TS 29.222 5.11.2.2), CreateApiProvRegist
+    // -------------------------
+    server.add_route(
+        "POST", std::string(kProvRoot) + "/registrations", [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "CreateApiProvRegist"}});
+            if (auto r = wrong_media_type(req, kJson)) {
+                return *r;
+            }
+            http2::Response err;
+            auto body = http2::parse_json_body<sbi_gen::APIProviderEnrolmentDetails>(req, err);
+            if (!body) {
+                return err;
+            }
+            if (body->apiProvDomId.has_value()) {
+                return invalid_ie("/apiProvDomId",
+                                  "assigned by the CCF, not present in the registration request");
+            }
+            if (const auto why = check_credential(body->regSec, issuers, ccf_id)) {
+                refused->Add(1, {{"reason", "regSec"}});
+                return http2::problem_response(
+                    403, "Forbidden", "regSec not accepted: " + *why, std::nullopt);
+            }
+            auto funcs =
+                body->apiProvFuncs.value_or(std::vector<sbi_gen::APIProviderFunctionDetails>{});
+            for (std::size_t i = 0; i < funcs.size(); ++i) {
+                if (funcs[i].apiProvFuncId.has_value()) {
+                    return invalid_ie(
+                        "/apiProvFuncs/" + std::to_string(i) + "/apiProvFuncId",
+                        "assigned by the CCF, not present in the registration request");
+                }
+            }
+            const auto failures = process_functions(funcs, {});
+            sbi_gen::APIProviderEnrolmentDetails out = *body;
+            out.apiProvDomId = sbi_core::generate_uuid_v4();
+            if (body->apiProvFuncs.has_value()) {
+                out.apiProvFuncs = funcs;
+            }
+            out.failReason = failures.empty() ? std::nullopt : std::optional<std::string>(failures);
+            out.apiProvName = std::nullopt; // RNAA (feature 2) not supported
+            if (body->suppFeat.has_value()) {
+                out.suppFeat =
+                    capif::negotiate_features(body->suppFeat, capif::kProviderMgmtFeatures);
+            }
+            json stored = stored_doc(out);
+            stored.erase("failReason");
+            if (!store.create_provider_domain(*out.apiProvDomId, stored, func_ids(out))) {
+                refused->Add(1, {{"reason", "store_full"}});
+                return store_full("API provider domains");
+            }
+            store.set_regsec_sealed(
+                *out.apiProvDomId,
+                seal_hex(kek, out.regSec, capif::CapifStore::regsec_key(*out.apiProvDomId)));
+            auto r = json_response(201, json(out));
+            r.headers.emplace("location",
+                              api_root + std::string(kProvRoot) + "/registrations/" +
+                                  *out.apiProvDomId);
+            spdlog::info("capif: API provider domain {} registered ({} function(s))",
+                         *out.apiProvDomId,
+                         funcs.size());
+            return r;
+        });
+
+    // ---- Update_API_Provider (5.11.2.3): PUT and PATCH ------------------------------------------
+    // Applies a new representation `next` to the domain `id` (already authorized): identities and
+    // certificates for its functions, then the stored document. Answers 200 with the resource.
+    const auto apply_domain_update = [&](const std::string& id,
+                                         sbi_gen::APIProviderEnrolmentDetails next,
+                                         const sbi_gen::APIProviderEnrolmentDetails& previous) {
+        auto funcs = next.apiProvFuncs.value_or(std::vector<sbi_gen::APIProviderFunctionDetails>{});
+        const auto failures = process_functions(
+            funcs,
+            previous.apiProvFuncs.value_or(std::vector<sbi_gen::APIProviderFunctionDetails>{}));
+        if (next.apiProvFuncs.has_value()) {
+            next.apiProvFuncs = funcs;
+        }
+        next.apiProvDomId = id;
+        next.failReason = std::nullopt;
+        next.apiProvName = std::nullopt;   // RNAA (feature 2) not supported
+        next.suppFeat = previous.suppFeat; // negotiated at registration (TS 29.222 7.8)
+        json stored = stored_doc(next);
+        if (!store.replace_provider_domain(id, stored, func_ids(next))) {
+            return not_found("API provider domain registration " + id);
+        }
+        store.set_regsec_sealed(id, seal_hex(kek, next.regSec, capif::CapifStore::regsec_key(id)));
+        next.failReason = failures.empty() ? std::nullopt : std::optional<std::string>(failures);
+        return json_response(200, json(next));
+    };
+
+    server.add_route("PUT",
+                     std::string(kProvRoot) + "/registrations/{registrationId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "UpdateIndApiProvDomainRegist"}});
+                         const auto id = req.path_params.at("registrationId");
+                         if (auto r = wrong_media_type(req, kJson)) {
+                             return *r;
+                         }
+                         http2::Response err;
+                         auto body =
+                             http2::parse_json_body<sbi_gen::APIProviderEnrolmentDetails>(req, err);
+                         if (!body) {
+                             return err;
+                         }
+                         const auto current = load_domain(id);
+                         if (!current) {
+                             return not_found("API provider domain registration " + id);
+                         }
+                         if (!is_domain_amf(req, current->first)) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return not_owner("an API management function of " + id);
+                         }
+                         // 5.11.2.3.2: "apiProvDomId" shall remain unchanged.
+                         if (body->apiProvDomId != std::optional<std::string>(id)) {
+                             return invalid_ie("/apiProvDomId", "shall be present and equal " + id);
+                         }
+                         return apply_domain_update(id, *body, current->first);
+                     });
+
+    server.add_route(
+        "PATCH",
+        std::string(kProvRoot) + "/registrations/{registrationId}",
+        [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "ModifyIndApiProvDomainRegist"}});
+            const auto id = req.path_params.at("registrationId");
+            if (auto r = wrong_media_type(req, kMergePatch)) {
+                return *r;
+            }
+            http2::Response err;
+            // The body as the YAML defines it (APIProviderEnrolmentDetailsPatch), then applied as
+            // an RFC 7396 merge patch to the current representation.
+            if (!http2::parse_json_body<sbi_gen::APIProviderEnrolmentDetailsPatch>(req, err)) {
+                return err;
+            }
+            const auto current = load_domain(id);
+            if (!current) {
+                return not_found("API provider domain registration " + id);
+            }
+            if (!is_domain_amf(req, current->first)) {
+                refused->Add(1, {{"reason", "not_owner"}});
+                return not_owner("an API management function of " + id);
+            }
+            json merged = current->first;
+            merged.merge_patch(json::parse(req.body));
+            sbi_gen::APIProviderEnrolmentDetails next;
+            try {
+                next = merged.get<sbi_gen::APIProviderEnrolmentDetails>();
+            } catch (const json::exception& e) {
+                return http2::problem_response(400,
+                                               "Bad Request",
+                                               std::string("the patched resource is invalid: ") +
+                                                   e.what(),
+                                               http2::dto_error_cause(e));
+            }
+            return apply_domain_update(id, next, current->first);
+        });
+
+    // ---- Deregister_API_Provider (5.11.2.4), DeleteIndApiProvDomainRegist
+    // ------------------------
+    server.add_route("DELETE",
+                     std::string(kProvRoot) + "/registrations/{registrationId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "DeleteIndApiProvDomainRegist"}});
+                         const auto id = req.path_params.at("registrationId");
+                         const auto current = load_domain(id);
+                         if (!current) {
+                             return not_found("API provider domain registration " + id);
+                         }
+                         if (!is_domain_amf(req, current->first)) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return not_owner("an API management function of " + id);
+                         }
+                         store.delete_provider_domain(id);
+                         spdlog::info("capif: API provider domain {} deregistered", id);
+                         return no_content();
+                     });
+
+    // ---- API invoker: helpers -------------------------------------------------------------------
+
+    // CAPIF_Ext1 (TS 29.222 table 8.4.6-1): every requested API that is not allowed is reported.
+    // Nothing is published before PR 2, so no requested API can be allowed (ADR-0794).
+    const auto unallowed_apis = [](const std::optional<sbi_gen::APIList>& requested) {
+        std::vector<sbi_gen::EnrolFailReason> reasons;
+        if (!requested || !requested->serviceAPIDescriptions ||
+            requested->serviceAPIDescriptions->empty()) {
+            return reasons;
+        }
+        sbi_gen::EnrolFailReason r;
+        r.apiName = json::array();
+        for (const auto& d : *requested->serviceAPIDescriptions) {
+            r.apiName.push_back(d.apiName);
+        }
+        r.failureCode.value = "UNSPECIFIED";
+        reasons.push_back(std::move(r));
+        return reasons;
+    };
+
+    // The parts of an onboarding the CCF decides: no allowed apiList yet (PR 2), the failure
+    // reasons when CAPIF_Ext1 is in use, and attributes of features it does not support removed.
+    const auto settle_invoker = [&unallowed_apis](sbi_gen::APIInvokerEnrolmentDetails& d,
+                                                  const std::optional<sbi_gen::APIList>& requested,
+                                                  bool ext1) {
+        d.apiList = std::nullopt;
+        d.failureReasons = std::nullopt;
+        if (ext1) {
+            auto reasons = unallowed_apis(requested);
+            if (!reasons.empty()) {
+                d.failureReasons = std::move(reasons);
+            }
+        } else {
+            d.onboardingInformation.onboardingCriteria = std::nullopt;
+        }
+        d.onboardingInformation.onboardingSecret = std::nullopt;
+        d.requestTestNotification = std::nullopt; // Notification_test_event not supported
+        d.websockNotifConfig = std::nullopt;      // Notification_websocket not supported
+        d.expTime = std::nullopt;                 // ExpirationTime not supported
+    };
+
+    // ---- Onboard_API_Invoker (5.5.2.2), CreateOnboardedAPIInvoker: the onboarding listener
+    // -------
+    const std::string onboarding_api_uri = onboarding_api_root + std::string(kInvRoot);
+    onboarding_server.add_route(
+        "POST",
+        std::string(kInvRoot) + "/onboardedInvokers",
+        [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "CreateOnboardedAPIInvoker"}});
+            const auto token = bearer_token(req);
+            if (!token) {
+                refused->Add(1, {{"reason", "no_credential"}});
+                return credential_missing(onboarding_api_uri);
+            }
+            if (const auto why = check_credential(*token, issuers, ccf_id)) {
+                refused->Add(1, {{"reason", "credential"}});
+                return http2::invalid_token_response(req,
+                                                     "onboarding credential not accepted: " + *why);
+            }
+            if (auto r = wrong_media_type(req, kJson)) {
+                return *r;
+            }
+            http2::Response err;
+            auto body = http2::parse_json_body<sbi_gen::APIInvokerEnrolmentDetails>(req, err);
+            if (!body) {
+                return err;
+            }
+            if (body->apiInvokerId.has_value()) {
+                return invalid_ie("/apiInvokerId",
+                                  "assigned by the CCF, not present in the onboarding request");
+            }
+            // Table 8.4.4.2.2-1: "shall be provided in the HTTP POST request".
+            if (!body->supportedFeatures.has_value()) {
+                return invalid_ie("/supportedFeatures",
+                                  "shall be provided in the onboarding request",
+                                  "MANDATORY_IE_MISSING");
+            }
+            const auto features =
+                capif::negotiate_features(body->supportedFeatures, capif::kInvokerMgmtFeatures);
+            const bool ext1 = capif::has_feature(features, capif::kFeatureCapifExt1);
+            if (ext1 && body->onboardingInformation.onboardingCriteria.has_value()) {
+                const auto unmet = capif::unmet_criteria(
+                    *body->onboardingInformation.onboardingCriteria, supported_methods);
+                if (!unmet.empty()) {
+                    refused->Add(1, {{"reason", "ONBOARDING_CRI_NOT_MET"}});
+                    return http2::problem_response(
+                        403,
+                        "Forbidden",
+                        "the CCF does not support every security method the onboarding "
+                        "criteria request",
+                        "ONBOARDING_CRI_NOT_MET");
+                }
+            }
+            sbi_gen::APIInvokerEnrolmentDetails out = *body;
+            out.apiInvokerId = sbi_core::generate_uuid_v4();
+            const auto cert =
+                cert_issuer.issue(out.onboardingInformation.apiInvokerPublicKey, *out.apiInvokerId);
+            if (!cert) {
+                return invalid_ie("/onboardingInformation/apiInvokerPublicKey", cert.error());
+            }
+            out.onboardingInformation.apiInvokerCertificate = *cert;
+            out.supportedFeatures = features;
+            settle_invoker(out, body->apiList, ext1);
+            json stored = out;
+            stored.erase("failureReasons");
+            if (!store.create_invoker(*out.apiInvokerId, stored)) {
+                refused->Add(1, {{"reason", "store_full"}});
+                return store_full("onboarded API invokers");
+            }
+            auto r = json_response(201, json(out));
+            r.headers.emplace("location",
+                              api_root + std::string(kInvRoot) + "/onboardedInvokers/" +
+                                  *out.apiInvokerId);
+            spdlog::info("capif: API invoker {} onboarded", *out.apiInvokerId);
+            return r;
+        },
+        http2::RouteAuth::None);
+
+    // ---- Update_API_Invoker_Details (5.5.2.5): PUT and PATCH, mutual TLS ------------------------
+    // Checks the 5.5.2.5.2 invariants of `next` against `current`, then stores it. 200 with it.
+    const auto apply_invoker_update = [&](const std::string& id,
+                                          sbi_gen::APIInvokerEnrolmentDetails next,
+                                          const sbi_gen::APIInvokerEnrolmentDetails& current,
+                                          const std::optional<sbi_gen::APIList>& requested) {
+        if (next.apiInvokerId != std::optional<std::string>(id)) {
+            return invalid_ie("/apiInvokerId", "shall remain unchanged (" + id + ")");
+        }
+        const auto& now = current.onboardingInformation;
+        auto& upd = next.onboardingInformation;
+        if (upd.apiInvokerPublicKey != now.apiInvokerPublicKey) {
+            return invalid_ie("/onboardingInformation/apiInvokerPublicKey",
+                              "shall remain unchanged");
+        }
+        if (upd.apiInvokerCertificate.has_value() &&
+            !capif::constant_time_equal(*upd.apiInvokerCertificate,
+                                        now.apiInvokerCertificate.value_or(""))) {
+            return invalid_ie("/onboardingInformation/apiInvokerCertificate",
+                              "shall remain unchanged");
+        }
+        if (upd.onboardingSecret.has_value()) {
+            return invalid_ie("/onboardingInformation/onboardingSecret",
+                              "shall remain unchanged: this CCF provided none");
+        }
+        upd.apiInvokerCertificate = now.apiInvokerCertificate;
+        next.supportedFeatures = current.supportedFeatures;
+        const bool ext1 =
+            capif::has_feature(next.supportedFeatures.value_or("0"), capif::kFeatureCapifExt1);
+        if (ext1 && upd.onboardingCriteria.has_value()) {
+            if (!capif::unmet_criteria(*upd.onboardingCriteria, supported_methods).empty()) {
+                refused->Add(1, {{"reason", "ONBOARDING_CRI_NOT_MET"}});
+                return http2::problem_response(403,
+                                               "Forbidden",
+                                               "the CCF does not support every security method "
+                                               "the onboarding criteria request",
+                                               "ONBOARDING_CRI_NOT_MET");
+            }
+        }
+        settle_invoker(next, requested, ext1);
+        json stored = next;
+        stored.erase("failureReasons");
+        if (!store.replace_invoker(id, stored)) {
+            return not_found("onboarded API invoker " + id);
+        }
+        return json_response(200, json(next));
+    };
+
+    const auto load_invoker =
+        [&store](const std::string& id) -> std::optional<sbi_gen::APIInvokerEnrolmentDetails> {
+        const auto doc = store.invoker(id);
+        if (!doc || doc->is_discarded()) {
+            return std::nullopt;
+        }
+        try {
+            return doc->get<sbi_gen::APIInvokerEnrolmentDetails>();
+        } catch (const json::exception&) {
+            return std::nullopt;
+        }
+    };
+
+    server.add_route("PUT",
+                     std::string(kInvRoot) + "/onboardedInvokers/{onboardingId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "UpdateIndOnboardedAPIInvoker"}});
+                         const auto id = req.path_params.at("onboardingId");
+                         if (req.peer_cert_cn != id) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return not_owner("the API invoker " + id);
+                         }
+                         if (auto r = wrong_media_type(req, kJson)) {
+                             return *r;
+                         }
+                         http2::Response err;
+                         auto body =
+                             http2::parse_json_body<sbi_gen::APIInvokerEnrolmentDetails>(req, err);
+                         if (!body) {
+                             return err;
+                         }
+                         const auto current = load_invoker(id);
+                         if (!current) {
+                             return not_found("onboarded API invoker " + id);
+                         }
+                         return apply_invoker_update(id, *body, *current, body->apiList);
+                     });
+
+    server.add_route(
+        "PATCH",
+        std::string(kInvRoot) + "/onboardedInvokers/{onboardingId}",
+        [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "ModifyIndOnboardedAPIInvoker"}});
+            const auto id = req.path_params.at("onboardingId");
+            if (req.peer_cert_cn != id) {
+                refused->Add(1, {{"reason", "not_owner"}});
+                return not_owner("the API invoker " + id);
+            }
+            if (auto r = wrong_media_type(req, kMergePatch)) {
+                return *r;
+            }
+            http2::Response err;
+            auto patch = http2::parse_json_body<sbi_gen::APIInvokerEnrolmentDetailsPatch>(req, err);
+            if (!patch) {
+                return err;
+            }
+            const auto current = load_invoker(id);
+            if (!current) {
+                return not_found("onboarded API invoker " + id);
+            }
+            json merged = *current;
+            merged.merge_patch(json::parse(req.body));
+            sbi_gen::APIInvokerEnrolmentDetails next;
+            try {
+                next = merged.get<sbi_gen::APIInvokerEnrolmentDetails>();
+            } catch (const json::exception& e) {
+                return http2::problem_response(400,
+                                               "Bad Request",
+                                               std::string("the patched resource is invalid: ") +
+                                                   e.what(),
+                                               http2::dto_error_cause(e));
+            }
+            return apply_invoker_update(id, next, *current, patch->apiList);
+        });
+
+    // ---- Offboard_API_Invoker (5.5.2.3), DeleteIndOnboardedAPIInvoker ---------------------------
+    server.add_route("DELETE",
+                     std::string(kInvRoot) + "/onboardedInvokers/{onboardingId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "DeleteIndOnboardedAPIInvoker"}});
+                         const auto id = req.path_params.at("onboardingId");
+                         if (req.peer_cert_cn != id) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return not_owner("the API invoker " + id);
+                         }
+                         if (!store.delete_invoker(id)) {
+                             return not_found("onboarded API invoker " + id);
+                         }
+                         spdlog::info("capif: API invoker {} offboarded", id);
+                         return no_content();
+                     });
+
+    server.start();
+    onboarding_server.start();
+    spdlog::info("capif: CAPIF-1/3/4/5 on https://{}:{} (TLS 1.3 + mTLS), onboarding on "
+                 "https://{}:{} (TLS 1.3, server certificate only)",
+                 bind,
+                 port,
+                 bind,
+                 onboarding_port);
+    sbi_core::run_multi_threaded(ioc);
+    return 0;
+}
