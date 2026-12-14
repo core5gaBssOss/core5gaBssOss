@@ -18,18 +18,22 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/jwt.hpp"
 
+#include <boost/asio.hpp>
+#include <boost/asio/ssl.hpp>
 #include <nlohmann/json.hpp>
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 
 #include "spawn_guard.hpp"
@@ -157,6 +161,37 @@ http2::Client onboarding_client() {
     });
 }
 
+// A TLS 1.3 client with NO certificate: true when the listener on `port` completes the handshake
+// and answers the HTTP/2 preface with its SETTINGS frame (as
+// test_sbi_tls_client_cert_optional.cpp). In TLS 1.3 a server that requires a certificate refuses
+// it after the client's handshake, so a refusal shows as a failed read.
+bool certless_client_is_served(unsigned short port) {
+    namespace ssl = boost::asio::ssl;
+    boost::asio::io_context ioc;
+    ssl::context ctx(ssl::context::tls_client);
+    ctx.load_verify_file(CERTS_DIR "/ca/ca.crt");
+    ctx.set_verify_mode(ssl::verify_peer);
+    ssl::stream<boost::asio::ip::tcp::socket> s(ioc, ctx);
+    static constexpr std::array<unsigned char, 3> kAlpn{2, 'h', '2'};
+    SSL_set_alpn_protos(s.native_handle(), kAlpn.data(), static_cast<unsigned>(kAlpn.size()));
+    boost::system::error_code ec;
+    s.lowest_layer().connect({boost::asio::ip::make_address("127.0.0.1"), port}, ec);
+    if (!ec) {
+        s.handshake(ssl::stream_base::client, ec);
+    }
+    if (ec) {
+        return false;
+    }
+    std::string preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    preface.append(std::string_view("\x00\x00\x00\x04\x00\x00\x00\x00\x00", 9));
+    boost::asio::write(s, boost::asio::buffer(preface), ec);
+    std::array<unsigned char, 9> frame{};
+    if (!ec) {
+        boost::asio::read(s, boost::asio::buffer(frame), ec);
+    }
+    return !ec && frame[3] == 0x4;
+}
+
 json onboarding_request(const KeyPair& kp) {
     return json{{"onboardingInformation", {{"apiInvokerPublicKey", kp.public_pem()}}},
                 {"notificationDestination", "https://invoker.example/notify"},
@@ -177,6 +212,13 @@ protected:
 };
 
 } // namespace
+
+// TS 29.222 10.2: onboarding is served with server-certificate TLS only (the API invoker has no
+// certificate yet); every other CAPIF API requires a client certificate.
+TEST_F(CapifCcf, OnlyTheOnboardingListenerServesAClientWithoutACertificate) {
+    EXPECT_TRUE(certless_client_is_served(7827));
+    EXPECT_FALSE(certless_client_is_served(7826));
+}
 
 TEST_F(CapifCcf, OnboardingWithoutACredentialIsChallenged) {
     KeyPair kp("nocred");

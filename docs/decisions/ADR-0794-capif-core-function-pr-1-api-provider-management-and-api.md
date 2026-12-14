@@ -161,5 +161,29 @@ Other behaviour:
   value.
 - **Answer 202 and decide later:** there is no operator approval flow to wait for.
 
-**Verified.** See the PR body; this paragraph is completed with the measured results before
-merge.
+**Verified** (2026-12-14, local Debug build with coverage, Valkey 8 in a container, `ctest -j1`).
+
+- **Targeted ctest:** `ctest -R "Capif|SbiTls|SbiServer|Http2Authorizer|RoutePrecedence"` passed
+  34 of 34. That is:
+  - CapifCcf 7 (integration, real capif process);
+  - Capif* conformance 14;
+  - SbiTlsClientCertOptional 3, SbiTlsMinVersion 3, SbiServerConcurrentStreams 1;
+  - Http2Authorizer 3, Http2RoutePrecedence 3.
+- **Conformance binary:** `conformance_tests` passed 771 of 771.
+- **Fails without the fix:**
+  - With main's `http2_server.cpp`,
+    `SbiTlsClientCertOptional.OptOutServesAClientWithoutACertificate` fails; the other two pass.
+  - With four mutations of the CCF, the matching CapifCcf tests fail: onboarding listener with
+    mutual TLS, no "aud" check, no provider owner check, no invoker owner check.
+- **Mint tool:** a token from `tools/capif/mint_credential.py` onboarded an API invoker against a
+  running capif with curl over HTTP/2 (201, certificate issued). The process exited on SIGTERM.
+- **Generator checks:** `gen_compose_config.py --check`, `gen_helm_config.py --check`,
+  `derive_nf_config_schemas.py --check`, `gen_readme_areas.py --check`, `check_readme_sync.py`,
+  `check_adr_index.py`, `helm lint deploy/helm/capif` and `docker compose ... config` all pass.
+- **Not run here:**
+  - the full ctest suite;
+  - the image build (`deploy/docker/capif.Dockerfile`);
+  - a compose or Kubernetes deployment of the CCF.
+  CI runs the first; the other two are not exercised by any test.
+- **Pre-existing, not changed here:** the NSSF answers two 404s with the cause
+  "RESOURCE_NOT_FOUND", which is not in TS 29.500 Table 5.2.7.2-1 (V19.7.1).

@@ -741,7 +741,7 @@ gtest_discover_tests(nwdaf_ue_communication_tests PROPERTIES TIMEOUT 60)
 # ADR-0794: the CAPIF core function, PR 1 (Provider and Invoker Management) -- a real capif process
 # over TLS 1.3 HTTP/2. Needs Valkey (CAPIF_REDIS_URL) and scripts/gen-lab-pki.sh capif.
 add_executable(capif_integration_tests test_capif.cpp)
-target_link_libraries(capif_integration_tests PRIVATE sbi_core OpenSSL::Crypto GTest::gtest GTest::gtest_main)
+target_link_libraries(capif_integration_tests PRIVATE sbi_core OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
 add_dependencies(capif_integration_tests capif)
 target_compile_definitions(capif_integration_tests PRIVATE
     CAPIF_PATH="$<TARGET_FILE:capif>"
