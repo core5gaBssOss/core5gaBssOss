@@ -51,7 +51,9 @@ add_executable(integration_tests
     test_gmlc_authorization.cpp
     test_lmf_authorization.cpp
     test_nssf_authorization.cpp
+    test_nssf_shutdown.cpp
     test_bsf_authorization.cpp
+    test_bsf_shutdown.cpp
     test_bsf_existing_binding.cpp
     test_nsacf_smsf_tsctsf_authorization.cpp
     test_dccf_mfaf_authorization.cpp
