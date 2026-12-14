@@ -677,7 +677,8 @@
   "ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md",
   "ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
-  "ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
+  "ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md"
  ],
  "split_commit": "0530e4f"
 }

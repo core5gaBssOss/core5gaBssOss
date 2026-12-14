@@ -161,6 +161,7 @@
 #include "ss7_core/m3ua_dictionary.hpp"
 #include "stores.hpp"
 #include "unit_pooling.hpp"
+#include "usage_settlement.hpp"
 
 namespace {
 
@@ -522,6 +523,23 @@ int main() {
     }
     nf_config::RedisRouter& redis = *chf_redis_router_opt;
     chf::ChargingDataStore charging_data_store(redis);
+    // ADR-0804 (ADR-0793 option B, stage 2): what Release settles on. Flips together with the
+    // SMF/UPF `usage_reporting_mode` (ADR-0803): "cumulative" pairs with "release_figure",
+    // "since_last_report" with "sum_of_intervals". See usage_settlement.hpp.
+    const auto usage_settlement_mode_value =
+        nf_config::optional<std::string>(
+            config, "usage_settlement_mode", "CHF_USAGE_SETTLEMENT_MODE")
+            .value_or("release_figure");
+    const auto parsed_usage_settlement_mode =
+        chf::parse_usage_settlement_mode(usage_settlement_mode_value);
+    if (!parsed_usage_settlement_mode.has_value()) {
+        nf_config::fatal("chf: usage_settlement_mode must be \"release_figure\" or "
+                         "\"sum_of_intervals\", got \"" +
+                         usage_settlement_mode_value + "\"");
+    }
+    const chf::UsageSettlementMode usage_settlement_mode = *parsed_usage_settlement_mode;
+    chf::UsageIntervalLedger usage_ledger(redis);
+    spdlog::info("chf: usage_settlement_mode = {} (ADR-0804)", usage_settlement_mode_value);
     chf::IdempotencyStore idempotency_store(
         redis,
         idempotency_key_ttl_seconds,
@@ -1344,6 +1362,8 @@ int main() {
          &rating_decision_store,
          &ai_quota_sizer,
          &quota_feature_store,
+         &usage_ledger,
+         usage_settlement_mode,
          &chf_instance_id](const sbi_core::http2::Request& req) {
             // TS 33.128 clause 7.19.3.1: the CHF "receives a ChargingDataRequest over the Nchf
             // interface for a target" (ADR-0488).
@@ -1405,6 +1425,24 @@ int main() {
                 }
             }
 
+            // ADR-0804: in sum_of_intervals mode this Update's interval joins the session's running
+            // sum, once per invocationSequenceNumber. A retransmission (the SMF resends a timed-out
+            // Update with the same number and retransmissionIndicator=true; v0.3.2 saw 1,526) is
+            // not added again, and does not shift the quota-feature history a second time either.
+            bool interval_is_new = true;
+            if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
+                interval_is_new = usage_ledger.add_interval(
+                    ref, body->invocationSequenceNumber, chf::sum_used_units(*body));
+                if (!interval_is_new) {
+                    spdlog::info("chf: Update for ChargingDataRef={} repeats "
+                                 "invocationSequenceNumber={} (retransmissionIndicator={}) -- its "
+                                 "usage is already in the session's sum and is not added again",
+                                 ref,
+                                 body->invocationSequenceNumber,
+                                 body->retransmissionIndicator.value_or(false));
+                }
+            }
+
             sbi_gen::ChargingDataResponse_Nchf_ConvergedCharging response{};
             response.invocationTimeStamp =
                 sbi_core::format_rfc3339(std::chrono::system_clock::now());
@@ -1439,7 +1477,7 @@ int main() {
                         body->invocationSequenceNumber,
                         usage,
                         &ai_quota_sizer,
-                        &quota_feature_store,
+                        interval_is_new ? &quota_feature_store : nullptr,
                         sbi_core::parse_rfc3339_to_time_t(body->invocationTimeStamp),
                         // ADR-0303: the request's own attributes, so an offering scoped to a
                         // slice, a UPF, a DNN or a visited PLMN can be matched or skipped.
@@ -1497,6 +1535,8 @@ int main() {
          &balance_client,
          &cdr_writer,
          &cdr_sequence_gap_counter,
+         &usage_ledger,
+         usage_settlement_mode,
          &chf_instance_id](const sbi_core::http2::Request& req) {
             // TS 33.128 clause 7.19.3.1: the CHF "receives a ChargingDataRequest over the Nchf
             // interface for a target" (ADR-0488).
@@ -1550,24 +1590,16 @@ int main() {
                     404, "Not Found", "No active charging data resource " + ref, std::nullopt);
             }
             // ADR-0297: what the consumer actually reported used, summed across every
-            // usedUnitContainer of every rating group in this Release -- the real TS 32.291 figure
-            // that was previously decoded, written to the CDR, and then ignored when charging.
-            double used_volume = 0.0;
-            double used_service_units = 0.0;
-            double used_time = 0.0; // ADR-0304: usedUnitContainer's own `time`, in seconds
-            if (body->multipleUnitUsage.has_value()) {
-                for (const auto& usage : *body->multipleUnitUsage) {
-                    if (!usage.usedUnitContainer.has_value()) {
-                        continue;
-                    }
-                    for (const auto& container : *usage.usedUnitContainer) {
-                        used_volume += static_cast<double>(container.totalVolume.value_or(0));
-                        used_service_units +=
-                            static_cast<double>(container.serviceSpecificUnits.value_or(0));
-                        used_time += static_cast<double>(container.time.value_or(0));
-                    }
-                }
-            }
+            // usedUnitContainer of every rating group -- the real TS 32.291 figure that was
+            // previously decoded, written to the CDR, and then ignored when charging.
+            // ADR-0804: in release_figure mode (the default) that is this Release's figure alone;
+            // in sum_of_intervals mode it is every Update's interval plus this Release's, each
+            // invocationSequenceNumber counted once.
+            const auto settled =
+                chf::settlement_units(usage_settlement_mode, usage_ledger, ref, *body);
+            double used_volume = static_cast<double>(settled.volume);
+            double used_service_units = static_cast<double>(settled.service_units);
+            double used_time = static_cast<double>(settled.time); // ADR-0304, in seconds
             // ADR-0330: unit pooling. When the operator declared an exchange rate on the price
             // this session was sold under, voice seconds and service units are converted into
             // their octet equivalent and drawn against the single volume allowance -- which is
@@ -1622,6 +1654,9 @@ int main() {
                                                  amount_to_debit,
                                                  "Nchf_ConvergedCharging_Release " + ref,
                                                  ref);
+            }
+            if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
+                usage_ledger.erase(ref); // settled: the sum is not needed again (ADR-0804)
             }
 
             // P4.4/ADR-0058: a real, final CDR row for this session -- reserved_cost here is the

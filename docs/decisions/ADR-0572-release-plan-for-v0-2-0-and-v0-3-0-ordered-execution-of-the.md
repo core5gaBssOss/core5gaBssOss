@@ -397,3 +397,8 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the 5G-EIR, ADR-0766. N
 Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next in the agreed order: EIR, AUSF, PCF, one PR each.
 Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined at exit, one NF
 per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
+
+Update 2026-12-14: ADR-0793 option B stage 2 is ADR-0804 (CHF `usage_settlement_mode`, default
+`release_figure`; `sum_of_intervals` pairs with the SMF/UPF `since_last_report` of ADR-0803, PR #223).
+Both switches stay on their defaults until a TESTMASTER run with both flipped shows CDR octets = UPF
+octets and the settled sum matching. Gy CCR-T and CAP settlement were checked and left unchanged.
