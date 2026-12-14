@@ -37,4 +37,14 @@ value unchanged, as before. The handler answers:
   table of TS 29.531 6.2.3.2.3.2. 400 is, with a TS 29.500 cause.
 - **A new TS 29.531 cause:** inventing causes is forbidden.
 
-**Verified** (2026-12-14). Filled in below with the measured results.
+**Verified** (2026-12-14, local Debug build with coverage, `ctest -j1`).
+
+- `ctest -R Nssf` passed 26 of 26, including the new
+  `NssfAuthorization.AnUnappliablePatchIsInvalidMsgFormatAndAnUnknownNfIdIsNotFound` (real nrf
+  and nssf processes).
+- **Fails without the fix:** with main's handler in `nfs/nssf/src/main.cpp`, the new test fails.
+  An existing nfId with an unappliable patch answers 404 RESOURCE_NOT_FOUND. It passes again with
+  the fix.
+- **Not run here:** the full ctest suite; CI runs it.
+- **Build note:** built in a tree that also held the unmerged CAPIF branch (#214 and PR 2). The
+  NSSF does not use CAPIF code.
