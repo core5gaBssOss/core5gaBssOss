@@ -98,6 +98,12 @@ void SctpSocket::close() {
     close_if_open();
 }
 
+void SctpSocket::wake() {
+    if (fd_ >= 0) {
+        ::shutdown(fd_, SHUT_RDWR); // errors ignored, as in close_if_open
+    }
+}
+
 void SctpSocket::bind_and_listen(const std::string& address, std::uint16_t port, int backlog) {
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
