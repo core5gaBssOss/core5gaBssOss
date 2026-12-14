@@ -122,3 +122,61 @@ TEST(NssfAuthorization, NsSelectionConsultsNssaiAvailabilityAndAnswers403WhenNoS
     ASSERT_TRUE(body.contains("nsiInformation")) << resp.body;
     EXPECT_TRUE(body["nsiInformation"].contains("nrfId"));
 }
+
+// ADR-0802, against real nrf + nssf: NSSAIAvailabilityPatch on an existing nfId with a JSON Patch
+// that cannot be applied (a "replace" of a member that does not exist, RFC 6902 4.3) answers 400
+// INVALID_MSG_FORMAT, not 404; an unknown nfId stays 404 RESOURCE_NOT_FOUND (TS 29.531 table
+// 6.2.7.3-1), and an appliable patch answers 200.
+TEST(NssfAuthorization, AnUnappliablePatchIsInvalidMsgFormatAndAnUnknownNfIdIsNotFound) {
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
+    nf_test::SpawnedProcess nssf(NSSF_PATH);
+    ASSERT_GT(nssf.pid(), 0) << "failed to fork nssf";
+
+    const std::string base =
+        "https://127.0.0.1:7801/nnssf-nssaiavailability/v1/nssai-availability/";
+    const std::string nf_id = "00000000-0000-4000-8000-0000000000ac";
+    const nlohmann::json tai = {{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", "000001"}};
+    const auto route = [&](const std::string& method, const std::string& id, nlohmann::json body) {
+        return nf_test::EnforcedRoute{
+            .method = method,
+            .url = base + id,
+            .body = body.dump(),
+            .scope = "nnssf-nssaiavailability",
+            .nf_type = "NSSF",
+        };
+    };
+    const auto put = route(
+        "PUT",
+        nf_id,
+        {{"supportedNssaiAvailabilityData",
+          nlohmann::json::array(
+              {{{"tai", tai}, {"supportedSnssaiList", nlohmann::json::array({{{"sst", 1}}})}}})}});
+    auto client = nf_test::oauth2_test_client();
+    sbi_core::http2::ClientResponse resp;
+    for (int attempt = 0; attempt < 100 && resp.status == 0; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        resp = nf_test::send_to(client, put, "");
+    }
+    const auto token = nf_test::oauth2_test_token(client, put.scope, put.nf_type);
+    resp = nf_test::send_to(client, put, token);
+    ASSERT_EQ(resp.status, 200) << resp.body;
+
+    const auto unappliable =
+        nlohmann::json::array({{{"op", "replace"}, {"path", "/doesNotExist"}, {"value", 1}}});
+    resp = nf_test::send_to(client, route("PATCH", nf_id, unappliable), token);
+    ASSERT_EQ(resp.status, 400) << resp.body;
+    EXPECT_EQ(nlohmann::json::parse(resp.body).value("cause", std::string()), "INVALID_MSG_FORMAT");
+
+    resp = nf_test::send_to(
+        client, route("PATCH", "00000000-0000-4000-8000-0000000000ad", unappliable), token);
+    ASSERT_EQ(resp.status, 404) << resp.body;
+    EXPECT_EQ(nlohmann::json::parse(resp.body).value("cause", std::string()), "RESOURCE_NOT_FOUND");
+
+    const auto appliable = nlohmann::json::array(
+        {{{"op", "replace"},
+          {"path", "/supportedNssaiAvailabilityData/0/supportedSnssaiList/0/sst"},
+          {"value", 2}}});
+    resp = nf_test::send_to(client, route("PATCH", nf_id, appliable), token);
+    ASSERT_EQ(resp.status, 200) << resp.body;
+}
