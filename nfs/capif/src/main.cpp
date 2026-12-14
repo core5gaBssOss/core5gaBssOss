@@ -1238,7 +1238,7 @@ int main() {
                         400,
                         "Bad Request",
                         "api-supported-features may only be present with api-name",
-                        "INVALID_QUERY_PARAM",
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
                         {sbi_core::invalid_query_param("api-supported-features",
                                                        "only with api-name")});
                 }
@@ -1257,7 +1257,7 @@ int main() {
                             "Bad Request",
                             "api-ids excludes every other filter (TS 29.222 table 8.1.2.2.3.1-1 "
                             "NOTE 3)",
-                            "INVALID_QUERY_PARAM",
+                            "OPTIONAL_QUERY_PARAM_INCORRECT",
                             {sbi_core::invalid_query_param("api-ids", "other filters present")});
                     }
                 }
