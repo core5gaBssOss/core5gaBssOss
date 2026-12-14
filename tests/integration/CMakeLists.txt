@@ -754,3 +754,14 @@ target_include_directories(nwdaf_ue_communication_tests PRIVATE ${CMAKE_SOURCE_D
 target_link_libraries(nwdaf_ue_communication_tests PRIVATE sbi_generated sbi_core
     GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nwdaf_ue_communication_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0779: SpawnedProcess's bounded teardown (SIGTERM, wait, SIGKILL, test failure). Its own small
+# binary with a helper child; no NF is spawned. The TIMEOUT bounds the run if the teardown ever
+# goes back to an unbounded wait, which is what the first test would then do.
+add_executable(spawn_guard_test_child spawn_guard_test_child.cpp)
+add_executable(spawn_guard_tests test_spawn_guard.cpp)
+target_link_libraries(spawn_guard_tests PRIVATE GTest::gtest GTest::gtest_main)
+add_dependencies(spawn_guard_tests spawn_guard_test_child)
+target_compile_definitions(spawn_guard_tests PRIVATE
+    SPAWN_GUARD_TEST_CHILD_PATH="$<TARGET_FILE:spawn_guard_test_child>")
+gtest_discover_tests(spawn_guard_tests PROPERTIES TIMEOUT 120)

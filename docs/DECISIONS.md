@@ -661,6 +661,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0762](decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md) Versioned schema migrations and a tested backup and restore for the PostgreSQL stores (v0.4.0 track B11)
 - [0763](decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md) Two NSSF replicas in a kind cluster: the first Kubernetes run (v0.4.0 track A4, step 1)
 - [0759](decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md) The UPF's PFCP sequence number wraps within its three octets
+- [0779](decisions/ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md) A spawned NF that ignores SIGTERM fails the test instead of hanging it
 - [0792](decisions/ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md) The LI MDF2 and MDF3 keepalive wait ends on shutdown, so SIGTERM is not held up for 10 s
 - [0774](decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The ADRF stops and joins its NRF lifecycle thread before it exits
 - [0778](decisions/ADR-0778-the-tsctsf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The TSCTSF stops and joins its NRF lifecycle thread before it exits
