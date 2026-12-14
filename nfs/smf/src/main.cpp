@@ -3039,6 +3039,28 @@ int main() {
                  charging_update_workers,
                  charging_update_queue_bound);
 
+    // ADR-0789: Downlink Data Reports (ADR-0660) run on a second ChargingUpdateQueue, keyed by the
+    // report's CP-SEID, instead of a detached thread each: in order per session, in parallel across
+    // sessions, bounded, and joined when main() returns. Declared after everything the tasks use
+    // (pfcp_peer, dl_refs, sm_contexts, the AMF client), so it is joined before those go. The class
+    // drains its queue when destroyed; a DL report is not worth holding SIGTERM for, so each task
+    // first checks dl_reports_stopping (set by the shutdown signal) and returns at once: on stop
+    // the queued reports are dropped and only the one in flight finishes. A full queue drops the
+    // report (error log and smf_dl_data_reports_dropped_total). Configuration (config/smf.json
+    // `dl_report_workers`, `dl_report_queue_bound`), resource limits rather than 3GPP values.
+    const auto dl_report_workers = std::clamp(config.value("dl_report_workers", 16), 1, 1024);
+    const auto dl_report_queue_bound = std::max(config.value("dl_report_queue_bound", 1024), 1);
+    smf::ChargingUpdateQueue dl_report_queue(static_cast<std::size_t>(dl_report_workers),
+                                             static_cast<std::size_t>(dl_report_queue_bound));
+    std::atomic<bool> dl_reports_stopping{false};
+    sbi_core::on_shutdown_signal([&dl_reports_stopping] { dl_reports_stopping.store(true); });
+    auto dl_reports_dropped_counter = sbi_core::get_meter("smf")->CreateUInt64Counter(
+        "smf_dl_data_reports_dropped_total",
+        "Downlink Data Reports not acted on because the DL report queue was full (ADR-0789)");
+    spdlog::info("smf: downlink data report queue: {} workers, at most {} queued reports each",
+                 dl_report_workers,
+                 dl_report_queue_bound);
+
     // ADR-0050 Stage 3/5: the real handler. Decodes the real Usage Report content, looks the
     // session up, calls a real Nchf_ConvergedCharging_Update, and (Stage 5) if CHF re-authorized a
     // fresh grant, pushes it to UPF via a real Session Modification Request. Acks the Sx Session
@@ -3051,10 +3073,9 @@ int main() {
     // in-line, not on a separate dispatch thread). Session Modification's response can only ever be
     // delivered BY that same receive thread; calling send_request_and_await_response for it
     // directly from here would deadlock the thread against itself. Both calls are therefore handed
-    // off to a detached std::thread. Captured references (pfcp_peer, chf_report_client/oauth,
-    // smf_instance_id) are all main()'s own locals, alive for this process's entire lifetime (it
-    // never terminates, same disclosed simplification as every other NF in this project) -- safe to
-    // capture by reference into a detached thread for that reason, not despite it.
+    // off to a worker: usage reports to charging_update_queue (ADR-0668), Downlink Data Reports to
+    // dl_report_queue (ADR-0789). The references they capture are main()'s locals declared before
+    // those queues, so they outlive the queues' joins when main() returns after SIGTERM (ADR-0353).
     pfcp_peer.set_session_report_handler([&pfcp_peer,
                                           &cp_seid_sessions,
                                           &dl_refs,
@@ -3065,6 +3086,9 @@ int main() {
                                           &self_base_url,
                                           &charging_data_invocation_seq,
                                           &charging_update_queue,
+                                          &dl_report_queue,
+                                          &dl_reports_stopping,
+                                          &dl_reports_dropped_counter,
                                           charging_update_retries,
                                           &chf_report_client,
                                           &chf_report_oauth,
@@ -3104,89 +3128,105 @@ int main() {
                             : nullptr;
         // ADR-0660, TS 23.502 4.2.3.3 steps 2a-3c: a Downlink Data Report. Step 2b, the ack, went
         // out above. The N1N2MessageTransfer and any N4 Session Modification are blocking round
-        // trips, so they run on their own thread (the same deadlock rule as the usage branch).
+        // trips, so they run on dl_report_queue (ADR-0789; the same deadlock rule as the usage
+        // branch).
         const bool has_downlink_data_report =
             smf::dl_paging::downlink_data_report_pdr_ids(ie_bytes).has_value();
         if (has_downlink_data_report) {
-            std::thread([&pfcp_peer,
-                         &dl_refs,
-                         &sm_contexts,
-                         &amf_report_client,
-                         &amf_report_oauth,
-                         &amf_base_url,
-                         &self_base_url,
-                         cp_seid = header.seid]() {
-                using smf::dl_paging::AmfAnswer;
-                using smf::dl_paging::Decision;
-                const auto ref = dl_refs.get(cp_seid);
-                auto ctx = ref.has_value() ? sm_contexts.get(*ref) : std::nullopt;
-                if (!ctx.has_value()) {
-                    spdlog::warn("smf: Downlink Data Report for unknown SEID {:#x} -- ignored",
-                                 cp_seid);
-                    return;
-                }
-                const auto decision = smf::dl_paging::decide(*ctx);
-                if (decision != Decision::kNotifyAmf) {
-                    spdlog::info("smf: Downlink Data Report for smContextRef {}: no "
-                                 "N1N2MessageTransfer ({})",
-                                 *ref,
-                                 decision == Decision::kAlreadyPaging ? "AMF already paging"
-                                 : decision == Decision::kUeUnreachable
-                                     ? "UE unreachable"
-                                     : "user plane not deactivated");
-                    return;
-                }
-                const auto n2_bytes = setup_request_transfer_from(*ctx);
-                if (n2_bytes.empty()) {
-                    spdlog::warn("smf: Downlink Data Report for smContextRef {}: no UPF N3 "
-                                 "F-TEID on record, no N2 SM information to send",
-                                 *ref);
-                    return;
-                }
-                (*ctx)[smf::dl_paging::kPagingPendingKey] = true;
-                sm_contexts.update(*ref, *ctx);
-                const auto answer = request_paging_via_amf(amf_report_client,
-                                                           amf_report_oauth,
-                                                           amf_base_url,
-                                                           self_base_url,
-                                                           *ref,
-                                                           *ctx,
-                                                           n2_bytes);
-                auto now = sm_contexts.get(*ref);
-                if (!now.has_value()) {
-                    return;
-                }
-                switch (answer) {
-                    case AmfAnswer::kAccepted:
-                        spdlog::info("smf: downlink data for smContextRef {}: the AMF is reaching "
-                                     "the UE",
+            const bool dl_queued = dl_report_queue.enqueue(
+                std::to_string(header.seid),
+                [&pfcp_peer,
+                 &dl_refs,
+                 &sm_contexts,
+                 &amf_report_client,
+                 &amf_report_oauth,
+                 &amf_base_url,
+                 &self_base_url,
+                 &dl_reports_stopping,
+                 cp_seid = header.seid]() {
+                    if (dl_reports_stopping.load()) {
+                        return; // ADR-0789: shutting down -- a queued report is dropped
+                    }
+                    using smf::dl_paging::AmfAnswer;
+                    using smf::dl_paging::Decision;
+                    const auto ref = dl_refs.get(cp_seid);
+                    auto ctx = ref.has_value() ? sm_contexts.get(*ref) : std::nullopt;
+                    if (!ctx.has_value()) {
+                        spdlog::warn("smf: Downlink Data Report for unknown SEID {:#x} -- ignored",
+                                     cp_seid);
+                        return;
+                    }
+                    const auto decision = smf::dl_paging::decide(*ctx);
+                    if (decision != Decision::kNotifyAmf) {
+                        spdlog::info("smf: Downlink Data Report for smContextRef {}: no "
+                                     "N1N2MessageTransfer ({})",
+                                     *ref,
+                                     decision == Decision::kAlreadyPaging ? "AMF already paging"
+                                     : decision == Decision::kUeUnreachable
+                                         ? "UE unreachable"
+                                         : "user plane not deactivated");
+                        return;
+                    }
+                    const auto n2_bytes = setup_request_transfer_from(*ctx);
+                    if (n2_bytes.empty()) {
+                        spdlog::warn("smf: Downlink Data Report for smContextRef {}: no UPF N3 "
+                                     "F-TEID on record, no N2 SM information to send",
                                      *ref);
                         return;
-                    case AmfAnswer::kUnreachable:
-                        // Step 3c: stop buffering and discard the buffered data.
-                        (*now)[smf::dl_paging::kPagingPendingKey] = false;
-                        (*now)[smf::dl_paging::kUeUnreachableKey] = true;
-                        sm_contexts.update(*ref, *now);
-                        if (!send_n4_modification(
-                                pfcp_peer,
-                                *now,
-                                smf::dl_paging::build_discard_ies(),
-                                "Session Modification (UE unreachable, discard)")) {
-                            spdlog::warn("smf: UPF did not accept discarding the buffered data for "
-                                         "smContextRef {}",
-                                         *ref);
-                        }
+                    }
+                    (*ctx)[smf::dl_paging::kPagingPendingKey] = true;
+                    sm_contexts.update(*ref, *ctx);
+                    const auto answer = request_paging_via_amf(amf_report_client,
+                                                               amf_report_oauth,
+                                                               amf_base_url,
+                                                               self_base_url,
+                                                               *ref,
+                                                               *ctx,
+                                                               n2_bytes);
+                    auto now = sm_contexts.get(*ref);
+                    if (!now.has_value()) {
                         return;
-                    case AmfAnswer::kTemporary:
-                    case AmfAnswer::kFailed:
-                        (*now)[smf::dl_paging::kPagingPendingKey] = false;
-                        sm_contexts.update(*ref, *now);
-                        spdlog::warn("smf: downlink-data N1N2MessageTransfer for smContextRef {} "
-                                     "not accepted; buffering stays on",
-                                     *ref);
-                        return;
-                }
-            }).detach();
+                    }
+                    switch (answer) {
+                        case AmfAnswer::kAccepted:
+                            spdlog::info(
+                                "smf: downlink data for smContextRef {}: the AMF is reaching "
+                                "the UE",
+                                *ref);
+                            return;
+                        case AmfAnswer::kUnreachable:
+                            // Step 3c: stop buffering and discard the buffered data.
+                            (*now)[smf::dl_paging::kPagingPendingKey] = false;
+                            (*now)[smf::dl_paging::kUeUnreachableKey] = true;
+                            sm_contexts.update(*ref, *now);
+                            if (!send_n4_modification(
+                                    pfcp_peer,
+                                    *now,
+                                    smf::dl_paging::build_discard_ies(),
+                                    "Session Modification (UE unreachable, discard)")) {
+                                spdlog::warn(
+                                    "smf: UPF did not accept discarding the buffered data for "
+                                    "smContextRef {}",
+                                    *ref);
+                            }
+                            return;
+                        case AmfAnswer::kTemporary:
+                        case AmfAnswer::kFailed:
+                            (*now)[smf::dl_paging::kPagingPendingKey] = false;
+                            sm_contexts.update(*ref, *now);
+                            spdlog::warn(
+                                "smf: downlink-data N1N2MessageTransfer for smContextRef {} "
+                                "not accepted; buffering stays on",
+                                *ref);
+                            return;
+                    }
+                });
+            if (!dl_queued) {
+                dl_reports_dropped_counter->Add(1);
+                spdlog::error("smf: downlink data report queue full, Downlink Data Report for "
+                              "SEID {:#x} not acted on (no N1N2MessageTransfer)",
+                              header.seid);
+            }
         }
         if (report_type_ie == nullptr ||
             !pfcp_core::decode_report_type_has_usage_report(report_type_ie->value) ||

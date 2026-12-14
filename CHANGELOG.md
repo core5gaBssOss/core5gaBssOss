@@ -123,6 +123,11 @@ PFCP requests when this version was set.
 - **The CHF stops and joins its NRF lifecycle, catalog snapshot refresh and CDR retention threads
   before it exits** ([ADR-0786](docs/decisions/ADR-0786-the-chf-stops-and-joins-its-nrf-lifecycle-catalog-snapshot.md)). They were detached and never ended; their
   waits now end on shutdown. The ADR-0353 CDR flush still runs first.
+- **The SMF handles Downlink Data Reports on a bounded queue joined at exit** ([ADR-0789](docs/decisions/ADR-0789-the-smf-handles-downlink-data-reports-on-a-bounded-joined.md)),
+  not a detached thread per report that could outlive `main()`'s objects after SIGTERM. New keys
+  `dl_report_workers` (16) and `dl_report_queue_bound` (1024); a full queue logs, counts
+  (`smf_dl_data_reports_dropped_total`) and drops the report; on stop, queued reports are dropped and
+  the one in flight finishes.
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit

@@ -687,6 +687,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0782](decisions/ADR-0782-the-nwdaf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The NWDAF stops and joins its NRF lifecycle thread before it exits
 - [0788](decisions/ADR-0788-the-smf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The SMF stops and joins its NRF lifecycle thread before it exits
 - [0786](decisions/ADR-0786-the-chf-stops-and-joins-its-nrf-lifecycle-catalog-snapshot.md) The CHF stops and joins its NRF lifecycle, catalog snapshot refresh and CDR retention threads before it exits
+- [0789](decisions/ADR-0789-the-smf-handles-downlink-data-reports-on-a-bounded-joined.md) The SMF handles Downlink Data Reports on a bounded, joined queue instead of a detached thread each
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
