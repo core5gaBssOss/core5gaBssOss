@@ -375,3 +375,5 @@ sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF st
 readiness probes, and a multi-node run.
 
 Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next in the agreed order: EIR, AUSF, PCF, one PR each.
+Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined at exit, one NF
+per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
