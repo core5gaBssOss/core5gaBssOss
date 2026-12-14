@@ -675,7 +675,8 @@
   "ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md",
   "ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md",
-  "ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
+  "ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
  ],
  "split_commit": "0530e4f"
 }
