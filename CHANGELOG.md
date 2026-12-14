@@ -46,6 +46,9 @@ PFCP requests when this version was set.
 
 ### Fixed
 
+- **ADRF stops and joins its NRF lifecycle thread before it exits** ([ADR-0774](docs/decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the ADRF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No ADRF crash had been observed.
 - **TSCTSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0778](docs/decisions/ADR-0778-the-tsctsf-stops-and-joins-its-nrf-lifecycle-thread-before.md)).
   The same change as the UDR's (ADR-0757), for the TSCTSF: a `std::jthread` whose registration
   retries and heartbeats end on a stop request (it has no NRF probe loop). No TSCTSF crash had been
