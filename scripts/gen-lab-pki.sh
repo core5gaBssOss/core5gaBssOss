@@ -161,14 +161,51 @@ if has_nf aanf; then
     fi
 fi
 
+# ADR-0794: the CAPIF core function. Its own CA (TS 33.122 6.1 steps 4-5: the CCF issues each API
+# invoker's and each API provider domain function's client certificate), kept apart from the lab
+# root so that a CCF-issued certificate is never an SBI NF certificate; the bundle its mutual-TLS
+# listener verifies clients against (the lab root and the CCF CA); the key that seals each stored
+# regSec; and a lab credential issuer, the ES256 key pair whose tokens the CCF accepts as an
+# onboarding credential and as regSec (tools/capif/mint_credential.py mints one).
+if has_nf capif; then
+    echo "== CAPIF CCF CA, trust bundle, regSec key, lab credential issuer =="
+    CCF_CA_DIR="${CERTS_DIR}/capif-ca"
+    mkdir -p "${CCF_CA_DIR}" "${CERTS_DIR}/capif-issuer"
+    if [ ! -f "${CCF_CA_DIR}/ca.key" ]; then
+        (umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out "${CCF_CA_DIR}/ca.key")
+        openssl req -x509 -new -key "${CCF_CA_DIR}/ca.key" \
+            -days 365 -sha256 \
+            -subj "/O=5gc-r19 Lab/CN=5gc-r19 Lab CAPIF CCF CA" \
+            -addext "basicConstraints=critical,CA:true,pathlen:0" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign" \
+            -out "${CCF_CA_DIR}/ca.crt"
+        echo "  generated ${CCF_CA_DIR}/ca.{key,crt}"
+    else
+        echo "  ${CCF_CA_DIR}/ca.key already exists, reusing"
+    fi
+    cat "${CERTS_DIR}/ca/ca.crt" "${CCF_CA_DIR}/ca.crt" > "${CERTS_DIR}/capif/trust-bundle.pem"
+    if [ ! -f "${CERTS_DIR}/capif/regsec.kek" ]; then
+        (umask 027 && openssl rand -hex 32 > "${CERTS_DIR}/capif/regsec.kek")
+        echo "  generated ${CERTS_DIR}/capif/regsec.kek"
+    fi
+    if [ ! -f "${CERTS_DIR}/capif-issuer/private.pem" ]; then
+        (umask 077 && openssl ecparam -name prime256v1 -genkey -noout \
+            -out "${CERTS_DIR}/capif-issuer/private.pem")
+        openssl ec -in "${CERTS_DIR}/capif-issuer/private.pem" -pubout \
+            -out "${CERTS_DIR}/capif-issuer/public.pem" 2>/dev/null
+        echo "  generated ${CERTS_DIR}/capif-issuer/{private,public}.pem"
+    fi
+fi
+
 # ADR-0514: one Valkey ACL user per NF that uses the lab's single-node Valkey, each with its own
 # random password (certs/<nf>/valkey.password, read via the NF's redis_password_file). The ACL
 # file holds only SHA-256 hashes, so it is world-readable for the Valkey image's non-root user.
 # The default (unauthenticated) user is off, so an NF without its credentials fails at its startup
-# PING (nf_config::connect_redis_or_die), not at its first command. The AAnF's user is
-# confined to its own keys; every other user is kept to logical database 0 (no SELECT, MOVE,
-# COPY, SWAPDB) while the AAnF's contexts are in database 1, so no other NF can read them.
-VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf)
+# PING (nf_config::connect_redis_or_die), not at its first command. The AAnF's and the CCF's
+# users are confined to their own keys; every other user is kept to logical database 0 (no
+# SELECT, MOVE, COPY, SWAPDB) while the AAnF's contexts are in database 1 and the CCF's resources
+# in database 2 (ADR-0794), so no other NF can read them.
+VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif)
 # users.acl is rewritten whole, so it lists every Valkey NF named in this run AND every one that
 # already has a password from an earlier run: `gen-lab-pki.sh aanf` must not drop the AMF's user.
 valkey_users=()
@@ -187,8 +224,9 @@ if [ ${#valkey_users[@]} -gt 0 ]; then
             (umask 027 && openssl rand -hex 32 > "${pw_file}")
         fi
         hash="$(tr -d '\n' < "${pw_file}" | openssl dgst -sha256 -r | cut -d' ' -f1)"
-        if [ "${nf}" = "aanf" ]; then
-            rules="resetkeys ~aanf:* resetchannels +@all -@admin -@dangerous"
+        if [ "${nf}" = "aanf" ] || [ "${nf}" = "capif" ]; then
+            # Confined to its own keys (the CCF's in logical database 2, ADR-0794).
+            rules="resetkeys ~${nf}:* resetchannels +@all -@admin -@dangerous"
         else
             rules="resetkeys ~* resetchannels +@all -@admin -@dangerous -select -move -copy"
         fi

@@ -53,6 +53,9 @@ add_executable(integration_tests
     test_lmf_authorization.cpp
     test_lmf_shutdown.cpp
     test_nssf_authorization.cpp
+    test_smf_shutdown.cpp
+    test_nrf_shutdown.cpp
+    test_amf_shutdown.cpp
     test_upf_shutdown.cpp
     test_adrf_shutdown.cpp
     test_tsctsf_shutdown.cpp
@@ -75,8 +78,10 @@ add_executable(integration_tests
     test_smf_amf_authorization.cpp
     test_nef_authorization.cpp
     test_nef_shutdown.cpp
+    test_nef_uas_uuaa.cpp
     test_nrf_authorization.cpp
     test_nrf_invalid_params.cpp
+    test_nrf_aiot_discovery_e2e.cpp
     test_chf_nwdaf_adrf_authorization.cpp
     test_scp_authorization.cpp
     test_scp_shutdown.cpp
@@ -461,6 +466,18 @@ target_compile_definitions(li_udm_e2e_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(li_udm_e2e_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0800: the UDR's shared PostgreSQL pool, through the real nrf + udr processes and the
+# UDR's real database (pg_stat_activity). Its own binary, so it builds without integration_tests.
+add_executable(udr_db_pool_integration_tests test_udr_db_pool.cpp)
+target_link_libraries(udr_db_pool_integration_tests PRIVATE
+    libpqxx::pqxx sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+add_dependencies(udr_db_pool_integration_tests nrf udr)
+target_compile_definitions(udr_db_pool_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(udr_db_pool_integration_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0486: the SMSF's MO SMS handling + LI IRI-POI through the real smsf process and a real nrf;
 # the AMF is an in-process HTTP/2 stand-in recording N1N2MessageTransfer (the AMF's own SMS relay
 # is increment 3).
@@ -573,7 +590,8 @@ gtest_discover_tests(li_cc_chain_integration_tests)
 # ADR-0477: NRF discovery authorization filter (allowedNfTypes/Plmns/Nssais); ADR-0574: NFUpdate /
 # UpdateSubscription checks and the registry's atomic update. Pure logic, no ports.
 add_executable(nrf_discovery_authz_tests test_nrf_discovery_authz.cpp test_nrf_token_authz.cpp
-    test_nrf_nf_update.cpp
+    test_nrf_nf_update.cpp test_nrf_aiot_discovery.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/aiot_discovery.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/discovery_authz.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/token_authz.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/nf_update.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp)
 target_include_directories(nrf_discovery_authz_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nrf/src)
@@ -603,6 +621,13 @@ add_executable(sbi_tls_min_version_tests test_sbi_tls_min_version.cpp)
 target_link_libraries(sbi_tls_min_version_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
 target_compile_definitions(sbi_tls_min_version_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_tls_min_version_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0794: TlsConfig::require_client_cert (default mTLS unchanged; opt-out for the CCF onboarding
+# listener). In-process server on an ephemeral port; no NF processes.
+add_executable(sbi_tls_client_cert_optional_tests test_sbi_tls_client_cert_optional.cpp)
+target_link_libraries(sbi_tls_client_cert_optional_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(sbi_tls_client_cert_optional_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(sbi_tls_client_cert_optional_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0667: the SBI HTTP/2 server under concurrent streams on one TLS connection. In-process server
 # on an ephemeral port; no NF processes.
@@ -769,3 +794,24 @@ add_dependencies(spawn_guard_tests spawn_guard_test_child)
 target_compile_definitions(spawn_guard_tests PRIVATE
     SPAWN_GUARD_TEST_CHILD_PATH="$<TARGET_FILE:spawn_guard_test_child>")
 gtest_discover_tests(spawn_guard_tests PROPERTIES TIMEOUT 120)
+# ADR-0794: the CAPIF core function, PR 1 (Provider and Invoker Management) -- a real capif process
+# over TLS 1.3 HTTP/2. Needs Valkey (CAPIF_REDIS_URL) and scripts/gen-lab-pki.sh capif.
+add_executable(capif_integration_tests test_capif.cpp)
+target_link_libraries(capif_integration_tests PRIVATE sbi_core OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
+add_dependencies(capif_integration_tests capif)
+target_compile_definitions(capif_integration_tests PRIVATE
+    CAPIF_PATH="$<TARGET_FILE:capif>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(capif_integration_tests PROPERTIES TIMEOUT 120)
+# ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
+# (TS29255). Pure logic, no ports.
+add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)
+target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
+target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
+# ADR-0803: the SMF's usage reporting arithmetic (header-only nfs/smf/src/usage_reporting.hpp).
+# Its own small target: pure logic, no ports, no generated code.
+add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
+target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
+gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)

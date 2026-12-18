@@ -2243,6 +2243,20 @@ int main() {
     const auto sbi_port = nf_config::require<unsigned short>(config, "port");
     const auto advertised_ipv4_setting =
         nf_config::require<std::string>(config, "advertised_ipv4", "UPF_ADVERTISED_IPV4");
+    // ADR-0803 (ADR-0793 option B, stage 1): what Usage Reports carry. "cumulative" (default, the
+    // ADR-0071 behaviour) or "since_last_report" (TS 29.244 V19.6.0 5.2.2.3.1). Must match the
+    // SMF's own usage_reporting_mode, and may only be switched together with the CHF settlement
+    // change (ADR-0793 stage 2): until then the CHF settles a session on its Release alone.
+    const auto usage_reporting_mode_text =
+        nf_config::optional<std::string>(config, "usage_reporting_mode", "UPF_USAGE_REPORTING_MODE")
+            .value_or("cumulative");
+    const auto usage_reporting_mode = upf::usage::parse_reporting_mode(usage_reporting_mode_text);
+    if (!usage_reporting_mode.has_value()) {
+        spdlog::critical("upf: FATAL: usage_reporting_mode \"{}\" is neither \"cumulative\" nor "
+                         "\"since_last_report\" -- exiting",
+                         usage_reporting_mode_text);
+        return 1;
+    }
 
     sbi_core::init_logging("upf");
     sbi_core::init_tracing("upf");
@@ -2409,6 +2423,8 @@ int main() {
             }
         });
     if (datapath.has_value()) {
+        datapath->set_reporting_mode(*usage_reporting_mode); // ADR-0803
+        spdlog::info("upf: usage reporting mode {}", usage_reporting_mode_text);
         // ADR-0745: an SDF URR's threshold or quota crossing, reported with its own URR ID.
         datapath->set_sdf_usage_report_handler(
             [&send_usage_report](std::uint32_t teid, const upf::sdf::Crossing& crossing) {

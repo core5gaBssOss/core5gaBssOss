@@ -1792,7 +1792,8 @@
    ],
    "glyph": "api",
    "color": "#7c3aed",
-   "planned": true
+   "chip": "4 APIs",
+   "source": "nfs/capif"
   },
   {
    "id": "pin",

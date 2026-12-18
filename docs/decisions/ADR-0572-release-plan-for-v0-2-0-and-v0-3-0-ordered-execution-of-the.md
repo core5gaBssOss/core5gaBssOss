@@ -374,6 +374,11 @@ kill (45/45 requests 200). The deleted instance stayed discoverable for 33.5 s, 
 sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF state externalised,
 readiness probes, and a multi-node run.
 
+Update 2026-12-13: ADR-0795 records network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) as its own pipeline track with a README status row; not in v0.3.x scope.
+Update 2026-12-13: ADR-0793 (Proposed) records that the UPF reports cumulative usage where TS 29.244 5.2.2.3.1 and TS 32.255 5.2.1.2.1 want counts since the last report, with two options for the maintainer. It decides the SMF queue-full recovery design (ADR-0791, held).
+Update 2026-12-13: the ADR-0757 follow-up continues with the SMF, ADR-0788 (NRF lifecycle only). The SMF's Downlink Data Report thread moves to a joined queue separately (ADR-0789); the CHF's threads are ADR-0786.
+Update 2026-12-13: ADR-0787 -- the NRF's heartbeat-expiry sweeper is stopped and joined at exit (ADR-0757 follow-up); its interval becomes the `heartbeat_sweep_interval_seconds` key.
+Update 2026-12-13: the ADR-0757 follow-up continues with the AMF, ADR-0785. This is the last NF of the fifth agreed batch (SCP, UPF, AMF); the CHF and SMF follow with their other threads.
 Update 2026-12-13: the ADR-0757 follow-up continues with the UPF, ADR-0784. The fifth agreed batch is SCP, UPF and AMF; the CHF and SMF follow with their other threads.
 Update 2026-12-13: the ADR-0757 follow-up continues with the SCP, ADR-0783. The fifth agreed batch is SCP, UPF and AMF; the CHF and SMF follow with their other threads.
 Update 2026-12-13: the ADR-0757 follow-up continues with the AAnF, ADR-0780. The fourth agreed batch is AAnF, MFAF and NWDAF; the SCP, UPF and AMF follow as the fifth.
@@ -398,6 +403,12 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next
 Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined at exit, one NF
 per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
 
+Update 2026-12-14: ADR-0799 moves 57 integration-test readiness waits onto the ADR-0617 scaled deadline (start-up flake "never became reachable").
+Update 2026-12-13: ADR-0797, first Ambient IoT step: the NRF discovers AIOTFs by `aiot-area-ids` (JSON array per TS 29.501 5.3.13; an AIOTF must serve all listed areas). `aiot-device-id` (ADM) is the next NRF step.
+Update 2026-12-14: ADR-0794 (Proposed) is CAPIF PR 1 of 3 (ADR-0544 track): the CAPIF core function with API Provider Management and API Invoker Management.
+Update 2026-12-14: ADR-0800, the UDR's stores share one bounded PostgreSQL pool (start-up-flake fix 2; fix 1 is ADR-0799).
+Update 2026-12-14: ADR-0798, first UAS step: the NEF relays UUAA to the USS over `Naf_Authentication` (TS29255 now generated) and the USS's notifications back to the consumer; a USS test double serves `Naf_Authentication` in tests. Next: the UAE server (TS29257), then AMF and UDM UAV fields.
+Update 2026-12-14: ADR-0793 option B stage 1 (UPF and SMF report and forward usage since the last report, behind `usage_reporting_mode`, default cumulative), ADR-0803, open PR. Stage 2 (CHF settles on the sum of intervals) is next; the switch is flipped only with it.
 Update 2026-12-14: ADR-0793 option B stage 2 is ADR-0804 (CHF `usage_settlement_mode`, default
 `release_figure`; `sum_of_intervals` pairs with the SMF/UPF `since_last_report` of ADR-0803, PR #223).
 Both switches stay on their defaults until a TESTMASTER run with both flipped shows CDR octets = UPF
