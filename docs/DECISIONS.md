@@ -697,6 +697,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0798](decisions/ADR-0798-uuaa-relayed-by-the-nef-to-the-uss-over-naf-authentication.md) UUAA relayed by the NEF to the USS over Naf_Authentication, with a USS test double (UAS first step)
 - [0781](decisions/ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The MFAF stops and joins its NRF lifecycle thread before it exits
 - [0782](decisions/ADR-0782-the-nwdaf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The NWDAF stops and joins its NRF lifecycle thread before it exits
+- [0786](decisions/ADR-0786-the-chf-stops-and-joins-its-nrf-lifecycle-catalog-snapshot.md) The CHF stops and joins its NRF lifecycle, catalog snapshot refresh and CDR retention threads before it exits
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
