@@ -31,7 +31,9 @@
 #include "TS29222_CAPIF_API_Provider_Management_API.hpp"
 #include "TS29222_CAPIF_Discover_Service_API.hpp"
 #include "TS29222_CAPIF_Events_API.hpp"
-#include "TS29222_CAPIF_Publish_Service_API.hpp"
+// The Publish Service and Security APIs reference each other, so sbi-codegen emits them as one
+// group header since PR 3 generates the Security API.
+#include "TS29222_CAPIF_Publish_Service_API_grp.hpp"
 #include "capif_events.hpp"
 #include "capif_logic.hpp"
 #include "capif_security.hpp"
