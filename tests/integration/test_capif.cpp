@@ -520,10 +520,14 @@ TEST_F(CapifCcf, PublishDiscoverAndOnboardAgainstPublishedServiceApis) {
     ASSERT_EQ(by_id.status, 200) << by_id.body;
     EXPECT_EQ(body_of(by_id)["serviceAPIDescriptions"].size(), 1U);
     EXPECT_EQ(body_of(by_id).value("suppFeat", ""), "20");
-    EXPECT_EQ(
-        send(inv_client, "GET", disc + "&supported-features=20&api-ids=" + api_id + "&api-cat=pfd")
-            .status,
-        400);
+    // NOTE 3, and api-supported-features without api-name: 400 OPTIONAL_QUERY_PARAM_INCORRECT
+    // (TS 29.500 table 5.2.7.2-1; user decision, ADR-0794 PR 2).
+    for (const std::string& q : {disc + "&supported-features=20&api-ids=" + api_id + "&api-cat=pfd",
+                                 disc + "&supported-features=1&api-supported-features=1"}) {
+        const auto bad = send(inv_client, "GET", q);
+        EXPECT_EQ(bad.status, 400) << q;
+        EXPECT_EQ(body_of(bad).value("cause", ""), "OPTIONAL_QUERY_PARAM_INCORRECT") << bad.body;
+    }
 
     // Unpublish, then publish again and deregister the domain: the API goes with it (E4).
     EXPECT_EQ(send(amf_client, "DELETE", url).status, 403);

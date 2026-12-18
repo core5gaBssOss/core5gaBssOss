@@ -236,10 +236,10 @@ the code implements (a):
   - The base filters are api-name, api-version, comm-type (matched on resources and custom
     operations), protocol, aef-id, data-format and api-cat.
   - api-supported-features applies only when ApiSupportedFeatureQuery is negotiated, and only
-    together with api-name; otherwise 400 INVALID_QUERY_PARAM.
+    together with api-name; otherwise 400 OPTIONAL_QUERY_PARAM_INCORRECT.
   - api-ids applies only when MultiStepDiscovery is negotiated. Per NOTE 3, every other query
     parameter except supported-features and api-invoker-id must be absent; otherwise 400
-    INVALID_QUERY_PARAM.
+    OPTIONAL_QUERY_PARAM_INCORRECT.
 - **E6, PATCH body:** ServiceAPIDescriptionPatch as merge-patch. "apiId" and the negotiated
   "supportedFeatures" stay those of the resource, and a PUT that changes "apiId" is 400.
 
@@ -290,3 +290,8 @@ Disclosed for PR 2:
   Valkey by an aborted run.
 - **Not run here:** the full ctest suite, the image build, and a compose or Kubernetes
   deployment.
+- **Cause for the two discovery query-parameter checks (user decision, 2026-12-14):** api-ids sent
+  with another filter, and api-supported-features sent without api-name, answer 400
+  OPTIONAL_QUERY_PARAM_INCORRECT: an optional query parameter with a semantically incorrect value
+  (TS 29.500 V19.7.1 table 5.2.7.2-1). E5 had proposed MANDATORY_IE_INCORRECT, which is for body
+  IEs, and the first PR 2 commit used INVALID_QUERY_PARAM, which is for an unsupported parameter.
