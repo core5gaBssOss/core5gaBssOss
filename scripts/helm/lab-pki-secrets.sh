@@ -10,7 +10,8 @@
 #   kakma.kek           (aanf only) seals KAKMA at rest  -> aanf/kakma.kek        (ADR-0514)
 #   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
 #   capif-ca.crt / capif-ca.key -> capif-ca/ca.{crt,key} (the CA that signs API invoker and API
-#   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem
+#   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem,
+#   capif-token-private.pem -> capif-token/private.pem (signs CAPIF access tokens, PR 3)
 # plus, when any Valkey NF is listed, the Secret "valkey-users-acl" (users.acl) for the cluster's
 # Valkey, which must run with `--aclfile` or every Valkey NF fails WRONGPASS at start (ADR-0571).
 # Certificates come from scripts/gen-lab-pki.sh (generated into certs/ if missing, CA reused), so
@@ -74,7 +75,7 @@ EOF
     fi
     if [ "${nf}" = "capif" ]; then
         for f in capif/trust-bundle.pem capif/regsec.kek capif-ca/ca.crt capif-ca/ca.key \
-            capif-issuer/public.pem; do
+            capif-issuer/public.pem capif-token/private.pem; do
             need "${CERTS_DIR}/${f}"
         done
         echo "  trust-bundle.pem: $(b64 "${CERTS_DIR}/capif/trust-bundle.pem")"
@@ -82,6 +83,7 @@ EOF
         echo "  capif-ca.crt: $(b64 "${CERTS_DIR}/capif-ca/ca.crt")"
         echo "  capif-ca.key: $(b64 "${CERTS_DIR}/capif-ca/ca.key")"
         echo "  capif-issuer-public.pem: $(b64 "${CERTS_DIR}/capif-issuer/public.pem")"
+        echo "  capif-token-private.pem: $(b64 "${CERTS_DIR}/capif-token/private.pem")"
     fi
 done
 
