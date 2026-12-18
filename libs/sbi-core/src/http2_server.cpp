@@ -245,7 +245,8 @@ public:
 
 private:
     // Reads the verified peer certificate once per connection (every stream on it shares the same
-    // TLS identity). verify_fail_if_no_peer_cert means a completed handshake always has one.
+    // TLS identity). verify_fail_if_no_peer_cert means a completed handshake always has one, except
+    // on a listener with TlsConfig::require_client_cert == false (ADR-0794), which has none.
     void capture_peer_identity() {
         // ADR-0493: exported keying material (empty context: use_context=1 with a zero-length
         // context, the RFC 8446 7.5 / RFC 5705 meaning of "the empty string").
@@ -866,9 +867,15 @@ boost::asio::ssl::context make_server_ssl_context(const TlsConfig& tls) {
     }
 
     // mTLS: require a client certificate and verify it against the CA above. No anonymous/
-    // unauthenticated clients accepted -- see docs/DECISIONS.md ADR-0011.
-    ctx.set_verify_mode(boost::asio::ssl::verify_peer |
-                        boost::asio::ssl::verify_fail_if_no_peer_cert);
+    // unauthenticated clients accepted -- see docs/DECISIONS.md ADR-0011. The one exception is an
+    // explicit opt-out for an API whose specification mandates server-only TLS (ADR-0794, the
+    // CCF's onboarding listener): no certificate is requested, so none is verified or captured.
+    if (tls.require_client_cert) {
+        ctx.set_verify_mode(boost::asio::ssl::verify_peer |
+                            boost::asio::ssl::verify_fail_if_no_peer_cert);
+    } else {
+        ctx.set_verify_mode(boost::asio::ssl::verify_none);
+    }
     if (tls.verify) {
         ctx.set_verify_callback(
             [verify = tls.verify](bool preverified, boost::asio::ssl::verify_context& vc) {

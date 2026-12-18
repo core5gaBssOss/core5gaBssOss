@@ -76,6 +76,11 @@
     "charging_update_retries": {
       "type": "integer"
     },
+    "usage_reporting_mode": {
+      "type": "string",
+      "x-env-override": "SMF_USAGE_REPORTING_MODE",
+      "x-cpp-type": "std::string"
+    },
     "ue_ipv4_pools": {
       "type": "object",
       "additionalProperties": false,

@@ -35,16 +35,16 @@ sbi_core::http2::Client make_client() {
 }
 
 bool wait_reachable(sbi_core::http2::Client& client, const std::string& url, int max_attempts) {
-    for (int attempt = 0; attempt < max_attempts; ++attempt) {
-        sbi_core::http2::ClientRequest req;
-        req.method = "GET";
-        req.url = url;
-        if (client.send(req).has_value()) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-    return false;
+    // Readiness bound: max_attempts x 100 ms, scaled for sanitizer builds (ADR-0617) by
+    // nf_test::wait_until_ready, so ASan/TSan start-up is not reported as 'never became reachable'.
+    return nf_test::wait_until_ready(
+        [&] {
+            sbi_core::http2::ClientRequest req;
+            req.method = "GET";
+            req.url = url;
+            return client.send(req).has_value();
+        },
+        std::chrono::milliseconds(100) * max_attempts);
 }
 
 std::string fetch_token(sbi_core::http2::Client& client, const std::string& scope) {
@@ -216,13 +216,15 @@ TEST(NefAuthenticationIntegration, UAVAuthenticationReturnsRealHonest403NoBacken
     req.body = req_body.dump();
     auto resp = client.send(req);
     ASSERT_TRUE(resp.has_value());
-    // Real, disclosed gap (ADR-0208): no real UAS-NF/USS authentication backend exists in this
-    // build; 403 UAVAuthFailure is the honest, real-spec-documented response, not a fabricated
-    // 200 success.
+    // ADR-0208 answered every request with a fixed 403. ADR-0798: the NEF relays to the USS, but
+    // the shipped config/nef.json names no USS (uss_base_urls {}, no default), so a request is
+    // still a 403 UAVAuthFailure -- now SERVICE_NOT_ALLOWED, and no USS is contacted. The relay
+    // itself is tested in test_nef_uas_uuaa.cpp.
     EXPECT_EQ(resp->status, 403) << resp->body;
     if (resp->status == 403) {
         const auto failure = json::parse(resp->body);
         EXPECT_EQ(failure.at("error").at("status"), 403);
+        EXPECT_EQ(failure.at("error").value("cause", ""), "SERVICE_NOT_ALLOWED");
     }
 }
 
