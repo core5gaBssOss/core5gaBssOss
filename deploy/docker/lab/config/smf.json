@@ -16,6 +16,7 @@
   "charging_update_queue_bound": 65536,
   "charging_update_retries": 3,
   "usage_reporting_mode": "cumulative",
+  "usage_inactivity_detection_time_s": 2,
   "ue_ipv4_pools": {
     "internet": "10.45.0.0/16",
     "ims": "10.46.0.0/16"

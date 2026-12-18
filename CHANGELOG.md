@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Per-minute voice charging: UPF duration measurement and `usedUnitContainer.time` from the SMF** ([ADR-0806](docs/decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md)). The UPF measures duration for URRs with Measurement Method DURAT (TS 29.244 5.2.2.2.1, Inactivity Detection Time, Time Threshold/Quota, Duration Measurement); the SMF arms it from the CHF `grantedUnit.time` and reports `usedUnitContainer.time`. New SMF key `usage_inactivity_detection_time_s` (default 2). Stacked on ADR-0803.
 - **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
 
 ### Fixed

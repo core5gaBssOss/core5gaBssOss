@@ -673,7 +673,8 @@
   "ADR-0777-the-lmf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0778-the-tsctsf-stops-and-joins-its-nrf-lifecycle-thread-before.md",
   "ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
-  "ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md"
+  "ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md",
+  "ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md"
  ],
  "split_commit": "0530e4f"
 }
