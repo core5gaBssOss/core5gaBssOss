@@ -10,6 +10,58 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) recorded as its own pipeline track with a README status row (ADR-0795); no code yet.
+### Fixed
+
+- **Integration tests wait for NF start-up on the sanitizer-scaled deadline** ([ADR-0799](docs/decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md)). 57 test files used an unscaled 100 ms x attempts loop; CI kept reporting "never became reachable" under ASan/TSan.
+- **ADRF stops and joins its NRF lifecycle thread before it exits** ([ADR-0774](docs/decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the ADRF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No ADRF crash had been observed.
+- **TSCTSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0778](docs/decisions/ADR-0778-the-tsctsf-stops-and-joins-its-nrf-lifecycle-thread-before.md)).
+  The same change as the UDR's (ADR-0757), for the TSCTSF: a `std::jthread` whose registration
+  retries and heartbeats end on a stop request (it has no NRF probe loop). No TSCTSF crash had been
+  observed.
+- **LMF stops and joins its NRF lifecycle thread before it exits** ([ADR-0777](docs/decisions/ADR-0777-the-lmf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the LMF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No LMF crash had been observed.
+- **GMLC stops and joins its NRF lifecycle thread before it exits** ([ADR-0776](docs/decisions/ADR-0776-the-gmlc-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the GMLC: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No GMLC crash had been observed.
+- **DCCF stops and joins its NRF lifecycle thread before it exits** ([ADR-0775](docs/decisions/ADR-0775-the-dccf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the DCCF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No DCCF crash had been observed.
+- **UDSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0773](docs/decisions/ADR-0773-the-udsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the UDSF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No UDSF crash had been observed.
+- **NEF stops and joins its NRF lifecycle thread before it exits** ([ADR-0772](docs/decisions/ADR-0772-the-nef-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the NEF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No NEF crash had been observed.
+- **SMSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0771](docs/decisions/ADR-0771-the-smsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the SMSF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No SMSF crash had been observed.
+- **NSACF stops and joins its NRF lifecycle thread before it exits** ([ADR-0770](docs/decisions/ADR-0770-the-nsacf-stops-and-joins-its-nrf-lifecycle-thread-before.md)).
+  The same change as the UDR's (ADR-0757), for the NSACF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No NSACF crash had been observed.
+- **UDM stops and joins its NRF lifecycle thread before it exits** ([ADR-0769](docs/decisions/ADR-0769-the-udm-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the UDM: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No UDM crash had been observed.
+- **PCF stops and joins its NRF lifecycle thread before it exits** ([ADR-0768](docs/decisions/ADR-0768-the-pcf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the PCF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No PCF crash had been observed.
+- **AUSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0767](docs/decisions/ADR-0767-the-ausf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the AUSF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No AUSF crash had been observed.
+- **5G-EIR stops and joins its NRF lifecycle thread before it exits** ([ADR-0766](docs/decisions/ADR-0766-the-5g-eir-stops-and-joins-its-nrf-lifecycle-thread-before.md)).
+  The same change as the UDR's (ADR-0757), for the 5G-EIR: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No 5G-EIR crash had been observed.
+- **BSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0765](docs/decisions/ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the BSF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No BSF crash had been observed.
+- **NSSF stops and joins its NRF lifecycle thread before it exits** ([ADR-0764](docs/decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the NSSF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
+  23 NFs still detach theirs.
+- NRF: NFDiscover filters AIOTFs by `aiot-area-ids` (TS 29.510 Query-AIoT, TS 23.369 5.3.1), a JSON array per TS 29.501 5.3.13; an AIOTF matches only if it serves all listed areas (ADR-0797).
 - **CAPIF core function, PR 1: API Provider Management and API Invoker Management** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)).
   New `nfs/capif` (TS 23.222 / TS 29.222 / TS 33.122): API provider domains register with a regSec
   credential, API invokers onboard with an OAuth 2.0 credential on a server-certificate-only
@@ -56,6 +108,32 @@ PFCP requests when this version was set.
   and Gemini co-author and "Generated with" lines as well as Claude's.
 
 ### Fixed
+
+- **SMF stops and joins its NRF lifecycle thread before it exits** ([ADR-0788](docs/decisions/ADR-0788-the-smf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the SMF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No SMF crash had been observed.
+- **The NRF stops and joins its heartbeat-expiry sweeper before it exits** ([ADR-0787](docs/decisions/ADR-0787-the-nrf-stops-and-joins-its-heartbeat-expiry-sweeper-before.md)).
+  It was a detached thread that could be inside OpenSSL during exit; its wait now ends on shutdown.
+  The sweep interval is configuration: `heartbeat_sweep_interval_seconds` (default 5).
+- **AMF stops and joins its NRF lifecycle thread before it exits** ([ADR-0785](docs/decisions/ADR-0785-the-amf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the AMF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No AMF crash had been observed.
+- **UPF stops and joins its NRF lifecycle thread before it exits** ([ADR-0784](docs/decisions/ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the UPF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No UPF crash had been observed.
+- **SCP stops and joins its NRF lifecycle thread before it exits** ([ADR-0783](docs/decisions/ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the SCP: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No SCP crash had been observed.
+- **AAnF stops and joins its NRF lifecycle thread before it exits** ([ADR-0780](docs/decisions/ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the AAnF: a `std::jthread` whose registration
+  retries and heartbeats end on a stop request. No AAnF crash had been observed.
+- **A spawned NF that ignores SIGTERM fails the test instead of hanging it** ([ADR-0779](docs/decisions/ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md)).
+  The integration tests' `SpawnedProcess` teardown waited without a bound after SIGTERM; a shutdown
+  regression hung a run for 540 s (ADR-0778). It now SIGKILLs the child after 10 s (scaled for
+  sanitizer builds) and fails the test, naming the pid.
+- **LI MDF2 and MDF3 exit promptly on SIGTERM** ([ADR-0792](docs/decisions/ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md)). Their
+  keepalive thread slept 10 s between ticks and was joined at exit, so shutdown waited up to 10 s;
+  the wait now ends on the shutdown request. The 10 s tick is unchanged while running.
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
