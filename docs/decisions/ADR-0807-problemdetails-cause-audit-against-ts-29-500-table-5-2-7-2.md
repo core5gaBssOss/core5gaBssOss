@@ -100,3 +100,11 @@ choice of option, and each fix comes as its own PR with a test that fails withou
 - **Taking the cause catalogue from the YAML.** The OpenAPI files do not enumerate ProblemDetails
   causes (cause is a free string in TS29571_CommonData.yaml), so the spec text tables are the only
   source.
+
+**Update (2026-12-18), the user's decisions:**
+
+1. **SEPP, option (a):** `/n32f-terminate` for an unknown N32-f context answers 404 with no cause.
+   Branch `fix/sepp-n32f-terminate-no-cause`.
+2. **sbi-core, option (a):** an exhausted connection pool answers 500 with SYSTEM_FAILURE.
+   Branch `fix/sbi-pool-exhausted-500`. The comments in the four BSS services that list "the
+   pool-exhaustion 503s" among the framework's errors are corrected in their own area PRs.
