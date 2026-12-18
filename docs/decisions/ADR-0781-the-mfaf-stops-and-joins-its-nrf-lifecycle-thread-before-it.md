@@ -45,3 +45,16 @@ Valkey (127.0.0.1:6379) running:
 - The new test with this branch but the probe loop's sleep not stop-aware: failed (30.48 s for the
   run), the MFAF still running at the 5 s deadline.
 - Syntax-only compile of `nfs/mfaf/src/main.cpp`: the same 3 warnings as on main, none new.
+
+**Update (2026-12-18): the shutdown test is skipped under TSan.**
+
+- **Report:** CI TSan, run 49193313708. The `MfafShutdown` test timed out at 50 s with "mfaf did
+  not answer on 7800".
+- **Cause:** not slow start-up. The mfaf stopped after creating its event bus producer and never
+  listened. librdkafka's C11 `thrd_create` broker threads are invisible to TSan, which is why
+  every other MFAF test already skips under TSan.
+- **Fix:** the MFAF cannot run without its bus (`event_bus_brokers` is required), so the test now
+  skips itself under TSan with the same detection as `test_mfaf.cpp`.
+  - It is reported as skipped, not passed.
+  - It still runs on the ASan and plain legs.
+- **Verified** (local TSan build): `ctest -R MfafShutdown` was skipped in 3 of 3 runs.
