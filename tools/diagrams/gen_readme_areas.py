@@ -34,15 +34,16 @@ AREAS = [
     ("Lawful interception", [], ["li"], "—", None),
     ("V2X · A2X", ["r19-v2x"], [], "ADR-0540 · 0542 · 0551",
      "✅ PCF V2X/A2X UE policy built (ADR-0551 · 0555 · 0563; P6b and P7 re-delivery deferred) + 🕒 rest Already in Pipeline"),
-    ("UAS — drones · UAE", ["r19-uas"], [], "ADR-0541", None),
-    ("Ambient IoT", ["r19-aiot"], [], "ADR-0543", 
-     "🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797)"),
     ("UAS — drones · UAE", ["r19-uas"], [], "ADR-0541", 
      "🕒 Already in Pipeline (first step in progress: the NEF relays UUAA to a USS over `Naf_Authentication`, tested with a USS test double, ADR-0798)"),
-    ("Ambient IoT", ["r19-aiot"], [], "ADR-0543", None),
+    ("Ambient IoT", ["r19-aiot"], [], "ADR-0543", 
+     "🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797)"),
     ("Edge (EES/ECS · EASDF)", ["r19-edge"], [], "ADR-0544", None),
     ("Enablers (SEAL · CAPIF · NSCE · AIMLE …)", ["r19-enab"], [], "ADR-0544", None),
     ("IMS and messaging", ["r19-ims"], [], "ADR-0545", None),
+    # An area with no diagram tile of its own (ADR-0795): its whole row is fixed here.
+    ("Network slice management (NSMF · NSSMF)", None, [], "ADR-0795",
+     "| Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | 🕒 Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |"),
     ("ProSe · 5MBS · positioning", ["r19-prose"], ["lmf", "gmlc"], "ADR-0546", None),
 ]
 
@@ -62,6 +63,9 @@ def table() -> str:
     seen: dict[str, str] = {}
     rows = []
     for name, areas, extra, adrs, override in AREAS:
+        if areas is None:
+            rows.append(override)
+            continue
         mine = [n for n in nodes if (n["area"] in areas and n["id"] not in extras) or n["id"] in extra]
         for n in mine:
             if n["id"] in seen:
