@@ -374,6 +374,8 @@ kill (45/45 requests 200). The deleted instance stayed discoverable for 33.5 s, 
 sends no NFDeregister on SIGTERM. Still open in A4: datastore charts, NRF/AMF state externalised,
 readiness probes, and a multi-node run.
 
+Update 2026-12-13: ADR-0795 records network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) as its own pipeline track with a README status row; not in v0.3.x scope.
+Update 2026-12-13: ADR-0793 (Proposed) records that the UPF reports cumulative usage where TS 29.244 5.2.2.3.1 and TS 32.255 5.2.1.2.1 want counts since the last report, with two options for the maintainer. It decides the SMF queue-full recovery design (ADR-0791, held).
 Update 2026-12-13: the ADR-0757 follow-up continues with the SMF, ADR-0788 (NRF lifecycle only). The SMF's Downlink Data Report thread moves to a joined queue separately (ADR-0789); the CHF's threads are ADR-0786.
 Update 2026-12-13: ADR-0787 -- the NRF's heartbeat-expiry sweeper is stopped and joined at exit (ADR-0757 follow-up); its interval becomes the `heartbeat_sweep_interval_seconds` key.
 Update 2026-12-13: the ADR-0757 follow-up continues with the AMF, ADR-0785. This is the last NF of the fifth agreed batch (SCP, UPF, AMF); the CHF and SMF follow with their other threads.

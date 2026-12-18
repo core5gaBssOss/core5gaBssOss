@@ -13,6 +13,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
 - **The CHF can settle a session on the sum of its usage intervals** ([ADR-0804](docs/decisions/ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md)). New `config/chf.json` key `usage_settlement_mode`: `release_figure` (default, unchanged) or `sum_of_intervals`, which adds every Update's usedUnitContainer interval and the Release's, per ChargingDataRef in Redis, and counts a retransmitted Update (same invocationSequenceNumber) once. Pairs with the SMF/UPF `usage_reporting_mode` of ADR-0803 (#223); the two flip together.
 
+- Network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) recorded as its own pipeline track with a README status row (ADR-0795); no code yet.
 ### Fixed
 
 - **Integration tests wait for NF start-up on the sanitizer-scaled deadline** ([ADR-0799](docs/decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md)). 57 test files used an unscaled 100 ms x attempts loop; CI kept reporting "never became reachable" under ASan/TSan.

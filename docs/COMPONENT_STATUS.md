@@ -146,6 +146,7 @@ MSGin5G, MNPF, PIN, SEAL, SEALDD, ADAES, CAPIF and EIF are rows 20–47).
 | 84 | SoR AF (TS 29.550) | 🕒 Already in Pipeline, ADR-0546 |
 | 85 | OAM management services (TS 28.xxx REL-19 APIs) | 🕒 Already in Pipeline, ADR-0547 (2026-12-04: only a simulated subset of TS 28.550 PerfMeasJobCtrlMnS and TS 28.532 FileDataReportingMnS exists, in the row 60 simulator, ADR-0740; no real OAM producer) |
 | 86 | 5G media streaming and data collection (TS 26.xxx REL-19 APIs) | 🕒 Already in Pipeline, ADR-0547 |
+| 112 | Network slice management: NSMF role (NSMS_P) and NSSMF role (NSSMS_P), TS 28.531 / 28.541 / 28.532 | 🕒 Already in Pipeline, ADR-0795 (split out of ADR-0547, 2026-12-13) |
 
 Added 2026-11-01 from the mmt-studio-5g6g functionality survey (ADR-0550). Each row is a 3GPP
 feature the core does not implement yet; partial ones name what is already in on ADR-0550's table.
