@@ -19,3 +19,5 @@
 - *Treating OAM as out of scope.* Rejected: the user asked for nothing from R19 to be missed, and the YAML is in hand.
 - *Hand-writing DTOs or paths ahead of the YAML.* Rejected: CLAUDE.md source-of-truth rule; every type is generated from `specs/5G_APIs-REL-19/`.
 - *Building all of it in one change.* Rejected: one NF or subsystem per turn, procedure list approved first (guardrail 2).
+
+**Update 2026-12-13:** network slice management (TS 28.531, the TS 28.541 slice NRM and the TS 28.532 provisioning MnS as used for slices) is split out into its own track, ADR-0795, at the maintainer's request. This ADR keeps the rest of OAM and media.
