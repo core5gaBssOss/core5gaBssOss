@@ -683,7 +683,8 @@
   "ADR-0788-the-smf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md",
   "ADR-0793-upf-usage-reports-cumulative-counts-or-counts-since-the.md",
-  "ADR-0795-network-slice-management-ts-28-531-ts-28-541-ts-28-532-as.md"
+  "ADR-0795-network-slice-management-ts-28-531-ts-28-541-ts-28-532-as.md",
+  "ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md"
  ],
  "split_commit": "0530e4f"
 }
