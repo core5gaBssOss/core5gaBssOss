@@ -35,16 +35,16 @@ sbi_core::http2::Client make_client() {
 }
 
 bool wait_reachable(sbi_core::http2::Client& client, const std::string& url, int attempts) {
-    for (int i = 0; i < attempts; ++i) {
-        sbi_core::http2::ClientRequest req;
-        req.method = "GET";
-        req.url = url;
-        if (client.send(req).has_value()) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-    return false;
+    // Readiness bound: attempts x 100 ms, scaled for sanitizer builds (ADR-0617) by
+    // nf_test::wait_until_ready, so ASan/TSan start-up is not reported as 'never became reachable'.
+    return nf_test::wait_until_ready(
+        [&] {
+            sbi_core::http2::ClientRequest req;
+            req.method = "GET";
+            req.url = url;
+            return client.send(req).has_value();
+        },
+        std::chrono::milliseconds(100) * attempts);
 }
 
 sbi_core::http2::ClientRequest post(const std::string& url, const json& body) {

@@ -26,6 +26,11 @@
       "type": "boolean",
       "x-env-override": "NRF_OAUTH2_REQUIRED",
       "x-cpp-type": "bool"
+    },
+    "heartbeat_sweep_interval_seconds": {
+      "type": "integer",
+      "x-env-override": "NRF_HEARTBEAT_SWEEP_INTERVAL_SECONDS",
+      "x-cpp-type": "std::int64_t"
     }
   },
   "required": [
