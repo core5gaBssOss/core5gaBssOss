@@ -609,7 +609,9 @@ public:
                 const std::lock_guard lock(mu_);
                 for (const auto& [p, b] : got_) {
                     if (p == path && pred(b)) {
-                        return b;
+                        std::optional<json> found;
+                        found.emplace(b);
+                        return found;
                     }
                 }
             }
