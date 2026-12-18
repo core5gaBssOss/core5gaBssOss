@@ -695,6 +695,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0802](decisions/ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md) NSSF: an unappliable JSON Patch on nssai-availability/{nfId} answers 400 INVALID_MSG_FORMAT
 - [0803](decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md) Usage reports carry the usage since the last report, behind a UPF and SMF switch (ADR-0793 stage 1)
 - [0804](decisions/ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md) CHF settles a converged-charging session on the sum of its usage intervals, behind usage_settlement_mode (ADR-0793 option B, stage 2)
+- [0781](decisions/ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The MFAF stops and joins its NRF lifecycle thread before it exits
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

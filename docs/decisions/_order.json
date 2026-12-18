@@ -692,6 +692,7 @@
   "ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md"
   "ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md"
   "ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md"
+  "ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
  ],
  "split_commit": "0530e4f"
 }
