@@ -48,6 +48,7 @@ Last updated: 2026-12-14 (row 46 CAPIF: Publish and Discover service APIs, ADR-0
 | 12 | BSF | ✅ Built |
 | 13 | CHF | ✅ Built (2026-12-04: CDR sequence-gap check flushes the batch first and runs at Release only, no false gap alarms, ADR-0668; 2026-12-04: batch CDR insert outside the writer lock, short Doris loads logged, ADR-0672; 2026-12-06: every price of an offering is a rating candidate, not only the first, ADR-0752) |
 | 13 | CHF | ✅ Built (2026-12-14: optional `usage_settlement_mode` = `sum_of_intervals` settles Release on every Update interval plus its own, retransmissions once, ADR-0804; default `release_figure` unchanged; 2026-12-04: CDR sequence-gap check flushes the batch first and runs at Release only, no false gap alarms, ADR-0668; 2026-12-04: batch CDR insert outside the writer lock, short Doris loads logged, ADR-0672; 2026-12-06: every price of an offering is a rating candidate, not only the first, ADR-0752) |
+| 13 | CHF | ✅ Built (2026-12-04: CDR sequence-gap check flushes the batch first and runs at Release only, no false gap alarms, ADR-0668; 2026-12-04: batch CDR insert outside the writer lock, short Doris loads logged, ADR-0672; 2026-12-06: every price of an offering is a rating candidate, not only the first, ADR-0752; 2026-12-13: NRF lifecycle, catalog refresh and CDR retention threads stopped and joined at exit, ADR-0786, open PR) |
 
 ## 5G Core, Tier 2: 10 built, 3 partial, 3 already in pipeline
 

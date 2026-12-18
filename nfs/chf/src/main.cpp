@@ -127,6 +127,7 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <thread>
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded DB URL/deployment literal in source. This turn only
@@ -322,7 +323,11 @@ chf::DorisOptions chf_doris_options(const nlohmann::json& config) {
 
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as every other
 // NF's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019).
-void run_nrf_lifecycle(const std::string& chf_instance_id,
+// The thread is a std::jthread that main() stops and joins before it returns, as the UDR's
+// (ADR-0757): detached, it could still be inside OpenSSL while the exit handlers freed OpenSSL's
+// locks.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& chf_instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4) {
     sbi_core::http2::TlsConfig client_tls{
@@ -339,7 +344,9 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
         if (http_client.send(probe).has_value()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
     }
 
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
@@ -356,7 +363,7 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
         {"heartBeatTimer", kHeartbeatSeconds},
     };
 
-    while (true) {
+    while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + chf_instance_id;
@@ -374,7 +381,9 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
             break;
         }
         spdlog::warn("chf: NRF registration attempt failed, retrying in 5s");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
 
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
@@ -384,7 +393,8 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
                                    .profile = profile,
                                    .log_name = "chf",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(kHeartbeatSeconds / 2));
+                                  std::chrono::seconds(kHeartbeatSeconds / 2),
+                                  stop);
 }
 
 // ADR-0446 (increment 1, step 3): keeps `chf::CatalogSnapshot` warm. Own dedicated
@@ -395,18 +405,26 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
 // thread has already had a head start fetching) and then on a bounded interval forever -- "a
 // bounded refresh strategy" per ADR-0445's own plan, not an invented push/version-diff mechanism
 // (no TM Forum Hub notification exists to build one against, see ADR-0446).
-void run_catalog_snapshot_refresh(chf::CatalogSnapshot& snapshot, int interval_seconds) {
+//
+// ADR-0786: ends on a stop request instead of looping forever, so main() can join it before the
+// exit handlers clean OpenSSL up (the race ADR-0757 found in the UDR). A refresh in flight
+// completes.
+void run_catalog_snapshot_refresh(const std::stop_token& stop,
+                                  chf::CatalogSnapshot& snapshot,
+                                  int interval_seconds) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/chf/cert.pem",
         .key_path = CERTS_DIR "/chf/key.pem",
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     sbi_core::http2::Client refresh_client(std::move(client_tls));
-    while (true) {
+    while (!stop.stop_requested()) {
         if (snapshot.refresh(refresh_client)) {
             spdlog::info("chf: catalog snapshot refreshed (generation={})", snapshot.generation());
         }
-        std::this_thread::sleep_for(std::chrono::seconds(interval_seconds));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(interval_seconds))) {
+            return;
+        }
     }
 }
 
@@ -570,18 +588,21 @@ int main() {
     const auto cdr_archive_dir = config.contains("cdr_archive_dir")
                                      ? config.at("cdr_archive_dir").get<std::string>()
                                      : std::string("/var/lib/chf/cdr-archive");
+    // ADR-0786: declared after cdr_writer, so main()'s return stops and joins it before cdr_writer
+    // is destroyed. Detached, it could wake during teardown and call into a destroyed cdr_writer.
+    std::jthread cdr_retention;
     if (cdr_retention_days > 0) {
         spdlog::info("chf: CDR retention active -- archiving rows older than {} day(s) to {}",
                      cdr_retention_days,
                      cdr_archive_dir);
-        std::thread([&cdr_writer, cdr_retention_days, cdr_archive_dir] {
-            // Hourly. A retention sweep is not time-critical -- a row living an extra hour past
-            // its window is a non-event, while a tight loop against the CDR store is not.
-            while (true) {
-                std::this_thread::sleep_for(std::chrono::hours(1));
-                cdr_writer.apply_retention(cdr_retention_days, cdr_archive_dir);
-            }
-        }).detach();
+        cdr_retention = std::jthread(
+            [&cdr_writer, cdr_retention_days, cdr_archive_dir](const std::stop_token& stop) {
+                // Hourly. A retention sweep is not time-critical -- a row living an extra hour past
+                // its window is a non-event, while a tight loop against the CDR store is not.
+                while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::hours(1))) {
+                    cdr_writer.apply_retention(cdr_retention_days, cdr_archive_dir);
+                }
+            });
     }
     // Architecture-bonded rule: a persistence failure must terminate the process, never run
     // degraded (this is the exact bug -- a disconnected CDR store silently dropping writes -- the
@@ -2023,11 +2044,14 @@ int main() {
             return resp;
         });
 
-    std::thread(run_nrf_lifecycle, chf_instance_id, nrf_base_url, profile_ipv4).detach();
-    std::thread(run_catalog_snapshot_refresh,
-                std::ref(catalog_snapshot),
-                static_cast<int>(catalog_snapshot_refresh_interval_seconds))
-        .detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, chf_instance_id, nrf_base_url, profile_ipv4);
+    // ADR-0786: joined (after a stop request) when main() returns, before catalog_snapshot goes and
+    // before the exit handlers run.
+    std::jthread catalog_snapshot_refresh(
+        run_catalog_snapshot_refresh,
+        std::ref(catalog_snapshot),
+        static_cast<int>(catalog_snapshot_refresh_interval_seconds));
 
     server.start();
     spdlog::info("chf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

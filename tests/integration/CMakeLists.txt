@@ -66,6 +66,7 @@ add_executable(integration_tests
     test_nssf_shutdown.cpp
     test_mfaf_shutdown.cpp
     test_nwdaf_shutdown.cpp
+    test_chf_shutdown.cpp
     test_bsf_authorization.cpp
     test_bsf_shutdown.cpp
     test_bsf_existing_binding.cpp
@@ -245,6 +246,7 @@ target_compile_definitions(integration_tests PRIVATE
     AUSF_PATH="$<TARGET_FILE:ausf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
     CHF_PATH="$<TARGET_FILE:chf>"
+    CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
     # ADR-0353: the CAP scoping test needs the charging backends running, not just CHF --
     # a rating decision cannot be made without a catalog to rate against and a balance to
     # reserve from, which is exactly why the ceilings test could not assert one.
@@ -805,15 +807,15 @@ target_compile_definitions(capif_integration_tests PRIVATE
     CAPIF_PATH="$<TARGET_FILE:capif>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(capif_integration_tests PROPERTIES TIMEOUT 120)
-# ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
-# (TS29255). Pure logic, no ports.
-add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)
-target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
-target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
-gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
 # ADR-0803: the SMF's usage reporting arithmetic (header-only nfs/smf/src/usage_reporting.hpp).
 # Its own small target: pure logic, no ports, no generated code.
 add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
 target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
 gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
+# ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
+# (TS29255). Pure logic, no ports.
+add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)
+target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
+target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)

@@ -65,6 +65,13 @@ public:
     // thread currently parked in a blocking accept() call.
     void close();
 
+    // Wakes a thread blocked in accept() or receive() on this socket (shutdown(2)) without closing
+    // it or touching the fd: the call that is safe while another thread is still in accept(). A
+    // listener's owner calls wake(), joins its accept thread, and only then close(). close() from
+    // another thread while accept() runs is a data race on the fd and lets the fd number be
+    // reused under the blocked call (TSan, CHF CapServer, train 3).
+    void wake();
+
 private:
     explicit SctpSocket(int fd);
     void close_if_open();
