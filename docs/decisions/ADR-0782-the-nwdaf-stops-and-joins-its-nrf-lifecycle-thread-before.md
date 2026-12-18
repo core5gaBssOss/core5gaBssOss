@@ -49,3 +49,27 @@ Valkey (127.0.0.1:6379) and a local Apache Doris (`all-in-one-4.1.3`, the NWDAF 
 - The new test after rebuilding this branch: passed (2.47 s).
 - Syntax-only compile of `nfs/nwdaf/src/main.cpp`: the same 7 warnings as on main, none new (the test file shows
   3 more, all in shared test headers and present on main).
+
+**Update (2026-12-18): redis++ reply-parsing static, after a TSan report in train 3.**
+
+- **Report:** CI TSan, run 49193313708, test `NwdafShutdown`. A data race in redis++
+  `reply::parse(ParseTag<void>)` (reply.cpp:154) between the QOS_MON and OAM collection setup
+  threads.
+- **Cause:** no redis++ object or connection is shared wrongly. Both threads use the pooled
+  `sw::redis::Redis` from `connect_redis_or_die`, which is thread-safe. The racing object is
+  redis++'s only dynamically initialised function-local static (`static const std::string OK`,
+  reply.cpp:150), which both threads touched on first use.
+  - That initialisation is thread-safe in C++.
+  - redis++ is built by vcpkg without `-fsanitize=thread`, so TSan cannot see its guard, while
+    the `std::string` accesses resolve to instrumented code in the NF binary.
+- **Fix** (libs/nf-config, separate commit): `connect_redis_or_die` and its cluster variant parse
+  one locally built "OK" status reply on the connecting thread, before any NF thread starts.
+  - No command is sent, so nothing changes on the wire.
+  - It applies to every NF that connects through these helpers.
+- **Rejected: a `.tsan-suppressions` rule on `reply::parse`.** It would also hide real races in
+  that function.
+- **Verified** (local TSan build): `ctest -R NwdafShutdown` passed in 3 of 3 runs with no TSan
+  report; Valkey, and Doris with `chf_features`, ran in containers.
+  - **Limit:** the race needs two threads to make their first such reply at the same moment. It
+    was not reproduced locally before the fix (no pre-fix rebuild), so the clean runs are weaker
+    evidence than a before/after pair.
