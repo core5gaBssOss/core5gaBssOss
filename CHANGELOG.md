@@ -13,6 +13,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - Network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) recorded as its own pipeline track with a README status row (ADR-0795); no code yet.
 ### Fixed
 
+- **UDM: the MAP listener closes only after its accept thread is joined** ([ADR-0805](docs/decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md)).
+  The destructor closed the listening SCTP socket while its accept thread was still inside
+  `accept()`, a data race on the fd (the pattern TSan reported for the CHF's CAP listener). It now
+  wakes the thread with the new `ss7_core::SctpSocket::wake()`, joins it, then closes. A new
+  shutdown test runs the UDM with the MAP listener on.
+
 - **Integration tests wait for NF start-up on the sanitizer-scaled deadline** ([ADR-0799](docs/decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md)). 57 test files used an unscaled 100 ms x attempts loop; CI kept reporting "never became reachable" under ASan/TSan.
 - **ADRF stops and joins its NRF lifecycle thread before it exits** ([ADR-0774](docs/decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the ADRF: a `std::jthread` whose NRF probe loop,
