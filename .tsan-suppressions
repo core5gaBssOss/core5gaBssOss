@@ -50,3 +50,15 @@ race:boost::asio::ssl::detail::engine::perform
 race:boost::asio::ssl::detail::io_op
 race:boost::asio::detail::socket_ops::recv1
 race:boost::asio::detail::reactive_socket_recv_op_base
+
+# ADR-0239 update (2026-12-18): the same OpenSSL 3.6.3 hashtable race (match_key,
+# crypto/hashtable/hashtable.c:549) on the client side. Two NF threads fetching an OAuth2 token from
+# the NRF at once (sbi_core::OAuth2Client::fetch_token, through libcurl into OpenSSL), e.g. the
+# SMF's NRF lifecycle thread and its PFCP lifecycle thread's UPF discovery: one reads a key in
+# OpenSSL's internal hashtable while the other inserts one (alloc_new_value), both inside OpenSSL,
+# which vcpkg builds without -fsanitize=thread. Seen in SmfDlDataPaging (TSan, 2026-12-18).
+# TSan cannot AND two frames in one rule, so this is keyed on match_key alone: an OpenSSL-internal
+# function no project code calls directly. Keying on fetch_token instead would also hide real
+# races in OAuth2Client's own code; one shared OAuth2 client per process would not keep two
+# threads out of OpenSSL.
+race:match_key
