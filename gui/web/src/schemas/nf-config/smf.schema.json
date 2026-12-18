@@ -81,6 +81,12 @@
       "x-env-override": "SMF_USAGE_REPORTING_MODE",
       "x-cpp-type": "std::string"
     },
+    "dl_report_workers": {
+      "type": "integer"
+    },
+    "dl_report_queue_bound": {
+      "type": "integer"
+    },
     "ue_ipv4_pools": {
       "type": "object",
       "additionalProperties": false,

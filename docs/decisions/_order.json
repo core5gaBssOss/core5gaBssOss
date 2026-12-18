@@ -695,6 +695,7 @@
   "ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md"
   "ADR-0782-the-nwdaf-stops-and-joins-its-nrf-lifecycle-thread-before.md"
   "ADR-0786-the-chf-stops-and-joins-its-nrf-lifecycle-catalog-snapshot.md"
+  "ADR-0789-the-smf-handles-downlink-data-reports-on-a-bounded-joined.md"
  ],
  "split_commit": "0530e4f"
 }
