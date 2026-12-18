@@ -14,11 +14,25 @@ const std::string kDomSet = "capif:provdoms";
 const std::string kInvokerSet = "capif:invokers";
 const std::string kApiPrefix = "capif:svcapi:";
 const std::string kApiSet = "capif:svcapis";
+const std::string kEvSubPrefix = "capif:evsub:";
+const std::string kEvSubReportsPrefix = "capif:evsub-reports:";
+const std::string kEvSubSet = "capif:evsubs";
+const std::string kSecCtxPrefix = "capif:secctx:";
+const std::string kSecCtxSet = "capif:secctxs";
 
 // KEYS[1] the ID set, KEYS[2] the document key. ARGV[1] the limit, ARGV[2] the ID, ARGV[3] the
 // document. The count and the writes run as one script, so concurrent creates cannot both pass a
 // limit that leaves room for one.
 const std::string kCreate = R"lua(
+if redis.call('SCARD', KEYS[1]) >= tonumber(ARGV[1]) then return 0 end
+redis.call('SADD', KEYS[1], ARGV[2])
+redis.call('SET', KEYS[2], ARGV[3])
+return 1
+)lua";
+
+// As kCreate, but 2 (nothing written) when the document key already exists.
+const std::string kCreateOnce = R"lua(
+if redis.call('EXISTS', KEYS[2]) == 1 then return 2 end
 if redis.call('SCARD', KEYS[1]) >= tonumber(ARGV[1]) then return 0 end
 redis.call('SADD', KEYS[1], ARGV[2])
 redis.call('SET', KEYS[2], ARGV[3])
@@ -189,9 +203,11 @@ bool CapifStore::delete_service_api(const std::string& api_id) {
     return existed;
 }
 
-std::vector<nlohmann::json> CapifStore::service_apis() {
+std::vector<nlohmann::json> CapifStore::service_apis() { return all_docs(kApiSet, kApiPrefix); }
+
+std::vector<nlohmann::json> CapifStore::all_docs(const std::string& set, const std::string& prefix) {
     std::vector<std::string> ids;
-    redis_->smembers(kApiSet, std::back_inserter(ids));
+    redis_->smembers(set, std::back_inserter(ids));
     std::vector<nlohmann::json> out;
     if (ids.empty()) {
         return out;
@@ -199,7 +215,7 @@ std::vector<nlohmann::json> CapifStore::service_apis() {
     std::vector<std::string> keys;
     keys.reserve(ids.size());
     for (const auto& id : ids) {
-        keys.push_back(kApiPrefix + id);
+        keys.push_back(prefix + id);
     }
     std::vector<sw::redis::OptionalString> values;
     redis_->mget(keys.begin(), keys.end(), std::back_inserter(values));
@@ -212,6 +228,81 @@ std::vector<nlohmann::json> CapifStore::service_apis() {
         }
     }
     return out;
+}
+
+std::optional<nlohmann::json> CapifStore::doc(const std::string& key) {
+    const auto v = redis_->get(key);
+    if (!v) {
+        return std::nullopt;
+    }
+    return std::optional<nlohmann::json>(nlohmann::json::parse(*v, nullptr, false));
+}
+
+bool CapifStore::create_event_subscription(const std::string& sub_id, const nlohmann::json& doc) {
+    const std::vector<std::string> keys{kEvSubSet, kEvSubPrefix + sub_id};
+    const std::vector<std::string> args{
+        std::to_string(max_event_subscriptions_), sub_id, doc.dump()};
+    return redis_->eval<long long>(kCreate, keys.begin(), keys.end(), args.begin(), args.end()) ==
+           1;
+}
+
+std::optional<nlohmann::json> CapifStore::event_subscription(const std::string& sub_id) {
+    return doc(kEvSubPrefix + sub_id);
+}
+
+bool CapifStore::replace_event_subscription(const std::string& sub_id, const nlohmann::json& doc) {
+    return redis_->set(kEvSubPrefix + sub_id,
+                       doc.dump(),
+                       std::chrono::milliseconds(0),
+                       sw::redis::UpdateType::EXIST);
+}
+
+bool CapifStore::delete_event_subscription(const std::string& sub_id) {
+    const bool existed = redis_->del(kEvSubPrefix + sub_id) == 1;
+    redis_->del(kEvSubReportsPrefix + sub_id);
+    redis_->srem(kEvSubSet, sub_id);
+    return existed;
+}
+
+std::vector<nlohmann::json> CapifStore::event_subscriptions() {
+    return all_docs(kEvSubSet, kEvSubPrefix);
+}
+
+long long CapifStore::count_report(const std::string& sub_id) {
+    return redis_->incr(kEvSubReportsPrefix + sub_id);
+}
+
+CapifStore::CreateResult CapifStore::create_security_context(const std::string& invoker_id,
+                                                             const nlohmann::json& doc) {
+    const std::vector<std::string> keys{kSecCtxSet, kSecCtxPrefix + invoker_id};
+    const std::vector<std::string> args{std::to_string(max_invokers_), invoker_id, doc.dump()};
+    switch (redis_->eval<long long>(
+        kCreateOnce, keys.begin(), keys.end(), args.begin(), args.end())) {
+    case 1:
+        return CreateResult::Created;
+    case 2:
+        return CreateResult::Exists;
+    default:
+        return CreateResult::Full;
+    }
+}
+
+std::optional<nlohmann::json> CapifStore::security_context(const std::string& invoker_id) {
+    return doc(kSecCtxPrefix + invoker_id);
+}
+
+bool CapifStore::replace_security_context(const std::string& invoker_id,
+                                          const nlohmann::json& doc) {
+    return redis_->set(kSecCtxPrefix + invoker_id,
+                       doc.dump(),
+                       std::chrono::milliseconds(0),
+                       sw::redis::UpdateType::EXIST);
+}
+
+bool CapifStore::delete_security_context(const std::string& invoker_id) {
+    const bool existed = redis_->del(kSecCtxPrefix + invoker_id) == 1;
+    redis_->srem(kSecCtxSet, invoker_id);
+    return existed;
 }
 
 } // namespace capif

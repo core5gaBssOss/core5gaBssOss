@@ -18,5 +18,10 @@
   "supported_security_methods": ["PKI", "OAUTH"],
   "max_provider_domains": 1000,
   "max_api_invokers": 10000,
-  "max_service_apis": 10000
+  "max_service_apis": 10000,
+  "max_event_subscriptions": 10000,
+  "notification_queue_size": 1000,
+  "notification_timeout_ms": 5000,
+  "token_signing_key_path": "capif-token/private.pem",
+  "token_validity_seconds": 3600
 }
