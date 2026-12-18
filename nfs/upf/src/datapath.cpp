@@ -498,8 +498,12 @@ struct Datapath::Impl {
         }
         // ADR-0646: the kernel only sees the uplink, so once the session has downlink octets an
         // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.
+        // ADR-0803: since-last-report re-applies the threshold after each report, while the
+        // kernel's latch fires once until the CP re-arms it, so every uplink T-PDU is checked.
         const auto counted = impl->usage_meter.counts(rec.teid);
-        if (counted.has_value() && (counted->downlink > 0 || counted->uplink > 0)) {
+        if (counted.has_value() &&
+            (counted->downlink > 0 || counted->uplink > 0 ||
+             impl->usage_meter.mode() == usage::ReportingMode::SinceLastReport)) {
             impl->report_if_crossed(rec.teid);
         }
         return 0;
@@ -809,11 +813,13 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     // first, so a T-PDU the downlink thread forwards after this point is not counted.
     impl_->downlink_rules.remove(teid);
     impl_->uplink_sessions.remove(teid); // ADR-0647
-    const usage::Counts counted = impl_->usage_meter.remove(teid).value_or(usage::Counts{});
+    // ADR-0803: the meter reports the session URR's final usage in the configured mode -- the
+    // whole session's usage, or the usage since the last Usage Report (TS 29.244 5.2.2.3.1).
     if (bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) == 0) {
-        const std::uint64_t uplink =
-            impl_->session_kernel_uplink(teid, urr_state.total_octets) + counted.uplink;
-        volumes = usage::Volumes{uplink + counted.downlink, uplink, counted.downlink};
+        volumes = impl_->usage_meter.remove_final(
+            teid, impl_->session_kernel_uplink(teid, urr_state.total_octets));
+    } else {
+        impl_->usage_meter.remove(teid);
     }
     bpf_map_delete_elem(impl_->urr_map_fd, &teid);
     bpf_map_delete_elem(impl_->qer_map_fd, &teid);
@@ -831,6 +837,11 @@ std::optional<usage::Volumes> Datapath::session_volumes(std::uint32_t teid) cons
     const std::uint64_t uplink =
         impl_->session_kernel_uplink(teid, urr_state.total_octets) + counted->uplink;
     return usage::Volumes{uplink + counted->downlink, uplink, counted->downlink};
+}
+
+void Datapath::set_reporting_mode(usage::ReportingMode mode) {
+    impl_->usage_meter.set_mode(mode);
+    impl_->sdf.set_reporting_mode(mode);
 }
 
 void Datapath::set_sdf_usage_report_handler(SdfUsageReportHandler handler) {

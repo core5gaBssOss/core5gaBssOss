@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-capif
+  labels:
+    app.kubernetes.io/name: capif
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  # The CCF's resources live in Valkey (ADR-0794), so replicas would share them; one for the lab.
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: capif
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+      labels:
+        app.kubernetes.io/name: capif
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      # No Kubernetes service-link variables: they are named <SERVICE>_PORT etc., the same names
+      # as nf_config's <SERVICE>_<KEY> overrides, so e.g. CAPIF_PORT=tcp://10.96.0.12:7826 would
+      # replace the CCF's own port setting.
+      enableServiceLinks: false
+      containers:
+        - name: capif
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: capif
+              containerPort: 7826
+              protocol: TCP
+            - name: onboarding
+              containerPort: 7827
+              protocol: TCP
+            - name: metrics
+              containerPort: 9499
+              protocol: TCP
+          volumeMounts:
+            # ADR-0453 in Helm: the image holds only the binary.
+            - name: config
+              mountPath: /build/config/capif.json
+              subPath: capif.json
+              readOnly: true
+            - name: certs
+              mountPath: /build/certs
+              readOnly: true
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-capif-config
+        # The CCF's own TLS material, CA and keys only, laid out as CERTS_DIR expects. Create it with
+        # scripts/helm/lab-pki-secrets.sh capif (lab PKI) or from your own CA with the same keys.
+        - name: certs
+          secret:
+            secretName: {{ .Values.certs.secretName | default "capif-certs" }}
+            defaultMode: 0440
+            items:
+              - key: cert.pem
+                path: capif/cert.pem
+              - key: key.pem
+                path: capif/key.pem
+              # Verifies API invokers' and API provider functions' client certificates.
+              - key: trust-bundle.pem
+                path: capif/trust-bundle.pem
+              # ADR-0514: this NF's own Valkey ACL password (redis_password_file).
+              - key: valkey.password
+                path: capif/valkey.password
+              # ADR-0794: seals each stored regSec.
+              - key: regsec.kek
+                path: capif/regsec.kek
+              # ADR-0794: the CA the CCF issues client certificates from (TS 33.122 6.1).
+              - key: capif-ca.crt
+                path: capif-ca/ca.crt
+              - key: capif-ca.key
+                path: capif-ca/ca.key
+              # ADR-0794: the onboarding credential / regSec issuer the CCF trusts.
+              - key: capif-issuer-public.pem
+                path: capif-issuer/public.pem

@@ -54,6 +54,7 @@
 #include <ctime>
 #include <fstream>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <vector>
@@ -187,7 +188,11 @@ std::string af_fqdn(const std::string& af_id) {
     return af_id.substr(0, af_id.rfind('.'));
 }
 
-void run_nrf_lifecycle(const std::string& instance_id,
+// The thread is a std::jthread that main() stops and joins before it returns, as the UDR's
+// (ADR-0757): detached, it could still be inside OpenSSL while the exit handlers freed OpenSSL's
+// locks.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4) {
     http2::Client http_client(aanf_tls());
@@ -201,7 +206,7 @@ void run_nrf_lifecycle(const std::string& instance_id,
                        {"nfStatus", "REGISTERED"},
                        {"ipv4Addresses", json::array({profile_ipv4})},
                        {"heartBeatTimer", kHeartbeatSeconds}};
-    while (true) {
+    while (!stop.stop_requested()) {
         http2::ClientRequest put;
         put.method = "PUT";
         put.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + instance_id;
@@ -217,7 +222,9 @@ void run_nrf_lifecycle(const std::string& instance_id,
             break;
         }
         spdlog::warn("aanf: NRF registration attempt failed, retrying in 5s");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
     sbi_core::nrf::run_heartbeats(http_client,
@@ -226,7 +233,8 @@ void run_nrf_lifecycle(const std::string& instance_id,
                                    .profile = profile,
                                    .log_name = "aanf",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(kHeartbeatSeconds / 2));
+                                  std::chrono::seconds(kHeartbeatSeconds / 2),
+                                  stop);
 }
 
 } // namespace
@@ -581,7 +589,8 @@ int main() {
         // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
         http2::RouteAuth::None);
 
-    std::thread(run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4).detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4);
     server.start();
     spdlog::info("aanf: listening on https://{}:{} (TLS 1.3 + mTLS)", bind, port);
     sbi_core::run_multi_threaded(ioc);
