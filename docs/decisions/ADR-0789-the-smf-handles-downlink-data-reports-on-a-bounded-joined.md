@@ -75,3 +75,35 @@ PostgreSQL and a Valkey running:
   `NwdafUeCommunicationSmf.ASubscriptionStartsAndItsDeletionStopsTheSmfCollection` (the NWDAF exits
   without its Doris feature store) was not rerun here, as Doris had been stopped; CI runs Doris.
 - Syntax-only compile of `nfs/smf/src/main.cpp`: the same 15 warnings as on main, none new.
+
+**Update (2026-12-18): teardown order, after a TSan report in train 3.**
+
+- **Report:** CI TSan, run 49193313708, test
+  `SmfDlDataPaging.SigtermWaitsForTheDownlinkDataReportInFlightAndExitsCleanly`. A data race:
+  `pthread_cond_destroy` in `ChargingUpdateQueue::Shard::~Shard` against `pthread_cond_signal`
+  in `ChargingUpdateQueue::enqueue`.
+- **Cause:** the PFCP receive thread calls `enqueue` from the session-report handler.
+  `pfcp_peer` is declared before both queues, so it outlived them: a report could arrive while a
+  queue was being destroyed.
+- **Fix:** `ChargingUpdateQueue::close()` (idempotent; refuses later enqueues; drains and joins
+  the workers) and `PfcpPeer::stop()` (idempotent; joins the receive thread). `main()` now runs,
+  in order:
+  1. `dl_report_queue.close()` while PFCP still runs, so the Downlink Data Report in flight gets
+     its Session Modification Response;
+  2. `pfcp_peer.stop()`;
+  3. `charging_update_queue.close()`, which still drains every usage report received before step
+     2 to the CHF.
+- **Rejected order: close both queues first, then stop PFCP.** Usage reports arriving during the
+  drain would have been refused, a charging-visible loss that `main` does not have.
+- **Disclosed:**
+  - A usage task whose CHF answer requires a Session Modification at shutdown now waits out the
+    PFCP retries (TS 29.244 6.4, T1 x N1) instead of receiving a response.
+  - A Downlink Data Report refused during shutdown is logged at info level and is not counted in
+    `smf_dl_data_reports_dropped_total`.
+- **Verified** (local TSan build: Debug, `5GC_ENABLE_TSAN`, `setarch -R`, `ctest -j1`):
+  - before the fix (c483c595): the test failed 3 of 3 runs with CI's report;
+  - after the fix: no `ChargingUpdateQueue` race in 3 runs of `ctest -R SmfDlDataPaging`;
+  - in one of those runs the test failed on a different race, OpenSSL's internal `match_key`,
+    reached through `OAuth2Client::fetch_token` from two lifecycle threads;
+  - that race is suppressed in a separate PR (ADR-0239 update); with that suppression,
+    `ctest -R SmfDlDataPaging` passed 2/2 in 3 of 3 runs.
