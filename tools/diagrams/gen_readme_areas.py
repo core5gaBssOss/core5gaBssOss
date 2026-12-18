@@ -39,6 +39,9 @@ AREAS = [
     ("Edge (EES/ECS · EASDF)", ["r19-edge"], [], "ADR-0544", None),
     ("Enablers (SEAL · CAPIF · NSCE · AIMLE …)", ["r19-enab"], [], "ADR-0544", None),
     ("IMS and messaging", ["r19-ims"], [], "ADR-0545", None),
+    # An area with no diagram tile of its own (ADR-0795): its whole row is fixed here.
+    ("Network slice management (NSMF · NSSMF)", None, [], "ADR-0795",
+     "| Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | 🕒 Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |"),
     ("ProSe · 5MBS · positioning", ["r19-prose"], ["lmf", "gmlc"], "ADR-0546", None),
 ]
 
@@ -58,6 +61,9 @@ def table() -> str:
     seen: dict[str, str] = {}
     rows = []
     for name, areas, extra, adrs, override in AREAS:
+        if areas is None:
+            rows.append(override)
+            continue
         mine = [n for n in nodes if (n["area"] in areas and n["id"] not in extras) or n["id"] in extra]
         for n in mine:
             if n["id"] in seen:
