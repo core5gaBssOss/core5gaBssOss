@@ -423,3 +423,28 @@ Disclosed for PR 3:
 - **Query parameter errors** of GetSecIndTrustedAPIInv ("authenticationInfo" and
   "authorizationInfo" not true or false) are 400 OPTIONAL_QUERY_PARAM_INCORRECT, as decided for
   discovery in PR 2.
+
+**Verified, PR 3** (2026-12-18, local Debug build with coverage, Valkey 8 in a container, `ctest -j1`).
+
+- **Targeted ctest:** `ctest -R Capif` passed 51 of 51 on two runs in a row, with no flush between
+  them. That includes `CapifCcf.EventsSecurityMethodTokenAndRevocation` (real capif process, a
+  local HTTPS receiver for Notify_Event and the authorization revoked notification, the token's
+  ES256 signature checked against certs/capif-token/public.pem) and the new CapifEvents,
+  CapifSecurity and Capif DTO conformance tests.
+- **Conformance binary:** `conformance_tests` passed 799 of 799.
+- **Fails without the change:** with each mutation of the CCF, the matching test fails:
+  - no SERVICE_API_AVAILABLE on publish: the integration test;
+  - "iss" set to the CCF ID instead of the API invoker ID: the integration test and
+    `CapifSecurity.TheTokenCarriesTheSpecClaimsSignedEs256`;
+  - a revocation that is not recorded: the integration test (the token is still issued);
+  - no check that the subscriber is the certificate's CN: the integration test (another
+    function's subscription is accepted).
+- **Test isolation:** a first second-run failed because a subscription from the earlier run, still
+  in Valkey for the same receiver, notified it too. The test now matches notifications on its own
+  subscription ID.
+- **Not run here:** the full ctest suite, the image build, a compose or Kubernetes deployment, and
+  any sanitizer build. No per-PR CI (by instruction).
+- **README:** `check_readme_append_only.py` passes against the base branch
+  (feat/capif-publish-discover); the 33.122 row is updated in place. Against today's origin/main it
+  reports fewer lines, because main gained README lines after #222 branched; nothing is removed by
+  this PR.
