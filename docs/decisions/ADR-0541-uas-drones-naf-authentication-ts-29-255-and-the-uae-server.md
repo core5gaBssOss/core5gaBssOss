@@ -17,3 +17,5 @@
 - *Folding the UAE server into the NEF.* Rejected: TS29257 defines it as its own application-layer server; NFs talk only over SBI.
 - *Hand-writing DTOs or paths ahead of the YAML.* Rejected: CLAUDE.md source-of-truth rule; every type is generated from `specs/5G_APIs-REL-19/`.
 - *Building all of it in one change.* Rejected: one NF or subsystem per turn, procedure list approved first (guardrail 2).
+
+Update 2026-12-14: ADR-0798, first UAS step: the NEF relays UUAA to the USS over `Naf_Authentication` (TS29255 now generated) and the USS's notifications back to the consumer; a USS test double serves `Naf_Authentication` in tests. Next: the UAE server (TS29257), then AMF and UDM UAV fields.

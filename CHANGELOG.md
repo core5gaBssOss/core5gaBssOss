@@ -10,9 +10,18 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) recorded as its own pipeline track with a README status row (ADR-0795); no code yet.
 - **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
 
 ### Fixed
+
+- **Integration tests wait for NF start-up on the sanitizer-scaled deadline** ([ADR-0799](docs/decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md)). 57 test files used an unscaled 100 ms x attempts loop; CI kept reporting "never became reachable" under ASan/TSan.
+- **AKA resynchronisation MAC-S is checked in constant time** ([ADR-0801](docs/decisions/ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md)). `verify_and_decode_auts` used an early-exit compare; it now uses `CRYPTO_memcmp`, as the AUSF does.
+- **NSSF: an unappliable JSON Patch on `nssai-availability/{nfId}` answers 400 INVALID_MSG_FORMAT, not 404** ([ADR-0802](docs/decisions/ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md)).
+  A patch that cannot be applied to existing NSSAI availability data (RFC 6902) was answered 404
+  RESOURCE_NOT_FOUND, as if the resource were gone. An unknown nfId still answers 404
+  RESOURCE_NOT_FOUND (TS 29.531 table 6.2.7.3-1). The subscriptions PATCH has the same
+  conflation and is disclosed, not changed.
 
 - **ADRF stops and joins its NRF lifecycle thread before it exits** ([ADR-0774](docs/decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the ADRF: a `std::jthread` whose NRF probe loop,
@@ -61,6 +70,28 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   The same change as the UDR's (ADR-0757), for the NSSF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
   23 NFs still detach theirs.
+- NRF: NFDiscover filters AIOTFs by `aiot-area-ids` (TS 29.510 Query-AIoT, TS 23.369 5.3.1), a JSON array per TS 29.501 5.3.13; an AIOTF matches only if it serves all listed areas (ADR-0797).
+- **CAPIF core function, PR 1: API Provider Management and API Invoker Management** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)).
+  New `nfs/capif` (TS 23.222 / TS 29.222 / TS 33.122): API provider domains register with a regSec
+  credential, API invokers onboard with an OAuth 2.0 credential on a server-certificate-only
+  listener (port 7827), and the CCF issues each a client certificate (CN = its ID) for mutual TLS
+  on port 7826. Resources are in Valkey. sbi-core gains an opt-in
+  `TlsConfig::require_client_cert` (default unchanged). New config `config/capif.json`, compose
+  service, Helm chart, `scripts/gen-lab-pki.sh capif` and `tools/capif/mint_credential.py`.
+  Publish/Discover (PR 2) and Security/Events (PR 3) follow.
+- **CAPIF core function, PR 2: Publish Service API and Discover Service API** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md), update).
+  An API publishing function publishes, retrieves, updates (PUT, merge-patch PATCH) and
+  unpublishes service APIs for the API exposing functions of its own provider domain
+  (`/published-apis/v1`). An onboarded API invoker discovers them with the TS 29.222 filters
+  (`/service-apis/v1/allServiceAPIs`), including ApiSupportedFeatureQuery and
+  MultiStepDiscovery. An invoker's allowed "apiList" is now the requested APIs that are
+  published, and with CAPIF_Ext1 the rest go in "failureReasons". Deregistering a provider domain
+  unpublishes its APIs. Every merge-patch now applies only its *Patch schema's members. Topology
+  hiding, the Service API Update notifications and CAPIF-6 interconnection are not built.
+### Fixed
+
+- **The UDR opens one bounded PostgreSQL pool instead of a connection per store** ([ADR-0800](docs/decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md)). 83 store classes opened 89 connections at start-up (measured); they now lease from one `nf_config::PgPool` of `db_pool_size` (default 8) connections. Start-up-flake fix 2 ("udr never became reachable").
+- NEF: `Nnef_Authentication` relays UUAA (TS 23.256 5.2.2.2, 5.2.3) to the USS over `Naf_Authentication` (TS 29.255, now generated), and relays the USS's re-authentication, update and revocation notifications to the consumer; USS chosen by configuration; a USS test double for the tests (ADR-0798). Replaces the fixed 403.
 
 ## [0.3.3] - 2026-12-13
 
@@ -99,6 +130,32 @@ PFCP requests when this version was set.
   and Gemini co-author and "Generated with" lines as well as Claude's.
 
 ### Fixed
+
+- **SMF stops and joins its NRF lifecycle thread before it exits** ([ADR-0788](docs/decisions/ADR-0788-the-smf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the SMF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No SMF crash had been observed.
+- **The NRF stops and joins its heartbeat-expiry sweeper before it exits** ([ADR-0787](docs/decisions/ADR-0787-the-nrf-stops-and-joins-its-heartbeat-expiry-sweeper-before.md)).
+  It was a detached thread that could be inside OpenSSL during exit; its wait now ends on shutdown.
+  The sweep interval is configuration: `heartbeat_sweep_interval_seconds` (default 5).
+- **AMF stops and joins its NRF lifecycle thread before it exits** ([ADR-0785](docs/decisions/ADR-0785-the-amf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the AMF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No AMF crash had been observed.
+- **UPF stops and joins its NRF lifecycle thread before it exits** ([ADR-0784](docs/decisions/ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the UPF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No UPF crash had been observed.
+- **SCP stops and joins its NRF lifecycle thread before it exits** ([ADR-0783](docs/decisions/ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the SCP: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No SCP crash had been observed.
+- **AAnF stops and joins its NRF lifecycle thread before it exits** ([ADR-0780](docs/decisions/ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the AAnF: a `std::jthread` whose registration
+  retries and heartbeats end on a stop request. No AAnF crash had been observed.
+- **A spawned NF that ignores SIGTERM fails the test instead of hanging it** ([ADR-0779](docs/decisions/ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md)).
+  The integration tests' `SpawnedProcess` teardown waited without a bound after SIGTERM; a shutdown
+  regression hung a run for 540 s (ADR-0778). It now SIGKILLs the child after 10 s (scaled for
+  sanitizer builds) and fails the test, naming the pid.
+- **LI MDF2 and MDF3 exit promptly on SIGTERM** ([ADR-0792](docs/decisions/ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md)). Their
+  keepalive thread slept 10 s between ticks and was joined at exit, so shutdown waited up to 10 s;
+  the wait now ends on the shutdown request. The 10 s tick is unchanged while running.
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
