@@ -62,6 +62,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
   23 NFs still detach theirs.
 - NRF: NFDiscover filters AIOTFs by `aiot-area-ids` (TS 29.510 Query-AIoT, TS 23.369 5.3.1), a JSON array per TS 29.501 5.3.13; an AIOTF matches only if it serves all listed areas (ADR-0797).
+- **CAPIF core function, PR 1: API Provider Management and API Invoker Management** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)).
+  New `nfs/capif` (TS 23.222 / TS 29.222 / TS 33.122): API provider domains register with a regSec
+  credential, API invokers onboard with an OAuth 2.0 credential on a server-certificate-only
+  listener (port 7827), and the CCF issues each a client certificate (CN = its ID) for mutual TLS
+  on port 7826. Resources are in Valkey. sbi-core gains an opt-in
+  `TlsConfig::require_client_cert` (default unchanged). New config `config/capif.json`, compose
+  service, Helm chart, `scripts/gen-lab-pki.sh capif` and `tools/capif/mint_credential.py`.
+  Publish/Discover (PR 2) and Security/Events (PR 3) follow.
 
 ## [0.3.3] - 2026-12-13
 

@@ -607,6 +607,13 @@ target_link_libraries(sbi_tls_min_version_tests PRIVATE sbi_core GTest::gtest GT
 target_compile_definitions(sbi_tls_min_version_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_tls_min_version_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0794: TlsConfig::require_client_cert (default mTLS unchanged; opt-out for the CCF onboarding
+# listener). In-process server on an ephemeral port; no NF processes.
+add_executable(sbi_tls_client_cert_optional_tests test_sbi_tls_client_cert_optional.cpp)
+target_link_libraries(sbi_tls_client_cert_optional_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(sbi_tls_client_cert_optional_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(sbi_tls_client_cert_optional_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0667: the SBI HTTP/2 server under concurrent streams on one TLS connection. In-process server
 # on an ephemeral port; no NF processes.
 add_executable(sbi_server_concurrent_streams_tests test_sbi_server_concurrent_streams.cpp)
@@ -772,3 +779,12 @@ add_dependencies(spawn_guard_tests spawn_guard_test_child)
 target_compile_definitions(spawn_guard_tests PRIVATE
     SPAWN_GUARD_TEST_CHILD_PATH="$<TARGET_FILE:spawn_guard_test_child>")
 gtest_discover_tests(spawn_guard_tests PROPERTIES TIMEOUT 120)
+# ADR-0794: the CAPIF core function, PR 1 (Provider and Invoker Management) -- a real capif process
+# over TLS 1.3 HTTP/2. Needs Valkey (CAPIF_REDIS_URL) and scripts/gen-lab-pki.sh capif.
+add_executable(capif_integration_tests test_capif.cpp)
+target_link_libraries(capif_integration_tests PRIVATE sbi_core OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
+add_dependencies(capif_integration_tests capif)
+target_compile_definitions(capif_integration_tests PRIVATE
+    CAPIF_PATH="$<TARGET_FILE:capif>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(capif_integration_tests PROPERTIES TIMEOUT 120)
