@@ -131,6 +131,8 @@ add_executable(integration_tests
     test_nwdaf_ue_mobility_collection.cpp
     test_nwdaf_ue_communication_collection.cpp
     test_proportional_debit.cpp
+    test_chf_usage_settlement.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/usage_settlement.cpp
     test_charging_scope.cpp
     test_catalog_candidates.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/catalog_candidates.cpp
@@ -229,7 +231,7 @@ set_source_files_properties(test_amf_paging.cpp PROPERTIES
 target_include_directories(integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src
                                                     ${CMAKE_SOURCE_DIR}/nfs/udr/src
                                                     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src)
-target_link_libraries(integration_tests PRIVATE libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core GTest::gtest GTest::gtest_main)
+target_link_libraries(integration_tests PRIVATE libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core nf_config GTest::gtest GTest::gtest_main)
 add_dependencies(integration_tests nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp)
 target_compile_definitions(integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"

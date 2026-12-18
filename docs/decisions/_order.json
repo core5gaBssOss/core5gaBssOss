@@ -691,6 +691,7 @@
   "ADR-0798-uuaa-relayed-by-the-nef-to-the-uss-over-naf-authentication.md"
   "ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md"
   "ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md"
+  "ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -163,6 +163,11 @@
       "x-env-override": "CHF_CATALOG_SNAPSHOT_REFRESH_INTERVAL_SECONDS",
       "x-cpp-type": "std::int64_t"
     },
+    "usage_settlement_mode": {
+      "type": "string",
+      "x-env-override": "CHF_USAGE_SETTLEMENT_MODE",
+      "x-cpp-type": "std::string"
+    },
     "li_poi": {
       "type": "object",
       "additionalProperties": false,
