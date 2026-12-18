@@ -39,6 +39,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **Balance management serves its SBI on the worker pool, not one thread** ([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)).
+  Every CHF grant calls reserveBalance, and a bare `ioc.run()` made those reserves queue behind
+  one thread: the v0.3.3 qualification calibration measured 90.6 CDR/s at 250 UEs and 72.7 at
+  350. It now uses `sbi_core::run_multi_threaded` like the NFs; each reserve stays one conditional
+  UPDATE on its own pooled connection. The gain is not measured yet, and no test runs the binary
+  itself on several threads.
 - **UDM: the MAP listener closes only after its accept thread is joined** ([ADR-0805](docs/decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md)).
   The destructor closed the listening SCTP socket while its accept thread was still inside
   `accept()`, a data race on the fd (the pattern TSan reported for the CHF's CAP listener). It now

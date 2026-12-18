@@ -696,7 +696,8 @@
   "ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md",
   "ADR-0793-upf-usage-reports-cumulative-counts-or-counts-since-the.md",
   "ADR-0795-network-slice-management-ts-28-531-ts-28-541-ts-28-532-as.md",
-  "ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md"
+  "ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md",
+  "ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md"
  ],
  "split_commit": "0530e4f"
 }
