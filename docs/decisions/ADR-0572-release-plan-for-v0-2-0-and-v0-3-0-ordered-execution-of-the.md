@@ -416,3 +416,4 @@ Update 2026-12-14: ADR-0798, first UAS step: the NEF relays UUAA to the USS over
 Update 2026-12-13: the ADR-0757 follow-up continues with the MFAF, ADR-0781. The fourth agreed batch is AANF, MFAF and NWDAF; the SCP, UPF and AMF follow as the fifth.
 Update 2026-12-13: the ADR-0757 follow-up continues with the NWDAF, ADR-0782 (the last of the fourth batch: AAnF, MFAF, NWDAF). The SCP, UPF and AMF follow in ADR-0783..0785; the CHF and SMF with their other threads (ADR-0786, ADR-0788).
 Update 2026-12-13: ADR-0786 -- the CHF's NRF lifecycle, catalog snapshot refresh and CDR retention threads are stopped and joined at exit (ADR-0757 follow-up), keeping the ADR-0353 flush order.
+Update 2026-12-13: ADR-0789 -- the SMF's Downlink Data Report thread (its other detached thread, found in the ADR-0757 follow-up) becomes a bounded queue joined at exit.

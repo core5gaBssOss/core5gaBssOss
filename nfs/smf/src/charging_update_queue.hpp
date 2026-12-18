@@ -39,7 +39,13 @@ public:
         }
     }
 
-    ~ChargingUpdateQueue() {
+    ~ChargingUpdateQueue() { close(); }
+
+    // Refuses every later enqueue (it returns false), lets the workers drain what is queued, and
+    // joins them. Idempotent; call it from one thread. ADR-0789: main() closes the queues while
+    // their producer (the PFCP receive thread) is still running, then stops that producer, so no
+    // enqueue can reach a queue being destroyed (TSan, train 3).
+    void close() {
         for (auto& shard : shards_) {
             {
                 std::lock_guard<std::mutex> lock(shard.mutex);
@@ -57,12 +63,13 @@ public:
     ChargingUpdateQueue(const ChargingUpdateQueue&) = delete;
     ChargingUpdateQueue& operator=(const ChargingUpdateQueue&) = delete;
 
-    // False when this key's worker already holds max_queued_per_worker tasks (the task is not run).
+    // False when this key's worker already holds max_queued_per_worker tasks, or after close()
+    // (the task is not run).
     bool enqueue(const std::string& key, std::function<void()> task) {
         auto& shard = shards_[std::hash<std::string>{}(key) % shards_.size()];
         {
             std::lock_guard<std::mutex> lock(shard.mutex);
-            if (shard.tasks.size() >= max_queued_) {
+            if (shard.stopping || shard.tasks.size() >= max_queued_) {
                 return false;
             }
             {
