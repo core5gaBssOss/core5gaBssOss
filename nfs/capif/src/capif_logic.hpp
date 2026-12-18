@@ -42,4 +42,53 @@ unmet_criteria(const std::vector<sbi_gen::OnboardingCriteria>& criteria,
 // repeat a value the CCF issued (the API invoker's certificate). false when the lengths differ.
 [[nodiscard]] bool constant_time_equal(const std::string& a, const std::string& b);
 
+// ---- CAPIF_Publish_Service_API / CAPIF_Discover_Service_API (ADR-0794 PR 2) -------------------
+
+// Features this CCF supports (TS 29.222 tables 8.2.6-1 and 8.1.6-1):
+//  - Publish: 1 ApiSupportedFeaturePublishing, 2 PatchUpdate -> 0x3;
+//  - Discover: 1 ApiSupportedFeatureQuery, 6 MultiStepDiscovery -> 0x21.
+inline constexpr unsigned long kPublishFeatures = 0x3;
+inline constexpr unsigned long kDiscoverFeatures = 0x21;
+inline constexpr unsigned kFeatureApiSupportedFeaturePublishing = 1;
+inline constexpr unsigned kFeatureApiSupportedFeatureQuery = 1;
+inline constexpr unsigned kFeatureMultiStepDiscovery = 6;
+
+// The GetPubServAPIs filters this CCF applies (TS 29.222 table 8.1.2.2.3.1-1). Each present
+// filter must match; a filter on a per-AEF or per-version attribute matches when any AEF profile
+// (or any version, resource or custom operation in it) has the value.
+struct DiscoverQuery {
+    std::optional<std::string> api_name;
+    std::optional<std::string> api_version;
+    std::optional<std::string> comm_type;
+    std::optional<std::string> protocol;
+    std::optional<std::string> aef_id;
+    std::optional<std::string> data_format;
+    std::optional<std::string> api_cat;
+    // ApiSupportedFeatureQuery: every feature set here is set in the API's "apiSuppFeats".
+    std::optional<std::string> api_supported_features;
+    // MultiStepDiscovery: the API's "apiId" is one of these.
+    std::vector<std::string> api_ids;
+};
+
+[[nodiscard]] bool matches(const sbi_gen::ServiceAPIDescription& api, const DiscoverQuery& q);
+
+// Every feature set in `required` is set in `offered` (SupportedFeatures strings).
+[[nodiscard]] bool supports_all(const std::string& offered, const std::string& required);
+
+// What a discovery or an onboarding answer may carry of a published API: TS 29.222 5.2.2.2 step
+// 2c, "The shareableInformation for each of serviceAPIDescription is not provided".
+[[nodiscard]] sbi_gen::ServiceAPIDescription for_invoker(sbi_gen::ServiceAPIDescription api);
+
+// The answer to an API invoker's requested "apiList" (TS 29.222 table 8.4.4.2.2-1): a requested
+// API is allowed when it is published -- matched by its "apiId" when the request gives one,
+// otherwise by "apiName" (every published API of that name). `allowed` holds the published
+// descriptions (for_invoker), `unmatched` the names of the requested APIs that are not.
+struct AllowedApis {
+    std::vector<sbi_gen::ServiceAPIDescription> allowed;
+    std::vector<std::string> unmatched;
+};
+[[nodiscard]] AllowedApis
+allowed_apis(const std::vector<sbi_gen::ServiceAPIDescription>& requested,
+             const std::vector<sbi_gen::ServiceAPIDescription>& published);
+
 } // namespace capif

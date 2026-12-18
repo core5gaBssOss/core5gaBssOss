@@ -51,6 +51,8 @@ constexpr const char* kInvokers =
     "https://127.0.0.1:7826/api-invoker-management/v1/onboardedInvokers";
 constexpr const char* kRegistrations =
     "https://127.0.0.1:7826/api-provider-management/v1/registrations";
+constexpr const char* kPublished = "https://127.0.0.1:7826/published-apis/v1";
+constexpr const char* kDiscover = "https://127.0.0.1:7826/service-apis/v1/allServiceAPIs";
 constexpr const char* kCcfId = "capif-ccf-lab";             // config/capif.json ccf_id
 constexpr const char* kIss = "capif-lab-credential-issuer"; // its credential_issuers[0]
 
@@ -388,4 +390,158 @@ TEST_F(CapifCcf, RegisterUpdateAndDeregisterAnApiProviderDomain) {
     EXPECT_EQ(send(aef_client, "DELETE", url).status, 403);
     EXPECT_EQ(send(amf_client, "DELETE", url).status, 204);
     EXPECT_EQ(send(amf_client, "DELETE", url).status, 404);
+}
+
+// ADR-0794 PR 2: TS 23.222 8.3-8.7 -- an APF publishes, retrieves, updates and unpublishes a
+// service API; an onboarded API invoker discovers it and is allowed it in its "apiList"; the APIs
+// go with their provider domain's deregistration (E4).
+TEST_F(CapifCcf, PublishDiscoverAndOnboardAgainstPublishedServiceApis) {
+    KeyPair amf("pub-amf");
+    KeyPair apf("pub-apf");
+    KeyPair aef("pub-aef");
+    auto bootstrap = onboarding_client();
+    const json reg{
+        {"regSec", credential()},
+        {"apiProvFuncs",
+         json::array(
+             {{{"regInfo", {{"apiProvPubKey", amf.public_pem()}}}, {"apiProvFuncRole", "AMF"}},
+              {{"regInfo", {{"apiProvPubKey", apf.public_pem()}}}, {"apiProvFuncRole", "APF"}},
+              {{"regInfo", {{"apiProvPubKey", aef.public_pem()}}}, {"apiProvFuncRole", "AEF"}}})}};
+    const auto created = send(bootstrap, "POST", kRegistrations, reg.dump());
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto dom = body_of(created);
+    std::string amf_cert, apf_cert, apf_id, aef_id;
+    for (const auto& f : dom["apiProvFuncs"]) {
+        const auto role = f.value("apiProvFuncRole", "");
+        if (role == "AMF") {
+            amf_cert = f["regInfo"].value("apiProvCert", "");
+        } else if (role == "APF") {
+            apf_cert = f["regInfo"].value("apiProvCert", "");
+            apf_id = f.value("apiProvFuncId", "");
+        } else {
+            aef_id = f.value("apiProvFuncId", "");
+        }
+    }
+    ASSERT_FALSE(apf_id.empty() || aef_id.empty()) << created.body;
+    auto apf_client = apf.client(apf_cert);
+    auto amf_client = amf.client(amf_cert);
+    const std::string coll = std::string(kPublished) + "/" + apf_id + "/service-apis";
+    // Unique per run, so that APIs another run left in Valkey never match by name.
+    const std::string api_name = "nnef-pfdmanagement-" + apf_id;
+
+    const json api{
+        {"apiName", api_name},
+        {"aefProfiles",
+         json::array({{{"aefId", aef_id},
+                       {"versions",
+                        json::array({{{"apiVersion", "v1"},
+                                      {"resources",
+                                       json::array({{{"resourceName", "PFD transactions"},
+                                                     {"commType", "REQUEST_RESPONSE"},
+                                                     {"uri", "/{scsAsId}/transactions"}}})}}})},
+                       {"protocol", "HTTP_2"},
+                       {"dataFormat", "JSON"},
+                       {"domainName", "nef.example"}}})},
+        {"shareableInfo", {{"isShareable", false}}},
+        {"serviceAPICategory", "pfd"}};
+
+    // Only the APF named in the path may publish (E1), and only for an AEF of its domain.
+    EXPECT_EQ(send(amf_client, "POST", coll, api.dump()).status, 403);
+    auto foreign_aef = api;
+    foreign_aef["aefProfiles"][0]["aefId"] = "AEF-not-registered";
+    EXPECT_EQ(send(apf_client, "POST", coll, foreign_aef.dump()).status, 400);
+
+    const auto pub = send(apf_client, "POST", coll, api.dump());
+    ASSERT_EQ(pub.status, 201) << pub.body;
+    const auto published = body_of(pub);
+    const auto api_id = published.value("apiId", "");
+    ASSERT_FALSE(api_id.empty()) << pub.body;
+    const std::string url = coll + "/" + api_id;
+    EXPECT_EQ(header(pub, "location"), url);
+
+    const auto all = send(apf_client, "GET", coll);
+    ASSERT_EQ(all.status, 200) << all.body;
+    EXPECT_EQ(body_of(all).size(), 1U);
+    EXPECT_EQ(send(apf_client, "GET", url).status, 200);
+    EXPECT_EQ(send(apf_client, "GET", coll + "/unknown").status, 404);
+
+    auto put_body = published;
+    put_body["description"] = "updated by PUT";
+    const auto put = send(apf_client, "PUT", url, put_body.dump());
+    EXPECT_EQ(put.status, 200) << put.body;
+    EXPECT_EQ(body_of(put).value("description", ""), "updated by PUT");
+    EXPECT_EQ(send(apf_client, "PATCH", url, R"({"description":"x"})").status, 415);
+    const auto patch = send(apf_client,
+                            "PATCH",
+                            url,
+                            R"({"description":"updated by PATCH","apiName":"renamed"})",
+                            "application/merge-patch+json");
+    EXPECT_EQ(patch.status, 200) << patch.body;
+    EXPECT_EQ(body_of(patch).value("description", ""), "updated by PATCH");
+    EXPECT_EQ(body_of(patch).value("apiId", ""), api_id);
+    // "apiName" is not a ServiceAPIDescriptionPatch member, so the PATCH does not apply it.
+    EXPECT_EQ(body_of(patch).value("apiName", ""), api_name);
+
+    // An API invoker that asks for the published API and an unpublished one (CAPIF_Ext1).
+    KeyPair kp("discoverer");
+    auto onboard = onboarding_request(kp);
+    onboard["supportedFeatures"] = "20"; // CAPIF_Ext1 (feature 6) of table 8.4.6-1 only
+    onboard["apiList"] = {{"serviceAPIDescriptions",
+                           json::array({{{"apiName", api_name}}, {{"apiName", "not-published"}}})}};
+    const auto onboarded =
+        send(onboarding_, "POST", kOnboard, onboard.dump(), "application/json", credential());
+    ASSERT_EQ(onboarded.status, 201) << onboarded.body;
+    const auto inv = body_of(onboarded);
+    const auto inv_id = inv.value("apiInvokerId", "");
+    ASSERT_TRUE(inv.contains("apiList")) << onboarded.body;
+    ASSERT_EQ(inv["apiList"]["serviceAPIDescriptions"].size(), 1U) << onboarded.body;
+    EXPECT_EQ(inv["apiList"]["serviceAPIDescriptions"][0].value("apiId", ""), api_id);
+    EXPECT_FALSE(inv["apiList"]["serviceAPIDescriptions"][0].contains("shareableInfo"));
+    ASSERT_TRUE(inv.contains("failureReasons")) << onboarded.body;
+    ASSERT_EQ(inv["failureReasons"].size(), 1U) << onboarded.body;
+    EXPECT_EQ(inv["failureReasons"][0]["apiName"], json::array({"not-published"}));
+    EXPECT_EQ(inv["failureReasons"][0].value("failureCode", ""), "UNSPECIFIED");
+
+    auto inv_client = kp.client(inv["onboardingInformation"].value("apiInvokerCertificate", ""));
+    const std::string disc = std::string(kDiscover) + "?api-invoker-id=" + inv_id;
+    EXPECT_EQ(send(inv_client, "GET", std::string(kDiscover)).status, 400);
+    EXPECT_EQ(send(apf_client, "GET", disc).status, 403); // not the invoker's certificate
+    const auto found = send(inv_client, "GET", disc + "&api-name=" + api_name + "&protocol=HTTP_2");
+    ASSERT_EQ(found.status, 200) << found.body;
+    const auto apis = body_of(found)["serviceAPIDescriptions"];
+    ASSERT_EQ(apis.size(), 1U) << found.body;
+    EXPECT_EQ(apis[0].value("apiId", ""), api_id);
+    EXPECT_FALSE(apis[0].contains("shareableInfo"));
+    const auto none = send(inv_client, "GET", disc + "&api-version=v9");
+    ASSERT_EQ(none.status, 200) << none.body;
+    EXPECT_FALSE(body_of(none).contains("serviceAPIDescriptions")) << none.body;
+    // MultiStepDiscovery (feature 6): api-ids alone, and no other filter beside it (NOTE 3).
+    const auto by_id = send(inv_client, "GET", disc + "&supported-features=20&api-ids=" + api_id);
+    ASSERT_EQ(by_id.status, 200) << by_id.body;
+    EXPECT_EQ(body_of(by_id)["serviceAPIDescriptions"].size(), 1U);
+    EXPECT_EQ(body_of(by_id).value("suppFeat", ""), "20");
+    // NOTE 3, and api-supported-features without api-name: 400 OPTIONAL_QUERY_PARAM_INCORRECT
+    // (TS 29.500 table 5.2.7.2-1; user decision, ADR-0794 PR 2).
+    for (const std::string& q : {disc + "&supported-features=20&api-ids=" + api_id + "&api-cat=pfd",
+                                 disc + "&supported-features=1&api-supported-features=1"}) {
+        const auto bad = send(inv_client, "GET", q);
+        EXPECT_EQ(bad.status, 400) << q;
+        EXPECT_EQ(body_of(bad).value("cause", ""), "OPTIONAL_QUERY_PARAM_INCORRECT") << bad.body;
+    }
+
+    // Unpublish, then publish again and deregister the domain: the API goes with it (E4).
+    EXPECT_EQ(send(amf_client, "DELETE", url).status, 403);
+    EXPECT_EQ(send(apf_client, "DELETE", url).status, 204);
+    EXPECT_EQ(send(apf_client, "GET", url).status, 404);
+    const auto again = send(apf_client, "POST", coll, api.dump());
+    ASSERT_EQ(again.status, 201) << again.body;
+    EXPECT_EQ(send(amf_client,
+                   "DELETE",
+                   std::string(kRegistrations) + "/" + dom.value("apiProvDomId", ""))
+                  .status,
+              204);
+    const auto after = send(inv_client, "GET", disc + "&api-name=" + api_name);
+    ASSERT_EQ(after.status, 200) << after.body;
+    EXPECT_FALSE(body_of(after).contains("serviceAPIDescriptions")) << after.body;
+    EXPECT_EQ(send(inv_client, "DELETE", std::string(kInvokers) + "/" + inv_id).status, 204);
 }

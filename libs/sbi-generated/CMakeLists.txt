@@ -184,6 +184,9 @@ set(SBI_CODEGEN_PILOT_FILES
     # transitively until PR 2/3 list those files themselves.
     TS29222_CAPIF_API_Provider_Management_API.yaml
     TS29222_CAPIF_API_Invoker_Management_API.yaml
+    # ADR-0794 PR 2: Publish Service and Discover Service.
+    TS29222_CAPIF_Publish_Service_API.yaml
+    TS29222_CAPIF_Discover_Service_API.yaml
     # ADR-0366: DCCF (TS 29.574) -- both of its R19 service files (DataManagement, ContextManagement).
     # DataSubscription and the notification DTOs had been generated transitively from TS 29.575;
     # the subscription resources themselves had not.
@@ -355,6 +358,8 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29576_Nmfaf_ContextManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_API_Provider_Management_API.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_API_Invoker_Management_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Publish_Service_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Discover_Service_API.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29574_Ndccf_DataManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29574_Ndccf_ContextManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29575_Nadrf_DataManagement.yaml
