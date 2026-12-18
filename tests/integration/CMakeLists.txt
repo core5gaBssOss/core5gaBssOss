@@ -807,3 +807,9 @@ add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/
 target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
+# ADR-0803: the SMF's usage reporting arithmetic (header-only nfs/smf/src/usage_reporting.hpp).
+# Its own small target: pure logic, no ports, no generated code.
+add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
+target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
+gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
