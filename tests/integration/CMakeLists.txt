@@ -463,6 +463,18 @@ target_compile_definitions(li_udm_e2e_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(li_udm_e2e_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0800: the UDR's shared PostgreSQL pool, through the real nrf + udr processes and the
+# UDR's real database (pg_stat_activity). Its own binary, so it builds without integration_tests.
+add_executable(udr_db_pool_integration_tests test_udr_db_pool.cpp)
+target_link_libraries(udr_db_pool_integration_tests PRIVATE
+    libpqxx::pqxx sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+add_dependencies(udr_db_pool_integration_tests nrf udr)
+target_compile_definitions(udr_db_pool_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(udr_db_pool_integration_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0486: the SMSF's MO SMS handling + LI IRI-POI through the real smsf process and a real nrf;
 # the AMF is an in-process HTTP/2 stand-in recording N1N2MessageTransfer (the AMF's own SMS relay
 # is increment 3).
