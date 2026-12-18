@@ -18,6 +18,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   `TlsConfig::require_client_cert` (default unchanged). New config `config/capif.json`, compose
   service, Helm chart, `scripts/gen-lab-pki.sh capif` and `tools/capif/mint_credential.py`.
   Publish/Discover (PR 2) and Security/Events (PR 3) follow.
+- **CAPIF core function, PR 3: Events API and Security API** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md), update).
+  API invokers and provider domain functions subscribe to CAPIF events (`/capif-events/v1`) and
+  receive Notify_Event over HTTPS for service API availability and updates, invoker onboarding,
+  updates, offboarding, revoked authorizations and failed onboarding criteria. An API invoker
+  obtains a security method per AEF, interface or API (`/capif-security/v1`, PKI or OAUTH) and an
+  ES256 access token from the token endpoint; an AEF obtains the invoker's security information
+  and revokes its authorization for some or all APIs, and the invoker is notified. Periodic
+  reporting, the *_COUNT events, RNAA, TLS-PSK and CCF-initiated revocations are not built.
 - **CAPIF core function, PR 2: Publish Service API and Discover Service API** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md), update).
   An API publishing function publishes, retrieves, updates (PUT, merge-patch PATCH) and
   unpublishes service APIs for the API exposing functions of its own provider domain
