@@ -2,7 +2,7 @@
 // of every Update's interval plus the Release's, per ChargingDataRef, when usage_settlement_mode is
 // "sum_of_intervals"; on the Release's figure alone (ADR-0297) when it is "release_figure".
 //
-// Real Redis (CHF_TEST_REDIS_URL, default tcp://127.0.0.1:6379), the same store the CHF keeps the
+// Real Redis (CHF_REDIS_URL, default tcp://127.0.0.1:6379), the same store the CHF keeps the
 // running sum in, so the retransmission check exercises the real Lua claim rather than a fake.
 
 #include <chrono>
@@ -22,7 +22,7 @@ namespace {
 using Request = sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging;
 
 std::string redis_url() {
-    const char* env = std::getenv("CHF_TEST_REDIS_URL");
+    const char* env = std::getenv("CHF_REDIS_URL");
     return env != nullptr ? env : "tcp://127.0.0.1:6379";
 }
 
