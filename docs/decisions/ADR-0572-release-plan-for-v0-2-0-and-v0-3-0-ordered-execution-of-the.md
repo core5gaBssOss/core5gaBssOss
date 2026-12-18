@@ -413,3 +413,4 @@ Update 2026-12-14: ADR-0793 option B stage 2 is ADR-0804 (CHF `usage_settlement_
 Both switches stay on their defaults until a TESTMASTER run with both flipped shows CDR octets = UPF
 octets and the settled sum matching. Gy CCR-T and CAP settlement were checked and left unchanged.
 Update 2026-12-14: ADR-0798, first UAS step: the NEF relays UUAA to the USS over `Naf_Authentication` (TS29255 now generated) and the USS's notifications back to the consumer; a USS test double serves `Naf_Authentication` in tests. Next: the UAE server (TS29257), then AMF and UDM UAV fields.
+Update 2026-12-13: the ADR-0757 follow-up continues with the MFAF, ADR-0781. The fourth agreed batch is AANF, MFAF and NWDAF; the SCP, UPF and AMF follow as the fifth.

@@ -158,6 +158,9 @@ PFCP requests when this version was set.
 - **LI MDF2 and MDF3 exit promptly on SIGTERM** ([ADR-0792](docs/decisions/ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md)). Their
   keepalive thread slept 10 s between ticks and was joined at exit, so shutdown waited up to 10 s;
   the wait now ends on the shutdown request. The 10 s tick is unchanged while running.
+- **MFAF stops and joins its NRF lifecycle thread before it exits** ([ADR-0781](docs/decisions/ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
+  The same change as the UDR's (ADR-0757), for the MFAF: a `std::jthread` whose NRF probe loop,
+  registration retries and heartbeats end on a stop request. No MFAF crash had been observed.
 
 - **UDR no longer crashes at SIGTERM in OpenSSL** ([ADR-0757](docs/decisions/ADR-0757-the-udr-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   Its NRF lifecycle thread was detached, so it could still be in a TLS handshake when the exit
