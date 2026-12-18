@@ -104,7 +104,8 @@ choice of option, and each fix comes as its own PR with a test that fails withou
 **Update (2026-12-18), the user's decisions:**
 
 1. **SEPP, option (a):** `/n32f-terminate` for an unknown N32-f context answers 404 with no cause.
-   Branch `fix/sepp-n32f-terminate-no-cause`.
+   #239 (branch `fix/sepp-n32f-terminate-no-cause`).
 2. **sbi-core, option (a):** an exhausted connection pool answers 500 with SYSTEM_FAILURE.
-   Branch `fix/sbi-pool-exhausted-500`. The comments in the four BSS services that list "the
-   pool-exhaustion 503s" among the framework's errors are corrected in their own area PRs.
+   #240 (branch `fix/sbi-pool-exhausted-500`). The comments in the four BSS services that list "the
+   pool-exhaustion 503s" among the framework's errors are corrected in #241 (Charging/BSS) and
+   #242 (Products and Catalog).
