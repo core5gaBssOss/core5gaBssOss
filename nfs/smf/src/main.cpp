@@ -228,6 +228,9 @@ namespace {
 // A namespace-scope value rather than a parameter because the four sites sit in four lambdas with
 // four capture lists, and this is written exactly once before any of them can run.
 std::uint16_t g_upf_pfcp_port = 0;
+// ADR-0805: the Inactivity Detection Time (TS 29.244 8.2.18, seconds) put in every URR that
+// measures duration; config/smf.json usage_inactivity_detection_time_s, set once at start-up.
+std::uint32_t g_usage_inactivity_detection_s = 2;
 
 // Real Aligned PER (X.691) encode/decode of a single ASN.1 type -- the exact same underlying
 // asn1c runtime entry points nfs/amf/src/ngap_codec.cpp's own per_encode/decode_value use (see
@@ -469,6 +472,8 @@ struct CpSeidSessionInfo {
     std::map<std::uint32_t, std::int64_t> urr_rating_groups;
     // ADR-0753: the session's PDU Session Charging Information, sent on every Update.
     std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging> pdu_charging;
+    // ADR-0805: the URRs provisioned with a time grant and no volume grant, re-armed on time only.
+    std::set<std::uint32_t> time_only_urrs;
 };
 
 class CpSeidSessionStore {
@@ -751,6 +756,18 @@ std::map<std::int64_t, std::uint64_t> granted_by_rg_from(const json& ctx) {
     }
     return out;
 }
+// ADR-0805: the time grants (seconds) per rating group the SM context keeps ("grantedTimeByRg"),
+// with the configured Inactivity Detection Time.
+smf::pcc::TimeGrants time_grants_from(const json& ctx) {
+    smf::pcc::TimeGrants out;
+    out.inactivity_detection_s = g_usage_inactivity_detection_s;
+    if (const auto it = ctx.find("grantedTimeByRg"); it != ctx.end() && it->is_object()) {
+        for (const auto& [rg, seconds] : it->items()) {
+            out.seconds[std::stoll(rg)] = seconds.get<std::uint32_t>();
+        }
+    }
+    return out;
+}
 // ADR-0745: the session URR is the default rating group's; each charged SDF flow's URR is its own.
 std::map<std::uint32_t, std::int64_t> urr_rating_groups_from(const json& ctx) {
     std::map<std::uint32_t, std::int64_t> out{{kUrrId, kDefaultRatingGroup}};
@@ -771,7 +788,8 @@ DownlinkMatch downlink_match_from(const json& ctx) {
         smf::pcc::append_downlink_ies(m.sdf_ies,
                                       smf::pcc::flows_from_json(ctx.at("sdfFlows")),
                                       m.ue_ipv4,
-                                      granted_by_rg_from(ctx));
+                                      granted_by_rg_from(ctx),
+                                      time_grants_from(ctx)); // ADR-0805
     }
     if (const auto it = ctx.find("qosFlow"); it != ctx.end() && it->is_object()) {
         m.qfi = it->value("qfi", std::uint8_t{1});
@@ -1047,7 +1065,11 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     // ADR-0745: the session's SDF flows (PCC rules with flowInfos) and CHF's grant per rating
     // group, which decides whether a flow gets a URR.
     const std::vector<smf::pcc::SdfFlow>& sdf_flows = {},
-    const std::map<std::int64_t, std::uint64_t>& granted_by_rg = {}) {
+    const std::map<std::int64_t, std::uint64_t>& granted_by_rg = {},
+    // ADR-0805: the default rating group's time grant (seconds), for the session URR, and every
+    // rating group's, for the SDF flows' URRs.
+    std::optional<std::uint32_t> granted_time_s = std::nullopt,
+    const smf::pcc::TimeGrants& time_grants = {}) {
     const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(upf_ip),
                                                       g_upf_pfcp_port);
 
@@ -1118,35 +1140,24 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     pfcp_core::encode_ie(ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatePdr), create_pdr);
     pfcp_core::encode_ie(ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateFar), create_far);
 
-    if (granted_total_volume_octets.has_value()) {
-        const auto volume_threshold_octets =
-            static_cast<std::uint64_t>(static_cast<double>(*granted_total_volume_octets) * 0.9);
-
-        std::vector<std::uint8_t> create_urr;
-        pfcp_core::encode_ie(create_urr,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::UrrId),
-                             pfcp_core::encode_urr_id(kUrrId));
-        pfcp_core::encode_ie(create_urr,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::MeasurementMethod),
-                             pfcp_core::encode_measurement_method_volume());
-        pfcp_core::encode_ie(create_urr,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::ReportingTriggers),
-                             pfcp_core::encode_reporting_triggers_volume());
-        pfcp_core::encode_ie(create_urr,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeThreshold),
-                             pfcp_core::encode_volume_total(volume_threshold_octets));
-        pfcp_core::encode_ie(create_urr,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeQuota),
-                             pfcp_core::encode_volume_total(*granted_total_volume_octets));
-        pfcp_core::encode_ie(
-            ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateUrr), create_urr);
-
-        spdlog::info("smf: provisioning URR {} for pduSessionId {}: threshold={} octets, "
-                     "quota={} octets",
+    // ADR-0805: the session URR for a volume grant, a time grant or both (smf::pcc::urr_body; with a
+    // volume grant only, the same URR as before).
+    if (granted_total_volume_octets.has_value() || granted_time_s.has_value()) {
+        pfcp_core::encode_ie(ies,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::CreateUrr),
+                             smf::pcc::urr_body(kUrrId,
+                                                granted_total_volume_octets,
+                                                granted_time_s,
+                                                g_usage_inactivity_detection_s));
+        spdlog::info("smf: provisioning URR {} for pduSessionId {}: volume quota={} octets, "
+                     "time quota={} s",
                      kUrrId,
                      pdu_session_id,
-                     volume_threshold_octets,
-                     *granted_total_volume_octets);
+                     granted_total_volume_octets.has_value()
+                         ? std::to_string(*granted_total_volume_octets)
+                         : std::string("none"),
+                     granted_time_s.has_value() ? std::to_string(*granted_time_s)
+                                                : std::string("none"));
     }
 
     // ADR-0308: the QER that makes PCF's throttle real on the user plane.
@@ -1204,7 +1215,7 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     }
 
     // ADR-0745: per SDF flow, the uplink PDR, its QER and its rating group's URR.
-    smf::pcc::append_establishment_ies(ies, sdf_flows, ue_ipv4, granted_by_rg);
+    smf::pcc::append_establishment_ies(ies, sdf_flows, ue_ipv4, granted_by_rg, time_grants);
 
     pfcp_core::Header req_header;
     // Sx Session Establishment Request always has S=1 with SEID=0 -- UP's own SEID for this
@@ -1304,6 +1315,7 @@ struct ChargingDataCreateResult {
     std::string charging_data_ref;
     std::optional<std::uint64_t> granted_total_volume_octets; // kDefaultRatingGroup's grant
     std::map<std::int64_t, std::uint64_t> granted_by_rg;      // ADR-0745: every grant
+    std::map<std::int64_t, std::uint32_t> granted_time_by_rg; // ADR-0805: GrantedUnit.time
 };
 
 std::optional<ChargingDataCreateResult>
@@ -1396,6 +1408,7 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
     // nothing" fallback ADR-0048 already established for a catalog with no matching offering).
     std::optional<std::uint64_t> granted_total_volume_octets;
     std::map<std::int64_t, std::uint64_t> granted_by_rg;
+    std::map<std::int64_t, std::uint32_t> granted_time_by_rg; // ADR-0805
     try {
         const auto resp_body =
             json::parse(chf_resp->body).get<sbi_gen::ChargingDataResponse_Nchf_ConvergedCharging>();
@@ -1403,6 +1416,11 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
         // grant drives the session URR as before.
         if (resp_body.multipleUnitInformation.has_value()) {
             for (const auto& info : *resp_body.multipleUnitInformation) {
+                // ADR-0805: GrantedUnit.time (TS 32.291, Uint32 seconds) is kept per rating group.
+                if (info.grantedUnit.has_value() && info.grantedUnit->time.has_value()) {
+                    granted_time_by_rg[info.ratingGroup] =
+                        static_cast<std::uint32_t>(*info.grantedUnit->time);
+                }
                 if (!info.grantedUnit.has_value() || !info.grantedUnit->totalVolume.has_value()) {
                     continue;
                 }
@@ -1426,7 +1444,9 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
                  granted_total_volume_octets.has_value()
                      ? std::to_string(*granted_total_volume_octets) + " octets"
                      : "none");
-    return ChargingDataCreateResult{charging_data_ref, granted_total_volume_octets, granted_by_rg};
+    ChargingDataCreateResult result{charging_data_ref, granted_total_volume_octets, granted_by_rg};
+    result.granted_time_by_rg = granted_time_by_rg; // ADR-0805
+    return result;
 }
 
 // Real Nchf_ConvergedCharging_Release (TS 32.291, N40, ADR-0046), SMF's side.
@@ -1447,6 +1467,7 @@ struct FinalUsage {
     std::uint32_t ur_seqn = 0;
     std::uint64_t total_volume_octets = 0;
     std::uint32_t urr_id = kUrrId; // ADR-0745: maps to the report's rating group
+    std::optional<std::uint32_t> duration_s; // ADR-0805: Duration Measurement, when measured
 };
 
 bool perform_n40_charging_data_release(
@@ -1495,6 +1516,11 @@ bool perform_n40_charging_data_release(
         sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used_unit{};
         used_unit.localSequenceNumber = final_usage.ur_seqn;
         used_unit.totalVolume = static_cast<std::int64_t>(final_usage.total_volume_octets);
+        // ADR-0805: UsedUnitContainer.time (TS 32.291, Uint32 seconds) from the Duration
+        // Measurement.
+        if (final_usage.duration_s.has_value()) {
+            used_unit.time = *final_usage.duration_s;
+        }
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
         unit_usage.ratingGroup = rg != urr_rating_groups.end() ? rg->second : kDefaultRatingGroup;
         unit_usage.usedUnitContainer =
@@ -1554,6 +1580,7 @@ bool perform_n40_charging_data_release(
 // absolute Volume Threshold/Volume Quota values for a follow-on Session Modification Request.
 struct ChargingDataUpdateResult {
     std::optional<std::uint64_t> granted_total_volume_octets;
+    std::optional<std::uint32_t> granted_time_s; // ADR-0805: GrantedUnit.time
 };
 
 std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
@@ -1569,7 +1596,9 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     std::uint64_t used_total_volume_octets,
     const std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging>&
         pdu_charging,
-    bool retransmission = false) {
+    bool retransmission = false,
+    // ADR-0805: the report's Duration Measurement, sent as UsedUnitContainer.time.
+    std::optional<std::uint32_t> used_time_s = std::nullopt) {
     auto token = chf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
@@ -1587,6 +1616,9 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used_unit{};
     used_unit.localSequenceNumber = local_sequence_number;
     used_unit.totalVolume = static_cast<std::int64_t>(used_total_volume_octets);
+    if (used_time_s.has_value()) {
+        used_unit.time = *used_time_s; // ADR-0805
+    }
 
     sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
     unit_usage.ratingGroup = rating_group;
@@ -1636,9 +1668,17 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     // an empty/malformed body still means the Update itself succeeded (logged below), just with no
     // re-authorized quota to push to UPF this call.
     std::optional<std::uint64_t> granted_total_volume_octets;
+    std::optional<std::uint32_t> granted_time_s; // ADR-0805
     try {
         const auto resp_body =
             json::parse(chf_resp->body).get<sbi_gen::ChargingDataResponse_Nchf_ConvergedCharging>();
+        if (resp_body.multipleUnitInformation.has_value() &&
+            !resp_body.multipleUnitInformation->empty() &&
+            (*resp_body.multipleUnitInformation)[0].grantedUnit.has_value() &&
+            (*resp_body.multipleUnitInformation)[0].grantedUnit->time.has_value()) {
+            granted_time_s = static_cast<std::uint32_t>(
+                *(*resp_body.multipleUnitInformation)[0].grantedUnit->time);
+        }
         if (resp_body.multipleUnitInformation.has_value() &&
             !resp_body.multipleUnitInformation->empty() &&
             (*resp_body.multipleUnitInformation)[0].grantedUnit.has_value() &&
@@ -1654,13 +1694,15 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     }
 
     spdlog::info("smf: Nchf_ConvergedCharging_Update succeeded for ChargingDataRef={}, reported {} "
-                 "octets used, re-authorized {}",
+                 "octets and {} used, re-authorized {} and {}",
                  charging_data_ref,
                  used_total_volume_octets,
+                 used_time_s.has_value() ? std::to_string(*used_time_s) + " s" : "no time",
                  granted_total_volume_octets.has_value()
                      ? std::to_string(*granted_total_volume_octets) + " octets"
-                     : "nothing");
-    return ChargingDataUpdateResult{granted_total_volume_octets};
+                     : "no volume",
+                 granted_time_s.has_value() ? std::to_string(*granted_time_s) + " s" : "no time");
+    return ChargingDataUpdateResult{granted_total_volume_octets, granted_time_s};
 }
 
 // Real Sx Session Modification Request (TS 29.244 §7.5.4, ADR-0050 Stage 5), SMF's side. Pushes a
@@ -1806,8 +1848,18 @@ N4DeletionResult perform_n4_session_deletion(smf::PfcpPeer& pfcp_peer,
             seqn_ie != nullptr ? pfcp_core::decode_ur_seqn(seqn_ie->value) : std::nullopt;
         const auto volume =
             volume_ie != nullptr ? pfcp_core::decode_volume_total(volume_ie->value) : std::nullopt;
+        // ADR-0805: Duration Measurement (Table 7.5.7.2-1), when the URR measures duration.
+        const auto* duration_ie =
+            usage_ies.has_value()
+                ? pfcp_core::find_ie(
+                      *usage_ies,
+                      static_cast<std::uint16_t>(pfcp_core::IeType::DurationMeasurement))
+                : nullptr;
         if (seqn.has_value() && volume.has_value()) {
-            const FinalUsage usage{*seqn, *volume, report_urr.value_or(kUrrId)};
+            FinalUsage usage{*seqn, *volume, report_urr.value_or(kUrrId)};
+            if (duration_ie != nullptr) {
+                usage.duration_s = pfcp_core::decode_seconds(duration_ie->value);
+            }
             if (!result.final_usage.has_value()) {
                 result.final_usage = usage;
             }
@@ -1912,7 +1964,13 @@ bool perform_n4_session_modification_update_urr(smf::PfcpPeer& pfcp_peer,
                                                 std::uint64_t up_seid,
                                                 std::uint32_t urr_id,
                                                 std::uint64_t new_volume_threshold_octets,
-                                                std::uint64_t new_volume_quota_octets) {
+                                                std::uint64_t new_volume_quota_octets,
+                                                // ADR-0805: the Time Threshold / Time Quota to
+                                                // set, and whether the volume pair is sent at all
+                                                // (not for a URR that has no volume grant).
+                                                std::optional<smf::usage::TimeRearm> time =
+                                                    std::nullopt,
+                                                bool include_volume = true) {
     const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(upf_ip),
                                                       g_upf_pfcp_port);
 
@@ -1920,12 +1978,22 @@ bool perform_n4_session_modification_update_urr(smf::PfcpPeer& pfcp_peer,
     pfcp_core::encode_ie(update_urr,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UrrId),
                          pfcp_core::encode_urr_id(urr_id));
-    pfcp_core::encode_ie(update_urr,
-                         static_cast<std::uint16_t>(pfcp_core::IeType::VolumeThreshold),
-                         pfcp_core::encode_volume_total(new_volume_threshold_octets));
-    pfcp_core::encode_ie(update_urr,
-                         static_cast<std::uint16_t>(pfcp_core::IeType::VolumeQuota),
-                         pfcp_core::encode_volume_total(new_volume_quota_octets));
+    if (include_volume) {
+        pfcp_core::encode_ie(update_urr,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeThreshold),
+                             pfcp_core::encode_volume_total(new_volume_threshold_octets));
+        pfcp_core::encode_ie(update_urr,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeQuota),
+                             pfcp_core::encode_volume_total(new_volume_quota_octets));
+    }
+    if (time.has_value()) { // ADR-0805: TS 29.244 Table 7.5.4.4-1
+        pfcp_core::encode_ie(update_urr,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::TimeThreshold),
+                             pfcp_core::encode_seconds(time->threshold_s));
+        pfcp_core::encode_ie(update_urr,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::TimeQuota),
+                             pfcp_core::encode_seconds(time->quota_s));
+    }
 
     std::vector<std::uint8_t> ies;
     pfcp_core::encode_ie(ies, static_cast<std::uint16_t>(pfcp_core::IeType::UpdateUrr), update_urr);
@@ -1964,11 +2032,13 @@ bool perform_n4_session_modification_update_urr(smf::PfcpPeer& pfcp_peer,
         return false;
     }
     spdlog::info("smf: N4 Session Modification succeeded for URR {} (UP F-SEID={:#x}): "
-                 "threshold={} octets, quota={} octets",
+                 "threshold={} octets, quota={} octets, time threshold={} s, time quota={} s",
                  urr_id,
                  up_seid,
-                 new_volume_threshold_octets,
-                 new_volume_quota_octets);
+                 include_volume ? std::to_string(new_volume_threshold_octets) : "unchanged",
+                 include_volume ? std::to_string(new_volume_quota_octets) : "unchanged",
+                 time.has_value() ? std::to_string(time->threshold_s) : "unchanged",
+                 time.has_value() ? std::to_string(time->quota_s) : "unchanged");
     return true;
 }
 

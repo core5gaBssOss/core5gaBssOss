@@ -1107,7 +1107,7 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
                          limits->volume_threshold,
                          limits->volume_quota);
         } else {
-            spdlog::warn("upf: SDF Create URR {} without Volume Threshold and Volume Quota, not "
+            spdlog::warn("upf: SDF Create URR {} malformed (no URR ID or an IE that does not decode), not "
                          "metered",
                          *id);
         }
@@ -1168,7 +1168,17 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
     std::optional<std::uint32_t> urr_id;
     std::optional<std::uint64_t> urr_volume_threshold;
     std::optional<std::uint64_t> urr_volume_quota;
+    // ADR-0805: the time part (Measurement Method DURAT, Time Threshold, Time Quota, Inactivity
+    // Detection Time); the same parse as an SDF URR's.
+    std::optional<upf::usage::TimeLimits> urr_time;
     if (create_urr_ie != nullptr) {
+        if (const auto parsed = upf::sdf::parse_urr_limits(create_urr_ie->value);
+            parsed.has_value() && parsed->measure_duration.value_or(false)) {
+            urr_time = upf::usage::TimeLimits{true,
+                                              parsed->time_threshold_s.value_or(0),
+                                              parsed->time_quota_s.value_or(0),
+                                              parsed->inactivity_detection_s.value_or(0)};
+        }
         const auto urr_ies = pfcp_core::decode_ies(create_urr_ie->value);
         if (urr_ies.has_value()) {
             const auto* urr_id_ie =
@@ -1186,6 +1196,12 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
             if (quota_ie != nullptr) {
                 urr_volume_quota = pfcp_core::decode_volume_total(quota_ie->value);
             }
+        }
+        // ADR-0805: a URR measuring duration needs no Volume Threshold or Volume Quota (0: not
+        // provisioned); otherwise both stay required, as before.
+        if (urr_time.has_value() && urr_id.has_value()) {
+            urr_volume_threshold = urr_volume_threshold.value_or(0);
+            urr_volume_quota = urr_volume_quota.value_or(0);
         }
         if (!urr_id.has_value() || !urr_volume_threshold.has_value() ||
             !urr_volume_quota.has_value()) {
@@ -1315,6 +1331,16 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                         allocated_teid,
                         *urr_volume_threshold,
                         *urr_volume_quota);
+                    if (urr_time.has_value()) { // ADR-0805
+                        datapath->set_urr_time(allocated_teid, *urr_time);
+                        spdlog::info("upf: URR {} for TEID {:#x} measures duration: time "
+                                     "threshold={} s, time quota={} s, inactivity detection={} s",
+                                     *urr_id,
+                                     allocated_teid,
+                                     urr_time->threshold_s,
+                                     urr_time->quota_s,
+                                     urr_time->inactivity_detection_s);
+                    }
                 }
                 if (qer_qfi.has_value()) {
                     datapath->set_downlink_qfi(allocated_teid, *qer_qfi); // ADR-0645
@@ -1615,15 +1641,56 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                                        : std::nullopt;
         const auto new_quota =
             quota_ie != nullptr ? pfcp_core::decode_volume_total(quota_ie->value) : std::nullopt;
-        if (!new_threshold.has_value() || !new_quota.has_value() || datapath == nullptr ||
-            !datapath->update_urr_thresholds(*teid, *new_threshold, *new_quota)) {
+        // ADR-0805: the time part, as present in the IE ("only if ... needs to be modified").
+        const auto time = upf::sdf::parse_urr_limits(update_urr_ie->value);
+        const bool has_time = time.has_value() &&
+                              (time->time_threshold_s.has_value() ||
+                               time->time_quota_s.has_value() ||
+                               time->inactivity_detection_s.has_value() ||
+                               time->measure_duration.value_or(false));
+        const bool has_volume = threshold_ie != nullptr || quota_ie != nullptr;
+        bool applied = has_volume || has_time;
+        if (has_volume) {
+            if (!new_threshold.has_value() || !new_quota.has_value() || datapath == nullptr ||
+                !datapath->update_urr_thresholds(*teid, *new_threshold, *new_quota)) {
+                applied = false;
+            } else {
+                spdlog::info("upf: applied Update URR for TEID {:#x}: threshold={} quota={} "
+                             "octets",
+                             *teid,
+                             *new_threshold,
+                             *new_quota);
+            }
+        }
+        if (applied && has_time) {
+            if (datapath == nullptr) {
+                applied = false;
+            } else if (time->measure_duration.value_or(false) &&
+                       !datapath->final_duration_s(*teid).has_value()) {
+                // Duration measurement turned on by this Update URR.
+                applied = datapath->set_urr_time(
+                    *teid,
+                    upf::usage::TimeLimits{true,
+                                           time->time_threshold_s.value_or(0),
+                                           time->time_quota_s.value_or(0),
+                                           time->inactivity_detection_s.value_or(0)});
+            } else {
+                applied = datapath->update_urr_time(*teid,
+                                                    time->time_threshold_s,
+                                                    time->time_quota_s,
+                                                    time->inactivity_detection_s);
+            }
+            if (applied) {
+                spdlog::info("upf: applied Update URR for TEID {:#x}: time threshold={} s, time "
+                             "quota={} s",
+                             *teid,
+                             time->time_threshold_s.value_or(0),
+                             time->time_quota_s.value_or(0));
+            }
+        }
+        if (!applied) {
             spdlog::warn("upf: failed to apply Update URR for TEID {:#x}", *teid);
             failed = true;
-        } else {
-            spdlog::info("upf: applied Update URR for TEID {:#x}: threshold={} quota={} octets",
-                         *teid,
-                         *new_threshold,
-                         *new_quota);
         }
     }
 
@@ -1883,6 +1950,12 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
     // (e.g. no eBPF privileges, see datapath.hpp's own comment) just means no real total to
     // report -- PFCP-level deletion still succeeds, same "control-plane works with or without a
     // datapath" pattern this file already follows elsewhere.
+    // ADR-0805: the Duration Measurements, read before the session's state goes.
+    const std::optional<std::uint32_t> session_duration =
+        datapath != nullptr ? datapath->final_duration_s(*teid) : std::nullopt;
+    const auto sdf_durations = datapath != nullptr
+                                   ? datapath->final_sdf_durations(*teid)
+                                   : std::vector<std::pair<std::uint32_t, std::uint32_t>>{};
     const std::optional<upf::usage::Volumes> volumes =
         datapath != nullptr ? datapath->remove_teid(*teid) : std::nullopt;
     // ADR-0745: after remove_teid, which needs the SDF octets to correct the session URR.
@@ -1913,6 +1986,11 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
                              static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
                              pfcp_core::encode_volume_measurement(
                                  volumes->total, volumes->uplink, volumes->downlink));
+        if (session_duration.has_value()) { // ADR-0805, Table 7.5.7.2-1
+            pfcp_core::encode_ie(usage_report,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::DurationMeasurement),
+                                 pfcp_core::encode_seconds(*session_duration));
+        }
         pfcp_core::encode_ie(
             result.ies,
             static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionDeletion),
@@ -1943,6 +2021,15 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
                 usage_report,
                 static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
                 pfcp_core::encode_volume_measurement(v.total, v.uplink, v.downlink));
+            // ADR-0805: the SDF URR's Duration Measurement, when it measures duration.
+            for (const auto& [duration_urr_id, seconds] : sdf_durations) {
+                if (duration_urr_id == sdf_urr_id) {
+                    pfcp_core::encode_ie(
+                        usage_report,
+                        static_cast<std::uint16_t>(pfcp_core::IeType::DurationMeasurement),
+                        pfcp_core::encode_seconds(seconds));
+                }
+            }
             pfcp_core::encode_ie(
                 result.ies,
                 static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionDeletion),
@@ -2302,8 +2389,8 @@ int main() {
     auto send_usage_report = [&teid_session_store, &report_sender, &next_pfcp_sequence_number](
                                  std::uint32_t teid,
                                  std::optional<std::uint32_t> sdf_urr_id,
-                                 const upf::usage::Volumes& volumes,
-                                 bool quota_exhausted) {
+                                 const upf::usage::Crossing& crossing) {
+        const upf::usage::Volumes& volumes = crossing.volumes;
         const auto info = teid_session_store.get_and_advance_seqn(teid);
         if (!info.has_value()) {
             spdlog::warn("upf: usage report fired for TEID {:#x} with no known session, dropping",
@@ -2323,15 +2410,29 @@ int main() {
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UrSeqn),
                              pfcp_core::encode_ur_seqn(ur_seqn));
+        // ADR-0805: every trigger the crossing raised (8.2.41, "Several bits may be set").
+        pfcp_core::UsageReportTriggerFlags triggers;
+        triggers.volqu = crossing.quota_exhausted;
+        triggers.volth = crossing.volume_threshold;
+        triggers.timth = crossing.time_threshold;
+        triggers.timqu = crossing.time_quota;
+        if (!triggers.volqu && !triggers.volth && !triggers.timth && !triggers.timqu) {
+            triggers.volth = true; // not raised by the meter; kept as the pre-ADR-0805 default
+        }
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportTrigger),
-                             quota_exhausted ? pfcp_core::encode_usage_report_trigger_volqu()
-                                             : pfcp_core::encode_usage_report_trigger_volth());
+                             pfcp_core::encode_usage_report_triggers(triggers));
         // TS 29.244 5.2.2.2: all three counters, uplink and downlink (ADR-0646).
         pfcp_core::encode_ie(
             usage_report,
             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
             pfcp_core::encode_volume_measurement(volumes.total, volumes.uplink, volumes.downlink));
+        // ADR-0805: Table 7.5.8.3-1, "present if a duration measurement needs to be reported".
+        if (crossing.duration_s.has_value()) {
+            pfcp_core::encode_ie(usage_report,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::DurationMeasurement),
+                                 pfcp_core::encode_seconds(*crossing.duration_s));
+        }
 
         std::vector<std::uint8_t> ies;
         pfcp_core::encode_ie(ies,
@@ -2354,18 +2455,23 @@ int main() {
         bytes.insert(bytes.end(), ies.begin(), ies.end());
         report_sender.send(session.smf_endpoint, bytes);
         spdlog::info("upf: sent Sx Session Report Request to {} for TEID {:#x}: total={} octets "
-                     "(uplink={}, downlink={}), trigger={}",
+                     "(uplink={}, downlink={}), duration={}, trigger={}{}{}{}",
                      session.smf_endpoint.address().to_string(),
                      teid,
                      volumes.total,
                      volumes.uplink,
                      volumes.downlink,
-                     quota_exhausted ? "VOLQU" : "VOLTH");
+                     crossing.duration_s.has_value()
+                         ? std::to_string(*crossing.duration_s) + " s"
+                         : std::string("not measured"),
+                     triggers.volqu ? "VOLQU " : "",
+                     triggers.volth ? "VOLTH " : "",
+                     triggers.timqu ? "TIMQU " : "",
+                     triggers.timth ? "TIMTH" : "");
     };
     auto usage_report_handler = [&send_usage_report](std::uint32_t teid,
-                                                     const upf::usage::Volumes& volumes,
-                                                     bool quota_exhausted) {
-        send_usage_report(teid, std::nullopt, volumes, quota_exhausted);
+                                                     const upf::usage::Crossing& crossing) {
+        send_usage_report(teid, std::nullopt, crossing);
     };
 
     // LI CC-POI (TS 33.127 6.2.3, ADR-0464), disabled unless config/upf.json's li_poi.enabled is
@@ -2418,8 +2524,12 @@ int main() {
         // ADR-0745: an SDF URR's threshold or quota crossing, reported with its own URR ID.
         datapath->set_sdf_usage_report_handler(
             [&send_usage_report](std::uint32_t teid, const upf::sdf::Crossing& crossing) {
-                send_usage_report(
-                    teid, crossing.urr_id, crossing.volumes, crossing.quota_exhausted);
+                upf::usage::Crossing c{crossing.volumes, crossing.quota_exhausted};
+                c.volume_threshold = crossing.volume_threshold;
+                c.time_threshold = crossing.time_threshold;
+                c.time_quota = crossing.time_quota;
+                c.duration_s = crossing.duration_s;
+                send_usage_report(teid, crossing.urr_id, c);
             });
     }
     if (!datapath.has_value()) {

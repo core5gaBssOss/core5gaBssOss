@@ -87,6 +87,9 @@ tl::expected<Plan, std::string> plan_added_flows(const std::vector<smf::pcc::Sdf
 std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
                     std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                    const std::map<std::int64_t, std::uint64_t>& granted_octets);
+                    const std::map<std::int64_t, std::uint64_t>& granted_octets,
+                    // ADR-0805: a rating group with a time grant gets a URR too, measuring
+                    // duration (smf::pcc::urr_body).
+                    const smf::pcc::TimeGrants& time_grants = {});
 
 } // namespace smf::modification

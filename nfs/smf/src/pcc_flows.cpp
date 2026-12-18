@@ -97,12 +97,15 @@ std::vector<std::uint8_t> create_pdr(const SdfFlow& flow,
     return pdr;
 }
 
-bool granted(const SdfFlow& flow, const std::map<std::int64_t, std::uint64_t>& granted_octets) {
-    return flow.online && flow.rating_group.has_value() &&
-           granted_octets.contains(*flow.rating_group);
-}
-
 } // namespace
+
+bool granted(const SdfFlow& flow,
+             const std::map<std::int64_t, std::uint64_t>& granted_octets,
+             const TimeGrants& time_grants) {
+    return flow.online && flow.rating_group.has_value() &&
+           (granted_octets.contains(*flow.rating_group) ||
+            time_grants.seconds.contains(*flow.rating_group));
+}
 
 std::optional<std::uint64_t> bit_rate_bps(const std::string& rate) {
     const auto space = rate.find(' ');
@@ -307,12 +310,53 @@ std::uint64_t volume_threshold(std::uint64_t granted_octets) {
     return static_cast<std::uint64_t>(static_cast<double>(granted_octets) * 0.9);
 }
 
+std::uint32_t time_threshold(std::uint32_t granted_seconds) {
+    return static_cast<std::uint32_t>(static_cast<double>(granted_seconds) * 0.9);
+}
+
+std::vector<std::uint8_t> urr_body(std::uint32_t urr_id,
+                                   std::optional<std::uint64_t> octets,
+                                   std::optional<std::uint32_t> seconds,
+                                   std::uint32_t inactivity_detection_s) {
+    std::vector<std::uint8_t> urr;
+    put(urr, pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(urr_id));
+    pfcp_core::MeasurementMethod method;
+    method.volum = true;
+    method.durat = seconds.has_value();
+    put(urr, pfcp_core::IeType::MeasurementMethod, pfcp_core::encode_measurement_method(method));
+    pfcp_core::ReportingTriggerFlags triggers;
+    triggers.volth = octets.has_value();
+    triggers.volqu = octets.has_value();
+    triggers.timth = seconds.has_value();
+    triggers.timqu = seconds.has_value();
+    put(urr, pfcp_core::IeType::ReportingTriggers, pfcp_core::encode_reporting_triggers(triggers));
+    if (octets.has_value()) {
+        put(urr,
+            pfcp_core::IeType::VolumeThreshold,
+            pfcp_core::encode_volume_total(volume_threshold(*octets)));
+        put(urr, pfcp_core::IeType::VolumeQuota, pfcp_core::encode_volume_total(*octets));
+    }
+    if (seconds.has_value()) {
+        put(urr,
+            pfcp_core::IeType::TimeThreshold,
+            pfcp_core::encode_seconds(time_threshold(*seconds)));
+        put(urr, pfcp_core::IeType::TimeQuota, pfcp_core::encode_seconds(*seconds));
+        if (inactivity_detection_s != 0) {
+            put(urr,
+                pfcp_core::IeType::InactivityDetectionTime,
+                pfcp_core::encode_seconds(inactivity_detection_s));
+        }
+    }
+    return urr;
+}
+
 void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               const std::vector<SdfFlow>& flows,
                               std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                              const std::map<std::int64_t, std::uint64_t>& granted_octets) {
+                              const std::map<std::int64_t, std::uint64_t>& granted_octets,
+                              const TimeGrants& time_grants) {
     for (const auto& flow : flows) {
-        const bool with_urr = granted(flow, granted_octets);
+        const bool with_urr = granted(flow, granted_octets, time_grants);
         put(ies,
             pfcp_core::IeType::CreatePdr,
             create_pdr(flow, /*uplink=*/true, ue_ipv4, with_urr));
@@ -336,20 +380,17 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
         put(ies, pfcp_core::IeType::CreateQer, qer);
 
         if (with_urr) {
-            const auto quota = granted_octets.at(*flow.rating_group);
-            std::vector<std::uint8_t> urr;
-            put(urr, pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(flow.urr_id));
-            put(urr,
-                pfcp_core::IeType::MeasurementMethod,
-                pfcp_core::encode_measurement_method_volume());
-            put(urr,
-                pfcp_core::IeType::ReportingTriggers,
-                pfcp_core::encode_reporting_triggers_volume());
-            put(urr,
-                pfcp_core::IeType::VolumeThreshold,
-                pfcp_core::encode_volume_total(volume_threshold(quota)));
-            put(urr, pfcp_core::IeType::VolumeQuota, pfcp_core::encode_volume_total(quota));
-            put(ies, pfcp_core::IeType::CreateUrr, urr);
+            const auto rg = *flow.rating_group;
+            const auto octets = granted_octets.find(rg);
+            const auto seconds = time_grants.seconds.find(rg);
+            put(ies,
+                pfcp_core::IeType::CreateUrr,
+                urr_body(flow.urr_id,
+                         octets != granted_octets.end() ? std::optional(octets->second)
+                                                        : std::nullopt,
+                         seconds != time_grants.seconds.end() ? std::optional(seconds->second)
+                                                              : std::nullopt,
+                         time_grants.inactivity_detection_s));
         }
     }
 }
@@ -357,11 +398,13 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
 void append_downlink_ies(std::vector<std::uint8_t>& ies,
                          const std::vector<SdfFlow>& flows,
                          std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                         const std::map<std::int64_t, std::uint64_t>& granted_octets) {
+                         const std::map<std::int64_t, std::uint64_t>& granted_octets,
+                         const TimeGrants& time_grants) {
     for (const auto& flow : flows) {
         put(ies,
             pfcp_core::IeType::CreatePdr,
-            create_pdr(flow, /*uplink=*/false, ue_ipv4, granted(flow, granted_octets)));
+            create_pdr(
+                flow, /*uplink=*/false, ue_ipv4, granted(flow, granted_octets, time_grants)));
     }
 }
 

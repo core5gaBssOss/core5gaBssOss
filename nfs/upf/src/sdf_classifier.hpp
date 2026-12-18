@@ -73,9 +73,20 @@ struct UrrLimits {
     std::uint32_t urr_id = 0;
     std::uint64_t volume_threshold = 0;
     std::uint64_t volume_quota = 0;
+    // ADR-0805: false when the IE carried neither Volume Threshold nor Volume Quota (an Update
+    // URR then leaves the volume limits as they are; a Create URR has none).
+    bool volume_present = true;
+    // ADR-0805: Measurement Method DURAT (absent IE: not changed / not measured), Time Threshold,
+    // Time Quota and Inactivity Detection Time, each as present in the IE.
+    std::optional<bool> measure_duration;
+    std::optional<std::uint32_t> time_threshold_s;
+    std::optional<std::uint32_t> time_quota_s;
+    std::optional<std::uint32_t> inactivity_detection_s;
 };
-// Create URR (7.5.2.4) or Update URR (7.5.4.4): URR ID and the Volume Threshold and Volume Quota
-// totals this UPF meters; std::nullopt when any of the three is missing.
+// Create URR (7.5.2.4) or Update URR (7.5.4.4): URR ID, the Volume Threshold and Volume Quota
+// totals this UPF meters and (ADR-0805) the time part; std::nullopt without a URR ID or with an
+// IE that does not decode. An absent Volume Threshold or Volume Quota is 0, not provisioned
+// (ADR-0805: a URR may measure duration alone).
 std::optional<UrrLimits> parse_urr_limits(const std::vector<std::uint8_t>& value);
 
 struct QerInfo {
@@ -117,7 +128,12 @@ struct Match {
 struct Crossing {
     std::uint32_t urr_id = 0;
     usage::Volumes volumes;
-    bool quota_exhausted = false; // false: Volume Threshold reached
+    bool quota_exhausted = false; // VOLQU
+    // ADR-0805: as upf::usage::Crossing.
+    bool volume_threshold = false;
+    bool time_threshold = false;
+    bool time_quota = false;
+    std::optional<std::uint32_t> duration_s;
 };
 
 class Classifier {
@@ -156,6 +172,14 @@ public:
                                   std::uint64_t octets,
                                   bool kernel_counted);
     std::uint64_t kernel_uplink_octets(std::uint32_t teid) const;
+    // ADR-0805: every SDF URR that measures duration, checked against its time threshold and
+    // quota with no packet (a time crossing needs none); the datapath calls this on its tick.
+    std::vector<std::pair<std::uint32_t, Crossing>> check_time();
+    // ADR-0805: per SDF URR that measures duration, the Duration Measurement the Session Deletion
+    // Response reports; read before remove().
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> final_durations(std::uint32_t teid) const;
+    // Tests: the clock the classifier reads (default: usage::now_ms()).
+    void set_clock(std::uint64_t (*clock)());
     // Uplink octets the XDP program counted for the TEID that userspace then dropped (a closed SDF
     // QER gate): they are not the session URR's either.
     void kernel_uplink_dropped(std::uint32_t teid, std::uint64_t octets);
@@ -184,6 +208,7 @@ private:
     mutable std::mutex mutex_;
     usage::ReportingMode mode_ = usage::ReportingMode::Cumulative;
     std::unordered_map<std::uint32_t, Session> sessions_;
+    std::uint64_t (*clock_)() = &usage::now_ms;
 };
 
 } // namespace upf::sdf
