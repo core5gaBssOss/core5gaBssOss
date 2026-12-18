@@ -72,3 +72,26 @@ No CHF crash from these has been observed.
   and the retention test hit ctest's 150 s timeout.
 - The new tests after rebuilding this branch: passed (2.68 s, 2.37 s).
 - Syntax-only compile of `nfs/chf/src/main.cpp`: the same 8 warnings as on main, none new.
+
+**Update (2026-12-18): listeners close only after their accept thread is joined, after a TSan
+report in train 3.**
+
+- **Reports:** CI TSan, run 49193313708, two data races in the `ChfShutdown` tests:
+  - boost::asio `reactive_socket_service_base` close against `accept`, in `DiameterServer`;
+  - `ss7_core::SctpSocket::close_if_open` against `SctpSocket::accept`, in `CapServer`.
+  In both, the destructor closed the listening socket while the accept thread was still inside
+  `accept()`.
+- **Fix:**
+  - New `ss7_core::SctpSocket::wake()`, a separate commit in libs/ss7-core: `shutdown(2)` without
+    closing and without writing `fd_`.
+  - `CapServer` and `DiameterServer` now: `shutdown(2)` to wake the blocked accept, join the
+    accept thread, then close.
+- **Other users of `ss7_core::SctpSocket`:**
+  - UDM `MapServer` has the same close-before-join pattern. It is fixed in its own PR.
+  - The remaining users are client sockets in `nfs/udm/src/map_client.cpp` and in tests.
+  - The AMF's NGAP listener uses the separate `ngap_core::SctpSocket`.
+- **Verified** (local TSan build: Debug, `5GC_ENABLE_TSAN`, `setarch -R`, `ctest -j1`; Valkey,
+  Doris with `chf_cdr`, and rating Postgres in containers; event bus empty as on CI's TSan leg):
+  - before the fix (9d6791a7): `ctest -R ChfShutdown` failed 2/2 in 3 of 3 runs, with both
+    reports (asio 6 times, SctpSocket 4 times);
+  - after the fix: 2/2 passed in 3 of 3 runs, with no TSan report.
