@@ -27,6 +27,14 @@ struct TlsConfig {
     // OpenSSL's verdict for the current certificate; returning false fails the handshake. Unset =
     // no additional check. The SEPP uses it for TS 33.501 13.1.2 per-PLMN trust anchors.
     std::function<bool(bool preverified, X509_STORE_CTX* ctx)> verify;
+    // ADR-0794. Server role only (the client ignores it). true (the default, unchanged since
+    // ADR-0011): mutual TLS, a client without a certificate the CA bundle verifies fails the
+    // handshake. false: server-authenticated TLS, no client certificate is requested and
+    // Request::peer_cert_cn is empty -- only for an API whose specification mandates it, today
+    // the CAPIF core function's onboarding listener (TS 29.222 10.2, TS 33.122 6.1: the API
+    // invoker has no certificate before it is onboarded and authenticates with an OAuth 2.0
+    // token instead).
+    bool require_client_cert = true;
 };
 
 // ADR-0478. The process-wide TLS version floor. Default (variable unset) is TLS 1.3 only, exactly

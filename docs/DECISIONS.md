@@ -687,7 +687,19 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0765](decisions/ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The BSF stops and joins its NRF lifecycle thread before it exits
 - [0764](decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The NSSF stops and joins its NRF lifecycle thread before it exits
 - [0799](decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md) Integration tests wait for NF readiness on the scaled deadline everywhere
+- [0797](decisions/ADR-0797-nrf-discovery-of-aiotfs-by-aiot-area-aiot-area-ids-first.md) NRF discovery of AIOTFs by AIoT area (aiot-area-ids), first step of Ambient IoT
+- [0794](decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md) CAPIF core function, PR 1: API Provider Management and API Invoker Management, with CCF-issued certificates and server-certificate onboarding
+- [0801](decisions/ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md) AKA resynchronisation MAC-S checked with a constant-time compare
+- [0800](decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md) The UDR's stores share one bounded PostgreSQL pool
+- [0802](decisions/ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md) NSSF: an unappliable JSON Patch on nssai-availability/{nfId} answers 400 INVALID_MSG_FORMAT
+- [0803](decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md) Usage reports carry the usage since the last report, behind a UPF and SMF switch (ADR-0793 stage 1)
+- [0804](decisions/ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md) CHF settles a converged-charging session on the sum of its usage intervals, behind usage_settlement_mode (ADR-0793 option B, stage 2)
+- [0798](decisions/ADR-0798-uuaa-relayed-by-the-nef-to-the-uss-over-naf-authentication.md) UUAA relayed by the NEF to the USS over Naf_Authentication, with a USS test double (UAS first step)
+- [0781](decisions/ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The MFAF stops and joins its NRF lifecycle thread before it exits
+- [0782](decisions/ADR-0782-the-nwdaf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The NWDAF stops and joins its NRF lifecycle thread before it exits
+- [0786](decisions/ADR-0786-the-chf-stops-and-joins-its-nrf-lifecycle-catalog-snapshot.md) The CHF stops and joins its NRF lifecycle, catalog snapshot refresh and CDR retention threads before it exits
 - [0805](decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md) The UDM's MAP listener closes only after its accept thread is joined
+- [0789](decisions/ADR-0789-the-smf-handles-downlink-data-reports-on-a-bounded-joined.md) The SMF handles Downlink Data Reports on a bounded, joined queue instead of a detached thread each
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

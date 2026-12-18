@@ -1,0 +1,30 @@
+{
+  "port": 7826,
+  "onboarding_port": 7827,
+  "sbi_bind_address": "0.0.0.0",
+  "metrics_bind_address": "0.0.0.0:9499",
+  "api_root": "https://capif:7826",
+  "onboarding_api_root": "https://capif:7827",
+  "ccf_id": "capif-ccf-lab",
+  "redis_url": "tcp://valkey:6379/2",
+  "trust_bundle_path": "capif/trust-bundle.pem",
+  "ccf_ca_cert_path": "capif-ca/ca.crt",
+  "ccf_ca_key_path": "capif-ca/ca.key",
+  "regsec_kek_file": "capif/regsec.kek",
+  "credential_issuers": [
+    {
+      "iss": "capif-lab-credential-issuer",
+      "public_key_path": "capif-issuer/public.pem"
+    }
+  ],
+  "issued_cert_validity_hours": 720,
+  "supported_security_methods": [
+    "PKI",
+    "OAUTH"
+  ],
+  "max_provider_domains": 1000,
+  "max_api_invokers": 10000,
+  "max_service_apis": 10000,
+  "redis_user": "capif",
+  "redis_password_file": "/build/certs/capif/valkey.password"
+}

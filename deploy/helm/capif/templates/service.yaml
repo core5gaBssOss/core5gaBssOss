@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The CCF's name: what api_root and the CCF's certificate (DNS:capif) use.
+  name: {{ .Values.service.name | default "capif" }}
+  labels:
+    app.kubernetes.io/name: capif
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: capif
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: capif
+      port: 7826
+      targetPort: capif
+      protocol: TCP
+    - name: onboarding
+      port: 7827
+      targetPort: onboarding
+      protocol: TCP
+    - name: metrics
+      port: 9499
+      targetPort: metrics
+      protocol: TCP
