@@ -37,6 +37,11 @@
       "x-env-override": "UPF_ADVERTISED_IPV4",
       "x-cpp-type": "std::string"
     },
+    "usage_reporting_mode": {
+      "type": "string",
+      "x-env-override": "UPF_USAGE_REPORTING_MODE",
+      "x-cpp-type": "std::string"
+    },
     "li_poi": {
       "type": "object",
       "additionalProperties": false,

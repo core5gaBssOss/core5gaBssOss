@@ -1,7 +1,7 @@
 {
   "port": 7784,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.16",
+  "advertised_ipv4": "172.30.0.17",
   "metrics_bind_address": "0.0.0.0:9472",
   "nrf_base_url": "https://nrf:7777",
   "product_catalog_base_url": "https://product-catalog:7785",
@@ -31,6 +31,7 @@
   "cap_port": 2905,
   "rating_db_pool_size": 8,
   "catalog_snapshot_refresh_interval_seconds": 30,
+  "usage_settlement_mode": "release_figure",
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",
