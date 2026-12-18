@@ -14,6 +14,29 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **The CHF can settle a session on the sum of its usage intervals** ([ADR-0804](docs/decisions/ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md)). New `config/chf.json` key `usage_settlement_mode`: `release_figure` (default, unchanged) or `sum_of_intervals`, which adds every Update's usedUnitContainer interval and the Release's, per ChargingDataRef in Redis, and counts a retransmitted Update (same invocationSequenceNumber) once. Pairs with the SMF/UPF `usage_reporting_mode` of ADR-0803 (#223); the two flip together.
 
 - Network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) recorded as its own pipeline track with a README status row (ADR-0795); no code yet.
+
+- NRF: NFDiscover filters AIOTFs by `aiot-area-ids` (TS 29.510 Query-AIoT, TS 23.369 5.3.1), a JSON array per TS 29.501 5.3.13; an AIOTF matches only if it serves all listed areas (ADR-0797).
+
+- **CAPIF core function, PR 1: API Provider Management and API Invoker Management** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)).
+  New `nfs/capif` (TS 23.222 / TS 29.222 / TS 33.122): API provider domains register with a regSec
+  credential, API invokers onboard with an OAuth 2.0 credential on a server-certificate-only
+  listener (port 7827), and the CCF issues each a client certificate (CN = its ID) for mutual TLS
+  on port 7826. Resources are in Valkey. sbi-core gains an opt-in
+  `TlsConfig::require_client_cert` (default unchanged). New config `config/capif.json`, compose
+  service, Helm chart, `scripts/gen-lab-pki.sh capif` and `tools/capif/mint_credential.py`.
+  Publish/Discover (PR 2) and Security/Events (PR 3) follow.
+- **CAPIF core function, PR 2: Publish Service API and Discover Service API** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md), update).
+  An API publishing function publishes, retrieves, updates (PUT, merge-patch PATCH) and
+  unpublishes service APIs for the API exposing functions of its own provider domain
+  (`/published-apis/v1`). An onboarded API invoker discovers them with the TS 29.222 filters
+  (`/service-apis/v1/allServiceAPIs`), including ApiSupportedFeatureQuery and
+  MultiStepDiscovery. An invoker's allowed "apiList" is now the requested APIs that are
+  published, and with CAPIF_Ext1 the rest go in "failureReasons". Deregistering a provider domain
+  unpublishes its APIs. Every merge-patch now applies only its *Patch schema's members. Topology
+  hiding, the Service API Update notifications and CAPIF-6 interconnection are not built.
+- **The UDR opens one bounded PostgreSQL pool instead of a connection per store** ([ADR-0800](docs/decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md)). 83 store classes opened 89 connections at start-up (measured); they now lease from one `nf_config::PgPool` of `db_pool_size` (default 8) connections. Start-up-flake fix 2 ("udr never became reachable").
+- NEF: `Nnef_Authentication` relays UUAA (TS 23.256 5.2.2.2, 5.2.3) to the USS over `Naf_Authentication` (TS 29.255, now generated), and relays the USS's re-authentication, update and revocation notifications to the consumer; USS chosen by configuration; a USS test double for the tests (ADR-0798). Replaces the fixed 403.
+
 ### Fixed
 
 - **UDM: the MAP listener closes only after its accept thread is joined** ([ADR-0805](docs/decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md)).
@@ -77,29 +100,6 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   The same change as the UDR's (ADR-0757), for the NSSF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
   23 NFs still detach theirs.
-### Added
-
-- NRF: NFDiscover filters AIOTFs by `aiot-area-ids` (TS 29.510 Query-AIoT, TS 23.369 5.3.1), a JSON array per TS 29.501 5.3.13; an AIOTF matches only if it serves all listed areas (ADR-0797).
-
-- **CAPIF core function, PR 1: API Provider Management and API Invoker Management** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)).
-  New `nfs/capif` (TS 23.222 / TS 29.222 / TS 33.122): API provider domains register with a regSec
-  credential, API invokers onboard with an OAuth 2.0 credential on a server-certificate-only
-  listener (port 7827), and the CCF issues each a client certificate (CN = its ID) for mutual TLS
-  on port 7826. Resources are in Valkey. sbi-core gains an opt-in
-  `TlsConfig::require_client_cert` (default unchanged). New config `config/capif.json`, compose
-  service, Helm chart, `scripts/gen-lab-pki.sh capif` and `tools/capif/mint_credential.py`.
-  Publish/Discover (PR 2) and Security/Events (PR 3) follow.
-- **CAPIF core function, PR 2: Publish Service API and Discover Service API** ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md), update).
-  An API publishing function publishes, retrieves, updates (PUT, merge-patch PATCH) and
-  unpublishes service APIs for the API exposing functions of its own provider domain
-  (`/published-apis/v1`). An onboarded API invoker discovers them with the TS 29.222 filters
-  (`/service-apis/v1/allServiceAPIs`), including ApiSupportedFeatureQuery and
-  MultiStepDiscovery. An invoker's allowed "apiList" is now the requested APIs that are
-  published, and with CAPIF_Ext1 the rest go in "failureReasons". Deregistering a provider domain
-  unpublishes its APIs. Every merge-patch now applies only its *Patch schema's members. Topology
-  hiding, the Service API Update notifications and CAPIF-6 interconnection are not built.
-- **The UDR opens one bounded PostgreSQL pool instead of a connection per store** ([ADR-0800](docs/decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md)). 83 store classes opened 89 connections at start-up (measured); they now lease from one `nf_config::PgPool` of `db_pool_size` (default 8) connections. Start-up-flake fix 2 ("udr never became reachable").
-- NEF: `Nnef_Authentication` relays UUAA (TS 23.256 5.2.2.2, 5.2.3) to the USS over `Naf_Authentication` (TS 29.255, now generated), and relays the USS's re-authentication, update and revocation notifications to the consumer; USS chosen by configuration; a USS test double for the tests (ADR-0798). Replaces the fixed 403.
 
 ## [0.3.3] - 2026-12-13
 
