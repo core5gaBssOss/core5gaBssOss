@@ -673,6 +673,22 @@
   "ADR-0777-the-lmf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
   "ADR-0778-the-tsctsf-stops-and-joins-its-nrf-lifecycle-thread-before.md",
   "ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md",
+  "ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md",
+  "ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0785-the-amf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0787-the-nrf-stops-and-joins-its-heartbeat-expiry-sweeper-before.md",
+  "ADR-0788-the-smf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md",
+  "ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md",
+  "ADR-0793-upf-usage-reports-cumulative-counts-or-counts-since-the.md",
+  "ADR-0795-network-slice-management-ts-28-531-ts-28-541-ts-28-532-as.md"
+  "ADR-0797-nrf-discovery-of-aiotfs-by-aiot-area-aiot-area-ids-first.md"
+  "ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md"
+  "ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md"
+  "ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md"
+  "ADR-0798-uuaa-relayed-by-the-nef-to-the-uss-over-naf-authentication.md"
   "ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md"
  ],
  "split_commit": "0530e4f"

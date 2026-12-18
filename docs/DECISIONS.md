@@ -661,6 +661,16 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0762](decisions/ADR-0762-versioned-schema-migrations-and-a-tested-backup-and-restore.md) Versioned schema migrations and a tested backup and restore for the PostgreSQL stores (v0.4.0 track B11)
 - [0763](decisions/ADR-0763-two-nssf-replicas-in-a-kind-cluster-the-first-kubernetes.md) Two NSSF replicas in a kind cluster: the first Kubernetes run (v0.4.0 track A4, step 1)
 - [0759](decisions/ADR-0759-the-upf-s-pfcp-sequence-number-wraps-within-its-three-octets.md) The UPF's PFCP sequence number wraps within its three octets
+- [0795](decisions/ADR-0795-network-slice-management-ts-28-531-ts-28-541-ts-28-532-as.md) Network slice management (TS 28.531, TS 28.541, TS 28.532) as its own pipeline track
+- [0793](decisions/ADR-0793-upf-usage-reports-cumulative-counts-or-counts-since-the.md) UPF usage reports: cumulative counts or counts since the last report
+- [0788](decisions/ADR-0788-the-smf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The SMF stops and joins its NRF lifecycle thread before it exits
+- [0787](decisions/ADR-0787-the-nrf-stops-and-joins-its-heartbeat-expiry-sweeper-before.md) The NRF stops and joins its heartbeat-expiry sweeper before it exits; the sweep interval is configuration
+- [0785](decisions/ADR-0785-the-amf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The AMF stops and joins its NRF lifecycle thread before it exits
+- [0784](decisions/ADR-0784-the-upf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The UPF stops and joins its NRF lifecycle thread before it exits
+- [0783](decisions/ADR-0783-the-scp-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The SCP stops and joins its NRF lifecycle thread before it exits
+- [0780](decisions/ADR-0780-the-aanf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The AAnF stops and joins its NRF lifecycle thread before it exits
+- [0779](decisions/ADR-0779-a-spawned-nf-that-ignores-sigterm-fails-the-test-instead-of.md) A spawned NF that ignores SIGTERM fails the test instead of hanging it
+- [0792](decisions/ADR-0792-the-li-mdf2-and-mdf3-keepalive-wait-ends-on-shutdown-so.md) The LI MDF2 and MDF3 keepalive wait ends on shutdown, so SIGTERM is not held up for 10 s
 - [0774](decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The ADRF stops and joins its NRF lifecycle thread before it exits
 - [0778](decisions/ADR-0778-the-tsctsf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The TSCTSF stops and joins its NRF lifecycle thread before it exits
 - [0777](decisions/ADR-0777-the-lmf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The LMF stops and joins its NRF lifecycle thread before it exits
@@ -676,6 +686,12 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0766](decisions/ADR-0766-the-5g-eir-stops-and-joins-its-nrf-lifecycle-thread-before.md) The 5G-EIR stops and joins its NRF lifecycle thread before it exits
 - [0765](decisions/ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The BSF stops and joins its NRF lifecycle thread before it exits
 - [0764](decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The NSSF stops and joins its NRF lifecycle thread before it exits
+- [0799](decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md) Integration tests wait for NF readiness on the scaled deadline everywhere
+- [0797](decisions/ADR-0797-nrf-discovery-of-aiotfs-by-aiot-area-aiot-area-ids-first.md) NRF discovery of AIOTFs by AIoT area (aiot-area-ids), first step of Ambient IoT
+- [0794](decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md) CAPIF core function, PR 1: API Provider Management and API Invoker Management, with CCF-issued certificates and server-certificate onboarding
+- [0801](decisions/ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md) AKA resynchronisation MAC-S checked with a constant-time compare
+- [0800](decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md) The UDR's stores share one bounded PostgreSQL pool
+- [0798](decisions/ADR-0798-uuaa-relayed-by-the-nef-to-the-uss-over-naf-authentication.md) UUAA relayed by the NEF to the USS over Naf_Authentication, with a USS test double (UAS first step)
 - [0802](decisions/ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md) NSSF: an unappliable JSON Patch on nssai-availability/{nfId} answers 400 INVALID_MSG_FORMAT
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):

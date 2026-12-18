@@ -122,6 +122,21 @@
       "type": "integer",
       "x-env-override": "NEF_STORE_SWEEP_INTERVAL_SECONDS",
       "x-cpp-type": "std::int64_t"
+    },
+    "uss_base_urls": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "uss_default_base_url": {
+      "type": "string",
+      "x-env-override": "NEF_USS_DEFAULT_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
+    "uss_response_timeout_ms": {
+      "type": "integer",
+      "x-env-override": "NEF_USS_RESPONSE_TIMEOUT_MS",
+      "x-cpp-type": "std::int64_t"
     }
   },
   "required": [
@@ -145,6 +160,8 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "uss_base_urls: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "uss_base_urls: present in the file but no source line visibly reads it"
   ]
 }
