@@ -19,3 +19,5 @@
 - *An AIOTF stub that answers 200 without the TS29569 procedures.* Rejected: it would claim a conformance it does not have.
 - *Hand-writing DTOs or paths ahead of the YAML.* Rejected: CLAUDE.md source-of-truth rule; every type is generated from `specs/5G_APIs-REL-19/`.
 - *Building all of it in one change.* Rejected: one NF or subsystem per turn, procedure list approved first (guardrail 2).
+
+Update 2026-12-13: ADR-0797, first Ambient IoT step: the NRF discovers AIOTFs by `aiot-area-ids` (JSON array per TS 29.501 5.3.13; an AIOTF must serve all listed areas). `aiot-device-id` (ADM) is the next NRF step.
