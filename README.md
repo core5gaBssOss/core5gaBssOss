@@ -126,16 +126,6 @@ Totals: 50 built tiles, 43 in pipeline — the same tiles as the complete archit
 <h2 align="center">Architecture</h2>
 
 <p align="center">
-  <a href="docs/diagrams/the-road-to-6g-32k.png">
-    <img src="docs/diagrams/the-road-to-6g-preview.png"
-         alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 217 mapped connections and a register of 98 numbered reference points"
-         width="100%">
-  </a>
-</p>
-
-[Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
-
-<p align="center">
   <a href="docs/diagrams/crystal/readme-architecture.svg">
     <img src="docs/diagrams/crystal/readme-architecture.png"
          alt="Architecture overview showing 5G-Advanced access and core, SBI security, roaming, charging, BSS, OSS, NWDAF, shared runtime and the Release 19 roadmap"
@@ -146,6 +136,16 @@ Totals: 50 built tiles, 43 in pipeline — the same tiles as the complete archit
 The overview follows a subscriber from network access through service activation, charging and analytics.
 It also shows SBI security and roaming boundaries, with a Release 19 roadmap that identifies implemented slices, partial capabilities and pipeline items.
 Each diagram links to the repository snapshot it describes.
+
+<p align="center">
+  <a href="docs/diagrams/the-road-to-6g-32k.png">
+    <img src="docs/diagrams/the-road-to-6g-preview.png"
+         alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 217 mapped connections and a register of 98 numbered reference points"
+         width="100%">
+  </a>
+</p>
+
+[Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
 
 | Diagram | What it shows | Download |
 |---|---|---|
