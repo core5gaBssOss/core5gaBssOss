@@ -407,3 +407,4 @@ Update 2026-12-14: ADR-0799 moves 57 integration-test readiness waits onto the A
 Update 2026-12-13: ADR-0797, first Ambient IoT step: the NRF discovers AIOTFs by `aiot-area-ids` (JSON array per TS 29.501 5.3.13; an AIOTF must serve all listed areas). `aiot-device-id` (ADM) is the next NRF step.
 Update 2026-12-14: ADR-0794 (Proposed) is CAPIF PR 1 of 3 (ADR-0544 track): the CAPIF core function with API Provider Management and API Invoker Management.
 Update 2026-12-14: ADR-0800, the UDR's stores share one bounded PostgreSQL pool (start-up-flake fix 2; fix 1 is ADR-0799).
+Update 2026-12-14: ADR-0798, first UAS step: the NEF relays UUAA to the USS over `Naf_Authentication` (TS29255 now generated) and the USS's notifications back to the consumer; a USS test double serves `Naf_Authentication` in tests. Next: the UAE server (TS29257), then AMF and UDM UAV fields.

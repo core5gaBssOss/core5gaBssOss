@@ -691,6 +691,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0794](decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md) CAPIF core function, PR 1: API Provider Management and API Invoker Management, with CCF-issued certificates and server-certificate onboarding
 - [0801](decisions/ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md) AKA resynchronisation MAC-S checked with a constant-time compare
 - [0800](decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md) The UDR's stores share one bounded PostgreSQL pool
+- [0798](decisions/ADR-0798-uuaa-relayed-by-the-nef-to-the-uss-over-naf-authentication.md) UUAA relayed by the NEF to the USS over Naf_Authentication, with a USS test double (UAS first step)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
