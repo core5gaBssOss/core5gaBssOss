@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+#include "nf_config/pg_pool.hpp"
+
 // Private to nfs/udr -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
 // private headers" rule. Real PostgreSQL persistence (libpqxx), same "one shared connection, one
 // mutex" discipline every other PostgreSQL-backed store in this project already uses (see
@@ -71,7 +73,7 @@ private:
 // spec (checked, not assumed) -- disclosed in nfs/udr/src/main.cpp's file header.
 class AmfContextStore {
 public:
-    explicit AmfContextStore(const std::string& conninfo);
+    explicit AmfContextStore(nf_config::PgPool& pool);
 
     // Returns true if this was a new entry (for 201-vs-204 response selection).
     bool put(const std::string& ue_id, nlohmann::json context);
@@ -85,7 +87,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0093): backs the AMF non-3GPP-access
@@ -98,14 +100,14 @@ private:
 // this resource in the spec, same as its 3GPP-access sibling.
 class AmfNon3GppContextStore {
 public:
-    explicit AmfNon3GppContextStore(const std::string& conninfo);
+    explicit AmfNon3GppContextStore(nf_config::PgPool& pool);
 
     bool put(const std::string& ue_id, nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Backs the SMF registration context group (QuerySmfRegList, QuerySmfRegistration,
@@ -114,7 +116,7 @@ private:
 // reason (QuerySmfRegList needs to list every registration for a given ueId).
 class SmfRegistrationStore {
 public:
-    explicit SmfRegistrationStore(const std::string& conninfo);
+    explicit SmfRegistrationStore(nf_config::PgPool& pool);
 
     bool
     put(const std::string& ue_id, const std::string& pdu_session_id, nlohmann::json registration);
@@ -127,7 +129,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Backs the real Nudr_DataRepository `provisioned-data` group (am-data, smf-selection-
@@ -138,7 +140,7 @@ private:
 // header) and the four real get*() accessors.
 class ProvisionedDataStore {
 public:
-    explicit ProvisionedDataStore(const std::string& conninfo);
+    explicit ProvisionedDataStore(nf_config::PgPool& pool);
 
     // Real UPSERT -- idempotent, safe to call every startup even if rows already exist from a
     // prior run (same real persistence property Tier 1a's own stores already have).
@@ -183,7 +185,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // ADR-0072 (gap-closure: real N28 end-to-end): backs the real Nudr_DataRepository `policy-data`
@@ -198,14 +200,14 @@ private:
 // a disclosed, deliberate choice.
 class SmPolicyDataStore {
 public:
-    explicit SmPolicyDataStore(const std::string& conninfo);
+    explicit SmPolicyDataStore(nf_config::PgPool& pool);
 
     std::optional<nlohmann::json> get(const std::string& ue_id);
     nlohmann::json merge_patch(const std::string& ue_id, const nlohmann::json& patch);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0083). Backs the real
@@ -219,7 +221,7 @@ private:
 // has a real way to originate a document.
 class AuthenticationSubscriptionDataStore {
 public:
-    explicit AuthenticationSubscriptionDataStore(const std::string& conninfo);
+    explicit AuthenticationSubscriptionDataStore(nf_config::PgPool& pool);
 
     // Startup seed (upsert) for the fixed test subscribers (ADR-0383).
     void seed(const std::string& ue_id, const nlohmann::json& data);
@@ -229,7 +231,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Backs the real Authentication Data group's `authentication-status` document
@@ -237,7 +239,7 @@ private:
 // (replace, not patch) + GET + DELETE, confirmed per-operation from the YAML).
 class AuthenticationStatusStore {
 public:
-    explicit AuthenticationStatusStore(const std::string& conninfo);
+    explicit AuthenticationStatusStore(nf_config::PgPool& pool);
 
     void put(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
@@ -245,7 +247,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0212). Backs the real Individual
@@ -257,7 +259,7 @@ private:
 // shape as ServiceSpecificAuthorizationInfoStore.
 class IndividualAuthenticationStatusStore {
 public:
-    explicit IndividualAuthenticationStatusStore(const std::string& conninfo);
+    explicit IndividualAuthenticationStatusStore(nf_config::PgPool& pool);
 
     void
     put(const std::string& ue_id, const std::string& serving_network_name, nlohmann::json data);
@@ -267,7 +269,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Backs the real `policy-data` group's AM Policy resource (ReadAccessAndMobilityPolicyData,
@@ -293,9 +295,9 @@ private:
 // in main.cpp and are NEVER request-derived; values are always bound as parameters.
 class KeyedJsonDocStore {
 public:
-    KeyedJsonDocStore(const std::string& conninfo, std::string table, std::string id_column);
+    KeyedJsonDocStore(nf_config::PgPool& pool, std::string table, std::string id_column);
     // ADR-0564: a subscription table (consumer and expires_at columns), bounded by `limits`.
-    KeyedJsonDocStore(const std::string& conninfo,
+    KeyedJsonDocStore(nf_config::PgPool& pool,
                       std::string table,
                       std::string id_column,
                       sbi_core::StoreLimits limits);
@@ -317,7 +319,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     std::string table_;
     std::string id_column_;
     std::optional<sbi_core::StoreLimits> limits_; // set for a bounded subscription table
@@ -330,7 +332,7 @@ private:
 // access-and-mobility-data sibling), so no merge_patch() is offered here.
 class ExposureSessionManagementDataStore {
 public:
-    explicit ExposureSessionManagementDataStore(const std::string& conninfo);
+    explicit ExposureSessionManagementDataStore(nf_config::PgPool& pool);
 
     std::optional<nlohmann::json> get(const std::string& ue_id, const std::string& pdu_session_id);
     // true when the row did not previously exist (the real 201-vs-200 distinction).
@@ -340,7 +342,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // ADR-0256: AIoT device profile data (`/aiot-data/aiot-device-profile-data`,
@@ -354,7 +356,7 @@ private:
 // (ADR-0069) and RoutingIdStore/NfGroupIdStore, not an omission here.
 class AiotDeviceProfileDataStore {
 public:
-    explicit AiotDeviceProfileDataStore(const std::string& conninfo);
+    explicit AiotDeviceProfileDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& aiot_dev_perm_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& aiot_dev_perm_id);
@@ -370,7 +372,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // ADR-0256: `/aiot-data/af-authorization-data`. A genuinely keyless singleton document
@@ -379,14 +381,14 @@ private:
 // operation the spec defines, so seed() + get() only.
 class AiotAfAuthorizationDataStore {
 public:
-    explicit AiotAfAuthorizationDataStore(const std::string& conninfo);
+    explicit AiotAfAuthorizationDataStore(nf_config::PgPool& pool);
 
     void seed(nlohmann::json data);
     std::optional<nlohmann::json> get();
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // ADR-0256: `/data-restoration-events` (TS29504_Nudr_DR.yaml). The real request body schema is
@@ -396,18 +398,18 @@ private:
 // here: nothing in the API can address a stored row.
 class DataRestorationSubscriptionStore {
 public:
-    explicit DataRestorationSubscriptionStore(const std::string& conninfo);
+    explicit DataRestorationSubscriptionStore(nf_config::PgPool& pool);
 
     void add(const std::string& subscription_id, const nlohmann::json& data);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 class TrafficInfluenceDataStore {
 public:
-    explicit TrafficInfluenceDataStore(const std::string& conninfo);
+    explicit TrafficInfluenceDataStore(nf_config::PgPool& pool);
 
     std::vector<nlohmann::json> list();
     // ADR-0302: the same rows paired with their own influenceId, which the stored documents do NOT
@@ -427,14 +429,14 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // The change-subscription resource over the above. A genuinely separate real resource with its
 // own schema (TrafficInfluSub), not a view of the same table.
 class TrafficInfluenceSubStore {
 public:
-    TrafficInfluenceSubStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    TrafficInfluenceSubStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     std::vector<nlohmann::json> list();
     std::optional<nlohmann::json> get(const std::string& subscription_id);
@@ -448,20 +450,20 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
 class AmPolicyDataStore {
 public:
-    explicit AmPolicyDataStore(const std::string& conninfo);
+    explicit AmPolicyDataStore(nf_config::PgPool& pool);
 
     std::optional<nlohmann::json> get(const std::string& ue_id);
     nlohmann::json merge_patch(const std::string& ue_id, const nlohmann::json& patch);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0097). Backs the real SMSF
@@ -472,7 +474,7 @@ private:
 // a rename" precedent AmfContextStore/AmfNon3GppContextStore already established.
 class SmsfContext3gppStore {
 public:
-    explicit SmsfContext3gppStore(const std::string& conninfo);
+    explicit SmsfContext3gppStore(nf_config::PgPool& pool);
 
     void put(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
@@ -480,7 +482,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Backs the real SMSF non-3GPP-access context-data resource (CreateSmsfContextNon3gpp/
@@ -488,7 +490,7 @@ private:
 // why this is a separate class/table.
 class SmsfNon3GppContextStore {
 public:
-    explicit SmsfNon3GppContextStore(const std::string& conninfo);
+    explicit SmsfNon3GppContextStore(nf_config::PgPool& pool);
 
     void put(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
@@ -496,7 +498,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0098). Backs the real IP-SM-GW
@@ -506,7 +508,7 @@ private:
 // standard AmfContextStore's own apply_patch already uses), not RFC 7396 merge-patch.
 class IpSmGwContextStore {
 public:
-    explicit IpSmGwContextStore(const std::string& conninfo);
+    explicit IpSmGwContextStore(nf_config::PgPool& pool);
 
     void put(const std::string& ue_id, nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& ue_id);
@@ -519,7 +521,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0099). Backs the real Message
@@ -530,7 +532,7 @@ private:
 // already established, reused here rather than IpSmGwContextStore's simpler always-update one.
 class MessageWaitingDataStore {
 public:
-    explicit MessageWaitingDataStore(const std::string& conninfo);
+    explicit MessageWaitingDataStore(nf_config::PgPool& pool);
 
     // Returns true if this was a new entry (for 201-vs-204 response selection).
     bool put(const std::string& ue_id, nlohmann::json data);
@@ -544,7 +546,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0100). Backs the real Roaming
@@ -553,7 +555,7 @@ private:
 // response codes). No PATCH/DELETE exists for this resource in the spec (checked, not assumed).
 class RoamingInformationStore {
 public:
-    explicit RoamingInformationStore(const std::string& conninfo);
+    explicit RoamingInformationStore(nf_config::PgPool& pool);
 
     // Returns true if this was a new entry (for 201-vs-204 response selection).
     bool put(const std::string& ue_id, nlohmann::json data);
@@ -561,7 +563,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0101). Backs the real PEI
@@ -571,7 +573,7 @@ private:
 // assumed).
 class PeiInfoStore {
 public:
-    explicit PeiInfoStore(const std::string& conninfo);
+    explicit PeiInfoStore(nf_config::PgPool& pool);
 
     // Returns true if this was a new entry (for 201-vs-204 response selection).
     bool put(const std::string& ue_id, nlohmann::json data);
@@ -579,7 +581,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0102). Backs the real Enhanced
@@ -588,7 +590,7 @@ private:
 // at startup" shape as ProvisionedDataStore above).
 class CoverageRestrictionDataStore {
 public:
-    explicit CoverageRestrictionDataStore(const std::string& conninfo);
+    explicit CoverageRestrictionDataStore(nf_config::PgPool& pool);
 
     // Real UPSERT -- idempotent, safe to call every startup even if rows already exist from a
     // prior run (same real persistence property ProvisionedDataStore's own seed() has).
@@ -597,7 +599,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0103). Backs the real LCS Privacy
@@ -605,14 +607,14 @@ private:
 // exists in the spec at all, same shape as CoverageRestrictionDataStore above).
 class LcsPrivacyDataStore {
 public:
-    explicit LcsPrivacyDataStore(const std::string& conninfo);
+    explicit LcsPrivacyDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0104). Backs the real LCS
@@ -620,14 +622,14 @@ private:
 // operation exists in the spec at all, same shape as LcsPrivacyDataStore above).
 class LcsSubscriptionDataStore {
 public:
-    explicit LcsSubscriptionDataStore(const std::string& conninfo);
+    explicit LcsSubscriptionDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0105). Backs the real LCS Mobile
@@ -635,14 +637,14 @@ private:
 // operation exists in the spec at all, same shape as LcsSubscriptionDataStore above).
 class LcsMoDataStore {
 public:
-    explicit LcsMoDataStore(const std::string& conninfo);
+    explicit LcsMoDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0107). Backs the real Parameter
@@ -653,7 +655,7 @@ private:
 // SmPolicyDataStore.
 class PpDataStore {
 public:
-    explicit PpDataStore(const std::string& conninfo);
+    explicit PpDataStore(nf_config::PgPool& pool);
 
     std::optional<nlohmann::json> get(const std::string& ue_id);
     // Throws nlohmann::json::exception on a malformed patch -- caller turns that into a 400
@@ -662,7 +664,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0108). Backs the real Parameter
@@ -670,14 +672,14 @@ private:
 // operation exists in the spec at all, same shape as the other GET-only UDR resources).
 class PpProfileDataStore {
 public:
-    explicit PpProfileDataStore(const std::string& conninfo);
+    explicit PpProfileDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0109). Backs the real Provisioned
@@ -686,7 +688,7 @@ private:
 // (ue_id, af_instance_id), same real shape as SmfRegistrationStore's own (ue_id, pdu_session_id).
 class PpDataEntryStore {
 public:
-    explicit PpDataEntryStore(const std::string& conninfo);
+    explicit PpDataEntryStore(nf_config::PgPool& pool);
 
     // Returns true if this was a new entry (for 201-vs-204 response selection).
     bool put(const std::string& ue_id, const std::string& af_instance_id, nlohmann::json data);
@@ -696,7 +698,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0110). Backs the real individual
@@ -704,14 +706,14 @@ private:
 // exists in the spec at all). Genuinely NOT per-UE -- keyed by shared_data_id alone.
 class SharedDataStore {
 public:
-    explicit SharedDataStore(const std::string& conninfo);
+    explicit SharedDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& shared_data_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& shared_data_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0111; PUT/DELETE added ADR-0197,
@@ -723,7 +725,7 @@ private:
 // real operations, not a replacement for that behavior.
 class OperatorSpecificDataStore {
 public:
-    explicit OperatorSpecificDataStore(const std::string& conninfo);
+    explicit OperatorSpecificDataStore(nf_config::PgPool& pool);
 
     std::optional<nlohmann::json> get(const std::string& ue_id);
     // Throws nlohmann::json::exception on a malformed patch -- caller turns that into a 400
@@ -738,7 +740,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0112). Backs the real Event
@@ -746,14 +748,14 @@ private:
 // exists in the spec at all, same shape as the other GET-only UDR resources).
 class EeProfileDataStore {
 public:
-    explicit EeProfileDataStore(const std::string& conninfo);
+    explicit EeProfileDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0113). Backs the real `policy-data`
@@ -762,7 +764,7 @@ private:
 // distinct 201-vs-204 PUT response codes, same real `xmax = 0` UPSERT idiom already established.
 class UePolicySetStore {
 public:
-    explicit UePolicySetStore(const std::string& conninfo);
+    explicit UePolicySetStore(nf_config::PgPool& pool);
 
     // Returns true if this was a new entry (for 201-vs-204 response selection).
     bool put(const std::string& ue_id, nlohmann::json data);
@@ -773,7 +775,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0114). Backs the real
@@ -786,7 +788,7 @@ private:
 // pair, same schema reused via a real cross-file $ref). apply_patch() stays upsert-capable.
 class PolicyOperatorSpecificDataStore {
 public:
-    explicit PolicyOperatorSpecificDataStore(const std::string& conninfo);
+    explicit PolicyOperatorSpecificDataStore(nf_config::PgPool& pool);
 
     std::optional<nlohmann::json> get(const std::string& ue_id);
     // Throws nlohmann::json::exception on a malformed patch -- caller turns that into a 400
@@ -800,7 +802,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0115). Backs the real
@@ -809,14 +811,14 @@ private:
 // by sponsor_id alone.
 class SponsorConnectivityDataStore {
 public:
-    explicit SponsorConnectivityDataStore(const std::string& conninfo);
+    explicit SponsorConnectivityDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& sponsor_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& sponsor_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0116). Backs the real
@@ -828,7 +830,7 @@ private:
 // documented) -- the caller always responds 201, not 204, matching the real spec literally.
 class BdtDataStore {
 public:
-    explicit BdtDataStore(const std::string& conninfo);
+    explicit BdtDataStore(nf_config::PgPool& pool);
 
     void put(const std::string& bdt_ref_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& bdt_ref_id);
@@ -844,7 +846,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0117). Backs the real PLMN UE
@@ -855,14 +857,14 @@ private:
 // a genuinely distinct resource per TS29519_Policy_Data.yaml -- not a UE-scoped alias.
 class PlmnUePolicySetStore {
 public:
-    explicit PlmnUePolicySetStore(const std::string& conninfo);
+    explicit PlmnUePolicySetStore(nf_config::PgPool& pool);
 
     void seed(const std::string& plmn_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& plmn_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0118). Backs the real Slice-specific
@@ -874,14 +876,14 @@ private:
 // string-key convention).
 class SlicePolicyDataStore {
 public:
-    explicit SlicePolicyDataStore(const std::string& conninfo);
+    explicit SlicePolicyDataStore(nf_config::PgPool& pool);
 
     std::optional<nlohmann::json> get(const std::string& snssai);
     nlohmann::json merge_patch(const std::string& snssai, const nlohmann::json& patch);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0119). Backs the real group-specific
@@ -893,14 +895,14 @@ private:
 // TS 23.003 clause 19.9, no encoding ambiguity unlike SlicePolicyDataStore's own snssai key).
 class GroupPolicyDataStore {
 public:
-    explicit GroupPolicyDataStore(const std::string& conninfo);
+    explicit GroupPolicyDataStore(nf_config::PgPool& pool);
 
     std::optional<nlohmann::json> get(const std::string& int_group_id);
     nlohmann::json merge_patch(const std::string& int_group_id, const nlohmann::json& patch);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0120). Backs the real GetRoutingIDs
@@ -913,14 +915,14 @@ private:
 // two required query parameters, matching PpDataEntryStore's own composite-key precedent.
 class RoutingIdStore {
 public:
-    explicit RoutingIdStore(const std::string& conninfo);
+    explicit RoutingIdStore(nf_config::PgPool& pool);
 
     void seed(const std::string& nf_type, const std::string& nf_group_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& nf_type, const std::string& nf_group_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0121). Backs the real NIDD
@@ -933,7 +935,7 @@ private:
 // real DELETE (which AmfContextStore's own resource doesn't have). Keyed by ueId (Supi).
 class NiddAuthorizationInfoStore {
 public:
-    explicit NiddAuthorizationInfoStore(const std::string& conninfo);
+    explicit NiddAuthorizationInfoStore(nf_config::PgPool& pool);
 
     // Returns true if this was a new entry (for 201-vs-204 response selection).
     bool put(const std::string& ue_id, nlohmann::json data);
@@ -948,7 +950,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0122). Backs the real Query/Modify
@@ -963,7 +965,7 @@ private:
 // other GET route.
 class IdentityDataStore {
 public:
-    explicit IdentityDataStore(const std::string& conninfo);
+    explicit IdentityDataStore(nf_config::PgPool& pool);
 
     std::optional<nlohmann::json> get(const std::string& ue_id);
     // Throws nlohmann::json::exception on a malformed patch -- caller turns that into a 400
@@ -972,7 +974,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0123). Backs the real Query ODB
@@ -981,14 +983,14 @@ private:
 // CoverageRestrictionDataStore above).
 class OdbDataStore {
 public:
-    explicit OdbDataStore(const std::string& conninfo);
+    explicit OdbDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0128). Backs the real V2X
@@ -998,14 +1000,14 @@ private:
 // `provisioned-data` group's own `(ueId, servingPlmnId)` composite key shape.
 class V2xDataStore {
 public:
-    explicit V2xDataStore(const std::string& conninfo);
+    explicit V2xDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0129). Backs the real ProSe Service
@@ -1016,14 +1018,14 @@ private:
 // this project never invents or "fixes" spec text. Keyed by `ueId` alone.
 class ProseDataStore {
 public:
-    explicit ProseDataStore(const std::string& conninfo);
+    explicit ProseDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0130). Backs the real User Consent
@@ -1033,14 +1035,14 @@ private:
 // optional `userConsentPerPurposeList` map, no `required` fields at all. Keyed by `ueId` alone.
 class UcDataStore {
 public:
-    explicit UcDataStore(const std::string& conninfo);
+    explicit UcDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0131). Backs the real Time
@@ -1051,14 +1053,14 @@ private:
 // GET-only resources closed which had every field optional. Keyed by `ueId` alone.
 class TimeSyncDataStore {
 public:
-    explicit TimeSyncDataStore(const std::string& conninfo);
+    explicit TimeSyncDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0133). Backs the real UE's Location
@@ -1068,14 +1070,14 @@ private:
 // non-empty `registrationLocationInfoList`. Keyed by `ueId` alone.
 class LocationDataStore {
 public:
-    explicit LocationDataStore(const std::string& conninfo);
+    explicit LocationDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0134). Backs the real A2X
@@ -1085,14 +1087,14 @@ private:
 // field optional, same shape as V2xDataStore/ProseDataStore. Keyed by `ueId` alone.
 class A2xDataStore {
 public:
-    explicit A2xDataStore(const std::string& conninfo);
+    explicit A2xDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0135). Backs the real Ranging and
@@ -1103,14 +1105,14 @@ private:
 // stored document is always returned. Keyed by `ueId` alone.
 class RangingSlPrivacyDataStore {
 public:
-    explicit RangingSlPrivacyDataStore(const std::string& conninfo);
+    explicit RangingSlPrivacyDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0136). Backs the real Ranging and
@@ -1121,14 +1123,14 @@ private:
 // Keyed by `ueId` alone.
 class RangingSlPosDataStore {
 public:
-    explicit RangingSlPosDataStore(const std::string& conninfo);
+    explicit RangingSlPosDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0137). Backs the real 5MBS
@@ -1138,14 +1140,14 @@ private:
 // (TS29503_Nudm_SDM.yaml) has every field optional. Keyed by `ueId` alone.
 class MbsDataStore {
 public:
-    explicit MbsDataStore(const std::string& conninfo);
+    explicit MbsDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0139). Backs the real Service
@@ -1157,7 +1159,7 @@ private:
 // enum, no encoding ambiguity.
 class ServiceSpecificAuthorizationInfoStore {
 public:
-    explicit ServiceSpecificAuthorizationInfoStore(const std::string& conninfo);
+    explicit ServiceSpecificAuthorizationInfoStore(nf_config::PgPool& pool);
 
     // Returns true if this was a new entry (for 201-vs-204 response selection).
     bool put(const std::string& ue_id, const std::string& service_type, nlohmann::json data);
@@ -1173,7 +1175,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0140). Backs the real Group
@@ -1183,7 +1185,7 @@ private:
 // ueIdList is always included.
 class GroupIdentifiersStore {
 public:
-    explicit GroupIdentifiersStore(const std::string& conninfo);
+    explicit GroupIdentifiersStore(nf_config::PgPool& pool);
 
     void
     seed(const std::string& ext_group_id, const std::string& int_group_id, nlohmann::json data);
@@ -1192,7 +1194,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0141). Backs the real NSSAI update
@@ -1202,14 +1204,14 @@ private:
 // create-vs-update distinction exists, so put() returns void, not a bool. Keyed by ue_id.
 class NssaiAckDataStore {
 public:
-    explicit NssaiAckDataStore(const std::string& conninfo);
+    explicit NssaiAckDataStore(nf_config::PgPool& pool);
 
     void put(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0142). Backs the real CAG update
@@ -1218,14 +1220,14 @@ private:
 // disclosed "204-only PUT, no create-vs-update distinction" shape. Keyed by ue_id.
 class CagAckDataStore {
 public:
-    explicit CagAckDataStore(const std::string& conninfo);
+    explicit CagAckDataStore(nf_config::PgPool& pool);
 
     void put(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0143). Backs the real Authentication
@@ -1238,7 +1240,7 @@ private:
 // precedent as NiddAuthorizationInfoStore. Keyed by ue_id.
 class SorDataStore {
 public:
-    explicit SorDataStore(const std::string& conninfo);
+    explicit SorDataStore(nf_config::PgPool& pool);
 
     void put(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
@@ -1247,7 +1249,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0143). Backs the real Authentication
@@ -1257,14 +1259,14 @@ private:
 // create-vs-update distinction" shape as NssaiAckDataStore/CagAckDataStore. Keyed by ue_id.
 class UpuDataStore {
 public:
-    explicit UpuDataStore(const std::string& conninfo);
+    explicit UpuDataStore(nf_config::PgPool& pool);
 
     void put(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0144). Backs the real
@@ -1282,7 +1284,7 @@ private:
 // `group-identifiers` (ADR-0140).
 class FiveGVnGroupStore {
 public:
-    explicit FiveGVnGroupStore(const std::string& conninfo);
+    explicit FiveGVnGroupStore(nf_config::PgPool& pool);
 
     void put(const std::string& ext_group_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ext_group_id);
@@ -1295,7 +1297,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0145). Backs the real
@@ -1308,7 +1310,7 @@ private:
 // sub-resource closed, after `5g-vn-groups/{externalGroupId}` (ADR-0144).
 class MbsGroupMembershipStore {
 public:
-    explicit MbsGroupMembershipStore(const std::string& conninfo);
+    explicit MbsGroupMembershipStore(nf_config::PgPool& pool);
 
     void put(const std::string& ext_group_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ext_group_id);
@@ -1321,7 +1323,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0146). Backs the real `group-data`
@@ -1333,14 +1335,14 @@ private:
 // `SponsorConnectivityDataStore`/`PlmnUePolicySetStore`.
 class GroupEeProfileDataStore {
 public:
-    explicit GroupEeProfileDataStore(const std::string& conninfo);
+    explicit GroupEeProfileDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_group_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_group_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0148). Backs the real Event
@@ -1358,7 +1360,7 @@ private:
 // honored" precedent as `RangingSlPrivacyDataStore`). Composite key (ue_id, subs_id).
 class EeSubscriptionsStore {
 public:
-    EeSubscriptionsStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    EeSubscriptionsStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: nullopt when stored; otherwise why the quota refused it (nothing stored).
     std::optional<sbi_core::Refusal> create(const std::string& ue_id,
@@ -1375,7 +1377,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1396,7 +1398,7 @@ private:
 // no `ueId` to match `list_by_ue_id` against.
 class SubsToNotifyStore {
 public:
-    SubsToNotifyStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    SubsToNotifyStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: nullopt when stored; otherwise why the quota refused it (nothing stored).
     // `expires_at` is the confirmed `expiry`, already written into `data` by the caller.
@@ -1416,7 +1418,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1431,7 +1433,7 @@ private:
 // 6902 NOT upsert-capable. Composite key (ue_id, subs_id).
 class SdmSubscriptionsStore {
 public:
-    SdmSubscriptionsStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    SdmSubscriptionsStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: nullopt when stored; otherwise why the quota refused it (nothing stored).
     std::optional<sbi_core::Refusal> create(const std::string& ue_id,
@@ -1448,7 +1450,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1465,7 +1467,7 @@ private:
 // of `ee-subscriptions`' own nested sub-collections closed. Composite key (ue_id, subs_id).
 class EeAmfSubscriptionInfoStore {
 public:
-    EeAmfSubscriptionInfoStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    EeAmfSubscriptionInfoStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: true for a new row; a new row the quota refuses is the error (nothing stored).
     std::expected<bool, sbi_core::Refusal> put(const std::string& ue_id,
@@ -1480,7 +1482,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1495,7 +1497,7 @@ private:
 // Composite key (ue_id, subs_id).
 class EeSmfSubscriptionInfoStore {
 public:
-    EeSmfSubscriptionInfoStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    EeSmfSubscriptionInfoStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: true for a new row; a new row the quota refuses is the error (nothing stored).
     std::expected<bool, sbi_core::Refusal> put(const std::string& ue_id,
@@ -1510,7 +1512,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1527,7 +1529,7 @@ private:
 // own nested sub-collections closed. Composite key (ue_id, subs_id).
 class EeHssSubscriptionInfoStore {
 public:
-    EeHssSubscriptionInfoStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    EeHssSubscriptionInfoStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: true for a new row; a new row the quota refuses is the error (nothing stored).
     std::expected<bool, sbi_core::Refusal> put(const std::string& ue_id,
@@ -1542,7 +1544,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1550,7 +1552,7 @@ private:
 // SorDataStore/UpuDataStore (ADR-0143), just with a composite key (ADR-0155).
 class SdmHssSubscriptionInfoStore {
 public:
-    SdmHssSubscriptionInfoStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    SdmHssSubscriptionInfoStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: true for a new row; a new row the quota refuses is the error (nothing stored).
     std::expected<bool, sbi_core::Refusal> put(const std::string& ue_id,
@@ -1565,7 +1567,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1573,7 +1575,7 @@ private:
 // ue_id -- otherwise identical shape (ADR-0156).
 class GroupEeSubscriptionsStore {
 public:
-    GroupEeSubscriptionsStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    GroupEeSubscriptionsStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: nullopt when stored; otherwise why the quota refused it (nothing stored).
     std::optional<sbi_core::Refusal> create(const std::string& ue_group_id,
@@ -1590,7 +1592,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1598,7 +1600,7 @@ private:
 // instead of ue_id -- otherwise identical shape (ADR-0157).
 class GroupAmfSubscriptionInfoStore {
 public:
-    GroupAmfSubscriptionInfoStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    GroupAmfSubscriptionInfoStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: true for a new row; a new row the quota refuses is the error (nothing stored).
     std::expected<bool, sbi_core::Refusal> put(const std::string& ue_group_id,
@@ -1613,7 +1615,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1621,7 +1623,7 @@ private:
 // instead of ue_id -- otherwise identical shape (ADR-0158).
 class GroupSmfSubscriptionInfoStore {
 public:
-    GroupSmfSubscriptionInfoStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    GroupSmfSubscriptionInfoStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: true for a new row; a new row the quota refuses is the error (nothing stored).
     std::expected<bool, sbi_core::Refusal> put(const std::string& ue_group_id,
@@ -1636,7 +1638,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1644,7 +1646,7 @@ private:
 // instead of ue_id -- otherwise identical shape (ADR-0159).
 class GroupHssSubscriptionInfoStore {
 public:
-    GroupHssSubscriptionInfoStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    GroupHssSubscriptionInfoStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: true for a new row; a new row the quota refuses is the error (nothing stored).
     std::expected<bool, sbi_core::Refusal> put(const std::string& ue_group_id,
@@ -1659,7 +1661,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1668,7 +1670,7 @@ private:
 // BdtDataStore's own idiom.
 class PdtqDataStore {
 public:
-    explicit PdtqDataStore(const std::string& conninfo);
+    explicit PdtqDataStore(nf_config::PgPool& pool);
 
     void put(const std::string& pdtq_ref_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& pdtq_ref_id);
@@ -1680,7 +1682,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Real GetNfGroupIDs (Nudr_GroupIDmap, ADR-0164). No create/update operation exists anywhere in
@@ -1688,14 +1690,14 @@ private:
 // a plain string (real NfGroupId schema is `type: string`), not a JSON document.
 class NfGroupIdStore {
 public:
-    explicit NfGroupIdStore(const std::string& conninfo);
+    explicit NfGroupIdStore(nf_config::PgPool& pool);
 
     void seed(const std::string& subscriber_id, const std::string& nf_type, std::string group_id);
     std::optional<std::string> get(const std::string& subscriber_id, const std::string& nf_type);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Real GetNiddAuData (`/subscription-data/{ueId}/nidd-authorization-data`, ADR-0165). GET-only,
@@ -1709,7 +1711,7 @@ private:
 // default) since PostgreSQL primary-key columns cannot be NULL.
 class NiddAuthorizationDataStore {
 public:
-    explicit NiddAuthorizationDataStore(const std::string& conninfo);
+    explicit NiddAuthorizationDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& ue_id,
               int sst,
@@ -1725,7 +1727,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Real Query5GVnGroupPPData/Query5GMbsGroupPPData (ADR-0169). Both are genuinely keyless
@@ -1736,26 +1738,26 @@ private:
 // precedent as RoutingIdStore/NfGroupIdStore.
 class FiveGVnGroupPpProfileDataStore {
 public:
-    explicit FiveGVnGroupPpProfileDataStore(const std::string& conninfo);
+    explicit FiveGVnGroupPpProfileDataStore(nf_config::PgPool& pool);
 
     void seed(nlohmann::json data);
     std::optional<nlohmann::json> get();
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 class MbsGroupPpProfileDataStore {
 public:
-    explicit MbsGroupPpProfileDataStore(const std::string& conninfo);
+    explicit MbsGroupPpProfileDataStore(nf_config::PgPool& pool);
 
     void seed(nlohmann::json data);
     std::optional<nlohmann::json> get();
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Real Nudr_GroupIDmap subscription-management family (ADR-0170) --
@@ -1766,7 +1768,7 @@ private:
 // real webhook delivery.
 class NfGroupIdSubscriptionStore {
 public:
-    NfGroupIdSubscriptionStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    NfGroupIdSubscriptionStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: nullopt when stored; otherwise why the quota refused it (nothing stored).
     // `expires_at` is the confirmed `expiry`, already written into `data` by the caller.
@@ -1791,7 +1793,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1804,14 +1806,14 @@ private:
 // `udr_mbs_session_pol_data` in `schema.postgres.sql`.
 class MbsSessionPolicyDataStore {
 public:
-    explicit MbsSessionPolicyDataStore(const std::string& conninfo);
+    explicit MbsSessionPolicyDataStore(nf_config::PgPool& pool);
 
     void seed(const std::string& pol_session_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& pol_session_id);
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0213). Backs the real
@@ -1823,7 +1825,7 @@ private:
 // exists-but-empty state, so an absent row is always the real `404`, not a fabricated `204`.
 class UsageMonDataStore {
 public:
-    explicit UsageMonDataStore(const std::string& conninfo);
+    explicit UsageMonDataStore(nf_config::PgPool& pool);
 
     void put(const std::string& ue_id, const std::string& usage_mon_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id, const std::string& usage_mon_id);
@@ -1834,7 +1836,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0213). Backs the real `policy-data`
@@ -1852,7 +1854,7 @@ private:
 // `onGroupIdMapChange`.
 class PolicyDataSubsToNotifyStore {
 public:
-    PolicyDataSubsToNotifyStore(const std::string& conninfo, sbi_core::StoreLimits limits);
+    PolicyDataSubsToNotifyStore(nf_config::PgPool& pool, sbi_core::StoreLimits limits);
 
     // ADR-0564: nullopt when stored; otherwise why the quota refused it (nothing stored).
     // `expires_at` is the confirmed `expiry`, already written into `data` by the caller.
@@ -1871,7 +1873,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
     sbi_core::StoreLimits limits_;
 };
 
@@ -1902,7 +1904,7 @@ enum class ProvisionWrite {
 
 class SubscriberProvisioningStore {
 public:
-    explicit SubscriberProvisioningStore(const std::string& conninfo);
+    explicit SubscriberProvisioningStore(nf_config::PgPool& pool);
 
     // Replaces the subscriber's documents atomically. Created/Replaced tell whether the UE had
     // provisioned data before. Without docs.authentication_subscription the credentials row is
@@ -1915,7 +1917,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgPool& pool_;
 };
 
 } // namespace udr
