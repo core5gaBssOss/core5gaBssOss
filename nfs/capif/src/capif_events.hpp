@@ -31,9 +31,12 @@ inline constexpr unsigned kFeatureEventsCapifExt1 = 5;
 [[nodiscard]] bool reported_event(const std::string& event, const std::string& features);
 
 // An invalid attribute of a request: its JSON pointer and why.
+// `optional_ie`: the attribute is optional in its schema, so the cause is OPTIONAL_IE_INCORRECT
+// rather than MANDATORY_IE_INCORRECT (TS 29.500 table 5.2.7.2-1).
 struct InvalidIe {
     std::string pointer;
     std::string reason;
+    bool optional_ie = false;
 };
 
 // Checks an EventSubscription (or the result of applying an EventSubscriptionPatch) against the

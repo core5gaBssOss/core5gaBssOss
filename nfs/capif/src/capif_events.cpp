@@ -72,7 +72,7 @@ std::optional<InvalidIe> check_subscription(const sbi_gen::EventSubscription_CAP
     if (sub.eventFilters) {
         // Table 8.3.4.2.2-1: the nth filter corresponds to the nth event.
         if (sub.eventFilters->size() != sub.events.size()) {
-            return InvalidIe{"/eventFilters", "one entry per entry of events"};
+            return InvalidIe{"/eventFilters", "one entry per entry of events", true};
         }
         for (std::size_t i = 0; i < sub.events.size(); ++i) {
             const auto& e = sub.events[i].value;
@@ -80,10 +80,11 @@ std::optional<InvalidIe> check_subscription(const sbi_gen::EventSubscription_CAP
             const std::string at = "/eventFilters/" + std::to_string(i);
             // 5.4.2.2.2: the filter attributes each event takes.
             if (is_service_api_event(e) && (f.apiInvokerIds || f.aefIds)) {
-                return InvalidIe{at, "an event filter for " + e + " takes apiIds only"};
+                return InvalidIe{at, "an event filter for " + e + " takes apiIds only", true};
             }
             if (is_invoker_event(e) && (f.apiIds || f.aefIds)) {
-                return InvalidIe{at, "an event filter for " + e + " takes apiInvokerIds only"};
+                return InvalidIe{
+                    at, "an event filter for " + e + " takes apiInvokerIds only", true};
             }
         }
     }
@@ -94,25 +95,26 @@ std::optional<InvalidIe> check_subscription(const sbi_gen::EventSubscription_CAP
             r.notifFlagInstruct || r.mutingSetting) {
             return InvalidIe{"/eventReq",
                              "only immRep, notifMethod, maxReportNbr, monDur and repPeriod apply "
-                             "to CAPIF (TS 29.222 table 8.3.4.1-2)"};
+                             "to CAPIF (TS 29.222 table 8.3.4.1-2)",
+                             true};
         }
         if (r.notifMethod &&
             r.notifMethod->value == sbi_gen::NotificationMethod_Nsmf_EventExposure::PERIODIC) {
-            return InvalidIe{"/eventReq/notifMethod", "PERIODIC reporting is not supported"};
+            return InvalidIe{"/eventReq/notifMethod", "PERIODIC reporting is not supported", true};
         }
         if (r.repPeriod) {
-            return InvalidIe{"/eventReq/repPeriod", "periodic reporting is not supported"};
+            return InvalidIe{"/eventReq/repPeriod", "periodic reporting is not supported", true};
         }
         if (r.maxReportNbr && *r.maxReportNbr < 1) {
-            return InvalidIe{"/eventReq/maxReportNbr", "at least 1"};
+            return InvalidIe{"/eventReq/maxReportNbr", "at least 1", true};
         }
         if (r.monDur) {
             const auto end = sbi_core::parse_rfc3339(*r.monDur);
             if (!end) {
-                return InvalidIe{"/eventReq/monDur", "not an RFC 3339 date-time"};
+                return InvalidIe{"/eventReq/monDur", "not an RFC 3339 date-time", true};
             }
             if (*end <= now) {
-                return InvalidIe{"/eventReq/monDur", "already passed"};
+                return InvalidIe{"/eventReq/monDur", "already passed", true};
             }
         }
     }

@@ -137,7 +137,8 @@ settle_security(sbi_gen::ServiceSecurity request,
                     if (same_interface(iface, *e.interfaceDetails)) {
                         if (aef && *aef != p.aefId) {
                             return InvalidIe{at + "/interfaceDetails",
-                                             "the interface is published for more than one AEF"};
+                                             "the interface is published for more than one AEF",
+                                             true};
                         }
                         aef = p.aefId;
                         narrow(common, methods_at(p, &iface));

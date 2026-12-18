@@ -507,6 +507,18 @@ TEST(CapifEvents, ChecksASubscription) {
     EXPECT_EQ(capif::check_subscription(sub, "14", kNow)->pointer, "/notificationDestination");
 }
 
+// TS 29.500 table 5.2.7.2-1: an incorrect optional IE is OPTIONAL_IE_INCORRECT, a mandatory one
+// MANDATORY_IE_INCORRECT.
+TEST(CapifEvents, AnIncorrectOptionalIeIsMarkedOptional) {
+    auto sub = sample_sub(R"(, "eventReq": {"repPeriod": 60})");
+    EXPECT_TRUE(capif::check_subscription(sub, "14", kNow)->optional_ie);
+    sub = sample_sub(R"(, "eventFilters": [{}])");
+    EXPECT_TRUE(capif::check_subscription(sub, "14", kNow)->optional_ie);
+    sub = sample_sub();
+    sub.events.push_back({"SERVICE_API_INVOCATION_SUCCESS"});
+    EXPECT_FALSE(capif::check_subscription(sub, "14", kNow)->optional_ie);
+}
+
 TEST(CapifEvents, SettlingDropsAttributesOfFeaturesNotNegotiated) {
     auto sub = sample_sub(R"(, "eventFilters": [{}, {}], "eventReq": {"maxReportNbr": 2},
                               "requestTestNotification": true)");

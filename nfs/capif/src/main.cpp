@@ -23,7 +23,8 @@
 //  8.8  subscription, unsubscription and notifications for the CAPIF events
 //       -> Subscribe_Event (5.4.2.2) CreateEventSubsc, Unsubscribe_Event (5.4.2.3)
 //       DeleteIndEventSubsc, Update_Event_Subscription (5.4.2.5) UpdateIndEventSubsc (PUT) and
-//       ModifyIndEventSubsc (PATCH), Notify_Event (5.4.2.4, the callback to notificationDestination)
+//       ModifyIndEventSubsc (PATCH), Notify_Event (5.4.2.4, the callback to
+//       notificationDestination)
 //  8.10 authentication between the API invoker and the CCF / 8.14-8.16 with the AEF
 //       -> Obtain_Security_Method (5.6.2.2) CreateSecIndTrustedAPIInv (PUT), the "update" custom
 //       operation UpdateSecContIndAPIInv; Obtain_API_Invoker_Info (5.6.2.4) GetSecIndTrustedAPIInv
@@ -1488,7 +1489,10 @@ int main() {
             capif::settle_subscription(next, features);
             if (const auto bad =
                     capif::check_subscription(next, features, std::chrono::system_clock::now())) {
-                return invalid_ie(bad->pointer, bad->reason);
+                return invalid_ie(bad->pointer,
+                                  bad->reason,
+                                  bad->optional_ie ? "OPTIONAL_IE_INCORRECT"
+                                                   : "MANDATORY_IE_INCORRECT");
             }
             next.supportedFeatures = features;
             doc["sub"] = next;
@@ -1530,7 +1534,10 @@ int main() {
             capif::settle_subscription(*sub, features);
             if (const auto bad =
                     capif::check_subscription(*sub, features, std::chrono::system_clock::now())) {
-                return invalid_ie(bad->pointer, bad->reason);
+                return invalid_ie(bad->pointer,
+                                  bad->reason,
+                                  bad->optional_ie ? "OPTIONAL_IE_INCORRECT"
+                                                   : "MANDATORY_IE_INCORRECT");
             }
             sub->supportedFeatures = features;
             const auto id = sbi_core::generate_uuid_v4();
@@ -1783,7 +1790,10 @@ int main() {
             auto settled = capif::settle_security(
                 std::move(*body), allowed_for(std::get<json>(who)), supported_methods);
             if (const auto* bad = std::get_if<capif::InvalidIe>(&settled)) {
-                return invalid_ie(bad->pointer, bad->reason);
+                return invalid_ie(bad->pointer,
+                                  bad->reason,
+                                  bad->optional_ie ? "OPTIONAL_IE_INCORRECT"
+                                                   : "MANDATORY_IE_INCORRECT");
             }
             SecurityContext ctx{std::get<capif::SettledSecurity>(std::move(settled)), {}};
             switch (store.create_security_context(id, context_doc(ctx))) {
@@ -1837,7 +1847,10 @@ int main() {
                          auto settled = capif::settle_security(
                              std::move(*body), allowed_for(std::get<json>(who)), supported_methods);
                          if (const auto* bad = std::get_if<capif::InvalidIe>(&settled)) {
-                             return invalid_ie(bad->pointer, bad->reason);
+                             return invalid_ie(bad->pointer,
+                                               bad->reason,
+                                               bad->optional_ie ? "OPTIONAL_IE_INCORRECT"
+                                                                : "MANDATORY_IE_INCORRECT");
                          }
                          ctx->settled = std::get<capif::SettledSecurity>(std::move(settled));
                          if (!store.replace_security_context(id, context_doc(*ctx))) {
@@ -1966,7 +1979,9 @@ int main() {
                                   "is not the API invoker of the URI (" + id + ")");
             }
             if (body->aefId && *body->aefId != aef) {
-                return invalid_ie("/aefId", "an AEF may revoke only its own authorizations");
+                return invalid_ie("/aefId",
+                                  "an AEF may revoke only its own authorizations",
+                                  "OPTIONAL_IE_INCORRECT");
             }
             if (body->apiIds.empty()) {
                 return invalid_ie("/apiIds", "at least one API ID (minItems 1)");

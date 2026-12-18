@@ -295,3 +295,131 @@ Disclosed for PR 2:
   OPTIONAL_QUERY_PARAM_INCORRECT: an optional query parameter with a semantically incorrect value
   (TS 29.500 V19.7.1 table 5.2.7.2-1). E5 had proposed MANDATORY_IE_INCORRECT, which is for body
   IEs, and the first PR 2 commit used INVALID_QUERY_PARAM, which is for an unsupported parameter.
+
+**Update (2026-12-18), PR 3: CAPIF_Events_API and CAPIF_Security_API.**
+
+Scope is the approved list, TS 23.222 8.8, 8.10, 8.11 and 8.23.3:
+
+- **Events** (TS 29.222 5.4, `{apiRoot}/capif-events/v1`):
+  - Subscribe_Event (5.4.2.2), CreateEventSubsc;
+  - Unsubscribe_Event (5.4.2.3), DeleteIndEventSubsc;
+  - Update_Event_Subscription (5.4.2.5), UpdateIndEventSubsc (PUT) and ModifyIndEventSubsc
+    (PATCH, EventSubscriptionPatch as merge-patch, reduced to its members);
+  - Notify_Event (5.4.2.4): the CCF POSTs EventNotification to "notificationDestination".
+- **Security** (TS 29.222 5.6, `{apiRoot}/capif-security/v1`):
+  - Obtain_Security_Method (5.6.2.2), CreateSecIndTrustedAPIInv (PUT), and the "update" custom
+    operation UpdateSecContIndAPIInv;
+  - Obtain_API_Invoker_Info (5.6.2.4), GetSecIndTrustedAPIInv;
+  - Revoke_Authorization (5.6.2.5), DeleteSecIndTrustedAPIInv and the "delete" custom operation
+    DeleteAuthIndAPIInvForAPIs, each with the authorization revoked notification (8.5.3.2) to the
+    invoker and the API_INVOKER_AUTHORIZATION_REVOKED event;
+  - Obtain_Authorization (5.6.2.3), GetOAuthIndAPIInv, the token endpoint (TS 33.122 6.5.2.3,
+    Annex C).
+- **Generated** from TS29222_CAPIF_Events_API.yaml (v1.4.0) and TS29222_CAPIF_Security_API.yaml
+  (v1.4.0), same commit as PR 1.
+- **Errors:** the Events API defines no application errors (table 8.3.5.3-1 is empty), so only
+  TS 29.500 causes are used. The token endpoint answers with AccessTokenErr (RFC 6749 5.2, table
+  8.5.5.3-1), not ProblemDetails.
+- **Storage:** subscriptions are kept at `capif:evsub:<id>` (bounded by `max_event_subscriptions`,
+  500 INSUFFICIENT_RESOURCES), security contexts at `capif:secctx:<apiInvokerId>` (one per
+  invoker).
+
+Design points F1-F6 and G1-G5. Each is visible on the wire. All were approved by the user as
+option (a) (F1-F6 on 2026-12-18 with the procedure list; G1-G5 on 2026-12-18, including G3), and
+the code implements (a):
+
+- **F1, events reported:**
+  - SERVICE_API_AVAILABLE, UNAVAILABLE and UPDATE on publish, unpublish (including unpublishing by
+    deregistration, E4) and update;
+  - API_INVOKER_ONBOARDED, OFFBOARDED and UPDATED;
+  - API_INVOKER_AUTHORIZATION_REVOKED;
+  - API_INVOKER_ONBOARDING_CRITERIA_FAILED on PR 1's 403 ONBOARDING_CRI_NOT_MET, at onboarding
+    and at update.
+  A subscription to any other event is 400 MANDATORY_IE_INCORRECT with invalidParams; an
+  incorrect optional attribute ("eventFilters", "eventReq", "interfaceDetails", "aefId") is 400
+  OPTIONAL_IE_INCORRECT (TS 29.500 table 5.2.7.2-1).
+- **F2, who may subscribe:** `{subscriberId}` equals the client certificate CN, and is an
+  onboarded API invoker or a registered provider domain function. Only that subscriber may update
+  or delete its subscriptions; otherwise 403. An invoker's subscriptions go when it is offboarded,
+  a domain's functions' subscriptions go when the domain is deregistered.
+- **F3, delivery:** HTTP/2 POST from a bounded queue (`notification_queue_size`) and one worker
+  thread, presenting the CCF's own client certificate. One attempt with a timeout
+  (`notification_timeout_ms`), no retry; outcomes are counted in `capif_notifications_total`.
+  Delivery never blocks the API call that caused it; a full queue drops the notification.
+- **F4, security methods:** PKI and OAUTH (configuration `supported_security_methods`).
+  "selSecurityMethod" is the first of the invoker's "prefSecurityMethods" that both the CCF and
+  the AEF support:
+  - the AEF's methods are those of the published profiles of the invoker's allowed APIs (its
+    onboarded "apiList") at that AEF, common to all of them;
+  - an interface's own securityMethods take precedence over its profile's (table 8.2.4.2.3-1);
+  - an entry given by "interfaceDetails" resolves to the AEF whose profile lists that interface;
+    an interface published for two AEFs is 400;
+  - with no allowed API at the AEF, or no common method, "selSecurityMethod" is absent (table
+    8.5.4.2.3-1).
+- **F5, access token:** only the client_credentials grant. The client is authenticated by its
+  certificate: CN = `{securityId}` = "client_id"; otherwise 401 invalid_client.
+  - The token is an ES256 JWT signed with a key of its own (`token_signing_key_path`, lab:
+    certs/capif-token/; an AEF verifies with public.pem).
+  - Its claims are exactly those TS 29.222 table 8.5.4.2.8-1 and TS 33.122 table C.2.2-1 define:
+    "iss" and "client_id", both the API invoker ID; "scope"; "exp", an RFC 7519 NumericDate.
+    **Correction to the proposal:** F5 as first proposed had "iss" = the CCF ID. Table
+    8.5.4.2.8-1 gives it as the API invoker ID, and the code follows the spec.
+  - "scope" uses the basic format "3gpp#aefId:apiName,…;…" and covers the allowed, unrevoked APIs
+    at the AEFs where OAUTH was selected. A requested scope must lie within that; otherwise 400
+    invalid_scope.
+  - Lifetime: `token_validity_seconds`. The response carries `Cache-Control: no-store` (RFC 6749
+    5.1).
+- **F6, revocation for some APIs:** only an AEF named in the context may revoke, only for itself
+  ("aefId", when present, must be its CN), and only for APIs it exposes to the invoker. The
+  revocation is kept in the context and removed from later tokens and authorization information.
+  Tokens already issued stay valid until "exp", which TS 33.122 C.6 makes the token revocation
+  mechanism.
+- **G1, Events features:** 3 Enhanced_event_report and 5 CAPIF_Ext1 (0x14). CAPIF_Ext1 is only
+  partly supported: ONBOARDING_CRITERIA_FAILED is reported, the *_COUNT events are not (400).
+- **G2, eventReq:** notifMethod ON_EVENT_DETECTION and ONE_TIME, maxReportNbr and monDur are
+  honoured; the subscription ends at monDur or after its last report. notifMethod PERIODIC and
+  repPeriod are 400. immRep is accepted and sends nothing immediately: these events are state
+  changes with no current state to report. The ReportingInformation attributes table 8.3.4.1-2
+  does not make applicable to CAPIF are 400.
+- **G3, revocation of every API:** an AEF named in one of the context's entries may DELETE the
+  context. That ends the invoker's context for the other AEFs in it too. GET
+  (Obtain_API_Invoker_Info) is answered only to an AEF in the context, with only its own entries
+  (5.6.2.4 step 1).
+- **G4, the information strings** (no encoding is defined, as for PR 1's certificates):
+  "authenticationInfo" is the CCF CA certificate (PEM) that issued the invoker's certificate (TS
+  33.122 6.5.2.2 step 2); "authorizationInfo" is the invoker's allowed, unrevoked APIs at that
+  AEF in the scope format.
+- **G5, Security features:** 3 SecurityInfoPerAPI (0x4): an entry's "apiId" narrows it to that
+  API and is echoed. Not supported: 1, 2, 4 RNAA, 5 CAPIF_Ext1, 6 CAPIF_Ext2.
+
+Disclosed for PR 3:
+
+- **Not served:** TS 23.222 8.9 (CCF-initiated subscription revoke) and 8.23.4 (CCF-initiated
+  authorization revoke); the Logging, Auditing, Access Control Policy, Routing Info and
+  monitoring APIs, and so the SERVICE_API_INVOCATION_*, ACCESS_CONTROL_POLICY_* and
+  API_TOPOLOGY_HIDING_* events; RNAA; TLS-PSK (it needs AEFPSK shared with the AEF, TS 33.122
+  6.5.2.1); Notification_test_event and Notification_websocket (both APIs).
+- **Token invalidation:** TS 29.222 5.6.2.5 requires the CCF to invalidate the access token when
+  every API is revoked. A self-contained JWT cannot be invalidated at the AEF; the CCF issues no
+  new one, and the old one expires at "exp" (TS 33.122 C.6). The AEF learns of the revocation from
+  the API_INVOKER_AUTHORIZATION_REVOKED event.
+- **Cause of a full revocation:** DeleteSecIndTrustedAPIInv carries no cause, but
+  SecurityNotification requires one. The CCF sends AUTHORIZATION_ISSUE ("not being authorized
+  anymore by the API Provider"). With no allowed API to name ("apiIds" needs 1..N), the
+  notification is not sent; the event still is.
+- **A second PUT of an existing security context is 403** (no cause): replacing the context would
+  clear the AEFs' revocations. It is changed with the "update" custom operation, which keeps them.
+- **Notification destinations are https only:** TS 33.122 protects every CAPIF reference point
+  with TLS, and the SBI client speaks HTTP/2 over TLS only (ADR-0011). An http destination is
+  400.
+- **No re-evaluation:** a security context's selections are decided at PUT and update. A later
+  change to the invoker's "apiList" or to a published API changes the scope and authorization
+  information (computed per request), not "selSecurityMethod".
+- **Expiry is lazy:** a subscription past its monDur is removed the next time an event is
+  matched against it, not by a timer.
+- **The client authenticates by certificate only:** HTTP Basic with the onboarding secret
+  (5.6.2.3) does not apply, since this CCF issues no onboarding secret; a "client_secret" is 401
+  invalid_client.
+- **Query parameter errors** of GetSecIndTrustedAPIInv ("authenticationInfo" and
+  "authorizationInfo" not true or false) are 400 OPTIONAL_QUERY_PARAM_INCORRECT, as decided for
+  discovery in PR 2.
