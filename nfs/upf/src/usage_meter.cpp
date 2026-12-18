@@ -47,7 +47,7 @@ std::optional<Crossing> UrrReporting::evaluate(const Volumes& cumulative, Report
 
 std::optional<Crossing>
 UrrReporting::evaluate_at(const Volumes& cumulative, ReportingMode mode, std::uint64_t now_ms) {
-    // ADR-0805: the duration measured so far, whole seconds (8.2.45 "used time in seconds"; the
+    // ADR-0806: the duration measured so far, whole seconds (8.2.45 "used time in seconds"; the
     // sub-second rest is carried in the meter, not lost between reports).
     const std::uint32_t duration =
         time_.measure ? static_cast<std::uint32_t>(duration_.elapsed_ms(now_ms) / 1000) : 0;
@@ -64,13 +64,12 @@ UrrReporting::evaluate_at(const Volumes& cumulative, ReportingMode mode, std::ui
             }
             c.quota_exhausted = true;
             hit = true;
-        } else if (volume_threshold_ != 0 && v.total >= volume_threshold_ &&
-                   !threshold_reported_) {
+        } else if (volume_threshold_ != 0 && v.total >= volume_threshold_ && !threshold_reported_) {
             threshold_reported_ = true;
             c.volume_threshold = true;
             hit = true;
         }
-        // ADR-0805: the time checks, the same one-shot rules.
+        // ADR-0806: the time checks, the same one-shot rules.
         if (time_.measure) {
             if (time_.quota_s != 0 && duration >= time_.quota_s && !time_quota_reported_) {
                 time_quota_reported_ = true;
@@ -96,7 +95,7 @@ UrrReporting::evaluate_at(const Volumes& cumulative, ReportingMode mode, std::ui
     const Volumes delta = minus(cumulative, baseline_);
     const bool quota_hit = volume_quota_ != 0 && !quota_reported_ && delta.total >= quota_left_;
     const bool threshold_hit = volume_threshold_ != 0 && delta.total >= threshold_left_;
-    // ADR-0805: the same for the time measurement.
+    // ADR-0806: the same for the time measurement.
     const std::uint32_t time_delta = duration > time_baseline_s_ ? duration - time_baseline_s_ : 0;
     const bool time_quota_hit = time_.measure && time_.quota_s != 0 && !time_quota_reported_ &&
                                 time_delta >= time_quota_left_;
@@ -124,7 +123,7 @@ UrrReporting::evaluate_at(const Volumes& cumulative, ReportingMode mode, std::ui
     if (volume_threshold_ != 0) {
         threshold_left_ = threshold_hit ? volume_threshold_ : sat_sub(threshold_left_, delta.total);
     }
-    // ADR-0805: the same adjustments for the time threshold and quota.
+    // ADR-0806: the same adjustments for the time threshold and quota.
     if (time_.measure && time_.quota_s != 0 && !time_quota_reported_) {
         time_quota_left_ = time_quota_left_ > time_delta ? time_quota_left_ - time_delta : 0;
     }
@@ -152,7 +151,7 @@ Volumes UrrReporting::final_usage(const Volumes& cumulative, ReportingMode mode)
 }
 
 std::optional<std::uint32_t> UrrReporting::final_duration_s(ReportingMode mode,
-                                                           std::uint64_t now_ms) const {
+                                                            std::uint64_t now_ms) const {
     if (!time_.measure) {
         return std::nullopt;
     }
@@ -278,7 +277,7 @@ bool Meter::add_downlink(std::uint32_t teid, std::uint64_t octets) {
         return false;
     }
     it->second.downlink_octets += octets;
-    it->second.reporting.on_packet(clock_()); // ADR-0805
+    it->second.reporting.on_packet(clock_()); // ADR-0806
     return true;
 }
 
@@ -289,7 +288,7 @@ bool Meter::add_uplink(std::uint32_t teid, std::uint64_t octets) {
         return false;
     }
     it->second.uplink_octets += octets;
-    it->second.reporting.on_packet(clock_()); // ADR-0805
+    it->second.reporting.on_packet(clock_()); // ADR-0806
     return true;
 }
 

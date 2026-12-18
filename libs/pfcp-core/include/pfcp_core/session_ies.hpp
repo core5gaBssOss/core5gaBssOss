@@ -179,7 +179,7 @@ std::vector<std::uint8_t> encode_volume_measurement(std::uint64_t total_octets,
                                                     std::uint64_t uplink_octets,
                                                     std::uint64_t downlink_octets);
 
-// ADR-0805: time-based measurement (TS 29.244 V19.6.0 5.2.2.2.1), for per-minute charging.
+// ADR-0806: time-based measurement (TS 29.244 V19.6.0 5.2.2.2.1), for per-minute charging.
 //
 // 8.2.40 Measurement Method: octet 5 bit 1 DURAT, bit 2 VOLUM, bit 3 EVENT; "Several bits may be
 // set to 1". The CP asks for duration and volume together, so the volume still reaches the CDR.

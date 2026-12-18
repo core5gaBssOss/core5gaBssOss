@@ -391,3 +391,5 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next
 Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined at exit, one NF
 per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
 Update 2026-12-14: ADR-0793 option B stage 1 (UPF and SMF report and forward usage since the last report, behind `usage_reporting_mode`, default cumulative), ADR-0803, open PR. Stage 2 (CHF settles on the sum of intervals) is next; the switch is flipped only with it.
+
+Update 2026-12-18: per-minute voice bundles (user-approved 2026-12-14, option b): UPF duration measurement and SMF usedUnitContainer.time, ADR-0806, open PR stacked on #223 (ADR-0803). Not in the v0.3.3 TESTMASTER run (8c6da321); targets the next release run.

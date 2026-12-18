@@ -121,7 +121,7 @@ std::optional<UrrLimits> parse_urr_limits(const std::vector<std::uint8_t>& value
         }
         out.volume_quota = *v;
     }
-    // ADR-0805: the time part.
+    // ADR-0806: the time part.
     if (const auto* ie = find(*ies, pfcp_core::IeType::MeasurementMethod); ie != nullptr) {
         const auto method = pfcp_core::decode_measurement_method(ie->value);
         if (!method.has_value()) {
@@ -129,8 +129,7 @@ std::optional<UrrLimits> parse_urr_limits(const std::vector<std::uint8_t>& value
         }
         out.measure_duration = method->durat;
     }
-    const auto seconds = [&](pfcp_core::IeType type,
-                             std::optional<std::uint32_t>& field) -> bool {
+    const auto seconds = [&](pfcp_core::IeType type, std::optional<std::uint32_t>& field) -> bool {
         const auto* ie = find(*ies, type);
         if (ie == nullptr) {
             return true;
@@ -297,7 +296,7 @@ void Classifier::add_urr(std::uint32_t teid, const UrrLimits& limits) {
     std::lock_guard lock(mutex_);
     auto& urr = sessions_[teid].urrs[limits.urr_id];
     urr = Urr{limits, usage::UrrReporting(limits.volume_threshold, limits.volume_quota)};
-    // ADR-0805.
+    // ADR-0806.
     urr.reporting.set_time(usage::TimeLimits{limits.measure_duration.value_or(false),
                                              limits.time_threshold_s.value_or(0),
                                              limits.time_quota_s.value_or(0),
@@ -322,7 +321,7 @@ bool Classifier::update_urr(std::uint32_t teid, const UrrLimits& limits) {
         urr.limits.volume_quota = limits.volume_quota;
         urr.reporting.update(limits.volume_threshold, limits.volume_quota);
     }
-    // ADR-0805: a Measurement Method that turns duration measurement on or off sets the time part
+    // ADR-0806: a Measurement Method that turns duration measurement on or off sets the time part
     // anew; otherwise the time values present replace the stored ones.
     if (limits.measure_duration.has_value() &&
         *limits.measure_duration != urr.reporting.time_limits().measure) {
@@ -419,7 +418,7 @@ std::optional<Crossing> Classifier::count(std::uint32_t teid,
         s->second.kernel_uplink_octets += octets;
     }
     const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
-    // ADR-0805: the packet keeps the URR's duration measurement running.
+    // ADR-0806: the packet keeps the URR's duration measurement running.
     const std::uint64_t now = clock_();
     urr.reporting.on_packet(now);
     // ADR-0803: the same reporting rules as the session URR (upf::usage::UrrReporting).

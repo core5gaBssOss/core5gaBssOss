@@ -41,7 +41,7 @@ struct Counts {
 struct Crossing {
     Volumes volumes;
     bool quota_exhausted = false; // VOLQU
-    // ADR-0805: the other Usage Report Trigger bits (TS 29.244 8.2.41; several may be set) and,
+    // ADR-0806: the other Usage Report Trigger bits (TS 29.244 8.2.41; several may be set) and,
     // when the URR measures duration (Measurement Method DURAT), the Duration Measurement in
     // seconds (8.2.45).
     bool volume_threshold = false; // VOLTH
@@ -50,7 +50,7 @@ struct Crossing {
     std::optional<std::uint32_t> duration_s;
 };
 
-// ADR-0805: time-based measurement of one URR (TS 29.244 V19.6.0 5.2.2.2.1). Times are
+// ADR-0806: time-based measurement of one URR (TS 29.244 V19.6.0 5.2.2.2.1). Times are
 // milliseconds on a monotonic clock, passed in so the rules are unit-tested.
 //  - Time metering starts when the first packet is received (no "Immediate Start Time Metering"
 //    flag is supported).
@@ -64,7 +64,6 @@ struct Crossing {
 class DurationMeter {
 public:
     void set_inactivity_detection_s(std::uint32_t seconds, std::uint64_t now_ms);
-    std::uint32_t inactivity_detection_s() const { return idt_ms_ / 1000; }
     void on_packet(std::uint64_t now_ms);
     std::uint64_t elapsed_ms(std::uint64_t now_ms) const;
     bool started() const { return started_; }
@@ -78,7 +77,7 @@ private:
     std::uint64_t last_packet_ = 0;
 };
 
-// ADR-0805: the time part of a URR -- Time Threshold (8.2.14), Time Quota (8.2.51) and
+// ADR-0806: the time part of a URR -- Time Threshold (8.2.14), Time Quota (8.2.51) and
 // Inactivity Detection Time (8.2.18), seconds, 0 = not provisioned -- and whether it measures
 // duration at all (Measurement Method DURAT).
 struct TimeLimits {
@@ -121,7 +120,7 @@ public:
     // What the Session Deletion Response reports for this URR.
     Volumes final_usage(const Volumes& cumulative, ReportingMode mode) const;
 
-    // ADR-0805: the time part. set_time() at Create URR, update_time() at Update URR (the values
+    // ADR-0806: the time part. set_time() at Create URR, update_time() at Update URR (the values
     // present replace the stored ones; the duration measured so far carries on, as the volume
     // counts do). A packet of the URR: on_packet(). evaluate_at() is evaluate() with the time
     // checks added; a report caused by either measurement resets both in SinceLastReport.
@@ -147,7 +146,7 @@ private:
     Volumes baseline_{};
     std::uint64_t threshold_left_ = 0;
     std::uint64_t quota_left_ = 0;
-    // ADR-0805.
+    // ADR-0806.
     TimeLimits time_{};
     DurationMeter duration_{};
     bool time_threshold_reported_ = false;
@@ -184,7 +183,7 @@ public:
     // quota is checked first and each is reported once until update() re-arms it, mirroring the
     // kernel's urr_state latches.
     std::optional<Crossing> check(std::uint32_t teid, std::uint64_t kernel_uplink_octets);
-    // ADR-0805: the time part of the session URR (Create URR / Update URR); false without a URR.
+    // ADR-0806: the time part of the session URR (Create URR / Update URR); false without a URR.
     bool set_time(std::uint32_t teid, const TimeLimits& limits);
     bool update_time(std::uint32_t teid,
                      std::optional<std::uint32_t> threshold_s,

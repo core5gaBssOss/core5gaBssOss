@@ -325,11 +325,11 @@ std::optional<std::uint32_t> decode_ur_seqn(const std::vector<std::uint8_t>& val
 }
 
 namespace {
-constexpr std::uint8_t kMeasurementMethodDuratBit = 0x01; // bit 1 - DURAT (ADR-0805)
+constexpr std::uint8_t kMeasurementMethodDuratBit = 0x01; // bit 1 - DURAT (ADR-0806)
 constexpr std::uint8_t kMeasurementMethodVolumBit = 0x02; // bit 2 - VOLUM
-constexpr std::uint8_t kMeasurementMethodEventBit = 0x04; // bit 3 - EVENT (ADR-0805)
-constexpr std::uint8_t kReportingTriggersTimth = 0x04;    // octet 5, bit 3 - TIMTH (ADR-0805)
-constexpr std::uint8_t kReportingTriggersTimqu = 0x02;    // octet 6, bit 2 - TIMQU (ADR-0805)
+constexpr std::uint8_t kMeasurementMethodEventBit = 0x04; // bit 3 - EVENT (ADR-0806)
+constexpr std::uint8_t kReportingTriggersTimth = 0x04;    // octet 5, bit 3 - TIMTH (ADR-0806)
+constexpr std::uint8_t kReportingTriggersTimqu = 0x02;    // octet 6, bit 2 - TIMQU (ADR-0806)
 constexpr std::uint8_t kReportingTriggersVolth = 0x02;    // octet 5, bit 2 - VOLTH
 constexpr std::uint8_t kReportingTriggersVolqu = 0x01;    // octet 6, bit 1 - VOLQU
 constexpr std::uint8_t kVolumeTovolBit = 0x01;          // octet 5, bit 1 - TOVOL (all 3 volume IEs)
@@ -339,8 +339,8 @@ constexpr std::uint8_t kReportTypeUsar = 0x02;          // bit 2 - USAR
 constexpr std::uint8_t kUsageReportTriggerVolth = 0x02; // octet 5, bit 2 - VOLTH
 constexpr std::uint8_t kUsageReportTriggerVolqu = 0x01; // octet 6, bit 1 - VOLQU
 constexpr std::uint8_t kUsageReportTriggerTermr = 0x08; // octet 6, bit 4 - TERMR
-constexpr std::uint8_t kUsageReportTriggerTimth = 0x04; // octet 5, bit 3 - TIMTH (ADR-0805)
-constexpr std::uint8_t kUsageReportTriggerTimqu = 0x02; // octet 6, bit 2 - TIMQU (ADR-0805)
+constexpr std::uint8_t kUsageReportTriggerTimth = 0x04; // octet 5, bit 3 - TIMTH (ADR-0806)
+constexpr std::uint8_t kUsageReportTriggerTimqu = 0x02; // octet 6, bit 2 - TIMQU (ADR-0806)
 } // namespace
 
 std::vector<std::uint8_t> encode_measurement_method_volume() {

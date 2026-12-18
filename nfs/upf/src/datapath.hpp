@@ -37,7 +37,7 @@ public:
     // URR's Volume Threshold or Volume Quota; quota_exhausted distinguishes which. Called on the
     // ring-buffer-polling thread or on the downlink thread, so it must be thread-safe; callers
     // needing more than quick, non-blocking work should hand off to their own thread.
-    // ADR-0805: the crossing carries every Usage Report Trigger bit it raises (VOLTH/VOLQU and
+    // ADR-0806: the crossing carries every Usage Report Trigger bit it raises (VOLTH/VOLQU and
     // TIMTH/TIMQU) and the Duration Measurement when the URR measures duration; a time crossing
     // can also be found on the ring-buffer thread's tick, with no packet.
     using UsageReportHandler =
@@ -185,7 +185,7 @@ public:
     // remove_teid (which needs the SDF octets to correct the session URR's kernel count).
     std::vector<std::pair<std::uint32_t, usage::Volumes>> remove_sdf(std::uint32_t teid);
 
-    // ADR-0805: the time part of the session URR (Create URR after register_urr, Update URR), and
+    // ADR-0806: the time part of the session URR (Create URR after register_urr, Update URR), and
     // the Duration Measurements a Session Deletion Response reports -- the session URR's and each
     // SDF URR's that measures duration -- read before remove_teid / remove_sdf.
     bool set_urr_time(std::uint32_t teid, const usage::TimeLimits& limits);
@@ -194,7 +194,8 @@ public:
                          std::optional<std::uint32_t> quota_s,
                          std::optional<std::uint32_t> inactivity_detection_s);
     std::optional<std::uint32_t> final_duration_s(std::uint32_t teid) const;
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> final_sdf_durations(std::uint32_t teid) const;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>>
+    final_sdf_durations(std::uint32_t teid) const;
 
     meas::Snapshot measurements() const;
     // ADR-0661: the session's URR volumes so far (Total, Uplink, Downlink in octets), the sum

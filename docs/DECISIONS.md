@@ -677,6 +677,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0765](decisions/ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The BSF stops and joins its NRF lifecycle thread before it exits
 - [0764](decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The NSSF stops and joins its NRF lifecycle thread before it exits
 - [0803](decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md) Usage reports carry the usage since the last report, behind a UPF and SMF switch (ADR-0793 stage 1)
+- [0806](decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md) UPF measures duration and the SMF reports usedUnitContainer.time, so per-minute voice bundles are charged
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

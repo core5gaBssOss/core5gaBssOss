@@ -1107,9 +1107,10 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
                          limits->volume_threshold,
                          limits->volume_quota);
         } else {
-            spdlog::warn("upf: SDF Create URR {} malformed (no URR ID or an IE that does not decode), not "
-                         "metered",
-                         *id);
+            spdlog::warn(
+                "upf: SDF Create URR {} malformed (no URR ID or an IE that does not decode), not "
+                "metered",
+                *id);
         }
     }
     return skipped;
@@ -1168,7 +1169,7 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
     std::optional<std::uint32_t> urr_id;
     std::optional<std::uint64_t> urr_volume_threshold;
     std::optional<std::uint64_t> urr_volume_quota;
-    // ADR-0805: the time part (Measurement Method DURAT, Time Threshold, Time Quota, Inactivity
+    // ADR-0806: the time part (Measurement Method DURAT, Time Threshold, Time Quota, Inactivity
     // Detection Time); the same parse as an SDF URR's.
     std::optional<upf::usage::TimeLimits> urr_time;
     if (create_urr_ie != nullptr) {
@@ -1197,7 +1198,7 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                 urr_volume_quota = pfcp_core::decode_volume_total(quota_ie->value);
             }
         }
-        // ADR-0805: a URR measuring duration needs no Volume Threshold or Volume Quota (0: not
+        // ADR-0806: a URR measuring duration needs no Volume Threshold or Volume Quota (0: not
         // provisioned); otherwise both stay required, as before.
         if (urr_time.has_value() && urr_id.has_value()) {
             urr_volume_threshold = urr_volume_threshold.value_or(0);
@@ -1331,7 +1332,7 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                         allocated_teid,
                         *urr_volume_threshold,
                         *urr_volume_quota);
-                    if (urr_time.has_value()) { // ADR-0805
+                    if (urr_time.has_value()) { // ADR-0806
                         datapath->set_urr_time(allocated_teid, *urr_time);
                         spdlog::info("upf: URR {} for TEID {:#x} measures duration: time "
                                      "threshold={} s, time quota={} s, inactivity detection={} s",
@@ -1641,13 +1642,12 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                                        : std::nullopt;
         const auto new_quota =
             quota_ie != nullptr ? pfcp_core::decode_volume_total(quota_ie->value) : std::nullopt;
-        // ADR-0805: the time part, as present in the IE ("only if ... needs to be modified").
+        // ADR-0806: the time part, as present in the IE ("only if ... needs to be modified").
         const auto time = upf::sdf::parse_urr_limits(update_urr_ie->value);
-        const bool has_time = time.has_value() &&
-                              (time->time_threshold_s.has_value() ||
-                               time->time_quota_s.has_value() ||
-                               time->inactivity_detection_s.has_value() ||
-                               time->measure_duration.value_or(false));
+        const bool has_time =
+            time.has_value() &&
+            (time->time_threshold_s.has_value() || time->time_quota_s.has_value() ||
+             time->inactivity_detection_s.has_value() || time->measure_duration.value_or(false));
         const bool has_volume = threshold_ie != nullptr || quota_ie != nullptr;
         bool applied = has_volume || has_time;
         if (has_volume) {
@@ -1950,7 +1950,7 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
     // (e.g. no eBPF privileges, see datapath.hpp's own comment) just means no real total to
     // report -- PFCP-level deletion still succeeds, same "control-plane works with or without a
     // datapath" pattern this file already follows elsewhere.
-    // ADR-0805: the Duration Measurements, read before the session's state goes.
+    // ADR-0806: the Duration Measurements, read before the session's state goes.
     const std::optional<std::uint32_t> session_duration =
         datapath != nullptr ? datapath->final_duration_s(*teid) : std::nullopt;
     const auto sdf_durations = datapath != nullptr
@@ -1986,7 +1986,7 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
                              static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
                              pfcp_core::encode_volume_measurement(
                                  volumes->total, volumes->uplink, volumes->downlink));
-        if (session_duration.has_value()) { // ADR-0805, Table 7.5.7.2-1
+        if (session_duration.has_value()) { // ADR-0806, Table 7.5.7.2-1
             pfcp_core::encode_ie(usage_report,
                                  static_cast<std::uint16_t>(pfcp_core::IeType::DurationMeasurement),
                                  pfcp_core::encode_seconds(*session_duration));
@@ -2021,7 +2021,7 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
                 usage_report,
                 static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
                 pfcp_core::encode_volume_measurement(v.total, v.uplink, v.downlink));
-            // ADR-0805: the SDF URR's Duration Measurement, when it measures duration.
+            // ADR-0806: the SDF URR's Duration Measurement, when it measures duration.
             for (const auto& [duration_urr_id, seconds] : sdf_durations) {
                 if (duration_urr_id == sdf_urr_id) {
                     pfcp_core::encode_ie(
@@ -2410,14 +2410,14 @@ int main() {
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UrSeqn),
                              pfcp_core::encode_ur_seqn(ur_seqn));
-        // ADR-0805: every trigger the crossing raised (8.2.41, "Several bits may be set").
+        // ADR-0806: every trigger the crossing raised (8.2.41, "Several bits may be set").
         pfcp_core::UsageReportTriggerFlags triggers;
         triggers.volqu = crossing.quota_exhausted;
         triggers.volth = crossing.volume_threshold;
         triggers.timth = crossing.time_threshold;
         triggers.timqu = crossing.time_quota;
         if (!triggers.volqu && !triggers.volth && !triggers.timth && !triggers.timqu) {
-            triggers.volth = true; // not raised by the meter; kept as the pre-ADR-0805 default
+            triggers.volth = true; // not raised by the meter; kept as the pre-ADR-0806 default
         }
         pfcp_core::encode_ie(usage_report,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportTrigger),
@@ -2427,7 +2427,7 @@ int main() {
             usage_report,
             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
             pfcp_core::encode_volume_measurement(volumes.total, volumes.uplink, volumes.downlink));
-        // ADR-0805: Table 7.5.8.3-1, "present if a duration measurement needs to be reported".
+        // ADR-0806: Table 7.5.8.3-1, "present if a duration measurement needs to be reported".
         if (crossing.duration_s.has_value()) {
             pfcp_core::encode_ie(usage_report,
                                  static_cast<std::uint16_t>(pfcp_core::IeType::DurationMeasurement),
@@ -2461,9 +2461,8 @@ int main() {
                      volumes.total,
                      volumes.uplink,
                      volumes.downlink,
-                     crossing.duration_s.has_value()
-                         ? std::to_string(*crossing.duration_s) + " s"
-                         : std::string("not measured"),
+                     crossing.duration_s.has_value() ? std::to_string(*crossing.duration_s) + " s"
+                                                     : std::string("not measured"),
                      triggers.volqu ? "VOLQU " : "",
                      triggers.volth ? "VOLTH " : "",
                      triggers.timqu ? "TIMQU " : "",

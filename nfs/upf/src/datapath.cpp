@@ -453,7 +453,7 @@ struct Datapath::Impl {
         }
     }
 
-    // ADR-0805: a URR measuring duration reaches its Time Threshold or Time Quota with no packet
+    // ADR-0806: a URR measuring duration reaches its Time Threshold or Time Quota with no packet
     // (the Inactivity Detection Time after the last one, or continuously without one). At most
     // once a second, on the ring-buffer thread after each poll (which returns within 1 s), every
     // such URR is checked. A time crossing is therefore reported up to about a second late.
@@ -519,7 +519,7 @@ struct Datapath::Impl {
         // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.
         // ADR-0803: since-last-report re-applies the threshold after each report, while the
         // kernel's latch fires once until the CP re-arms it, so every uplink T-PDU is checked.
-        // ADR-0805: an uplink T-PDU of the session URR keeps its duration measurement running
+        // ADR-0806: an uplink T-PDU of the session URR keeps its duration measurement running
         // (the kernel counted its octets, so the meter sees only its time); a URR that measures
         // duration is checked on every one.
         const bool measures_time = !(sdf_match.has_value() && sdf_match->urr_id.has_value()) &&

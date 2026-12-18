@@ -62,7 +62,7 @@ inline UrrLimits rearm_after_failed_update(ReportingMode mode, std::uint64_t rep
     return UrrLimits{1, 1};
 }
 
-// ADR-0805: the Time Threshold and Time Quota of an Update URR, in seconds.
+// ADR-0806: the Time Threshold and Time Quota of an Update URR, in seconds.
 struct TimeRearm {
     std::uint32_t threshold_s = 0;
     std::uint32_t quota_s = 0;
@@ -76,7 +76,7 @@ inline std::uint32_t sat_add(std::uint32_t a, std::uint32_t b) {
 }
 } // namespace detail
 
-// ADR-0805: rearm_after_grant for a time grant of `new_grant_s` seconds, after a report of
+// ADR-0806: rearm_after_grant for a time grant of `new_grant_s` seconds, after a report of
 // `reported_s` seconds (Duration Measurement): threshold at 90% of the grant, quota at the grant;
 // cumulative: above the reported total; since-last-report: relative to the reset count.
 inline TimeRearm
@@ -89,7 +89,7 @@ rearm_time_after_grant(ReportingMode mode, std::uint32_t reported_s, std::uint32
     return TimeRearm{threshold, new_grant_s};
 }
 
-// ADR-0805: rearm_after_failed_update for the time: one second on, so the next second of
+// ADR-0806: rearm_after_failed_update for the time: one second on, so the next second of
 // measured time makes the UPF report again.
 inline TimeRearm rearm_time_after_failed_update(ReportingMode mode, std::uint32_t reported_s) {
     if (mode == ReportingMode::Cumulative) {
@@ -98,7 +98,7 @@ inline TimeRearm rearm_time_after_failed_update(ReportingMode mode, std::uint32_
     return TimeRearm{1, 1};
 }
 
-// SinceLastReport only: octets (and, ADR-0805, seconds) reported by the UPF that no CHF request
+// SinceLastReport only: octets (and, ADR-0806, seconds) reported by the UPF that no CHF request
 // has carried yet, per ChargingDataRef. Thread-safe.
 class CarryForward {
 public:
@@ -124,7 +124,7 @@ public:
         std::lock_guard lock(mutex_);
         return pending_.size() + pending_seconds_.size();
     }
-    // ADR-0805: the same for the Duration Measurement, in seconds.
+    // ADR-0806: the same for the Duration Measurement, in seconds.
     void add_seconds(const std::string& charging_data_ref, std::uint64_t seconds) {
         if (seconds == 0) {
             return;
@@ -146,7 +146,7 @@ public:
 private:
     mutable std::mutex mutex_;
     std::unordered_map<std::string, std::uint64_t> pending_;
-    std::unordered_map<std::string, std::uint64_t> pending_seconds_; // ADR-0805
+    std::unordered_map<std::string, std::uint64_t> pending_seconds_; // ADR-0806
 };
 
 } // namespace smf::usage
