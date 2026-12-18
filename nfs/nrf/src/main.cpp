@@ -69,6 +69,7 @@
 // ADR-0193/ADR-0194: TS29510_Nnrf_Bootstrapping.yaml, the Tier-A gap that started the
 // full-project YAML coverage audit -- see docs/CAPABILITY_GAP_ANALYSIS.md's own ADR-0193 section.
 #include "TS29510_Nnrf_Bootstrapping.hpp"
+#include "aiot_discovery.hpp" // ADR-0797
 #include "discovery_authz.hpp"
 #include "nf_update.hpp"
 #include "registry.hpp"
@@ -899,8 +900,32 @@ int main() {
                     }
                 }
             }
+            // ADR-0797: aiot-area-ids (TS 29.510 table 6.2.3.2.3.1-1, Query-AIoT), a JSON array of
+            // AiotAreaId per TS 29.501 5.3.13; an instance matches only if it serves ALL of them.
+            std::optional<json> aiot_area_ids;
+            if (qpos != std::string::npos) {
+                auto qs = parse_form_urlencoded(req.path.substr(qpos + 1));
+                if (auto it = qs.find("aiot-area-ids"); it != qs.end()) {
+                    std::string why;
+                    aiot_area_ids = nrf::parse_aiot_area_ids(it->second, why);
+                    if (!aiot_area_ids.has_value()) {
+                        nfs_disc_fail_input_counter->Add(1);
+                        // NOTE 1 (ADR-0613): the query parameter that is malformed.
+                        return problem_response(
+                            400,
+                            "Invalid query parameter",
+                            "aiot-area-ids: " + why,
+                            "MANDATORY_IE_INCORRECT",
+                            {sbi_core::invalid_query_param("aiot-area-ids", why)});
+                    }
+                }
+            }
             json instances = json::array();
             for (const auto& profile : nf_registry->search_by_type(target_type)) {
+                if (aiot_area_ids.has_value() &&
+                    !nrf::profile_serves_aiot_areas(profile, *aiot_area_ids)) {
+                    continue;
+                }
                 if (nrf::profile_discoverable_by(profile, requester)) {
                     instances.push_back(profile);
                 }

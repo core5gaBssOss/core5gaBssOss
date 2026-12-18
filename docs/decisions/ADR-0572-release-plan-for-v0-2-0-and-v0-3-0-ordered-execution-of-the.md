@@ -404,3 +404,4 @@ Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined
 per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
 
 Update 2026-12-14: ADR-0799 moves 57 integration-test readiness waits onto the ADR-0617 scaled deadline (start-up flake "never became reachable").
+Update 2026-12-13: ADR-0797, first Ambient IoT step: the NRF discovers AIOTFs by `aiot-area-ids` (JSON array per TS 29.501 5.3.13; an AIOTF must serve all listed areas). `aiot-device-id` (ADM) is the next NRF step.
