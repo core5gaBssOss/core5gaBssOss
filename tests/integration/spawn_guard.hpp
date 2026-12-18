@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <arpa/inet.h>
+#include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <csignal>
@@ -47,6 +48,8 @@
 #include <system_error>
 #include <thread>
 #include <unistd.h>
+
+#include <gtest/gtest.h>
 
 namespace nf_test {
 
@@ -139,13 +142,8 @@ public:
     }
 
 private:
-    void reap() {
-        if (pid_ > 0) {
-            kill(pid_, SIGTERM);
-            waitpid(pid_, nullptr, 0);
-        }
-        pid_ = -1;
-    }
+    // ADR-0779: SIGTERM, then a bounded wait, then SIGKILL. Defined below teardown_timeout().
+    void reap();
 
     pid_t pid_ = -1;
 };
@@ -201,6 +199,47 @@ inline double readiness_timeout_scale() {
 inline std::chrono::milliseconds readiness_timeout(std::chrono::milliseconds base) {
     return std::chrono::milliseconds(static_cast<std::chrono::milliseconds::rep>(
         static_cast<double>(base.count()) * readiness_timeout_scale()));
+}
+
+// ADR-0779: how long SpawnedProcess's teardown waits for an NF to exit after SIGTERM before it
+// SIGKILLs it and fails the test. NFs here exit within about a second of SIGTERM (measured ~1.1 s
+// in a Debug --coverage build, ADR-0778); the base is 10 s, scaled like the readiness waits
+// (ADR-0617), so a slow but healthy shutdown under a sanitizer is not mistaken for a hang.
+inline constexpr std::chrono::milliseconds kTeardownTimeoutBase{10000};
+
+inline std::chrono::milliseconds teardown_timeout() {
+    return readiness_timeout(kTeardownTimeoutBase);
+}
+
+// ADR-0779: the teardown used to be SIGTERM + an unbounded waitpid(). A child that never exits
+// after SIGTERM -- a shutdown regression, e.g. a joined thread that ignores its stop request --
+// then hung the test until ctest's own timeout, or forever where no timeout was set (a TSCTSF
+// variant hung 540 s, ADR-0778). Now the wait is bounded: past teardown_timeout() the child is
+// SIGKILLed and reaped, and the test fails, naming the pid and the bound.
+inline void SpawnedProcess::reap() {
+    if (pid_ <= 0) {
+        pid_ = -1;
+        return;
+    }
+    kill(pid_, SIGTERM);
+    const auto bound = teardown_timeout();
+    const auto deadline = std::chrono::steady_clock::now() + bound;
+    for (;;) {
+        const pid_t done = waitpid(pid_, nullptr, WNOHANG);
+        if (done == pid_ || (done < 0 && errno != EINTR)) {
+            pid_ = -1;
+            return; // exited (or no longer our child: nothing left to wait for)
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    kill(pid_, SIGKILL);
+    waitpid(pid_, nullptr, 0); // SIGKILL cannot be ignored, so this returns
+    ADD_FAILURE() << "spawned process " << pid_ << " did not exit within " << bound.count()
+                  << " ms of SIGTERM; it was SIGKILLed (a shutdown regression? ADR-0779)";
+    pid_ = -1;
 }
 
 // Calls `probe` until it returns true or readiness_timeout(base_timeout) has elapsed, sleeping
