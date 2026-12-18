@@ -137,6 +137,16 @@ The overview follows a subscriber from network access through service activation
 It also shows SBI security and roaming boundaries, with a Release 19 roadmap that identifies implemented slices, partial capabilities and pipeline items.
 Each diagram links to the repository snapshot it describes.
 
+<p align="center">
+  <a href="docs/diagrams/the-road-to-6g-32k.png">
+    <img src="docs/diagrams/the-road-to-6g-preview.png"
+         alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 217 mapped connections and a register of 98 numbered reference points"
+         width="100%">
+  </a>
+</p>
+
+[Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
+
 | Diagram | What it shows | Download |
 |---|---|---|
 | 5G Core interface map | Individual network functions, wired reference points and protocols | [SVG](docs/diagrams/crystal/5gc-interface-map.svg) · [PNG](docs/diagrams/crystal/5gc-interface-map.png) |
