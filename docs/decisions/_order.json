@@ -686,6 +686,7 @@
   "ADR-0795-network-slice-management-ts-28-531-ts-28-541-ts-28-532-as.md"
   "ADR-0797-nrf-discovery-of-aiotfs-by-aiot-area-aiot-area-ids-first.md"
   "ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md"
+  "ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md"
  ],
  "split_commit": "0530e4f"
 }

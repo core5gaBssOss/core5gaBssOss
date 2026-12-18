@@ -14,6 +14,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 ### Fixed
 
 - **Integration tests wait for NF start-up on the sanitizer-scaled deadline** ([ADR-0799](docs/decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md)). 57 test files used an unscaled 100 ms x attempts loop; CI kept reporting "never became reachable" under ASan/TSan.
+- **AKA resynchronisation MAC-S is checked in constant time** ([ADR-0801](docs/decisions/ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md)). `verify_and_decode_auts` used an early-exit compare; it now uses `CRYPTO_memcmp`, as the AUSF does.
 - **ADRF stops and joins its NRF lifecycle thread before it exits** ([ADR-0774](docs/decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the ADRF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No ADRF crash had been observed.
