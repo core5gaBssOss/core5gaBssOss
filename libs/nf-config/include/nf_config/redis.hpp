@@ -57,6 +57,24 @@ inline RedisOptions redis_options(const std::string& url, const RedisAuth& auth)
     }
     return out;
 }
+// redis++ 1.3.15 has one dynamically initialised function-local static,
+// `static const std::string OK` in reply::parse(ParseTag<void>, redisReply&) (reply.cpp:150).
+// Its first use initialises it. That is thread-safe in C++, but the library is built by vcpkg
+// without -fsanitize=thread, so TSan cannot see the initialisation guard, while the std::string
+// accesses resolve to instrumented instances in the NF binary. Two NF threads making their first
+// such reply at the same time were reported as a data race (NWDAF, TSan, train 3). Parsing one
+// locally built "OK" status reply here, on the thread that connects before any NF thread starts,
+// initialises the static first: thread creation orders it before every later use. No command is
+// sent, so nothing changes on the wire.
+inline void initialise_reply_parsing() {
+    static char ok[] = "OK";
+    redisReply reply{};
+    reply.type = REDIS_REPLY_STATUS;
+    reply.str = ok;
+    reply.len = 2;
+    sw::redis::reply::parse<void>(reply);
+}
+
 } // namespace detail
 
 // Construct a Redis client and prove connectivity now (PING). On any failure, log and exit --
@@ -67,6 +85,7 @@ connect_redis_or_die(const std::string& url, std::string_view nf, const RedisAut
         const auto opts = detail::redis_options(url, auth);
         auto redis = std::make_shared<sw::redis::Redis>(opts.connection, opts.pool);
         redis->ping();
+        detail::initialise_reply_parsing();
         spdlog::info("{}: connected to Redis/Valkey", nf);
         return redis;
     } catch (const std::exception& e) {
@@ -91,6 +110,7 @@ inline std::shared_ptr<sw::redis::RedisCluster> connect_redis_cluster_or_die(
         const auto opts = detail::redis_options(url, auth);
         auto cluster = std::make_shared<sw::redis::RedisCluster>(opts.connection, opts.pool);
         cluster->for_each([](sw::redis::Redis& r) { r.ping(); });
+        detail::initialise_reply_parsing();
         spdlog::info("{}: connected to Valkey Cluster (seed {})", nf, url);
         return cluster;
     } catch (const std::exception& e) {

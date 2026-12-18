@@ -696,6 +696,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0804](decisions/ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md) CHF settles a converged-charging session on the sum of its usage intervals, behind usage_settlement_mode (ADR-0793 option B, stage 2)
 - [0798](decisions/ADR-0798-uuaa-relayed-by-the-nef-to-the-uss-over-naf-authentication.md) UUAA relayed by the NEF to the USS over Naf_Authentication, with a USS test double (UAS first step)
 - [0781](decisions/ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The MFAF stops and joins its NRF lifecycle thread before it exits
+- [0782](decisions/ADR-0782-the-nwdaf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The NWDAF stops and joins its NRF lifecycle thread before it exits
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
