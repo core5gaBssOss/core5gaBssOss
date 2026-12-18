@@ -4,8 +4,8 @@
 
 #include <algorithm>
 #include <cctype>
-#include <string_view>
 #include <set>
+#include <string_view>
 
 #include "capif_logic.hpp"
 
@@ -66,7 +66,8 @@ std::optional<InvalidIe> check_subscription(const sbi_gen::EventSubscription_CAP
         }
     }
     if (!absolute_https_uri(sub.notificationDestination)) {
-        return InvalidIe{"/notificationDestination", "not an absolute https URI (CAPIF notifications are sent over TLS)"};
+        return InvalidIe{"/notificationDestination",
+                         "not an absolute https URI (CAPIF notifications are sent over TLS)"};
     }
     if (sub.eventFilters) {
         // Table 8.3.4.2.2-1: the nth filter corresponds to the nth event.
@@ -136,8 +137,8 @@ std::optional<long long> report_limit(const sbi_gen::EventSubscription_CAPIF_Eve
     if (sub.eventReq->maxReportNbr) {
         limit = *sub.eventReq->maxReportNbr;
     }
-    if (sub.eventReq->notifMethod &&
-        sub.eventReq->notifMethod->value == sbi_gen::NotificationMethod_Nsmf_EventExposure::ONE_TIME) {
+    if (sub.eventReq->notifMethod && sub.eventReq->notifMethod->value ==
+                                         sbi_gen::NotificationMethod_Nsmf_EventExposure::ONE_TIME) {
         limit = 1;
     }
     return limit;

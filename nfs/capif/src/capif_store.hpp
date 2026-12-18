@@ -21,7 +21,8 @@
 //   capif:svcapi:<apiId>            -> {"apfId": <publisher>, "api": <ServiceAPIDescription>}, the
 //                                      "Individual APF published API" resource (TS 29.222 8.2.2.3)
 //                                      and the APF that published it (PR 2)
-//   capif:evsub:<subscriptionId>    -> {"subscriberId", "sub": <EventSubscription>}, the "Individual
+//   capif:evsub:<subscriptionId>    -> {"subscriberId", "sub": <EventSubscription>}, the
+//   "Individual
 //                                      CAPIF Events Subscription" resource (TS 29.222 8.3.2.3) and
 //                                      its subscriber (PR 3)
 //   capif:evsub-reports:<id>        -> the number of notifications it has sent (maxReportNbr)

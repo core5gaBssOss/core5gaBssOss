@@ -31,7 +31,8 @@ void narrow(std::optional<std::vector<sbi_gen::SecurityMethod>>& acc,
         acc = more;
         return;
     }
-    std::erase_if(*acc, [&more](const auto& m) { return std::ranges::find(more, m) == more.end(); });
+    std::erase_if(*acc,
+                  [&more](const auto& m) { return std::ranges::find(more, m) == more.end(); });
 }
 
 // Whether `name` may stand as an AEF ID or API name in a scope: non-empty, without spaces or the
@@ -45,8 +46,8 @@ std::vector<std::string_view> split(std::string_view s, char sep) {
     std::size_t from = 0;
     while (true) {
         const auto at = s.find(sep, from);
-        out.push_back(s.substr(from, at == std::string_view::npos ? std::string_view::npos
-                                                                  : at - from));
+        out.push_back(
+            s.substr(from, at == std::string_view::npos ? std::string_view::npos : at - from));
         if (at == std::string_view::npos) {
             return out;
         }
@@ -95,15 +96,17 @@ settle_security(sbi_gen::ServiceSecurity request,
         return InvalidIe{"/securityInfo", "at least one entry"};
     }
     if (!absolute_https_uri(request.notificationDestination)) {
-        return InvalidIe{"/notificationDestination", "not an absolute https URI (CAPIF notifications are sent over TLS)"};
+        return InvalidIe{"/notificationDestination",
+                         "not an absolute https URI (CAPIF notifications are sent over TLS)"};
     }
     SettledSecurity out;
     for (std::size_t i = 0; i < request.securityInfo.size(); ++i) {
         auto& e = request.securityInfo[i];
         const std::string at = "/securityInfo/" + std::to_string(i);
         if (e.aefId.has_value() == e.interfaceDetails.has_value()) {
-            return InvalidIe{at, "exactly one of aefId and interfaceDetails (TS 29.222 table "
-                                 "8.5.4.2.3-1 NOTE)"};
+            return InvalidIe{at,
+                             "exactly one of aefId and interfaceDetails (TS 29.222 table "
+                             "8.5.4.2.3-1 NOTE)"};
         }
         if (e.prefSecurityMethods.empty()) {
             return InvalidIe{at + "/prefSecurityMethods", "at least one method"};
@@ -129,8 +132,8 @@ settle_security(sbi_gen::ServiceSecurity request,
                     }
                     continue;
                 }
-                for (const auto& iface :
-                     p.interfaceDescriptions.value_or(std::vector<sbi_gen::InterfaceDescription>{})) {
+                for (const auto& iface : p.interfaceDescriptions.value_or(
+                         std::vector<sbi_gen::InterfaceDescription>{})) {
                     if (same_interface(iface, *e.interfaceDetails)) {
                         if (aef && *aef != p.aefId) {
                             return InvalidIe{at + "/interfaceDetails",

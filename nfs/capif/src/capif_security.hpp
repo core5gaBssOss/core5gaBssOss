@@ -99,8 +99,7 @@ using ScopeMap = std::map<std::string, std::set<std::string>>;
 // An application/x-www-form-urlencoded body (the AccessTokenReq of table 8.5.4.2.6-1 NOTE 1):
 // name -> value, '+' and percent-encoding decoded. nullopt when a parameter is given more than once
 // (RFC 6749 3.2) or an escape is malformed.
-[[nodiscard]] std::optional<std::map<std::string, std::string>>
-parse_form(std::string_view body);
+[[nodiscard]] std::optional<std::map<std::string, std::string>> parse_form(std::string_view body);
 
 // Signs CAPIF access tokens (TS 33.122 6.5.2.3, Annex C) with an EC P-256 key, ES256 as the NRF's
 // (ADR-0012).

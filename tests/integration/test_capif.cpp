@@ -14,8 +14,14 @@
 //    with a failReason (5.11.2.2.2 c); Update_API_Provider (5.11.2.3) PUT and PATCH 200 with the
 //    API management function's certificate and 403 with the AEF's; Deregister_API_Provider
 //    (5.11.2.4) 204, then 404.
+// PR 3 (Events and Security): an AEF subscribes to CAPIF events and receives Notify_Event for a
+// publication, an onboarding, a revocation and an offboarding at a local HTTPS receiver; an API
+// invoker obtains a security method and an access token whose signature and claims are checked;
+// the AEF obtains the invoker's security information and revokes one API, after which the invoker
+// gets the authorization revoked notification and no token for it.
 // Needs Valkey (CAPIF_REDIS_URL, default config/capif.json) and scripts/gen-lab-pki.sh capif.
 #include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
 #include "sbi_core/jwt.hpp"
 
 #include <boost/asio.hpp>
@@ -31,10 +37,18 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <iterator>
+#include <jwt-cpp/jwt.h>
+#include <jwt-cpp/traits/nlohmann-json/traits.h>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unistd.h>
+#include <vector>
 
 #include "spawn_guard.hpp"
 
@@ -53,6 +67,8 @@ constexpr const char* kRegistrations =
     "https://127.0.0.1:7826/api-provider-management/v1/registrations";
 constexpr const char* kPublished = "https://127.0.0.1:7826/published-apis/v1";
 constexpr const char* kDiscover = "https://127.0.0.1:7826/service-apis/v1/allServiceAPIs";
+constexpr const char* kEvents = "https://127.0.0.1:7826/capif-events/v1";
+constexpr const char* kSecurity = "https://127.0.0.1:7826/capif-security/v1";
 constexpr const char* kCcfId = "capif-ccf-lab";             // config/capif.json ccf_id
 constexpr const char* kIss = "capif-lab-credential-issuer"; // its credential_issuers[0]
 
@@ -544,4 +560,299 @@ TEST_F(CapifCcf, PublishDiscoverAndOnboardAgainstPublishedServiceApis) {
     ASSERT_EQ(after.status, 200) << after.body;
     EXPECT_FALSE(body_of(after).contains("serviceAPIDescriptions")) << after.body;
     EXPECT_EQ(send(inv_client, "DELETE", std::string(kInvokers) + "/" + inv_id).status, 204);
+}
+
+namespace {
+
+// The notification receiver of PR 3: an HTTPS (HTTP/2, mutual TLS against the lab CA, which
+// signed the CCF's own certificate) server that records every POST and answers 204.
+class Receiver {
+public:
+    explicit Receiver(unsigned short port)
+        : server_(ioc_,
+                  "127.0.0.1",
+                  port,
+                  http2::TlsConfig{
+                      .cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                      .key_path = CERTS_DIR "/hello-nf/key.pem",
+                      .ca_path = CERTS_DIR "/ca/ca.crt",
+                      .verify = {},
+                  }) {
+        for (const char* path : {"/notify", "/sec"}) {
+            server_.add_route(
+                "POST",
+                path,
+                [this, path](const http2::Request& req) {
+                    const std::lock_guard lock(mu_);
+                    got_.push_back({path, json::parse(req.body, nullptr, false)});
+                    http2::Response r;
+                    r.status = 204;
+                    return r;
+                },
+                http2::RouteAuth::None);
+        }
+        server_.start();
+        thread_ = std::thread([this] { ioc_.run(); });
+    }
+    ~Receiver() {
+        ioc_.stop();
+        thread_.join();
+    }
+    Receiver(const Receiver&) = delete;
+    Receiver& operator=(const Receiver&) = delete;
+
+    // The first body POSTed to `path` that satisfies `pred`, waiting up to 10 s.
+    std::optional<json> wait_for(const std::string& path,
+                                 const std::function<bool(const json&)>& pred) {
+        for (int i = 0; i < 100; ++i) {
+            {
+                const std::lock_guard lock(mu_);
+                for (const auto& [p, b] : got_) {
+                    if (p == path && pred(b)) {
+                        return b;
+                    }
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        return std::nullopt;
+    }
+
+private:
+    boost::asio::io_context ioc_;
+    http2::Server server_;
+    std::thread thread_;
+    std::mutex mu_;
+    std::vector<std::pair<std::string, json>> got_;
+};
+
+bool is_event(const json& n, const std::string& event) {
+    return n.is_object() && n.value("events", "") == event;
+}
+
+} // namespace
+
+// ADR-0794 PR 3: TS 23.222 8.8, 8.10, 8.11, 8.23.3 -- CAPIF events and the CAPIF_Security_API.
+TEST_F(CapifCcf, EventsSecurityMethodTokenAndRevocation) {
+    Receiver receiver(17830);
+    KeyPair amf("ev-amf");
+    KeyPair apf("ev-apf");
+    KeyPair aef("ev-aef");
+    KeyPair inv("ev-inv");
+    auto bootstrap = onboarding_client();
+    const json reg{
+        {"regSec", credential()},
+        {"apiProvFuncs",
+         json::array(
+             {{{"regInfo", {{"apiProvPubKey", amf.public_pem()}}}, {"apiProvFuncRole", "AMF"}},
+              {{"regInfo", {{"apiProvPubKey", apf.public_pem()}}}, {"apiProvFuncRole", "APF"}},
+              {{"regInfo", {{"apiProvPubKey", aef.public_pem()}}}, {"apiProvFuncRole", "AEF"}}})}};
+    const auto created = send(bootstrap, "POST", kRegistrations, reg.dump());
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto dom = body_of(created);
+    std::string amf_cert, apf_cert, aef_cert, apf_id, aef_id;
+    for (const auto& f : dom["apiProvFuncs"]) {
+        const auto role = f.value("apiProvFuncRole", "");
+        const auto cert = f["regInfo"].value("apiProvCert", "");
+        if (role == "AMF") {
+            amf_cert = cert;
+        } else if (role == "APF") {
+            apf_cert = cert;
+            apf_id = f.value("apiProvFuncId", "");
+        } else {
+            aef_cert = cert;
+            aef_id = f.value("apiProvFuncId", "");
+        }
+    }
+    ASSERT_FALSE(apf_id.empty() || aef_id.empty()) << created.body;
+    auto amf_client = amf.client(amf_cert);
+    auto apf_client = apf.client(apf_cert);
+    auto aef_client = aef.client(aef_cert);
+
+    // ---- Subscribe_Event (5.4.2.2): the AEF, with Enhanced_event_report.
+    const std::string subs = std::string(kEvents) + "/" + aef_id + "/subscriptions";
+    const json sub{{"events",
+                    {"SERVICE_API_AVAILABLE",
+                     "API_INVOKER_ONBOARDED",
+                     "API_INVOKER_AUTHORIZATION_REVOKED",
+                     "API_INVOKER_OFFBOARDED"}},
+                   {"notificationDestination", "https://127.0.0.1:17830/notify"},
+                   {"supportedFeatures", "4"}};
+    // F2: only the subscriber itself.
+    EXPECT_EQ(send(amf_client, "POST", subs, sub.dump()).status, 403);
+    auto count_event = sub;
+    count_event["events"].push_back("SERVICE_API_ONBOARDED_BY_API_INVOKERS_COUNT");
+    EXPECT_EQ(send(aef_client, "POST", subs, count_event.dump()).status, 400);
+    auto cleartext = sub;
+    cleartext["notificationDestination"] = "http://127.0.0.1:17830/notify";
+    EXPECT_EQ(send(aef_client, "POST", subs, cleartext.dump()).status, 400);
+    auto no_features = sub;
+    no_features.erase("supportedFeatures");
+    const auto nf = send(aef_client, "POST", subs, no_features.dump());
+    EXPECT_EQ(nf.status, 400);
+    EXPECT_EQ(body_of(nf).value("cause", ""), "MANDATORY_IE_MISSING") << nf.body;
+
+    const auto sc = send(aef_client, "POST", subs, sub.dump());
+    ASSERT_EQ(sc.status, 201) << sc.body;
+    const auto sub_url = header(sc, "location");
+    EXPECT_EQ(sub_url.rfind(subs + "/", 0), 0U) << sub_url;
+    EXPECT_EQ(body_of(sc).value("supportedFeatures", ""), "4");
+
+    // ---- SERVICE_API_AVAILABLE on publication.
+    const std::string api_name = "nnef-pfdmanagement-" + apf_id;
+    const json api{
+        {"apiName", api_name},
+        {"aefProfiles",
+         json::array({{{"aefId", aef_id},
+                       {"versions",
+                        json::array({{{"apiVersion", "v1"},
+                                      {"resources",
+                                       json::array({{{"resourceName", "PFD transactions"},
+                                                     {"commType", "REQUEST_RESPONSE"},
+                                                     {"uri", "/{scsAsId}/transactions"}}})}}})},
+                       {"protocol", "HTTP_2"},
+                       {"dataFormat", "JSON"},
+                       {"securityMethods", {"OAUTH", "PKI"}}}})}};
+    const auto pub = send(
+        apf_client, "POST", std::string(kPublished) + "/" + apf_id + "/service-apis", api.dump());
+    ASSERT_EQ(pub.status, 201) << pub.body;
+    const auto api_id = body_of(pub).value("apiId", "");
+    const auto available = receiver.wait_for("/notify", [&](const json& n) {
+        return is_event(n, "SERVICE_API_AVAILABLE") &&
+               n.value("eventDetail", json::object()).value("apiIds", json::array()) ==
+                   json::array({api_id});
+    });
+    ASSERT_TRUE(available) << "no SERVICE_API_AVAILABLE for " << api_id;
+    EXPECT_EQ(available->value("subscriptionId", ""), sub_url.substr(sub_url.rfind('/') + 1));
+
+    // ---- API_INVOKER_ONBOARDED, with the API allowed.
+    auto onboard = onboarding_request(inv);
+    onboard["apiList"] = {{"serviceAPIDescriptions", {{{"apiName", api_name}, {"apiId", api_id}}}}};
+    const auto on =
+        send(onboarding_, "POST", kOnboard, onboard.dump(), "application/json", credential());
+    ASSERT_EQ(on.status, 201) << on.body;
+    const auto inv_id = body_of(on).value("apiInvokerId", "");
+    auto inv_client =
+        inv.client(body_of(on)["onboardingInformation"].value("apiInvokerCertificate", ""));
+    EXPECT_TRUE(receiver.wait_for(
+        "/notify",
+        [&](const json& n) {
+            return is_event(n, "API_INVOKER_ONBOARDED") &&
+                   n["eventDetail"].value("apiInvokerIds", json::array()) == json::array({inv_id});
+        }))
+        << "no API_INVOKER_ONBOARDED for " << inv_id;
+
+    // ---- Obtain_Security_Method (5.6.2.2).
+    const std::string ctx_url = std::string(kSecurity) + "/trustedInvokers/" + inv_id;
+    const json sec{{"securityInfo", {{{"aefId", aef_id}, {"prefSecurityMethods", {"OAUTH"}}}}},
+                   {"notificationDestination", "https://127.0.0.1:17830/sec"},
+                   {"supportedFeatures", "4"}};
+    EXPECT_EQ(send(aef_client, "PUT", ctx_url, sec.dump()).status, 403);
+    const auto put = send(inv_client, "PUT", ctx_url, sec.dump());
+    ASSERT_EQ(put.status, 201) << put.body;
+    EXPECT_EQ(header(put, "location"), ctx_url);
+    EXPECT_EQ(body_of(put)["securityInfo"][0].value("selSecurityMethod", ""), "OAUTH") << put.body;
+    EXPECT_EQ(send(inv_client, "PUT", ctx_url, sec.dump()).status, 403); // exists: use update
+    EXPECT_EQ(send(inv_client, "POST", ctx_url + "/update", sec.dump()).status, 200);
+
+    // ---- Obtain_Authorization (5.6.2.3): the token endpoint.
+    const std::string token_url = std::string(kSecurity) + "/securities/" + inv_id + "/token";
+    const std::string form = "grant_type=client_credentials&client_id=" + inv_id;
+    const auto tok = send(inv_client, "POST", token_url, form, "application/x-www-form-urlencoded");
+    ASSERT_EQ(tok.status, 200) << tok.body;
+    const auto rsp = body_of(tok);
+    const std::string want_scope = "3gpp#" + aef_id + ":" + api_name;
+    EXPECT_EQ(rsp.value("token_type", ""), "Bearer");
+    EXPECT_EQ(rsp.value("scope", ""), want_scope);
+    EXPECT_EQ(header(tok, "cache-control"), "no-store");
+    {
+        std::ifstream in(CERTS_DIR "/capif-token/public.pem");
+        const std::string pub_key((std::istreambuf_iterator<char>(in)),
+                                  std::istreambuf_iterator<char>());
+        using Traits = jwt::traits::nlohmann_json;
+        const auto decoded = jwt::decode<Traits>(rsp.value("access_token", ""));
+        EXPECT_NO_THROW(jwt::verify<Traits>()
+                            .allow_algorithm(jwt::algorithm::es256(pub_key, "", "", ""))
+                            .verify(decoded));
+        const auto claims = json::parse(decoded.get_payload());
+        EXPECT_EQ(claims.value("iss", ""), inv_id);
+        EXPECT_EQ(claims.value("client_id", ""), inv_id);
+        EXPECT_EQ(claims.value("scope", ""), want_scope);
+    }
+    const auto bad_grant = send(inv_client,
+                                "POST",
+                                token_url,
+                                "grant_type=authorization_code&client_id=" + inv_id,
+                                "application/x-www-form-urlencoded");
+    EXPECT_EQ(bad_grant.status, 400);
+    EXPECT_EQ(body_of(bad_grant).value("error", ""), "unsupported_grant_type");
+    const auto wide = send(inv_client,
+                           "POST",
+                           token_url,
+                           form + "&scope=3gpp%23" + aef_id + "%3Aanother-api",
+                           "application/x-www-form-urlencoded");
+    EXPECT_EQ(wide.status, 400);
+    EXPECT_EQ(body_of(wide).value("error", ""), "invalid_scope");
+    const auto not_me =
+        send(aef_client, "POST", token_url, form, "application/x-www-form-urlencoded");
+    EXPECT_EQ(not_me.status, 401);
+    EXPECT_EQ(body_of(not_me).value("error", ""), "invalid_client");
+
+    // ---- Obtain_API_Invoker_Info (5.6.2.4): the AEF only.
+    EXPECT_EQ(send(apf_client, "GET", ctx_url).status, 403);
+    const auto info =
+        send(aef_client, "GET", ctx_url + "?authenticationInfo=true&authorizationInfo=true");
+    ASSERT_EQ(info.status, 200) << info.body;
+    const auto entry = body_of(info)["securityInfo"][0];
+    EXPECT_EQ(entry.value("authorizationInfo", ""), want_scope);
+    EXPECT_EQ(entry.value("authenticationInfo", "").rfind("-----BEGIN CERTIFICATE-----", 0), 0U);
+
+    // ---- Revoke_Authorization (5.6.2.5) for the API.
+    const json revoke{{"apiInvokerId", inv_id}, {"apiIds", {api_id}}, {"cause", "OVERLIMIT_USAGE"}};
+    EXPECT_EQ(send(apf_client, "POST", ctx_url + "/delete", revoke.dump()).status, 403);
+    EXPECT_EQ(send(aef_client, "POST", ctx_url + "/delete", revoke.dump()).status, 204);
+    const auto revoked = receiver.wait_for("/sec", [&](const json& n) {
+        return n.is_object() && n.value("apiInvokerId", "") == inv_id;
+    });
+    ASSERT_TRUE(revoked) << "no authorization revoked notification";
+    EXPECT_EQ(*revoked,
+              (json{{"apiInvokerId", inv_id},
+                    {"aefId", aef_id},
+                    {"apiIds", {api_id}},
+                    {"cause", "OVERLIMIT_USAGE"}}));
+    EXPECT_TRUE(receiver.wait_for("/notify", [&](const json& n) {
+        return is_event(n, "API_INVOKER_AUTHORIZATION_REVOKED");
+    }));
+    const auto after =
+        send(inv_client, "POST", token_url, form, "application/x-www-form-urlencoded");
+    EXPECT_EQ(after.status, 400);
+    EXPECT_EQ(body_of(after).value("error", ""), "invalid_scope");
+
+    // ---- Update_Event_Subscription (5.4.2.5) and API_INVOKER_OFFBOARDED.
+    auto upd = sub;
+    upd["events"].push_back("API_INVOKER_UPDATED");
+    const auto sput = send(aef_client, "PUT", sub_url, upd.dump());
+    EXPECT_EQ(sput.status, 200) << sput.body;
+    const auto spatch = send(aef_client,
+                             "PATCH",
+                             sub_url,
+                             R"({"events": ["API_INVOKER_OFFBOARDED"]})",
+                             "application/merge-patch+json");
+    EXPECT_EQ(spatch.status, 200) << spatch.body;
+    EXPECT_EQ(body_of(spatch)["events"], json::array({"API_INVOKER_OFFBOARDED"}));
+    EXPECT_EQ(send(inv_client, "DELETE", std::string(kInvokers) + "/" + inv_id).status, 204);
+    EXPECT_TRUE(receiver.wait_for("/notify", [&](const json& n) {
+        return is_event(n, "API_INVOKER_OFFBOARDED") &&
+               n["eventDetail"].value("apiInvokerIds", json::array()) == json::array({inv_id});
+    }));
+
+    // ---- Unsubscribe_Event (5.4.2.3), then the domain goes.
+    EXPECT_EQ(send(amf_client, "DELETE", sub_url).status, 403);
+    EXPECT_EQ(send(aef_client, "DELETE", sub_url).status, 204);
+    EXPECT_EQ(send(aef_client, "DELETE", sub_url).status, 404);
+    EXPECT_EQ(send(amf_client,
+                   "DELETE",
+                   std::string(kRegistrations) + "/" + dom.value("apiProvDomId", ""))
+                  .status,
+              204);
 }

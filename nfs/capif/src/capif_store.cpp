@@ -203,9 +203,12 @@ bool CapifStore::delete_service_api(const std::string& api_id) {
     return existed;
 }
 
-std::vector<nlohmann::json> CapifStore::service_apis() { return all_docs(kApiSet, kApiPrefix); }
+std::vector<nlohmann::json> CapifStore::service_apis() {
+    return all_docs(kApiSet, kApiPrefix);
+}
 
-std::vector<nlohmann::json> CapifStore::all_docs(const std::string& set, const std::string& prefix) {
+std::vector<nlohmann::json> CapifStore::all_docs(const std::string& set,
+                                                 const std::string& prefix) {
     std::vector<std::string> ids;
     redis_->smembers(set, std::back_inserter(ids));
     std::vector<nlohmann::json> out;
@@ -276,14 +279,14 @@ CapifStore::CreateResult CapifStore::create_security_context(const std::string& 
                                                              const nlohmann::json& doc) {
     const std::vector<std::string> keys{kSecCtxSet, kSecCtxPrefix + invoker_id};
     const std::vector<std::string> args{std::to_string(max_invokers_), invoker_id, doc.dump()};
-    switch (redis_->eval<long long>(
-        kCreateOnce, keys.begin(), keys.end(), args.begin(), args.end())) {
-    case 1:
-        return CreateResult::Created;
-    case 2:
-        return CreateResult::Exists;
-    default:
-        return CreateResult::Full;
+    switch (
+        redis_->eval<long long>(kCreateOnce, keys.begin(), keys.end(), args.begin(), args.end())) {
+        case 1:
+            return CreateResult::Created;
+        case 2:
+            return CreateResult::Exists;
+        default:
+            return CreateResult::Full;
     }
 }
 

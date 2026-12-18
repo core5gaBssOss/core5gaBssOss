@@ -19,7 +19,9 @@ Notifier::Notifier(sbi_core::http2::TlsConfig tls,
     worker_ = std::thread([this] { run(); });
 }
 
-Notifier::~Notifier() { stop(); }
+Notifier::~Notifier() {
+    stop();
+}
 
 bool Notifier::post(const std::string& uri, nlohmann::json body) {
     {

@@ -6,6 +6,9 @@
 // PR 2: the DTOs of TS29222_CAPIF_Publish_Service_API.yaml and
 // TS29222_CAPIF_Discover_Service_API.yaml, the GetPubServAPIs filters (TS 29.222
 // table 8.1.2.2.3.1-1) and the invoker's allowed apiList.
+// PR 3: the DTOs of TS29222_CAPIF_Events_API.yaml and TS29222_CAPIF_Security_API.yaml, the
+// subscription checks and notification matching (TS 29.222 5.4, 8.3), security method selection,
+// the OAuth 2.0 scope and the access token (TS 29.222 5.6, 8.5; TS 33.122 Annex C).
 
 #include <nlohmann/json.hpp>
 #include <openssl/bio.h>
@@ -16,15 +19,22 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <jwt-cpp/jwt.h>
+#include <jwt-cpp/traits/nlohmann-json/traits.h>
 #include <memory>
+#include <set>
 #include <string>
 #include <unistd.h>
+#include <variant>
 
 #include "TS29222_CAPIF_API_Invoker_Management_API.hpp"
 #include "TS29222_CAPIF_API_Provider_Management_API.hpp"
 #include "TS29222_CAPIF_Discover_Service_API.hpp"
+#include "TS29222_CAPIF_Events_API.hpp"
 #include "TS29222_CAPIF_Publish_Service_API.hpp"
+#include "capif_events.hpp"
 #include "capif_logic.hpp"
+#include "capif_security.hpp"
 #include "cert_issuer.hpp"
 
 #include <gtest/gtest.h>
@@ -393,4 +403,384 @@ TEST(CapifAllowedApis, MatchesByApiIdOrElseByNameAndReportsTheRest) {
     EXPECT_EQ(r.allowed[2].apiId, "api-3");
     EXPECT_FALSE(r.allowed[0].shareableInfo.has_value());
     EXPECT_EQ(r.unmatched, (std::vector<std::string>{"n-a", "n-z"}));
+}
+
+// ---- PR 3: CAPIF_Events_API ------------------------------------------------------------------
+
+namespace {
+
+sbi_gen::EventSubscription_CAPIF_Events_API sample_sub(const std::string& extra = "") {
+    return json::parse(R"({"events": ["SERVICE_API_AVAILABLE", "API_INVOKER_ONBOARDED"],
+                           "notificationDestination": "https://sub.example/notify",
+                           "supportedFeatures": "14")" +
+                       extra + "}")
+        .get<sbi_gen::EventSubscription_CAPIF_Events_API>();
+}
+
+const auto kNow = std::chrono::system_clock::now();
+
+} // namespace
+
+TEST(CapifDtos, EventSubscriptionRoundTripsWithTheYamlNames) {
+    const auto in = json::parse(R"({
+      "events": ["SERVICE_API_UPDATE"],
+      "eventFilters": [{"apiIds": ["a1"]}],
+      "eventReq": {"notifMethod": "ONE_TIME", "maxReportNbr": 1,
+                   "monDur": "2030-01-01T00:00:00Z", "immRep": false},
+      "notificationDestination": "https://sub.example/n",
+      "supportedFeatures": "4"
+    })");
+    EXPECT_EQ(json(in.get<sbi_gen::EventSubscription_CAPIF_Events_API>()), in);
+    // Table 8.3.4.2.2-1: events and notificationDestination are mandatory.
+    EXPECT_THROW((void)json::parse(R"({"events": ["SERVICE_API_UPDATE"]})")
+                     .get<sbi_gen::EventSubscription_CAPIF_Events_API>(),
+                 json::exception);
+    EXPECT_THROW((void)json::parse(R"({"notificationDestination": "https://x"})")
+                     .get<sbi_gen::EventSubscription_CAPIF_Events_API>(),
+                 json::exception);
+}
+
+TEST(CapifDtos, EventNotificationHasSubscriptionIdEventsAndEventDetail) {
+    const auto in = json::parse(R"({"subscriptionId": "s1", "events": "API_INVOKER_OFFBOARDED",
+                                    "eventDetail": {"apiInvokerIds": ["inv-1"]}})");
+    EXPECT_EQ(json(in.get<sbi_gen::EventNotification_CAPIF_Events_API>()), in);
+    EXPECT_THROW((void)json::parse(R"({"events": "API_INVOKER_OFFBOARDED"})")
+                     .get<sbi_gen::EventNotification_CAPIF_Events_API>(),
+                 json::exception);
+}
+
+TEST(CapifEvents, FeaturesAreEnhancedEventReportAndCapifExt1) {
+    EXPECT_EQ(capif::negotiate_features("ff", capif::kEventsFeatures), "14");
+    EXPECT_TRUE(capif::has_feature("14", capif::kFeatureEnhancedEventReport));
+    EXPECT_TRUE(capif::has_feature("14", capif::kFeatureEventsCapifExt1));
+}
+
+TEST(CapifEvents, ReportsTheApprovedEventsOnly) {
+    for (const auto* e : {"SERVICE_API_AVAILABLE",
+                          "SERVICE_API_UNAVAILABLE",
+                          "SERVICE_API_UPDATE",
+                          "API_INVOKER_ONBOARDED",
+                          "API_INVOKER_OFFBOARDED",
+                          "API_INVOKER_UPDATED",
+                          "API_INVOKER_AUTHORIZATION_REVOKED"}) {
+        EXPECT_TRUE(capif::reported_event(e, "0")) << e;
+    }
+    EXPECT_TRUE(capif::reported_event("API_INVOKER_ONBOARDING_CRITERIA_FAILED", "10"));
+    EXPECT_FALSE(capif::reported_event("API_INVOKER_ONBOARDING_CRITERIA_FAILED", "4"));
+    for (const auto* e : {"SERVICE_API_INVOCATION_SUCCESS",
+                          "ACCESS_CONTROL_POLICY_UPDATE",
+                          "API_TOPOLOGY_HIDING_CREATED",
+                          "SERVICE_API_ONBOARDED_BY_API_INVOKERS_COUNT",
+                          "SERVICE_API_DISCOVERY_BY_API_INVOKERS_COUNT"}) {
+        EXPECT_FALSE(capif::reported_event(e, "14")) << e;
+    }
+}
+
+TEST(CapifEvents, ChecksASubscription) {
+    EXPECT_FALSE(capif::check_subscription(sample_sub(), "14", kNow));
+    const auto bad = [](const std::string& extra, const std::string& pointer) {
+        auto sub = sample_sub(extra);
+        const auto r = capif::check_subscription(sub, "14", kNow);
+        EXPECT_TRUE(r.has_value()) << extra;
+        if (r) {
+            EXPECT_EQ(r->pointer, pointer) << extra << " " << r->reason;
+        }
+    };
+    // Table 8.3.4.2.2-1: one filter per event.
+    bad(R"(, "eventFilters": [{"apiIds": ["a"]}])", "/eventFilters");
+    // 5.4.2.2.2: a SERVICE_API_* filter takes apiIds, an invoker event's apiInvokerIds.
+    bad(R"(, "eventFilters": [{"aefIds": ["x"]}, {}])", "/eventFilters/0");
+    bad(R"(, "eventFilters": [{}, {"apiIds": ["a"]}])", "/eventFilters/1");
+    bad(R"(, "eventReq": {"notifMethod": "PERIODIC"})", "/eventReq/notifMethod");
+    bad(R"(, "eventReq": {"repPeriod": 60})", "/eventReq/repPeriod");
+    bad(R"(, "eventReq": {"maxReportNbr": 0})", "/eventReq/maxReportNbr");
+    bad(R"(, "eventReq": {"monDur": "2000-01-01T00:00:00Z"})", "/eventReq/monDur");
+    // Table 8.3.4.1-2: grpRepTime does not apply to CAPIF.
+    bad(R"(, "eventReq": {"grpRepTime": 5})", "/eventReq");
+    auto sub = sample_sub();
+    sub.events.push_back({"SERVICE_API_INVOCATION_SUCCESS"});
+    ASSERT_TRUE(capif::check_subscription(sub, "14", kNow));
+    EXPECT_EQ(capif::check_subscription(sub, "14", kNow)->pointer, "/events/2");
+    sub = sample_sub();
+    sub.notificationDestination = "http://sub.example/notify";
+    ASSERT_TRUE(capif::check_subscription(sub, "14", kNow));
+    EXPECT_EQ(capif::check_subscription(sub, "14", kNow)->pointer, "/notificationDestination");
+}
+
+TEST(CapifEvents, SettlingDropsAttributesOfFeaturesNotNegotiated) {
+    auto sub = sample_sub(R"(, "eventFilters": [{}, {}], "eventReq": {"maxReportNbr": 2},
+                              "requestTestNotification": true)");
+    capif::settle_subscription(sub, "10");
+    EXPECT_FALSE(sub.eventFilters);
+    EXPECT_FALSE(sub.eventReq);
+    EXPECT_FALSE(sub.requestTestNotification);
+    sub = sample_sub(R"(, "eventFilters": [{}, {}], "eventReq": {"maxReportNbr": 2})");
+    capif::settle_subscription(sub, "14");
+    EXPECT_TRUE(sub.eventFilters);
+    EXPECT_TRUE(sub.eventReq);
+}
+
+TEST(CapifEvents, ReportLimitAndExpiry) {
+    EXPECT_FALSE(capif::report_limit(sample_sub()));
+    EXPECT_EQ(capif::report_limit(sample_sub(R"(, "eventReq": {"maxReportNbr": 3})")), 3);
+    EXPECT_EQ(capif::report_limit(sample_sub(R"(, "eventReq": {"notifMethod": "ONE_TIME"})")), 1);
+    const auto sub = sample_sub(R"(, "eventReq": {"monDur": "2030-01-01T00:00:00Z"})");
+    EXPECT_FALSE(capif::expired(sub, kNow));
+    EXPECT_TRUE(capif::expired(sub, kNow + std::chrono::hours(24 * 365 * 10)));
+}
+
+TEST(CapifEvents, NotificationMatchesEventsAndFilters) {
+    capif::EventOccurrence occ;
+    occ.event = "SERVICE_API_AVAILABLE";
+    occ.api_ids = {"api-1"};
+    occ.aef_ids = {"AEF-1"};
+    const auto n = capif::notification_for(sample_sub(), "s1", occ, false);
+    ASSERT_TRUE(n);
+    EXPECT_EQ(json(*n), json::parse(R"({"subscriptionId": "s1", "events": "SERVICE_API_AVAILABLE",
+                              "eventDetail": {"apiIds": ["api-1"]}})"));
+    // Without Enhanced_event_report no eventDetail.
+    auto plain = sample_sub();
+    plain.supportedFeatures = "0";
+    EXPECT_FALSE(capif::notification_for(plain, "s1", occ, false)->eventDetail);
+    // A filter for another API does not match; a filter for this one does.
+    EXPECT_FALSE(capif::notification_for(
+        sample_sub(R"(, "eventFilters": [{"apiIds": ["api-2"]}, {}])"), "s1", occ, false));
+    EXPECT_TRUE(capif::notification_for(
+        sample_sub(R"(, "eventFilters": [{"apiIds": ["api-2", "api-1"]}, {}])"), "s1", occ, false));
+    // An event not subscribed.
+    occ.event = "API_INVOKER_OFFBOARDED";
+    EXPECT_FALSE(capif::notification_for(sample_sub(), "s1", occ, false));
+}
+
+TEST(CapifEvents, ServiceApiUpdateCarriesTheApiWithoutShareableInfoToAnInvoker) {
+    auto sub = sample_sub();
+    sub.events = {{"SERVICE_API_UPDATE"}};
+    capif::EventOccurrence occ;
+    occ.event = "SERVICE_API_UPDATE";
+    occ.api_ids = {"api-1"};
+    occ.apis = {sample_api("api-1", "n-a")};
+    const auto to_provider = capif::notification_for(sub, "s", occ, false);
+    const auto to_invoker = capif::notification_for(sub, "s", occ, true);
+    ASSERT_TRUE(to_provider && to_invoker);
+    EXPECT_TRUE(to_provider->eventDetail->serviceAPIDescriptions->at(0).shareableInfo);
+    EXPECT_FALSE(to_invoker->eventDetail->serviceAPIDescriptions->at(0).shareableInfo);
+    EXPECT_FALSE(to_invoker->eventDetail->apiIds);
+}
+
+// ---- PR 3: CAPIF_Security_API ----------------------------------------------------------------
+
+namespace {
+
+sbi_gen::ServiceAPIDescription api_at(const std::string& id,
+                                      const std::string& name,
+                                      const std::string& aef,
+                                      const std::string& methods) {
+    auto api = sample_api(id, name);
+    auto& p = api.aefProfiles->at(0);
+    p.aefId = aef;
+    p.securityMethods = json::parse(methods).get<std::vector<sbi_gen::SecurityMethod>>();
+    p.interfaceDescriptions =
+        json::parse(R"([{"fqdn": "aef.example", "port": 443, "securityMethods": ["PKI"]}])")
+            .get<std::vector<sbi_gen::InterfaceDescription>>();
+    return api;
+}
+
+sbi_gen::ServiceSecurity security_req(const std::string& entries) {
+    return json::parse(R"({"securityInfo": )" + entries +
+                       R"(, "notificationDestination": "https://inv.example/sec",
+                            "supportedFeatures": "4"})")
+        .get<sbi_gen::ServiceSecurity>();
+}
+
+const std::set<std::string> kPkiOauth{"PKI", "OAUTH"};
+
+} // namespace
+
+TEST(CapifDtos, ServiceSecurityAndTokenTypesRoundTripWithTheYamlNames) {
+    const auto ss = json::parse(R"({"securityInfo": [{"aefId": "AEF-1",
+        "prefSecurityMethods": ["OAUTH"], "selSecurityMethod": "OAUTH"}],
+        "notificationDestination": "https://inv.example/sec"})");
+    EXPECT_EQ(json(ss.get<sbi_gen::ServiceSecurity>()), ss);
+    const auto sn = json::parse(R"({"apiInvokerId": "inv", "aefId": "AEF-1", "apiIds": ["a"],
+                                    "cause": "OVERLIMIT_USAGE"})");
+    EXPECT_EQ(json(sn.get<sbi_gen::SecurityNotification>()), sn);
+    EXPECT_THROW((void)json::parse(R"({"apiInvokerId": "inv", "apiIds": ["a"]})")
+                     .get<sbi_gen::SecurityNotification>(),
+                 json::exception);
+    const auto rsp = json::parse(
+        R"({"access_token": "t", "token_type": "Bearer", "expires_in": 60, "scope": "3gpp#a:b"})");
+    EXPECT_EQ(json(rsp.get<sbi_gen::AccessTokenRsp_CAPIF_Security_API>()), rsp);
+    const auto err = json::parse(R"({"error": "invalid_scope", "error_description": "x"})");
+    EXPECT_EQ(json(err.get<sbi_gen::AccessTokenErr_CAPIF_Security_API>()), err);
+}
+
+TEST(CapifSecurity, SelectsTheFirstPreferredMethodBothSidesSupport) {
+    const auto m = [](const char* j) {
+        return json::parse(j).get<std::vector<sbi_gen::SecurityMethod>>();
+    };
+    EXPECT_EQ(capif::select_method(
+                  m(R"(["PSK","OAUTH","PKI"])"), m(R"(["PKI","OAUTH","PSK"])"), kPkiOauth)
+                  ->value,
+              "OAUTH");
+    EXPECT_FALSE(capif::select_method(m(R"(["PSK"])"), m(R"(["PSK"])"), kPkiOauth));
+    EXPECT_FALSE(capif::select_method(m(R"(["OAUTH"])"), m(R"(["PKI"])"), kPkiOauth));
+}
+
+TEST(CapifSecurity, SettlesPerAefAndPerApi) {
+    const std::vector<sbi_gen::ServiceAPIDescription> allowed{
+        api_at("api-1", "n-a", "AEF-1", R"(["OAUTH","PKI"])"),
+        api_at("api-2", "n-b", "AEF-2", R"(["PKI"])")};
+    const auto out = capif::settle_security(security_req(R"([
+          {"aefId": "AEF-1", "prefSecurityMethods": ["OAUTH"], "authorizationInfo": "x"},
+          {"aefId": "AEF-2", "apiId": "api-2", "prefSecurityMethods": ["OAUTH"]},
+          {"aefId": "AEF-9", "prefSecurityMethods": ["PKI"]}])"),
+                                            allowed,
+                                            kPkiOauth);
+    ASSERT_TRUE(std::holds_alternative<capif::SettledSecurity>(out));
+    const auto& s = std::get<capif::SettledSecurity>(out);
+    EXPECT_EQ(s.body.securityInfo[0].selSecurityMethod->value, "OAUTH");
+    EXPECT_FALSE(s.body.securityInfo[0].authorizationInfo); // given only to the AEF
+    EXPECT_EQ(s.aefs[0], "AEF-1");
+    EXPECT_EQ(s.body.securityInfo[1].apiId, "api-2");       // SecurityInfoPerAPI echoes it
+    EXPECT_FALSE(s.body.securityInfo[1].selSecurityMethod); // AEF-2 supports PKI only
+    EXPECT_FALSE(s.body.securityInfo[2].selSecurityMethod); // no allowed API at AEF-9
+    EXPECT_EQ(s.body.supportedFeatures, "4");
+    // Without SecurityInfoPerAPI the apiId is not echoed.
+    auto req = security_req(R"([{"aefId": "AEF-2", "apiId": "api-2",
+                                 "prefSecurityMethods": ["PKI"]}])");
+    req.supportedFeatures = "0";
+    const auto plain =
+        std::get<capif::SettledSecurity>(capif::settle_security(req, allowed, kPkiOauth));
+    EXPECT_FALSE(plain.body.securityInfo[0].apiId);
+    EXPECT_EQ(plain.body.securityInfo[0].selSecurityMethod->value, "PKI");
+}
+
+TEST(CapifSecurity, AnInterfacePublishedForTwoAefsIsRefused) {
+    const std::vector<sbi_gen::ServiceAPIDescription> allowed{
+        api_at("api-1", "n-a", "AEF-1", R"(["OAUTH"])"),
+        api_at("api-2", "n-b", "AEF-2", R"(["OAUTH"])")};
+    const auto out = capif::settle_security(
+        security_req(R"([{"interfaceDetails": {"fqdn": "aef.example", "port": 443},
+                          "prefSecurityMethods": ["PKI"]}])"),
+        allowed,
+        kPkiOauth);
+    ASSERT_TRUE(std::holds_alternative<capif::InvalidIe>(out));
+    EXPECT_EQ(std::get<capif::InvalidIe>(out).pointer, "/securityInfo/0/interfaceDetails");
+}
+
+TEST(CapifSecurity, InterfaceMethodsTakePrecedenceOverTheProfile) {
+    const std::vector<sbi_gen::ServiceAPIDescription> allowed{
+        api_at("api-1", "n-a", "AEF-1", R"(["OAUTH"])")};
+    const auto out = capif::settle_security(
+        security_req(R"([{"interfaceDetails": {"fqdn": "aef.example", "port": 443},
+                          "prefSecurityMethods": ["OAUTH", "PKI"]}])"),
+        allowed,
+        kPkiOauth);
+    const auto& s = std::get<capif::SettledSecurity>(out);
+    EXPECT_EQ(s.body.securityInfo[0].selSecurityMethod->value, "PKI");
+    EXPECT_EQ(s.aefs[0], "AEF-1");
+}
+
+TEST(CapifSecurity, RefusesAnEntryWithBothOrNeitherIdentification) {
+    for (
+        const auto* e :
+        {R"([{"prefSecurityMethods": ["PKI"]}])",
+         R"([{"aefId": "A", "interfaceDetails": {"fqdn": "x"}, "prefSecurityMethods": ["PKI"]}])"}) {
+        const auto out = capif::settle_security(security_req(e), {}, kPkiOauth);
+        ASSERT_TRUE(std::holds_alternative<capif::InvalidIe>(out)) << e;
+        EXPECT_EQ(std::get<capif::InvalidIe>(out).pointer, "/securityInfo/0");
+    }
+    auto req = security_req(R"([{"aefId": "A", "prefSecurityMethods": ["PKI"]}])");
+    req.notificationDestination = "http://inv.example/sec";
+    EXPECT_TRUE(
+        std::holds_alternative<capif::InvalidIe>(capif::settle_security(req, {}, kPkiOauth)));
+}
+
+TEST(CapifSecurity, ScopeGrantsOauthApisLessRevocations) {
+    const std::vector<sbi_gen::ServiceAPIDescription> allowed{
+        api_at("api-1", "n-a", "AEF-1", R"(["OAUTH"])"),
+        api_at("api-2", "n-b", "AEF-1", R"(["OAUTH"])"),
+        api_at("api-3", "n-c", "AEF-2", R"(["PKI"])")};
+    const auto s = std::get<capif::SettledSecurity>(capif::settle_security(
+        security_req(R"([{"aefId": "AEF-1", "prefSecurityMethods": ["OAUTH"]},
+                          {"aefId": "AEF-2", "prefSecurityMethods": ["PKI"]}])"),
+        allowed,
+        kPkiOauth));
+    EXPECT_EQ(capif::format_scope(capif::granted(s, allowed, {}, true)), "3gpp#AEF-1:n-a,n-b");
+    EXPECT_EQ(capif::format_scope(capif::granted(s, allowed, {{"AEF-1", "api-1"}}, true)),
+              "3gpp#AEF-1:n-b");
+    EXPECT_EQ(capif::format_scope(capif::granted(s, allowed, {}, false)),
+              "3gpp#AEF-1:n-a,n-b;AEF-2:n-c");
+}
+
+TEST(CapifSecurity, ParsesTheBasicScopeFormat) {
+    // The example of TS 29.222 table 8.5.4.2.6-1.
+    const auto s = capif::parse_scope(
+        "3gpp#aef-jiangsu-nanjing:3gpp-monitoring-event,3gpp-as-session-with-qos;"
+        "aef-zhejiang-hangzhou:3gpp-cp-parameter-provisioning,3gpp-pfd-management");
+    ASSERT_TRUE(s);
+    EXPECT_EQ(s->size(), 2U);
+    EXPECT_TRUE(s->at("aef-zhejiang-hangzhou").contains("3gpp-pfd-management"));
+    EXPECT_EQ(capif::format_scope(*s),
+              "3gpp#aef-jiangsu-nanjing:3gpp-as-session-with-qos,3gpp-monitoring-event;"
+              "aef-zhejiang-hangzhou:3gpp-cp-parameter-provisioning,3gpp-pfd-management");
+    for (const auto* bad : {"aef:api",
+                            "3gpp#",
+                            "3gpp#aef",
+                            "3gpp#aef:",
+                            "3gpp#aef:a b",
+                            "3gpp#aef:a,,b",
+                            "3gpp#:a"}) {
+        EXPECT_FALSE(capif::parse_scope(bad)) << bad;
+    }
+    EXPECT_TRUE(capif::scope_within(*capif::parse_scope("3gpp#A:x"),
+                                    *capif::parse_scope("3gpp#A:x,y;B:z")));
+    EXPECT_FALSE(capif::scope_within(*capif::parse_scope("3gpp#A:x;C:q"),
+                                     *capif::parse_scope("3gpp#A:x,y;B:z")));
+}
+
+TEST(CapifSecurity, ParsesAFormBodyAndRefusesARepeatedParameter) {
+    const auto f =
+        capif::parse_form("grant_type=client_credentials&client_id=inv%2D1&scope=3gpp%23A%3Ax+y");
+    ASSERT_TRUE(f);
+    EXPECT_EQ(f->at("client_id"), "inv-1");
+    EXPECT_EQ(f->at("scope"), "3gpp#A:x y");
+    EXPECT_FALSE(capif::parse_form("a=1&a=2"));
+    EXPECT_FALSE(capif::parse_form("a=%zz"));
+}
+
+TEST(CapifSecurity, TheTokenCarriesTheSpecClaimsSignedEs256) {
+    const auto dir =
+        std::filesystem::temp_directory_path() / ("capif-token-test-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(dir);
+    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(EVP_EC_gen("P-256"), EVP_PKEY_free);
+    std::FILE* f = std::fopen((dir / "private.pem").c_str(), "wb");
+    PEM_write_PrivateKey(f, key.get(), nullptr, nullptr, 0, nullptr, nullptr);
+    std::fclose(f);
+    BIO* bio = BIO_new(BIO_s_mem());
+    PEM_write_bio_PUBKEY(bio, key.get());
+    char* data = nullptr;
+    const std::string pub(data, BIO_get_mem_data(bio, &data));
+    BIO_free(bio);
+
+    const capif::TokenSigner signer((dir / "private.pem").string());
+    const auto exp = std::chrono::system_clock::now() + std::chrono::minutes(5);
+    const auto token = signer.sign("inv-1", "3gpp#AEF-1:n-a", exp);
+    std::filesystem::remove_all(dir);
+
+    using Traits = jwt::traits::nlohmann_json;
+    const auto decoded = jwt::decode<Traits>(token);
+    jwt::verify<Traits>().allow_algorithm(jwt::algorithm::es256(pub, "", "", "")).verify(decoded);
+    EXPECT_EQ(decoded.get_algorithm(), "ES256");
+    // TS 29.222 table 8.5.4.2.8-1 and TS 33.122 table C.2.2-1: iss and client_id are the API
+    // invoker ID; exp a NumericDate; scope as granted. No other claim.
+    const auto claims = json::parse(decoded.get_payload());
+    EXPECT_EQ(claims.at("iss"), "inv-1");
+    EXPECT_EQ(claims.at("client_id"), "inv-1");
+    EXPECT_EQ(claims.at("scope"), "3gpp#AEF-1:n-a");
+    EXPECT_EQ(claims.at("exp").get<long long>(),
+              std::chrono::duration_cast<std::chrono::seconds>(exp.time_since_epoch()).count());
+    EXPECT_EQ(claims.size(), 4U);
+    // It parses as the YAML's AccessTokenClaims.
+    EXPECT_NO_THROW((void)claims.get<sbi_gen::AccessTokenClaims_CAPIF_Security_API>());
 }

@@ -17,6 +17,21 @@
 //       -> UpdateIndOnboardedAPIInvoker (PUT), ModifyIndOnboardedAPIInvoker (PATCH, PatchUpdate)
 //  8.2  offboarding the API invoker -> Offboard_API_Invoker (5.5.2.3)
 //       -> DeleteIndOnboardedAPIInvoker
+// PR 3 (CAPIF_Events_API v1.4.0, CAPIF_Security_API v1.4.0, generated from
+// specs/5G_APIs-REL-19/TS29222_CAPIF_Events_API.yaml and TS29222_CAPIF_Security_API.yaml, same
+// commit):
+//  8.8  subscription, unsubscription and notifications for the CAPIF events
+//       -> Subscribe_Event (5.4.2.2) CreateEventSubsc, Unsubscribe_Event (5.4.2.3)
+//       DeleteIndEventSubsc, Update_Event_Subscription (5.4.2.5) UpdateIndEventSubsc (PUT) and
+//       ModifyIndEventSubsc (PATCH), Notify_Event (5.4.2.4, the callback to notificationDestination)
+//  8.10 authentication between the API invoker and the CCF / 8.14-8.16 with the AEF
+//       -> Obtain_Security_Method (5.6.2.2) CreateSecIndTrustedAPIInv (PUT), the "update" custom
+//       operation UpdateSecContIndAPIInv; Obtain_API_Invoker_Info (5.6.2.4) GetSecIndTrustedAPIInv
+//  8.11 API invoker obtaining authorization -> Obtain_Authorization (5.6.2.3) GetOAuthIndAPIInv,
+//       the token endpoint (TS 33.122 6.5.2.3, Annex C)
+//  8.23.3 revoking API invoker authorization, initiated by the AEF -> Revoke_Authorization
+//       (5.6.2.5) DeleteSecIndTrustedAPIInv and DeleteAuthIndAPIInvForAPIs, with the authorization
+//       revoked notification (8.5.3.2) and the API_INVOKER_AUTHORIZATION_REVOKED event
 //
 // Security (TS 29.222 10.2, TS 33.122 6.1, 6.3, 6.6):
 //  - CreateOnboardedAPIInvoker is served on its own listener with server-certificate-only TLS
@@ -42,7 +57,13 @@
 //    "failureReasons" with failureCode UNSPECIFIED;
 //  - no "onboardingSecret" is issued; an API invoker certificate issued by a third party (TS 33.122
 //    6.1 NOTE 2) is not trusted, the CCF issues its own;
-//  - the events of offboarding (TS 33.122 6.8 step 7) need CAPIF_Events_API (PR 3).
+//  - PR 3 (ADR-0794 PR 3): the CCF reports SERVICE_API_AVAILABLE/UNAVAILABLE/UPDATE,
+//    API_INVOKER_ONBOARDED/OFFBOARDED/UPDATED/AUTHORIZATION_REVOKED and
+//    API_INVOKER_ONBOARDING_CRITERIA_FAILED; not the *_COUNT events (CAPIF_Ext1 only in part),
+//    invocation, access-control-policy or topology-hiding events (their APIs are not served);
+//    notifications go once, without retry, to https destinations only; eventReq PERIODIC is not
+//    supported; tokens are not revocable before "exp" (TS 33.122 C.6); TLS-PSK is not offered;
+//    8.9 and 8.23.4 (CCF-initiated revocations) and RNAA are not implemented.
 
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -431,29 +452,27 @@ int main() {
     };
     // API_INVOKER_ONBOARDING_CRITERIA_FAILED: the requested APIs are what an aefIds/apiIds filter
     // matches; the invoker ID only when it has one (an update).
-    const auto criteria_occurrence =
-        [](const std::vector<sbi_gen::OnboardingCriteria>& unmet,
-           const std::optional<sbi_gen::APIList>& requested,
-           const std::optional<std::string>& invoker_id) {
-            capif::EventOccurrence occ;
-            occ.event = sbi_gen::CAPIFEvent::API_INVOKER_ONBOARDING_CRITERIA_FAILED;
-            occ.criteria = unmet;
-            if (invoker_id) {
-                occ.api_invoker_ids.push_back(*invoker_id);
-            }
-            if (requested && requested->serviceAPIDescriptions) {
-                for (const auto& a : *requested->serviceAPIDescriptions) {
-                    if (a.apiId) {
-                        occ.api_ids.push_back(*a.apiId);
-                    }
-                    for (const auto& p :
-                         a.aefProfiles.value_or(std::vector<sbi_gen::AefProfile>{})) {
-                        occ.aef_ids.push_back(p.aefId);
-                    }
+    const auto criteria_occurrence = [](const std::vector<sbi_gen::OnboardingCriteria>& unmet,
+                                        const std::optional<sbi_gen::APIList>& requested,
+                                        const std::optional<std::string>& invoker_id) {
+        capif::EventOccurrence occ;
+        occ.event = sbi_gen::CAPIFEvent::API_INVOKER_ONBOARDING_CRITERIA_FAILED;
+        occ.criteria = unmet;
+        if (invoker_id) {
+            occ.api_invoker_ids.push_back(*invoker_id);
+        }
+        if (requested && requested->serviceAPIDescriptions) {
+            for (const auto& a : *requested->serviceAPIDescriptions) {
+                if (a.apiId) {
+                    occ.api_ids.push_back(*a.apiId);
+                }
+                for (const auto& p : a.aefProfiles.value_or(std::vector<sbi_gen::AefProfile>{})) {
+                    occ.aef_ids.push_back(p.aefId);
                 }
             }
-            return occ;
-        };
+        }
+        return occ;
+    };
     // Removes the event subscriptions of a subscriber that is no longer onboarded or registered.
     const auto drop_subscriptions_of = [&store](const std::vector<std::string>& subscribers) {
         for (const auto& doc : store.event_subscriptions()) {
@@ -725,48 +744,47 @@ int main() {
 
     // ---- Deregister_API_Provider (5.11.2.4), DeleteIndApiProvDomainRegist
     // ------------------------
-    server.add_route("DELETE",
-                     std::string(kProvRoot) + "/registrations/{registrationId}",
-                     [&](const http2::Request& req) {
-                         ops->Add(1, {{"operation", "DeleteIndApiProvDomainRegist"}});
-                         const auto id = req.path_params.at("registrationId");
-                         const auto current = load_domain(id);
-                         if (!current) {
-                             return not_found("API provider domain registration " + id);
-                         }
-                         if (!is_domain_amf(req, current->first)) {
-                             refused->Add(1, {{"reason", "not_owner"}});
-                             return not_owner("an API management function of " + id);
-                         }
-                         store.delete_provider_domain(id);
-                         // ADR-0794 PR 2, E4: the APIs the domain's APFs published go with it,
-                         // each reported SERVICE_API_UNAVAILABLE (PR 3).
-                         std::vector<sbi_gen::ServiceAPIDescription> gone;
-                         for (const auto& doc : store.service_apis()) {
-                             const auto publisher = doc.value("apfId", "");
-                             const auto& funcs = current->first.apiProvFuncs;
-                             if (funcs && std::ranges::any_of(*funcs, [&](const auto& f) {
-                                     return f.apiProvFuncId == publisher;
-                                 })) {
-                                 const auto api_id = doc.at("api").value("apiId", std::string{});
-                                 if (store.delete_service_api(api_id)) {
-                                     try {
-                                         gone.push_back(
-                                             doc.at("api").get<sbi_gen::ServiceAPIDescription>());
-                                     } catch (const json::exception&) {
-                                     }
-                                 }
-                             }
-                         }
-                         // PR 3: the domain's functions are no longer subscribers.
-                         drop_subscriptions_of(func_ids(current->first));
-                         for (const auto& api : gone) {
-                             emit(api_occurrence(sbi_gen::CAPIFEvent::SERVICE_API_UNAVAILABLE,
-                                                 api));
-                         }
-                         spdlog::info("capif: API provider domain {} deregistered", id);
-                         return no_content();
-                     });
+    server.add_route(
+        "DELETE",
+        std::string(kProvRoot) + "/registrations/{registrationId}",
+        [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "DeleteIndApiProvDomainRegist"}});
+            const auto id = req.path_params.at("registrationId");
+            const auto current = load_domain(id);
+            if (!current) {
+                return not_found("API provider domain registration " + id);
+            }
+            if (!is_domain_amf(req, current->first)) {
+                refused->Add(1, {{"reason", "not_owner"}});
+                return not_owner("an API management function of " + id);
+            }
+            store.delete_provider_domain(id);
+            // ADR-0794 PR 2, E4: the APIs the domain's APFs published go with it,
+            // each reported SERVICE_API_UNAVAILABLE (PR 3).
+            std::vector<sbi_gen::ServiceAPIDescription> gone;
+            for (const auto& doc : store.service_apis()) {
+                const auto publisher = doc.value("apfId", "");
+                const auto& funcs = current->first.apiProvFuncs;
+                if (funcs && std::ranges::any_of(*funcs, [&](const auto& f) {
+                        return f.apiProvFuncId == publisher;
+                    })) {
+                    const auto api_id = doc.at("api").value("apiId", std::string{});
+                    if (store.delete_service_api(api_id)) {
+                        try {
+                            gone.push_back(doc.at("api").get<sbi_gen::ServiceAPIDescription>());
+                        } catch (const json::exception&) {
+                        }
+                    }
+                }
+            }
+            // PR 3: the domain's functions are no longer subscribers.
+            drop_subscriptions_of(func_ids(current->first));
+            for (const auto& api : gone) {
+                emit(api_occurrence(sbi_gen::CAPIFEvent::SERVICE_API_UNAVAILABLE, api));
+            }
+            spdlog::info("capif: API provider domain {} deregistered", id);
+            return no_content();
+        });
 
     // ---- API invoker: helpers -------------------------------------------------------------------
 
@@ -928,7 +946,8 @@ int main() {
         const bool ext1 =
             capif::has_feature(next.supportedFeatures.value_or("0"), capif::kFeatureCapifExt1);
         if (ext1 && upd.onboardingCriteria.has_value()) {
-            if (const auto unmet = capif::unmet_criteria(*upd.onboardingCriteria, supported_methods);
+            if (const auto unmet =
+                    capif::unmet_criteria(*upd.onboardingCriteria, supported_methods);
                 !unmet.empty()) {
                 refused->Add(1, {{"reason", "ONBOARDING_CRI_NOT_MET"}});
                 emit(criteria_occurrence(unmet, requested, id));
@@ -1451,9 +1470,8 @@ int main() {
     };
 
     // The stored subscription `sub_id` if `subscriber_id` owns it.
-    const auto load_subscription =
-        [&store](const std::string& subscriber_id,
-                 const std::string& sub_id) -> std::optional<json> {
+    const auto load_subscription = [&store](const std::string& subscriber_id,
+                                            const std::string& sub_id) -> std::optional<json> {
         auto doc = store.event_subscription(sub_id);
         if (!doc || doc->is_discarded() || doc->value("subscriberId", "") != subscriber_id ||
             !doc->contains("sub")) {
@@ -1464,22 +1482,21 @@ int main() {
 
     // Settles and checks an updated subscription under the features negotiated at its creation,
     // then stores it. 200 with it.
-    const auto apply_subscription_update = [&](const std::string& sub_id,
-                                               json doc,
-                                               sbi_gen::EventSubscription_CAPIF_Events_API next) {
-        const auto features = doc.at("sub").value("supportedFeatures", std::string("0"));
-        capif::settle_subscription(next, features);
-        if (const auto bad =
-                capif::check_subscription(next, features, std::chrono::system_clock::now())) {
-            return invalid_ie(bad->pointer, bad->reason);
-        }
-        next.supportedFeatures = features;
-        doc["sub"] = next;
-        if (!store.replace_event_subscription(sub_id, doc)) {
-            return not_found("CAPIF events subscription " + sub_id);
-        }
-        return json_response(200, json(next));
-    };
+    const auto apply_subscription_update =
+        [&](const std::string& sub_id, json doc, sbi_gen::EventSubscription_CAPIF_Events_API next) {
+            const auto features = doc.at("sub").value("supportedFeatures", std::string("0"));
+            capif::settle_subscription(next, features);
+            if (const auto bad =
+                    capif::check_subscription(next, features, std::chrono::system_clock::now())) {
+                return invalid_ie(bad->pointer, bad->reason);
+            }
+            next.supportedFeatures = features;
+            doc["sub"] = next;
+            if (!store.replace_event_subscription(sub_id, doc)) {
+                return not_found("CAPIF events subscription " + sub_id);
+            }
+            return json_response(200, json(next));
+        };
 
     // Subscribe_Event (5.4.2.2), CreateEventSubsc
     server.add_route(
@@ -1553,74 +1570,73 @@ int main() {
                      });
 
     // Update_Event_Subscription (5.4.2.5), UpdateIndEventSubsc (PUT)
-    server.add_route(
-        "PUT",
-        std::string(kEventsRoot) + "/{subscriberId}/subscriptions/{subscriptionId}",
-        [&](const http2::Request& req) {
-            ops->Add(1, {{"operation", "UpdateIndEventSubsc"}});
-            const auto subscriber = req.path_params.at("subscriberId");
-            const auto id = req.path_params.at("subscriptionId");
-            bool is_invoker = false;
-            if (auto r = authorize_subscriber(req, subscriber, is_invoker)) {
-                refused->Add(1, {{"reason", "not_owner"}});
-                return *r;
-            }
-            if (auto r = wrong_media_type(req, kJson)) {
-                return *r;
-            }
-            http2::Response err;
-            auto next =
-                http2::parse_json_body<sbi_gen::EventSubscription_CAPIF_Events_API>(req, err);
-            if (!next) {
-                return err;
-            }
-            auto doc = load_subscription(subscriber, id);
-            if (!doc) {
-                return not_found("CAPIF events subscription " + id);
-            }
-            return apply_subscription_update(id, std::move(*doc), std::move(*next));
-        });
+    server.add_route("PUT",
+                     std::string(kEventsRoot) + "/{subscriberId}/subscriptions/{subscriptionId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "UpdateIndEventSubsc"}});
+                         const auto subscriber = req.path_params.at("subscriberId");
+                         const auto id = req.path_params.at("subscriptionId");
+                         bool is_invoker = false;
+                         if (auto r = authorize_subscriber(req, subscriber, is_invoker)) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return *r;
+                         }
+                         if (auto r = wrong_media_type(req, kJson)) {
+                             return *r;
+                         }
+                         http2::Response err;
+                         auto next =
+                             http2::parse_json_body<sbi_gen::EventSubscription_CAPIF_Events_API>(
+                                 req, err);
+                         if (!next) {
+                             return err;
+                         }
+                         auto doc = load_subscription(subscriber, id);
+                         if (!doc) {
+                             return not_found("CAPIF events subscription " + id);
+                         }
+                         return apply_subscription_update(id, std::move(*doc), std::move(*next));
+                     });
 
     // Update_Event_Subscription (5.4.2.5), ModifyIndEventSubsc (PATCH)
-    server.add_route(
-        "PATCH",
-        std::string(kEventsRoot) + "/{subscriberId}/subscriptions/{subscriptionId}",
-        [&](const http2::Request& req) {
-            ops->Add(1, {{"operation", "ModifyIndEventSubsc"}});
-            const auto subscriber = req.path_params.at("subscriberId");
-            const auto id = req.path_params.at("subscriptionId");
-            bool is_invoker = false;
-            if (auto r = authorize_subscriber(req, subscriber, is_invoker)) {
-                refused->Add(1, {{"reason", "not_owner"}});
-                return *r;
-            }
-            if (auto r = wrong_media_type(req, kMergePatch)) {
-                return *r;
-            }
-            http2::Response err;
-            if (!http2::parse_json_body<sbi_gen::EventSubscriptionPatch>(req, err)) {
-                return err;
-            }
-            auto doc = load_subscription(subscriber, id);
-            if (!doc) {
-                return not_found("CAPIF events subscription " + id);
-            }
-            json merged = doc->at("sub");
-            merged.merge_patch(patch_members(
-                json::parse(req.body),
-                {"events", "eventFilters", "eventReq", "notificationDestination"}));
-            sbi_gen::EventSubscription_CAPIF_Events_API next;
-            try {
-                next = merged.get<sbi_gen::EventSubscription_CAPIF_Events_API>();
-            } catch (const json::exception& e) {
-                return http2::problem_response(400,
-                                               "Bad Request",
-                                               std::string("the patched resource is invalid: ") +
-                                                   e.what(),
-                                               http2::dto_error_cause(e));
-            }
-            return apply_subscription_update(id, std::move(*doc), std::move(next));
-        });
+    server.add_route("PATCH",
+                     std::string(kEventsRoot) + "/{subscriberId}/subscriptions/{subscriptionId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "ModifyIndEventSubsc"}});
+                         const auto subscriber = req.path_params.at("subscriberId");
+                         const auto id = req.path_params.at("subscriptionId");
+                         bool is_invoker = false;
+                         if (auto r = authorize_subscriber(req, subscriber, is_invoker)) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return *r;
+                         }
+                         if (auto r = wrong_media_type(req, kMergePatch)) {
+                             return *r;
+                         }
+                         http2::Response err;
+                         if (!http2::parse_json_body<sbi_gen::EventSubscriptionPatch>(req, err)) {
+                             return err;
+                         }
+                         auto doc = load_subscription(subscriber, id);
+                         if (!doc) {
+                             return not_found("CAPIF events subscription " + id);
+                         }
+                         json merged = doc->at("sub");
+                         merged.merge_patch(patch_members(
+                             json::parse(req.body),
+                             {"events", "eventFilters", "eventReq", "notificationDestination"}));
+                         sbi_gen::EventSubscription_CAPIF_Events_API next;
+                         try {
+                             next = merged.get<sbi_gen::EventSubscription_CAPIF_Events_API>();
+                         } catch (const json::exception& e) {
+                             return http2::problem_response(
+                                 400,
+                                 "Bad Request",
+                                 std::string("the patched resource is invalid: ") + e.what(),
+                                 http2::dto_error_cause(e));
+                         }
+                         return apply_subscription_update(id, std::move(*doc), std::move(next));
+                     });
 
     // ---- CAPIF_Security_API (TS 29.222 5.6, 8.5; TS 33.122 6.5.2; ADR-0794 PR 3) ----------------
 
@@ -1661,8 +1677,8 @@ int main() {
                                                        : std::nullopt);
             }
             for (const auto& r : doc->value("revoked", json::array())) {
-                c.revoked.push_back({r.at("aefId").get<std::string>(),
-                                     r.at("apiId").get<std::string>()});
+                c.revoked.push_back(
+                    {r.at("aefId").get<std::string>(), r.at("apiId").get<std::string>()});
             }
             return c;
         } catch (const json::exception&) {
@@ -1698,9 +1714,9 @@ int main() {
     // G3/F6: the caller is a registered AEF named in the invoker's security context. Its ID (the
     // certificate's CN) and the context, or the response to give.
     const auto authorize_context_aef =
-        [&function_of, &load_context](
-            const http2::Request& req,
-            const std::string& id) -> std::variant<http2::Response, SecurityContext> {
+        [&function_of,
+         &load_context](const http2::Request& req,
+                        const std::string& id) -> std::variant<http2::Response, SecurityContext> {
         const auto f = function_of(req.peer_cert_cn);
         if (req.peer_cert_cn.empty() || !f || f->second != sbi_gen::ApiProviderFuncRole::AEF) {
             return http2::problem_response(403,
@@ -1736,8 +1752,8 @@ int main() {
             n.cause.value = cause;
             notifier.post(ctx.settled.body.notificationDestination, json(n));
         }
-        emit(invoker_occurrence(sbi_gen::CAPIFEvent::API_INVOKER_AUTHORIZATION_REVOKED,
-                                invoker_id));
+        emit(
+            invoker_occurrence(sbi_gen::CAPIFEvent::API_INVOKER_AUTHORIZATION_REVOKED, invoker_id));
     };
 
     const auto security_location = [&api_root](const std::string& id) {
@@ -1771,20 +1787,20 @@ int main() {
             }
             SecurityContext ctx{std::get<capif::SettledSecurity>(std::move(settled)), {}};
             switch (store.create_security_context(id, context_doc(ctx))) {
-            case capif::CapifStore::CreateResult::Exists:
-                // ADR-0794 PR 3: a second PUT would clear the AEFs' revocations; the context is
-                // changed with the "update" custom operation.
-                return http2::problem_response(
-                    403,
-                    "Forbidden",
-                    "a security context exists for " + id +
-                        "; it is changed with POST .../trustedInvokers/" + id + "/update",
-                    std::nullopt);
-            case capif::CapifStore::CreateResult::Full:
-                refused->Add(1, {{"reason", "store_full"}});
-                return store_full("security contexts");
-            case capif::CapifStore::CreateResult::Created:
-                break;
+                case capif::CapifStore::CreateResult::Exists:
+                    // ADR-0794 PR 3: a second PUT would clear the AEFs' revocations; the context is
+                    // changed with the "update" custom operation.
+                    return http2::problem_response(
+                        403,
+                        "Forbidden",
+                        "a security context exists for " + id +
+                            "; it is changed with POST .../trustedInvokers/" + id + "/update",
+                        std::nullopt);
+                case capif::CapifStore::CreateResult::Full:
+                    refused->Add(1, {{"reason", "store_full"}});
+                    return store_full("security contexts");
+                case capif::CapifStore::CreateResult::Created:
+                    break;
             }
             auto r = json_response(201, json(ctx.settled.body));
             r.headers.emplace("location", security_location(id));
@@ -1794,42 +1810,41 @@ int main() {
 
     // UpdateSecContIndAPIInv, the "update" custom operation (re-negotiates the methods; the
     // AEFs' revocations stay)
-    server.add_route(
-        "POST",
-        std::string(kSecRoot) + "/trustedInvokers/{apiInvokerId}/update",
-        [&](const http2::Request& req) {
-            ops->Add(1, {{"operation", "UpdateSecContIndAPIInv"}});
-            const auto id = req.path_params.at("apiInvokerId");
-            auto who = authorize_invoker(req, id);
-            if (auto* r = std::get_if<http2::Response>(&who)) {
-                refused->Add(1, {{"reason", "not_owner"}});
-                return *r;
-            }
-            if (auto r = wrong_media_type(req, kJson)) {
-                return *r;
-            }
-            http2::Response err;
-            auto body = http2::parse_json_body<sbi_gen::ServiceSecurity>(req, err);
-            if (!body) {
-                return err;
-            }
-            auto ctx = load_context(id);
-            if (!ctx) {
-                return not_found("security context of API invoker " + id);
-            }
-            // The features negotiated at creation stay.
-            body->supportedFeatures = ctx->settled.body.supportedFeatures;
-            auto settled = capif::settle_security(
-                std::move(*body), allowed_for(std::get<json>(who)), supported_methods);
-            if (const auto* bad = std::get_if<capif::InvalidIe>(&settled)) {
-                return invalid_ie(bad->pointer, bad->reason);
-            }
-            ctx->settled = std::get<capif::SettledSecurity>(std::move(settled));
-            if (!store.replace_security_context(id, context_doc(*ctx))) {
-                return not_found("security context of API invoker " + id);
-            }
-            return json_response(200, json(ctx->settled.body));
-        });
+    server.add_route("POST",
+                     std::string(kSecRoot) + "/trustedInvokers/{apiInvokerId}/update",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "UpdateSecContIndAPIInv"}});
+                         const auto id = req.path_params.at("apiInvokerId");
+                         auto who = authorize_invoker(req, id);
+                         if (auto* r = std::get_if<http2::Response>(&who)) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return *r;
+                         }
+                         if (auto r = wrong_media_type(req, kJson)) {
+                             return *r;
+                         }
+                         http2::Response err;
+                         auto body = http2::parse_json_body<sbi_gen::ServiceSecurity>(req, err);
+                         if (!body) {
+                             return err;
+                         }
+                         auto ctx = load_context(id);
+                         if (!ctx) {
+                             return not_found("security context of API invoker " + id);
+                         }
+                         // The features negotiated at creation stay.
+                         body->supportedFeatures = ctx->settled.body.supportedFeatures;
+                         auto settled = capif::settle_security(
+                             std::move(*body), allowed_for(std::get<json>(who)), supported_methods);
+                         if (const auto* bad = std::get_if<capif::InvalidIe>(&settled)) {
+                             return invalid_ie(bad->pointer, bad->reason);
+                         }
+                         ctx->settled = std::get<capif::SettledSecurity>(std::move(settled));
+                         if (!store.replace_security_context(id, context_doc(*ctx))) {
+                             return not_found("security context of API invoker " + id);
+                         }
+                         return json_response(200, json(ctx->settled.body));
+                     });
 
     // Obtain_API_Invoker_Info (5.6.2.4), GetSecIndTrustedAPIInv: the entries of the calling AEF
     // only (step 1), with the information the query asks for (G4).
@@ -1842,8 +1857,7 @@ int main() {
             bool want[2] = {false, false};
             const char* names[2] = {"authenticationInfo", "authorizationInfo"};
             for (int i = 0; i < 2; ++i) {
-                if (const auto it = req.query_params.find(names[i]);
-                    it != req.query_params.end()) {
+                if (const auto it = req.query_params.find(names[i]); it != req.query_params.end()) {
                     if (it->second != "true" && it->second != "false") {
                         return http2::problem_response(
                             400,
@@ -1863,10 +1877,9 @@ int main() {
             const auto& ctx = std::get<SecurityContext>(got);
             const auto& aef = req.peer_cert_cn;
             const auto invoker = store.invoker(id);
-            const auto allowed =
-                invoker && !invoker->is_discarded()
-                    ? allowed_for(*invoker)
-                    : std::vector<sbi_gen::ServiceAPIDescription>{};
+            const auto allowed = invoker && !invoker->is_discarded()
+                                     ? allowed_for(*invoker)
+                                     : std::vector<sbi_gen::ServiceAPIDescription>{};
             const auto scope = capif::granted(ctx.settled, allowed, ctx.revoked, false);
             capif::ScopeMap at_aef;
             if (const auto it = scope.find(aef); it != scope.end()) {
@@ -1891,40 +1904,40 @@ int main() {
         });
 
     // Revoke_Authorization (5.6.2.5) for every API, DeleteSecIndTrustedAPIInv (G3)
-    server.add_route(
-        "DELETE",
-        std::string(kSecRoot) + "/trustedInvokers/{apiInvokerId}",
-        [&](const http2::Request& req) {
-            ops->Add(1, {{"operation", "DeleteSecIndTrustedAPIInv"}});
-            const auto id = req.path_params.at("apiInvokerId");
-            auto got = authorize_context_aef(req, id);
-            if (auto* r = std::get_if<http2::Response>(&got)) {
-                refused->Add(1, {{"reason", "not_owner"}});
-                return *r;
-            }
-            const auto& ctx = std::get<SecurityContext>(got);
-            const auto invoker = store.invoker(id);
-            std::vector<std::string> api_ids;
-            if (invoker && !invoker->is_discarded()) {
-                for (const auto& api : allowed_for(*invoker)) {
-                    api_ids.push_back(*api.apiId);
-                }
-            }
-            if (!store.delete_security_context(id)) {
-                return not_found("security context of API invoker " + id);
-            }
-            spdlog::info("capif: {} revoked every authorization of API invoker {}",
-                         req.peer_cert_cn,
-                         id);
-            // The request carries no cause; AUTHORIZATION_ISSUE is the one that says the API
-            // provider no longer authorizes the invoker (ADR-0794 PR 3, disclosed).
-            notify_revoked(ctx,
-                           id,
-                           req.peer_cert_cn,
-                           api_ids,
-                           sbi_gen::Cause_CAPIF_Security_API::AUTHORIZATION_ISSUE);
-            return no_content();
-        });
+    server.add_route("DELETE",
+                     std::string(kSecRoot) + "/trustedInvokers/{apiInvokerId}",
+                     [&](const http2::Request& req) {
+                         ops->Add(1, {{"operation", "DeleteSecIndTrustedAPIInv"}});
+                         const auto id = req.path_params.at("apiInvokerId");
+                         auto got = authorize_context_aef(req, id);
+                         if (auto* r = std::get_if<http2::Response>(&got)) {
+                             refused->Add(1, {{"reason", "not_owner"}});
+                             return *r;
+                         }
+                         const auto& ctx = std::get<SecurityContext>(got);
+                         const auto invoker = store.invoker(id);
+                         std::vector<std::string> api_ids;
+                         if (invoker && !invoker->is_discarded()) {
+                             for (const auto& api : allowed_for(*invoker)) {
+                                 api_ids.push_back(*api.apiId);
+                             }
+                         }
+                         if (!store.delete_security_context(id)) {
+                             return not_found("security context of API invoker " + id);
+                         }
+                         spdlog::info("capif: {} revoked every authorization of API invoker {}",
+                                      req.peer_cert_cn,
+                                      id);
+                         // The request carries no cause; AUTHORIZATION_ISSUE is the one that says
+                         // the API provider no longer authorizes the invoker (ADR-0794 PR 3,
+                         // disclosed).
+                         notify_revoked(ctx,
+                                        id,
+                                        req.peer_cert_cn,
+                                        api_ids,
+                                        sbi_gen::Cause_CAPIF_Security_API::AUTHORIZATION_ISSUE);
+                         return no_content();
+                     });
 
     // Revoke_Authorization (5.6.2.5) for some APIs, DeleteAuthIndAPIInvForAPIs (F6)
     server.add_route(
@@ -1949,7 +1962,8 @@ int main() {
                 return err;
             }
             if (body->apiInvokerId != id) {
-                return invalid_ie("/apiInvokerId", "is not the API invoker of the URI (" + id + ")");
+                return invalid_ie("/apiInvokerId",
+                                  "is not the API invoker of the URI (" + id + ")");
             }
             if (body->aefId && *body->aefId != aef) {
                 return invalid_ie("/aefId", "an AEF may revoke only its own authorizations");
@@ -1958,16 +1972,17 @@ int main() {
                 return invalid_ie("/apiIds", "at least one API ID (minItems 1)");
             }
             const auto invoker = store.invoker(id);
-            const auto allowed =
-                invoker && !invoker->is_discarded()
-                    ? allowed_for(*invoker)
-                    : std::vector<sbi_gen::ServiceAPIDescription>{};
+            const auto allowed = invoker && !invoker->is_discarded()
+                                     ? allowed_for(*invoker)
+                                     : std::vector<sbi_gen::ServiceAPIDescription>{};
             for (std::size_t i = 0; i < body->apiIds.size(); ++i) {
                 const auto& api_id = body->apiIds[i];
                 const bool exposed = std::ranges::any_of(allowed, [&](const auto& a) {
-                    const auto profiles = a.aefProfiles.value_or(std::vector<sbi_gen::AefProfile>{});
-                    return a.apiId == api_id &&
-                           std::ranges::any_of(profiles, [&](const auto& p) { return p.aefId == aef; });
+                    const auto profiles =
+                        a.aefProfiles.value_or(std::vector<sbi_gen::AefProfile>{});
+                    return a.apiId == api_id && std::ranges::any_of(profiles, [&](const auto& p) {
+                               return p.aefId == aef;
+                           });
                 });
                 if (!exposed) {
                     return invalid_ie("/apiIds/" + std::to_string(i),
@@ -1989,8 +2004,8 @@ int main() {
             return no_content();
         });
 
-    // Obtain_Authorization (5.6.2.3), GetOAuthIndAPIInv: the token endpoint (RFC 6749 3.2; TS 33.122
-    // 6.5.2.3, Annex C). Errors are AccessTokenErr (RFC 6749 5.2), not ProblemDetails.
+    // Obtain_Authorization (5.6.2.3), GetOAuthIndAPIInv: the token endpoint (RFC 6749 3.2;
+    // TS 33.122 6.5.2.3, Annex C). Errors are AccessTokenErr (RFC 6749 5.2), not ProblemDetails.
     const auto token_error = [](int status, const char* error, const std::string& description) {
         sbi_gen::AccessTokenErr_CAPIF_Security_API e;
         e.error = error;
@@ -2010,8 +2025,10 @@ int main() {
             }
             const auto form = capif::parse_form(req.body);
             if (!form) {
-                return token_error(400, "invalid_request", "the body is not a form, or repeats "
-                                                           "a parameter");
+                return token_error(400,
+                                   "invalid_request",
+                                   "the body is not a form, or repeats "
+                                   "a parameter");
             }
             const auto param = [&form](const char* n) -> std::optional<std::string> {
                 const auto it = form->find(n);
@@ -2020,7 +2037,8 @@ int main() {
             // F5: the client is authenticated by its certificate; client_id names it.
             if (req.peer_cert_cn.empty() || req.peer_cert_cn != id) {
                 refused->Add(1, {{"reason", "not_owner"}});
-                return token_error(401, "invalid_client",
+                return token_error(401,
+                                   "invalid_client",
                                    "the client certificate does not identify API invoker " + id);
             }
             const auto grant = param("grant_type");
@@ -2029,7 +2047,8 @@ int main() {
                 return token_error(400, "invalid_request", "grant_type and client_id are required");
             }
             if (*grant != "client_credentials") {
-                return token_error(400, "unsupported_grant_type",
+                return token_error(400,
+                                   "unsupported_grant_type",
                                    "only client_credentials (RNAA is not supported)");
             }
             if (*client_id != id) {
@@ -2048,8 +2067,8 @@ int main() {
             }
             const auto ctx = load_context(id);
             if (!ctx) {
-                return token_error(400, "invalid_request",
-                                   "no security context: Obtain_Security_Method first");
+                return token_error(
+                    400, "invalid_request", "no security context: Obtain_Security_Method first");
             }
             const auto granted =
                 capif::granted(ctx->settled, allowed_for(*invoker), ctx->revoked, true);
@@ -2057,7 +2076,8 @@ int main() {
             if (const auto requested = param("scope")) {
                 const auto parsed = capif::parse_scope(*requested);
                 if (!parsed || !capif::scope_within(*parsed, granted)) {
-                    return token_error(400, "invalid_scope",
+                    return token_error(400,
+                                       "invalid_scope",
                                        "the scope is malformed or exceeds what the invoker may "
                                        "access with OAUTH");
                 }
@@ -2065,8 +2085,8 @@ int main() {
             }
             const auto scope_text = capif::format_scope(scope);
             if (scope_text.empty()) {
-                return token_error(400, "invalid_scope",
-                                   "no allowed API for which OAUTH was selected");
+                return token_error(
+                    400, "invalid_scope", "no allowed API for which OAUTH was selected");
             }
             sbi_gen::AccessTokenRsp_CAPIF_Security_API rsp;
             rsp.access_token = token_signer.sign(
