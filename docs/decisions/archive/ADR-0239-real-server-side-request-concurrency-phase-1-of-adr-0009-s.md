@@ -133,3 +133,27 @@ every case examined and disclosed/suppressed them, which is a different (and, gi
 deadlock alternative, deliberately chosen) bar than "zero TSan findings anywhere in the dependency
 tree."
 
+
+**Update (2026-12-18): the OpenSSL hashtable race on the libcurl/OAuth2 client path.**
+
+- **Report:** a local TSan run of `SmfDlDataPaging.SigtermWaitsForTheDownlinkDataReportInFlightAndExitsCleanly`
+  reported OpenSSL 3.6.3's `match_key` (crypto/hashtable/hashtable.c:549), one of the functions
+  listed above. This time it was reached on the client side:
+  - two SMF threads (the NRF lifecycle thread, and the PFCP lifecycle thread's UPF discovery)
+    each fetched an OAuth2 token at once via `sbi_core::OAuth2Client::fetch_token`, through
+    libcurl into OpenSSL;
+  - one thread read a hashtable key while the other inserted one (`alloc_new_value`);
+  - both accesses are inside OpenSSL, which vcpkg builds without `-fsanitize=thread`.
+- **Why the existing rules missed it:** they are scoped to boost::asio SSL frames, and this path
+  has none.
+- **Decision:** `.tsan-suppressions` gains `race:match_key`.
+  - **Narrowness:** TSan cannot require two frames in one rule, so the rule is keyed on the
+    OpenSSL-internal function alone. No project code calls it directly.
+  - **Rejected, keying on `fetch_token`:** that would also suppress real races in OAuth2Client's
+    own token cache.
+  - **Rejected, one shared OAuth2 client per process:** it would still let two threads into
+    OpenSSL, so it would change the design without removing the report.
+- **Verified** (local TSan build, 2026-12-18):
+  - **With the rule:** `ctest -R SmfDlDataPaging`, 3 runs — the results are given in the PR
+    description.
+  - **Without the rule:** one run in three failed on this report.

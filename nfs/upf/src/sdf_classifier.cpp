@@ -243,9 +243,15 @@ void Classifier::kernel_uplink_dropped(std::uint32_t teid, std::uint64_t octets)
     }
 }
 
+void Classifier::set_reporting_mode(usage::ReportingMode mode) {
+    std::lock_guard lock(mutex_);
+    mode_ = mode;
+}
+
 void Classifier::add_urr(std::uint32_t teid, const UrrLimits& limits) {
     std::lock_guard lock(mutex_);
-    sessions_[teid].urrs[limits.urr_id] = Urr{limits};
+    sessions_[teid].urrs[limits.urr_id] =
+        Urr{limits, usage::UrrReporting(limits.volume_threshold, limits.volume_quota)};
 }
 
 bool Classifier::update_urr(std::uint32_t teid, const UrrLimits& limits) {
@@ -259,8 +265,7 @@ bool Classifier::update_urr(std::uint32_t teid, const UrrLimits& limits) {
         return false;
     }
     u->second.limits = limits;
-    u->second.threshold_reported = false;
-    u->second.quota_reported = false;
+    u->second.reporting.update(limits.volume_threshold, limits.volume_quota);
     return true;
 }
 
@@ -343,20 +348,12 @@ std::optional<Crossing> Classifier::count(std::uint32_t teid,
         s->second.kernel_uplink_octets += octets;
     }
     const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
-    // Same order as upf::usage::Meter::check: quota first (it implies the threshold), each once.
-    if (urr.limits.volume_quota != 0 && v.total >= urr.limits.volume_quota && !urr.quota_reported) {
-        urr.quota_reported = true;
-        if (urr.limits.volume_threshold != 0 && v.total >= urr.limits.volume_threshold) {
-            urr.threshold_reported = true;
-        }
-        return Crossing{urr_id, v, true};
+    // ADR-0803: the same reporting rules as the session URR (upf::usage::UrrReporting).
+    const auto crossing = urr.reporting.evaluate(v, mode_);
+    if (!crossing.has_value()) {
+        return std::nullopt;
     }
-    if (urr.limits.volume_threshold != 0 && v.total >= urr.limits.volume_threshold &&
-        !urr.threshold_reported) {
-        urr.threshold_reported = true;
-        return Crossing{urr_id, v, false};
-    }
-    return std::nullopt;
+    return Crossing{urr_id, crossing->volumes, crossing->quota_exhausted};
 }
 
 std::uint64_t Classifier::kernel_uplink_octets(std::uint32_t teid) const {
@@ -380,9 +377,17 @@ Classifier::volumes(std::uint32_t teid) const {
 }
 
 std::vector<std::pair<std::uint32_t, usage::Volumes>> Classifier::remove(std::uint32_t teid) {
-    auto out = volumes(teid);
     std::lock_guard lock(mutex_);
-    sessions_.erase(teid);
+    std::vector<std::pair<std::uint32_t, usage::Volumes>> out;
+    const auto s = sessions_.find(teid);
+    if (s == sessions_.end()) {
+        return out;
+    }
+    for (const auto& [id, urr] : s->second.urrs) {
+        const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
+        out.emplace_back(id, urr.reporting.final_usage(v, mode_));
+    }
+    sessions_.erase(s);
     return out;
 }
 
