@@ -15,6 +15,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 - **Integration tests wait for NF start-up on the sanitizer-scaled deadline** ([ADR-0799](docs/decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md)). 57 test files used an unscaled 100 ms x attempts loop; CI kept reporting "never became reachable" under ASan/TSan.
 - **AKA resynchronisation MAC-S is checked in constant time** ([ADR-0801](docs/decisions/ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md)). `verify_and_decode_auts` used an early-exit compare; it now uses `CRYPTO_memcmp`, as the AUSF does.
+- **NSSF: an unappliable JSON Patch on `nssai-availability/{nfId}` answers 400 INVALID_MSG_FORMAT, not 404** ([ADR-0802](docs/decisions/ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md)).
+  A patch that cannot be applied to existing NSSAI availability data (RFC 6902) was answered 404
+  RESOURCE_NOT_FOUND, as if the resource were gone. An unknown nfId still answers 404
+  RESOURCE_NOT_FOUND (TS 29.531 table 6.2.7.3-1). The subscriptions PATCH has the same
+  conflation and is disclosed, not changed.
+
 - **ADRF stops and joins its NRF lifecycle thread before it exits** ([ADR-0774](docs/decisions/ADR-0774-the-adrf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md)).
   The same change as the UDR's (ADR-0757), for the ADRF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No ADRF crash had been observed.

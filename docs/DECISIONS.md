@@ -692,6 +692,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0801](decisions/ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md) AKA resynchronisation MAC-S checked with a constant-time compare
 - [0800](decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md) The UDR's stores share one bounded PostgreSQL pool
 - [0798](decisions/ADR-0798-uuaa-relayed-by-the-nef-to-the-uss-over-naf-authentication.md) UUAA relayed by the NEF to the USS over Naf_Authentication, with a USS test double (UAS first step)
+- [0802](decisions/ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md) NSSF: an unappliable JSON Patch on nssai-availability/{nfId} answers 400 INVALID_MSG_FORMAT
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
