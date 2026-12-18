@@ -16,6 +16,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - Network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) recorded as its own pipeline track with a README status row (ADR-0795); no code yet.
 ### Fixed
 
+- **GUI: Vite 8.3.5 -> 8.3.7** (dev dependency, `gui/web`), for GHSA-p4f5-76q4-ffq7 / CVE-2026-140097 (critical: a network-exposed Vite dev server permits remote code execution; fixed in 8.3.7). Only `npm run dev` with the server exposed was affected; the shipped GUI bundle is static. Vite's own dependencies move with it (rolldown 1.2.14 -> 1.2.19, postcss 8.5.31 -> 8.5.35, an optional wasm32 binding).
 - **UDM: the MAP listener closes only after its accept thread is joined** ([ADR-0805](docs/decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md)).
   The destructor closed the listening SCTP socket while its accept thread was still inside
   `accept()`, a data race on the fd (the pattern TSan reported for the CHF's CAP listener). It now
