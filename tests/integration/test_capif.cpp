@@ -628,8 +628,11 @@ private:
     std::vector<std::pair<std::string, json>> got_;
 };
 
-bool is_event(const json& n, const std::string& event) {
-    return n.is_object() && n.value("events", "") == event;
+// A notification of `event` for the subscription `sub_id` (a subscription that an aborted run left
+// in Valkey may notify the same receiver).
+bool is_event(const json& n, const std::string& event, const std::string& sub_id) {
+    return n.is_object() && n.value("events", "") == event &&
+           n.value("subscriptionId", "") == sub_id;
 }
 
 } // namespace
@@ -698,6 +701,7 @@ TEST_F(CapifCcf, EventsSecurityMethodTokenAndRevocation) {
     ASSERT_EQ(sc.status, 201) << sc.body;
     const auto sub_url = header(sc, "location");
     EXPECT_EQ(sub_url.rfind(subs + "/", 0), 0U) << sub_url;
+    const auto sub_id = sub_url.substr(sub_url.rfind('/') + 1);
     EXPECT_EQ(body_of(sc).value("supportedFeatures", ""), "4");
 
     // ---- SERVICE_API_AVAILABLE on publication.
@@ -720,12 +724,11 @@ TEST_F(CapifCcf, EventsSecurityMethodTokenAndRevocation) {
     ASSERT_EQ(pub.status, 201) << pub.body;
     const auto api_id = body_of(pub).value("apiId", "");
     const auto available = receiver.wait_for("/notify", [&](const json& n) {
-        return is_event(n, "SERVICE_API_AVAILABLE") &&
+        return is_event(n, "SERVICE_API_AVAILABLE", sub_id) &&
                n.value("eventDetail", json::object()).value("apiIds", json::array()) ==
                    json::array({api_id});
     });
     ASSERT_TRUE(available) << "no SERVICE_API_AVAILABLE for " << api_id;
-    EXPECT_EQ(available->value("subscriptionId", ""), sub_url.substr(sub_url.rfind('/') + 1));
 
     // ---- API_INVOKER_ONBOARDED, with the API allowed.
     auto onboard = onboarding_request(inv);
@@ -739,7 +742,7 @@ TEST_F(CapifCcf, EventsSecurityMethodTokenAndRevocation) {
     EXPECT_TRUE(receiver.wait_for(
         "/notify",
         [&](const json& n) {
-            return is_event(n, "API_INVOKER_ONBOARDED") &&
+            return is_event(n, "API_INVOKER_ONBOARDED", sub_id) &&
                    n["eventDetail"].value("apiInvokerIds", json::array()) == json::array({inv_id});
         }))
         << "no API_INVOKER_ONBOARDED for " << inv_id;
@@ -823,7 +826,7 @@ TEST_F(CapifCcf, EventsSecurityMethodTokenAndRevocation) {
                     {"apiIds", {api_id}},
                     {"cause", "OVERLIMIT_USAGE"}}));
     EXPECT_TRUE(receiver.wait_for("/notify", [&](const json& n) {
-        return is_event(n, "API_INVOKER_AUTHORIZATION_REVOKED");
+        return is_event(n, "API_INVOKER_AUTHORIZATION_REVOKED", sub_id);
     }));
     const auto after =
         send(inv_client, "POST", token_url, form, "application/x-www-form-urlencoded");
@@ -844,7 +847,7 @@ TEST_F(CapifCcf, EventsSecurityMethodTokenAndRevocation) {
     EXPECT_EQ(body_of(spatch)["events"], json::array({"API_INVOKER_OFFBOARDED"}));
     EXPECT_EQ(send(inv_client, "DELETE", std::string(kInvokers) + "/" + inv_id).status, 204);
     EXPECT_TRUE(receiver.wait_for("/notify", [&](const json& n) {
-        return is_event(n, "API_INVOKER_OFFBOARDED") &&
+        return is_event(n, "API_INVOKER_OFFBOARDED", sub_id) &&
                n["eventDetail"].value("apiInvokerIds", json::array()) == json::array({inv_id});
     }));
 
