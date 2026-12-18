@@ -16,6 +16,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - Network slice management (NSMF/NSSMF roles, TS 28.531/28.541/28.532) recorded as its own pipeline track with a README status row (ADR-0795); no code yet.
 ### Fixed
 
+- **UDM: the MAP listener closes only after its accept thread is joined** ([ADR-0805](docs/decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md)).
+  The destructor closed the listening SCTP socket while its accept thread was still inside
+  `accept()`, a data race on the fd (the pattern TSan reported for the CHF's CAP listener). It now
+  wakes the thread with the new `ss7_core::SctpSocket::wake()`, joins it, then closes. A new
+  shutdown test runs the UDM with the MAP listener on.
+
 - **Integration tests wait for NF start-up on the sanitizer-scaled deadline** ([ADR-0799](docs/decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md)). 57 test files used an unscaled 100 ms x attempts loop; CI kept reporting "never became reachable" under ASan/TSan.
 - **AKA resynchronisation MAC-S is checked in constant time** ([ADR-0801](docs/decisions/ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md)). `verify_and_decode_auts` used an early-exit compare; it now uses `CRYPTO_memcmp`, as the AUSF does.
 - **NSSF: an unappliable JSON Patch on `nssai-availability/{nfId}` answers 400 INVALID_MSG_FORMAT, not 404** ([ADR-0802](docs/decisions/ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md)).
