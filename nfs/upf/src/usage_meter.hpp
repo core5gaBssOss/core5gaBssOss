@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 
 // ADR-0646: the URR's volume measurement over both directions (TS 29.244 V19.6.0 5.2.2.2).
@@ -41,10 +42,56 @@ struct Crossing {
     bool quota_exhausted = false; // false: Volume Threshold reached
 };
 
+// ADR-0803 (ADR-0793 option B, stage 1): what a Usage Report carries.
+//   Cumulative: the URR's usage since it was created, thresholds and quota compared against that
+//     running total, each reported once until the CP re-arms it (this project's behaviour since
+//     ADR-0071; the default).
+//   SinceLastReport: TS 29.244 V19.6.0 5.2.2.3.1 -- on each report the UP function "reset[s] its
+//     ongoing measurement counts", re-applies the thresholds when a threshold triggered the
+//     report (otherwise subtracts the reported usage from them), and subtracts the reported usage
+//     from the quota. The Session Deletion Response carries the usage since the last report.
+// The counters themselves stay cumulative (the XDP program's per-TEID count cannot be reset
+// atomically with a report); "reset" is a per-URR baseline of what has already been reported.
+enum class ReportingMode { Cumulative, SinceLastReport };
+std::optional<ReportingMode> parse_reporting_mode(std::string_view text);
+
+Volumes minus(const Volumes& a, const Volumes& b); // saturating, per counter
+
+// The reporting state of one URR: its provisioned Volume Threshold / Volume Quota (0 = not
+// provisioned), the one-shot latches, and for SinceLastReport the baseline and what remains of
+// the threshold and quota. Pure logic, not thread-safe: the owner locks.
+class UrrReporting {
+public:
+    UrrReporting() = default;
+    UrrReporting(std::uint64_t volume_threshold, std::uint64_t volume_quota);
+    // Update URR: new values, latches clear. Cumulative: compared against the running total.
+    // SinceLastReport: the ongoing counts since the last report are compared against the new
+    // values; any remaining quota is discarded (5.2.2.3.1, last paragraph).
+    void update(std::uint64_t volume_threshold, std::uint64_t volume_quota);
+    // `cumulative`: the URR's usage since creation. A crossing to report, if any; the state then
+    // records it as reported.
+    std::optional<Crossing> evaluate(const Volumes& cumulative, ReportingMode mode);
+    // What the Session Deletion Response reports for this URR.
+    Volumes final_usage(const Volumes& cumulative, ReportingMode mode) const;
+
+private:
+    std::uint64_t volume_threshold_ = 0;
+    std::uint64_t volume_quota_ = 0;
+    bool threshold_reported_ = false;
+    bool quota_reported_ = false;
+    // SinceLastReport only.
+    Volumes baseline_{};
+    std::uint64_t threshold_left_ = 0;
+    std::uint64_t quota_left_ = 0;
+};
+
 // Thread-safe: the PFCP thread provisions, the ring-buffer thread and the downlink thread count
 // and check.
 class Meter {
 public:
+    // ADR-0803: set once at start-up, before any URR is provisioned.
+    void set_mode(ReportingMode mode);
+    ReportingMode mode() const;
     // Create URR (Session Establishment): a fresh measurement, downlink count 0, latches clear.
     // 0 means "not provisioned" for either value, as in the kernel's urr_state.
     void provision(std::uint32_t teid, std::uint64_t volume_threshold, std::uint64_t volume_quota);
@@ -65,17 +112,19 @@ public:
     std::optional<Counts> counts(std::uint32_t teid) const;
     // Session Deletion: forgets the session and returns what the meter counted.
     std::optional<Counts> remove(std::uint32_t teid);
+    // ADR-0803: Session Deletion's Usage Report -- the volumes for `kernel_uplink_octets` plus the
+    // meter's counts, as the reporting mode reports them (all of it, or since the last report);
+    // forgets the session. std::nullopt when the session has no URR.
+    std::optional<Volumes> remove_final(std::uint32_t teid, std::uint64_t kernel_uplink_octets);
 
 private:
     struct State {
-        std::uint64_t volume_threshold = 0;
-        std::uint64_t volume_quota = 0;
+        UrrReporting reporting;
         std::uint64_t downlink_octets = 0;
         std::uint64_t uplink_octets = 0; // userspace N3 path only
-        bool threshold_reported = false;
-        bool quota_reported = false;
     };
     mutable std::mutex mutex_;
+    ReportingMode mode_ = ReportingMode::Cumulative;
     std::unordered_map<std::uint32_t, State> sessions_;
 };
 

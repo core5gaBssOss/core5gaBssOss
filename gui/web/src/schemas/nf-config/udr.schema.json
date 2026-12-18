@@ -33,6 +33,11 @@
       "x-cpp-type": "std::string",
       "x-sensitivity": "credential"
     },
+    "db_pool_size": {
+      "type": "integer",
+      "x-env-override": "UDR_DB_POOL_SIZE",
+      "x-cpp-type": "std::size_t"
+    },
     "oam_provisioning_allowed_clients": {
       "type": "array",
       "items": {
