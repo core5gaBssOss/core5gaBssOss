@@ -73,8 +73,8 @@
 // UPDATE (ADR-0208, gap-closure task #164, second NEF slice): `Nnef_SMContext` (TS29541, 4 ops:
 // Create/Delete(release)/Update/Deliver -- real `multipart/related` on Deliver, same disclosed
 // non-scope as SendSMS above: no real onward NIDD MT/MO relay exists), `Nnef_Authentication`
-// (TS29256, 1 op: UAV authentication -- real, honest `403` `UAVAuthFailure` since this NEF has no
-// real UAS-NF/USS authentication backend, TS 23.256 scope, not a fabricated `200` success), and
+// (TS29256, 1 op: UAV authentication -- was an honest fixed `403` `UAVAuthFailure` while no USS
+// existed; UPDATE ADR-0798: relayed to the USS over Naf_Authentication, TS29255), and
 // `Nnef_ECSAddress` (TS29591 paths + `TS29522_ECSAddress.yaml` schemas, 5 ops: subscription
 // create/get/put/patch/delete, real RFC 7396 merge-patch on PATCH) added -- 3 more of NEF's
 // remaining 9 real Tier-A gaps (6 remain: `Nnef_EventExposure`, `Nnef_Inference`,
@@ -158,8 +158,11 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -231,6 +234,7 @@
 #include "li_poi.hpp"
 #include "nf_config/nf_config.hpp"
 #include "stores.hpp"
+#include "uav_auth.hpp" // ADR-0798
 
 namespace {
 
@@ -611,8 +615,11 @@ std::optional<std::string> af_target_to_gpsi(const sbi_gen::MonitoringEventSubsc
 }
 
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as
-// nfs/ausf/src/main.cpp's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019).
-void run_nrf_lifecycle(const std::string& nef_instance_id,
+// nfs/ausf/src/main.cpp's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019). The thread is a
+// std::jthread that main() stops and joins before it returns, as the UDR's (ADR-0757): detached, it
+// could still be inside OpenSSL while the exit handlers freed OpenSSL's locks.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& nef_instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4) {
     sbi_core::http2::TlsConfig client_tls{
@@ -629,7 +636,9 @@ void run_nrf_lifecycle(const std::string& nef_instance_id,
         if (http_client.send(probe).has_value()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
     }
 
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
@@ -646,7 +655,7 @@ void run_nrf_lifecycle(const std::string& nef_instance_id,
         {"heartBeatTimer", kHeartbeatSeconds},
     };
 
-    while (true) {
+    while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + nef_instance_id;
@@ -663,7 +672,9 @@ void run_nrf_lifecycle(const std::string& nef_instance_id,
             break;
         }
         spdlog::warn("nef: NRF registration attempt failed, retrying in 5s");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
 
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
@@ -673,7 +684,8 @@ void run_nrf_lifecycle(const std::string& nef_instance_id,
                                    .profile = profile,
                                    .log_name = "nef",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(kHeartbeatSeconds / 2));
+                                  std::chrono::seconds(kHeartbeatSeconds / 2),
+                                  stop);
 }
 
 // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0623): TrafficInfluDataSub (TS29591_Nnef_
@@ -758,6 +770,20 @@ int main() {
     const std::string tsctsf_base_url = config.value("tsctsf_base_url", std::string{});
     // ADR-0536 (REVIEW-5ae0ef1 SUS-02): bounds on every store a request can add to -- operator
     // configuration, not code.
+    // ADR-0798: the USS for UUAA (TS 23.256 5.2.2.2 step 2) -- operator configuration: a USS FQDN
+    // (authServerAddress) -> base URL map, and a default base URL (empty = none).
+    nef::uav::UssRouting uss_routing;
+    uss_routing.base_url_by_fqdn = nf_config::optional<std::map<std::string, std::string>>(
+                                       config, "uss_base_urls", "NEF_USS_BASE_URLS")
+                                       .value_or(std::map<std::string, std::string>{});
+    uss_routing.default_base_url =
+        nf_config::optional<std::string>(config, "uss_default_base_url", "NEF_USS_DEFAULT_BASE_URL")
+            .value_or(std::string{});
+    // TS 29.256 5.2.2.2.1: no response from the USS within this time is 504 PEER_NOT_RESPONDING.
+    const auto uss_response_timeout = std::chrono::milliseconds(
+        nf_config::optional<std::int64_t>(
+            config, "uss_response_timeout_ms", "NEF_USS_RESPONSE_TIMEOUT_MS")
+            .value_or(5000));
     const sbi_core::StoreLimits store_limits{
         .max_entries =
             nf_config::require<std::size_t>(config, "store_max_entries", "NEF_STORE_MAX_ENTRIES"),
@@ -912,6 +938,18 @@ int main() {
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     sbi_core::http2::Client af_client(std::move(af_client_tls));
+    // ADR-0798: towards the USS (Naf_Authentication) and back to the consumer's
+    // authNotificationURI. Its own client with the USS response timeout. The USS is not an NF of
+    // this PKI's NRF: no access token is sent (the YAML allows none, `security: - {}`; TS 33.256
+    // USS security is out of scope, disclosed).
+    sbi_core::http2::TlsConfig uss_client_tls{
+        .cert_path = CERTS_DIR "/nef/cert.pem",
+        .key_path = CERTS_DIR "/nef/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    };
+    sbi_core::http2::Client uss_client(std::move(uss_client_tls));
+    uss_client.set_timeouts(std::chrono::milliseconds(2000), uss_response_timeout);
+    nef::uav::ContextStore uuaa_contexts{store_limits.max_entries};
     // ADR-0496: the NEF's token towards the AAnF -- with the SUPI-access scope, because the NEF
     // translates the SUPI to a GPSI itself (TS 33.535 6.3 step 4-5).
     sbi_core::OAuth2Client aanf_oauth(udr_client,
@@ -1571,32 +1609,262 @@ int main() {
             return resp;
         });
 
-    // --- Nnef_Authentication (ADR-0208, gap-closure task #164, second NEF slice) ---
-
+    // --- Nnef_Authentication (ADR-0208; ADR-0798: relayed to the USS) ---
+    //
+    // TS 29.256 V19.4.0 5.2.2.2 AuthenticateAuthorize: the NEF (UAS NF) relays each round trip to
+    // the USS over Naf_Authentication (TS 29.255 V19.3.0 4.2.2.2), TS 23.256 V19.5.0 5.2.2.2 steps
+    // 2-6 (UUAA-MM) and 5.2.3 (UUAA-SM). Was a fixed 403 (no USS existed). Errors, TS 29.256 table
+    // 6.1.7.3-1: USS 403 -> 403 AUTHENTICATION_FAILURE with uasResourceRelease; no USS answer ->
+    // 504 PEER_NOT_RESPONDING. Our choices, disclosed in ADR-0798: no USS configured for the
+    // request -> 403 SERVICE_NOT_ALLOWED; any other USS failure -> 500 SYSTEM_FAILURE.
+    const auto header_of = [](const auto& headers, const std::string& name) -> std::string {
+        for (const auto& [k, v] : headers) {
+            if (k.size() == name.size() &&
+                std::equal(k.begin(), k.end(), name.begin(), [](char x, char y) {
+                    return std::tolower(static_cast<unsigned char>(x)) ==
+                           std::tolower(static_cast<unsigned char>(y));
+                })) {
+                return v;
+            }
+        }
+        return {};
+    };
+    const auto uav_failure = [](int status,
+                                const std::string& cause,
+                                const std::string& detail,
+                                std::optional<bool> release) {
+        sbi_gen::UAVAuthFailure failure;
+        failure.error.status = status;
+        failure.error.title = status == 504 ? "Gateway Timeout" : "UAV Authentication Failure";
+        failure.error.detail = detail;
+        failure.error.cause = cause;
+        failure.uasResourceRelease = release;
+        sbi_core::http2::Response r;
+        r.status = status;
+        r.headers.emplace("content-type", "application/problem+json");
+        r.body = json(failure).dump();
+        return r;
+    };
     server.add_route(
         "POST",
         std::string(kAuthenticationApiRoot) + "/uav-authentications",
-        [&uav_auth_counter](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::UAVAuthInfo>(req, err);
-            if (!body.has_value()) {
-                return err;
+        [&uav_auth_counter,
+         &uss_client,
+         &uuaa_contexts,
+         &uss_routing,
+         self_base_url,
+         header_of,
+         uav_failure](const sbi_core::http2::Request& req) {
+            const auto content_type = header_of(req.headers, "content-type");
+            if (content_type.empty()) {
+                return sbi_core::http2::problem_response(
+                    400,
+                    "Invalid Service Request",
+                    "Content-Type header is required",
+                    "MANDATORY_IE_MISSING",
+                    {sbi_core::invalid_header("Content-Type", "missing")});
+            }
+            if (!sbi_core::multipart::is_multipart_related(content_type) &&
+                content_type.rfind("application/json", 0) != 0) {
+                return sbi_core::http2::problem_response(
+                    415, "Unsupported Media Type", content_type, std::nullopt);
+            }
+            auto in_msg = nef::uav::decode(content_type, req.body);
+            if (!in_msg.has_value()) {
+                return sbi_core::http2::problem_response(
+                    400, "Invalid Service Request", in_msg.error(), "MANDATORY_IE_INCORRECT");
+            }
+            sbi_gen::UAVAuthInfo_Nnef_Authentication info;
+            try {
+                info = in_msg->root.get<sbi_gen::UAVAuthInfo_Nnef_Authentication>();
+            } catch (const json::exception& e) {
+                return sbi_core::http2::problem_response(
+                    400, "Invalid Service Request", e.what(), sbi_core::http2::dto_error_cause(e));
             }
             uav_auth_counter->Add(1);
-            // Real, disclosed gap: this NEF has no real UAS-NF/USS backend to authenticate a UAV
-            // against (TS 23.256's own Uncrewed Aerial Systems authentication/authorization
-            // architecture is out of scope for this build) -- the real 403 UAVAuthFailure path
-            // (one of only two success/failure response bodies this operation's own YAML
-            // defines, unlike several other NEF gaps closed this project where an honest 501 was
-            // available; it is not here) is the honest response, not a fabricated 200 success.
-            sbi_gen::UAVAuthFailure failure;
-            failure.error.status = 403;
-            failure.error.title = "UAV Authentication Failure";
-            failure.error.detail =
-                "No real UAS-NF/USS authentication backend exists in this build (gpsi=" +
-                body->gpsi + ")";
-            return sbi_core::http2::Response::json(403, json(failure).dump());
+
+            const auto ongoing = uuaa_contexts.find(info.gpsi, info.serviceLevelId);
+            const auto uss = nef::uav::resolve_uss(
+                uss_routing,
+                info.authServerAddress,
+                ongoing.has_value() ? std::optional<std::string>(ongoing->uss_base_url)
+                                    : std::nullopt);
+            if (!uss.has_value()) {
+                return uav_failure(403,
+                                   "SERVICE_NOT_ALLOWED",
+                                   "no USS is configured for this UAV (authServerAddress " +
+                                       info.authServerAddress.value_or("absent") + ")",
+                                   std::nullopt);
+            }
+            nef::uav::Context ctx;
+            if (ongoing.has_value() && ongoing->uss_base_url == *uss) {
+                ctx = *ongoing;
+            } else {
+                ctx.notify_corr_id = sbi_core::generate_uuid_v4();
+                ctx.uss_base_url = *uss;
+                ctx.gpsi = info.gpsi;
+                ctx.service_level_id = info.serviceLevelId;
+            }
+            ctx.nf_type = info.nfType.value;
+            if (info.authNotificationURI.has_value()) {
+                ctx.consumer_notify_uri = info.authNotificationURI;
+            }
+
+            nef::uav::Message out_msg;
+            out_msg.root = json(nef::uav::to_uss_request(
+                info, self_base_url + "/nnef-callback/v1/uav-auth-notify", ctx.notify_corr_id));
+            out_msg.binary_parts = in_msg->binary_parts;
+            const auto encoded = nef::uav::encode(out_msg);
+            sbi_core::http2::ClientRequest uss_req;
+            uss_req.method = "POST";
+            uss_req.url = *uss + "/naf-auth/v1/request-auth";
+            uss_req.headers.emplace("content-type", encoded.content_type);
+            uss_req.body = encoded.body;
+            const auto uss_resp = uss_client.send(uss_req);
+            if (!uss_resp.has_value()) {
+                spdlog::warn("nef: USS {} did not answer UUAA for {}: {}",
+                             *uss,
+                             info.gpsi,
+                             uss_resp.error());
+                return uav_failure(504,
+                                   "PEER_NOT_RESPONDING",
+                                   "no response from the USS: " + uss_resp.error(),
+                                   std::nullopt);
+            }
+            if (uss_resp->status == 403) {
+                uuaa_contexts.erase(info.gpsi, info.serviceLevelId);
+                const auto problem = json::parse(uss_resp->body, nullptr, false);
+                std::optional<bool> release;
+                if (problem.is_object() && problem.contains("uasResRelInd") &&
+                    problem.at("uasResRelInd").is_boolean()) {
+                    release = problem.at("uasResRelInd").get<bool>();
+                }
+                return uav_failure(403,
+                                   "AUTHENTICATION_FAILURE",
+                                   "the USS rejected the UAV authentication",
+                                   release);
+            }
+            if (uss_resp->status != 200) {
+                return sbi_core::http2::problem_response(500,
+                                                         "Internal Server Error",
+                                                         "the USS answered HTTP " +
+                                                             std::to_string(uss_resp->status),
+                                                         "SYSTEM_FAILURE");
+            }
+            auto uss_msg =
+                nef::uav::decode(header_of(uss_resp->headers, "content-type"), uss_resp->body);
+            sbi_gen::UAVAuthResponse_Naf_Authentication uss_answer;
+            try {
+                if (!uss_msg.has_value()) {
+                    throw std::runtime_error(uss_msg.error());
+                }
+                uss_answer = uss_msg->root.get<sbi_gen::UAVAuthResponse_Naf_Authentication>();
+            } catch (const std::exception& e) {
+                return sbi_core::http2::problem_response(500,
+                                                         "Internal Server Error",
+                                                         std::string("malformed USS response: ") +
+                                                             e.what(),
+                                                         "SYSTEM_FAILURE");
+            }
+            const auto result = nef::uav::final_auth_result(uss_answer);
+            if (result.has_value() &&
+                *result != sbi_gen::AuthResult_Naf_Authentication::AUTH_SUCCESS) {
+                // TS 29.256 5.2.2.2.1 2b: a failed UAV authentication is a 403.
+                uuaa_contexts.erase(info.gpsi, info.serviceLevelId);
+                return uav_failure(403,
+                                   "AUTHENTICATION_FAILURE",
+                                   "the USS returned authResult " + *result,
+                                   std::nullopt);
+            }
+            ctx.authorized = result.has_value();
+            if (!uuaa_contexts.put(ctx)) {
+                return sbi_core::http2::problem_response(500,
+                                                         "Internal Server Error",
+                                                         "UUAA context store is full",
+                                                         "INSUFFICIENT_RESOURCES");
+            }
+            nef::uav::Message answer;
+            answer.root = json(nef::uav::to_consumer_response(
+                uss_answer,
+                info.gpsi,
+                info.serviceLevelId,
+                result.has_value() ? std::optional<std::string>(ctx.notify_corr_id)
+                                   : std::nullopt));
+            answer.binary_parts = uss_msg->binary_parts;
+            const auto out = nef::uav::encode(answer);
+            sbi_core::http2::Response resp;
+            resp.status = 200;
+            resp.headers.emplace("content-type", out.content_type);
+            resp.body = out.body;
+            return resp;
         });
+
+    // ADR-0798: the USS's reauthRevokeNotification callback (TS29255_Naf_Authentication.yaml,
+    // TS 29.255 4.2.2.3), relayed to the consumer as Nnef_Authentication_AuthNotify (TS 29.256
+    // 5.2.2.3.1) towards the authNotificationURI it gave. No token (TS 33.501 13.4.1.0).
+    server.add_route(
+        "POST",
+        "/nnef-callback/v1/uav-auth-notify",
+        [&uss_client, &uuaa_contexts, header_of](const sbi_core::http2::Request& req) {
+            const auto content_type = header_of(req.headers, "content-type");
+            auto in_msg = nef::uav::decode(content_type, req.body);
+            if (!in_msg.has_value()) {
+                return sbi_core::http2::problem_response(
+                    400, "Invalid Service Request", in_msg.error(), "MANDATORY_IE_INCORRECT");
+            }
+            sbi_gen::ReauthRevokeNotify notify;
+            try {
+                notify = in_msg->root.get<sbi_gen::ReauthRevokeNotify>();
+            } catch (const json::exception& e) {
+                return sbi_core::http2::problem_response(
+                    400, "Invalid Service Request", e.what(), sbi_core::http2::dto_error_cause(e));
+            }
+            auto ctx = notify.notifyCorrId.has_value()
+                           ? uuaa_contexts.find_by_corr(*notify.notifyCorrId)
+                           : uuaa_contexts.find(notify.gpsi, notify.serviceLevelId);
+            if (!ctx.has_value() || !ctx->authorized) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "no UUAA context for " + notify.gpsi, "CONTEXT_NOT_FOUND");
+            }
+            auto out = nef::uav::to_auth_notification(notify, ctx->notify_corr_id);
+            if (!out.has_value()) {
+                return sbi_core::http2::problem_response(400,
+                                                         "Invalid Service Request",
+                                                         "unsupported notifyType " +
+                                                             notify.notifyType.value,
+                                                         "MANDATORY_IE_INCORRECT");
+            }
+            if (!ctx->consumer_notify_uri.has_value()) {
+                return sbi_core::http2::problem_response(500,
+                                                         "Internal Server Error",
+                                                         "the consumer gave no authNotificationURI",
+                                                         "SYSTEM_FAILURE");
+            }
+            nef::uav::Message msg;
+            msg.root = json(*out);
+            msg.binary_parts = in_msg->binary_parts;
+            const auto encoded = nef::uav::encode(msg);
+            sbi_core::http2::ClientRequest notif;
+            notif.method = "POST";
+            notif.url = *ctx->consumer_notify_uri;
+            notif.headers.emplace("content-type", encoded.content_type);
+            notif.body = encoded.body;
+            const auto delivered = uss_client.send(notif);
+            if (!delivered.has_value() || delivered->status != 204) {
+                return sbi_core::http2::problem_response(500,
+                                                         "Internal Server Error",
+                                                         "the AuthNotify to the consumer failed",
+                                                         "SYSTEM_FAILURE");
+            }
+            if (out->notifType.value == sbi_gen::NotifType::REVOKE) {
+                // TS 29.256 5.2.2.3.1 step 2a: on revocation the NEF removes the UUAA context.
+                uuaa_contexts.erase(ctx->gpsi, ctx->service_level_id);
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
 
     // --- Nnef_ECSAddress (ADR-0208, gap-closure task #164, second NEF slice) ---
 
@@ -8638,7 +8906,8 @@ int main() {
             return resp;
         });
 
-    std::thread(run_nrf_lifecycle, nef_instance_id, nrf_base, profile_ipv4).detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, nef_instance_id, nrf_base, profile_ipv4);
 
     // ADR-0538 (REVIEW-5ae0ef1 SUS-02): the expiries the APIs make mandatory, swept on a timer.
     // A removed monitoring subscription's UDM ee-subscription is deleted there too; nothing else

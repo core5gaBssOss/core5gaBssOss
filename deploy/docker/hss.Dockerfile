@@ -82,6 +82,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /build
 COPY --from=builder /build/build/nfs/hss/hss /build/hss
 
-EXPOSE 7826/tcp 9499/tcp
+EXPOSE 7828/tcp 9500/tcp
 
 ENTRYPOINT ["/build/hss"]

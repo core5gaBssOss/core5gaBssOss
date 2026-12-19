@@ -13,10 +13,10 @@ spec:
     app.kubernetes.io/instance: {{ .Release.Name }}
   ports:
     - name: sbi
-      port: 7826
+      port: 7828
       targetPort: sbi
       protocol: TCP
     - name: metrics
-      port: 9499
+      port: 9500
       targetPort: metrics
       protocol: TCP

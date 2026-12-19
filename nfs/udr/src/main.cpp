@@ -673,6 +673,7 @@
 // docs/DECISIONS.md ADR-0077 -- no hardcoded DB URL/deployment literal in source, see
 // nf_config.hpp's own comment.
 #include "nf_config/nf_config.hpp"
+#include "nf_config/pg_pool.hpp"
 
 // TS29505_Subscription_Data's own types now live in TS26510_CommonData_grp.hpp -- see
 // nfs/chf/src/stores.hpp's own comment (ADR-0072).
@@ -1059,6 +1060,11 @@ int main() {
         nrf_base_url);
     const auto conninfo =
         nf_config::require<std::string>(config, "database_url", "UDR_DATABASE_URL");
+    // ADR-0800: one bounded PostgreSQL pool shared by every store, instead of one connection per
+    // store class (83 of them, all opened at start-up). Operator configuration, not code.
+    // Optional with a default of 8, so a config written before ADR-0800 still starts.
+    const auto db_pool_size =
+        nf_config::optional<std::size_t>(config, "db_pool_size", "UDR_DB_POOL_SIZE").value_or(8);
     // ADR-0382: mTLS identities (cert CN or dNSName SAN) admitted to the OAM provisioning API.
     const auto oam_provisioning_allowed_clients = nf_config::require<std::vector<std::string>>(
         config, "oam_provisioning_allowed_clients", "UDR_OAM_PROVISIONING_ALLOWED_CLIENTS");
@@ -1094,168 +1100,171 @@ int main() {
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
-    udr::AmfContextStore amf_contexts(conninfo);
+    // ADR-0800: opened here, before any store; fail-fast if PostgreSQL is unreachable.
+    nf_config::PgPool db_pool(conninfo, db_pool_size);
+    spdlog::info("udr: PostgreSQL pool of {} connections", db_pool.size());
+    udr::AmfContextStore amf_contexts(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0093).
-    udr::AmfNon3GppContextStore amf_non3gpp_contexts(conninfo);
-    udr::SmfRegistrationStore smf_registrations(conninfo);
-    udr::ProvisionedDataStore provisioned_data(conninfo);
-    udr::SubscriberProvisioningStore subscriber_provisioning(conninfo);
-    udr::SmPolicyDataStore sm_policy_data(conninfo);
-    udr::AuthenticationSubscriptionDataStore auth_subscription_data(conninfo);
-    udr::AuthenticationStatusStore auth_status(conninfo);
+    udr::AmfNon3GppContextStore amf_non3gpp_contexts(db_pool);
+    udr::SmfRegistrationStore smf_registrations(db_pool);
+    udr::ProvisionedDataStore provisioned_data(db_pool);
+    udr::SubscriberProvisioningStore subscriber_provisioning(db_pool);
+    udr::SmPolicyDataStore sm_policy_data(db_pool);
+    udr::AuthenticationSubscriptionDataStore auth_subscription_data(db_pool);
+    udr::AuthenticationStatusStore auth_status(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0212).
-    udr::IndividualAuthenticationStatusStore individual_auth_status(conninfo);
-    udr::AmPolicyDataStore am_policy_data(conninfo);
+    udr::IndividualAuthenticationStatusStore individual_auth_status(db_pool);
+    udr::AmPolicyDataStore am_policy_data(db_pool);
     // ADR-0253 (from ADR-0252's full-coverage audit): real application-data traffic-influence
     // family -- the one unrouted resource a real NEF/AF path depends on.
-    udr::TrafficInfluenceDataStore traffic_influence_data(conninfo);
-    udr::TrafficInfluenceSubStore traffic_influence_subs(conninfo, store_limits);
+    udr::TrafficInfluenceDataStore traffic_influence_data(db_pool);
+    udr::TrafficInfluenceSubStore traffic_influence_subs(db_pool, store_limits);
     // ADR-0254: the remaining real application-data resources. Five distinct tables, one shared
     // store class -- see stores.hpp for why that is not the rejected discriminator shape.
-    udr::KeyedJsonDocStore pfd_data(conninfo, "udr_pfd_data", "app_id");
-    udr::KeyedJsonDocStore bdt_policy_data(conninfo, "udr_bdt_policy_data", "bdt_policy_id");
-    udr::KeyedJsonDocStore iptv_config_data(conninfo, "udr_iptv_config_data", "configuration_id");
+    udr::KeyedJsonDocStore pfd_data(db_pool, "udr_pfd_data", "app_id");
+    udr::KeyedJsonDocStore bdt_policy_data(db_pool, "udr_bdt_policy_data", "bdt_policy_id");
+    udr::KeyedJsonDocStore iptv_config_data(db_pool, "udr_iptv_config_data", "configuration_id");
     udr::KeyedJsonDocStore service_param_data(
-        conninfo, "udr_service_param_data", "service_param_id");
+        db_pool, "udr_service_param_data", "service_param_id");
     udr::KeyedJsonDocStore application_data_subs(
-        conninfo, "udr_application_data_subs", "subs_id", store_limits);
+        db_pool, "udr_application_data_subs", "subs_id", store_limits);
     // ADR-0255: structured data for exposure. access-and-mobility-data and subs-to-notify are
     // single-key documents and reuse the same store class; session-management-data is keyed by
     // (ueId, pduSessionId) and therefore has its own.
-    udr::KeyedJsonDocStore exposure_am_data(conninfo, "udr_exposure_am_data", "ue_id");
+    udr::KeyedJsonDocStore exposure_am_data(db_pool, "udr_exposure_am_data", "ue_id");
     udr::KeyedJsonDocStore exposure_data_subs(
-        conninfo, "udr_exposure_data_subs", "sub_id", store_limits);
-    udr::ExposureSessionManagementDataStore exposure_sm_data(conninfo);
+        db_pool, "udr_exposure_data_subs", "sub_id", store_limits);
+    udr::ExposureSessionManagementDataStore exposure_sm_data(db_pool);
     // ADR-0256: the last of ADR-0252's UDR gap. AIoT data (both resources are seed-only for
     // writes -- the spec defines no create/replace/delete), data-restoration subscriptions, and
     // the service-specific authorization data document.
-    udr::AiotDeviceProfileDataStore aiot_device_profile_data(conninfo);
-    udr::AiotAfAuthorizationDataStore aiot_af_authorization_data(conninfo);
-    udr::DataRestorationSubscriptionStore data_restoration_subscriptions(conninfo);
+    udr::AiotDeviceProfileDataStore aiot_device_profile_data(db_pool);
+    udr::AiotAfAuthorizationDataStore aiot_af_authorization_data(db_pool);
+    udr::DataRestorationSubscriptionStore data_restoration_subscriptions(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0097).
-    udr::SmsfContext3gppStore smsf_3gpp_context(conninfo);
-    udr::SmsfNon3GppContextStore smsf_non3gpp_context(conninfo);
+    udr::SmsfContext3gppStore smsf_3gpp_context(db_pool);
+    udr::SmsfNon3GppContextStore smsf_non3gpp_context(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0098).
-    udr::IpSmGwContextStore ip_sm_gw_context(conninfo);
+    udr::IpSmGwContextStore ip_sm_gw_context(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0099).
-    udr::MessageWaitingDataStore mwd(conninfo);
+    udr::MessageWaitingDataStore mwd(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0100).
-    udr::RoamingInformationStore roaming_information(conninfo);
+    udr::RoamingInformationStore roaming_information(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0101).
-    udr::PeiInfoStore pei_info(conninfo);
+    udr::PeiInfoStore pei_info(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0102).
-    udr::CoverageRestrictionDataStore coverage_restriction_data(conninfo);
+    udr::CoverageRestrictionDataStore coverage_restriction_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0103).
-    udr::LcsPrivacyDataStore lcs_privacy_data(conninfo);
+    udr::LcsPrivacyDataStore lcs_privacy_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0104).
-    udr::LcsSubscriptionDataStore lcs_subscription_data(conninfo);
+    udr::LcsSubscriptionDataStore lcs_subscription_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0105).
-    udr::LcsMoDataStore lcs_mo_data(conninfo);
+    udr::LcsMoDataStore lcs_mo_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0107).
-    udr::PpDataStore pp_data(conninfo);
+    udr::PpDataStore pp_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0108).
-    udr::PpProfileDataStore pp_profile_data(conninfo);
+    udr::PpProfileDataStore pp_profile_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0109).
-    udr::PpDataEntryStore pp_data_entry(conninfo);
+    udr::PpDataEntryStore pp_data_entry(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0110).
-    udr::SharedDataStore shared_data(conninfo);
+    udr::SharedDataStore shared_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0111).
-    udr::OperatorSpecificDataStore operator_specific_data(conninfo);
+    udr::OperatorSpecificDataStore operator_specific_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0112).
-    udr::EeProfileDataStore ee_profile_data(conninfo);
+    udr::EeProfileDataStore ee_profile_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0113).
-    udr::UePolicySetStore ue_policy_set(conninfo);
+    udr::UePolicySetStore ue_policy_set(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0114).
-    udr::PolicyOperatorSpecificDataStore policy_operator_specific_data(conninfo);
+    udr::PolicyOperatorSpecificDataStore policy_operator_specific_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0115).
-    udr::SponsorConnectivityDataStore sponsor_connectivity_data(conninfo);
+    udr::SponsorConnectivityDataStore sponsor_connectivity_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0116).
-    udr::BdtDataStore bdt_data(conninfo);
+    udr::BdtDataStore bdt_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0213).
-    udr::UsageMonDataStore usage_mon_data(conninfo);
-    udr::PolicyDataSubsToNotifyStore policy_data_subs_to_notify(conninfo, store_limits);
+    udr::UsageMonDataStore usage_mon_data(db_pool);
+    udr::PolicyDataSubsToNotifyStore policy_data_subs_to_notify(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0117).
-    udr::PlmnUePolicySetStore plmn_ue_policy_set(conninfo);
+    udr::PlmnUePolicySetStore plmn_ue_policy_set(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0118).
-    udr::SlicePolicyDataStore slice_control_data(conninfo);
+    udr::SlicePolicyDataStore slice_control_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0119).
-    udr::GroupPolicyDataStore group_control_data(conninfo);
+    udr::GroupPolicyDataStore group_control_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0120).
-    udr::RoutingIdStore routing_ids(conninfo);
+    udr::RoutingIdStore routing_ids(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0164).
-    udr::NfGroupIdStore nf_group_ids(conninfo);
+    udr::NfGroupIdStore nf_group_ids(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0165).
-    udr::NiddAuthorizationDataStore nidd_authorization_data(conninfo);
+    udr::NiddAuthorizationDataStore nidd_authorization_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0121).
-    udr::NiddAuthorizationInfoStore nidd_authorization_info(conninfo);
+    udr::NiddAuthorizationInfoStore nidd_authorization_info(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0122).
-    udr::IdentityDataStore identity_data(conninfo);
+    udr::IdentityDataStore identity_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0123).
-    udr::OdbDataStore odb_data(conninfo);
+    udr::OdbDataStore odb_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0128).
-    udr::V2xDataStore v2x_data(conninfo);
+    udr::V2xDataStore v2x_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0129).
-    udr::ProseDataStore prose_data(conninfo);
+    udr::ProseDataStore prose_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0130).
-    udr::UcDataStore uc_data(conninfo);
+    udr::UcDataStore uc_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0131).
-    udr::TimeSyncDataStore time_sync_data(conninfo);
+    udr::TimeSyncDataStore time_sync_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0133).
-    udr::LocationDataStore location_data(conninfo);
+    udr::LocationDataStore location_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0134).
-    udr::A2xDataStore a2x_data(conninfo);
+    udr::A2xDataStore a2x_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0135).
-    udr::RangingSlPrivacyDataStore rangingsl_privacy_data(conninfo);
+    udr::RangingSlPrivacyDataStore rangingsl_privacy_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0136).
-    udr::RangingSlPosDataStore ranging_slpos_data(conninfo);
+    udr::RangingSlPosDataStore ranging_slpos_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0137).
-    udr::MbsDataStore mbs_data(conninfo);
+    udr::MbsDataStore mbs_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0139).
-    udr::ServiceSpecificAuthorizationInfoStore service_specific_authorization_info(conninfo);
+    udr::ServiceSpecificAuthorizationInfoStore service_specific_authorization_info(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0140).
-    udr::GroupIdentifiersStore group_identifiers(conninfo);
+    udr::GroupIdentifiersStore group_identifiers(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0141).
-    udr::NssaiAckDataStore nssai_ack_data(conninfo);
+    udr::NssaiAckDataStore nssai_ack_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0142).
-    udr::CagAckDataStore cag_ack_data(conninfo);
+    udr::CagAckDataStore cag_ack_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0143).
-    udr::SorDataStore sor_data(conninfo);
-    udr::UpuDataStore upu_data(conninfo);
+    udr::SorDataStore sor_data(db_pool);
+    udr::UpuDataStore upu_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0144).
-    udr::FiveGVnGroupStore five_g_vn_groups(conninfo);
+    udr::FiveGVnGroupStore five_g_vn_groups(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0145).
-    udr::MbsGroupMembershipStore mbs_group_membership(conninfo);
+    udr::MbsGroupMembershipStore mbs_group_membership(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0169).
-    udr::FiveGVnGroupPpProfileDataStore five_g_vn_group_pp_profile_data(conninfo);
-    udr::MbsGroupPpProfileDataStore mbs_group_pp_profile_data(conninfo);
+    udr::FiveGVnGroupPpProfileDataStore five_g_vn_group_pp_profile_data(db_pool);
+    udr::MbsGroupPpProfileDataStore mbs_group_pp_profile_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0170).
-    udr::NfGroupIdSubscriptionStore nf_group_id_subscriptions(conninfo, store_limits);
+    udr::NfGroupIdSubscriptionStore nf_group_id_subscriptions(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0182).
-    udr::MbsSessionPolicyDataStore mbs_session_pol_data(conninfo);
+    udr::MbsSessionPolicyDataStore mbs_session_pol_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0146).
-    udr::GroupEeProfileDataStore group_ee_profile_data(conninfo);
+    udr::GroupEeProfileDataStore group_ee_profile_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0148).
-    udr::EeSubscriptionsStore ee_subscriptions(conninfo, store_limits);
+    udr::EeSubscriptionsStore ee_subscriptions(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0149).
-    udr::SubsToNotifyStore subs_to_notify(conninfo, store_limits);
+    udr::SubsToNotifyStore subs_to_notify(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0151).
-    udr::SdmSubscriptionsStore sdm_subscriptions(conninfo, store_limits);
+    udr::SdmSubscriptionsStore sdm_subscriptions(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0152).
-    udr::EeAmfSubscriptionInfoStore ee_amf_subscription_info(conninfo, store_limits);
+    udr::EeAmfSubscriptionInfoStore ee_amf_subscription_info(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0153).
-    udr::EeSmfSubscriptionInfoStore ee_smf_subscription_info(conninfo, store_limits);
+    udr::EeSmfSubscriptionInfoStore ee_smf_subscription_info(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0154).
-    udr::EeHssSubscriptionInfoStore ee_hss_subscription_info(conninfo, store_limits);
+    udr::EeHssSubscriptionInfoStore ee_hss_subscription_info(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0155).
-    udr::SdmHssSubscriptionInfoStore sdm_hss_subscription_info(conninfo, store_limits);
+    udr::SdmHssSubscriptionInfoStore sdm_hss_subscription_info(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0156).
-    udr::GroupEeSubscriptionsStore group_ee_subscriptions(conninfo, store_limits);
+    udr::GroupEeSubscriptionsStore group_ee_subscriptions(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0157).
-    udr::GroupAmfSubscriptionInfoStore group_amf_subscription_info(conninfo, store_limits);
+    udr::GroupAmfSubscriptionInfoStore group_amf_subscription_info(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0158).
-    udr::GroupSmfSubscriptionInfoStore group_smf_subscription_info(conninfo, store_limits);
+    udr::GroupSmfSubscriptionInfoStore group_smf_subscription_info(db_pool, store_limits);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0159).
-    udr::GroupHssSubscriptionInfoStore group_hss_subscription_info(conninfo, store_limits);
+    udr::GroupHssSubscriptionInfoStore group_hss_subscription_info(db_pool, store_limits);
     // ADR-0564: deletes the UDR-owned subscriptions whose confirmed expiry has passed (TS 29.504
     // 5.2.2.6.2: the subscription then "becomes invalid"). Declared after the stores, so it stops
     // first. Its connection opens here, so a database that cannot be reached fails the start the
@@ -1277,7 +1286,7 @@ int main() {
         }
     });
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0162).
-    udr::PdtqDataStore pdtq_data(conninfo);
+    udr::PdtqDataStore pdtq_data(db_pool);
 
     // Real seed data (ADR-0069, gap-closure Tier 1b) -- the real provisioned-data group is
     // GET-only per spec (no create/update operation exists at all, see schema.postgres.sql's own

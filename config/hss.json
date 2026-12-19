@@ -1,10 +1,10 @@
 {
-  "port": 7826,
+  "port": 7828,
   "sbi_bind_address": "0.0.0.0",
   "advertised_ipv4": "127.0.0.1",
-  "metrics_bind_address": "0.0.0.0:9499",
+  "metrics_bind_address": "0.0.0.0:9500",
   "nrf_base_url": "https://127.0.0.1:7777",
-  "self_base_url": "https://127.0.0.1:7826",
+  "self_base_url": "https://127.0.0.1:7828",
   "oauth2_required": true,
   "store_max_entries": 10000,
   "store_max_entries_per_consumer": 1000,

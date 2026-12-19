@@ -22,7 +22,7 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       # No Kubernetes service-link variables: they are named <SERVICE>_PORT etc., the same names
-      # as nf_config's <SERVICE>_<KEY> overrides, so e.g. HSS_PORT=tcp://10.96.0.12:7826 would
+      # as nf_config's <SERVICE>_<KEY> overrides, so e.g. HSS_PORT=tcp://10.96.0.12:7828 would
       # replace the NF's own port setting.
       enableServiceLinks: false
       containers:
@@ -31,10 +31,10 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: sbi
-              containerPort: 7826
+              containerPort: 7828
               protocol: TCP
             - name: metrics
-              containerPort: 9499
+              containerPort: 9500
               protocol: TCP
           volumeMounts:
             # ADR-0453 in Helm: the image holds only the binary.

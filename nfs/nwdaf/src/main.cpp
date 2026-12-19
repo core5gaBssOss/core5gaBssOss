@@ -108,6 +108,7 @@
 #include <netdb.h>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -838,7 +839,11 @@ namespace {
 std::atomic<bool> g_registered_with_nrf{false};
 } // namespace
 
-void run_nrf_lifecycle(const std::string& instance_id,
+// The thread is a std::jthread that main() stops and joins before it returns, as the UDR's
+// (ADR-0757): detached, it could still be inside OpenSSL while the exit handlers freed OpenSSL's
+// locks.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& instance_id,
                        const std::string& nrf_base,
                        const std::string& advertised_ipv4,
                        unsigned short port,
@@ -858,7 +863,9 @@ void run_nrf_lifecycle(const std::string& instance_id,
         if (http_client.send(probe).has_value()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
     }
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
     // NRF issues one (after NFRegister, TS 33.501 13.4.1.1.2) requests go without.
@@ -898,7 +905,7 @@ void run_nrf_lifecycle(const std::string& instance_id,
                  {json{{"ipv4Address", resolved_ipv4}, {"transport", "TCP"}, {"port", port}}})}});
     }
     profile["nfServices"] = services;
-    while (true) {
+    while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + instance_id;
@@ -916,7 +923,9 @@ void run_nrf_lifecycle(const std::string& instance_id,
             break;
         }
         spdlog::warn("nwdaf: NRF registration attempt failed, retrying in 5s");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
     sbi_core::nrf::run_heartbeats(http_client,
@@ -925,7 +934,8 @@ void run_nrf_lifecycle(const std::string& instance_id,
                                    .profile = profile,
                                    .log_name = "nwdaf",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(heartbeat_seconds / 2));
+                                  std::chrono::seconds(heartbeat_seconds / 2),
+                                  stop);
 }
 
 } // namespace
@@ -3070,15 +3080,15 @@ int main() {
     if (is_mtlf) {
         nwdaf_info.update(mtlf.nrf_profile_info());
     }
-    std::thread(run_nrf_lifecycle,
-                instance_id,
-                nrf_base,
-                advertised_ipv4,
-                port,
-                heartbeat_seconds,
-                nwdaf_info,
-                service_names)
-        .detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    std::jthread nrf_lifecycle(run_nrf_lifecycle,
+                               instance_id,
+                               nrf_base,
+                               advertised_ipv4,
+                               port,
+                               heartbeat_seconds,
+                               nwdaf_info,
+                               service_names);
     // ADR-0369: the AnLF's ML-model subscription holder, and the MTLF's training loop.
     std::thread ml_thread([&] {
         if (ml) {

@@ -26,10 +26,12 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <csignal>
 #include <cstdint>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <sys/wait.h>
 #include <thread>
 #include <vector>
 
@@ -575,4 +577,175 @@ TEST(SmfDlDataPaging, AnReleaseBuffersAndADownlinkDataReportPagesTheUe) {
     EXPECT_EQ(updated.value("upCnxState", ""), "ACTIVATING");
     EXPECT_EQ(updated.value("n2SmInfoType", ""), "PDU_RES_SETUP_REQ");
     EXPECT_EQ(part_bytes(*parts, "n2SmInfo"), paging_n2);
+}
+
+// ADR-0789: a Downlink Data Report runs on the SMF's DL report queue, which main() joins when it
+// returns after SIGTERM; it no longer runs on a detached thread. The stand-in AMF holds its 202 for
+// 4 s, and SIGTERM goes to the SMF as soon as the AMF has the N1N2MessageTransfer. The SMF must
+// still be running when the AMF answers (its worker was joined, not abandoned), and then exit
+// normally with status 0. A detached thread let the SMF exit in about a second, with the request
+// still open.
+TEST(SmfDlDataPaging, SigtermWaitsForTheDownlinkDataReportInFlightAndExitsCleanly) {
+    constexpr auto kAmfHold = 4s;
+    std::atomic<bool> amf_received{false};
+    std::atomic<bool> amf_answered{false};
+
+    boost::asio::io_context amf_ioc;
+    sbi_core::http2::Server amf(amf_ioc, "127.0.0.1", 7778, test_tls());
+    amf.add_route(
+        "POST",
+        "/namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages",
+        [&](const sbi_core::http2::Request& req) {
+            json data;
+            if (const auto ct = req.headers.find("content-type"); ct != req.headers.end()) {
+                if (auto parts = sbi_core::multipart::parse(ct->second, req.body);
+                    parts.has_value()) {
+                    for (const auto& part : *parts) {
+                        if (part.content_type == "application/json") {
+                            data = json::parse(part.body, nullptr, false);
+                        }
+                    }
+                }
+            }
+            const bool paging = !data.contains("n1MessageContainer");
+            if (paging) {
+                amf_received = true;
+                std::this_thread::sleep_for(kAmfHold);
+                amf_answered = true;
+            }
+            sbi_core::http2::Response resp;
+            resp.status = paging ? 202 : 200;
+            resp.headers.emplace("content-type", "application/json");
+            resp.body =
+                json{{"cause", paging ? "ATTEMPTING_TO_REACH_UE" : "N1_N2_TRANSFER_INITIATED"}}
+                    .dump();
+            return resp;
+        });
+    amf.start();
+    IoContextThread amf_thread(amf_ioc);
+
+    ScriptedUpf upf;
+
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
+    std::this_thread::sleep_for(200ms);
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000064f1", "AMF");
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000066f0", "UPF");
+    nf_test::SpawnedProcess smf(SMF_PATH);
+    ASSERT_GT(smf.pid(), 0) << "failed to fork smf";
+    nf_test::SpawnedProcess pcf(PCF_PATH);
+    ASSERT_GT(pcf.pid(), 0) << "failed to fork pcf";
+
+    sbi_core::http2::Client client(test_tls());
+    ASSERT_TRUE(eventually(
+        [&] {
+            sbi_core::http2::ClientRequest probe;
+            probe.method = "GET";
+            probe.url =
+                "https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts/nonexistent/retrieve";
+            return client.send(probe).has_value();
+        },
+        10000ms))
+        << "smf never became reachable";
+    {
+        sbi_core::http2::ClientRequest probe;
+        probe.method = "GET";
+        probe.url = "https://127.0.0.1:7783/npcf-am-policy-control/v1/policies/nonexistent";
+        ASSERT_TRUE(nf_test::wait_until_ready([&] { return client.send(probe).has_value(); },
+                                              std::chrono::seconds(5)))
+            << "pcf never became reachable";
+    }
+    const std::string token = fetch_smf_token();
+    ASSERT_FALSE(token.empty());
+    const std::string api = "https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts";
+
+    // The same PDU session as the test above, then 4.2.6's deactivation (buffering on).
+    std::string ref;
+    for (int attempt = 0; attempt < 60 && ref.empty(); ++attempt) {
+        const auto pdu_session_id = 5;
+        sbi_core::multipart::Part json_part;
+        json_part.content_type = "application/json";
+        json_part.body =
+            json{
+                {"servingNfId", "00000000-0000-4000-8000-0000000000aa"},
+                {"servingNetwork", json{{"mcc", "999"}, {"mnc", "70"}}},
+                {"anType", "3GPP_ACCESS"},
+                {"smContextStatusUri", "https://example.com/sm-status"},
+                {"supi", "imsi-999700000000661"},
+                {"pduSessionId", pdu_session_id},
+                {"dnn", "internet"},
+                {"sNssai", json{{"sst", 1}}},
+                {"n1SmMsg", json{{"contentId", "n1SmMsg"}}},
+            }
+                .dump();
+        sbi_core::multipart::Part n1_part;
+        n1_part.content_type = "application/vnd.3gpp.5gnas";
+        n1_part.content_id = "n1SmMsg";
+        const std::vector<std::uint8_t> establishment_request{
+            0x2E, static_cast<std::uint8_t>(pdu_session_id), 0x01, 0xC1};
+        n1_part.body.assign(establishment_request.begin(), establishment_request.end());
+        const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
+        sbi_core::http2::ClientRequest create;
+        create.method = "POST";
+        create.url = api;
+        create.headers.emplace("content-type", encoded.content_type_header);
+        create.headers.emplace("authorization", "Bearer " + token);
+        create.body = encoded.body;
+        const auto resp = client.send(create);
+        if (resp.has_value() && resp->status == 201 && upf.cp_seid().has_value()) {
+            const auto loc = resp->headers.find("location");
+            if (loc != resp->headers.end()) {
+                ref = loc->second.substr(loc->second.rfind('/') + 1);
+            }
+        }
+        if (ref.empty()) {
+            std::this_thread::sleep_for(250ms);
+        }
+    }
+    ASSERT_FALSE(ref.empty()) << "no PDU session got an N4 session from the scripted UPF";
+    const auto cp_seid = upf.cp_seid();
+    ASSERT_TRUE(cp_seid.has_value());
+    {
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = api + "/" + ref + "/modify";
+        req.headers.emplace("content-type", "application/json");
+        req.headers.emplace("authorization", "Bearer " + token);
+        req.body = json{{"upCnxState", "DEACTIVATED"}}.dump();
+        const auto deactivated = client.send(req);
+        ASSERT_TRUE(deactivated.has_value());
+        ASSERT_EQ(deactivated->status, 200) << deactivated->body;
+    }
+
+    // 4.2.3.3 steps 2a-3a, with the AMF holding its answer.
+    upf.send_downlink_data_report(*cp_seid);
+    ASSERT_TRUE(eventually([&] { return amf_received.load(); }))
+        << "no N1N2MessageTransfer after the Downlink Data Report (step 3a)";
+    ASSERT_FALSE(amf_answered.load());
+
+    const auto sigterm_at = std::chrono::steady_clock::now();
+    ASSERT_EQ(kill(smf.pid(), SIGTERM), 0);
+    const auto deadline = sigterm_at + kAmfHold + nf_test::readiness_timeout(5s);
+    bool exited = false;
+    bool answered_before_exit = false;
+    while (std::chrono::steady_clock::now() < deadline) {
+        const bool answered = amf_answered.load();
+        siginfo_t info{};
+        // WNOWAIT: only look; wait_for_exit() below reaps it and reads the status.
+        if (waitid(P_PID, static_cast<id_t>(smf.pid()), &info, WEXITED | WNOHANG | WNOWAIT) == 0 &&
+            info.si_pid == smf.pid()) {
+            exited = true;
+            answered_before_exit = answered;
+            break;
+        }
+        std::this_thread::sleep_for(20ms);
+    }
+    ASSERT_TRUE(exited) << "smf still running after SIGTERM";
+    EXPECT_TRUE(answered_before_exit)
+        << "smf exited while its N1N2MessageTransfer was still open: the Downlink Data Report "
+           "worker was not joined";
+    const int status = smf.wait_for_exit();
+    ASSERT_TRUE(WIFEXITED(status)) << "smf did not exit normally (signal "
+                                   << (WIFSIGNALED(status) ? WTERMSIG(status) : 0) << ")";
+    EXPECT_EQ(WEXITSTATUS(status), 0);
 }

@@ -21,7 +21,7 @@ namespace {
 using nlohmann::json;
 namespace http2 = sbi_core::http2;
 
-constexpr const char* kHss = "https://127.0.0.1:7826";
+constexpr const char* kHss = "https://127.0.0.1:7828";
 // config/hss.json: subscriber 1 has PGW data, an IMEI, an MME and an MSC/VLR registered, and MTC
 // provider mtc-provider-1 allowed; subscriber 2 has none of them.
 constexpr const char* kImsi1 = "999700000000101";
@@ -47,7 +47,7 @@ protected:
         ASSERT_GT(nrf_.pid(), 0) << "failed to fork nrf";
         ASSERT_GT(hss_.pid(), 0) << "failed to fork hss";
         ASSERT_TRUE(nf_test::wait_tcp_listening(7777)) << "nrf not listening";
-        ASSERT_TRUE(nf_test::wait_tcp_listening(7826)) << "hss not listening";
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7828)) << "hss not listening";
         nf_test::attach_test_tokens(client_);
         // The HSS answers before its NFRegister lands, and the NRF issues no nhss-* token until
         // then: wait for the first authorized answer.

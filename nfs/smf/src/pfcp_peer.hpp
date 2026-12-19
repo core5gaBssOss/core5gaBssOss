@@ -63,6 +63,11 @@ public:
     explicit PfcpPeer(std::uint32_t first_sequence_number);
     ~PfcpPeer();
 
+    // Stops and joins the receive thread: no handler runs after it returns. Idempotent; call it
+    // from the thread that owns this peer. ADR-0789: main() calls it after closing the queues the
+    // session-report handler feeds, so the handler cannot enqueue into a destroyed queue.
+    void stop();
+
     // TS 29.244 7.2.2: the PFCP header carries a 3-octet Sequence Number.
     static constexpr std::uint32_t kMaxSequenceNumber = 0xFFFFFF;
 

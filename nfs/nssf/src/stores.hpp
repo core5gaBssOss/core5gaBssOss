@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <expected>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -19,6 +20,12 @@
 
 namespace nssf {
 
+// Why NssaiAvailabilityStore::patch failed (ADR-0802): the two answer differently on the wire.
+enum class PatchFailure {
+    NotFound,   // no resource for the nfId: 404 RESOURCE_NOT_FOUND (TS 29.531 table 6.2.7.3-1)
+    Unappliable // the RFC 6902 patch cannot be applied to it: 400 INVALID_MSG_FORMAT
+};
+
 // Backs Nnssf_NSSAIAvailability's `/nssai-availability/{nfId}` resource (NSSAIAvailabilityPut/
 // Patch/Delete). Keyed by the NF service consumer's own nfId (an AMF, per the real spec's own
 // summary text on all three operations). Value is the raw submitted `NssaiAvailabilityInfo`
@@ -29,8 +36,10 @@ class NssaiAvailabilityStore {
 public:
     void put(const std::string& nf_id, nlohmann::json info);
     std::optional<nlohmann::json> get(const std::string& nf_id);
-    // Returns the patched value, or nullopt if nf_id doesn't exist or the patch itself throws.
-    std::optional<nlohmann::json> patch(const std::string& nf_id, const nlohmann::json& patch_ops);
+    // Returns the patched value, or why it could not be patched. An unappliable patch leaves the
+    // stored value unchanged.
+    std::expected<nlohmann::json, PatchFailure> patch(const std::string& nf_id,
+                                                      const nlohmann::json& patch_ops);
     bool remove(const std::string& nf_id);
     // Every stored NssaiAvailabilityInfo: NSSelectionGet checks the per-TA S-NSSAI support in
     // them (ADR-0640).

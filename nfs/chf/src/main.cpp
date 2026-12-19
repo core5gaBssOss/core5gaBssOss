@@ -127,6 +127,7 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <thread>
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded DB URL/deployment literal in source. This turn only
@@ -161,6 +162,7 @@
 #include "ss7_core/m3ua_dictionary.hpp"
 #include "stores.hpp"
 #include "unit_pooling.hpp"
+#include "usage_settlement.hpp"
 
 namespace {
 
@@ -321,7 +323,11 @@ chf::DorisOptions chf_doris_options(const nlohmann::json& config) {
 
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as every other
 // NF's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019).
-void run_nrf_lifecycle(const std::string& chf_instance_id,
+// The thread is a std::jthread that main() stops and joins before it returns, as the UDR's
+// (ADR-0757): detached, it could still be inside OpenSSL while the exit handlers freed OpenSSL's
+// locks.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& chf_instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4) {
     sbi_core::http2::TlsConfig client_tls{
@@ -338,7 +344,9 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
         if (http_client.send(probe).has_value()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
     }
 
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
@@ -355,7 +363,7 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
         {"heartBeatTimer", kHeartbeatSeconds},
     };
 
-    while (true) {
+    while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + chf_instance_id;
@@ -373,7 +381,9 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
             break;
         }
         spdlog::warn("chf: NRF registration attempt failed, retrying in 5s");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
 
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
@@ -383,7 +393,8 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
                                    .profile = profile,
                                    .log_name = "chf",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(kHeartbeatSeconds / 2));
+                                  std::chrono::seconds(kHeartbeatSeconds / 2),
+                                  stop);
 }
 
 // ADR-0446 (increment 1, step 3): keeps `chf::CatalogSnapshot` warm. Own dedicated
@@ -394,18 +405,26 @@ void run_nrf_lifecycle(const std::string& chf_instance_id,
 // thread has already had a head start fetching) and then on a bounded interval forever -- "a
 // bounded refresh strategy" per ADR-0445's own plan, not an invented push/version-diff mechanism
 // (no TM Forum Hub notification exists to build one against, see ADR-0446).
-void run_catalog_snapshot_refresh(chf::CatalogSnapshot& snapshot, int interval_seconds) {
+//
+// ADR-0786: ends on a stop request instead of looping forever, so main() can join it before the
+// exit handlers clean OpenSSL up (the race ADR-0757 found in the UDR). A refresh in flight
+// completes.
+void run_catalog_snapshot_refresh(const std::stop_token& stop,
+                                  chf::CatalogSnapshot& snapshot,
+                                  int interval_seconds) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/chf/cert.pem",
         .key_path = CERTS_DIR "/chf/key.pem",
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     sbi_core::http2::Client refresh_client(std::move(client_tls));
-    while (true) {
+    while (!stop.stop_requested()) {
         if (snapshot.refresh(refresh_client)) {
             spdlog::info("chf: catalog snapshot refreshed (generation={})", snapshot.generation());
         }
-        std::this_thread::sleep_for(std::chrono::seconds(interval_seconds));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(interval_seconds))) {
+            return;
+        }
     }
 }
 
@@ -522,6 +541,23 @@ int main() {
     }
     nf_config::RedisRouter& redis = *chf_redis_router_opt;
     chf::ChargingDataStore charging_data_store(redis);
+    // ADR-0804 (ADR-0793 option B, stage 2): what Release settles on. Flips together with the
+    // SMF/UPF `usage_reporting_mode` (ADR-0803): "cumulative" pairs with "release_figure",
+    // "since_last_report" with "sum_of_intervals". See usage_settlement.hpp.
+    const auto usage_settlement_mode_value =
+        nf_config::optional<std::string>(
+            config, "usage_settlement_mode", "CHF_USAGE_SETTLEMENT_MODE")
+            .value_or("release_figure");
+    const auto parsed_usage_settlement_mode =
+        chf::parse_usage_settlement_mode(usage_settlement_mode_value);
+    if (!parsed_usage_settlement_mode.has_value()) {
+        nf_config::fatal("chf: usage_settlement_mode must be \"release_figure\" or "
+                         "\"sum_of_intervals\", got \"" +
+                         usage_settlement_mode_value + "\"");
+    }
+    const chf::UsageSettlementMode usage_settlement_mode = *parsed_usage_settlement_mode;
+    chf::UsageIntervalLedger usage_ledger(redis);
+    spdlog::info("chf: usage_settlement_mode = {} (ADR-0804)", usage_settlement_mode_value);
     chf::IdempotencyStore idempotency_store(
         redis,
         idempotency_key_ttl_seconds,
@@ -552,18 +588,21 @@ int main() {
     const auto cdr_archive_dir = config.contains("cdr_archive_dir")
                                      ? config.at("cdr_archive_dir").get<std::string>()
                                      : std::string("/var/lib/chf/cdr-archive");
+    // ADR-0786: declared after cdr_writer, so main()'s return stops and joins it before cdr_writer
+    // is destroyed. Detached, it could wake during teardown and call into a destroyed cdr_writer.
+    std::jthread cdr_retention;
     if (cdr_retention_days > 0) {
         spdlog::info("chf: CDR retention active -- archiving rows older than {} day(s) to {}",
                      cdr_retention_days,
                      cdr_archive_dir);
-        std::thread([&cdr_writer, cdr_retention_days, cdr_archive_dir] {
-            // Hourly. A retention sweep is not time-critical -- a row living an extra hour past
-            // its window is a non-event, while a tight loop against the CDR store is not.
-            while (true) {
-                std::this_thread::sleep_for(std::chrono::hours(1));
-                cdr_writer.apply_retention(cdr_retention_days, cdr_archive_dir);
-            }
-        }).detach();
+        cdr_retention = std::jthread(
+            [&cdr_writer, cdr_retention_days, cdr_archive_dir](const std::stop_token& stop) {
+                // Hourly. A retention sweep is not time-critical -- a row living an extra hour past
+                // its window is a non-event, while a tight loop against the CDR store is not.
+                while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::hours(1))) {
+                    cdr_writer.apply_retention(cdr_retention_days, cdr_archive_dir);
+                }
+            });
     }
     // Architecture-bonded rule: a persistence failure must terminate the process, never run
     // degraded (this is the exact bug -- a disconnected CDR store silently dropping writes -- the
@@ -1344,6 +1383,8 @@ int main() {
          &rating_decision_store,
          &ai_quota_sizer,
          &quota_feature_store,
+         &usage_ledger,
+         usage_settlement_mode,
          &chf_instance_id](const sbi_core::http2::Request& req) {
             // TS 33.128 clause 7.19.3.1: the CHF "receives a ChargingDataRequest over the Nchf
             // interface for a target" (ADR-0488).
@@ -1405,6 +1446,24 @@ int main() {
                 }
             }
 
+            // ADR-0804: in sum_of_intervals mode this Update's interval joins the session's running
+            // sum, once per invocationSequenceNumber. A retransmission (the SMF resends a timed-out
+            // Update with the same number and retransmissionIndicator=true; v0.3.2 saw 1,526) is
+            // not added again, and does not shift the quota-feature history a second time either.
+            bool interval_is_new = true;
+            if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
+                interval_is_new = usage_ledger.add_interval(
+                    ref, body->invocationSequenceNumber, chf::sum_used_units(*body));
+                if (!interval_is_new) {
+                    spdlog::info("chf: Update for ChargingDataRef={} repeats "
+                                 "invocationSequenceNumber={} (retransmissionIndicator={}) -- its "
+                                 "usage is already in the session's sum and is not added again",
+                                 ref,
+                                 body->invocationSequenceNumber,
+                                 body->retransmissionIndicator.value_or(false));
+                }
+            }
+
             sbi_gen::ChargingDataResponse_Nchf_ConvergedCharging response{};
             response.invocationTimeStamp =
                 sbi_core::format_rfc3339(std::chrono::system_clock::now());
@@ -1439,7 +1498,7 @@ int main() {
                         body->invocationSequenceNumber,
                         usage,
                         &ai_quota_sizer,
-                        &quota_feature_store,
+                        interval_is_new ? &quota_feature_store : nullptr,
                         sbi_core::parse_rfc3339_to_time_t(body->invocationTimeStamp),
                         // ADR-0303: the request's own attributes, so an offering scoped to a
                         // slice, a UPF, a DNN or a visited PLMN can be matched or skipped.
@@ -1497,6 +1556,8 @@ int main() {
          &balance_client,
          &cdr_writer,
          &cdr_sequence_gap_counter,
+         &usage_ledger,
+         usage_settlement_mode,
          &chf_instance_id](const sbi_core::http2::Request& req) {
             // TS 33.128 clause 7.19.3.1: the CHF "receives a ChargingDataRequest over the Nchf
             // interface for a target" (ADR-0488).
@@ -1550,24 +1611,16 @@ int main() {
                     404, "Not Found", "No active charging data resource " + ref, std::nullopt);
             }
             // ADR-0297: what the consumer actually reported used, summed across every
-            // usedUnitContainer of every rating group in this Release -- the real TS 32.291 figure
-            // that was previously decoded, written to the CDR, and then ignored when charging.
-            double used_volume = 0.0;
-            double used_service_units = 0.0;
-            double used_time = 0.0; // ADR-0304: usedUnitContainer's own `time`, in seconds
-            if (body->multipleUnitUsage.has_value()) {
-                for (const auto& usage : *body->multipleUnitUsage) {
-                    if (!usage.usedUnitContainer.has_value()) {
-                        continue;
-                    }
-                    for (const auto& container : *usage.usedUnitContainer) {
-                        used_volume += static_cast<double>(container.totalVolume.value_or(0));
-                        used_service_units +=
-                            static_cast<double>(container.serviceSpecificUnits.value_or(0));
-                        used_time += static_cast<double>(container.time.value_or(0));
-                    }
-                }
-            }
+            // usedUnitContainer of every rating group -- the real TS 32.291 figure that was
+            // previously decoded, written to the CDR, and then ignored when charging.
+            // ADR-0804: in release_figure mode (the default) that is this Release's figure alone;
+            // in sum_of_intervals mode it is every Update's interval plus this Release's, each
+            // invocationSequenceNumber counted once.
+            const auto settled =
+                chf::settlement_units(usage_settlement_mode, usage_ledger, ref, *body);
+            double used_volume = static_cast<double>(settled.volume);
+            double used_service_units = static_cast<double>(settled.service_units);
+            double used_time = static_cast<double>(settled.time); // ADR-0304, in seconds
             // ADR-0330: unit pooling. When the operator declared an exchange rate on the price
             // this session was sold under, voice seconds and service units are converted into
             // their octet equivalent and drawn against the single volume allowance -- which is
@@ -1622,6 +1675,9 @@ int main() {
                                                  amount_to_debit,
                                                  "Nchf_ConvergedCharging_Release " + ref,
                                                  ref);
+            }
+            if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
+                usage_ledger.erase(ref); // settled: the sum is not needed again (ADR-0804)
             }
 
             // P4.4/ADR-0058: a real, final CDR row for this session -- reserved_cost here is the
@@ -1988,11 +2044,14 @@ int main() {
             return resp;
         });
 
-    std::thread(run_nrf_lifecycle, chf_instance_id, nrf_base_url, profile_ipv4).detach();
-    std::thread(run_catalog_snapshot_refresh,
-                std::ref(catalog_snapshot),
-                static_cast<int>(catalog_snapshot_refresh_interval_seconds))
-        .detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, chf_instance_id, nrf_base_url, profile_ipv4);
+    // ADR-0786: joined (after a stop request) when main() returns, before catalog_snapshot goes and
+    // before the exit handlers run.
+    std::jthread catalog_snapshot_refresh(
+        run_catalog_snapshot_refresh,
+        std::ref(catalog_snapshot),
+        static_cast<int>(catalog_snapshot_refresh_interval_seconds));
 
     server.start();
     spdlog::info("chf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

@@ -271,7 +271,7 @@
     "discovers peers (Nnrf_NFDiscovery) and fetches OAuth2 tokens",
     "(Nnrf_AccessToken, ES256-signed JWT verified per request).",
     "SCP: Nscp_EventExposure served; indirect routing is not on the",
-    "wired path today. SEPP: N32-c/N32-f with TLS (no PRINS).",
+    "wired path today. SEPP: N32-c/N32-f supports TLS and PRINS.",
     "AKMA: AAnF built. NSSAA: not built.",
     "",
     "Also wired in code, not drawn (no clear route in this layout):",
@@ -1792,7 +1792,8 @@
    ],
    "glyph": "api",
    "color": "#7c3aed",
-   "planned": true
+   "chip": "4 APIs",
+   "source": "nfs/capif"
   },
   {
    "id": "pin",
@@ -2319,7 +2320,7 @@
    "from_off": -14,
    "to_side": "right",
    "label": [
-    "N81 · Nnsacf_NSAC"
+    "N81 · Nnsacf_NSAC · TS 29.536"
    ],
    "label_at": 0.7,
    "label_dx": 0,

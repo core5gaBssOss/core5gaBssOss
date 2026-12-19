@@ -269,8 +269,11 @@ std::optional<std::string> deconceal_suci_if_needed(const std::string& supi_or_s
 }
 
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as
-// nfs/amf/src/main.cpp's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019).
-void run_nrf_lifecycle(const std::string& udm_instance_id,
+// nfs/amf/src/main.cpp's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019). The thread is a
+// std::jthread that main() stops and joins before it returns, as the UDR's (ADR-0757): detached, it
+// could still be inside OpenSSL while the exit handlers freed OpenSSL's locks.
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& udm_instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4) {
     sbi_core::http2::TlsConfig client_tls{
@@ -287,7 +290,9 @@ void run_nrf_lifecycle(const std::string& udm_instance_id,
         if (http_client.send(probe).has_value()) {
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
     }
 
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
@@ -304,7 +309,7 @@ void run_nrf_lifecycle(const std::string& udm_instance_id,
         {"heartBeatTimer", kHeartbeatSeconds},
     };
 
-    while (true) {
+    while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + udm_instance_id;
@@ -322,7 +327,9 @@ void run_nrf_lifecycle(const std::string& udm_instance_id,
             break;
         }
         spdlog::warn("udm: NRF registration attempt failed, retrying in 5s");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
     }
 
     // TS 29.510 5.2.2.3.2; registers again if the NRF no longer knows this instance (ADR-0506).
@@ -332,7 +339,8 @@ void run_nrf_lifecycle(const std::string& udm_instance_id,
                                    .profile = profile,
                                    .log_name = "udm",
                                    .on_registered = sbi_core::clear_default_token_backoff},
-                                  std::chrono::seconds(kHeartbeatSeconds / 2));
+                                  std::chrono::seconds(kHeartbeatSeconds / 2),
+                                  stop);
 }
 
 // ADR-0293 (P4.5 stage 5b completion): UDM's MAP client had existed since ADR-0061 and NOTHING
@@ -3971,7 +3979,8 @@ int main() {
             return sbi_core::http2::Response::json(200, j.dump());
         });
 
-    std::thread(run_nrf_lifecycle, udm_instance_id, nrf_base_url, profile_ipv4).detach();
+    // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, udm_instance_id, nrf_base_url, profile_ipv4);
 
     server.start();
     spdlog::info("udm: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
