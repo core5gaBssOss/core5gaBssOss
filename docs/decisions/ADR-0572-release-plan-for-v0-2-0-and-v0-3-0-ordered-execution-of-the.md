@@ -403,6 +403,7 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the BSF, ADR-0765. Next
 Update 2026-12-13: the ADR-0757 follow-up (each NF's NRF lifecycle thread joined at exit, one NF
 per PR) starts with the NSSF, ADR-0764. Next in the agreed order: BSF, EIR, AUSF, PCF.
 
+Update 2026-12-14: ADR-0744 records the v0.3.1 results and the v0.3.2 qualification run (21,093,963 CDRs; octets exact; 2^24 PFCP wrap crossed with 0 timeouts). Open from it: SMF-to-CHF timeouts under disk pressure on a shared disk.
 Update 2026-12-14: ADR-0799 moves 57 integration-test readiness waits onto the ADR-0617 scaled deadline (start-up flake "never became reachable").
 Update 2026-12-13: ADR-0797, first Ambient IoT step: the NRF discovers AIOTFs by `aiot-area-ids` (JSON array per TS 29.501 5.3.13; an AIOTF must serve all listed areas). `aiot-device-id` (ADM) is the next NRF step.
 Update 2026-12-14: ADR-0794 (Proposed) is CAPIF PR 1 of 3 (ADR-0544 track): the CAPIF core function with API Provider Management and API Invoker Management.

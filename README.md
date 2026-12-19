@@ -330,6 +330,35 @@ What this run does **not** show:
   subscribers share one test K/OPc; the tariff is zero-rated.
 - **Not a production capacity claim:** this is one laptop, with no redundancy.
 
+**Target from v0.3.x on (ADR-0744, update 2026-12-06):** the target is set per release and never
+shrinks. For v0.3.x it is **15 million CDRs and 200,000 fresh subscribers**, half consumer
+(prepaid) and half enterprise (postpaid). It supersedes the 100,000 / 10 million figures above.
+
+**v0.3.1 run, 2026-12-06 to 2026-12-10 on TESTMASTER** (ADR-0744). Built from the head of the
+v0.3.0 release PR (#150) plus the AMF fix (#152), identical to tag v0.3.1 in `nfs/` and `libs/`.
+
+| | Measured |
+|---|---|
+| CDRs | **19,316,168** (rating group 1: 15,049,145; rating group 2: 4,267,023); the 15,000,000th at 2026-12-07 16:26:46Z, 161.2 CDR/s from the start |
+| Integrity | 0 sequence gaps and 0 duplicates over 1,428 charging sessions (a database-only check; the CHF counters were lost in a reboot) |
+| Subscribers | 200,000 fresh through the BSS order saga, 0 failures (about 300,000 in the database in total) |
+| Tail | From 2026-12-07 19:18Z the rate fell to about 10.6 CDR/s: the SMF's PFCP sequence number did not wrap at 2^24, so every later PFCP response went unmatched. Fixed by ADR-0758 (#171), in v0.3.3. |
+
+**v0.3.2 run, 2026-12-12 to 2026-12-14 on TESTMASTER** (ADR-0744): tag v0.3.2 plus the
+ADR-0758 SMF fix, 250 UEs on 10 gNBs, 200,000 fresh subscribers (0 provisioning failures).
+
+| | Measured |
+|---|---|
+| CDRs | **21,093,963** (rating group 1: 17,376,351; rating group 2: 3,717,612); 15M at 2026-12-13 19:15Z |
+| Octets, CDR vs UPF | 1,018,324,636,358 on both sides: **difference 0** |
+| Integrity | 0 sequence gaps, 0 duplicates over 1,768 charging sessions; the CHF's counters reconcile with the rows (1,526 retransmitted Updates de-duplicated, plus the pre-run smoke traffic) |
+| PFCP | 21,115,190 session modifications, **0 timeouts**; the sequence number wrapped past 2^24 at 2026-12-13 22:42:48Z with no error |
+| SMF to CHF | 1,526 timeouts at the SMF's 5 s limit, in bursts that coincide with disk writeback and memory-reclaim surges on the test laptop's single disk |
+
+What these runs do **not** show: downlink traffic (uplink only), more than one network slice,
+roaming, throttling or bill generation, or a capacity ceiling. They ran on one laptop with no
+redundancy.
+
 <h2 align="center">Open-source products</h2>
 
 **With the license each actually ships under** (from the vcpkg port
