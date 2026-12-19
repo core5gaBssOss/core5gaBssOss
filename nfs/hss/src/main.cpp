@@ -17,6 +17,8 @@
 //                           DELETE, PATCH /{ueId}/ee-subscriptions/{id} Unsubscribe, Modify
 //   {apiRoot}/nhss-pp/v1    PUT, DELETE, GET /{ueId}/pp-data-store/{afInstanceId}  (5.6.2)
 //
+// The IMS services of TS 29.562 for the CSCFs (ADR-0819) are in ims_api.hpp.
+//
 // The HSS registers with the NRF as NFType HSS with its HssInfo (groupId, imsiRanges), so the UDM
 // can discover it by IMSI or HSS Group ID (TS 23.632 4.5).
 //
@@ -65,11 +67,13 @@
 #include <chrono>
 #include <memory>
 #include <regex>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "TS29562_Nhss_imsSDM.hpp"
 #include "TS29563_Nhss_EE.hpp"
 #include "TS29563_Nhss_PP.hpp"
 #include "TS29563_Nhss_SDM.hpp"
@@ -78,6 +82,8 @@
 #include "aka_crypto/hex.hpp"
 #include "av.hpp"
 #include "hss_store.hpp"
+#include "ims_api.hpp"
+#include "ims_store.hpp"
 #include "nf_config/nf_config.hpp"
 
 namespace {
@@ -194,7 +200,10 @@ json registration_profile(const std::string& instance_id,
                                service("nhss-sdm", "1.3.0"),
                                service("nhss-uecm", "1.3.0"),
                                service("nhss-ee", "1.3.0"),
-                               service("nhss-pp", "1.0.0")})}};
+                               service("nhss-pp", "1.0.0"),
+                               service("nhss-ims-uecm", "1.3.0"),
+                               service("nhss-ims-sdm", "1.3.0"),
+                               service("nhss-ims-ueau", "1.3.0")})}};
     if (!hss_info.empty()) {
         profile["hssInfo"] = hss_info;
     }
@@ -287,6 +296,43 @@ int main() {
         subscribers.push_back(std::move(*parsed));
     }
     spdlog::info("hss: {} configured subscribers", subscribers.size());
+    // HssInfo: the IMS identities this HSS serves, for the CSCFs' discovery (TS 23.228 AA.3.2).
+    for (const auto& [key, field] :
+         {std::pair{"ims_private_identity_ranges", "imsPrivateIdentityRanges"},
+          std::pair{"ims_public_identity_ranges", "imsPublicIdentityRanges"}}) {
+        if (const auto ranges = config.value(key, json::array()); !ranges.empty()) {
+            hss_info[field] = ranges;
+        }
+    }
+    std::vector<hss::ImsSubscription> ims_subscriptions;
+    for (const auto& s : config.value("ims_subscriptions", json::array())) {
+        auto parsed = hss::parse_ims_subscription(s);
+        if (!parsed) {
+            nf_config::fatal("hss: config ims_subscriptions: " + parsed.error());
+        }
+        for (const auto& p : parsed->impis) {
+            if (std::ranges::find(subscribers, p.imsi, &hss::Subscriber::imsi) ==
+                subscribers.end()) {
+                nf_config::fatal("hss: config ims_subscriptions: " + p.impi +
+                                 " names an imsi that is not in subscribers");
+            }
+        }
+        for (const auto& set : parsed->sets) {
+            try {
+                if (set.profile.get<sbi_gen::ImsProfileData>().imsServiceProfiles.empty()) {
+                    throw std::invalid_argument("imsServiceProfiles is empty");
+                }
+            } catch (const std::exception& e) {
+                nf_config::fatal("hss: config ims_subscriptions: profile of " +
+                                 set.impus.front().impu + ": " + e.what());
+            }
+        }
+        ims_subscriptions.push_back(std::move(*parsed));
+    }
+    auto ims_store = hss::ImsStore::create(std::move(ims_subscriptions));
+    if (!ims_store) {
+        nf_config::fatal("hss: config ims_subscriptions: " + ims_store.error());
+    }
 
     sbi_core::init_metrics(metrics_bind_address);
     auto meter = sbi_core::get_meter("hss");
@@ -305,6 +351,9 @@ int main() {
     hss::SubscriptionStore sdm_subscriptions(store_limits);
     hss::SubscriptionStore ee_subscriptions(store_limits);
     hss::PpDataStore pp_entries(store_limits);
+    hss::SubscriptionStore ims_sdm_subscriptions(store_limits);
+    hss::ImsNotifier ims_notifier(hss_tls());
+    hss::ImsApi ims_api{*ims_store, store, ims_sdm_subscriptions, ims_notifier, self_base};
 
     const std::string instance_id = sbi_core::generate_uuid_v4();
     spdlog::info("hss: starting, nfInstanceId={}", instance_id);
@@ -783,6 +832,8 @@ int main() {
             }
             return http2::Response::json(200, entry->dump());
         });
+
+    hss::add_ims_routes(server, ims_api);
 
     const json profile = registration_profile(instance_id, profile_ipv4, 30, hss_info);
     std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);

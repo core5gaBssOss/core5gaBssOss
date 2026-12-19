@@ -141,6 +141,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   RoamingStatusUpdate), Nhss_EE and Nhss_PP, registered with the NRF with `hssInfo`. Subscriber
   data is seeded from `config/hss.json` into memory; no S6a/Diameter; EE monitoring is refused 501
   (no MME). Docker image, compose entry and Helm chart.
+- HSS for IMS (ADR-0819): `nfs/hss` also serves TS 29.562 to the CSCFs. Nhss_imsUECM authorizes a
+  registration, stores the S-CSCF and its restoration information, and tells an S-CSCF that was
+  replaced; Nhss_imsUEAU gives IMS AKA vectors; Nhss_imsSDM gives the profile, filter criteria and
+  charging information, and notifies registration changes. Several devices and registration sets per
+  subscription. Registration state is in memory; SIP Digest and wildcarded identities are not built.
 
 ## [0.3.3] - 2026-12-13
 

@@ -270,6 +270,18 @@ std::optional<Subscription> SubscriptionStore::get(const std::string& ue_id,
     return it->second;
 }
 
+std::vector<std::pair<std::string, nlohmann::json>>
+SubscriptionStore::of_ue(const std::string& ue_id) const {
+    const std::scoped_lock lock(mutex_);
+    std::vector<std::pair<std::string, nlohmann::json>> out;
+    for (const auto& [id, sub] : by_id_) {
+        if (sub.ue_id == ue_id) {
+            out.emplace_back(id, sub.data);
+        }
+    }
+    return out;
+}
+
 bool SubscriptionStore::replace(const std::string& ue_id,
                                 const std::string& id,
                                 nlohmann::json data) {

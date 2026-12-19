@@ -830,7 +830,7 @@ target_link_libraries(hss_store_tests PRIVATE sbi_core sbi_generated aka_crypto
     GTest::gtest GTest::gtest_main)
 gtest_discover_tests(hss_store_tests PROPERTIES TIMEOUT 60)
 
-add_executable(hss_integration_tests test_hss.cpp)
+add_executable(hss_integration_tests test_hss.cpp test_hss_ims.cpp)
 target_link_libraries(hss_integration_tests PRIVATE sbi_core sbi_generated aka_crypto
     GTest::gtest GTest::gtest_main)
 add_dependencies(hss_integration_tests nrf hss)

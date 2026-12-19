@@ -147,6 +147,168 @@
           }
         }
       }
+    },
+    "ims_private_identity_ranges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ims_public_identity_ranges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ims_subscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "privateIdentities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "impi": {
+                  "type": "string"
+                },
+                "imsi": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "implicitRegistrationSets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "publicIdentities": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "impu": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "profile": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "imsServiceProfiles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "publicIdentifierList": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "publicIdentity": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "imsPublicId": {
+                                      "type": "string"
+                                    },
+                                    "identityType": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "ifcs": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "cscfFilterSetIdList": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "chargingInfo": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "primaryEventChargingFunctionName": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "allowedVisitedNetworks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scscfSelectionAssistanceInfo": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "scscfNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "scscfCapabilityList": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "mandatoryCapabilityList": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "required": [
@@ -170,6 +332,22 @@
     "subscribers[].servingNodes: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "subscribers[].ueContextInPgwData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "subscribers[].ueContextInPgwData.pgwInfo[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "subscribers[].ueContextInPgwData.pgwInfo[].plmnId: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "subscribers[].ueContextInPgwData.pgwInfo[].plmnId: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_private_identity_ranges[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_private_identity_ranges: present in the file but no source line visibly reads it",
+    "ims_public_identity_ranges[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_public_identity_ranges: present in the file but no source line visibly reads it",
+    "ims_subscriptions[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].privateIdentities[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].implicitRegistrationSets[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].implicitRegistrationSets[].publicIdentities[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].implicitRegistrationSets[].profile: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].implicitRegistrationSets[].profile.imsServiceProfiles[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].implicitRegistrationSets[].profile.imsServiceProfiles[].publicIdentifierList[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].implicitRegistrationSets[].profile.imsServiceProfiles[].publicIdentifierList[].publicIdentity: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].implicitRegistrationSets[].profile.imsServiceProfiles[].ifcs: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].implicitRegistrationSets[].profile.chargingInfo: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].scscfSelectionAssistanceInfo: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "ims_subscriptions[].scscfSelectionAssistanceInfo.scscfCapabilityList: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

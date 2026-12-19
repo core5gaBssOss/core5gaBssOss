@@ -7,18 +7,28 @@
 
 namespace hss {
 
-sbi_gen::AvGenerationResponse generate_av(const AvMaterial& m,
-                                          AvKind kind,
-                                          const std::string& serving_network_name,
-                                          const aka_crypto::Key128& rand) {
+namespace {
+
+// AUTN = SQN xor AK || AMF || MAC-A (TS 33.102 6.3.2).
+std::array<std::uint8_t, 16>
+make_autn(const AvMaterial& m, const aka_crypto::Key128& rand, const aka_crypto::Sqn& sqn_xor_ak) {
     const auto mac_a = aka_crypto::f1(m.opc, m.k, rand, m.sqn, m.amf);
-    const auto out = aka_crypto::f2345(m.opc, m.k, rand);
-    const auto sqn_xor_ak = aka_crypto::sqn_xor_ak(m.sqn, out.ak);
-    // AUTN = SQN xor AK || AMF || MAC-A (TS 33.102 6.3.2).
     std::array<std::uint8_t, 16> autn{};
     std::copy(sqn_xor_ak.begin(), sqn_xor_ak.end(), autn.begin());
     std::copy(m.amf.begin(), m.amf.end(), autn.begin() + 6);
     std::copy(mac_a.begin(), mac_a.end(), autn.begin() + 8);
+    return autn;
+}
+
+} // namespace
+
+sbi_gen::AvGenerationResponse generate_av(const AvMaterial& m,
+                                          AvKind kind,
+                                          const std::string& serving_network_name,
+                                          const aka_crypto::Key128& rand) {
+    const auto out = aka_crypto::f2345(m.opc, m.k, rand);
+    const auto sqn_xor_ak = aka_crypto::sqn_xor_ak(m.sqn, out.ak);
+    const auto autn = make_autn(m, rand, sqn_xor_ak);
 
     sbi_gen::AvGenerationResponse resp{};
     if (kind == AvKind::EapAkaPrime) {
@@ -46,6 +56,16 @@ sbi_gen::AvGenerationResponse generate_av(const AvMaterial& m,
         resp.av5GHeAka = av;
     }
     return resp;
+}
+
+nlohmann::json generate_ims_aka_av(const AvMaterial& m, const aka_crypto::Key128& rand) {
+    const auto out = aka_crypto::f2345(m.opc, m.k, rand);
+    const auto autn = make_autn(m, rand, aka_crypto::sqn_xor_ak(m.sqn, out.ak));
+    return {{"rand", aka_crypto::to_hex(rand)},
+            {"xres", aka_crypto::to_hex(out.res)},
+            {"autn", aka_crypto::to_hex(autn)},
+            {"ck", aka_crypto::to_hex(out.ck)},
+            {"ik", aka_crypto::to_hex(out.ik)}};
 }
 
 } // namespace hss
