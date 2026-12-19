@@ -280,6 +280,9 @@ wired end-to-end. See [`docs/CHARGING_MAPPING.md`](docs/CHARGING_MAPPING.md) for
 mapping. Balance management serves its TMF654 SBI on the sbi-core worker pool since 2026-12-18
 ([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)),
 after the v0.3.3 qualification calibration showed every CHF reserve queueing on one thread.
+Its audit trail (`balance_mgmt.audit_record`) is partitioned by day like the other balance event
+tables, and the charging PostgreSQL vacuums in smaller passes ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md), proposed
+2026-12-19; an A/B load run decides whether the settings stay).
 
 **P4.12 (telco-grade hardening)** — per-protocol TPS spike protection across **all three** protocol
 front doors (SBI on the 22 servers that existed then, Diameter, and SS7/M3UA — ADR-0280/0285/0288, each off unless

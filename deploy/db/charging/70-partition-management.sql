@@ -10,6 +10,7 @@
 -- deploy/docker/postgres-chf.Dockerfile installs the real Debian/PGDG package
 -- postgresql-16-partman, pinned 5.5.0-1.pgdg13+1) so future partitions are created automatically,
 -- ahead of when rows need them.
+-- ADR-0817 adds a sixth table, balance_mgmt.audit_record (41-balance-lossless.sql).
 --
 -- Every fact below about pg_partman's real behaviour (function signatures, valid p_type values,
 -- p_default_table's interaction with an already-existing DEFAULT partition) was read from the
@@ -76,6 +77,7 @@ DECLARE
         'balance_mgmt.topup_balance:occurred_at',
         'balance_mgmt.adjust_balance:occurred_at',
         'balance_mgmt.reserve_balance:occurred_at',
+        'balance_mgmt.audit_record:recorded_at',   -- ADR-0817
         'chf_rating.rating_decision:decided_at',
         'chf_rating.applied_customer_billing_rate:rate_date'
     ];
@@ -120,6 +122,7 @@ DECLARE
 BEGIN
     FOREACH v_table IN ARRAY ARRAY[
         'balance_mgmt.topup_balance', 'balance_mgmt.adjust_balance', 'balance_mgmt.reserve_balance',
+        'balance_mgmt.audit_record',
         'chf_rating.rating_decision', 'chf_rating.applied_customer_billing_rate'
     ] LOOP
         SELECT count(*) INTO v_count
