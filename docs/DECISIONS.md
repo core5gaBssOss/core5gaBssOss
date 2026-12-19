@@ -701,6 +701,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0789](decisions/ADR-0789-the-smf-handles-downlink-data-reports-on-a-bounded-joined.md) The SMF handles Downlink Data Reports on a bounded, joined queue instead of a detached thread each
 - [0808](decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md) Balance management serves its SBI on the worker pool, not one thread
 - [0810](decisions/ADR-0810-readme-append-only-check-accepts-removals-of-lines-the-user.md) README append-only check accepts removals of lines the user approved, one change at a time
+- [0816](decisions/ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md) CI checks that the R19 completeness register matches the code
 - [0807](decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md) ProblemDetails cause audit against TS 29.500 table 5.2.7.2-1 and each API's application errors (read-only)
 - [0815](decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md) Product catalog, subscriber management and roaming interconnect serve their SBI on the worker pool
 
