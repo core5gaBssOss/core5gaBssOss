@@ -1405,6 +1405,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     if (info->uplink_data_status.has_value()) {
         extras.pdu_session_reactivation_result = activation.not_reactivated;
     }
+    extras.ims_vops_3gpp = peers.ims_voice_over_ps_3gpp;
     const auto accept_nas = amf::nas::encode_registration_accept(knas_int,
                                                                  knas_enc,
                                                                  downlink_count,
@@ -2459,6 +2460,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     if (const auto tai = paging::nr_tai_from_ies(msg.value.choice.UplinkNASTransport.protocolIEs)) {
         accept_extras.tai = amf::nas::TrackingAreaIdentity{tai->plmn, tai->tac};
     }
+    accept_extras.ims_vops_3gpp = peers.ims_voice_over_ps_3gpp;
     const auto reg_accept_nas = amf::nas::encode_registration_accept(*auth_state.knas_int,
                                                                      *auth_state.knas_enc,
                                                                      /*downlink_count=*/1,

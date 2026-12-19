@@ -149,6 +149,7 @@
 #include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
 #include "ee_relay.hpp"
+#include "epco.hpp"
 #include "event_subscription_store.hpp"
 #include "li_poi.hpp"
 #include "n2_sm_info.hpp"
@@ -3529,6 +3530,8 @@ int main() {
     smf::UeIpPool ue_ip_pool(
         config.value("ue_ipv4_pools", std::map<std::string, std::string>{}),
         config.value("ue_ipv6_prefix_pools", std::map<std::string, std::string>{}));
+    // ADR-0818: the P-CSCF addresses a UE gets on the IMS DNN (TS 23.501 5.16.3.4).
+    const auto pcscf = smf::epco::parse_config(config);
 
     // LI IRI-POI (TS 33.127 6.2.3, ADR-0463), disabled unless config/smf.json's li_poi.enabled is
     // true. Process lifetime; nullptr keeps the SMF's behaviour unchanged.
@@ -4361,6 +4364,15 @@ int main() {
                                                                       qfi,
                                                                       pdu_address,
                                                                       type_sel.accept_cause);
+                    }
+                    // ADR-0818: P-CSCF address delivery (TS 23.501 5.16.3.4), when the UE asked.
+                    if (body->dnn == pcscf.dnn && smf::epco::requests_pcscf_ipv4(n1_sm_bytes)) {
+                        smf::epco::append_pcscf_ipv4(accept_bytes, pcscf.ipv4_addresses);
+                        spdlog::info("smf: pduSessionId {} on DNN {}: UE requested P-CSCF IPv4 "
+                                     "addresses, {} sent",
+                                     *body->pduSessionId,
+                                     pcscf.dnn,
+                                     pcscf.ipv4_addresses.size());
                     }
 
                     auto amf_token = amf_oauth.get_bearer_token();
