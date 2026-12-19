@@ -703,6 +703,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0810](decisions/ADR-0810-readme-append-only-check-accepts-removals-of-lines-the-user.md) README append-only check accepts removals of lines the user approved, one change at a time
 - [0807](decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md) ProblemDetails cause audit against TS 29.500 table 5.2.7.2-1 and each API's application errors (read-only)
 - [0815](decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md) Product catalog, subscriber management and roaming interconnect serve their SBI on the worker pool
+- [0796](decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md) HSS: the UDM-HSS interworking services (TS 29.563 Nhss_UEAU, SDM, UECM, EE, PP), increment 1
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -115,11 +115,11 @@ Every major area of the project, with what is built and what is already in the p
 | Ambient IoT | 0 | 3 — AIOTF, ADM, AIoT | ADR-0543 | 🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797) |
 | Edge (EES/ECS · EASDF) | 0 | 2 — EES/ECS, EASDF | ADR-0544 | 🕒 Already in Pipeline |
 | Enablers (SEAL · CAPIF · NSCE · AIMLE …) | 1 — CAPIF | 11 — NSCE, SM/SAn, AIMLE, LMS, ETC, SEAL, ADAES, AADRF, SEALDD, VFL, PIN | ADR-0544 | ✅ Built + 🕒 extensions Already in Pipeline |
-| IMS and messaging | 0 | 8 — HSS, GBA BSF, IMS AS, MF, MMTel, SMS-R, IWK-MSC, MSGin5G | ADR-0545 | 🕒 Already in Pipeline |
+| IMS and messaging | 1 — HSS | 7 — GBA BSF, IMS AS, MF, MMTel, SMS-R, IWK-MSC, MSGin5G | ADR-0545 | ✅ Built + 🕒 extensions Already in Pipeline |
 | Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | 🕒 Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |
 | ProSe · 5MBS · positioning | 2 — LMF, GMLC | 7 — 5G DDNMF, ProSe AF, PKMF, PAnF, SLPKMF, MB-SMF/UPF, MBSF/MBSTF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
 
-Totals: 50 built tiles, 43 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
+Totals: 51 built tiles, 42 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
 
 <!-- r19-areas:end -->
 
@@ -174,7 +174,7 @@ The numbering follows 3GPP TS 23.501 §§4.2.7, 4.3 and 4.4.2.2. TS 32.240 assig
 
 On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286.
 
-The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; its checked source, [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json), now counts 50 built and 43 pipeline, because the CAPIF core moved to built in part ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)). Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
+The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; its checked source, [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json), now counts 51 built and 42 pipeline, because the CAPIF core moved to built in part ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)) and the HSS has its UDM interworking services ([ADR-0796](docs/decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md)). Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
 
 Additional architecture views.
 
@@ -514,7 +514,7 @@ libs/sbi-core/     Shared SBI infrastructure: HTTP/2 server+client, OAuth2 clien
                    ProblemDetails, 3gpp-Sbi-* headers, structured logging, OpenTelemetry tracing.
                    Every NF links this; no NF includes another NF's private headers.
 nfs/<nf>/          One independent binary + library per Network Function: nrf, amf, smf, udm, udr,
-                   ausf, pcf, upf, chf, nssf, bsf, nef, scp, sepp, aanf, tsctsf, eir, smsf, gmlc, lmf, nsacf, udsf,
+                   ausf, pcf, upf, chf, nssf, bsf, nef, scp, sepp, aanf, tsctsf, hss, eir, smsf, gmlc, lmf, nsacf, udsf,
                    nwdaf (AnLF/MTLF), dccf, mfaf, adrf, and the Lawful Interception functions
                    li-admf, li-mdf, li-mdf3. nfs/hello-nf is a Phase 0 throwaway, not a real NF.
 bss/<service>/     Standalone TM Forum ODA-layer services (not 3GPP NFs, no NRF registration):

@@ -1,0 +1,55 @@
+{
+  "port": 7828,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9500",
+  "nrf_base_url": "https://nrf:7777",
+  "self_base_url": "https://hss:7828",
+  "oauth2_required": true,
+  "store_max_entries": 10000,
+  "store_max_entries_per_consumer": 1000,
+  "hss_group_id": "hss-group-1",
+  "imsi_ranges": [
+    {
+      "start": "999700000000100",
+      "end": "999700000000199"
+    }
+  ],
+  "subscribers": [
+    {
+      "imsi": "999700000000101",
+      "k": "465b5ce8b199b49faa5f0a2ee238a6bc",
+      "op": "cdc202d5123e20f62b6d676ac72cb318",
+      "amf": "b9b9",
+      "sqn": "ff9bb4d0b607",
+      "servingNodes": {
+        "mme": true,
+        "sgsn": false,
+        "mscVlr": true
+      },
+      "imei": "35100000000002",
+      "ueContextInPgwData": {
+        "pgwInfo": [
+          {
+            "dnn": "internet",
+            "pgwFqdn": "smf.5gc.mnc070.mcc999.3gppnetwork.org",
+            "plmnId": {
+              "mcc": "999",
+              "mnc": "70"
+            }
+          }
+        ]
+      },
+      "allowedMtcProviders": [
+        "mtc-provider-1"
+      ]
+    },
+    {
+      "imsi": "999700000000102",
+      "k": "465b5ce8b199b49faa5f0a2ee238a6bc",
+      "op": "cdc202d5123e20f62b6d676ac72cb318",
+      "amf": "b9b9",
+      "sqn": "000000000000"
+    }
+  ]
+}
