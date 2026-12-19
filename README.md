@@ -156,15 +156,7 @@ Each diagram links to the repository snapshot it describes.
 
 ### Release 19 reference points from N0 through N100
 
-<p align="center">
-  <a href="docs/diagrams/the-road-to-6g-32k.png">
-    <img src="docs/diagrams/the-road-to-6g-preview.png"
-         alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 217 mapped connections and a register of 98 numbered reference points"
-         width="100%">
-  </a>
-</p>
-
-[Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
+[![Release 19 network functions and their 84 numbered connections, with protocols and 3GPP specifications](docs/diagrams/r19-nf-connections-4k.png)](docs/diagrams/r19-nf-connections-4k.svg)
 
 | 4K view | PNG | Zoomable SVG |
 |---|---|---|
