@@ -46,7 +46,11 @@ core.hooksPath .githooks` once per clone activates the local enforcement hook.
    `core.hooksPath` step as guardrail 9); the `readme-append-only` job in
    `.github/workflows/docs-lint.yml` fails loudly on a PR or a push to `main`
    (`scripts/docs/check_readme_append_only.py`: no heading removed, non-blank lines and words never
-   go down).
+   go down). The recorded paths for an approved removal: a heading rename listed in
+   `docs/project-context/readme-approved-heading-renames.txt` (ADR-0548), and since 2026-12-18 a
+   removed line listed with the user's quoted approval in
+   `docs/project-context/readme-approved-removals.txt` by the same change that removes it (ADR-0810;
+   an entry already on `main` approves nothing further).
 
 ## Definition of done, item 7 (compose config:ro mount)
 
