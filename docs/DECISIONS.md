@@ -704,6 +704,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0816](decisions/ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md) CI checks that the R19 completeness register matches the code
 - [0807](decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md) ProblemDetails cause audit against TS 29.500 table 5.2.7.2-1 and each API's application errors (read-only)
 - [0815](decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md) Product catalog, subscriber management and roaming interconnect serve their SBI on the worker pool
+- [0822](decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md) NFs exit at once instead of waiting for the metrics endpoint
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
