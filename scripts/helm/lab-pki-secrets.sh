@@ -8,6 +8,9 @@
 #   nrf-jwt-private.pem (nrf only) signs them            -> nrf-jwt/private.pem
 #   valkey.password     (Valkey NFs) its ACL password    -> <nf>/valkey.password  (ADR-0514)
 #   kakma.kek           (aanf only) seals KAKMA at rest  -> aanf/kakma.kek        (ADR-0514)
+#   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
+#   capif-ca.crt / capif-ca.key -> capif-ca/ca.{crt,key} (the CA that signs API invoker and API
+#   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem
 # plus, when any Valkey NF is listed, the Secret "valkey-users-acl" (users.acl) for the cluster's
 # Valkey, which must run with `--aclfile` or every Valkey NF fails WRONGPASS at start (ADR-0571).
 # Certificates come from scripts/gen-lab-pki.sh (generated into certs/ if missing, CA reused), so
@@ -36,7 +39,7 @@ fi
 b64() { base64 -w0 <"$1"; }
 need() { [ -f "$1" ] || { echo "lab-pki-secrets.sh: missing $1" >&2; exit 1; }; }
 # The NFs on the lab Valkey; must match VALKEY_NFS in scripts/gen-lab-pki.sh.
-is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf) return 0 ;; esac; return 1; }
+is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf | capif) return 0 ;; esac; return 1; }
 
 for nf in "${NFS[@]}"; do
     cat <<EOF
@@ -68,6 +71,17 @@ EOF
     if [ "${nf}" = "aanf" ]; then
         need "${CERTS_DIR}/aanf/kakma.kek"
         echo "  kakma.kek: $(b64 "${CERTS_DIR}/aanf/kakma.kek")"
+    fi
+    if [ "${nf}" = "capif" ]; then
+        for f in capif/trust-bundle.pem capif/regsec.kek capif-ca/ca.crt capif-ca/ca.key \
+            capif-issuer/public.pem; do
+            need "${CERTS_DIR}/${f}"
+        done
+        echo "  trust-bundle.pem: $(b64 "${CERTS_DIR}/capif/trust-bundle.pem")"
+        echo "  regsec.kek: $(b64 "${CERTS_DIR}/capif/regsec.kek")"
+        echo "  capif-ca.crt: $(b64 "${CERTS_DIR}/capif-ca/ca.crt")"
+        echo "  capif-ca.key: $(b64 "${CERTS_DIR}/capif-ca/ca.key")"
+        echo "  capif-issuer-public.pem: $(b64 "${CERTS_DIR}/capif-issuer/public.pem")"
     fi
 done
 

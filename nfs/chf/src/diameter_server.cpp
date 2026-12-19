@@ -763,11 +763,15 @@ DiameterServer::~DiameterServer() {
     // shutdown(2) on a LISTENING socket is the part that actually wakes it on Linux. Errors are
     // ignored deliberately: the socket may already be closed, and there is nothing useful to do
     // about it during teardown.
+    //
+    // ADR-0786 (TSan, train 3): close only after the join. close() while the accept thread was
+    // still inside acceptor_.accept() raced on the acceptor's state (reactive_socket_service_base
+    // close vs accept); shutdown(2) alone wakes it.
     ::shutdown(acceptor_.native_handle(), SHUT_RDWR);
-    acceptor_.close(ec);
     if (accept_thread_.joinable()) {
         accept_thread_.join();
     }
+    acceptor_.close(ec);
 }
 
 void DiameterServer::set_acr_observer(AcrObserver observer) {

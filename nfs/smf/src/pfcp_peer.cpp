@@ -30,6 +30,13 @@ PfcpPeer::PfcpPeer(std::uint32_t first_sequence_number)
 }
 
 PfcpPeer::~PfcpPeer() {
+    stop();
+}
+
+void PfcpPeer::stop() {
+    if (!receive_thread_.joinable()) {
+        return; // already stopped
+    }
     stop_ = true;
     // The receive thread sits in a synchronous receive_from. Asio implements that with its own
     // non-blocking socket plus poll(), so the SO_RCVTIMEO set in the constructor never fires and

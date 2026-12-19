@@ -576,6 +576,15 @@ int main() {
             }
             auto patched = availability_store.patch(nf_id, patch_ops);
             if (!patched.has_value()) {
+                if (patched.error() == nssf::PatchFailure::Unappliable) {
+                    // ADR-0802: the resource exists; the JSON Patch cannot be applied to it.
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "the JSON Patch cannot be applied to the NSSAI availability data of nfId " +
+                            nf_id,
+                        "INVALID_MSG_FORMAT");
+                }
                 return sbi_core::http2::problem_response(404,
                                                          "Not Found",
                                                          "No NSSAI availability data for nfId " +
