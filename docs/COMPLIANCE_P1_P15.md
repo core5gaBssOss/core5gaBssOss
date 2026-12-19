@@ -6,6 +6,20 @@ P4.12's own final deliverable: "a full compliance matrix against P1–P15. Produ
 **Date:** 2026-09-05. **Scope note:** P11 (geo-redundant active/active) is deferred by explicit
 user decision and is recorded here as deferred, not as done or failed.
 
+**Status update 2026-12-19** (the matrix below is the 2026-09-05 assessment and is kept as
+written; these are the items it lists that have moved since, each checked against `main`):
+
+- **NWDAF exists** (row 14 of `docs/COMPONENT_STATUS.md`: AnLF and MTLF built, with DCCF, MFAF and
+  ADRF), so item 10's "NWDAF does not exist" no longer holds. P13 itself is still not started.
+- **The event bus exists:** the CHF publishes charging events to Kafka (KRaft) and Doris consumes
+  them; a schema registry and change data capture are still in the pipeline (ADR-0556, ADR-0559).
+- **Helm covers 38 charts** under `deploy/helm/` (item 8 said 7 of 18 NFs); multi-cluster is still
+  not covered.
+- **The NEF exposes services to AFs** (row 10 of `docs/COMPONENT_STATUS.md`), so item 11's
+  "exposes nothing to an AF" no longer holds.
+
+`docs/COMPONENT_STATUS.md` is the current capability record; this matrix is not re-scored here.
+
 **2026-10-02 docs-audit correction (two items verified stale, the rest of this snapshot not
 re-audited row-by-row in this pass -- disclosed, not implied otherwise):**
 - **P9's "498 tests" is stale.** `ctest -N` against the local `build/` tree reports **813** total

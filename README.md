@@ -148,6 +148,8 @@ Each diagram links to the repository snapshot it describes.
 </p>
 
 [Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
+· [SVG edition with the clickable protocol and reference-point register](docs/diagrams/the-road-to-6g-32k.svg)
+(select a connection to highlight its route; 169 nodes and peers, 217 mapped connections, 13 domains)
 
 | Diagram | What it shows | Download |
 |---|---|---|
@@ -172,7 +174,7 @@ The numbering follows 3GPP TS 23.501 §§4.2.7, 4.3 and 4.4.2.2. TS 32.240 assig
 
 On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286.
 
-The map counts 49 built tiles and 44 pipeline tiles. Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
+The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; its checked source, [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json), now counts 50 built and 43 pipeline, because the CAPIF core moved to built in part ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)). Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
 
 Additional architecture views.
 
@@ -642,7 +644,7 @@ approved before any code is written.
 | UAS (drones) | USS `Naf_Authentication`, the UAE server (C2 operation mode, USS change, DAA, flight path and route, no-transmit zones, real-time UAV status, UAV dynamic info), AMF/UDM UAV fields (the NEF's UUAA and flight assistance are in; the NEF now relays UUAA to the USS over `Naf_Authentication`, ADR-0798) | TS 29.255, TS 29.257 | 9 | [ADR-0541](docs/decisions/ADR-0541-uas-drones-naf-authentication-ts-29-255-and-the-uae-server.md) | 🕒 Already in Pipeline |
 | V2X application enabler (VAE) | 12 VAE services, from application requirement and V2V config to HD map dynamic info and VRU zone management | TS 29.486 | 12 | [ADR-0542](docs/decisions/ADR-0542-v2x-application-enabler-server-vae-ts-29-486.md) | 🕒 Already in Pipeline |
 | Ambient IoT | AIOTF (`Naiotf_AIoT`), `Nadm_Sec`, AIoT fields in NRF/NSSF/CHF (the AMF, NEF and UDR AIoT parts are in; the NRF discovers AIOTFs by `aiot-area-ids`, ADR-0797) | TS 29.569, TS 29.369 | 2 + partial areas | [ADR-0543](docs/decisions/ADR-0543-ambient-iot-completion-aiotf-ts-29-569-nadm-sec-ts-29-369.md) | 🕒 Already in Pipeline |
-| Edge computing and application enablers | CAPIF, EES/ECS, NSCE, spatial maps, AIMLE, LMS, ADAE, SEAL, SEALDD, VFL | TS 29.222, TS 29.558, TS 24.558, TS 29.435, TS 29.437, TS 29.482, TS 29.549, TS 29.548, TS 29.530, … | 140 | [ADR-0544](docs/decisions/ADR-0544-edge-computing-and-application-enablers-ees-ecs-nsce-sm-san.md) | 🕒 Already in Pipeline |
+| Edge computing and application enablers | CAPIF, EES/ECS, NSCE, spatial maps, AIMLE, LMS, ADAE, SEAL, SEALDD, VFL | TS 29.222, TS 29.558, TS 24.558, TS 29.435, TS 29.437, TS 29.482, TS 29.549, TS 29.548, TS 29.530, … | 140 | [ADR-0544](docs/decisions/ADR-0544-edge-computing-and-application-enablers-ees-ecs-nsce-sm-san.md) | 🕒 Already in Pipeline (except the CAPIF core, built in part since 2026-12-14: provider and invoker management, publish and discover, [ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)) |
 | IMS, HSS, GBA and messaging | HSS, GBA BSF, SMS router, IWK-MSC, MMTel/data channel, IMS AS, MF, MSGin5G | TS 29.562, TS 29.563, TS 29.309, TS 29.577, TS 29.579, TS 29.392, TS 29.175, TS 29.176, TS 29.538 | 30 | [ADR-0545](docs/decisions/ADR-0545-ims-hss-gba-and-messaging-ts-29-562-29-563-29-309-29-577-29.md) | 🕒 Already in Pipeline |
 | ProSe, 5MBS, PIN and remaining 5GC services | 5G DDNMF, ProSe AF, PKMF, PAnF, SLPKMF, SoR AF, MNPF, PIN, MB-SMF, MBSF, MBSTF, EASDF, UCMF, NSSAAF, TSCTSF (rest), EIF | TS 29.555, 29.557, 29.559, 29.553, 29.586, 29.550, 29.578, 29.583, 29.532, 29.580, 29.581, 29.556, 29.673, 29.675, 29.526, 29.565, 29.566 | 28 | [ADR-0546](docs/decisions/ADR-0546-prose-5mbs-pin-and-remaining-5gc-services-ts-29-5xx-29-67x.md) | 🕒 Already in Pipeline |
 | OAM and media | Management services (provisioning, NRM, PM, fault, intent, energy, MDA, AI/ML NRM) and 5G media streaming / data collection | TS 28.xxx, TS 26.xxx | 84 | [ADR-0547](docs/decisions/ADR-0547-oam-ts-28-xxx-and-media-ts-26-xxx-rel-19-apis.md) | 🕒 Already in Pipeline |

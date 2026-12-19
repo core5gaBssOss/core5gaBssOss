@@ -215,6 +215,9 @@ field names are checked against the published swagger before any code uses them.
    saga is a project-owned OAM provisioning API, not a `ProductOrder` implementation -- no file
    matching `ProductOrder` exists in this repo), and populating any of the ~20
    `*ChargingInformation` blocks on the SMF/other-NF side.
+   **Update 2026-12-19:** the SMF now populates one of them, `pDUSessionChargingInformation`, on
+   N40 (DNN and S-NSSAI, `nfs/smf/src/pdu_session_charging_info.cpp`, ADR-0753, shipped in v0.3.2); the other
+   blocks are still not populated by any NF, and TMF622 `ProductOrder` is still not implemented.
 
 ## Disclosed divergence from PROMPT.md
 
