@@ -38,7 +38,12 @@ readme = (root / "README.md").read_text()
 architecture = readme.partition('<h2 align="center">Architecture</h2>')[2]
 architecture = architecture.partition('<h2 align="center">Source of truth</h2>')[0]
 first_image = re.search(r'<img\s+src="([^"]+)"', architecture)
-if not first_image or first_image[1] != "docs/diagrams/crystal/readme-architecture.png":
+# The overview may be shown as its web-sized preview (docs/diagrams/web/, page-load size); the
+# full-resolution PNG must then still be linked (checked with the other crystal assets below).
+if not first_image or first_image[1] not in (
+    "docs/diagrams/crystal/readme-architecture.png",
+    "docs/diagrams/web/readme-architecture.webp",
+):
     failures.append("README Architecture must lead with the overview image")
 for name in ("docs/diagrams/architecture.svg", "docs/diagrams/architecture-dark.svg"):
     if name not in architecture:
