@@ -11,14 +11,20 @@ Fails when, from BASE to HEAD:
     with the user's approval in docs/project-context/readme-approved-heading-renames.txt and the
     new heading is present,
   - the number of non-blank lines goes down, or
-  - the number of words goes down.
+  - the number of words goes down,
+  apart from lines the user approved removing: listed with the user's quoted approval in
+  docs/project-context/readme-approved-removals.txt by the same change (an entry already in BASE's
+  copy of that file approves nothing more, so a generic line like "</p>" stays protected). Every
+  copy of an approved line that HEAD has fewer of than BASE is subtracted from both counts.
 Updating a line in place (a status that moves on, a corrected row) passes as long as nothing is cut.
 Every BASE line no longer present verbatim is listed, so a reviewer sees each in-place update."""
+import collections
 import re
 import subprocess
 import sys
 
 RENAMES = "docs/project-context/readme-approved-heading-renames.txt"
+REMOVALS = "docs/project-context/readme-approved-removals.txt"
 HEADING = re.compile(r"^\s*(?:<h[1-6][^>]*>(.*?)</h[1-6]>|#{1,6}\s+(.*?))\s*$")
 
 
@@ -65,6 +71,45 @@ def approved_renames(head_spec):
     return out
 
 
+def file_at(spec_rev, path):
+    # spec_rev: the revision part of a "rev:README.md" spec ("" = the index, as ":README.md" is), or
+    # None for the working tree. A missing file reads as empty.
+    if spec_rev is None:
+        try:
+            return open(path).read()
+        except FileNotFoundError:
+            return ""
+    r = subprocess.run(["git", "show", f"{spec_rev}:{path}"], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else ""
+
+
+def removal_entries(text):
+    # One approved removal per line:  date | "the user's approval, quoted" | the exact README line
+    # The README line is everything after the second " | ", leading spaces included, so a table row
+    # with its own pipes is fine.
+    out = {}
+    for n, line in enumerate(text.split("\n"), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split(" | ", 2)
+        if len(parts) != 3 or not parts[2].strip():
+            sys.exit(f"{REMOVALS}:{n}: expected 'date | \"approval\" | exact README line', got {line!r}")
+        approval = parts[1].strip()
+        if len(approval) < 3 or not (approval.startswith('"') and approval.endswith('"')):
+            sys.exit(f"{REMOVALS}:{n}: removal of {parts[2]!r} carries no quoted user approval")
+        out[parts[2]] = approval
+    return out
+
+
+def approved_removals(base_spec, head_spec):
+    # Only entries this change adds: present in HEAD's copy of the list, absent from BASE's.
+    base_rev = base_spec.rsplit(":", 1)[0]
+    head_rev = None if head_spec is None else head_spec.rsplit(":", 1)[0]
+    head_entries = removal_entries(file_at(head_rev, REMOVALS))
+    base_entries = removal_entries(file_at(base_rev, REMOVALS))
+    return {l: a for l, a in head_entries.items() if l not in base_entries}
+
+
 def main():
     if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
@@ -81,11 +126,22 @@ def main():
         errs.append(f"section headings removed: {gone}")
     b_lines = [l for l in base.split("\n") if l.strip()]
     h_lines = [l for l in head.split("\n") if l.strip()]
-    if len(h_lines) < len(b_lines):
-        errs.append(f"non-blank lines went down: {len(b_lines)} -> {len(h_lines)}")
     b_words, h_words = len(base.split()), len(head.split())
-    if h_words < b_words:
-        errs.append(f"words went down: {b_words} -> {h_words}")
+    removals = approved_removals(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None)
+    b_count, h_count = collections.Counter(b_lines), collections.Counter(h_lines)
+    allow_lines = allow_words = 0
+    for line, approval in removals.items():
+        removed = max(0, b_count[line] - h_count[line])
+        if removed:
+            print(f"approved removal ({REMOVALS}), {removed} cop{'y' if removed == 1 else 'ies'}: {line[:120]!r} {approval}")
+        allow_lines += removed
+        allow_words += removed * len(line.split())
+    if len(h_lines) < len(b_lines) - allow_lines:
+        errs.append(f"non-blank lines went down: {len(b_lines)} -> {len(h_lines)}"
+                    + (f" (approved removals allow {allow_lines})" if allow_lines else ""))
+    if h_words < b_words - allow_words:
+        errs.append(f"words went down: {b_words} -> {h_words}"
+                    + (f" (approved removals allow {allow_words})" if allow_words else ""))
     head_set = set(h_lines)
     changed = [l for l in b_lines if l not in head_set]
     if changed:
