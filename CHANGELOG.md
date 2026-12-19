@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **CI checks the R19 completeness register** ([ADR-0816](docs/decisions/ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md)):
+  the `lint` job runs `gen_r19_deferred_register.py --check`, so code that starts using a REL-19
+  YAML without regenerating `docs/R19_COMPLETENESS.md` fails. The register is regenerated: 297
+  files unused, not 305.
 - README append-only check: a line the user approved removing can be listed with the quoted approval in `docs/project-context/readme-approved-removals.txt`; the check then allows that removal for the change that adds the entry, and for no later change (ADR-0810, extends ADR-0548).
 
 - **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
