@@ -15,6 +15,15 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   The poster's SVG edition (`docs/diagrams/the-road-to-6g-32k.svg`) adds a clickable
   protocol and reference-point register. `docs/diagrams/README.md` lists the wording the artwork
   still owes (v0.3.3 badge, CAPIF and UAS partial, 50/43 tiles), checked against `main`.
+- **Docs review against `main` (2026-12-19).** `docs/R19_COMPLETENESS.md` regenerated: 297 REL-19
+  files unused, not 305 (the four CAPIF APIs, `Naf_Authentication` and three OAM specs are now
+  used). Corrected in place, dated: AKMA and CAPIF partially implemented
+  (`docs/SECURITY_COMPLIANCE.md`), the MCP server exists (`docs/AI_AGENTS_AND_MODELS.md`),
+  `ai_advisory_ref` is built (`docs/DATA_MODEL.md`), N3IWF is in the pipeline
+  (`docs/PERFORMANCE_MAPPING.md`), the SMF populates `pDUSessionChargingInformation`
+  (`docs/CHARGING_MAPPING.md`). Added: a dated status update to `docs/COMPLIANCE_P1_P15.md`
+  (NWDAF, event bus, 38 Helm charts, NEF exposure), the qualification run in
+  `docs/RELEASING.md`, and today's six CI runners in `docs/project-context/host-toolchain.md`.
 - README append-only check: a line the user approved removing can be listed with the quoted approval in `docs/project-context/readme-approved-removals.txt`; the check then allows that removal for the change that adds the entry, and for no later change (ADR-0810, extends ADR-0548).
 
 - **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
