@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):
+  `balance_mgmt.audit_record` is partitioned by day under pg_partman, like the other balance event
+  tables, and `postgres-chf` vacuums in smaller, more frequent passes with 1 GB `shared_buffers`
+  and 4 GB `max_wal_size`. New deployments only; an existing database keeps its table until an
+  operator migrates it. The values are candidates until the A/B load run reports.
 - **Charging database** ([ADR-0991](docs/decisions/ADR-0991-the-charging-database-writes-its-checkpoints-by-time.md)):
   checkpoints come by time and no longer after each GB written, which slowed the CHF in a long run.
 - **Training on usage**

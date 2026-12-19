@@ -882,6 +882,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0965](decisions/ADR-0965-the-search-for-missing-cdrs-no-longer-cuts-the-loads-into.md) The search for missing CDRs no longer cuts the loads into Doris into small ones
 - [0990](decisions/ADR-0990-the-usage-model-learns-only-from-subscribers-with-enough.md) The usage model learns only from subscribers with enough history
 - [0991](decisions/ADR-0991-the-charging-database-writes-its-checkpoints-by-time.md) The charging database writes its checkpoints by time
+- [0817](decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md) Balance audit record partitioned by day and charging Postgres autovacuum tuned for append-heavy tables
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

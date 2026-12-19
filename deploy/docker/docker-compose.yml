@@ -1621,6 +1621,21 @@ services:
       # need more than the default 100; the services that started last were refused.
       - -c
       - max_connections=300
+      # ADR-0817: the charging DB is append-heavy (reserves, CDR-linked balance events and their audit
+      # rows). PostgreSQL's defaults vacuum a table only after 20% of it changed, which at
+      # millions of rows is one long pass; these settings make passes smaller and more frequent,
+      # finish them sooner, and space checkpoints out. Candidate values for the ADR-0817 A/B run,
+      # not measured yet; shared_buffers is sized for a 16 GiB lab machine.
+      - -c
+      - autovacuum_vacuum_scale_factor=0.05
+      - -c
+      - autovacuum_vacuum_insert_scale_factor=0.02
+      - -c
+      - autovacuum_analyze_scale_factor=0.05
+      - -c
+      - autovacuum_vacuum_cost_limit=2000
+      - -c
+      - shared_buffers=1GB
       # ADR-0991: checkpoints by time, spread over minutes, not each time 1 GB is written.
       - -c
       - max_wal_size=4GB

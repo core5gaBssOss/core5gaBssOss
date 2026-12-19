@@ -5880,3 +5880,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0965 | TS 32.290 CDR generation: loads into Doris per interval; CdrDorisOutage.SessionsThatEndAllTheTimeDoNotShortenTheInterval |
 | ADR-0990 | TS 23.288 6.7.5: training data are series long enough for the model (`NwdafUsageModel.*`) |
 | ADR-0991 | n/a: deployment |
+| ADR-0817 | No 3GPP clause (PostgreSQL storage for TMF654 balance events; extends ADR-0392, keeps ADR-0060) | `balance_mgmt.audit_record` partitioned by day under pg_partman; `postgres-chf` autovacuum, shared_buffers and max_wal_size set for append-heavy tables (candidate values, A/B run pending) | `deploy/db/charging/41-balance-lossless.sql`, `deploy/db/charging/70-partition-management.sql`, `deploy/docker/docker-compose.yml` |
