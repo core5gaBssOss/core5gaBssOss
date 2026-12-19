@@ -939,6 +939,23 @@ services:
       - pg_partman_bgw.analyze=false
       - -c
       - pg_partman_bgw.jobmon=false
+      # ADR-0817: the charging DB is append-heavy (reserves, CDR-linked balance events and their audit
+      # rows). PostgreSQL's defaults vacuum a table only after 20% of it changed, which at
+      # millions of rows is one long pass; these settings make passes smaller and more frequent,
+      # finish them sooner, and space checkpoints out. Candidate values for the ADR-0817 A/B run,
+      # not measured yet; shared_buffers is sized for a 16 GiB lab machine.
+      - -c
+      - autovacuum_vacuum_scale_factor=0.05
+      - -c
+      - autovacuum_vacuum_insert_scale_factor=0.02
+      - -c
+      - autovacuum_analyze_scale_factor=0.05
+      - -c
+      - autovacuum_vacuum_cost_limit=2000
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - max_wal_size=4GB
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
       # ADR-0390/0392: no POSTGRES_DB -- the per-service `chf_rating` database this used to

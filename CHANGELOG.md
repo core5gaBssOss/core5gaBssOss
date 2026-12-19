@@ -59,6 +59,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **The UDR opens one bounded PostgreSQL pool instead of a connection per store** ([ADR-0800](docs/decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md)). 83 store classes opened 89 connections at start-up (measured); they now lease from one `nf_config::PgPool` of `db_pool_size` (default 8) connections. Start-up-flake fix 2 ("udr never became reachable").
 - NEF: `Nnef_Authentication` relays UUAA (TS 23.256 5.2.2.2, 5.2.3) to the USS over `Naf_Authentication` (TS 29.255, now generated), and relays the USS's re-authentication, update and revocation notifications to the consumer; USS chosen by configuration; a USS test double for the tests (ADR-0798). Replaces the fixed 403.
 
+### Changed
+
+- **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):
+  `balance_mgmt.audit_record` is partitioned by day under pg_partman, like the other balance event
+  tables, and `postgres-chf` vacuums in smaller, more frequent passes with 1 GB `shared_buffers`
+  and 4 GB `max_wal_size`. New deployments only; an existing database keeps its table until an
+  operator migrates it. The values are candidates until the A/B load run reports.
+
 ### Fixed
 
 - **Balance management serves its SBI on the worker pool, not one thread** ([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)).
