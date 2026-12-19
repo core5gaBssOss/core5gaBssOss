@@ -149,6 +149,20 @@ TEST(SeppEndToEnd, AnN32fRequestFromAPeerWithoutAContextIsRefused) {
     ASSERT_EQ(r.status, 403) << r.body;
     EXPECT_EQ(json::parse(r.body).value("cause", ""), "CONTEXT_NOT_FOUND");
 
+    // ADR-0807 finding 1 (user decision 2026-12-18): an n32f-terminate (N32 Handshake API) naming
+    // an N32-f context B never issued is 404 with no cause. CONTEXT_NOT_FOUND is an N32-f cause
+    // (TS 29.573 tables 6.2.6.3-1 and 5.3.3.4-1, 403); the Handshake API's table 6.1.6.3-1 has none
+    // for this case.
+    sbi_core::http2::ClientRequest term;
+    term.method = "POST";
+    term.url = "https://127.0.0.1:7823/n32c-handshake/v1/n32f-terminate";
+    term.headers.emplace("content-type", "application/json");
+    term.body = json{{"n32fContextId", "0123456789abcdef"}}.dump();
+    const auto t = peer.send(term);
+    ASSERT_TRUE(t.has_value());
+    EXPECT_EQ(t->status, 404) << t->body;
+    EXPECT_FALSE(json::parse(t->body).contains("cause")) << t->body;
+
     // Review fix (TS 29.573 6.1.5.3.2): a client whose certificate does not name the claimed
     // sender cannot negotiate as that SEPP.
     sbi_core::http2::Client impostor(tls("hello-nf"));
