@@ -821,7 +821,8 @@ target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::g
 gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
 # ADR-0796: the HSS (TS 29.563 Nhss_*). hss_store_tests compiles the HSS's store and vector code
 # directly (no processes); hss_integration_tests runs nrf + hss.
-add_executable(hss_store_tests test_hss_store.cpp
+add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/ims_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/hss_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/av.cpp)
 target_include_directories(hss_store_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/hss/src)
