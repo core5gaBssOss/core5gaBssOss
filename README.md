@@ -273,7 +273,9 @@ interconnect (SS7 M3UA+SCCP, TCAP, MAP, CAP/CAMEL, Diameter Gy/Rf) and a real TM
 (product-catalog/TMF620, balance-management/TMF654, subscriber-management/TMF632,
 roaming-interconnect/TMF651) are all live-verified over mTLS. GSMA TAP3 roaming-CDR encoding is
 wired end-to-end. See [`docs/CHARGING_MAPPING.md`](docs/CHARGING_MAPPING.md) for the SID/BSS field
-mapping.
+mapping. Balance management serves its TMF654 SBI on the sbi-core worker pool since 2026-12-18
+([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)),
+after the v0.3.3 qualification calibration showed every CHF reserve queueing on one thread.
 
 **P4.12 (telco-grade hardening)** — per-protocol TPS spike protection across **all three** protocol
 front doors (SBI on the 22 servers that existed then, Diameter, and SS7/M3UA — ADR-0280/0285/0288, each off unless
