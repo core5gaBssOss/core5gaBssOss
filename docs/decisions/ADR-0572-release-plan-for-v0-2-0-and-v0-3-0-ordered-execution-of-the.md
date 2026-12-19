@@ -421,3 +421,4 @@ increment 1, a new NF `nfs/hss` serving the five TS 29.563 UDM-HSS interworking 
 registering `hssInfo` with the NRF. Disclosed: subscriber data seeded from config into memory (one
 replica, not persisted), no S6a/Diameter, EE monitoring refused 501, the UDM does not call the HSS
 yet. TS 29.562 (Nhss_ims*) and the other IMS functions stay in pipeline.
+Update 2026-12-19: ADR-0822 -- NFs no longer wait up to 2 s for their metrics endpoint at exit, which was most of the time of every test that starts NFs.
