@@ -47,6 +47,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   350. It now uses `sbi_core::run_multi_threaded` like the NFs; each reserve stays one conditional
   UPDATE on its own pooled connection. The gain is not measured yet, and no test runs the binary
   itself on several threads.
+- **Product catalog serves its SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
+  Each of its three stores already leases a pooled PostgreSQL connection per call, so its handlers
+  now run on `sbi_core::run_multi_threaded` like balance management. No gain is measured, and no
+  test runs the binary on several threads.
 - **UDM: the MAP listener closes only after its accept thread is joined** ([ADR-0805](docs/decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md)).
   The destructor closed the listening SCTP socket while its accept thread was still inside
   `accept()`, a data race on the fd (the pattern TSan reported for the CHF's CAP listener). It now
