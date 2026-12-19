@@ -137,6 +137,16 @@ The overview follows a subscriber from network access through service activation
 It also shows SBI security and roaming boundaries, with a Release 19 roadmap that identifies implemented slices, partial capabilities and pipeline items.
 Each diagram links to the repository snapshot it describes.
 
+<p align="center">
+  <a href="docs/diagrams/the-road-to-6g-32k.png">
+    <img src="docs/diagrams/the-road-to-6g-preview.png"
+         alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 217 mapped connections and a register of 98 numbered reference points"
+         width="100%">
+  </a>
+</p>
+
+[Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
+
 | Diagram | What it shows | Download |
 |---|---|---|
 | 5G Core interface map | Individual network functions, wired reference points and protocols | [SVG](docs/diagrams/crystal/5gc-interface-map.svg) · [PNG](docs/diagrams/crystal/5gc-interface-map.png) |
@@ -263,7 +273,9 @@ interconnect (SS7 M3UA+SCCP, TCAP, MAP, CAP/CAMEL, Diameter Gy/Rf) and a real TM
 (product-catalog/TMF620, balance-management/TMF654, subscriber-management/TMF632,
 roaming-interconnect/TMF651) are all live-verified over mTLS. GSMA TAP3 roaming-CDR encoding is
 wired end-to-end. See [`docs/CHARGING_MAPPING.md`](docs/CHARGING_MAPPING.md) for the SID/BSS field
-mapping.
+mapping. Balance management serves its TMF654 SBI on the sbi-core worker pool since 2026-12-18
+([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)),
+after the v0.3.3 qualification calibration showed every CHF reserve queueing on one thread.
 
 **P4.12 (telco-grade hardening)** — per-protocol TPS spike protection across **all three** protocol
 front doors (SBI on the 22 servers that existed then, Diameter, and SS7/M3UA — ADR-0280/0285/0288, each off unless
