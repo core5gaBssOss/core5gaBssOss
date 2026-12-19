@@ -17,6 +17,13 @@ and tested, dashed = in scope and not built) are in `../ARCHITECTURE.md`.
 
 Each SVG links to the repository snapshot it describes. The PNG versions provide standalone previews.
 
+Since 2026-12-19 (user request) the README overview and the coverage atlas are the dark editions
+from `core5gaBssOss-seamless-diagram-suite-cleaned.zip`, drawn from snapshot `a67eb31e`
+(2026-12-07): they still show CAPIF and UAS as pipeline and 49/44 tiles, as their footers say. The
+README shows web-sized WebP previews from `web/` (1,600 px wide, about 1 MB for the four
+together instead of about 7 MB of PNGs) and links each to its full-resolution PNG and SVG.
+Regenerate a preview whenever its source image changes (Pillow, `quality=85`, 1,600 px wide).
+
 | Diagram | Coverage | PNG |
 |---|---|---|
 | [README overview](crystal/readme-architecture.svg) | Network lifecycle, SBI security, roaming, operator stack and the Release 19 roadmap | [PNG](crystal/readme-architecture.png) |
