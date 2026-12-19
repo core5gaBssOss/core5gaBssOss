@@ -700,6 +700,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0786](decisions/ADR-0786-the-chf-stops-and-joins-its-nrf-lifecycle-catalog-snapshot.md) The CHF stops and joins its NRF lifecycle, catalog snapshot refresh and CDR retention threads before it exits
 - [0805](decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md) The UDM's MAP listener closes only after its accept thread is joined
 - [0789](decisions/ADR-0789-the-smf-handles-downlink-data-reports-on-a-bounded-joined.md) The SMF handles Downlink Data Reports on a bounded, joined queue instead of a detached thread each
+- [0808](decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md) Balance management serves its SBI on the worker pool, not one thread
+- [0810](decisions/ADR-0810-readme-append-only-check-accepts-removals-of-lines-the-user.md) README append-only check accepts removals of lines the user approved, one change at a time
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
