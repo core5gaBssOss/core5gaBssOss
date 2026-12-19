@@ -13,7 +13,8 @@ did not point at these three; this change makes the BSS services consistent with
 **Decision:** the `main()` of product catalog, subscriber management and roaming interconnect
 calls `sbi_core::run_multi_threaded(ioc)` in place of `ioc.run()`. The thread count is
 `SBI_WORKER_THREADS`, else one per core (ADR-0670). No route, body, status code or configuration
-key changes.
+key changes. The product-catalog change ships in its own pull request, because the repository's
+one-area rule (`.github/labeler.yml`) gives `bss/product-catalog` its own area.
 
 Why running the handlers in parallel is safe in each:
 
