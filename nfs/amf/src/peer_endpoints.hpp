@@ -36,6 +36,11 @@ struct PeerEndpoints {
     // port AMF registers with NRF rather than given its own config key -- a fifth key would have
     // to be kept in sync with `port` by hand, which is the exact drift this task removes.
     std::string self_base;
+
+    // ADR-0818: operator policy, not a peer -- "IMS voice over PS session supported over 3GPP
+    // access" in every REGISTRATION ACCEPT (TS 23.501 5.16.3.2). Carried here because every
+    // registration path already has this struct.
+    bool ims_voice_over_ps_3gpp = false;
 };
 
 } // namespace amf::ngap
