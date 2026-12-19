@@ -70,6 +70,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   350. It now uses `sbi_core::run_multi_threaded` like the NFs; each reserve stays one conditional
   UPDATE on its own pooled connection. The gain is not measured yet, and no test runs the binary
   itself on several threads.
+- **Product catalog serves its SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
+  Each of its three stores already leases a pooled PostgreSQL connection per call, so its handlers
+  now run on `sbi_core::run_multi_threaded` like balance management. No gain is measured, and no
+  test runs the binary on several threads.
 - **Subscriber management and roaming interconnect serve their SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
   Two of the three BSS services ADR-0808 left on one thread now use `sbi_core::run_multi_threaded`
   too. They keep their one locked connection per store, so their database calls stay one at a
