@@ -93,6 +93,23 @@
     },
     "max_service_apis": {
       "type": "integer"
+    },
+    "max_event_subscriptions": {
+      "type": "integer"
+    },
+    "notification_queue_size": {
+      "type": "integer"
+    },
+    "notification_timeout_ms": {
+      "type": "integer"
+    },
+    "token_signing_key_path": {
+      "type": "string",
+      "x-cpp-type": "std::string"
+    },
+    "token_validity_seconds": {
+      "type": "integer",
+      "x-cpp-type": "int"
     }
   },
   "required": [
@@ -108,6 +125,8 @@
     "redis_url",
     "regsec_kek_file",
     "sbi_bind_address",
+    "token_signing_key_path",
+    "token_validity_seconds",
     "trust_bundle_path"
   ],
   "x-config-file": "config/capif.json",
