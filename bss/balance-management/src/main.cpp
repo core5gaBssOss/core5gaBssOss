@@ -48,6 +48,7 @@
 //   are still ProblemDetails -- BSS SBI-03 PR 7.
 
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/io_context_pool.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/otel.hpp"
@@ -341,6 +342,13 @@ int main() {
     spdlog::info("balance-management: listening on https://0.0.0.0:{} (TLS 1.3 + mTLS)", port);
     spdlog::info("balance-management: Prometheus metrics at http://{}/metrics",
                  metrics_bind_address);
-    ioc.run();
+    // ADR-0808: serve on sbi_core's worker pool (ADR-0239/0670), not one thread. Every CHF grant
+    // calls reserveBalance, and on one thread those reserves queued behind each other (measured on
+    // the v0.3.3 qualification host: 90.6 CDR/s at 250 UEs, 72.7 at 350). Safe to run in parallel:
+    // each handler leases its own connection from the mutex-guarded PgPool (db_pool_size), and a
+    // reserve is one conditional UPDATE in its own transaction, so parallel reserves cannot
+    // overdraw a bucket (test_balance_lossless ParallelReservesNeverOverdraw). The store has no
+    // other shared state; the OpenTelemetry counters are thread-safe.
+    sbi_core::run_multi_threaded(ioc);
     return 0;
 }
