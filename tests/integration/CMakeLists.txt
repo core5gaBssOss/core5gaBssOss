@@ -100,6 +100,7 @@ add_executable(integration_tests
     test_udm_invalid_params.cpp
     test_product_catalog_lossless.cpp
     test_balance_lossless.cpp
+    test_balance_management_worker_pool.cpp
     test_party_lossless.cpp
     test_roaming_lossless.cpp
     # ADR-0382: the OAM provisioning validator + its store, compiled in (udr is an executable).
