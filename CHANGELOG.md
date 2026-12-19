@@ -41,6 +41,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **GUI: Vite 8.3.5 -> 8.3.7** (dev dependency, `gui/web`), for GHSA-p4f5-76q4-ffq7 / CVE-2026-140097 (critical: a network-exposed Vite dev server permits remote code execution; fixed in 8.3.7). Only `npm run dev` with the server exposed was affected; the shipped GUI bundle is static. Vite's own dependencies move with it (rolldown 1.2.14 -> 1.2.19, postcss 8.5.31 -> 8.5.35, an optional wasm32 binding).
 - **Balance management serves its SBI on the worker pool, not one thread** ([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)).
   Every CHF grant calls reserveBalance, and a bare `ioc.run()` made those reserves queue behind
   one thread: the v0.3.3 qualification calibration measured 90.6 CDR/s at 250 UEs and 72.7 at
