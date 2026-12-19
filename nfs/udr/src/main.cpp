@@ -3851,7 +3851,8 @@ int main() {
                          sbi_gen::PpDataEntryList list;
                          list.ppDataEntryList = std::vector<sbi_gen::PpDataEntry_Nudm_PP>{};
                          for (const auto& entry : pp_data_entry.list_for_ue(ue_id)) {
-                             list.ppDataEntryList->push_back(entry.get<sbi_gen::PpDataEntry_Nudm_PP>());
+                             list.ppDataEntryList->push_back(
+                                 entry.get<sbi_gen::PpDataEntry_Nudm_PP>());
                          }
                          json j = list;
                          return sbi_core::http2::Response::json(200, j.dump());
