@@ -634,7 +634,6 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0741](decisions/ADR-0741-nwdaf-data-collection-from-oam-ts-28-550-measurement-jobs.md) NWDAF data collection from OAM: TS 28.550 measurement jobs and TS 28.532 file data reporting into the oam_pm timeline
 - [0742](decisions/ADR-0742-nwdaf-qos-sustainability-statistics-from-collected-oam-ran.md) NWDAF QOS_SUSTAINABILITY statistics from collected OAM RAN UE throughput (TS 23.288 6.9)
 - [0743](decisions/ADR-0743-nwdaf-user-data-congestion-statistics-from-collected-oam.md) NWDAF USER_DATA_CONGESTION statistics from collected OAM cell throughput with a configured congestion level (TS 23.288 6.8)
-- [0668](decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md) No false CDR sequence gaps: CHF checks after flushing, SMF sends each session's Updates in order
 - [0672](decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md) CHF batch CDR insert runs outside the writer lock; a short Doris load is reported
 - [0658](decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md) PR labels runs on pull_request: GitHub now restricts pull_request_target on public repositories
 - [0670](decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md) SBI_WORKER_THREADS sizes the SBI handler thread pool, default one per core
