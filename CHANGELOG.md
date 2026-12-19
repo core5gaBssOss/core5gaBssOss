@@ -63,6 +63,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **NFs stop at once on SIGTERM** ([ADR-0822](docs/decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md)): the metrics endpoint held every process for up
+  to 2 s at exit. The 18 HSS tests went from 36.4 s to 1.5 s.
 - **SEPP: an n32f-terminate for an unknown N32-f context is 404 with no cause** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 1).
   It carried CONTEXT_NOT_FOUND, which TS 29.573 defines only for N32-f, with 403; the N32 Handshake
   API's table 6.1.6.3-1 has no cause for this case.
