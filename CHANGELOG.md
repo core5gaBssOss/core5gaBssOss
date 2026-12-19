@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **README maturity badges** ([ADR-0820](docs/decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md)): twelve badges for quality, standards and platform,
+  each linked to its proof. CI checks that the counts never claim more than the repository holds.
 - **Docs: the seamless 5G-to-6G logo and the expanded Road to 6G poster** (#248): the README hero,
   the eight crystal diagrams and the 32K poster carry the approved logo, each on its live version.
   The poster's SVG edition (`docs/diagrams/the-road-to-6g-32k.svg`) adds a clickable
