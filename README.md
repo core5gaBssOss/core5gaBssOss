@@ -119,7 +119,7 @@ Every major area of the project, with what is built and what is already in the p
 | Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | 🕒 Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |
 | ProSe · 5MBS · positioning | 2 — LMF, GMLC | 7 — 5G DDNMF, ProSe AF, PKMF, PAnF, SLPKMF, MB-SMF/UPF, MBSF/MBSTF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
 
-Totals: 50 built tiles, 43 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
+Totals: 51 built tiles, 42 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
 
 <!-- r19-areas:end -->
 

@@ -32,6 +32,7 @@ NRF: NFRegister/heartbeat with the ADR-0757 stop-aware `std::jthread`; the profi
 configs and GUI schema; `hss` added to the PKI lists (compose `pki-init`, CI).
 
 **Disclosed stubs and simplifications.**
+
 - No S6a/Diameter, no Cx/Sh: only the Nhss services towards the UDM.
 - Subscriber data (K, OP/OPc, AMF, SQN, PGW data, serving-node registrations, IMEI, allowed MTC
   providers) is **seeded from `config/hss.json`** into an in-memory store. It is not persisted (the
@@ -58,8 +59,14 @@ configs and GUI schema; `hss` added to the PKI lists (compose `pki-init`, CI).
   pipeline.
 
 **Rejected alternatives.**
+
 - Valkey-backed store with the KEK-encrypted secrets of the UDR: needs ACL users, KEK and secret
   wiring for a lab HSS that no NF calls yet; deferred to a later increment.
 - Postgres store: the same wiring cost, and no other EPC data source exists to sync with.
 - Answering EE monitoring with a fabricated report: would invent MME-side behaviour; 501 is what
   the clause prescribes when the HSS cannot monitor.
+
+**Update 2026-12-19: brought up to date with `main`.** The HSS moves to port 7828 (metrics 9500),
+because CAPIF (ADR-0794) took 7826, 7827 and 9499 meanwhile. The constant-time AUTS comparison
+disclosed above was fixed in the library by ADR-0801. The IMS services of TS 29.562 are the next
+increment (ADR-0545).
