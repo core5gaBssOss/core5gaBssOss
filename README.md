@@ -16,7 +16,7 @@
 </h1>
 
 <p align="center">
-  <img src="docs/assets/hero-diagram-v0.3.2.png"
+  <img src="docs/diagrams/web/hero-diagram-v0.3.2.webp"
        alt="Hero diagram (v0.3.2): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. Measured lab baseline: 100,000 subscribers provisioned, 10,008,711 CDRs, 0 CDR sequence gaps. v0.3.2 release status for charging, analytics and AMF. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
 </p>
 
@@ -127,11 +127,13 @@ Totals: 50 built tiles, 43 in pipeline — the same tiles as the complete archit
 
 <p align="center">
   <a href="docs/diagrams/crystal/readme-architecture.svg">
-    <img src="docs/diagrams/crystal/readme-architecture.png"
+    <img src="docs/diagrams/web/readme-architecture.webp"
          alt="Architecture overview showing 5G-Advanced access and core, SBI security, roaming, charging, BSS, OSS, NWDAF, shared runtime and the Release 19 roadmap"
          width="100%">
   </a>
 </p>
+
+<p align="center"><sub>Full resolution: <a href="docs/diagrams/crystal/readme-architecture.png">PNG</a> · <a href="docs/diagrams/crystal/readme-architecture.svg">SVG</a></sub></p>
 
 The overview follows a subscriber from network access through service activation, charging and analytics.
 It also shows SBI security and roaming boundaries, with a Release 19 roadmap that identifies implemented slices, partial capabilities and pipeline items.
@@ -139,13 +141,15 @@ Each diagram links to the repository snapshot it describes.
 
 <p align="center">
   <a href="docs/diagrams/the-road-to-6g-32k.png">
-    <img src="docs/diagrams/the-road-to-6g-preview.png"
+    <img src="docs/diagrams/web/the-road-to-6g-preview.webp"
          alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 217 mapped connections and a register of 98 numbered reference points"
          width="100%">
   </a>
 </p>
 
 [Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
+· [SVG edition with the clickable protocol and reference-point register](docs/diagrams/the-road-to-6g-32k.svg)
+(select a connection to highlight its route; 169 nodes and peers, 217 mapped connections, 13 domains)
 
 | Diagram | What it shows | Download |
 |---|---|---|
@@ -170,7 +174,7 @@ The numbering follows 3GPP TS 23.501 §§4.2.7, 4.3 and 4.4.2.2. TS 32.240 assig
 
 On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286.
 
-The map counts 49 built tiles and 44 pipeline tiles. Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
+The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; its checked source, [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json), now counts 50 built and 43 pipeline, because the CAPIF core moved to built in part ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)). Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
 
 Additional architecture views.
 
@@ -178,7 +182,7 @@ Additional architecture views.
 
 <p align="center">
   <a href="docs/diagrams/crystal/coverage-atlas.svg">
-    <img src="docs/diagrams/crystal/coverage-atlas.png"
+    <img src="docs/diagrams/web/coverage-atlas.webp"
          alt="Release 19 coverage atlas: the tile and connection inventory of the architecture map — core platform, Release 19 extensions (solid tile = in the repository, dashed = pipeline) and the connection register"
          width="100%">
   </a>
@@ -275,7 +279,9 @@ roaming-interconnect/TMF651) are all live-verified over mTLS. GSMA TAP3 roaming-
 wired end-to-end. See [`docs/CHARGING_MAPPING.md`](docs/CHARGING_MAPPING.md) for the SID/BSS field
 mapping. Balance management serves its TMF654 SBI on the sbi-core worker pool since 2026-12-18
 ([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)),
-after the v0.3.3 qualification calibration showed every CHF reserve queueing on one thread.
+after the v0.3.3 qualification calibration showed every CHF reserve queueing on one thread. Subscriber
+management and roaming interconnect followed on 2026-12-19, and product catalog in its own change
+([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
 
 **P4.12 (telco-grade hardening)** — per-protocol TPS spike protection across **all three** protocol
 front doors (SBI on the 22 servers that existed then, Diameter, and SS7/M3UA — ADR-0280/0285/0288, each off unless
@@ -640,7 +646,7 @@ approved before any code is written.
 | UAS (drones) | USS `Naf_Authentication`, the UAE server (C2 operation mode, USS change, DAA, flight path and route, no-transmit zones, real-time UAV status, UAV dynamic info), AMF/UDM UAV fields (the NEF's UUAA and flight assistance are in; the NEF now relays UUAA to the USS over `Naf_Authentication`, ADR-0798) | TS 29.255, TS 29.257 | 9 | [ADR-0541](docs/decisions/ADR-0541-uas-drones-naf-authentication-ts-29-255-and-the-uae-server.md) | 🕒 Already in Pipeline |
 | V2X application enabler (VAE) | 12 VAE services, from application requirement and V2V config to HD map dynamic info and VRU zone management | TS 29.486 | 12 | [ADR-0542](docs/decisions/ADR-0542-v2x-application-enabler-server-vae-ts-29-486.md) | 🕒 Already in Pipeline |
 | Ambient IoT | AIOTF (`Naiotf_AIoT`), `Nadm_Sec`, AIoT fields in NRF/NSSF/CHF (the AMF, NEF and UDR AIoT parts are in; the NRF discovers AIOTFs by `aiot-area-ids`, ADR-0797) | TS 29.569, TS 29.369 | 2 + partial areas | [ADR-0543](docs/decisions/ADR-0543-ambient-iot-completion-aiotf-ts-29-569-nadm-sec-ts-29-369.md) | 🕒 Already in Pipeline |
-| Edge computing and application enablers | CAPIF, EES/ECS, NSCE, spatial maps, AIMLE, LMS, ADAE, SEAL, SEALDD, VFL | TS 29.222, TS 29.558, TS 24.558, TS 29.435, TS 29.437, TS 29.482, TS 29.549, TS 29.548, TS 29.530, … | 140 | [ADR-0544](docs/decisions/ADR-0544-edge-computing-and-application-enablers-ees-ecs-nsce-sm-san.md) | 🕒 Already in Pipeline |
+| Edge computing and application enablers | CAPIF, EES/ECS, NSCE, spatial maps, AIMLE, LMS, ADAE, SEAL, SEALDD, VFL | TS 29.222, TS 29.558, TS 24.558, TS 29.435, TS 29.437, TS 29.482, TS 29.549, TS 29.548, TS 29.530, … | 140 | [ADR-0544](docs/decisions/ADR-0544-edge-computing-and-application-enablers-ees-ecs-nsce-sm-san.md) | 🕒 Already in Pipeline (except the CAPIF core, built in part since 2026-12-14: provider and invoker management, publish and discover, [ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)) |
 | IMS, HSS, GBA and messaging | HSS, GBA BSF, SMS router, IWK-MSC, MMTel/data channel, IMS AS, MF, MSGin5G | TS 29.562, TS 29.563, TS 29.309, TS 29.577, TS 29.579, TS 29.392, TS 29.175, TS 29.176, TS 29.538 | 30 | [ADR-0545](docs/decisions/ADR-0545-ims-hss-gba-and-messaging-ts-29-562-29-563-29-309-29-577-29.md) | 🕒 Already in Pipeline |
 | ProSe, 5MBS, PIN and remaining 5GC services | 5G DDNMF, ProSe AF, PKMF, PAnF, SLPKMF, SoR AF, MNPF, PIN, MB-SMF, MBSF, MBSTF, EASDF, UCMF, NSSAAF, TSCTSF (rest), EIF | TS 29.555, 29.557, 29.559, 29.553, 29.586, 29.550, 29.578, 29.583, 29.532, 29.580, 29.581, 29.556, 29.673, 29.675, 29.526, 29.565, 29.566 | 28 | [ADR-0546](docs/decisions/ADR-0546-prose-5mbs-pin-and-remaining-5gc-services-ts-29-5xx-29-67x.md) | 🕒 Already in Pipeline |
 | OAM and media | Management services (provisioning, NRM, PM, fault, intent, energy, MDA, AI/ML NRM) and 5G media streaming / data collection | TS 28.xxx, TS 26.xxx | 84 | [ADR-0547](docs/decisions/ADR-0547-oam-ts-28-xxx-and-media-ts-26-xxx-rel-19-apis.md) | 🕒 Already in Pipeline |
