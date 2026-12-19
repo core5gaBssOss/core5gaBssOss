@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Docs: the seamless 5G-to-6G logo and the expanded Road to 6G poster** (#248): the README hero,
+  the eight crystal diagrams and the 32K poster carry the approved logo, each on its live version.
+  The poster's SVG edition (`docs/diagrams/the-road-to-6g-32k.svg`) adds a clickable
+  protocol and reference-point register. `docs/diagrams/README.md` lists the wording the artwork
+  still owes (v0.3.3 badge, CAPIF and UAS partial, 50/43 tiles), checked against `main`.
 - README append-only check: a line the user approved removing can be listed with the quoted approval in `docs/project-context/readme-approved-removals.txt`; the check then allows that removal for the change that adds the entry, and for no later change (ADR-0810, extends ADR-0548).
 
 - **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
