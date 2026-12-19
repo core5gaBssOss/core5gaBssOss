@@ -16,7 +16,7 @@
 </h1>
 
 <p align="center">
-  <img src="docs/assets/hero-diagram-v0.3.2.png"
+  <img src="docs/diagrams/web/hero-diagram-v0.3.2.webp"
        alt="Hero diagram (v0.3.2): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. Measured lab baseline: 100,000 subscribers provisioned, 10,008,711 CDRs, 0 CDR sequence gaps. v0.3.2 release status for charging, analytics and AMF. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
 </p>
 
@@ -127,11 +127,13 @@ Totals: 50 built tiles, 43 in pipeline — the same tiles as the complete archit
 
 <p align="center">
   <a href="docs/diagrams/crystal/readme-architecture.svg">
-    <img src="docs/diagrams/crystal/readme-architecture.png"
+    <img src="docs/diagrams/web/readme-architecture.webp"
          alt="Architecture overview showing 5G-Advanced access and core, SBI security, roaming, charging, BSS, OSS, NWDAF, shared runtime and the Release 19 roadmap"
          width="100%">
   </a>
 </p>
+
+<p align="center"><sub>Full resolution: <a href="docs/diagrams/crystal/readme-architecture.png">PNG</a> · <a href="docs/diagrams/crystal/readme-architecture.svg">SVG</a></sub></p>
 
 The overview follows a subscriber from network access through service activation, charging and analytics.
 It also shows SBI security and roaming boundaries, with a Release 19 roadmap that identifies implemented slices, partial capabilities and pipeline items.
@@ -139,7 +141,7 @@ Each diagram links to the repository snapshot it describes.
 
 <p align="center">
   <a href="docs/diagrams/the-road-to-6g-32k.png">
-    <img src="docs/diagrams/the-road-to-6g-preview.png"
+    <img src="docs/diagrams/web/the-road-to-6g-preview.webp"
          alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 217 mapped connections and a register of 98 numbered reference points"
          width="100%">
   </a>
@@ -180,7 +182,7 @@ Additional architecture views.
 
 <p align="center">
   <a href="docs/diagrams/crystal/coverage-atlas.svg">
-    <img src="docs/diagrams/crystal/coverage-atlas.png"
+    <img src="docs/diagrams/web/coverage-atlas.webp"
          alt="Release 19 coverage atlas: the tile and connection inventory of the architecture map — core platform, Release 19 extensions (solid tile = in the repository, dashed = pipeline) and the connection register"
          width="100%">
   </a>

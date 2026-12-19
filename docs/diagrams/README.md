@@ -17,6 +17,13 @@ and tested, dashed = in scope and not built) are in `../ARCHITECTURE.md`.
 
 Each SVG links to the repository snapshot it describes. The PNG versions provide standalone previews.
 
+Since 2026-12-19 (user request) the README overview and the coverage atlas are the dark editions
+from `core5gaBssOss-seamless-diagram-suite-cleaned.zip`, drawn from snapshot `a67eb31e`
+(2026-12-07): they still show CAPIF and UAS as pipeline and 49/44 tiles, as their footers say. The
+README shows web-sized WebP previews from `web/` (1,600 px wide, about 1 MB for the four
+together instead of about 7 MB of PNGs) and links each to its full-resolution PNG and SVG.
+Regenerate a preview whenever its source image changes (Pillow, `quality=85`, 1,600 px wide).
+
 | Diagram | Coverage | PNG |
 |---|---|---|
 | [README overview](crystal/readme-architecture.svg) | Network lifecycle, SBI security, roaming, operator stack and the Release 19 roadmap | [PNG](crystal/readme-architecture.png) |
@@ -58,7 +65,7 @@ snapshot in their footer. These corrections were reviewed against `main` at 7d73
 | Coverage atlas, poster | The NEF relays UAS authentication and authorization (UUAA) to a configured USS over `Naf_Authentication`; integration tests use a USS test double. Partial UAS support, not pipeline-only. | `CHANGELOG.md` (TS 23.256, TS 29.255) |
 | Charging, BSS and OSS | Cumulative usage reporting and release-figure settlement are the defaults; interval reporting and sum-of-intervals settlement are paired opt-in modes (ADR-0803, ADR-0804). | `CHANGELOG.md` [Unreleased] |
 | Deployment topology | The NSSF Helm chart has a configurable replica count (default 1); two replicas were exercised in a kind cluster (ADR-0763). | `CHANGELOG.md` |
-| All crystal diagrams | Each footer names its snapshot (the README overview: `MAIN @ 03D1945`, v0.3.1); regenerate a footer only when that diagram's wording is re-checked against the new commit. | -- |
+| All crystal diagrams | Each footer names its snapshot (the README overview and the coverage atlas, the suite's dark editions since #252: `MAIN @ A67EB31`, 2026-12-07; the other six: v0.3.1 or earlier); regenerate a footer only when that diagram's wording is re-checked against the new commit. | -- |
 
 ## Diagram backlog and coverage history
 
