@@ -27,7 +27,7 @@ the spec's own `e)` measurement-name fields, not estimated).
 | 5.5 | PCF | **Yes** | `nfs/pcf` exists |
 | 5.6 | UDM | **Yes** | `nfs/udm` exists |
 | 5.7 | Common (VR usage) | **Largely NO -- see below** | |
-| 5.8 | N3IWF | **No** | Not built, not in scope |
+| 5.8 | N3IWF | **No** | Not built; in scope since this mapping was written, in the pipeline with TNGF (ADR-0550, corrected 2026-12-19) |
 | 5.9 | NEF | **Yes** | `nfs/nef` exists |
 | 5.10 | NRF | **Yes** | `nfs/nrf` exists (NFS.* family) |
 | 5.11 | NSSF | **Yes** | `nfs/nssf` exists |

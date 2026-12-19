@@ -569,12 +569,15 @@ int main() {
             }
             // 5.2.4: the request names the context this SEPP issued; the answer carries the
             // initiating SEPP's id this SEPP stored.
+            // An unknown context: TS 29.573 table 6.1.6.3-1 defines no application error for it
+            // on the Handshake API (CONTEXT_NOT_FOUND is N32-f's, with 403), so 404 has no cause
+            // (ADR-0807 finding 1, user decision).
             const auto ctx = prins.by_local_id(body.n32fContextId);
             if (!ctx) {
                 return problem(404,
                                "Not Found",
                                "no N32-f context " + body.n32fContextId,
-                               "CONTEXT_NOT_FOUND",
+                               std::nullopt,
                                policy.own_fqdn);
             }
             prins.erase_local_id(ctx->local_id);
