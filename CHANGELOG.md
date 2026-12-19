@@ -14,6 +14,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   the `lint` job runs `gen_r19_deferred_register.py --check`, so code that starts using a REL-19
   YAML without regenerating `docs/R19_COMPLETENESS.md` fails. The register is regenerated: 297
   files unused, not 305.
+- **README loads faster; the overview and coverage atlas from the diagram suite.** The README
+  overview and the Release 19 coverage atlas are now the dark editions from the 2026-12-19 diagram
+  suite. The four large README images (hero, overview, poster preview, atlas) are shown as WebP
+  previews in `docs/diagrams/web/` (about 1 MB together instead of about 7 MB), each linking to its
+  full-resolution file. `tools/diagrams/check_readme_sync.py` accepts the overview's preview as the
+  lead image and still requires the full PNG and SVG to be linked.
 - README append-only check: a line the user approved removing can be listed with the quoted approval in `docs/project-context/readme-approved-removals.txt`; the check then allows that removal for the change that adds the entry, and for no later change (ADR-0810, extends ADR-0548).
 
 - **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
