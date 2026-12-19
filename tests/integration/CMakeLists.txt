@@ -8,6 +8,7 @@ find_package(unofficial-libmariadb CONFIG REQUIRED)
 
 add_executable(integration_tests
     test_hello_nf_registration.cpp
+    test_metrics_fast_exit.cpp
     test_nrf_gap_closure.cpp
     test_amf_namf_communication.cpp
     test_amf_namf_location_eventexposure.cpp
