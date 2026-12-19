@@ -287,6 +287,28 @@ TEST_F(HssIms, Resynchronisation) {
     EXPECT_EQ(cause_of(r), "AUTHENTICATION_REJECTED");
     resync["resynchronizationInfo"]["auts"] = "xyz";
     EXPECT_EQ(send("POST", kUeau, resync).status, 400);
+
+    // The UE is at a higher SQN and says so in AUTS = (SQN_MS xor AK*) || MAC-S.
+    const UeView ue(av);
+    const auto rand = *aka_crypto::from_hex<16>(av.at("rand").get<std::string>());
+    const auto sqn_ms = *aka_crypto::from_hex<6>("ffaa00000000");
+    const auto ak_star = aka_crypto::f5_star(ue.opc, ue.k, rand);
+    const auto mac_s = aka_crypto::f1_star(ue.opc, ue.k, rand, sqn_ms);
+    aka_crypto::Auts auts{};
+    for (std::size_t i = 0; i < 6; ++i) {
+        auts[i] = sqn_ms[i] ^ ak_star[i];
+    }
+    std::copy(mac_s.begin(), mac_s.end(), auts.begin() + 6);
+    resync["resynchronizationInfo"]["auts"] = aka_crypto::to_hex(auts);
+    r = send("POST", kUeau, resync);
+    ASSERT_EQ(r.status, 200) << r.body;
+    const UeView next(body_of(r).at("3gAkaAvs").at(0));
+    EXPECT_TRUE(next.mac_ok);
+    EXPECT_GT(next.sqn, sqn_ms);
+
+    // An S-CSCF that did not send the challenge cannot resynchronise.
+    resync["cscfServerName"] = kS2;
+    EXPECT_EQ(send("POST", kUeau, resync).status, 403);
 }
 
 // TS 29.562 5.2.2.2.2 step 2a and 5.2.2.3.2: another S-CSCF is refused, unless it was reselected;

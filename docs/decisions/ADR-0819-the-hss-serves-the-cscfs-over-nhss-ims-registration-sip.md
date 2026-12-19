@@ -48,9 +48,9 @@ with a bounded queue, so a dead S-CSCF cannot hold a request.
 - No CSCF exists yet, so only the tests call these services.
 - Generating these files renames `AccessType` to `AccessType_CommonData` in seven source files.
 
-**Verified.** `hss_store_tests` (the store's rules) and `hss_integration_tests` (real NRF and HSS
-processes over TLS; the tests play the CSCFs and check each vector as a UE would): see the pull request
-for the counts.
+**Verified.** `ctest -R Hss`: 34 of 34 pass (Debug build, 2026-12-19), of which 10 cover the store's
+rules and 6 (`HssIms.*`) run real NRF and HSS processes over TLS. Those play the CSCFs, check each
+vector as a UE would, resynchronise, and receive the deregistration and status notifications.
 
 **Rejected alternatives.**
 
