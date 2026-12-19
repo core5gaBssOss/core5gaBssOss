@@ -275,8 +275,8 @@ roaming-interconnect/TMF651) are all live-verified over mTLS. GSMA TAP3 roaming-
 wired end-to-end. See [`docs/CHARGING_MAPPING.md`](docs/CHARGING_MAPPING.md) for the SID/BSS field
 mapping. Balance management serves its TMF654 SBI on the sbi-core worker pool since 2026-12-18
 ([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)),
-after the v0.3.3 qualification calibration showed every CHF reserve queueing on one thread. Product catalog,
-subscriber management and roaming interconnect followed on 2026-12-19
+after the v0.3.3 qualification calibration showed every CHF reserve queueing on one thread. Subscriber
+management and roaming interconnect followed on 2026-12-19, and product catalog in its own change
 ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
 
 **P4.12 (telco-grade hardening)** — per-protocol TPS spike protection across **all three** protocol
