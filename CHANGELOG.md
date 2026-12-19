@@ -61,6 +61,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **SEPP: an n32f-terminate for an unknown N32-f context is 404 with no cause** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 1).
+  It carried CONTEXT_NOT_FOUND, which TS 29.573 defines only for N32-f, with 403; the N32 Handshake
+  API's table 6.1.6.3-1 has no cause for this case.
 - **Balance management serves its SBI on the worker pool, not one thread** ([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)).
   Every CHF grant calls reserveBalance, and a bare `ioc.run()` made those reserves queue behind
   one thread: the v0.3.3 qualification calibration measured 90.6 CDR/s at 250 UEs and 72.7 at
