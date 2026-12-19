@@ -3722,6 +3722,7 @@ int main() {
 
         [&sm_contexts,
          &ue_ip_pool,
+         &pcscf,
          &create_counter,
          &pcf_client,
          &pcf_oauth,
