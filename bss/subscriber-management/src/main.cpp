@@ -42,6 +42,7 @@
 //   500) are still ProblemDetails -- BSS SBI-03 PR 7.
 
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/io_context_pool.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/otel.hpp"
@@ -326,6 +327,11 @@ int main() {
     spdlog::info("subscriber-management: listening on https://0.0.0.0:{} (TLS 1.3 + mTLS)", port);
     spdlog::info("subscriber-management: Prometheus metrics at http://{}/metrics",
                  metrics_bind_address);
-    ioc.run();
+    // ADR-0815: serve on sbi_core's worker pool (ADR-0239/0670), not one thread, as balance
+    // management does since ADR-0808. Safe to run in parallel: each store holds one
+    // pqxx::connection and every method locks the store's std::mutex before using it, so database
+    // calls stay serialized per store while TLS, HTTP/2 framing and JSON run in parallel. The rate
+    // limiter is mutex-guarded and the OpenTelemetry counters are thread-safe.
+    sbi_core::run_multi_threaded(ioc);
     return 0;
 }
