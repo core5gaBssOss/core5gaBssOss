@@ -239,3 +239,23 @@ Three machines are registered (ADR-0580, ADR-0581, ADR-0582, ADR-0596):
 - mastermindAI (24 cores, 30 GiB) runs runners `5gc-lab-mastermindAI` (id 23),
   `5gc-lab-mastermindAI-2` (id 27) and `5gc-lab-mastermindAI-small` (id 24). Ids 23 and 27 carry the
   extra label `fast` (2026-12-06); no workflow routes on it yet.
+
+## Runners today (2026-12-19)
+
+Added 2026-12-19 from the GitHub runner list; the 2026-11-20 section above is kept as the record
+of how the runners got here.
+
+| Runner (id) | Machine | Labels | Role |
+|---|---|---|---|
+| `5gc-lab-host` (2) | MASTERMIND-007, the lab host | `self-hosted, Linux, X64, 5gc-lab, 5gc-lab-small` | Build, sanitize and lint jobs |
+| `mastermind-073-small` (22) | mastermind-073 | `self-hosted, Linux, X64, 5gc-lab, 5gc-lab-small` | Build, sanitize and lint jobs (`5gc-lab` re-added 2026-11-27) |
+| `5gc-lab-mastermindAI` (23) | mastermindAI, the master machine | `self-hosted, Linux, X64, 5gc-lab, 5gc-lab-small, 5gc-master, fast` | Build, sanitize and lint jobs since 2026-11-27 (user: "make use of them"); systemd service |
+| `5gc-lab-mastermindAI-2` (27) | mastermindAI | `self-hosted, Linux, X64, 5gc-lab, 5gc-lab-small, fast` | Second build runner on the master; systemd service |
+| `5gc-lab-mastermindAI-small` (24) | mastermindAI | `self-hosted, Linux, X64, 5gc-lab-small` | Lint and docs jobs only (starts no NFs); systemd service since 2026-12-18 |
+| `TESTMASTER-007` (26) | mastermind-007 (hostname lowercase; not the lab host) | `self-hosted, Linux, X64` | No CI labels by design: the permanent test machine for release qualification runs (user, 2026-12-04). Replaced runner 25 under the same rule |
+
+- Because runners 23 and 27 take CI jobs, local integration tests on mastermindAI run only while
+  both are idle, and NF processes are never killed by name (they may be CI's).
+- No workflow targets `5gc-master` or `fast` today; they are labels only.
+- mastermindAI's three runners share 30 GiB of RAM; two sanitizer jobs at once plus a local build
+  have pushed it into swap (2026-12-19), so a heavy local job waits for a quiet moment.

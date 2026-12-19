@@ -122,6 +122,8 @@ struct Crossing {
 
 class Classifier {
 public:
+    // ADR-0803: how the SDF URRs report (as upf::usage::Meter); set once at start-up.
+    void set_reporting_mode(usage::ReportingMode mode);
     // The session's default PDR precedence: an SDF rule only matches when its precedence value
     // is lower. Without it every SDF rule is considered.
     void set_default_precedence(std::uint32_t teid, std::uint32_t precedence);
@@ -158,18 +160,18 @@ public:
     // QER gate): they are not the session URR's either.
     void kernel_uplink_dropped(std::uint32_t teid, std::uint64_t octets);
 
-    // Per SDF URR volumes, in URR ID order.
+    // Per SDF URR volumes since each URR was created, in URR ID order.
     std::vector<std::pair<std::uint32_t, usage::Volumes>> volumes(std::uint32_t teid) const;
-    // The same, and forgets the session.
+    // Session Deletion: per SDF URR, what the Deletion Response reports (ADR-0803: all of it, or
+    // since the last report), and forgets the session.
     std::vector<std::pair<std::uint32_t, usage::Volumes>> remove(std::uint32_t teid);
 
 private:
     struct Urr {
         UrrLimits limits;
+        usage::UrrReporting reporting;
         std::uint64_t uplink = 0;
         std::uint64_t downlink = 0;
-        bool threshold_reported = false;
-        bool quota_reported = false;
     };
     struct Session {
         std::optional<std::uint32_t> default_precedence;
@@ -180,6 +182,7 @@ private:
         std::uint64_t kernel_uplink_octets = 0;
     };
     mutable std::mutex mutex_;
+    usage::ReportingMode mode_ = usage::ReportingMode::Cumulative;
     std::unordered_map<std::uint32_t, Session> sessions_;
 };
 

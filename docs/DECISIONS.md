@@ -634,7 +634,6 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0741](decisions/ADR-0741-nwdaf-data-collection-from-oam-ts-28-550-measurement-jobs.md) NWDAF data collection from OAM: TS 28.550 measurement jobs and TS 28.532 file data reporting into the oam_pm timeline
 - [0742](decisions/ADR-0742-nwdaf-qos-sustainability-statistics-from-collected-oam-ran.md) NWDAF QOS_SUSTAINABILITY statistics from collected OAM RAN UE throughput (TS 23.288 6.9)
 - [0743](decisions/ADR-0743-nwdaf-user-data-congestion-statistics-from-collected-oam.md) NWDAF USER_DATA_CONGESTION statistics from collected OAM cell throughput with a configured congestion level (TS 23.288 6.8)
-- [0668](decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md) No false CDR sequence gaps: CHF checks after flushing, SMF sends each session's Updates in order
 - [0672](decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md) CHF batch CDR insert runs outside the writer lock; a short Doris load is reported
 - [0658](decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md) PR labels runs on pull_request: GitHub now restricts pull_request_target on public repositories
 - [0670](decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md) SBI_WORKER_THREADS sizes the SBI handler thread pool, default one per core
@@ -687,6 +686,21 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0765](decisions/ADR-0765-the-bsf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The BSF stops and joins its NRF lifecycle thread before it exits
 - [0764](decisions/ADR-0764-the-nssf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The NSSF stops and joins its NRF lifecycle thread before it exits
 - [0799](decisions/ADR-0799-integration-tests-wait-for-nf-readiness-on-the-scaled.md) Integration tests wait for NF readiness on the scaled deadline everywhere
+- [0797](decisions/ADR-0797-nrf-discovery-of-aiotfs-by-aiot-area-aiot-area-ids-first.md) NRF discovery of AIOTFs by AIoT area (aiot-area-ids), first step of Ambient IoT
+- [0794](decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md) CAPIF core function, PR 1: API Provider Management and API Invoker Management, with CCF-issued certificates and server-certificate onboarding
+- [0801](decisions/ADR-0801-aka-resynchronisation-mac-s-checked-with-a-constant-time.md) AKA resynchronisation MAC-S checked with a constant-time compare
+- [0800](decisions/ADR-0800-the-udr-s-stores-share-one-bounded-postgresql-pool.md) The UDR's stores share one bounded PostgreSQL pool
+- [0802](decisions/ADR-0802-nssf-an-unappliable-json-patch-on-nssai-availability-nfid.md) NSSF: an unappliable JSON Patch on nssai-availability/{nfId} answers 400 INVALID_MSG_FORMAT
+- [0803](decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md) Usage reports carry the usage since the last report, behind a UPF and SMF switch (ADR-0793 stage 1)
+- [0804](decisions/ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md) CHF settles a converged-charging session on the sum of its usage intervals, behind usage_settlement_mode (ADR-0793 option B, stage 2)
+- [0798](decisions/ADR-0798-uuaa-relayed-by-the-nef-to-the-uss-over-naf-authentication.md) UUAA relayed by the NEF to the USS over Naf_Authentication, with a USS test double (UAS first step)
+- [0781](decisions/ADR-0781-the-mfaf-stops-and-joins-its-nrf-lifecycle-thread-before-it.md) The MFAF stops and joins its NRF lifecycle thread before it exits
+- [0782](decisions/ADR-0782-the-nwdaf-stops-and-joins-its-nrf-lifecycle-thread-before.md) The NWDAF stops and joins its NRF lifecycle thread before it exits
+- [0786](decisions/ADR-0786-the-chf-stops-and-joins-its-nrf-lifecycle-catalog-snapshot.md) The CHF stops and joins its NRF lifecycle, catalog snapshot refresh and CDR retention threads before it exits
+- [0805](decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md) The UDM's MAP listener closes only after its accept thread is joined
+- [0789](decisions/ADR-0789-the-smf-handles-downlink-data-reports-on-a-bounded-joined.md) The SMF handles Downlink Data Reports on a bounded, joined queue instead of a detached thread each
+- [0808](decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md) Balance management serves its SBI on the worker pool, not one thread
+- [0810](decisions/ADR-0810-readme-append-only-check-accepts-removals-of-lines-the-user.md) README append-only check accepts removals of lines the user approved, one change at a time
 - [0807](decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md) ProblemDetails cause audit against TS 29.500 table 5.2.7.2-1 and each API's application errors (read-only)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):

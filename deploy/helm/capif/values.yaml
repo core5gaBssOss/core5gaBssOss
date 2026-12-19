@@ -1,0 +1,23 @@
+image:
+  repository: 5gc-capif
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Overrides merged over the generated files/capif.json (tools/lab/gen_helm_config.py), e.g.
+#   configOverrides: {api_root: "https://capif.5gc.svc.cluster.local:7826"}
+configOverrides: {}
+
+certs:
+  # Secret from scripts/helm/lab-pki-secrets.sh capif; default "capif-certs".
+  secretName: ""

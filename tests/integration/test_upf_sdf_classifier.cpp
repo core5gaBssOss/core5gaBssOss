@@ -264,3 +264,24 @@ TEST(UpfSdf, AClosedSdfQerGateDropsThatFlowBothWays) {
     EXPECT_FALSE(c.update_qer(kTeid, unknown));
     EXPECT_FALSE(c.has_qer(kTeid, 99));
 }
+
+TEST(UpfSdf, SinceLastReportTheSdfUrrReportsIntervalsAndTheDeletionTheRemainder) {
+    // ADR-0803: the SDF URRs follow the same mode as the session URR (TS 29.244 5.2.2.3.1).
+    upf::sdf::Classifier c;
+    c.set_reporting_mode(upf::usage::ReportingMode::SinceLastReport);
+    voice_session(c); // 900 threshold, 1000 quota
+    const auto th = c.count(kTeid, 10, true, 950, false);
+    ASSERT_TRUE(th.has_value());
+    EXPECT_FALSE(th->quota_exhausted);
+    EXPECT_EQ(th->volumes.total, 950u);
+    // 50 of the quota is left.
+    const auto qu = c.count(kTeid, 10, false, 60, false);
+    ASSERT_TRUE(qu.has_value());
+    EXPECT_TRUE(qu->quota_exhausted);
+    EXPECT_EQ(qu->volumes.total, 60u);
+    EXPECT_FALSE(c.count(kTeid, 10, true, 40, false).has_value());
+    const auto final_volumes = c.remove(kTeid);
+    ASSERT_EQ(final_volumes.size(), 1u);
+    EXPECT_EQ(final_volumes[0].second.total, 40u); // since the last report
+    EXPECT_EQ(th->volumes.total + qu->volumes.total + final_volumes[0].second.total, 1050u);
+}
