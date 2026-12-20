@@ -66,6 +66,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **GUI: Vite 8.3.5 -> 8.3.7** (dev dependency, `gui/web`), for GHSA-p4f5-76q4-ffq7 / CVE-2026-140097 (critical: a network-exposed Vite dev server permits remote code execution; fixed in 8.3.7). Only `npm run dev` with the server exposed was affected; the shipped GUI bundle is static. Vite's own dependencies move with it (rolldown 1.2.14 -> 1.2.19, postcss 8.5.31 -> 8.5.35, an optional wasm32 binding).
 - **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
   TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload
   control. Every NF answered a handler's `PoolExhaustedError` with 503 SYSTEM_FAILURE.
@@ -149,6 +150,17 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   The same change as the UDR's (ADR-0757), for the NSSF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
   23 NFs still detach theirs.
+- HSS, increment 1 (ADR-0796): a new NF, `nfs/hss`, serving the TS 29.563 UDM-HSS interworking
+  services Nhss_UEAU (GenerateAV: 5G HE AKA and EAP-AKA' vectors, SQN resynchronisation),
+  Nhss_SDM (UE context in PGW data, subscriptions), Nhss_UECM (DeregisterSN, IMEIUpdate,
+  RoamingStatusUpdate), Nhss_EE and Nhss_PP, registered with the NRF with `hssInfo`. Subscriber
+  data is seeded from `config/hss.json` into memory; no S6a/Diameter; EE monitoring is refused 501
+  (no MME). Docker image, compose entry and Helm chart.
+- HSS for IMS (ADR-0819): `nfs/hss` also serves TS 29.562 to the CSCFs. Nhss_imsUECM authorizes a
+  registration, stores the S-CSCF and its restoration information, and tells an S-CSCF that was
+  replaced; Nhss_imsUEAU gives IMS AKA vectors; Nhss_imsSDM gives the profile, filter criteria and
+  charging information, and notifies registration changes. Several devices and registration sets per
+  subscription. Registration state is in memory; SIP Digest and wildcarded identities are not built.
 
 ## [0.3.3] - 2026-12-13
 
