@@ -716,6 +716,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0826](decisions/ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md) SMF keeps reporting usage when the CHF grants nothing
 - [0830](decisions/ADR-0830-operator-choice-for-packets-without-quota.md) Operator choice for packets without quota
 - [0823](decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md) The CSCFs use reSIProcate behind a shared SIP library
+- [0833](decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md) Policy counters follow the subscriber's spending
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

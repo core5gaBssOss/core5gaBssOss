@@ -195,7 +195,7 @@ The diagrams show 84 reference points across 82 numbers plus N16a and N88a. Each
 
 The numbering follows 3GPP TS 23.501 §§4.2.7, 4.3 and 4.4.2.2. TS 32.240 assigns N44–N49 and N100 for charging. TS 33.535 covers AKMA, TS 33.220 and 33.223 cover GBA, and TS 23.228 defines the IMS links including N72, N91 and N92. The map marks N90 and N93–N95 as reserved under the policy allocation in TS 23.501. The cited register has no entries for N0, N25, N39, N53–N54, N64, N69, N73–N79 or N98.
 
-On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286.
+On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286. Since 2026-12-20 the CHF can keep policy counters per subscriber that follow their spending and notify the PCF by themselves ([ADR-0833](docs/decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md)).
 
 The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; its checked source, [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json), now counts 51 built and 42 pipeline, because the CAPIF core moved to built in part ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)) and the HSS has its UDM interworking services ([ADR-0796](docs/decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md)). Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
 
@@ -291,7 +291,9 @@ See ADR-0043.
 callback it had been advertising since ADR-0038 with nothing behind it. The status→policy mapping
 is **operator data** (`policy_counter_actions` in `config/pcf.json`), not code, because TS 29.594
 leaves `currentStatus` a free-form string the spec never enumerates — the GUI that edits that data
-lands with Phase 7 (ADR-0286).
+lands with Phase 7 (ADR-0286). Update 2026-12-20: the status also changes by
+itself when a subscriber's spending reaches a configured limit (`policy_counters` in `config/chf.json`,
+ADR-0833); before, only an operator could change it.
 
 **Phase 4** — CHF live-verified for the full charging lifecycle (`Nchf_ConvergedCharging`
 Create/Update/Release, real quota-consumption tracking and re-authorization closing the loop

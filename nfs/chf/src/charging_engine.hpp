@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <ctime>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -387,6 +388,13 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  // single-shared-code-path property this function already exists for means they
                  // could not reasonably each wire it differently.
                  chf::CatalogSnapshot* catalog_snapshot = nullptr);
+
+// ADR-0833: told of every change in what a subscriber has committed -- plus a reservation's cost,
+// minus the unused part when the session ends -- for all protocols, because all of them charge
+// through the two functions above. Set once, before the NF starts serving; it runs on the charging
+// threads, so it must be quick and must not throw.
+using SpendingObserver = std::function<void(const std::string& supi, double amount)>;
+void set_spending_observer(SpendingObserver observer);
 
 // P4.2/ADR-0055, TS 29.594 (Nchf_SpendingLimitControl): builds the real SpendingLimitStatus both
 // Subscribe/Update return, per the real confirmed schema. Extracted from main.cpp (was anonymous-

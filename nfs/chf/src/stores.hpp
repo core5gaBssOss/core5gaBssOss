@@ -217,6 +217,11 @@ public:
     // claimed to be a production-scale design.
     std::vector<std::pair<std::string, sbi_gen::SpendingLimitContext>> list_all();
 
+    // ADR-0833: one subscriber's subscriptions, through an index, so that a limit crossed on the
+    // charging path does not read every subscription.
+    std::vector<std::pair<std::string, sbi_gen::SpendingLimitContext>>
+    list_for(const std::string& supi);
+
 private:
     nf_config::RedisRouter redis_;
 };
@@ -229,6 +234,8 @@ private:
 // parameters... to create from GUI later" requirement. Backs both `build_spending_limit_status`'s
 // real (no-longer-hardcoded) status lookup and the real statusNotification-push trigger wired into
 // main.cpp's own admin/config route.
+class SpendingCounters; // spending_counters.hpp
+
 class PolicyCounterConfigStore {
 public:
     explicit PolicyCounterConfigStore(nf_config::RedisRouter redis);
@@ -237,8 +244,15 @@ public:
     // std::nullopt if never configured -- caller falls back to a real, disclosed default.
     std::optional<std::string> get_status(const std::string& policy_counter_id);
 
+    // ADR-0833: the status of one subscriber -- from their spending when the counter is one of
+    // `policy_counters`, else the operator-set one above. Set before the NF starts serving.
+    void use_spending(SpendingCounters* counters) { spending_ = counters; }
+    std::optional<std::string> status_for(const std::string& supi,
+                                          const std::string& policy_counter_id);
+
 private:
     nf_config::RedisRouter redis_;
+    SpendingCounters* spending_ = nullptr;
 };
 
 // P4.8 (CHARGING_PROMPT.md Angle 1a, ADR-0074): rolling per-SUPI/per-ratingGroup consumption

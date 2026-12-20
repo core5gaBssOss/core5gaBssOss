@@ -466,6 +466,41 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                                   stop);
 }
 
+// ADR-0833: the operator's `policy_counter_actions` entries that match a SpendingLimitStatus, as
+// the SmPolicyDecision fragments to apply.
+std::vector<json> matching_policy_actions(const json& policy_counter_actions, const json& status) {
+    std::vector<json> matches;
+    const auto infos = status.find("statusInfos");
+    if (!policy_counter_actions.is_array() || infos == status.end() || !infos->is_object()) {
+        return matches;
+    }
+    for (const auto& [counter_id, info] : infos->items()) {
+        for (const auto& action : policy_counter_actions) {
+            if (info.contains("currentStatus") && action.contains("smPolicyDecision") &&
+                action.value("policyCounterId", "") == counter_id &&
+                action.value("currentStatus", "") == info.value("currentStatus", "")) {
+                matches.push_back(action.at("smPolicyDecision"));
+            }
+        }
+    }
+    return matches;
+}
+
+// ADR-0833: a status that already applies when the session starts becomes part of its first
+// decision. A session rule of the action changes the decision's own rule (the SMF enforces one
+// session rule, and the default QoS stays in it); everything else is merged as it is.
+void apply_policy_action(json& decision, json action) {
+    if (const auto rules = action.find("sessRules");
+        rules != action.end() && rules->is_object() && !rules->empty() &&
+        decision.contains("sessRules") && !decision["sessRules"].empty()) {
+        auto change = rules->begin().value();
+        change.erase("sessRuleId");
+        decision["sessRules"].begin().value().merge_patch(change);
+        action.erase("sessRules");
+    }
+    decision.merge_patch(action);
+}
+
 // ADR-0286: push a policy change to the SMF that owns this SM policy association.
 //
 // The action table is operator data (config/pcf.json's `policy_counter_actions`), not code, for
@@ -1180,6 +1215,7 @@ int main() {
          &chf_base_url,
          &self_base_url,
          &spending_limit_tracking,
+         &policy_counter_actions,
          &spending_limit_subscribe_counter,
          &register_binding,
          &dnn_decisions](const sbi_core::http2::Request& req) {
@@ -1230,8 +1266,27 @@ int main() {
                         entry.chf_subscription_id = subscribed->first;
                         entry.supi = body->supi;
                         entry.last_status = subscribed->second;
+                        entry.own_sess_rules = json(decision).value("sessRules", json::object());
                         spending_limit_tracking.put(id, entry);
                         spending_limit_subscribe_counter->Add(1);
+                        const auto actions =
+                            matching_policy_actions(policy_counter_actions, subscribed->second);
+                        if (!actions.empty()) {
+                            json changed = decision;
+                            for (const auto& action : actions) {
+                                apply_policy_action(changed, action);
+                            }
+                            try {
+                                decision = changed.get<sbi_gen::SmPolicyDecision>();
+                                control.policy = decision;
+                                sm_policies.put(id, json(control));
+                            } catch (const json::exception& e) {
+                                spdlog::error("pcf: the policy_counter_actions for SM policy {} "
+                                              "do not give a valid SmPolicyDecision: {}",
+                                              id,
+                                              e.what());
+                            }
+                        }
                         spdlog::info("pcf: opened real CHF spending-limit subscription {} for SM "
                                      "policy {} ({} policy counters)",
                                      subscribed->first,
@@ -1406,6 +1461,7 @@ int main() {
                     400, "Malformed JSON", e.what(), "INVALID_MSG_FORMAT");
             }
             const auto sm_policy_id = req.path_params.at("smPolicyId");
+            const auto before = spending_limit_tracking.get(sm_policy_id);
             if (!spending_limit_tracking.update_status(sm_policy_id, status)) {
                 return sbi_core::http2::problem_response(
                     404,
@@ -1435,6 +1491,50 @@ int main() {
                                         status,
                                         policy_update_push_counter.get());
 
+            // ADR-0833: back to a status without an action -- the session gets its own rules back.
+            if (before.has_value() && !before->own_sess_rules.empty() &&
+                !matching_policy_actions(policy_counter_actions, before->last_status).empty() &&
+                matching_policy_actions(policy_counter_actions, status).empty()) {
+                const bool pushed =
+                    push_sm_policy_update(sm_policy_notify_client,
+                                          sm_policies,
+                                          sm_policy_id,
+                                          json{{"sessRules", before->own_sess_rules}});
+                spdlog::log(pushed ? spdlog::level::info : spdlog::level::warn,
+                            "pcf: no policy-counter action applies to SM policy {} any more -- its "
+                            "own session rules {} the SMF",
+                            sm_policy_id,
+                            pushed ? "went back to" : "did not reach");
+            }
+
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
+
+    // ADR-0833, TS 29.594 subscriptionTermination: the CHF ended the subscription (the subscriber
+    // was removed there). The session keeps its policy; there is nothing left to unsubscribe.
+    server.add_route(
+        "POST",
+        std::string(kSmApiRoot) + "/sm-policies/{smPolicyId}/spending-limit-notify/terminate",
+        [&spending_limit_tracking](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            if (!sbi_core::http2::parse_json_body<sbi_gen::SubscriptionTerminationInfo>(req, err)
+                     .has_value()) {
+                return err;
+            }
+            const auto sm_policy_id = req.path_params.at("smPolicyId");
+            if (!spending_limit_tracking.remove(sm_policy_id).has_value()) {
+                return sbi_core::http2::problem_response(
+                    404,
+                    "Not Found",
+                    "No tracked spending-limit subscription for SM policy " + sm_policy_id,
+                    "SUBSCRIPTION_NOT_FOUND");
+            }
+            spdlog::info("pcf: the CHF ended the spending-limit subscription of SM policy {}",
+                         sm_policy_id);
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;

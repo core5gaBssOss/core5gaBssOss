@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **N28: policy counters follow the subscriber's spending** ([ADR-0833](docs/decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md)): new
+  `config/chf.json` key `policy_counters` (empty by default). The CHF counts each subscriber's spending
+  and tells the PCF when a limit is reached; the PCF limits the session and lifts the limit again.
 - **SMF: choice for subscribers without balance** ([ADR-0830](docs/decisions/ADR-0830-operator-choice-for-packets-without-quota.md)): new
   `config/smf.json` key `no_quota_action`, `allow` (default, as before) or `drop`, and
   `no_quota_retry_seconds`. The CHF now answers `QUOTA_LIMIT_REACHED` for an empty account.
