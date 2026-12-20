@@ -1,0 +1,271 @@
+#pragma once
+
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/udp.hpp>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <mutex>
+#include <optional>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <thread>
+#include <vector>
+
+#include "pfcp_core/common_ies.hpp"
+#include "pfcp_core/header.hpp"
+#include "pfcp_core/ie.hpp"
+#include "pfcp_core/session_ies.hpp"
+
+namespace nf_test {
+
+inline constexpr std::uint32_t kUlTeid = 0x00001234;
+inline constexpr std::uint64_t kUpSeid = 0x5500000000000001ULL;
+
+// A scripted N4 peer: answers Association Setup, Session Establishment (UP F-SEID, one Created
+// PDR with an allocated F-TEID) and Session Modification (accepted, IEs recorded), and can send a
+// Session Report Request.
+class ScriptedUpf {
+public:
+    ScriptedUpf()
+        : socket_(
+              ioc_,
+              boost::asio::ip::udp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 8805)) {
+        timeval timeout{.tv_sec = 0, .tv_usec = 200000};
+        setsockopt(socket_.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        thread_ = std::thread([this] { loop(); });
+    }
+    ~ScriptedUpf() {
+        stop_ = true;
+        // Asio's synchronous receive_from waits in poll() on a would-block, so SO_RCVTIMEO never
+        // returns control to the loop; one datagram to our own port wakes it to see stop_.
+        boost::system::error_code ignored;
+        boost::asio::ip::udp::socket waker(ioc_, boost::asio::ip::udp::v4());
+        waker.send_to(boost::asio::buffer("x", 1), socket_.local_endpoint(ignored), 0, ignored);
+        if (thread_.joinable()) {
+            thread_.join();
+        }
+    }
+    ScriptedUpf(const ScriptedUpf&) = delete;
+    ScriptedUpf& operator=(const ScriptedUpf&) = delete;
+
+    std::optional<std::uint64_t> cp_seid() {
+        std::lock_guard lock(mutex_);
+        return cp_seid_;
+    }
+    // The IEs of the last Session Establishment Request.
+    std::vector<std::uint8_t> establishment() {
+        std::lock_guard lock(mutex_);
+        return establishment_;
+    }
+    std::vector<std::vector<std::uint8_t>> modifications() {
+        std::lock_guard lock(mutex_);
+        return modifications_;
+    }
+    std::size_t report_responses() {
+        std::lock_guard lock(mutex_);
+        return report_responses_;
+    }
+    std::optional<pfcp_core::Cause> last_report_response_cause() {
+        std::lock_guard lock(mutex_);
+        return last_report_cause_;
+    }
+
+    // A PFCP Session Report Request with Report Type DLDR and a Downlink Data Report naming the
+    // downlink PDR (ID 2), to the SMF's PFCP port.
+    void send_downlink_data_report(std::uint64_t cp_seid) {
+        std::vector<std::uint8_t> report;
+        pfcp_core::encode_ie(report,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                             pfcp_core::encode_pdr_id(2));
+        std::vector<std::uint8_t> ies;
+        pfcp_core::encode_ie(ies,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::ReportType),
+                             pfcp_core::encode_report_type_downlink_data_report());
+        pfcp_core::encode_ie(
+            ies, static_cast<std::uint16_t>(pfcp_core::IeType::DownlinkDataReport), report);
+        send_report(cp_seid, ies);
+    }
+
+    // A PFCP Session Report Request with one Usage Report, as nfs/upf sends it.
+    void send_usage_report(std::uint64_t cp_seid,
+                           std::uint32_t urr_id,
+                           std::uint32_t ur_seqn,
+                           std::uint64_t total_octets) {
+        std::vector<std::uint8_t> report;
+        pfcp_core::encode_ie(report,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::UrrId),
+                             pfcp_core::encode_urr_id(urr_id));
+        pfcp_core::encode_ie(report,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::UrSeqn),
+                             pfcp_core::encode_ur_seqn(ur_seqn));
+        pfcp_core::encode_ie(report,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportTrigger),
+                             pfcp_core::encode_usage_report_trigger_volth());
+        pfcp_core::encode_ie(report,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
+                             pfcp_core::encode_volume_measurement(total_octets, total_octets, 0));
+        std::vector<std::uint8_t> ies;
+        pfcp_core::encode_ie(ies,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::ReportType),
+                             pfcp_core::encode_report_type_usage_report());
+        pfcp_core::encode_ie(
+            ies, static_cast<std::uint16_t>(pfcp_core::IeType::UsageReport), report);
+        send_report(cp_seid, ies);
+    }
+
+private:
+    void send_report(std::uint64_t cp_seid, const std::vector<std::uint8_t>& ies) {
+        pfcp_core::Header header;
+        header.has_seid = true;
+        header.seid = cp_seid;
+        header.message_type = pfcp_core::MessageType::SessionReportRequest;
+        header.sequence_number = next_sequence_++;
+        auto pdu = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
+        pdu.insert(pdu.end(), ies.begin(), ies.end());
+        socket_.send_to(boost::asio::buffer(pdu),
+                        boost::asio::ip::udp::endpoint(boost::asio::ip::make_address("127.0.0.1"),
+                                                       pfcp_core::kSmfCpFunctionPfcpPort));
+    }
+    void reply(const boost::asio::ip::udp::endpoint& to,
+               const pfcp_core::Header& request,
+               pfcp_core::MessageType type,
+               const std::vector<std::uint8_t>& ies,
+               std::uint64_t seid) {
+        pfcp_core::Header header;
+        header.has_seid = request.has_seid;
+        header.seid = seid;
+        header.message_type = type;
+        header.sequence_number = request.sequence_number;
+        auto pdu = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
+        pdu.insert(pdu.end(), ies.begin(), ies.end());
+        socket_.send_to(boost::asio::buffer(pdu), to);
+    }
+
+    void loop() {
+        std::vector<std::uint8_t> buffer(65535);
+        while (!stop_) {
+            boost::asio::ip::udp::endpoint sender;
+            boost::system::error_code ec;
+            const auto n = socket_.receive_from(boost::asio::buffer(buffer), sender, 0, ec);
+            if (ec || n == 0) {
+                continue;
+            }
+            const std::vector<std::uint8_t> bytes(buffer.begin(), buffer.begin() + n);
+            std::size_t offset = 0;
+            std::uint16_t ies_length = 0;
+            const auto header = pfcp_core::decode_header(bytes, offset, ies_length);
+            if (!header.has_value() || offset + ies_length > bytes.size()) {
+                continue;
+            }
+            const std::vector<std::uint8_t> ie_bytes(bytes.begin() + offset,
+                                                     bytes.begin() + offset + ies_length);
+            std::vector<std::uint8_t> accepted;
+            pfcp_core::encode_ie(accepted,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
+                                 pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
+            switch (header->message_type) {
+                case pfcp_core::MessageType::AssociationSetupRequest: {
+                    auto ies = accepted;
+                    pfcp_core::encode_ie(ies,
+                                         static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
+                                         pfcp_core::encode_node_id_ipv4({127, 0, 0, 1}));
+                    pfcp_core::encode_ie(
+                        ies,
+                        static_cast<std::uint16_t>(pfcp_core::IeType::RecoveryTimeStamp),
+                        pfcp_core::encode_recovery_time_stamp(std::time(nullptr)));
+                    reply(
+                        sender, *header, pfcp_core::MessageType::AssociationSetupResponse, ies, 0);
+                    break;
+                }
+                case pfcp_core::MessageType::SessionEstablishmentRequest: {
+                    const auto ies_in = pfcp_core::decode_ies(ie_bytes);
+                    const auto* f_seid_ie =
+                        ies_in.has_value()
+                            ? pfcp_core::find_ie(
+                                  *ies_in, static_cast<std::uint16_t>(pfcp_core::IeType::FSeid))
+                            : nullptr;
+                    const auto cp_f_seid = f_seid_ie != nullptr
+                                               ? pfcp_core::decode_f_seid_ipv4(f_seid_ie->value)
+                                               : std::nullopt;
+                    if (!cp_f_seid.has_value()) {
+                        continue;
+                    }
+                    {
+                        std::lock_guard lock(mutex_);
+                        cp_seid_ = cp_f_seid->seid;
+                        establishment_ = ie_bytes;
+                    }
+                    auto ies = accepted;
+                    pfcp_core::encode_ie(ies,
+                                         static_cast<std::uint16_t>(pfcp_core::IeType::FSeid),
+                                         pfcp_core::encode_f_seid_ipv4({kUpSeid, {127, 0, 0, 1}}));
+                    std::vector<std::uint8_t> created_pdr;
+                    pfcp_core::encode_ie(created_pdr,
+                                         static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                                         pfcp_core::encode_pdr_id(1));
+                    pfcp_core::encode_ie(
+                        created_pdr,
+                        static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
+                        pfcp_core::encode_f_teid_allocated_ipv4(kUlTeid, {127, 0, 0, 1}));
+                    pfcp_core::encode_ie(ies,
+                                         static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr),
+                                         created_pdr);
+                    reply(sender,
+                          *header,
+                          pfcp_core::MessageType::SessionEstablishmentResponse,
+                          ies,
+                          cp_f_seid->seid);
+                    break;
+                }
+                case pfcp_core::MessageType::SessionModificationRequest: {
+                    std::uint64_t cp_seid = 0;
+                    {
+                        std::lock_guard lock(mutex_);
+                        modifications_.push_back(ie_bytes);
+                        cp_seid = cp_seid_.value_or(0);
+                    }
+                    reply(sender,
+                          *header,
+                          pfcp_core::MessageType::SessionModificationResponse,
+                          accepted,
+                          cp_seid);
+                    break;
+                }
+                case pfcp_core::MessageType::SessionReportResponse: {
+                    const auto ies_in = pfcp_core::decode_ies(ie_bytes);
+                    const auto* cause_ie =
+                        ies_in.has_value()
+                            ? pfcp_core::find_ie(
+                                  *ies_in, static_cast<std::uint16_t>(pfcp_core::IeType::Cause))
+                            : nullptr;
+                    std::lock_guard lock(mutex_);
+                    ++report_responses_;
+                    last_report_cause_ = cause_ie != nullptr
+                                             ? pfcp_core::decode_cause(cause_ie->value)
+                                             : std::nullopt;
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+    }
+
+    boost::asio::io_context ioc_;
+    boost::asio::ip::udp::socket socket_;
+    std::thread thread_;
+    std::atomic<bool> stop_{false};
+    std::atomic<std::uint32_t> next_sequence_{1};
+    std::mutex mutex_;
+    std::optional<std::uint64_t> cp_seid_;
+    std::vector<std::uint8_t> establishment_;
+    std::vector<std::vector<std::uint8_t>> modifications_;
+    std::size_t report_responses_ = 0;
+    std::optional<pfcp_core::Cause> last_report_cause_;
+};
+
+} // namespace nf_test

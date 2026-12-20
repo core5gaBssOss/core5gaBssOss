@@ -63,7 +63,7 @@ public:
     std::size_t sweep(Clock::time_point now);
 
 private:
-    pqxx::connection conn_;
+    nf_config::PgConnection conn_;
 };
 
 // Backs the AMF 3GPP-access context group (QueryAmfContext3gpp, CreateAmfContext3gpp,

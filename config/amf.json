@@ -17,6 +17,7 @@
   "amf_region_id": 0,
   "amf_set_id": 0,
   "amf_pointer": 0,
+  "ims_voice_over_ps_3gpp": false,
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

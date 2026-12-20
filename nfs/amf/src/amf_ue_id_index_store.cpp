@@ -14,12 +14,12 @@ std::string index_key(const nf_config::RedisRouter& router, unsigned long amf_ue
 
 void AmfUeIdIndexStore::put(unsigned long amf_ue_id, std::uint32_t tmsi) {
     const auto key = index_key(redis_, amf_ue_id);
-    redis_.with([&](auto& r) { r.set(key, std::to_string(tmsi)); });
+    redis_.with_idempotent([&](auto& r) { r.set(key, std::to_string(tmsi)); });
 }
 
 std::optional<std::uint32_t> AmfUeIdIndexStore::get(unsigned long amf_ue_id) {
     const auto key = index_key(redis_, amf_ue_id);
-    const auto value = redis_.with([&](auto& r) { return r.get(key); });
+    const auto value = redis_.with_idempotent([&](auto& r) { return r.get(key); });
     if (!value) {
         return std::nullopt;
     }
@@ -28,7 +28,7 @@ std::optional<std::uint32_t> AmfUeIdIndexStore::get(unsigned long amf_ue_id) {
 
 void AmfUeIdIndexStore::remove(unsigned long amf_ue_id) {
     const auto key = index_key(redis_, amf_ue_id);
-    redis_.with([&](auto& r) { r.del(key); });
+    redis_.with_idempotent([&](auto& r) { r.del(key); });
 }
 
 } // namespace amf
