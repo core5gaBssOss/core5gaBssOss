@@ -24,6 +24,8 @@ For every kind of traffic the run shows:
 3. Balances that match: what was charged equals duration or message count times the price.
 4. No call, voice QoS flow or reservation left open when the traffic has stopped.
 5. Calls where the money runs out, which must end.
+6. Speech packets arriving in both directions of an IMS call, with the number lost. The v0.3.3 run sends
+   voice media in one direction only.
 
 The share of each kind of traffic and the totals are set before the run, after a short calibration,
 and published with the results.
