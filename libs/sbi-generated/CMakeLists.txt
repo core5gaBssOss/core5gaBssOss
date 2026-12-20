@@ -147,6 +147,15 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29541_Nnef_SMContext.yaml
     TS29256_Nnef_Authentication.yaml
     TS29255_Naf_Authentication.yaml
+    # ADR-0796: the HSS's UDM-HSS interworking services (TS 29.563).
+    TS29563_Nhss_UEAU.yaml
+    TS29563_Nhss_SDM.yaml
+    TS29563_Nhss_UECM.yaml
+    TS29563_Nhss_EE.yaml
+    TS29563_Nhss_PP.yaml
+    TS29562_Nhss_imsUEAU.yaml
+    TS29562_Nhss_imsUECM.yaml
+    TS29562_Nhss_imsSDM.yaml
     TS29591_Nnef_ECSAddress.yaml
     TS29522_ECSAddress.yaml
     TS29591_Nnef_EventExposure.yaml
@@ -333,6 +342,14 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29541_Nnef_SMContext.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29256_Nnef_Authentication.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29255_Naf_Authentication.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29563_Nhss_UEAU.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29563_Nhss_SDM.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29563_Nhss_UECM.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29563_Nhss_EE.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29563_Nhss_PP.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsUEAU.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsUECM.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsSDM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29522_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_EventExposure.yaml

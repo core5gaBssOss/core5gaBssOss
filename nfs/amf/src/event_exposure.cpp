@@ -128,7 +128,7 @@ build_notification(const sbi_gen::AmfEventSubscription& sub,
             rm.rmState.value = event.kind == UeEvent::Kind::Deregistered
                                    ? sbi_gen::RmState::DEREGISTERED
                                    : sbi_gen::RmState::REGISTERED;
-            rm.accessType.value = sbi_gen::AccessType::V3GPP_ACCESS;
+            rm.accessType.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
             report.rmInfoList = std::vector<sbi_gen::RmInfo>{rm};
         } else {
             report.location = event.location;

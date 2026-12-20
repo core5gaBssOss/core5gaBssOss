@@ -793,8 +793,8 @@ UserPlaneActivation activate_user_planes(const PeerEndpoints& peers,
         sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
         update.upCnxState = sbi_gen::UpCnxState{};
         update.upCnxState->value = sbi_gen::UpCnxState::ACTIVATING;
-        update.anType = sbi_gen::AccessType{};
-        update.anType->value = sbi_gen::AccessType::V3GPP_ACCESS;
+        update.anType = sbi_gen::AccessType_CommonData{};
+        update.anType->value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
         const auto resp =
             post_sm_context_update(peers, smf_client, smf_oauth, sm_context_ref, update);
 
@@ -878,8 +878,8 @@ void deactivate_user_planes(const PeerEndpoints& peers,
         sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
         update.upCnxState = sbi_gen::UpCnxState{};
         update.upCnxState->value = sbi_gen::UpCnxState::DEACTIVATED;
-        update.anType = sbi_gen::AccessType{};
-        update.anType->value = sbi_gen::AccessType::V3GPP_ACCESS;
+        update.anType = sbi_gen::AccessType_CommonData{};
+        update.anType->value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
         const auto sm_context_ref = ref.get<std::string>();
         const auto resp =
             post_sm_context_update(peers, smf_client, smf_oauth, sm_context_ref, update);
@@ -3086,7 +3086,7 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     create_data.servingNfId = amf_instance_id;
     create_data.servingNetwork.mcc = kMcc;
     create_data.servingNetwork.mnc = kMnc;
-    create_data.anType.value = sbi_gen::AccessType::V3GPP_ACCESS;
+    create_data.anType.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
     // Mandatory per TS 29.502's schema even though nothing here implements a receiver yet -- same
     // disclosed-deferred-callback shape as peers.self_base's other use (PCF's notificationUri).
     // ADR-0523: one URI per PDU session -- TS 29.502's SmContextStatusNotification names no SM

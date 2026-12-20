@@ -637,7 +637,7 @@ gtest_discover_tests(sbi_tls_client_cert_optional_tests PROPERTIES TIMEOUT 60)
 # ADR-0667: the SBI HTTP/2 server under concurrent streams on one TLS connection. In-process server
 # on an ephemeral port; no NF processes.
 add_executable(sbi_server_concurrent_streams_tests test_sbi_server_concurrent_streams.cpp)
-target_link_libraries(sbi_server_concurrent_streams_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_link_libraries(sbi_server_concurrent_streams_tests PRIVATE sbi_core nf_config GTest::gtest GTest::gtest_main)
 target_compile_definitions(sbi_server_concurrent_streams_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_server_concurrent_streams_tests PROPERTIES TIMEOUT 60)
 
@@ -820,3 +820,23 @@ add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/
 target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
+# ADR-0796: the HSS (TS 29.563 Nhss_*). hss_store_tests compiles the HSS's store and vector code
+# directly (no processes); hss_integration_tests runs nrf + hss.
+add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/ims_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/hss_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/av.cpp)
+target_include_directories(hss_store_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/hss/src)
+target_link_libraries(hss_store_tests PRIVATE sbi_core sbi_generated aka_crypto
+    GTest::gtest GTest::gtest_main)
+gtest_discover_tests(hss_store_tests PROPERTIES TIMEOUT 60)
+
+add_executable(hss_integration_tests test_hss.cpp test_hss_ims.cpp)
+target_link_libraries(hss_integration_tests PRIVATE sbi_core sbi_generated aka_crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(hss_integration_tests nrf hss)
+target_compile_definitions(hss_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(hss_integration_tests PROPERTIES TIMEOUT 120)

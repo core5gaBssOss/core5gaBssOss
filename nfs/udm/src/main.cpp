@@ -1799,8 +1799,8 @@ int main() {
                 // an SNPN's own `nid` is dropped since the target schema has no field for it.
                 loc.plmnId = sbi_gen::PlmnId_CommonData{amf.guami.plmnId.mcc, amf.guami.plmnId.mnc};
                 loc.vgmlcAddress = amf.vgmlcAddress;
-                sbi_gen::AccessType access_type{};
-                access_type.value = sbi_gen::AccessType::V3GPP_ACCESS;
+                sbi_gen::AccessType_CommonData access_type{};
+                access_type.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
                 loc.accessTypeList = {access_type};
                 result.registrationLocationInfoList.push_back(loc);
             }
@@ -1811,8 +1811,8 @@ int main() {
                 loc.guami = amf.guami;
                 // See the identical real PlmnIdNid -> PlmnId_CommonData narrowing comment above.
                 loc.plmnId = sbi_gen::PlmnId_CommonData{amf.guami.plmnId.mcc, amf.guami.plmnId.mnc};
-                sbi_gen::AccessType access_type{};
-                access_type.value = sbi_gen::AccessType::NON_3GPP_ACCESS;
+                sbi_gen::AccessType_CommonData access_type{};
+                access_type.value = sbi_gen::AccessType_CommonData::NON_3GPP_ACCESS;
                 loc.accessTypeList = {access_type};
                 result.registrationLocationInfoList.push_back(loc);
             }
@@ -2385,8 +2385,8 @@ int main() {
                              sbi_gen::AmfInfo_Nudm_SDM info{};
                              info.amfInstanceId = amf.amfInstanceId;
                              info.guami = amf.guami;
-                             sbi_gen::AccessType access_type{};
-                             access_type.value = sbi_gen::AccessType::V3GPP_ACCESS;
+                             sbi_gen::AccessType_CommonData access_type{};
+                             access_type.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
                              info.accessType = access_type;
                              amf_info_list.push_back(info);
                          }
@@ -2395,8 +2395,8 @@ int main() {
                              sbi_gen::AmfInfo_Nudm_SDM info{};
                              info.amfInstanceId = amf.amfInstanceId;
                              info.guami = amf.guami;
-                             sbi_gen::AccessType access_type{};
-                             access_type.value = sbi_gen::AccessType::NON_3GPP_ACCESS;
+                             sbi_gen::AccessType_CommonData access_type{};
+                             access_type.value = sbi_gen::AccessType_CommonData::NON_3GPP_ACCESS;
                              info.accessType = access_type;
                              amf_info_list.push_back(info);
                          }
@@ -3429,7 +3429,7 @@ int main() {
          &home_plmns,
          subscription_max_lifetime](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription>(req, err);
+            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription_Nudm_EE>(req, err);
             if (!body.has_value()) {
                 return err;
             }
@@ -3495,8 +3495,8 @@ int main() {
             ee_subscribe_counter->Add(1);
 
             j["subscriptionId"] = *id;
-            sbi_gen::CreatedEeSubscription created{};
-            created.eeSubscription = j.get<sbi_gen::EeSubscription>();
+            sbi_gen::CreatedEeSubscription_Nudm_EE created{};
+            created.eeSubscription = j.get<sbi_gen::EeSubscription_Nudm_EE>();
             json resp_j = created;
             if (!reports.empty()) {
                 resp_j["eventReports"] = reports;

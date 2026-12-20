@@ -1824,14 +1824,15 @@
     "IMS / GBA HSS"
    ],
    "ts": [
-    "TS 29.562 · 29.563"
+    "TS 29.563"
    ],
    "svc": [
-    "Nhss_*"
+    "Nhss_* (UDM-HSS)"
    ],
    "glyph": "idcard",
    "color": "#be185d",
-   "planned": true
+   "chip": "5 svc",
+   "source": "nfs/hss"
   },
   {
    "id": "gba-bsf",

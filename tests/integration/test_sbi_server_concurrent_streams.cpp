@@ -5,10 +5,12 @@
 //
 // libcurl's multi interface multiplexes the requests as streams of a single HTTP/2 connection, as
 // a TMF/SBI consumer with a connection pool does. In-process server, ephemeral port, no NFs.
+#include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 
 #include <boost/asio.hpp>
 #include <curl/curl.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -16,6 +18,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#include "nf_config/pg_pool.hpp"
 
 #include <gtest/gtest.h>
 
@@ -153,4 +157,34 @@ TEST(SbiServerConcurrentStreams, OneConnectionCarriesAllStreamsWithoutDropping) 
     EXPECT_EQ(totals.connects, 1)
         << "the client had to reconnect: the server dropped the connection";
     curl_global_cleanup();
+}
+
+// ADR-0807 finding 2 (user decision 2026-12-18): a handler that finds its connection pool exhausted
+// answers 500 SYSTEM_FAILURE, the status TS 29.500 table 5.2.7.2-1 gives that cause. It was 503,
+// whose causes in that table (NF_CONGESTION, NF_SERVICE_CONGESTION) are for overload control.
+TEST(SbiServerBoundary, AnExhaustedPoolAnswers500SystemFailure) {
+    boost::asio::io_context ioc;
+    sbi_core::http2::Server server(ioc, "127.0.0.1", 0, test_tls());
+    server.add_route(
+        "GET",
+        "/pool",
+        [](const sbi_core::http2::Request&) -> sbi_core::http2::Response {
+            throw nf_config::PoolExhaustedError("no connection freed up in time");
+        },
+        sbi_core::http2::RouteAuth::None);
+    server.start();
+    std::thread runner([&ioc] { ioc.run(); });
+
+    sbi_core::http2::Client client(test_tls());
+    sbi_core::http2::ClientRequest req;
+    req.method = "GET";
+    req.url = "https://127.0.0.1:" + std::to_string(server.local_port()) + "/pool";
+    const auto r = client.send(req);
+    ioc.stop();
+    runner.join();
+    ASSERT_TRUE(r.has_value()) << r.error();
+    EXPECT_EQ(r->status, 500) << r->body;
+    const auto body = nlohmann::json::parse(r->body);
+    EXPECT_EQ(body.value("status", 0), 500);
+    EXPECT_EQ(body.value("cause", ""), "SYSTEM_FAILURE");
 }
