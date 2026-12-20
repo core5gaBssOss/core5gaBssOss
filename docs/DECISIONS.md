@@ -701,10 +701,16 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0789](decisions/ADR-0789-the-smf-handles-downlink-data-reports-on-a-bounded-joined.md) The SMF handles Downlink Data Reports on a bounded, joined queue instead of a detached thread each
 - [0808](decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md) Balance management serves its SBI on the worker pool, not one thread
 - [0810](decisions/ADR-0810-readme-append-only-check-accepts-removals-of-lines-the-user.md) README append-only check accepts removals of lines the user approved, one change at a time
+- [0816](decisions/ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md) CI checks that the R19 completeness register matches the code
 - [0807](decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md) ProblemDetails cause audit against TS 29.500 table 5.2.7.2-1 and each API's application errors (read-only)
 - [0815](decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md) Product catalog, subscriber management and roaming interconnect serve their SBI on the worker pool
 - [0821](decisions/ADR-0821-ci-hardening-from-the-openssf-scorecard-findings.md) CI hardening from the OpenSSF Scorecard findings
+- [0818](decisions/ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md) The AMF indicates IMS voice over PS and the SMF delivers P-CSCF addresses
+- [0796](decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md) HSS: the UDM-HSS interworking services (TS 29.563 Nhss_UEAU, SDM, UECM, EE, PP), increment 1
+- [0819](decisions/ADR-0819-the-hss-serves-the-cscfs-over-nhss-ims-registration-sip.md) The HSS serves the CSCFs over Nhss_ims: registration, SIP authentication and subscriber data
+- [0820](decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md) README maturity badges, with counts CI keeps from overstating
 - [0822](decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md) NFs exit at once instead of waiting for the metrics endpoint
+- [0823](decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md) The CSCFs use reSIProcate behind a shared SIP library
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

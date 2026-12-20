@@ -13,14 +13,15 @@
 // Throwing rather than returning `std::optional<Lease>` is a deliberate, narrow choice, not a
 // reach for convenience: every call site already either (a) sits inside an HTTP route handler,
 // which libs/sbi-core's own generic handler-exception boundary (ADR-0360) already converts to a
-// ProblemDetails response -- widened here to answer 503 specifically for this exception rather than
-// the generic 500 -- or (b) is nfs/chf/src/rating_decision_store.cpp's own two methods, which
-// already wrap their own pool access in a local try/catch with the explicit, pre-existing
-// "best-effort, must never block or fail the real charging response" discipline. Both real
-// backstops were confirmed to exist, not assumed, before this was built on top of them -- see
-// ADR-0449 for the call-site audit. This keeps all ~50 existing `pool_.acquire()` call sites
-// byte-identical on the happy path (still `auto lease = pool_.acquire(); pqxx::work txn(lease.
-// conn());`), with no function's return type widened just to thread an error through one layer.
+// ProblemDetails response -- widened here to catch this exception on its own (ADR-0449; it answered
+// 503 until ADR-0807 made it the TS 29.500 pairing, 500 SYSTEM_FAILURE) -- or (b) is
+// nfs/chf/src/rating_decision_store.cpp's own two methods, which already wrap their own pool access
+// in a local try/catch with the explicit, pre-existing "best-effort, must never block or fail the
+// real charging response" discipline. Both real backstops were confirmed to exist, not assumed,
+// before this was built on top of them -- see ADR-0449 for the call-site audit. This keeps all ~50
+// existing `pool_.acquire()` call sites byte-identical on the happy path (still `auto lease =
+// pool_.acquire(); pqxx::work txn(lease.conn());`), with no function's return type widened just to
+// thread an error through one layer.
 #pragma once
 
 #include <atomic>
@@ -41,8 +42,9 @@ namespace nf_config {
 
 // A real, recoverable "the pool was fully checked out and nothing freed up in time" outcome --
 // deliberately a distinct type from a generic pqxx/std::exception, so a catch site (ADR-0360's
-// generic handler boundary) can tell "we're overloaded, back off" (503) apart from "something is
-// actually broken" (500) without parsing message text.
+// generic handler boundary) can tell an exhausted pool apart from any other failure without parsing
+// message text. Both answer 500 SYSTEM_FAILURE since ADR-0807 (TS 29.500 table 5.2.7.2-1); the
+// pool's case is logged as such.
 class PoolExhaustedError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;

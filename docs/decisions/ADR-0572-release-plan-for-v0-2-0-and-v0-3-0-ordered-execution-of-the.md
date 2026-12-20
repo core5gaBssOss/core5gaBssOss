@@ -415,6 +415,18 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the NWDAF, ADR-0782 (th
 Update 2026-12-13: ADR-0786 -- the CHF's NRF lifecycle, catalog snapshot refresh and CDR retention threads are stopped and joined at exit (ADR-0757 follow-up), keeping the ADR-0353 flush order.
 Update 2026-12-13: ADR-0789 -- the SMF's Downlink Data Report thread (its other detached thread, found in the ADR-0757 follow-up) becomes a bounded queue joined at exit.
 Update 2026-12-18: ADR-0808 -- balance management serves its SBI on the sbi-core worker pool instead of one thread; the v0.3.3 qualification calibration (90.6 CDR/s at 250 UEs, 72.7 at 350) pointed at it. Ships after v0.3.3; the v0.3.3 run keeps 8c6da321.
+Update 2026-12-19: ADR-0816 -- CI lint checks that the R19 completeness register matches the code (it had drifted 8 files: 305 listed unused, 297 actually).
 Update 2026-12-19: ADR-0815 -- product catalog, subscriber management and roaming interconnect also serve their SBI on the sbi-core worker pool (the three ADR-0808 left on one thread); no gain measured. Ships after v0.3.3; the v0.3.3 main run (250 UEs) keeps 8c6da321.
 Update 2026-12-19: ADR-0821 -- CI hardening from the OpenSSF Scorecard findings: read-only workflow tokens, pinned actions and service images, CodeQL as a workflow.
+Update 2026-12-19: IMS and VoNR are the user's top priority, with SMS, Diameter Ro and 2G/3G calls in the same scope. ADR-0818 is the first step: the AMF's IMS voice over PS indication and the SMF's P-CSCF address delivery, both off by default until a P-CSCF exists. The project's own SIP CSCFs are now in scope (ADR-0545).
+Update 2026-12-14: outside the A/B items, the IMS track (ADR-0545) starts with ADR-0796: HSS
+increment 1, a new NF `nfs/hss` serving the five TS 29.563 UDM-HSS interworking services and
+registering `hssInfo` with the NRF. Disclosed: subscriber data seeded from config into memory (one
+replica, not persisted), no S6a/Diameter, EE monitoring refused 501, the UDM does not call the HSS
+yet. TS 29.562 (Nhss_ims*) and the other IMS functions stay in pipeline.
+Update 2026-12-19: IMS continues with ADR-0819: the HSS serves the CSCFs over TS 29.562 (Nhss_imsUECM,
+Nhss_imsUEAU, Nhss_imsSDM). Disclosed: registration state in memory, IMS AKA only, no wildcarded or
+service identities, and no CSCF calls it yet. The CSCFs are next.
+Update 2026-12-19: ADR-0820 -- the README carries twelve maturity badges, each linked to its proof; CI checks their counts.
 Update 2026-12-19: ADR-0822 -- NFs no longer wait up to 2 s for their metrics endpoint at exit, which was most of the time of every test that starts NFs.
+Update 2026-12-20: ADR-0823 -- the SIP layer for the IMS track (outside the A/B items): `libs/ims-sip` on reSIProcate, the base of the P-, I- and S-CSCF. No CSCF yet.

@@ -120,3 +120,9 @@ and `conformance_tests` CMake targets were not built, no `ctest` was run, and th
 was not driven over HTTP.
 
 **Verified by the lead, 2026-11-22, main checkout (runner 23 idle).** Tree: origin/main db66244e plus #61 (tmf-core) and all five BSS PRs (#65, #66, #69, #70, #71) applied together; the only conflicts were the `conformance_tests` source line and one comment in `tests/conformance/CMakeLists.txt`, resolved by keeping both sides. Built provisioning, roaming-interconnect, product-catalog, subscriber-management, balance-management, conformance_tests, test_tmf640_service, test_product_catalog_tmf_error and integration_tests. The whole `conformance_tests` binary: 650/650 pass. `test_tmf640_service` 26/26. `test_product_catalog_tmf_error` 8/8. `UdrOamProvisioning*` 10/10. The services were not driven over HTTP. No full ctest.
+
+**Update (2026-12-18), ADR-0807 finding 2 (user decision):** an exhausted connection pool now
+answers **500** with cause SYSTEM_FAILURE, not 503. TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE
+the status 500; its 503 causes (NF_CONGESTION, NF_SERVICE_CONGESTION) are for overload control,
+which an exhausted pool is not. `PoolExhaustedError` is still caught on its own, so the pool's case
+is logged as such. Where this ADR says the pool's exhaustion answers 503, read 500.

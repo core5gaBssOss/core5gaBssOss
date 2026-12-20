@@ -16,6 +16,7 @@
     "jwt-cpp",
     "libpqxx",
     "redis-plus-plus",
+    "resiprocate",
     "libmariadb",
     "libxml2",
     "onnxruntime",

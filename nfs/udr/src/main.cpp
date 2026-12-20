@@ -3849,9 +3849,10 @@ int main() {
                      [&pp_data_entry](const sbi_core::http2::Request& req) {
                          const auto ue_id = req.path_params.at("ueId");
                          sbi_gen::PpDataEntryList list;
-                         list.ppDataEntryList = std::vector<sbi_gen::PpDataEntry>{};
+                         list.ppDataEntryList = std::vector<sbi_gen::PpDataEntry_Nudm_PP>{};
                          for (const auto& entry : pp_data_entry.list_for_ue(ue_id)) {
-                             list.ppDataEntryList->push_back(entry.get<sbi_gen::PpDataEntry>());
+                             list.ppDataEntryList->push_back(
+                                 entry.get<sbi_gen::PpDataEntry_Nudm_PP>());
                          }
                          json j = list;
                          return sbi_core::http2::Response::json(200, j.dump());
@@ -3882,7 +3883,7 @@ int main() {
          pp_data_store_list_path_pattern,
          pp_data_store_path_pattern](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::PpDataEntry>(req, err);
+            auto body = sbi_core::http2::parse_json_body<sbi_gen::PpDataEntry_Nudm_PP>(req, err);
             if (!body.has_value()) {
                 return err;
             }
@@ -6285,7 +6286,7 @@ int main() {
          &ee_subscriptions_create_counter,
          ee_subscriptions_collection_path_pattern](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription>(req, err);
+            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription_Nudm_EE>(req, err);
             if (!body.has_value()) {
                 return err;
             }
@@ -6336,7 +6337,7 @@ int main() {
          &notify_client,
          ee_subscriptions_individual_path_pattern](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription>(req, err);
+            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription_Nudm_EE>(req, err);
             if (!body.has_value()) {
                 return err;
             }
@@ -7235,7 +7236,7 @@ int main() {
          &group_ee_subscriptions_create_counter,
          group_ee_subscriptions_collection_path_pattern](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription>(req, err);
+            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription_Nudm_EE>(req, err);
             if (!body.has_value()) {
                 return err;
             }
@@ -7288,7 +7289,7 @@ int main() {
          &notify_client,
          group_ee_subscriptions_individual_path_pattern](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription>(req, err);
+            auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription_Nudm_EE>(req, err);
             if (!body.has_value()) {
                 return err;
             }

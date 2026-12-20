@@ -87,6 +87,11 @@
       "type": "integer",
       "x-cpp-type": "std::uint8_t"
     },
+    "ims_voice_over_ps_3gpp": {
+      "type": "boolean",
+      "x-env-override": "AMF_IMS_VOICE_OVER_PS_3GPP",
+      "x-cpp-type": "bool"
+    },
     "li_poi": {
       "type": "object",
       "additionalProperties": false,
