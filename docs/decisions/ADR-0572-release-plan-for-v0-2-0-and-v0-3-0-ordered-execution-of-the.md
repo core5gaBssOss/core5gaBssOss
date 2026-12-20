@@ -441,3 +441,4 @@ to the S-CSCF the HSS names or the I-CSCF selects. The P-CSCF is next.
 Update 2026-12-20: ADR-0831 -- P-CSCF, a new NF `nfs/pcscf`: registration and deregistration of phones
 with IMS AKA and IPsec. With it a phone registers through all three CSCFs against the HSS. Calls and
 the registration-state subscription follow.
+Update 2026-12-20: ADR-0826 -- a session the CHF grants nothing to keeps being reported; found on the v0.3.3 main run, where it left 193 sessions without charging records after a database outage.
