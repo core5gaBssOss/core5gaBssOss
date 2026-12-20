@@ -76,6 +76,19 @@
     "charging_update_retries": {
       "type": "integer"
     },
+    "no_grant_report_octets": {
+      "type": "integer"
+    },
+    "no_quota_action": {
+      "type": "string",
+      "x-env-override": "SMF_NO_QUOTA_ACTION",
+      "x-cpp-type": "std::string"
+    },
+    "no_quota_retry_seconds": {
+      "type": "integer",
+      "x-env-override": "SMF_NO_QUOTA_RETRY_SECONDS",
+      "x-cpp-type": "int"
+    },
     "usage_reporting_mode": {
       "type": "string",
       "x-env-override": "SMF_USAGE_REPORTING_MODE",
@@ -96,6 +109,18 @@
         },
         "ims": {
           "type": "string"
+        }
+      }
+    },
+    "pcscf": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dnn": {
+          "type": "string"
+        },
+        "ipv4_addresses": {
+          "type": "array"
         }
       }
     },
@@ -189,6 +214,8 @@
   "x-apply": "restart",
   "x-review": [
     "ue_ipv4_pools: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "pcscf: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "pcscf.ipv4_addresses: empty array, item type unknown",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi.cc_tf: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]

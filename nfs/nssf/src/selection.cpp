@@ -199,7 +199,7 @@ decide_slice_selection(const std::vector<sbi_gen::Snssai>& catalog,
         }
         sbi_gen::AllowedNssai an;
         an.allowedSnssaiList = std::move(list);
-        an.accessType.value = sbi_gen::AccessType::V3GPP_ACCESS;
+        an.accessType.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
         result.allowedNssaiList = std::vector<sbi_gen::AllowedNssai>{std::move(an)};
     }
     if (!configured.empty()) {

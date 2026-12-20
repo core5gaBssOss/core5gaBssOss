@@ -329,6 +329,10 @@ int main() {
     // ADR-0518: what the NFProfile registers (ipv4Addresses), as a literal the NRF accepts.
     const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die("amf", advertised_ipv4, nrf_base);
     peers.self_base = "https://" + advertised_ipv4 + ":" + std::to_string(port);
+    // ADR-0818: off unless the operator has an IMS voice network behind the IMS DNN.
+    peers.ims_voice_over_ps_3gpp =
+        nf_config::optional<bool>(config, "ims_voice_over_ps_3gpp", "AMF_IMS_VOICE_OVER_PS_3GPP")
+            .value_or(false);
 
     const auto amf_region_id = nf_config::require<std::uint8_t>(config, "amf_region_id");
     const auto amf_set_id = nf_config::require<std::uint16_t>(config, "amf_set_id");

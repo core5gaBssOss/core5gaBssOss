@@ -1340,6 +1340,9 @@ int main() {
                         info.volumeQuotaThreshold = charged.rating.volumeQuotaThreshold;
                         info.timeQuotaThreshold = charged.rating.timeQuotaThreshold;
                         info.unitQuotaThreshold = charged.rating.unitQuotaThreshold;
+                    } else if (charged.balance_refused) { // ADR-0830
+                        info.resultCode.emplace().value =
+                            sbi_gen::ResultCode_Nchf_ConvergedCharging::QUOTA_LIMIT_REACHED;
                     }
                     granted.push_back(info);
                 }
@@ -1514,6 +1517,9 @@ int main() {
                         info.volumeQuotaThreshold = charged.rating.volumeQuotaThreshold;
                         info.timeQuotaThreshold = charged.rating.timeQuotaThreshold;
                         info.unitQuotaThreshold = charged.rating.unitQuotaThreshold;
+                    } else if (charged.balance_refused) { // ADR-0830
+                        info.resultCode.emplace().value =
+                            sbi_gen::ResultCode_Nchf_ConvergedCharging::QUOTA_LIMIT_REACHED;
                     }
                     granted.push_back(info);
                 }

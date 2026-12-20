@@ -814,9 +814,51 @@ add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
 target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
 gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
+# ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
+add_executable(smf_no_grant_tests test_smf_no_grant.cpp)
+target_link_libraries(smf_no_grant_tests PRIVATE
+    pfcp_core sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(smf_no_grant_tests nrf smf pcf)
+target_compile_definitions(smf_no_grant_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(smf_no_grant_tests PROPERTIES TIMEOUT 120)
+# ADR-0830: the CHF's answer to an empty account; real nrf and chf, scripted BSS.
+add_executable(chf_no_balance_tests test_chf_no_balance.cpp)
+target_link_libraries(chf_no_balance_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(chf_no_balance_tests nrf chf)
+target_compile_definitions(chf_no_balance_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(chf_no_balance_tests PROPERTIES TIMEOUT 120)
 # ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
 # (TS29255). Pure logic, no ports.
 add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)
 target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
+# ADR-0796: the HSS (TS 29.563 Nhss_*). hss_store_tests compiles the HSS's store and vector code
+# directly (no processes); hss_integration_tests runs nrf + hss.
+add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/ims_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/hss_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/av.cpp)
+target_include_directories(hss_store_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/hss/src)
+target_link_libraries(hss_store_tests PRIVATE sbi_core sbi_generated aka_crypto
+    GTest::gtest GTest::gtest_main)
+gtest_discover_tests(hss_store_tests PROPERTIES TIMEOUT 60)
+
+add_executable(hss_integration_tests test_hss.cpp test_hss_ims.cpp)
+target_link_libraries(hss_integration_tests PRIVATE sbi_core sbi_generated aka_crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(hss_integration_tests nrf hss)
+target_compile_definitions(hss_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(hss_integration_tests PROPERTIES TIMEOUT 120)

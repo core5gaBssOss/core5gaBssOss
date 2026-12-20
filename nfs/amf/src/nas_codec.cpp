@@ -721,8 +721,9 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
     inner.push_back(static_cast<std::uint8_t>(guti_value.size() & 0xFF));
     inner.insert(inner.end(), guti_value.begin(), guti_value.end());
 
-    // ADR-0754: TS 24.501 V19.8.0 table 8.2.7.1.1 order -- TAI list (0x54), then PDU session
-    // status (0x50), then PDU session reactivation result (0x26).
+    // ADR-0754: TS 24.501 V19.8.0 table 8.2.7.1.1 order -- TAI list (0x54), 5GS network
+    // feature support (0x21, ADR-0818), then PDU session status (0x50), then PDU session
+    // reactivation result (0x26).
     if (extras.tai.has_value()) {
         // 9.11.3.9: one partial list, octet 1 = spare 0 | type of list "00" (non-consecutive TACs
         // of one PLMN) | number of elements 0 0 0 0 0 (one element); then MCC/MNC, then the TAC.
@@ -732,6 +733,15 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
         inner.push_back(0x00);
         inner.insert(inner.end(), extras.tai->plmn.begin(), extras.tai->plmn.end());
         inner.insert(inner.end(), extras.tai->tac.begin(), extras.tai->tac.end());
+    }
+    if (extras.ims_vops_3gpp) {
+        // 9.11.3.5 octet 3: IMS-VoPS-3GPP is bit 1; every other feature bit stays 0 (not
+        // supported).
+        constexpr std::uint8_t kIeiNetworkFeatureSupport = 0x21;
+        constexpr std::uint8_t kImsVops3gpp = 0x01;
+        inner.push_back(kIeiNetworkFeatureSupport);
+        inner.push_back(1);
+        inner.push_back(kImsVops3gpp);
     }
     const auto push_psi_bitmap = [&inner](std::uint8_t iei, std::uint16_t bitmap) {
         // PSI(0)-PSI(7) in octet 3 (PSI(0) spare, zero), PSI(8)-PSI(15) in octet 4.
