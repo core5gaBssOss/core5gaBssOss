@@ -716,6 +716,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0831](decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md) The P-CSCF registers phones and protects them with IPsec
 - [0826](decisions/ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md) SMF keeps reporting usage when the CHF grants nothing
 - [0830](decisions/ADR-0830-operator-choice-for-packets-without-quota.md) Operator choice for packets without quota
+- [0828](decisions/ADR-0828-postgresql-connections-are-opened-again-after-the-server.md) PostgreSQL connections are opened again after the server closed them
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

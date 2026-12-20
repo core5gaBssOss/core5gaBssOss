@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "bss_sid/agreement.hpp"
+#include "nf_config/pg_connection.hpp"
 #include "tap3_core/tap3_envelope.hpp"
 
 // Private to bss/roaming-interconnect. Real PostgreSQL persistence (libpqxx), same "one shared
@@ -71,7 +72,7 @@ public:
 private:
     std::string resource_url_;
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgConnection conn_;
 };
 
 class RoamingCdrFileStore {
@@ -83,7 +84,7 @@ public:
 
 private:
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgConnection conn_;
 };
 
 } // namespace roaming_interconnect
