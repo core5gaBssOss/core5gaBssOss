@@ -442,3 +442,4 @@ P-CSCF follow.
 
 Update 2026-12-20: ADR-0825 -- I-CSCF, a new NF `nfs/icscf`: routes registrations and incoming calls
 to the S-CSCF the HSS names or the I-CSCF selects. The P-CSCF is next.
+Update 2026-12-20: ADR-0836 -- qualification runs test IMS, 4G, 3G and 2G calls and SMS from the first release that contains them. Requirement only.
