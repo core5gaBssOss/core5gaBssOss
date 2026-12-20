@@ -512,15 +512,15 @@ std::string resolve_bucket_id(sbi_core::http2::Client& balance_client, const std
     return supi;
 }
 
-bool reserve_subscriber_balance(sbi_core::http2::Client& balance_client,
-                                const std::string& supi,
-                                const bss_sid::Money& cost,
-                                const std::string& description,
-                                const std::string& charging_data_ref) {
+ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_client,
+                                          const std::string& supi,
+                                          const bss_sid::Money& cost,
+                                          const std::string& description,
+                                          const std::string& charging_data_ref) {
     if (!cost.value.has_value() || *cost.value <= 0.0) {
         // A real, valid TMF620 state (price with no monetary value, or a zero-cost promotional
         // price) -- nothing to reserve, not a failure.
-        return true;
+        return ReserveOutcome::Reserved;
     }
 
     bss_sid::ReserveBalance reserve_req{};
@@ -546,14 +546,15 @@ bool reserve_subscriber_balance(sbi_core::http2::Client& balance_client,
     auto resp = balance_client.send(req);
     if (!resp.has_value() || resp->status != 201) {
         spdlog::warn("chf: reserveBalance call to bss/balance-management failed (SUPI={})", supi);
-        return false;
+        return ReserveOutcome::Failed;
     }
     try {
         const auto result = json::parse(resp->body).get<bss_sid::ReserveBalance>();
-        return result.status.value_or("") == "completed";
+        return result.status.value_or("") == "completed" ? ReserveOutcome::Reserved
+                                                         : ReserveOutcome::Refused;
     } catch (const json::exception& e) {
         spdlog::warn("chf: malformed ReserveBalance response: {}", e.what());
-        return false;
+        return ReserveOutcome::Failed;
     }
 }
 
@@ -788,12 +789,14 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                                        catalog_snapshot);
 
     if (result.rating.cost.has_value() && !supi.empty()) {
-        result.reserved =
+        const auto outcome =
             reserve_subscriber_balance(balance_client,
                                        supi,
                                        *result.rating.cost,
                                        "Nchf_ConvergedCharging_" + operation + " " + ref,
                                        ref);
+        result.reserved = outcome == ReserveOutcome::Reserved;
+        result.balance_refused = outcome == ReserveOutcome::Refused;
         if (result.reserved) {
             charging_data_store.add_reserved(ref, *result.rating.cost->value);
             // ADR-0297: record what those units WERE, in the same place and at the same moment as

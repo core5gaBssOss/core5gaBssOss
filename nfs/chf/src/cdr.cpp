@@ -3,10 +3,13 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <errmsg.h>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <sstream>
 
@@ -124,10 +127,51 @@ CdrWriter::CdrWriter(const DorisOptions& options) {
     flush_interval_ =
         std::chrono::milliseconds(options.flush_interval_ms > 0 ? options.flush_interval_ms : 1000);
 
+    max_held_rows_ = static_cast<std::size_t>(std::max(options.outage_buffer_rows, 1));
+    link_ = options;
+    if (!direct_insert_) {
+        return;
+    }
+    const std::lock_guard<std::mutex> conn_lock(conn_mutex_);
+    enabled_ = ensure_connected_locked();
+    if (!enabled_) {
+        spdlog::warn("chf: CDR generation disabled");
+        return;
+    }
+    // ADR-0829: also without batching, for the rows held while Doris is away.
+    flusher_ = std::thread([this] {
+        std::unique_lock<std::mutex> lock(mutex_);
+        while (!stopping_) {
+            // ADR-0672 addendum: woken early by write() once a batch is full.
+            flusher_cv_.wait_for(lock, flush_interval_, [this] {
+                return stopping_ ||
+                       (!holding_ && pending_.size() >= static_cast<std::size_t>(batch_size_));
+            });
+            if (!stopping_ && !pending_.empty() &&
+                ((!holding_ && pending_.size() >= static_cast<std::size_t>(batch_size_)) ||
+                 std::chrono::steady_clock::now() - last_flush_ >= flush_interval_)) {
+                lock.unlock(); // ADR-0672: flush_pending takes the locks it needs
+                flush_pending();
+                lock.lock();
+            }
+        }
+    });
+}
+
+// ADR-0829. Caller holds conn_mutex_.
+bool CdrWriter::ensure_connected_locked() {
+    if (conn_ != nullptr) {
+        return true;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now < next_connect_) {
+        return false;
+    }
+    next_connect_ = now + kRetryInterval;
     MYSQL* handle = mysql_init(nullptr);
     if (handle == nullptr) {
-        spdlog::warn("chf: mysql_init failed, CDR generation disabled");
-        return;
+        spdlog::warn("chf: mysql_init failed, CDRs cannot be stored");
+        return false;
     }
     // Real, disclosed simplification found via live verification (root-caused by reading
     // libmariadb's own vendored source, plugins/auth/my_auth.c: MYSQL_OPT_SSL_VERIFY_SERVER_CERT
@@ -144,38 +188,36 @@ CdrWriter::CdrWriter(const DorisOptions& options) {
     mysql_options(handle, MYSQL_OPT_SSL_ENFORCE, &ssl_enforce);
     my_bool ssl_verify = 0;
     mysql_options(handle, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &ssl_verify);
+    const unsigned int timeout_s = 5; // conn_mutex_ is held meanwhile
+    mysql_options(handle, MYSQL_OPT_CONNECT_TIMEOUT, &timeout_s);
     if (mysql_real_connect(handle,
-                           options.host.c_str(),
-                           options.user.c_str(),
-                           options.password.c_str(),
-                           options.database.c_str(),
-                           options.port,
+                           link_.host.c_str(),
+                           link_.user.c_str(),
+                           link_.password.c_str(),
+                           link_.database.c_str(),
+                           link_.port,
                            nullptr,
                            0) == nullptr) {
-        spdlog::warn("chf: could not connect to Doris, CDR generation disabled: {}",
+        spdlog::warn("chf: could not connect to Doris, CDRs cannot be stored: {}",
                      mysql_error(handle));
         mysql_close(handle);
-        return;
+        return false;
     }
     conn_ = handle;
-    if (batch_size_ > 1) {
-        flusher_ = std::thread([this] {
-            std::unique_lock<std::mutex> lock(mutex_);
-            while (!stopping_) {
-                // ADR-0672 addendum: woken early by write() once a batch is full.
-                flusher_cv_.wait_for(lock, flush_interval_, [this] {
-                    return stopping_ || pending_.size() >= static_cast<std::size_t>(batch_size_);
-                });
-                if (!stopping_ && !pending_.empty() &&
-                    (pending_.size() >= static_cast<std::size_t>(batch_size_) ||
-                     std::chrono::steady_clock::now() - last_flush_ >= flush_interval_)) {
-                    lock.unlock(); // ADR-0672: flush_pending takes the locks it needs
-                    flush_pending();
-                    lock.lock();
-                }
-            }
-        });
+    return true;
+}
+
+// ADR-0829: true if the last statement failed because the connection is gone; it is then closed,
+// to be opened again on its next use. libmariadb never does that itself. Caller holds conn_mutex_.
+bool CdrWriter::drop_lost_connection_locked() {
+    const auto code = mysql_errno(conn_);
+    // The client library's own errors (2000-2999) are about the connection; Doris' are not.
+    if (code < CR_MIN_ERROR || code > CR_MAX_ERROR) {
+        return false;
     }
+    mysql_close(conn_);
+    conn_ = nullptr;
+    return true;
 }
 
 CdrWriter::~CdrWriter() {
@@ -194,8 +236,11 @@ CdrWriter::~CdrWriter() {
     }
     // ADR-0338: flush BEFORE closing the connection. A clean shutdown that dropped buffered rows
     // would lose billing data on the one path where losing it is entirely avoidable.
-    if (const auto flushed = flush(); flushed > 0) {
+    if (const auto flushed = flush(/*now=*/true); flushed > 0) {
         spdlog::info("chf: flushed {} buffered CDR(s) on shutdown", flushed);
+    }
+    if (!pending_.empty()) {
+        spdlog::error("chf: Doris is away at shutdown -- {} CDR(s) lost", pending_.size());
     }
     if (conn_ != nullptr) {
         mysql_close(conn_);
@@ -218,7 +263,7 @@ void CdrWriter::write(const CdrRecord& record) {
     if (!direct_insert_) {
         return;
     }
-    if (conn_ == nullptr) {
+    if (!enabled_) {
         spdlog::warn("chf: CDR write skipped for ChargingDataRef={} -- Doris not connected",
                      record.charging_data_ref);
         return;
@@ -277,21 +322,9 @@ void CdrWriter::write(const CdrRecord& record) {
                  << ", '" << escape(record.charging_information_type) << "', '"
                  << escape(record.service_charging_information) << "', '" << asn1_hex << "')";
 
-    std::ostringstream sql;
-    sql << kCdrInsertPrefix << values_tuple.str();
-
-    if (batch_size_ <= 1) {
-        // Unbatched: exactly as before. The row is durable when write() returns.
-        const auto query = sql.str();
-        std::lock_guard<std::mutex> conn_lock(conn_mutex_);
-        if (mysql_real_query(conn_, query.c_str(), static_cast<unsigned long>(query.size())) != 0) {
-            spdlog::warn("chf: CDR write to Doris failed for ChargingDataRef={}: {}",
-                         record.charging_data_ref,
-                         mysql_error(conn_));
-        }
-        return;
-    }
-
+    // ADR-0338: without batching (batch_size 1) the row is in Doris when write() returns, unless
+    // Doris is away (ADR-0829).
+    //
     // ADR-0338: BATCHED. What is being traded is explicit, because CDRs are revenue evidence:
     // a row buffered here is NOT durable, and a CHF that is SIGKILLed loses every unflushed row.
     // That is billing data, not throughput. It is opt-in for exactly that reason, and the flush
@@ -314,11 +347,23 @@ void CdrWriter::write(const CdrRecord& record) {
     bool must_flush = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (pending_.size() >= max_held_rows_) { // only while Doris is away
+            pending_.pop_front();
+            if (dropped_++ % 10000 == 0) {
+                spdlog::error("chf: Doris is away and the CDR buffer is full ({} rows) -- {} "
+                              "CDR(s) lost so far, oldest first",
+                              max_held_rows_,
+                              dropped_);
+            }
+        }
         pending_.push_back(values_tuple.str());
         const auto size = pending_.size();
         const auto batch = static_cast<std::size_t>(batch_size_);
         wake = size >= batch || std::chrono::steady_clock::now() - last_flush_ >= flush_interval_;
-        must_flush = size >= batch * kBackpressureBatches || !flusher_.joinable();
+        // ADR-0829: while Doris is away only the flusher tries, so no CHF request waits for it.
+        must_flush = !holding_ && (batch_size_ <= 1 || size >= batch * kBackpressureBatches ||
+                                   !flusher_.joinable());
+        wake = wake && !holding_;
     }
     if (must_flush) {
         flush_pending();
@@ -327,65 +372,115 @@ void CdrWriter::write(const CdrRecord& record) {
     }
 }
 
-std::size_t CdrWriter::flush() {
+std::size_t CdrWriter::flush(bool now) {
     // Everything written before this call is in Doris (or reported lost) when it returns: the
     // batch taken here, and any batch another thread took earlier and is still inserting.
-    const auto flushed = flush_pending();
+    const auto flushed = flush_pending(now);
     std::unique_lock<std::mutex> lock(mutex_);
     drained_cv_.wait(lock, [this] { return in_flight_ == 0; });
     return flushed;
 }
 
-std::size_t CdrWriter::flush_pending() {
-    std::vector<std::string> batch_rows;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        last_flush_ = std::chrono::steady_clock::now();
-        if (pending_.empty() || conn_ == nullptr) {
-            return 0;
+std::size_t CdrWriter::flush_pending(bool now) {
+    std::size_t stored = 0;
+    for (;;) {
+        std::vector<std::string> rows;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            last_flush_ = std::chrono::steady_clock::now();
+            if (!enabled_ || pending_.empty() || (holding_ && !now && last_flush_ < next_try_)) {
+                return stored;
+            }
+            const auto count = std::min(
+                pending_.size(), std::max(static_cast<std::size_t>(batch_size_), kRowsPerInsert));
+            const auto end = pending_.begin() + static_cast<std::ptrdiff_t>(count);
+            rows.assign(std::make_move_iterator(pending_.begin()), std::make_move_iterator(end));
+            pending_.erase(pending_.begin(), end);
+            ++in_flight_;
         }
-        batch_rows.swap(pending_);
-        ++in_flight_;
+        const auto outcome = insert_rows(rows);
+        bool one_by_one = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (outcome == Insert::Stored) {
+                stored += rows.size();
+                if (holding_) {
+                    spdlog::info("chf: Doris takes CDRs again, {} held row(s) to go",
+                                 pending_.size());
+                }
+                holding_ = false;
+                refusals_ = 0;
+            } else if (outcome == Insert::Refused && ++refusals_ >= kMaxRefusals) {
+                one_by_one = true;
+                refusals_ = 0;
+            } else {
+                // ADR-0829: kept and sent again. A row Doris did store before the connection broke
+                // is replaced by itself: the table's UNIQUE KEY.
+                if (!holding_) {
+                    spdlog::error("chf: Doris does not take CDRs -- holding them in memory (up to "
+                                  "{} rows) and trying again every {} s",
+                                  max_held_rows_,
+                                  kRetryInterval.count());
+                }
+                holding_ = true;
+                next_try_ = std::chrono::steady_clock::now() + kRetryInterval;
+                pending_.insert(pending_.begin(),
+                                std::make_move_iterator(rows.begin()),
+                                std::make_move_iterator(rows.end()));
+            }
+        }
+        if (one_by_one) {
+            // Doris answers but keeps refusing this batch: one bad row must not cost the others.
+            for (auto& row : rows) {
+                const std::vector<std::string> single{std::move(row)};
+                if (insert_rows(single) == Insert::Stored) {
+                    ++stored;
+                } else {
+                    spdlog::error("chf: CDR row refused by Doris, lost: {}", single.front());
+                }
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            --in_flight_;
+        }
+        drained_cv_.notify_all();
+        if (outcome != Insert::Stored && !one_by_one) {
+            return stored;
+        }
     }
+}
+
+CdrWriter::Insert CdrWriter::insert_rows(const std::vector<std::string>& rows) {
     std::ostringstream batch;
     batch << kCdrInsertPrefix;
-    for (std::size_t i = 0; i < batch_rows.size(); ++i) {
+    for (std::size_t i = 0; i < rows.size(); ++i) {
         if (i != 0) {
             batch << ',';
         }
-        batch << batch_rows[i];
+        batch << rows[i];
     }
     const auto query = batch.str();
-    const auto count = batch_rows.size();
-    bool ok = true;
-    {
-        std::lock_guard<std::mutex> conn_lock(conn_mutex_);
-        if (mysql_real_query(conn_, query.c_str(), static_cast<unsigned long>(query.size())) != 0) {
-            // The whole batch is lost, and saying how many rows went with it matters: "a CDR
-            // write failed" understates losing 500 billing records.
-            spdlog::error(
-                "chf: batched CDR write of {} rows to Doris FAILED -- those CDRs are lost: {}",
-                count,
-                mysql_error(conn_));
-            ok = false;
-        } else if (const auto loaded = mysql_affected_rows(conn_);
-                   loaded != static_cast<my_ulonglong>(count)) {
-            // ADR-0672: Doris answered OK but loaded fewer rows than sent (e.g. no partition yet
-            // for the record's date on a freshly created table, outside strict mode). Silent
-            // before; those CDRs are not in the store.
-            spdlog::error("chf: batched CDR write sent {} rows but Doris loaded {} -- {} CDR(s) "
-                          "missing from the store",
-                          count,
-                          loaded,
-                          count - static_cast<std::size_t>(loaded));
-        }
+    std::lock_guard<std::mutex> conn_lock(conn_mutex_);
+    if (!ensure_connected_locked()) {
+        return Insert::NoConnection;
     }
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        --in_flight_;
+    if (mysql_real_query(conn_, query.c_str(), static_cast<unsigned long>(query.size())) != 0) {
+        spdlog::warn("chf: INSERT of {} CDR(s) failed: {}", rows.size(), mysql_error(conn_));
+        return drop_lost_connection_locked() ? Insert::NoConnection : Insert::Refused;
     }
-    drained_cv_.notify_all();
-    return ok ? count : 0;
+    if (const auto loaded = mysql_affected_rows(conn_);
+        loaded != static_cast<my_ulonglong>(rows.size())) {
+        // ADR-0672: Doris answered OK but loaded fewer rows than sent (e.g. no partition yet
+        // for the record's date on a freshly created table, outside strict mode). Silent
+        // before; those CDRs are not in the store.
+        spdlog::error("chf: batched CDR write sent {} rows but Doris loaded {} -- {} CDR(s) "
+                      "missing from the store",
+                      rows.size(),
+                      loaded,
+                      rows.size() - static_cast<std::size_t>(loaded));
+    }
+    return Insert::Stored;
 }
 
 CdrWriter::RetentionResult CdrWriter::apply_retention(int retention_days,
@@ -394,12 +489,11 @@ CdrWriter::RetentionResult CdrWriter::apply_retention(int retention_days,
     if (retention_days <= 0) {
         return result; // disabled -- the default
     }
-    if (conn_ == nullptr) {
+    std::lock_guard<std::mutex> lock(conn_mutex_);
+    if (!enabled_ || !ensure_connected_locked()) {
         spdlog::warn("chf: CDR retention sweep skipped -- Doris not connected");
         return result;
     }
-
-    std::lock_guard<std::mutex> lock(conn_mutex_);
 
     // Everything older than the window, read in full BEFORE anything is deleted.
     const std::string cutoff =
@@ -413,6 +507,7 @@ CdrWriter::RetentionResult CdrWriter::apply_retention(int retention_days,
         cutoff;
     if (mysql_real_query(conn_, select.c_str(), static_cast<unsigned long>(select.size())) != 0) {
         spdlog::error("chf: CDR retention SELECT failed: {}", mysql_error(conn_));
+        drop_lost_connection_locked();
         result.failed = true;
         return result;
     }
@@ -499,6 +594,7 @@ CdrWriter::RetentionResult CdrWriter::apply_retention(int retention_days,
                       result.archived,
                       path,
                       mysql_error(conn_));
+        drop_lost_connection_locked();
         result.failed = true;
         return result;
     }
@@ -512,7 +608,7 @@ CdrWriter::RetentionResult CdrWriter::apply_retention(int retention_days,
 }
 
 std::vector<std::int64_t> CdrWriter::detect_gaps(const std::string& charging_data_ref) {
-    if (conn_ == nullptr) {
+    if (!enabled_) {
         spdlog::warn("chf: CDR gap-detection skipped for ChargingDataRef={} -- Doris not connected",
                      charging_data_ref);
         return {};
@@ -524,7 +620,19 @@ std::vector<std::int64_t> CdrWriter::detect_gaps(const std::string& charging_dat
     // the check see everything this CHF has written.
     // ADR-0672: flush() also waits for batches other threads are still inserting.
     flush();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (holding_) { // ADR-0829: rows held for Doris would be reported as missing
+            spdlog::warn("chf: CDR gap-detection skipped for ChargingDataRef={} -- CDRs are held "
+                         "until Doris is back",
+                         charging_data_ref);
+            return {};
+        }
+    }
     std::lock_guard<std::mutex> lock(conn_mutex_);
+    if (!ensure_connected_locked()) {
+        return {};
+    }
     std::set<std::int64_t> seen;
 
     const std::string query = "SELECT DISTINCT invocation_sequence_number FROM cdr WHERE "
@@ -534,6 +642,7 @@ std::vector<std::int64_t> CdrWriter::detect_gaps(const std::string& charging_dat
         spdlog::warn("chf: CDR gap-detection query failed for ChargingDataRef={}: {}",
                      charging_data_ref,
                      mysql_error(conn_));
+        drop_lost_connection_locked();
         return {};
     }
 
@@ -567,7 +676,7 @@ std::vector<std::int64_t> CdrWriter::detect_gaps(const std::string& charging_dat
 std::vector<CdrRecord> CdrWriter::query(const CdrQuery& q) {
     std::lock_guard<std::mutex> lock(conn_mutex_);
     std::vector<CdrRecord> out;
-    if (conn_ == nullptr) {
+    if (!enabled_ || !ensure_connected_locked()) {
         return out;
     }
 
@@ -593,6 +702,7 @@ std::vector<CdrRecord> CdrWriter::query(const CdrQuery& q) {
     const auto statement = sql.str();
     if (mysql_real_query(conn_, statement.c_str(), statement.size()) != 0) {
         spdlog::warn("chf: CDR query failed: {}", mysql_error(conn_));
+        drop_lost_connection_locked();
         return out;
     }
     MYSQL_RES* result = mysql_store_result(conn_);
