@@ -436,3 +436,12 @@ Update 2026-12-20: ADR-0826 -- a session the CHF grants nothing to keeps being r
 Update 2026-12-20: ADR-0830 -- the operator can block a subscriber without balance (`no_quota_action`); allowing stays the default.
 Update 2026-12-20: ADR-0823 -- the SIP layer for the IMS track (outside the A/B items): `libs/ims-sip` on reSIProcate, the base of the P-, I- and S-CSCF. No CSCF yet.
 Update 2026-12-20: ADR-0833 -- policy counters follow each subscriber's spending, so the CHF notifies the PCF over N28 by itself. First of the N1 to N100 steps the user approved today.
+Update 2026-12-20: ADR-0834 -- a register of every reference point from N0 to N100, checked in CI: 30 of 84 built on both sides, 19 on one side, 35 in the pipeline.
+
+Update 2026-12-20: ADR-0824 -- S-CSCF increment 1, a new NF `nfs/scscf`: IMS AKA registration,
+re-registration and deregistration against the HSS. Calls, the reg event package, the I-CSCF and the
+P-CSCF follow.
+
+Update 2026-12-20: ADR-0825 -- I-CSCF, a new NF `nfs/icscf`: routes registrations and incoming calls
+to the S-CSCF the HSS names or the I-CSCF selects. The P-CSCF is next.
+Update 2026-12-20: ADR-0836 -- qualification runs test IMS, 4G, 3G and 2G calls and SMS from the first release that contains them. Requirement only.

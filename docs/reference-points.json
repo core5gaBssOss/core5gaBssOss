@@ -1,0 +1,1207 @@
+{
+ "_comment": "Every Release 19 reference point from N0 to N100 (ADR-0834). scripts/docs/gen_reference_points.py checks each state against the code and writes docs/REFERENCE_POINTS.md. state: \"built\" = both ends have code; \"one side\" = one end has code and the other does not use it; \"not built\" = neither, or an end does not exist here.",
+ "unassigned": {
+  "N0, N25, N39, N53, N54, N64, N69, N73-N79, N98": "no such reference point in Release 19",
+  "N90, N93-N95": "reserved for TS 23.503, which does not define them (V19.8.0)"
+ },
+ "points": [
+  {
+   "id": "N1",
+   "between": "UE ↔ AMF",
+   "protocol": "NAS · 5GMM / 5GSM",
+   "spec": "TS 24.501",
+   "state": "built",
+   "note": "SNOW 3G ciphering is missing",
+   "evidence": [
+    {
+     "in": "nfs/amf/src/nas_codec.cpp",
+     "pattern": "encode_registration_accept"
+    }
+   ]
+  },
+  {
+   "id": "N2",
+   "between": "(R)AN ↔ AMF",
+   "protocol": "NGAP / SCTP",
+   "spec": "TS 38.413 / 38.412",
+   "state": "built",
+   "note": "the messages the AMF handles are listed in their ADRs",
+   "evidence": [
+    {
+     "in": "nfs/amf/src/ngap_task.cpp",
+     "pattern": "InitialContextSetup|initial_context_setup"
+    }
+   ]
+  },
+  {
+   "id": "N3",
+   "between": "(R)AN ↔ UPF",
+   "protocol": "GTP-U / UDP",
+   "spec": "TS 29.281",
+   "state": "built",
+   "note": "run with a simulated gNB (UERANSIM)",
+   "evidence": [
+    {
+     "in": "nfs/upf/src",
+     "pattern": "2152"
+    }
+   ]
+  },
+  {
+   "id": "N4",
+   "between": "SMF ↔ UPF",
+   "protocol": "PFCP / UDP",
+   "spec": "TS 29.244",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/smf/src",
+     "pattern": "pfcp"
+    },
+    {
+     "in": "nfs/upf/src",
+     "pattern": "pfcp"
+    }
+   ]
+  },
+  {
+   "id": "N5",
+   "between": "AF / TSN AF ↔ PCF",
+   "protocol": "Npcf_PolicyAuthorization",
+   "spec": "TS 29.514",
+   "state": "built",
+   "note": "callers: NEF and TSCTSF; the P-CSCF does not call it yet",
+   "evidence": [
+    {
+     "in": "nfs/nef/src/main.cpp",
+     "pattern": "/npcf-policyauthorization/v1/app-sessions"
+    },
+    {
+     "in": "nfs/pcf/src/main.cpp",
+     "pattern": "kPolicyAuthApiRoot"
+    }
+   ]
+  },
+  {
+   "id": "N6",
+   "between": "UPF ↔ DN",
+   "protocol": "IP / Ethernet / unstructured",
+   "spec": "TS 23.501 §5.8",
+   "state": "built",
+   "note": "IP only",
+   "evidence": [
+    {
+     "in": "nfs/upf/src/datapath.cpp",
+     "pattern": "TUNSETIFF"
+    }
+   ]
+  },
+  {
+   "id": "N7",
+   "between": "SMF ↔ PCF",
+   "protocol": "Npcf_SMPolicyControl",
+   "spec": "TS 29.512",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "/npcf-smpolicycontrol/v1/sm-policies"
+    },
+    {
+     "in": "nfs/pcf/src/main.cpp",
+     "pattern": "kSmApiRoot"
+    }
+   ]
+  },
+  {
+   "id": "N8",
+   "between": "AMF ↔ UDM",
+   "protocol": "Nudm_UECM / SDM",
+   "spec": "TS 29.503",
+   "state": "one side",
+   "note": "the UDM serves it; the AMF never calls it",
+   "planned_step": "7 (missing callers)",
+   "evidence": [
+    {
+     "in": "nfs/udm/src",
+     "pattern": "/nudm-uecm/v1"
+    },
+    {
+     "in": "nfs/udm/src",
+     "pattern": "/nudm-sdm/v2"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/amf/src",
+     "pattern": "nudm-(uecm|sdm)"
+    }
+   ]
+  },
+  {
+   "id": "N9",
+   "between": "UPF ↔ UPF",
+   "protocol": "GTP-U / UDP",
+   "spec": "TS 29.281",
+   "state": "not built",
+   "note": "one UPF per session",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N10",
+   "between": "SMF ↔ UDM",
+   "protocol": "Nudm_UECM / SDM",
+   "spec": "TS 29.503",
+   "state": "one side",
+   "note": "the UDM serves it; the SMF never calls it",
+   "planned_step": "7 (missing callers)",
+   "evidence": [
+    {
+     "in": "nfs/udm/src",
+     "pattern": "/nudm-uecm/v1"
+    },
+    {
+     "in": "nfs/udm/src",
+     "pattern": "/nudm-sdm/v2"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/smf/src",
+     "pattern": "nudm-(uecm|sdm)"
+    }
+   ]
+  },
+  {
+   "id": "N11",
+   "between": "AMF ↔ SMF",
+   "protocol": "Nsmf_PDUSession / Namf_Communication",
+   "spec": "TS 29.502 / 29.518",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/amf/src/ngap_task.cpp",
+     "pattern": "/nsmf-pdusession/v1/sm-contexts"
+    },
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "/nsmf-pdusession/v1"
+    },
+    {
+     "in": "nfs/smf/src",
+     "pattern": "n1-n2-messages"
+    }
+   ]
+  },
+  {
+   "id": "N12",
+   "between": "AMF ↔ AUSF",
+   "protocol": "Nausf_UEAuthentication",
+   "spec": "TS 29.509",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/amf/src/ngap_task.cpp",
+     "pattern": "/nausf-auth/v1/ue-authentications"
+    },
+    {
+     "in": "nfs/ausf/src/main.cpp",
+     "pattern": "/nausf-auth/v1"
+    }
+   ]
+  },
+  {
+   "id": "N13",
+   "between": "AUSF ↔ UDM",
+   "protocol": "Nudm_UEAuthentication",
+   "spec": "TS 29.503",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/ausf/src/main.cpp",
+     "pattern": "/nudm-ueau/v1/"
+    },
+    {
+     "in": "nfs/udm/src",
+     "pattern": "/nudm-ueau/v1"
+    }
+   ]
+  },
+  {
+   "id": "N14",
+   "between": "AMF ↔ AMF",
+   "protocol": "Namf_Communication",
+   "spec": "TS 29.518",
+   "state": "one side",
+   "note": "the AMF serves the context transfer; no AMF asks another one",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/amf/src/main.cpp",
+     "pattern": "/ue-contexts/\\{ueContextId\\}/transfer"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/amf/src/ngap_task.cpp",
+     "pattern": "/namf-comm/v1/ue-contexts"
+    }
+   ]
+  },
+  {
+   "id": "N15",
+   "between": "AMF ↔ PCF",
+   "protocol": "Npcf_AMPolicyControl / UEPolicyControl",
+   "spec": "TS 29.507 / 29.525",
+   "state": "built",
+   "note": "AM policy; the AMF does not use UE policy control",
+   "evidence": [
+    {
+     "in": "nfs/amf/src/ngap_task.cpp",
+     "pattern": "/npcf-am-policy-control/v1/policies"
+    },
+    {
+     "in": "nfs/pcf/src/main.cpp",
+     "pattern": "kAmApiRoot"
+    }
+   ]
+  },
+  {
+   "id": "N16",
+   "between": "SMF ↔ SMF",
+   "protocol": "Nsmf_PDUSession",
+   "spec": "TS 29.502",
+   "state": "not built",
+   "note": "home-routed roaming",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N16a",
+   "between": "I-SMF ↔ SMF",
+   "protocol": "Nsmf_PDUSession",
+   "spec": "TS 29.502",
+   "state": "not built",
+   "note": "no I-SMF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N17",
+   "between": "AMF ↔ 5G-EIR",
+   "protocol": "N5g-eir_EquipmentIdentityCheck",
+   "spec": "TS 29.511",
+   "state": "one side",
+   "note": "the 5G-EIR serves it; the AMF never calls it",
+   "planned_step": "7 (missing callers)",
+   "evidence": [
+    {
+     "in": "nfs/eir/src/main.cpp",
+     "pattern": "/n5g-eir-eic/v1"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/amf/src",
+     "pattern": "n5g-eir"
+    }
+   ]
+  },
+  {
+   "id": "N18",
+   "between": "Any NF ↔ UDSF",
+   "protocol": "Nudsf_DataRepository",
+   "spec": "TS 29.598",
+   "state": "one side",
+   "note": "the UDSF serves it; no NF stores its data there",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/udsf/src",
+     "pattern": "nudsf-dr"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/amf/src",
+     "pattern": "nudsf"
+    },
+    {
+     "in": "nfs/smf/src",
+     "pattern": "nudsf"
+    }
+   ]
+  },
+  {
+   "id": "N19",
+   "between": "PSA UPF ↔ PSA UPF",
+   "protocol": "GTP-U · 5G LAN",
+   "spec": "TS 29.281 / 23.501",
+   "state": "not built",
+   "note": "5G LAN",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N20",
+   "between": "AMF ↔ SMSF",
+   "protocol": "Nsmsf_SMService / Namf_MT",
+   "spec": "TS 29.540 / 29.518",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/amf/src/",
+     "pattern": "/nsmsf-sms/v2/ue-contexts/"
+    },
+    {
+     "in": "nfs/smsf/src",
+     "pattern": "n1-n2-messages"
+    }
+   ]
+  },
+  {
+   "id": "N21",
+   "between": "SMSF ↔ UDM",
+   "protocol": "Nudm_UECM / SDM",
+   "spec": "TS 29.503",
+   "state": "one side",
+   "note": "the UDM serves it; the SMSF never calls it",
+   "planned_step": "5 (SMS)",
+   "evidence": [
+    {
+     "in": "nfs/udm/src",
+     "pattern": "/nudm-uecm/v1"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/smsf/src",
+     "pattern": "\"/?nudm-"
+    }
+   ]
+  },
+  {
+   "id": "N22",
+   "between": "AMF ↔ NSSF",
+   "protocol": "Nnssf_NSSelection",
+   "spec": "TS 29.531",
+   "state": "one side",
+   "note": "the NSSF serves it; the AMF uses a configured slice",
+   "planned_step": "7 (missing callers)",
+   "evidence": [
+    {
+     "in": "nfs/nssf/src",
+     "pattern": "/nnssf-nsselection/v2"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/amf/src",
+     "pattern": "nnssf-"
+    }
+   ]
+  },
+  {
+   "id": "N23",
+   "between": "PCF ↔ NWDAF",
+   "protocol": "Nnwdaf_AnalyticsInfo",
+   "spec": "TS 29.520",
+   "state": "one side",
+   "note": "the NWDAF serves it; the PCF never calls it",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/nwdaf/src",
+     "pattern": "nnwdaf-analyticsinfo"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/pcf/src",
+     "pattern": "nnwdaf-"
+    }
+   ]
+  },
+  {
+   "id": "N24",
+   "between": "V-PCF ↔ H-PCF",
+   "protocol": "Npcf_UEPolicyControl",
+   "spec": "TS 29.525",
+   "state": "not built",
+   "note": "roaming",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N26",
+   "between": "AMF ↔ MME",
+   "protocol": "GTPv2-C · EPS interworking",
+   "spec": "TS 29.274",
+   "state": "not built",
+   "note": "EPC interworking, ADR-0550",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N27",
+   "between": "V-NRF ↔ H-NRF",
+   "protocol": "Nnrf_NFDiscovery",
+   "spec": "TS 29.510",
+   "state": "not built",
+   "note": "roaming",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N28",
+   "between": "PCF ↔ CHF",
+   "protocol": "Nchf_SpendingLimitControl",
+   "spec": "TS 29.594",
+   "state": "built",
+   "note": "the status follows the subscriber's spending (ADR-0833)",
+   "evidence": [
+    {
+     "in": "nfs/pcf/src/main.cpp",
+     "pattern": "/nchf-spendinglimitcontrol/v1"
+    },
+    {
+     "in": "nfs/chf/src/main.cpp",
+     "pattern": "/nchf-spendinglimitcontrol/v1"
+    }
+   ]
+  },
+  {
+   "id": "N29",
+   "between": "NEF ↔ SMF",
+   "protocol": "Nsmf_EventExposure / NIDD",
+   "spec": "TS 29.508 / 29.542",
+   "state": "one side",
+   "note": "the SMF serves it; the NEF never calls it",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "/nsmf-event-exposure/v1"
+    },
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "/nsmf-nidd/v1"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/nef/src",
+     "pattern": "nsmf-"
+    }
+   ]
+  },
+  {
+   "id": "N30",
+   "between": "NEF ↔ PCF",
+   "protocol": "Npcf_PolicyAuthorization",
+   "spec": "TS 29.514",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/nef/src/main.cpp",
+     "pattern": "/npcf-policyauthorization/v1/app-sessions"
+    }
+   ]
+  },
+  {
+   "id": "N31",
+   "between": "V-NSSF ↔ H-NSSF",
+   "protocol": "Nnssf_NSSelection",
+   "spec": "TS 29.531",
+   "state": "not built",
+   "note": "roaming",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N32",
+   "between": "SEPP ↔ SEPP",
+   "protocol": "N32-c / N32-f · TLS or PRINS",
+   "spec": "TS 29.573 / 33.501",
+   "state": "built",
+   "note": "TLS and PRINS; no roaming intermediaries",
+   "evidence": [
+    {
+     "in": "nfs/sepp/src/main.cpp",
+     "pattern": "/n32f-forward/v1/n32f-process"
+    }
+   ]
+  },
+  {
+   "id": "N33",
+   "between": "AF ↔ NEF",
+   "protocol": "Nnef · exposure APIs",
+   "spec": "TS 29.522",
+   "state": "built",
+   "note": "the AF is outside the core; not every TS 29.522 API is built",
+   "evidence": [
+    {
+     "in": "nfs/nef/src/main.cpp",
+     "pattern": "/3gpp-traffic-influence/v1"
+    }
+   ]
+  },
+  {
+   "id": "N34",
+   "between": "NSSF ↔ NWDAF",
+   "protocol": "Nnwdaf_AnalyticsInfo",
+   "spec": "TS 29.520",
+   "state": "one side",
+   "note": "the NWDAF serves it; the NSSF never calls it",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/nwdaf/src",
+     "pattern": "nnwdaf-analyticsinfo"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/nssf/src",
+     "pattern": "nnwdaf-"
+    }
+   ]
+  },
+  {
+   "id": "N35",
+   "between": "UDM ↔ UDR",
+   "protocol": "Nudr_DataRepository · subscription",
+   "spec": "TS 29.504 / 29.505",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/udm/src",
+     "pattern": "/nudr-dr/v2"
+    },
+    {
+     "in": "nfs/udr/src",
+     "pattern": "nudr-dr"
+    }
+   ]
+  },
+  {
+   "id": "N36",
+   "between": "PCF ↔ UDR",
+   "protocol": "Nudr_DataRepository · policy",
+   "spec": "TS 29.504 / 29.519",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/pcf/src/main.cpp",
+     "pattern": "/nudr-dr/v2"
+    }
+   ]
+  },
+  {
+   "id": "N37",
+   "between": "NEF ↔ UDR",
+   "protocol": "Nudr_DataRepository · application",
+   "spec": "TS 29.504 / 29.519",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/nef/src/main.cpp",
+     "pattern": "/nudr-dr/v2/application-data"
+    }
+   ]
+  },
+  {
+   "id": "N38",
+   "between": "I/V-SMF ↔ I/V-SMF",
+   "protocol": "Nsmf_PDUSession · peer relocation",
+   "spec": "TS 29.502 / 23.502",
+   "state": "not built",
+   "note": "no I-SMF or V-SMF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N40",
+   "between": "SMF ↔ CHF",
+   "protocol": "Nchf_ConvergedCharging",
+   "spec": "TS 32.291 / 32.255",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "/nchf-convergedcharging/v3/chargingdata"
+    },
+    {
+     "in": "nfs/chf/src/main.cpp",
+     "pattern": "/nchf-convergedcharging/v3"
+    }
+   ]
+  },
+  {
+   "id": "N41",
+   "between": "AMF ↔ H-CHF",
+   "protocol": "Nchf · home charging",
+   "spec": "TS 32.291 / 32.256",
+   "state": "one side",
+   "note": "the CHF accepts it; the AMF never charges",
+   "planned_step": "7 (missing callers)",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "registrationChargingInformation"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/amf/src",
+     "pattern": "nchf-"
+    }
+   ]
+  },
+  {
+   "id": "N42",
+   "between": "AMF ↔ V-CHF",
+   "protocol": "Nchf · visited charging",
+   "spec": "TS 32.291 / 32.256",
+   "state": "one side",
+   "note": "the CHF accepts it; the AMF never charges",
+   "planned_step": "7 (missing callers)",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "registrationChargingInformation"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/amf/src",
+     "pattern": "nchf-"
+    }
+   ]
+  },
+  {
+   "id": "N43",
+   "between": "PCF ↔ PCF",
+   "protocol": "Npcf_UEPolicyControl / PolicyAuthorization",
+   "spec": "TS 29.525 / 29.514",
+   "state": "not built",
+   "note": "one PCF serves both roles",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N44",
+   "between": "NEF ↔ CHF",
+   "protocol": "Nchf · exposure charging",
+   "spec": "TS 32.291 / 32.254",
+   "state": "one side",
+   "note": "the CHF accepts it; the NEF never charges",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "nEFChargingInformation"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/nef/src",
+     "pattern": "nchf-"
+    }
+   ]
+  },
+  {
+   "id": "N45",
+   "between": "IMS node ↔ CHF",
+   "protocol": "Nchf · IMS charging",
+   "spec": "TS 32.291 / 32.260",
+   "state": "one side",
+   "note": "the CHF accepts it; no IMS node charges yet",
+   "planned_step": "1-3 (calls, voice QoS, voice charging)",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "iMSChargingInformation"
+    }
+   ]
+  },
+  {
+   "id": "N46",
+   "between": "SMSF ↔ CHF",
+   "protocol": "Nchf · SMS charging",
+   "spec": "TS 32.291 / 32.274",
+   "state": "one side",
+   "note": "the CHF accepts it; the SMSF never charges",
+   "planned_step": "5 (SMS)",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "sMSChargingInformation"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/smsf/src",
+     "pattern": "nchf-"
+    }
+   ]
+  },
+  {
+   "id": "N47",
+   "between": "V-SMF ↔ H-CHF",
+   "protocol": "Nchf · inter-PLMN charging",
+   "spec": "TS 32.291 / 32.255",
+   "state": "not built",
+   "note": "roaming",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N48",
+   "between": "5G DDNMF ↔ CHF",
+   "protocol": "Nchf · ProSe charging",
+   "spec": "TS 32.291 / 32.277",
+   "state": "not built",
+   "note": "the CHF accepts ProSe charging; there is no 5G DDNMF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N49",
+   "between": "EES ↔ CHF",
+   "protocol": "Nchf · edge charging",
+   "spec": "TS 32.291 / 32.257",
+   "state": "not built",
+   "note": "no EES",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N50",
+   "between": "CBCF ↔ AMF",
+   "protocol": "Namf_Communication · PWS",
+   "spec": "TS 29.518 / 23.041",
+   "state": "not built",
+   "note": "public warning, ADR-0550",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N51",
+   "between": "NEF ↔ AMF",
+   "protocol": "Namf_EventExposure",
+   "spec": "TS 29.518",
+   "state": "one side",
+   "note": "the AMF serves it (the DCCF uses it); the NEF never calls it",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/amf/src/main.cpp",
+     "pattern": "/namf-evts/v1"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/nef/src",
+     "pattern": "namf-evts"
+    }
+   ]
+  },
+  {
+   "id": "N52",
+   "between": "NEF ↔ UDM",
+   "protocol": "Nudm_EventExposure / SDM",
+   "spec": "TS 29.503",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/nef/src/main.cpp",
+     "pattern": "/nudm-ee/v1/"
+    }
+   ]
+  },
+  {
+   "id": "N55",
+   "between": "AMF ↔ UCMF",
+   "protocol": "Nucmf_UERCM",
+   "spec": "TS 29.673",
+   "state": "not built",
+   "note": "no UCMF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N56",
+   "between": "NEF ↔ UCMF",
+   "protocol": "Nucmf_Provisioning",
+   "spec": "TS 29.675",
+   "state": "not built",
+   "note": "no UCMF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N57",
+   "between": "AF ↔ UCMF",
+   "protocol": "Nucmf_Provisioning",
+   "spec": "TS 29.675",
+   "state": "not built",
+   "note": "no UCMF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N58",
+   "between": "AMF ↔ NSSAAF",
+   "protocol": "Nnssaaf_NSSAA",
+   "spec": "TS 29.526",
+   "state": "not built",
+   "note": "no NSSAAF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N59",
+   "between": "NSSAAF ↔ UDM",
+   "protocol": "Nudm_UECM",
+   "spec": "TS 29.503",
+   "state": "not built",
+   "note": "no NSSAAF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N60",
+   "between": "NSWOF ↔ AUSF",
+   "protocol": "Nausf_UEAuthentication",
+   "spec": "TS 29.509 / 33.501",
+   "state": "not built",
+   "note": "no NSWOF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N61",
+   "between": "AUSF ↔ AAnF",
+   "protocol": "Naanf_AKMA · key registration",
+   "spec": "TS 29.535 / 33.535",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/ausf/src/main.cpp",
+     "pattern": "/naanf-akma/v1/register-anchorkey"
+    },
+    {
+     "in": "nfs/aanf/src/main.cpp",
+     "pattern": "/naanf-akma/v1"
+    }
+   ]
+  },
+  {
+   "id": "N62",
+   "between": "Internal AF ↔ AAnF",
+   "protocol": "Naanf_AKMA · application key",
+   "spec": "TS 29.535 / 33.535",
+   "state": "one side",
+   "note": "the AAnF serves it; there is no internal AF that uses AKMA",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/aanf/src/main.cpp",
+     "pattern": "/naanf-akma/v1"
+    }
+   ]
+  },
+  {
+   "id": "N63",
+   "between": "NEF ↔ AAnF",
+   "protocol": "Naanf_AKMA · external AF access",
+   "spec": "TS 29.535 / 33.535",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/nef/src/main.cpp",
+     "pattern": "naanf-akma"
+    }
+   ]
+  },
+  {
+   "id": "N65",
+   "between": "GBA BSF ↔ HSS",
+   "protocol": "Nhss_GbaUEAuthentication / GbaSDM",
+   "spec": "TS 29.562 / 33.220",
+   "state": "not built",
+   "note": "no GBA BSF, ADR-0545",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N66",
+   "between": "NAF ↔ GBA BSF",
+   "protocol": "Nbsp_GBA · bootstrapping",
+   "spec": "TS 29.309 / 33.220",
+   "state": "not built",
+   "note": "no GBA BSF, ADR-0545",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N67",
+   "between": "Push-NAF ↔ GBA BSF",
+   "protocol": "Nbsp_GBA · GBA Push",
+   "spec": "TS 29.309 / 33.223",
+   "state": "not built",
+   "note": "no GBA BSF, ADR-0545",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N68",
+   "between": "GBA BSF ↔ UDM",
+   "protocol": "Nudm_UEAuthentication · GetGbaAv",
+   "spec": "TS 29.503 / 33.220",
+   "state": "not built",
+   "note": "no GBA BSF, ADR-0545",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N70",
+   "between": "I/S-CSCF ↔ HSS",
+   "protocol": "Nhss · IMS registration",
+   "spec": "TS 29.562 / 23.228",
+   "state": "built",
+   "note": "callers: S-CSCF and I-CSCF",
+   "evidence": [
+    {
+     "in": "nfs/hss/src",
+     "pattern": "nhss-ims-uecm"
+    },
+    {
+     "in": "nfs/scscf/src",
+     "pattern": "nhss-ims-uecm"
+    }
+   ]
+  },
+  {
+   "id": "N71",
+   "between": "IMS AS ↔ HSS",
+   "protocol": "Nhss · IMS subscriber data",
+   "spec": "TS 29.562 / 23.228",
+   "state": "not built",
+   "note": "no IMS AS",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N72",
+   "between": "DCSF ↔ HSS",
+   "protocol": "Nhss · IMS data channel",
+   "spec": "TS 29.562 / 23.228",
+   "state": "not built",
+   "note": "no DCSF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N80",
+   "between": "AMF ↔ NSACF",
+   "protocol": "Nnsacf_NSAC · UE admission",
+   "spec": "TS 29.536",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/amf/src/ngap_task.cpp",
+     "pattern": "/nnsacf-nsac/v1/slices/ues"
+    },
+    {
+     "in": "nfs/nsacf/src",
+     "pattern": "/nnsacf-nsac/v1"
+    }
+   ]
+  },
+  {
+   "id": "N81",
+   "between": "SMF ↔ NSACF",
+   "protocol": "Nnsacf_NSAC · PDU sessions",
+   "spec": "TS 29.536",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "/nnsacf-nsac/v1/slices/pdus"
+    }
+   ]
+  },
+  {
+   "id": "N82",
+   "between": "NEF ↔ NSACF",
+   "protocol": "Nnsacf_SliceEventExposure",
+   "spec": "TS 29.536",
+   "state": "one side",
+   "note": "the NSACF serves it (the DCCF uses it); the NEF never calls it",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/nsacf/src",
+     "pattern": "/nnsacf-slice-ee/v1"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/nef/src",
+     "pattern": "nnsacf-"
+    }
+   ]
+  },
+  {
+   "id": "N83",
+   "between": "AUSF ↔ NSSAAF",
+   "protocol": "Nnssaaf_AIW · AAA interworking",
+   "spec": "TS 29.526",
+   "state": "not built",
+   "note": "no NSSAAF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N84",
+   "between": "TSCTSF ↔ PCF",
+   "protocol": "Npcf_PolicyAuthorization",
+   "spec": "TS 29.514",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/tsctsf/src/main.cpp",
+     "pattern": "/npcf-policyauthorization/v1/app-sessions"
+    }
+   ]
+  },
+  {
+   "id": "N85",
+   "between": "NEF ↔ TSCTSF",
+   "protocol": "Ntsctsf_QoSandTSCAssistance",
+   "spec": "TS 29.565",
+   "state": "built",
+   "note": "",
+   "evidence": [
+    {
+     "in": "nfs/nef/src/main.cpp",
+     "pattern": "/ntsctsf-qos-tscai/v1/tsc-app-sessions"
+    }
+   ]
+  },
+  {
+   "id": "N86",
+   "between": "AF ↔ TSCTSF",
+   "protocol": "Ntsctsf_TimeSynchronization",
+   "spec": "TS 29.565",
+   "state": "built",
+   "note": "QoS requests only, no time synchronization; the AF is outside the core",
+   "evidence": [
+    {
+     "in": "nfs/tsctsf/src/main.cpp",
+     "pattern": "/tsc-app-sessions"
+    }
+   ]
+  },
+  {
+   "id": "N87",
+   "between": "TSCTSF ↔ UDM",
+   "protocol": "Nudm_SDM · subscription data",
+   "spec": "TS 29.503",
+   "state": "built",
+   "note": "identifier translation only",
+   "evidence": [
+    {
+     "in": "nfs/tsctsf/src/main.cpp",
+     "pattern": "/nudm-sdm/v2/"
+    }
+   ]
+  },
+  {
+   "id": "N88",
+   "between": "SMF ↔ EASDF",
+   "protocol": "Neasdf_DNSContext",
+   "spec": "TS 29.556",
+   "state": "not built",
+   "note": "no EASDF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N88a",
+   "between": "I-SMF ↔ EASDF",
+   "protocol": "Neasdf_DNSContext",
+   "spec": "TS 29.556",
+   "state": "not built",
+   "note": "no EASDF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N89",
+   "between": "TSCTSF ↔ AMF",
+   "protocol": "Namf_EventExposure / Communication",
+   "spec": "TS 29.518",
+   "state": "not built",
+   "note": "time synchronization is not built",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N91",
+   "between": "NEF ↔ HSS",
+   "protocol": "Nhss_ImsEE · IMS events",
+   "spec": "TS 29.562 / 23.228",
+   "state": "not built",
+   "note": "IMS events",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N92",
+   "between": "NEF ↔ IMS AS",
+   "protocol": "Nimsas_ImsEE · IMS events",
+   "spec": "TS 29.175 / 23.228",
+   "state": "not built",
+   "note": "no IMS AS",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N96",
+   "between": "TSCTSF ↔ NRF",
+   "protocol": "Nnrf_NFDiscovery",
+   "spec": "TS 29.510",
+   "state": "one side",
+   "note": "the TSCTSF registers at the NRF; it never discovers through it",
+   "planned_step": "8 (the remaining reference points)",
+   "evidence": [
+    {
+     "in": "nfs/tsctsf/src",
+     "pattern": "nnrf-nfm"
+    }
+   ],
+   "no_caller_yet": [
+    {
+     "in": "nfs/tsctsf/src",
+     "pattern": "nnrf-disc"
+    }
+   ]
+  },
+  {
+   "id": "N97",
+   "between": "NSACF ↔ NSACF",
+   "protocol": "Nnsacf_NSAC · inter-PLMN",
+   "spec": "TS 29.536 / 23.501",
+   "state": "not built",
+   "note": "roaming",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N99",
+   "between": "NSACF ↔ NSACF",
+   "protocol": "Nnsacf_NSAC · intra-PLMN",
+   "spec": "TS 29.536 / 23.501",
+   "state": "not built",
+   "note": "one NSACF",
+   "planned_step": "8 (the remaining reference points)"
+  },
+  {
+   "id": "N100",
+   "between": "MMS node ↔ CHF",
+   "protocol": "Nchf · MMS charging",
+   "spec": "TS 32.291 / 32.270",
+   "state": "not built",
+   "note": "the CHF accepts MMS charging; there is no MMS node",
+   "planned_step": "8 (the remaining reference points)"
+  }
+ ]
+}

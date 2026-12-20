@@ -84,6 +84,8 @@ def rewrite(node, key, ports, ips, svc, unresolved):
         # container and from the host (e.g. the AMF's N2 at 127.0.0.5, so no gNB could ever attach).
         # The port, when the value carries one, is kept.
         return re.sub(r'\b127(?:\.\d{1,3}){3}\b|\blocalhost\b', '0.0.0.0', node)
+    if key == 'sip_trusted_networks':
+        return str(SUBNET)  # ADR-0824: the CSCFs of the lab
     if not isinstance(node, str) or not re.search(LOOPBACK, node):
         return node
     if key == 'advertised_ipv4':

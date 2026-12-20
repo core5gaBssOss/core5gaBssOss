@@ -101,6 +101,7 @@ add_executable(integration_tests
     test_udm_invalid_params.cpp
     test_product_catalog_lossless.cpp
     test_balance_lossless.cpp
+    test_balance_management_worker_pool.cpp
     test_party_lossless.cpp
     test_roaming_lossless.cpp
     # ADR-0382: the OAM provisioning validator + its store, compiled in (udr is an executable).
@@ -887,3 +888,40 @@ target_compile_definitions(hss_integration_tests PRIVATE
     HSS_PATH="$<TARGET_FILE:hss>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(hss_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0824: the S-CSCF (TS 24.229 5.4.1). scscf_registrar_tests drives the registrar with a scripted
+# HSS (no processes); scscf_integration_tests runs nrf + hss + scscf.
+add_executable(scscf_registrar_tests test_scscf_registrar.cpp)
+target_link_libraries(scscf_registrar_tests PRIVATE scscf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
+
+add_executable(scscf_integration_tests test_scscf.cpp)
+target_link_libraries(scscf_integration_tests PRIVATE ims_sip sbi_core aka_crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(scscf_integration_tests nrf hss scscf)
+target_compile_definitions(scscf_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    SCSCF_PATH="$<TARGET_FILE:scscf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(scscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0825: the I-CSCF (TS 24.229 5.3). icscf_proxy_tests drives the proxy with a scripted HSS (no
+# processes); icscf_integration_tests runs nrf + hss + scscf + icscf.
+add_executable(icscf_proxy_tests test_icscf_proxy.cpp)
+target_link_libraries(icscf_proxy_tests PRIVATE icscf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(icscf_proxy_tests PROPERTIES TIMEOUT 60)
+
+add_executable(icscf_integration_tests test_icscf.cpp)
+target_link_libraries(icscf_integration_tests PRIVATE ims_sip sbi_core aka_crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(icscf_integration_tests nrf hss scscf icscf)
+target_compile_definitions(icscf_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    SCSCF_PATH="$<TARGET_FILE:scscf>"
+    ICSCF_PATH="$<TARGET_FILE:icscf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(icscf_integration_tests PROPERTIES TIMEOUT 120)
