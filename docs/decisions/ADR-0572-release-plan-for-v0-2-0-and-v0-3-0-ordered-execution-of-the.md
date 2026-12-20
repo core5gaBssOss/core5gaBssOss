@@ -426,6 +426,7 @@ Update 2026-12-19: IMS continues with ADR-0819: the HSS serves the CSCFs over TS
 Nhss_imsUEAU, Nhss_imsSDM). Disclosed: registration state in memory, IMS AKA only, no wildcarded or
 service identities, and no CSCF calls it yet. The CSCFs are next.
 Update 2026-12-19: ADR-0820 -- the README carries twelve maturity badges, each linked to its proof; CI checks their counts.
+Update 2026-12-19: IMS and VoNR are the user's top priority, with SMS, Diameter Ro and 2G/3G calls in the same scope. ADR-0818 is the first step: the AMF's IMS voice over PS indication and the SMF's P-CSCF address delivery, both off by default until a P-CSCF exists. The project's own SIP CSCFs are now in scope (ADR-0545).
 Update 2026-12-19: ADR-0822 -- NFs no longer wait up to 2 s for their metrics endpoint at exit, which was most of the time of every test that starts NFs.
 Update 2026-12-20: ADR-0823 -- the SIP layer for the IMS track (outside the A/B items): `libs/ims-sip` on reSIProcate, the base of the P-, I- and S-CSCF. No CSCF yet.
 
