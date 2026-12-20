@@ -814,6 +814,16 @@ add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
 target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
 gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
+# ADR-0829: the CHF's CdrWriter through a Doris outage. Its own binary, so it builds without
+# integration_tests.
+add_executable(cdr_doris_outage_tests test_cdr_doris_outage.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_asn1.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp)
+target_include_directories(cdr_doris_outage_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(cdr_doris_outage_tests PRIVATE
+    tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ GTest::gtest GTest::gtest_main)
+gtest_discover_tests(cdr_doris_outage_tests PROPERTIES TIMEOUT 120)
 # ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
 # (TS29255). Pure logic, no ports.
 add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)

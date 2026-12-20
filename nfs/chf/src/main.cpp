@@ -308,6 +308,9 @@ chf::DorisOptions chf_doris_options(const nlohmann::json& config) {
     options.flush_interval_ms =
         nf_config::optional<int>(config, "cdr_flush_interval_ms", "CHF_CDR_FLUSH_INTERVAL_MS")
             .value_or(1000);
+    options.outage_buffer_rows =
+        nf_config::optional<int>(config, "cdr_outage_buffer_rows", "CHF_CDR_OUTAGE_BUFFER_ROWS")
+            .value_or(options.outage_buffer_rows);
     if (const char* env = std::getenv("CHF_CDR_BATCH_SIZE"); env != nullptr && *env != 0) {
         options.batch_size = std::atoi(env);
     }
