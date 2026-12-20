@@ -442,3 +442,4 @@ Update 2026-12-20: ADR-0831 -- P-CSCF, a new NF `nfs/pcscf`: registration and de
 with IMS AKA and IPsec. With it a phone registers through all three CSCFs against the HSS. Calls and
 the registration-state subscription follow.
 Update 2026-12-20: ADR-0826 -- a session the CHF grants nothing to keeps being reported; found on the v0.3.3 main run, where it left 193 sessions without charging records after a database outage.
+Update 2026-12-20: ADR-0830 -- the operator can block a subscriber without balance (`no_quota_action`); allowing stays the default.

@@ -79,6 +79,16 @@
     "no_grant_report_octets": {
       "type": "integer"
     },
+    "no_quota_action": {
+      "type": "string",
+      "x-env-override": "SMF_NO_QUOTA_ACTION",
+      "x-cpp-type": "std::string"
+    },
+    "no_quota_retry_seconds": {
+      "type": "integer",
+      "x-env-override": "SMF_NO_QUOTA_RETRY_SECONDS",
+      "x-cpp-type": "int"
+    },
     "usage_reporting_mode": {
       "type": "string",
       "x-env-override": "SMF_USAGE_REPORTING_MODE",

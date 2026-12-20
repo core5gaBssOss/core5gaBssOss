@@ -23,6 +23,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **SIP layer for the IMS call servers** ([ADR-0823](docs/decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md)): `libs/ims-sip`, on the open-source
   reSIProcate stack, gives the coming P-, I- and S-CSCF a SIP endpoint over UDP and TCP, IMS AKA
   digest authentication and charging-header access. No network function uses it yet.
+- **SMF: choice for subscribers without balance** ([ADR-0830](docs/decisions/ADR-0830-operator-choice-for-packets-without-quota.md)): new
+  `config/smf.json` key `no_quota_action`, `allow` (default, as before) or `drop`, and
+  `no_quota_retry_seconds`. The CHF now answers `QUOTA_LIMIT_REACHED` for an empty account.
 - **README maturity badges** ([ADR-0820](docs/decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md)): twelve badges for quality, standards and platform,
   each linked to its proof. CI checks that the counts never claim more than the repository holds.
 - **CI checks the R19 completeness register** ([ADR-0816](docs/decisions/ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md)):
