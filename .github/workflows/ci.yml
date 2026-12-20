@@ -1179,6 +1179,10 @@ jobs:
       # ADR-0820: a badge may lag behind the repository, but never claim more than it holds.
       - name: README maturity badges do not overstate
         run: python3 scripts/docs/gen_readme_badges.py --check
+      # ADR-0816: docs/R19_COMPLETENESS.md is generated from which REL-19 YAMLs the code uses
+      # (ADR-0539); without this check it drifted 8 files behind main before anyone noticed.
+      - name: R19 completeness register in sync with the code
+        run: python3 scripts/docs/gen_r19_deferred_register.py --check
       # ADR-0503: deploy/docker/lab/ is generated from config/ -- a config/ change without
       # `make lab-config` would leave the compose lab running the old values.
       - name: compose lab config set in sync with config/

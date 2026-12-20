@@ -699,6 +699,7 @@
   "ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md",
   "ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md",
   "ADR-0810-readme-append-only-check-accepts-removals-of-lines-the-user.md",
+  "ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md",
   "ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md",
   "ADR-0815-product-catalog-subscriber-management-and-roaming.md",
   "ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md",
