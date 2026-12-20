@@ -14,6 +14,8 @@ add_library(ims_sip STATIC
     src/charging_vector.cpp
     src/digest_aka.cpp
     src/endpoint.cpp
+    src/identity.cpp
+    src/trusted_networks.cpp
 )
 
 target_include_directories(ims_sip PUBLIC

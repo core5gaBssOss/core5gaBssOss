@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **I-CSCF** ([ADR-0825](docs/decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md)): a new NF, `nfs/icscf`. It routes
+  SIP registrations and incoming calls to the user's S-CSCF, named by the HSS or selected by
+  capabilities, and tries another one when that is silent. Docker image, compose entry, Helm chart.
 - **SMF: choice for subscribers without balance** ([ADR-0830](docs/decisions/ADR-0830-operator-choice-for-packets-without-quota.md)): new
   `config/smf.json` key `no_quota_action`, `allow` (default, as before) or `drop`, and
   `no_quota_retry_seconds`. The CHF now answers `QUOTA_LIMIT_REACHED` for an empty account.

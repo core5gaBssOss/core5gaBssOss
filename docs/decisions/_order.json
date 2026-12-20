@@ -715,6 +715,7 @@
   "ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md",
   "ADR-0830-operator-choice-for-packets-without-quota.md",
   "ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md",
+  "ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md",
   "ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md"
  ],
  "split_commit": "0530e4f"
