@@ -1184,6 +1184,9 @@ jobs:
       # (ADR-0539); without this check it drifted 8 files behind main before anyone noticed.
       - name: R19 completeness register in sync with the code
         run: python3 scripts/docs/gen_r19_deferred_register.py --check
+      # ADR-0834: docs/reference-points.json says which side of every reference point has code.
+      - name: Reference point register in sync with the code
+        run: python3 scripts/docs/gen_reference_points.py --check
       # ADR-0820: a badge may lag behind the repository, but never claim more than it holds.
       - name: README maturity badges do not overstate
         run: python3 scripts/docs/gen_readme_badges.py --check

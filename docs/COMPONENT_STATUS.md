@@ -183,6 +183,9 @@ implementation.
 
 ## Totals
 
+The state of each reference point from N0 to N100 is in [`REFERENCE_POINTS.md`](REFERENCE_POINTS.md)
+(ADR-0834). A component can be built while a peer does not call it yet.
+
 | Group | Built | Already in pipeline |
 |---|---|---|
 | Network functions, Tiers 1–3 | 23 of 47 (+ SEPP, AAnF, TSCTSF, CAPIF partial) | 20 |

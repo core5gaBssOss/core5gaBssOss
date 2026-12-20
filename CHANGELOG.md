@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Register of every reference point from N0 to N100** ([ADR-0834](docs/decisions/ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md)):
+  `docs/REFERENCE_POINTS.md` and a README table say which points are built, built on one side only or
+  still in the pipeline. CI checks them against the code.
 - **SMF: choice for subscribers without balance** ([ADR-0830](docs/decisions/ADR-0830-operator-choice-for-packets-without-quota.md)): new
   `config/smf.json` key `no_quota_action`, `allow` (default, as before) or `drop`, and
   `no_quota_retry_seconds`. The CHF now answers `QUOTA_LIMIT_REACHED` for an empty account.
