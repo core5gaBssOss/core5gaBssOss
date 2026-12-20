@@ -6,9 +6,8 @@
 // tested.
 //
 // DISCLOSED, not built yet:
-//   * The reg event package (SUBSCRIBE/NOTIFY, 5.4.2.1), third-party REGISTER to application
-//     servers (5.4.1.7) and the release of dialogs on deregistration (5.4.5.1.2): there are no
-//     dialogs yet.
+//   * Third-party REGISTER to application servers (5.4.1.7) and the release of dialogs on
+//     deregistration (5.4.5.1.2): there are no calls yet.
 //   * Security other than IMS AKA: SIP digest, TLS, NASS and GPRS bundled authentication get 403.
 //   * Multiple registrations (RFC 5626: "reg-id" is ignored and one contact is kept per private
 //     identity), GRUUs, "bnc" contacts and the restoration procedures of TS 23.380.
@@ -18,6 +17,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -26,6 +26,7 @@
 #include <resip/stack/SipMessage.hxx>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "hss_client.hpp"
@@ -52,6 +53,22 @@ struct Binding {
     std::string icid;
     std::string orig_ioi;
     std::chrono::steady_clock::time_point expires_at;
+    // What the reg event package reports about the binding (RFC 3680 5.1).
+    std::string contact_id; // the same as long as the contact stays bound
+    std::string registered; // the identity in the REGISTER; the others came with it
+    bool refreshed = false; // registered again since it was created
+    std::string call_id;    // of the last REGISTER
+    std::uint32_t cseq = 0;
+};
+
+// Why a binding ended: the RFC 3680 events of the same names.
+enum class End { kUnregistered, kExpired, kDeactivated, kRejected };
+
+// One change of a user's registration state. `ended` holds bindings as they were before it; an
+// identity that the user still has bound to the same contact has not ended.
+struct Change {
+    std::string impi;
+    std::vector<std::pair<Binding, End>> ended;
 };
 
 class Registrar {
@@ -59,7 +76,13 @@ public:
     using Clock = std::chrono::steady_clock;
     using Now = std::function<Clock::time_point()>;
 
+    using Observer = std::function<void(const Change&)>;
+
     Registrar(RegistrarConfig config, Hss& hss, Now now = Clock::now);
+
+    // Called after every change, in order for each user, with that user's requests waiting. Set it
+    // before the first request.
+    void on_change(Observer observer) { observer_ = std::move(observer); }
 
     // The response to a REGISTER. Blocks on the HSS; thread-safe, one request at a time per
     // private identity.
@@ -67,12 +90,15 @@ public:
 
     // Nhss_imsUECM DeregistrationNotification: the HSS has already changed its own state.
     // Returns how many registration sets were removed.
-    std::size_t deregistered_by_hss(const std::vector<std::string>& impis);
+    std::size_t deregistered_by_hss(const std::vector<std::string>& impis,
+                                    End reason = End::kDeactivated);
 
     // Ends registrations and authentications that ran out. Blocks on the HSS.
     std::size_t expire();
 
     std::optional<Binding> find(const std::string& impu) const; // a live, not barred identity
+    std::vector<Binding> sets_of(const std::string& impi) const;
+    std::vector<std::string> impis_of(const std::string& impu) const; // who has it registered
     std::size_t registered_sets() const;
 
 private:
@@ -91,6 +117,8 @@ private:
     Response challenge(const Request& request, const std::optional<Resynchronisation>& resync);
     Response authenticate(const Request& request, const Challenge& pending);
     Response bind(const Request& request, bool authenticated);
+    Response bind(const Request& request, bool authenticated, Change& change);
+    void report(const Change& change) const;
     Response unbind(const Request& request);
     Response respond(const Request& request, int code, const std::string& reason = "") const;
     Response
@@ -107,6 +135,7 @@ private:
     RegistrarConfig config_;
     Hss& hss_;
     Now now_;
+    Observer observer_;
     // Serialises the requests of one user across its HSS calls; taken before mutex_.
     std::array<std::mutex, 256> user_locks_;
     mutable std::mutex mutex_; // guards the maps; never held across an HSS call

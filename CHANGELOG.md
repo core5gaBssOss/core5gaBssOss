@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **S-CSCF, registration state** ([ADR-0832](docs/decisions/ADR-0832-the-s-cscf-reports-registration-state-to-the-phone-and-its.md)): a phone and
+  its P-CSCF can subscribe to the registration state and are told of every change, also when the
+  network ends a registration.
 - **P-CSCF, registration** ([ADR-0831](docs/decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md)): a new NF,
   `nfs/pcscf`, where phones enter the IMS. It passes registrations to the I-CSCF and protects the
   phone's signalling with the kernel's IPsec, keyed by IMS AKA. No calls yet. Docker image, compose

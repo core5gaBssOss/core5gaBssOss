@@ -19,5 +19,6 @@
   "home_network": "ims.mnc070.mcc999.3gppnetwork.org",
   "min_expires_seconds": 600,
   "max_expires_seconds": 600000,
-  "max_registered_users": 1000000
+  "max_registered_users": 1000000,
+  "max_reg_event_subscriptions_per_user": 20
 }

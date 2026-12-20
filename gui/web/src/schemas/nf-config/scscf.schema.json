@@ -92,6 +92,10 @@
     "max_registered_users": {
       "type": "integer",
       "x-cpp-type": "std::size_t"
+    },
+    "max_reg_event_subscriptions_per_user": {
+      "type": "integer",
+      "x-cpp-type": "std::size_t"
     }
   },
   "required": [
@@ -99,6 +103,7 @@
     "home_network",
     "hss_base_url",
     "max_expires_seconds",
+    "max_reg_event_subscriptions_per_user",
     "max_registered_users",
     "metrics_bind_address",
     "min_expires_seconds",

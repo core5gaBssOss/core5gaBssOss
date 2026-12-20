@@ -841,9 +841,9 @@ target_compile_definitions(hss_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(hss_integration_tests PROPERTIES TIMEOUT 120)
 
-# ADR-0824: the S-CSCF (TS 24.229 5.4.1). scscf_registrar_tests drives the registrar with a scripted
-# HSS (no processes); scscf_integration_tests runs nrf + hss + scscf.
-add_executable(scscf_registrar_tests test_scscf_registrar.cpp)
+# ADR-0824, ADR-0832: the S-CSCF (TS 24.229 5.4.1, 5.4.2.1). scscf_registrar_tests drives the
+# registrar and the reg event package with a scripted HSS (no processes); scscf_integration_tests runs nrf + hss + scscf.
+add_executable(scscf_registrar_tests test_scscf_registrar.cpp test_scscf_reg_event.cpp)
 target_link_libraries(scscf_registrar_tests PRIVATE scscf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
 

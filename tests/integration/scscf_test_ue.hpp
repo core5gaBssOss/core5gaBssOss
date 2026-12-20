@@ -99,6 +99,36 @@ struct Ue {
         return m;
     }
 
+    // The UE's or its P-CSCF's subscription to the registration state (5.1.1.3, 5.2.3). `asserted`
+    // is what P-Asserted-Identity says, `route` the Service-Route if the UE sends it.
+    std::unique_ptr<resip::SipMessage> subscribe(const std::string& asserted,
+                                                 const std::string& subscriber,
+                                                 const std::string& route = "") {
+        auto m = std::make_unique<resip::SipMessage>();
+        m->header(resip::h_RequestLine) = resip::RequestLine(resip::SUBSCRIBE);
+        m->header(resip::h_RequestLine).uri() = resip::Uri(resip::Data(impu));
+        m->header(resip::h_To) = resip::NameAddr(resip::Data("<" + impu + ">"));
+        m->header(resip::h_From) = resip::NameAddr(resip::Data("<" + asserted + ">"));
+        m->header(resip::h_From).param(resip::p_tag) = "sub-tag";
+        m->header(resip::h_CallId).value() = resip::Data("sub-" + call_id);
+        m->header(resip::h_CSeq).method() = resip::SUBSCRIBE;
+        m->header(resip::h_CSeq).sequence() = ++cseq;
+        m->header(resip::h_MaxForwards).value() = 69;
+        m->header(resip::h_Vias).push_back(resip::Via());
+        m->header(resip::h_Contacts)
+            .push_back(resip::NameAddr(resip::Data("<" + subscriber + ">")));
+        m->header(resip::h_Expires).value() = 7200;
+        m->header(resip::h_Event).value() = "reg";
+        m->header(resip::h_PAssertedIdentities)
+            .push_back(resip::NameAddr(resip::Data("<" + asserted + ">")));
+        m->header(resip::h_PChargingVector) =
+            *ims_sip::make_charging_vector("icid-sub", "", "visited.test");
+        if (!route.empty()) {
+            m->header(resip::h_Routes).push_back(resip::NameAddr(resip::Data(route)));
+        }
+        return m;
+    }
+
     static resip::NameAddr all() {
         resip::NameAddr contact;
         contact.setAllContacts();
