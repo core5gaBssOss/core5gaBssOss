@@ -38,7 +38,8 @@ BINARY_OF = {'nwdaf-mtlf': 'nwdaf'}
 # "auto" resolves to the local address toward the NRF, the pod IP here. ADR-0466 for the UPF; ADR-0518
 # for the 17 NFs that use the address only for their NFProfile.
 ADVERTISED_AUTO = {'upf', 'aanf', 'ausf', 'bsf', 'chf', 'eir', 'gmlc', 'lmf', 'nef', 'nssf', 'pcf',
-                   'scp', 'sepp', 'smf', 'smsf', 'tsctsf', 'udm', 'udr', 'hss'}
+                   'scp', 'sepp', 'smf', 'smsf', 'tsctsf', 'udm', 'udr', 'hss', 'scscf',
+                   'icscf'}
 # Each reads <NF>_ADVERTISED_IPV4 before the file; its chart sets it from the pod IP (ADR-0515 for
 # all but the AMF; ADR-0516 for the product catalog, which builds its resource hrefs from it).
 ADVERTISED_FROM_ENV = {nf: nf.upper().replace('-', '_') + '_ADVERTISED_IPV4'
@@ -67,6 +68,9 @@ def compose_env(nf):
 def render(nf):
     src = SOURCE.get(nf, LAB / f'{nf}.json')
     cfg = json.loads(src.read_text())
+    if 'sip_trusted_networks' in cfg:
+        # ADR-0824: the pod network is the cluster's; until configOverrides names it, SIP is refused.
+        cfg['sip_trusted_networks'] = []
     for key, value in compose_env(nf).items():
         # A top-level key, or <SECTION>_<KEY> for a key of a config section, as the NWDAF reads
         # training.python from NWDAF_TRAINING_PYTHON (ADR-0517).

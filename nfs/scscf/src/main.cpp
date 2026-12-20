@@ -1,0 +1,306 @@
+// nfs/scscf: S-CSCF, increment 1 (ADR-0824): registration and authentication with IMS AKA, and
+// deregistration by the user, by the HSS and by expiry.
+//
+// Stage 2: TS 23.228 V19.8.0 5.2.2, 5.3 and Annex AA (the HSS over SBI). Stage 3: TS 24.229
+// V19.7.0 5.4.1 for SIP (registrar.hpp), TS 29.562 V19.6.0 for the HSS (hss_client.hpp) with
+// TS29562_Nhss_{imsUEAU,imsUECM,imsSDM}.yaml (specs/5G_APIs-REL-19, commit bca84b6), DTOs
+// generated into sbi_gen.
+//
+// Listening points: SIP over UDP and TCP (Mw, towards the P-CSCF and I-CSCF), and SBI for the
+// HSS's DeregistrationNotification callback. The S-CSCF registers with the NRF as NFType SCSCF.
+//
+// DISCLOSED, not hidden (the registrar's own list is in registrar.hpp):
+//   * Calls: every request other than REGISTER is answered 405 until the next increment.
+//   * Mw runs without TLS or IPsec of its own: TS 33.210 protects it between networks. The
+//     "integrity-protected" parameter is believed from the addresses of `sip_trusted_networks`
+//     only; anything else is refused with 403.
+//   * The HSS is configured (`hss_base_url`), not discovered at the NRF (TS 23.228 AA.3.2).
+//   * Changes of a subscriber's IMS profile while registered are not followed: no
+//     Nhss_imsSDM subscription yet. A re-authentication reads the profile again.
+
+#include "sbi_core/advertised_address.hpp"
+#include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
+#include "sbi_core/io_context_pool.hpp"
+#include "sbi_core/json_body.hpp"
+#include "sbi_core/logging.hpp"
+#include "sbi_core/metrics.hpp"
+#include "sbi_core/nrf_heartbeat.hpp"
+#include "sbi_core/oauth2_client.hpp"
+#include "sbi_core/otel.hpp"
+#include "sbi_core/problem_details.hpp"
+#include "sbi_core/uuid.hpp"
+
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
+#include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <latch>
+#include <memory>
+#include <resip/stack/Helper.hxx>
+#include <stdexcept>
+#include <stop_token>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "TS29562_Nhss_imsUECM.hpp"
+#include "hss_client.hpp"
+#include "ims_sip/endpoint.hpp"
+#include "ims_sip/identity.hpp"
+#include "ims_sip/trusted_networks.hpp"
+#include "nf_config/nf_config.hpp"
+#include "registrar.hpp"
+
+namespace {
+
+using nlohmann::json;
+namespace http2 = sbi_core::http2;
+
+#ifndef CERTS_DIR
+#error "CERTS_DIR must be defined by CMake (see nfs/scscf/CMakeLists.txt)"
+#endif
+#ifndef CONFIG_DIR
+#error "CONFIG_DIR must be defined by CMake (see nfs/scscf/CMakeLists.txt)"
+#endif
+
+// The path of our deregCallbackUri; TS 29.562 leaves it to the S-CSCF.
+constexpr const char* kDeregistrationPath = "/callbacks/ims-deregistration";
+
+http2::TlsConfig scscf_tls() {
+    return http2::TlsConfig{
+        .cert_path = CERTS_DIR "/scscf/cert.pem",
+        .key_path = CERTS_DIR "/scscf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    };
+}
+
+// Runs on its own std::jthread, joined before main() returns (ADR-0757).
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& instance_id,
+                       const std::string& nrf_base,
+                       const json& profile) {
+    http2::Client http_client(scscf_tls());
+    for (int attempt = 0; attempt < 300; ++attempt) {
+        http2::ClientRequest probe;
+        probe.method = "GET";
+        probe.url = nrf_base + "/nnrf-nfm/v1/nf-instances/00000000-0000-4000-8000-000000000000";
+        if (http_client.send(probe).has_value()) {
+            break;
+        }
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(100))) {
+            return;
+        }
+    }
+    sbi_core::install_default_token_source(
+        http_client.tls(), nrf_base + "/oauth2/token", instance_id);
+    const sbi_core::nrf::Registration reg{.nrf_base = nrf_base,
+                                          .nf_instance_id = instance_id,
+                                          .profile = profile,
+                                          .log_name = "scscf",
+                                          .on_registered = sbi_core::clear_default_token_backoff};
+    while (!stop.stop_requested()) {
+        if (sbi_core::nrf::register_instance(http_client, reg)) {
+            spdlog::info("scscf: registered with NRF");
+            break;
+        }
+        spdlog::warn("scscf: NRF registration attempt failed, retrying in 5s");
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            return;
+        }
+    }
+    sbi_core::nrf::run_heartbeats(
+        http_client, reg, std::chrono::seconds(profile.at("heartBeatTimer").get<int>() / 2), stop);
+}
+
+ims_sip::TrustedNetworks sip_trusted_networks(const json& config) {
+    try {
+        return ims_sip::TrustedNetworks(
+            nf_config::require<std::vector<std::string>>(config, "sip_trusted_networks"));
+    } catch (const std::invalid_argument& error) {
+        nf_config::fatal(std::string("scscf: sip_trusted_networks: ") + error.what());
+    }
+}
+
+} // namespace
+
+int main() {
+    sbi_core::init_logging("scscf");
+    sbi_core::init_tracing("scscf");
+
+    const auto config = nf_config::load("scscf", CONFIG_DIR);
+    const auto port = nf_config::require<unsigned short>(config, "port", "SCSCF_PORT");
+    const auto bind = nf_config::require<std::string>(config, "sbi_bind_address");
+    const auto metrics_bind_address = nf_config::require<std::string>(
+        config, "metrics_bind_address", "SCSCF_METRICS_BIND_ADDRESS");
+    const auto nrf_base =
+        nf_config::require<std::string>(config, "nrf_base_url", "SCSCF_NRF_BASE_URL");
+    const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die(
+        "scscf",
+        nf_config::require<std::string>(config, "advertised_ipv4", "SCSCF_ADVERTISED_IPV4"),
+        nrf_base);
+    const auto self_base =
+        nf_config::require<std::string>(config, "self_base_url", "SCSCF_SELF_BASE_URL");
+    const auto workers = nf_config::require<std::size_t>(config, "sip_worker_threads");
+    const auto max_pending = nf_config::require<std::size_t>(config, "sip_max_pending_requests");
+    if (workers == 0 || max_pending == 0) {
+        nf_config::fatal("scscf: sip_worker_threads and sip_max_pending_requests must not be 0");
+    }
+    const auto trusted = sip_trusted_networks(config);
+    const scscf::RegistrarConfig registrar_config{
+        .server_name = nf_config::require<std::string>(config, "server_name", "SCSCF_SERVER_NAME"),
+        .route_uri =
+            nf_config::require<std::string>(config, "sip_route_uri", "SCSCF_SIP_ROUTE_URI"),
+        .home_network = nf_config::require<std::string>(config, "home_network"),
+        .min_expires = std::chrono::seconds(nf_config::require<std::uint32_t>(
+            config, "min_expires_seconds", "SCSCF_MIN_EXPIRES_SECONDS")),
+        .max_expires =
+            std::chrono::seconds(nf_config::require<std::uint32_t>(config, "max_expires_seconds")),
+        .max_users = nf_config::require<std::size_t>(config, "max_registered_users")};
+    for (const auto& uri : {registrar_config.server_name, registrar_config.route_uri}) {
+        if (!ims_sip::valid_sip_uri(uri)) {
+            nf_config::fatal("scscf: not a SIP URI: " + uri);
+        }
+    }
+    if (registrar_config.min_expires > registrar_config.max_expires) {
+        nf_config::fatal("scscf: min_expires_seconds is larger than max_expires_seconds");
+    }
+
+    sbi_core::init_metrics(metrics_bind_address);
+    auto meter = sbi_core::get_meter("scscf");
+    auto registers = meter->CreateUInt64Counter("scscf_register_total",
+                                                "REGISTER requests answered, by status code");
+    auto ended = meter->CreateUInt64Counter(
+        "scscf_registration_ended_total",
+        "Registration sets ended other than by the user, by reason (hss, expiry)");
+    auto shed = meter->CreateUInt64Counter(
+        "scscf_sip_overload_total", "SIP requests answered 503: too many waiting for a worker");
+
+    const std::string instance_id = sbi_core::generate_uuid_v4();
+    spdlog::info("scscf: starting, nfInstanceId={}", instance_id);
+
+    scscf::SbiHss hss(
+        scscf_tls(),
+        {.hss_base = nf_config::require<std::string>(config, "hss_base_url", "SCSCF_HSS_BASE_URL"),
+         .server_name = registrar_config.server_name,
+         .instance_id = instance_id,
+         .dereg_callback_uri = self_base + kDeregistrationPath});
+    scscf::Registrar registrar(registrar_config, hss);
+
+    boost::asio::io_context ioc;
+    http2::Server server(ioc, bind, port, scscf_tls());
+    // Nhss_imsUECM DeregistrationNotification. A notification carries no access token (TS 33.501
+    // 13.4.1.0); mutual TLS authenticates the HSS.
+    server.add_route(
+        "POST",
+        kDeregistrationPath,
+        [&](const http2::Request& req) {
+            http2::Response response;
+            const auto data =
+                http2::parse_json_body<sbi_gen::DeregistrationData_Nhss_imsUECM>(req, response);
+            if (!data) {
+                return response;
+            }
+            std::vector<std::string> impis{data->impi};
+            if (data->associatedImpis) {
+                impis.insert(
+                    impis.end(), data->associatedImpis->begin(), data->associatedImpis->end());
+            }
+            const auto removed = registrar.deregistered_by_hss(impis);
+            ended->Add(removed, {{"reason", "hss"}});
+            spdlog::info("scscf: the HSS ended {} registration sets, reason {}",
+                         removed,
+                         data->deregReason.reasonCode.value);
+            response.status = 204;
+            return response;
+        },
+        http2::RouteAuth::None);
+
+    // The registrar waits for the HSS, so requests leave the endpoint's handler thread at once.
+    boost::asio::thread_pool pool(workers);
+    std::atomic<std::size_t> waiting{0};
+    std::latch endpoint_ready(1);
+    std::unique_ptr<ims_sip::Endpoint> endpoint;
+    const auto reply = [&](const resip::SipMessage& request, int code) {
+        std::unique_ptr<resip::SipMessage> response(resip::Helper::makeResponse(request, code));
+        response->remove(resip::h_Contacts);
+        if (code == 405) {
+            response->header(resip::h_Allows).push_back(resip::Token("REGISTER"));
+        }
+        endpoint->send(std::move(response));
+    };
+    const auto on_message = [&](std::unique_ptr<resip::SipMessage> message) {
+        endpoint_ready.wait();
+        if (!message->isRequest() || message->method() == resip::ACK) {
+            return;
+        }
+        if (!trusted.sent(*message)) {
+            spdlog::warn("scscf: SIP request from outside sip_trusted_networks refused");
+            return reply(*message, 403);
+        }
+        if (message->method() == resip::CANCEL) {
+            return reply(*message, 481);
+        }
+        if (message->method() != resip::REGISTER) {
+            return reply(*message, 405);
+        }
+        if (waiting.fetch_add(1) >= max_pending) {
+            waiting.fetch_sub(1);
+            shed->Add(1);
+            return reply(*message, 503);
+        }
+        boost::asio::post(pool, [&, request = std::shared_ptr(std::move(message))] {
+            try {
+                auto response = registrar.handle(*request);
+                registers->Add(
+                    1,
+                    {{"code", std::to_string(response->header(resip::h_StatusLine).statusCode())}});
+                endpoint->send(std::move(response));
+            } catch (const std::exception& error) {
+                // reSIProcate parses a header when it is first read and throws if it is malformed.
+                spdlog::warn("scscf: REGISTER not understood: {}", error.what());
+                registers->Add(1, {{"code", "400"}});
+                reply(*request, 400);
+            }
+            waiting.fetch_sub(1);
+        });
+    };
+    endpoint = std::make_unique<ims_sip::Endpoint>(
+        ims_sip::EndpointConfig{
+            .name = "scscf-mw",
+            .address = nf_config::require<std::string>(
+                config, "sip_bind_address", "SCSCF_SIP_BIND_ADDRESS"),
+            .port = nf_config::require<std::uint16_t>(config, "sip_port", "SCSCF_SIP_PORT")},
+        on_message);
+    endpoint_ready.count_down();
+
+    std::jthread expiry([&](const std::stop_token& stop) {
+        while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(1))) {
+            if (const auto count = registrar.expire(); count > 0) {
+                ended->Add(count, {{"reason", "expiry"}});
+                spdlog::info("scscf: {} registration sets expired", count);
+            }
+        }
+    });
+
+    const json profile{{"nfInstanceId", instance_id},
+                       {"nfType", "SCSCF"},
+                       {"nfStatus", "REGISTERED"},
+                       {"ipv4Addresses", json::array({profile_ipv4})},
+                       {"heartBeatTimer", 30}};
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
+    server.start();
+    spdlog::info("scscf: SIP ready, callbacks on https://{}:{} (TLS 1.3 + mTLS)", bind, port);
+    sbi_core::run_multi_threaded(ioc);
+    nrf_lifecycle.request_stop();
+    expiry.request_stop();
+    pool.stop(); // requests not started are dropped; a UE retransmits
+    pool.join();
+    endpoint.reset();
+    return 0;
+}

@@ -716,6 +716,9 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0826](decisions/ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md) SMF keeps reporting usage when the CHF grants nothing
 - [0830](decisions/ADR-0830-operator-choice-for-packets-without-quota.md) Operator choice for packets without quota
 - [0823](decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md) The CSCFs use reSIProcate behind a shared SIP library
+- [0834](decisions/ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md) A register of every reference point from N0 to N100, checked against the code
+- [0824](decisions/ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md) The S-CSCF registers and authenticates IMS users against the HSS over SBI
+- [0825](decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md) The I-CSCF routes registrations and incoming calls to the S-CSCF
 - [0836](decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md) Release qualification runs include IMS, 4G, 3G and 2G calls and SMS
 - [0837](decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md) A voice QoS flow ends with its call: the UPF removes the flow's rules
 
