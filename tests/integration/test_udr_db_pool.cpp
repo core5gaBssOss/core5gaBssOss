@@ -148,3 +148,47 @@ TEST(UdrDbPool, StoresShareABoundedPoolAndConcurrentReadsAllAnswer) {
     EXPECT_LE(opened, 4) << "the UDR holds " << opened << " PostgreSQL connections";
     EXPECT_GE(opened, 1);
 }
+
+// ADR-0828: PostgreSQL restarts -- here it ends every connection the UDR holds, which is what its
+// clients see. Before, each pooled connection stayed dead and the UDR answered 500 until it was
+// restarted itself.
+TEST(UdrDbPool, ReadsAnswerAfterTheServerClosedEveryConnection) {
+    if (!database_reachable()) {
+        GTEST_SKIP() << "the UDR's PostgreSQL is not reachable at " << database_url();
+    }
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    setenv("UDR_DB_POOL_SIZE", "3", 1);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    unsetenv("UDR_DB_POOL_SIZE");
+    ASSERT_GT(udr.pid(), 0);
+    auto client = make_client();
+    ASSERT_TRUE(wait_reachable(client, std::string(kBase) + "subscription-data/nonexistent"));
+    const auto token = fetch_token(sbi_core::generate_uuid_v4());
+    ASSERT_FALSE(token.empty());
+    const auto read = [&] {
+        sbi_core::http2::ClientRequest req;
+        req.method = "GET";
+        req.url = std::string(kBase) +
+                  "subscription-data/imsi-999700000099999/context-data/amf-3gpp-access";
+        req.headers.emplace("authorization", "Bearer " + token);
+        const auto resp = client.send(req);
+        return resp.has_value() ? resp->status : -1;
+    };
+    ASSERT_EQ(read(), 404);
+
+    {
+        pqxx::connection conn(database_url());
+        pqxx::work txn(conn);
+        const auto ended =
+            txn.exec("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity "
+                     "WHERE datname = current_database() AND pid <> pg_backend_pid()")
+                .one_row();
+        ASSERT_GE(ended[0].as<long>(), 3);
+        txn.commit();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    for (int i = 0; i < 6; ++i) { // more reads than the pool has connections
+        EXPECT_EQ(read(), 404) << "read " << i;
+    }
+}
