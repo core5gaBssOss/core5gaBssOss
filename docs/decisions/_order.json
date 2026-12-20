@@ -714,6 +714,7 @@
   "ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md",
   "ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md",
   "ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md",
+  "ADR-0821-ci-hardening-from-the-openssf-scorecard-findings.md",
   "ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md"
  ],
  "split_commit": "0530e4f"

@@ -33,6 +33,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   The AMF can tell UEs that IMS voice over PS is supported (`ims_voice_over_ps_3gpp`), and the SMF
   gives a UE that asks the P-CSCF IPv4 addresses on the IMS DNN (`pcscf`). Both ship off: there is
   no P-CSCF yet.
+- **CI hardening from the OpenSSF Scorecard findings** ([ADR-0821](docs/decisions/ADR-0821-ci-hardening-from-the-openssf-scorecard-findings.md)): read-only workflow
+  tokens, actions and CI service images pinned by hash, and CodeQL code scanning on every PR.
 - **Docs: the seamless 5G-to-6G logo and the expanded Road to 6G poster** (#248): the README hero,
   the eight crystal diagrams and the 32K poster carry the approved logo, each on its live version.
   The poster's SVG edition (`docs/diagrams/the-road-to-6g-32k.svg`) adds a clickable
