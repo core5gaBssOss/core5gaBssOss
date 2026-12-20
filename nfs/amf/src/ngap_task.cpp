@@ -1405,6 +1405,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     if (info->uplink_data_status.has_value()) {
         extras.pdu_session_reactivation_result = activation.not_reactivated;
     }
+    extras.ims_vops_3gpp = peers.ims_voice_over_ps_3gpp;
     const auto accept_nas = amf::nas::encode_registration_accept(knas_int,
                                                                  knas_enc,
                                                                  downlink_count,
@@ -2459,6 +2460,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     if (const auto tai = paging::nr_tai_from_ies(msg.value.choice.UplinkNASTransport.protocolIEs)) {
         accept_extras.tai = amf::nas::TrackingAreaIdentity{tai->plmn, tai->tac};
     }
+    accept_extras.ims_vops_3gpp = peers.ims_voice_over_ps_3gpp;
     const auto reg_accept_nas = amf::nas::encode_registration_accept(*auth_state.knas_int,
                                                                      *auth_state.knas_enc,
                                                                      /*downlink_count=*/1,
@@ -3764,7 +3766,15 @@ void handle_association(const PeerEndpoints& peers,
                     const auto next_downlink = ue_ngap_registry.unregister_ue(
                         ue.supi, static_cast<std::uint32_t>(ue.amf_ue_id), &assoc);
                     if (next_downlink.has_value() && ue.tmsi.has_value() && !ue.deregistered) {
-                        ue_security_contexts.advance_downlink_count(*ue.tmsi, *next_downlink);
+                        // ADR-0827: Valkey may be away. Uncaught here, that ended the whole AMF.
+                        try {
+                            ue_security_contexts.advance_downlink_count(*ue.tmsi, *next_downlink);
+                        } catch (const std::exception& e) {
+                            spdlog::error("amf-ngap: downlink NAS COUNT of 5G-TMSI {:08x} not "
+                                          "saved: {}",
+                                          *ue.tmsi,
+                                          e.what());
+                        }
                     }
                 }
             }

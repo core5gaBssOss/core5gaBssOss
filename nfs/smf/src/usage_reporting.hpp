@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -60,6 +61,32 @@ inline UrrLimits rearm_after_failed_update(ReportingMode mode, std::uint64_t rep
         return UrrLimits{reported + 1, reported + 1};
     }
     return UrrLimits{1, 1};
+}
+
+// After an Update the CHF answered without granting anything (zero units count as nothing): no
+// balance, the service denied, or the CHF's own rating or balance system down. The SMF's default
+// termination action (TS 32.255 V19.7.0 5.2.1.8) lets the packets pass, so the usage must go on
+// being reported: the next report comes `step` octets later, and its Update asks again. Without
+// this the UPF, which reports a crossing once, never reported the session again (ADR-0826).
+inline UrrLimits
+rearm_without_grant(ReportingMode mode, std::uint64_t reported, std::uint64_t step) {
+    if (mode == ReportingMode::Cumulative) {
+        return UrrLimits{reported + step, reported + step};
+    }
+    return UrrLimits{step, step};
+}
+
+// The same at Create (ADR-0826): puts `step` where `rating_group` has no grant, or a zero one, so a
+// URR is provisioned for it. True if it did.
+inline bool measure_without_grant(std::map<std::int64_t, std::uint64_t>& granted_by_rg,
+                                  std::int64_t rating_group,
+                                  std::uint64_t step) {
+    auto& octets = granted_by_rg[rating_group];
+    if (octets != 0) {
+        return false;
+    }
+    octets = step;
+    return true;
 }
 
 // SinceLastReport only: octets reported by the UPF that no CHF request has carried yet, per

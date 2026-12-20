@@ -2,12 +2,18 @@
 
 #include <spdlog/spdlog.h>
 
+#include <errmsg.h>
 #include <mysql.h>
 #include <stdexcept>
 
 namespace nwdaf {
 
-FeatureStore::FeatureStore(const FeatureStoreOptions& o) : max_rows_(o.max_rows) {
+FeatureStore::FeatureStore(const FeatureStoreOptions& o) : options_(o), max_rows_(o.max_rows) {
+    connect();
+}
+
+void FeatureStore::connect() {
+    const auto& o = options_;
     conn_ = mysql_init(nullptr);
     if (conn_ == nullptr) {
         throw std::runtime_error("mysql_init failed");
@@ -22,6 +28,8 @@ FeatureStore::FeatureStore(const FeatureStoreOptions& o) : max_rows_(o.max_rows)
     mysql_options(conn_, MYSQL_OPT_SSL_ENFORCE, &ssl_enforce);
     my_bool ssl_verify = 0;
     mysql_options(conn_, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &ssl_verify);
+    const unsigned int timeout_s = 5;
+    mysql_options(conn_, MYSQL_OPT_CONNECT_TIMEOUT, &timeout_s);
     if (mysql_real_connect(conn_,
                            o.host.c_str(),
                            o.user.c_str(),
@@ -40,6 +48,33 @@ FeatureStore::FeatureStore(const FeatureStoreOptions& o) : max_rows_(o.max_rows)
         return;
     }
     spdlog::info("nwdaf: connected to the feature store at {}:{}/{}", o.host, o.port, o.database);
+}
+
+bool FeatureStore::connected() {
+    if (conn_ == nullptr) {
+        connect();
+    }
+    return conn_ != nullptr;
+}
+
+void FeatureStore::close_if_lost() {
+    // The client library's own errors are about the connection; the database's are not.
+    if (const auto code = mysql_errno(conn_); code >= CR_MIN_ERROR && code <= CR_MAX_ERROR) {
+        mysql_close(conn_);
+        conn_ = nullptr;
+    }
+}
+
+bool FeatureStore::query(const std::string& sql) {
+    const auto run = [&] {
+        return mysql_real_query(conn_, sql.c_str(), static_cast<unsigned long>(sql.size())) == 0;
+    };
+    if (run()) {
+        return true;
+    }
+    spdlog::warn("nwdaf: feature store query failed: {}", mysql_error(conn_));
+    close_if_lost();
+    return conn_ == nullptr && connected() && run();
 }
 
 FeatureStore::~FeatureStore() {
@@ -67,8 +102,8 @@ std::int64_t integer(const char* v) {
 std::expected<std::vector<FeatureRow>, std::string>
 FeatureStore::read_day(const std::string& date) {
     std::vector<FeatureRow> rows;
-    if (conn_ == nullptr) {
-        return rows;
+    if (!connected()) {
+        return std::unexpected("feature store unreachable");
     }
     const std::string sql =
         "SELECT feature_date, subscriber_identifier, session_count, total_used_octets, "
@@ -76,8 +111,8 @@ FeatureStore::read_day(const std::string& date) {
         "FROM subscriber_features WHERE feature_date = '" +
         escape_date(conn_, date) + "'" +
         (max_rows_ > 0 ? " LIMIT " + std::to_string(max_rows_) : "");
-    if (mysql_real_query(conn_, sql.c_str(), static_cast<unsigned long>(sql.size())) != 0) {
-        return std::unexpected(std::string("feature store query failed: ") + mysql_error(conn_));
+    if (!query(sql)) {
+        return std::unexpected("feature store query failed");
     }
     MYSQL_RES* res = mysql_store_result(conn_);
     if (res == nullptr) {
@@ -100,12 +135,12 @@ FeatureStore::read_day(const std::string& date) {
 }
 
 std::expected<std::string, std::string> FeatureStore::latest_date() {
-    if (conn_ == nullptr) {
-        return std::string();
+    if (!connected()) {
+        return std::unexpected("feature store unreachable");
     }
-    const char* sql = "SELECT MAX(feature_date) FROM subscriber_features";
-    if (mysql_real_query(conn_, sql, static_cast<unsigned long>(std::strlen(sql))) != 0) {
-        return std::unexpected(std::string("feature store query failed: ") + mysql_error(conn_));
+    const std::string sql = "SELECT MAX(feature_date) FROM subscriber_features";
+    if (!query(sql)) {
+        return std::unexpected("feature store query failed");
     }
     MYSQL_RES* res = mysql_store_result(conn_);
     std::string out;

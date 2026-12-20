@@ -125,6 +125,9 @@ struct TrackingAreaIdentity {
 struct RegistrationAcceptExtras {
     // TAI list, IEI 0x54 (9.11.3.9): one partial list of type "00" with this one TAI.
     std::optional<TrackingAreaIdentity> tai;
+    // ADR-0818: 5GS network feature support, IEI 0x21 (9.11.3.5), with IMS-VoPS-3GPP set. Left out
+    // when false: the UE reads an absent IE as all bits zero (8.2.7.8).
+    bool ims_vops_3gpp = false;
     // PDU session status, IEI 0x50 (9.11.3.44).
     std::optional<std::uint16_t> pdu_session_status;
     // PDU session reactivation result, IEI 0x26 (9.11.3.42): bit PSI(N)=1 means the UE asked for
@@ -230,8 +233,9 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
 // simulators/ransim/vendor/UERANSIM/src/lib/nas/msg.cpp's own RegistrationAccept::onBuild) --
 // without a GUTI, a UE has no TMSI to identify itself with on a later ServiceRequest, so this was
 // a real, load-bearing prerequisite, not an independent nice-to-have. Still-disclosed IEs left
-// out: allowed NSSAI, network feature support, etc. -- out of this project's scope. ADR-0754
-// added the TAI list, PDU session status and PDU session reactivation result (`extras`).
+// out: allowed NSSAI, etc. -- out of this project's scope. ADR-0818 added 5GS network feature
+// support (IMS voice over PS only). ADR-0754 added the TAI list, PDU session status and PDU session
+// reactivation result (`extras`).
 //
 // tmsi: the fresh 5G-TMSI this AMF is assigning (allocated by the caller, e.g. via a Redis INCR --
 // see ngap_task.cpp -- so it's unique across this AMF instance's own lifetime, matching

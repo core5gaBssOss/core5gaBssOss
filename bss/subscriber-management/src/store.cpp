@@ -672,7 +672,7 @@ PartyIndividualStore::PartyIndividualStore(std::string resource_url, const std::
 
 std::string PartyIndividualStore::create(bss_sid::Individual v) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     const auto id = txn.exec("SELECT nextval('party.individual_id_seq')::text AS id")
                         .one_row()["id"]
                         .as<std::string>();
@@ -814,7 +814,7 @@ std::string PartyIndividualStore::create(bss_sid::Individual v) {
 
 std::optional<bss_sid::Individual> PartyIndividualStore::get(const std::string& id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     auto all = load_individuals(txn, id);
     if (all.empty()) {
         return std::nullopt;
@@ -824,7 +824,7 @@ std::optional<bss_sid::Individual> PartyIndividualStore::get(const std::string& 
 
 std::vector<bss_sid::Individual> PartyIndividualStore::list() {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     return load_individuals(txn, std::nullopt);
 }
 
@@ -836,7 +836,7 @@ PartyOrganizationStore::PartyOrganizationStore(std::string resource_url,
 
 std::string PartyOrganizationStore::create(bss_sid::Organization v) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     const auto id = txn.exec("SELECT nextval('party.organization_id_seq')::text AS id")
                         .one_row()["id"]
                         .as<std::string>();
@@ -930,7 +930,7 @@ std::string PartyOrganizationStore::create(bss_sid::Organization v) {
 
 std::optional<bss_sid::Organization> PartyOrganizationStore::get(const std::string& id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     auto all = load_organizations(txn, id);
     if (all.empty()) {
         return std::nullopt;
@@ -940,7 +940,7 @@ std::optional<bss_sid::Organization> PartyOrganizationStore::get(const std::stri
 
 std::vector<bss_sid::Organization> PartyOrganizationStore::list() {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     return load_organizations(txn, std::nullopt);
 }
 
@@ -951,7 +951,7 @@ AccountStore::AccountStore(std::string resource_url, const std::string& conninfo
 
 std::string AccountStore::create(Account account) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     const auto id = txn.exec("SELECT nextval('subscriber_mgmt.account_id_seq')::text AS id")
                         .one_row()["id"]
                         .as<std::string>();
@@ -976,7 +976,7 @@ std::string AccountStore::create(Account account) {
 
 std::optional<Account> AccountStore::get(const std::string& id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     const auto result =
         txn.exec("SELECT * FROM subscriber_mgmt.account WHERE id = $1", pqxx::params{id});
     if (result.empty()) {
@@ -987,7 +987,7 @@ std::optional<Account> AccountStore::get(const std::string& id) {
 
 std::vector<Account> AccountStore::list() {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     std::vector<Account> out;
     for (auto r : txn.exec("SELECT * FROM subscriber_mgmt.account ORDER BY id")) {
         out.push_back(account_out(r));
@@ -1008,7 +1008,7 @@ std::string SubscriberStore::create(Subscriber v) {
         throw InvalidRequest("chargingMode is required (PREPAID | POSTPAID)");
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     const auto id = txn.exec("SELECT nextval('subscriber_mgmt.subscriber_id_seq')::text AS id")
                         .one_row()["id"]
                         .as<std::string>();
@@ -1041,7 +1041,7 @@ std::string SubscriberStore::create(Subscriber v) {
 
 std::optional<Subscriber> SubscriberStore::get(const std::string& id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     auto all = load_subscribers(txn, "WHERE s.id = $1", pqxx::params{id});
     if (all.empty()) {
         return std::nullopt;
@@ -1051,7 +1051,7 @@ std::optional<Subscriber> SubscriberStore::get(const std::string& id) {
 
 std::optional<Subscriber> SubscriberStore::get_by_supi(const std::string& supi) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     // idx_resource_lookup (resource_type, resource_value) serves this.
     auto all = load_subscribers(txn,
                                 "WHERE s.id = (SELECT subscriber_id FROM subscriber_mgmt.resource "
@@ -1066,7 +1066,7 @@ std::optional<Subscriber> SubscriberStore::get_by_supi(const std::string& supi) 
 
 std::vector<Subscriber> SubscriberStore::list() {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     return load_subscribers(txn, "ORDER BY s.id", pqxx::params{});
 }
 
@@ -1075,7 +1075,7 @@ bool SubscriberStore::record_lifecycle_transition(const std::string& subscriber_
                                                   const std::string& reason) {
     std::lock_guard<std::mutex> lock(mutex_);
     try {
-        pqxx::work txn(conn_);
+        pqxx::work txn(conn_.live());
         // Read the current status inside the transaction (and lock the row): taking it from the
         // caller would let a concurrent transition record a wrong from_status.
         const auto rows = txn.exec("SELECT status FROM subscriber_mgmt.subscriber WHERE id = $1 "
