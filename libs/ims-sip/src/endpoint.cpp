@@ -1,10 +1,12 @@
 #include "ims_sip/endpoint.hpp"
 
+#include <map>
 #include <mutex>
 #include <resip/stack/EventStackThread.hxx>
 #include <resip/stack/SipStack.hxx>
 #include <resip/stack/TransactionUser.hxx>
 #include <resip/stack/Transport.hxx>
+#include <resip/stack/UdpTransport.hxx>
 #include <resip/stack/ssl/Security.hxx>
 #include <rutil/GeneralCongestionManager.hxx>
 #include <rutil/Logger.hxx>
@@ -32,7 +34,55 @@ public:
     void preload() override {}
 };
 
+// The protected server port over UDP. The stack answers a request through the transport named in
+// the source of that request, so naming a client port's transport there moves the answer.
+class ProtectedServerTransport : public resip::UdpTransport {
+public:
+    ProtectedServerTransport(resip::Fifo<resip::TransactionMessage>& fifo,
+                             const ProtectedPorts& ports,
+                             resip::IpVersion version,
+                             const resip::Data& address,
+                             std::map<std::uint16_t, unsigned int> client_transports)
+        : UdpTransport(fifo, ports.server, version, resip::StunDisabled, address),
+          client_for_(ports.client_for), client_transports_(std::move(client_transports)) {}
+
+protected:
+    void pushRxMsgUp(resip::SipMessage* message) override {
+        std::unique_ptr<resip::SipMessage> owned(message);
+        if (owned->isRequest()) {
+            const auto source = source_of(*owned);
+            const auto port = client_for_(source.ip, source.port);
+            const auto transport = port ? client_transports_.find(*port) : client_transports_.end();
+            if (transport == client_transports_.end()) {
+                return;
+            }
+            resip::Tuple answer_through = owned->getSource();
+            answer_through.mTransportKey = transport->second;
+            owned->setSource(answer_through);
+            try {
+                owned->header(resip::h_Vias).front().remove(resip::p_rport);
+            } catch (const resip::BaseException&) {
+                return; // a malformed Via cannot be answered
+            }
+        }
+        UdpTransport::pushRxMsgUp(owned.release());
+    }
+
+private:
+    decltype(ProtectedPorts::client_for) client_for_;
+    std::map<std::uint16_t, unsigned int> client_transports_;
+};
+
 } // namespace
+
+Source source_of(const resip::SipMessage& message) {
+    const auto& source = message.getSource();
+    const auto ip = resip::Tuple::inet_ntop(source);
+    return {.ip = {ip.data(), ip.size()},
+            .port = static_cast<std::uint16_t>(source.getPort()),
+            .local_port =
+                static_cast<std::uint16_t>(message.getReceivedTransportTuple().getPort())};
+}
 
 class Endpoint::Impl : public resip::TransactionUser {
 public:
@@ -47,24 +97,33 @@ public:
         stack_ = std::make_unique<resip::SipStack>(options);
 
         const auto version = config.address.find(':') == std::string::npos ? resip::V4 : resip::V6;
-        const auto listen = [&](resip::TransportType type) {
-            stack_->addTransport(
-                type, config.port, version, resip::StunDisabled, resip::Data(config.address));
+        const resip::Data address(config.address);
+        const auto listen = [&](resip::TransportType type, std::uint16_t port) {
+            return stack_->addTransport(type, port, version, resip::StunDisabled, address);
         };
         if (!config.udp && !config.tcp) {
             throw std::runtime_error("SIP endpoint " + config.name + " has no transport");
         }
         try {
             if (config.udp) {
-                listen(resip::UDP);
+                listen(resip::UDP, config.port);
             }
             if (config.tcp) {
-                listen(resip::TCP);
+                listen(resip::TCP, config.port);
+            }
+            if (const auto& ports = config.protected_ports) {
+                std::map<std::uint16_t, unsigned int> clients;
+                for (const auto port : ports->clients) {
+                    clients[port] = listen(resip::UDP, port)->getKey();
+                }
+                stack_->addTransport(std::make_unique<ProtectedServerTransport>(
+                    stack_->stateMacFifo(), *ports, version, address, std::move(clients)));
+                listen(resip::TCP, ports->server);
             }
         } catch (const resip::BaseException& error) {
             throw std::runtime_error("SIP endpoint " + config.name + " cannot listen on " +
-                                     config.address + ":" + std::to_string(config.port) + ": " +
-                                     error.getMessage().c_str());
+                                     config.address + ":" + std::to_string(config.port) +
+                                     " or its protected ports: " + error.getMessage().c_str());
         }
         stack_->registerTransactionUser(*this);
         stack_->setCongestionManager(&congestion_);

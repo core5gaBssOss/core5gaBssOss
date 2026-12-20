@@ -721,6 +721,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0824](decisions/ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md) The S-CSCF registers and authenticates IMS users against the HSS over SBI
 - [0825](decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md) The I-CSCF routes registrations and incoming calls to the S-CSCF
 - [0836](decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md) Release qualification runs include IMS, 4G, 3G and 2G calls and SMS
+- [0831](decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md) The P-CSCF registers phones and protects them with IPsec
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

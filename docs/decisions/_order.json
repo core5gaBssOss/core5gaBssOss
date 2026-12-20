@@ -718,7 +718,8 @@
   "ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md",
   "ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md",
   "ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md",
-  "ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md"
+  "ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md",
+  "ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md"
  ],
  "split_commit": "0530e4f"
 }

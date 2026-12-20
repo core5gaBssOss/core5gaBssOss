@@ -925,3 +925,22 @@ target_compile_definitions(icscf_integration_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(icscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0831: the P-CSCF (TS 24.229 5.2.2, TS 33.203 7). pcscf_register_tests has no processes and no
+# kernel; pcscf_integration_tests runs nrf + hss + scscf + icscf + pcscf with ipsec "off", and
+# run_pcscf_ipsec.sh runs the same test with the kernel's IPsec between two containers.
+add_executable(pcscf_register_tests test_pcscf_register.cpp)
+target_link_libraries(pcscf_register_tests PRIVATE pcscf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
+
+add_executable(pcscf_integration_tests test_pcscf.cpp)
+target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core GTest::gtest GTest::gtest_main)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf)
+target_compile_definitions(pcscf_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    SCSCF_PATH="$<TARGET_FILE:scscf>"
+    ICSCF_PATH="$<TARGET_FILE:icscf>"
+    PCSCF_PATH="$<TARGET_FILE:pcscf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
+gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)

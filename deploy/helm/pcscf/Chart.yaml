@@ -1,0 +1,8 @@
+apiVersion: v2
+name: pcscf
+description: >
+  P-CSCF -- the UEs' entry to the IMS, TS 24.229 5.2 with the IPsec of TS 33.203 (ADR-0831). Lab-grade Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml
+  (ADR-0513). Set configOverrides.sip_trusted_networks. The pod needs the NET_ADMIN capability.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
