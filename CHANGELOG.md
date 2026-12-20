@@ -147,6 +147,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   The same change as the UDR's (ADR-0757), for the NSSF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
   23 NFs still detach theirs.
+- HSS, increment 1 (ADR-0796): a new NF, `nfs/hss`, serving the TS 29.563 UDM-HSS interworking
+  services Nhss_UEAU (GenerateAV: 5G HE AKA and EAP-AKA' vectors, SQN resynchronisation),
+  Nhss_SDM (UE context in PGW data, subscriptions), Nhss_UECM (DeregisterSN, IMEIUpdate,
+  RoamingStatusUpdate), Nhss_EE and Nhss_PP, registered with the NRF with `hssInfo`. Subscriber
+  data is seeded from `config/hss.json` into memory; no S6a/Diameter; EE monitoring is refused 501
+  (no MME). Docker image, compose entry and Helm chart.
 
 ## [0.3.3] - 2026-12-13
 
