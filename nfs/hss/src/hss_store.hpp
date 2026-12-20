@@ -130,6 +130,8 @@ public:
     tl::expected<std::string, sbi_core::Refusal> create(const std::string& consumer,
                                                         Subscription subscription);
     std::optional<Subscription> get(const std::string& ue_id, const std::string& id) const;
+    // (subscriptionId, data) of every subscription of `ue_id`.
+    std::vector<std::pair<std::string, nlohmann::json>> of_ue(const std::string& ue_id) const;
     bool replace(const std::string& ue_id, const std::string& id, nlohmann::json data);
     bool remove(const std::string& ue_id, const std::string& id);
 

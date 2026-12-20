@@ -19,4 +19,8 @@ sbi_gen::AvGenerationResponse generate_av(const AvMaterial& m,
                                           const std::string& serving_network_name,
                                           const aka_crypto::Key128& rand);
 
+// An IMS AKA vector (3GAkaAv of TS29562_Nhss_imsUEAU.yaml; TS 33.203 6.1, TS 33.102 6.3.2): RAND,
+// XRES, AUTN, CK and IK as Milenage gives them, with no 5G key derivation.
+nlohmann::json generate_ims_aka_av(const AvMaterial& m, const aka_crypto::Key128& rand);
+
 } // namespace hss

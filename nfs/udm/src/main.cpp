@@ -1799,8 +1799,8 @@ int main() {
                 // an SNPN's own `nid` is dropped since the target schema has no field for it.
                 loc.plmnId = sbi_gen::PlmnId_CommonData{amf.guami.plmnId.mcc, amf.guami.plmnId.mnc};
                 loc.vgmlcAddress = amf.vgmlcAddress;
-                sbi_gen::AccessType access_type{};
-                access_type.value = sbi_gen::AccessType::V3GPP_ACCESS;
+                sbi_gen::AccessType_CommonData access_type{};
+                access_type.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
                 loc.accessTypeList = {access_type};
                 result.registrationLocationInfoList.push_back(loc);
             }
@@ -1811,8 +1811,8 @@ int main() {
                 loc.guami = amf.guami;
                 // See the identical real PlmnIdNid -> PlmnId_CommonData narrowing comment above.
                 loc.plmnId = sbi_gen::PlmnId_CommonData{amf.guami.plmnId.mcc, amf.guami.plmnId.mnc};
-                sbi_gen::AccessType access_type{};
-                access_type.value = sbi_gen::AccessType::NON_3GPP_ACCESS;
+                sbi_gen::AccessType_CommonData access_type{};
+                access_type.value = sbi_gen::AccessType_CommonData::NON_3GPP_ACCESS;
                 loc.accessTypeList = {access_type};
                 result.registrationLocationInfoList.push_back(loc);
             }
@@ -2385,8 +2385,8 @@ int main() {
                              sbi_gen::AmfInfo_Nudm_SDM info{};
                              info.amfInstanceId = amf.amfInstanceId;
                              info.guami = amf.guami;
-                             sbi_gen::AccessType access_type{};
-                             access_type.value = sbi_gen::AccessType::V3GPP_ACCESS;
+                             sbi_gen::AccessType_CommonData access_type{};
+                             access_type.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
                              info.accessType = access_type;
                              amf_info_list.push_back(info);
                          }
@@ -2395,8 +2395,8 @@ int main() {
                              sbi_gen::AmfInfo_Nudm_SDM info{};
                              info.amfInstanceId = amf.amfInstanceId;
                              info.guami = amf.guami;
-                             sbi_gen::AccessType access_type{};
-                             access_type.value = sbi_gen::AccessType::NON_3GPP_ACCESS;
+                             sbi_gen::AccessType_CommonData access_type{};
+                             access_type.value = sbi_gen::AccessType_CommonData::NON_3GPP_ACCESS;
                              info.accessType = access_type;
                              amf_info_list.push_back(info);
                          }

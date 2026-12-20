@@ -822,7 +822,8 @@ target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::g
 gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
 # ADR-0796: the HSS (TS 29.563 Nhss_*). hss_store_tests compiles the HSS's store and vector code
 # directly (no processes); hss_integration_tests runs nrf + hss.
-add_executable(hss_store_tests test_hss_store.cpp
+add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/ims_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/hss_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/av.cpp)
 target_include_directories(hss_store_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/hss/src)
@@ -830,7 +831,7 @@ target_link_libraries(hss_store_tests PRIVATE sbi_core sbi_generated aka_crypto
     GTest::gtest GTest::gtest_main)
 gtest_discover_tests(hss_store_tests PROPERTIES TIMEOUT 60)
 
-add_executable(hss_integration_tests test_hss.cpp)
+add_executable(hss_integration_tests test_hss.cpp test_hss_ims.cpp)
 target_link_libraries(hss_integration_tests PRIVATE sbi_core sbi_generated aka_crypto
     GTest::gtest GTest::gtest_main)
 add_dependencies(hss_integration_tests nrf hss)
