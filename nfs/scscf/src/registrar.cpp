@@ -14,10 +14,12 @@
 
 #include "aka_crypto/hex.hpp"
 #include "ims_sip/charging_vector.hpp"
+#include "ims_sip/identity.hpp"
 
 namespace scscf {
 namespace {
 
+using ims_sip::public_identity;
 using std::chrono::seconds;
 
 constexpr seconds kRegAwaitAuth{240}; // TS 24.229 table 7.8.1: 4 minutes
@@ -45,29 +47,6 @@ bool same_address(const resip::NameAddr& a, const resip::NameAddr& b) {
 }
 
 } // namespace
-
-std::string public_identity(const resip::Uri& uri) {
-    const std::string scheme = text(uri.scheme());
-    if (scheme == "tel") {
-        return "tel:" + text(uri.user());
-    }
-    if (scheme != "sip" && scheme != "sips") {
-        return "";
-    }
-    resip::Data host = uri.host();
-    host.lowercase();
-    // The HSS knows identities as SIP URIs; "sips" only asks for TLS on the way.
-    return "sip:" + (uri.user().empty() ? "" : text(uri.user()) + "@") + text(host);
-}
-
-bool valid_sip_uri(const std::string& text) {
-    try {
-        const resip::Uri uri{resip::Data(text)};
-        return uri.scheme() == "sip" && !uri.host().empty();
-    } catch (const resip::BaseException&) {
-        return false;
-    }
-}
 
 struct Registrar::Request {
     explicit Request(const resip::SipMessage& received) : message(received) {}

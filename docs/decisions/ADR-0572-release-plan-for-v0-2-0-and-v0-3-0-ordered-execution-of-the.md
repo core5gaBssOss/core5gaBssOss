@@ -431,3 +431,6 @@ Update 2026-12-20: ADR-0823 -- the SIP layer for the IMS track (outside the A/B 
 Update 2026-12-20: ADR-0824 -- S-CSCF increment 1, a new NF `nfs/scscf`: IMS AKA registration,
 re-registration and deregistration against the HSS. Calls, the reg event package, the I-CSCF and the
 P-CSCF follow.
+
+Update 2026-12-20: ADR-0825 -- I-CSCF, a new NF `nfs/icscf`: routes registrations and incoming calls
+to the S-CSCF the HSS names or the I-CSCF selects. The P-CSCF is next.

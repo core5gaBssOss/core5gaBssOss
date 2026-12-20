@@ -32,19 +32,18 @@
 #include "sbi_core/uuid.hpp"
 
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/network_v4.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/thread_pool.hpp>
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <latch>
 #include <memory>
 #include <resip/stack/Helper.hxx>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -53,6 +52,8 @@
 #include "TS29562_Nhss_imsUECM.hpp"
 #include "hss_client.hpp"
 #include "ims_sip/endpoint.hpp"
+#include "ims_sip/identity.hpp"
+#include "ims_sip/trusted_networks.hpp"
 #include "nf_config/nf_config.hpp"
 #include "registrar.hpp"
 
@@ -117,15 +118,13 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         http_client, reg, std::chrono::seconds(profile.at("heartBeatTimer").get<int>() / 2), stop);
 }
 
-bool trusted(const std::vector<boost::asio::ip::network_v4>& networks,
-             const resip::SipMessage& message) {
-    boost::system::error_code error;
-    const auto address = boost::asio::ip::make_address_v4(
-        std::string(message.getSource().presentationFormat().c_str()), error);
-    return !error && std::ranges::any_of(networks, [&](const auto& network) {
-        return address == network.address() ||
-               (address.to_uint() & network.netmask().to_uint()) == network.network().to_uint();
-    });
+ims_sip::TrustedNetworks sip_trusted_networks(const json& config) {
+    try {
+        return ims_sip::TrustedNetworks(
+            nf_config::require<std::vector<std::string>>(config, "sip_trusted_networks"));
+    } catch (const std::invalid_argument& error) {
+        nf_config::fatal(std::string("scscf: sip_trusted_networks: ") + error.what());
+    }
 }
 
 } // namespace
@@ -152,15 +151,7 @@ int main() {
     if (workers == 0 || max_pending == 0) {
         nf_config::fatal("scscf: sip_worker_threads and sip_max_pending_requests must not be 0");
     }
-    std::vector<boost::asio::ip::network_v4> trusted_networks;
-    for (const auto& text :
-         nf_config::require<std::vector<std::string>>(config, "sip_trusted_networks")) {
-        boost::system::error_code error;
-        trusted_networks.push_back(boost::asio::ip::make_network_v4(text, error));
-        if (error) {
-            nf_config::fatal("scscf: sip_trusted_networks: not an IPv4 network: " + text);
-        }
-    }
+    const auto trusted = sip_trusted_networks(config);
     const scscf::RegistrarConfig registrar_config{
         .server_name = nf_config::require<std::string>(config, "server_name", "SCSCF_SERVER_NAME"),
         .route_uri =
@@ -172,7 +163,7 @@ int main() {
             std::chrono::seconds(nf_config::require<std::uint32_t>(config, "max_expires_seconds")),
         .max_users = nf_config::require<std::size_t>(config, "max_registered_users")};
     for (const auto& uri : {registrar_config.server_name, registrar_config.route_uri}) {
-        if (!scscf::valid_sip_uri(uri)) {
+        if (!ims_sip::valid_sip_uri(uri)) {
             nf_config::fatal("scscf: not a SIP URI: " + uri);
         }
     }
@@ -248,7 +239,7 @@ int main() {
         if (!message->isRequest() || message->method() == resip::ACK) {
             return;
         }
-        if (!trusted(trusted_networks, *message)) {
+        if (!trusted.sent(*message)) {
             spdlog::warn("scscf: SIP request from outside sip_trusted_networks refused");
             return reply(*message, 403);
         }
