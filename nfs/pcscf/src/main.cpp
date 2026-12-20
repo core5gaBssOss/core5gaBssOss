@@ -43,11 +43,13 @@
 #include <vector>
 
 #include "associations.hpp"
+#include "call_proxy.hpp"
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
 #include "ims_sip/trusted_networks.hpp"
 #include "ipsec.hpp"
 #include "nf_config/nf_config.hpp"
+#include "reg_watch.hpp"
 #include "register_proxy.hpp"
 
 namespace {
@@ -190,6 +192,27 @@ public:
             gm_->send(std::move(response));
         }
     }
+    void to_ue(std::unique_ptr<resip::SipMessage> request, const resip::Uri& ue) override {
+        const std::scoped_lock lock(mutex_);
+        if (gm_ != nullptr) {
+            gm_->send_to(std::move(request), ue);
+        }
+    }
+    void route_to_core(std::unique_ptr<resip::SipMessage> request) override {
+        to_core(std::move(request)); // the endpoint sends both by what the message says
+    }
+    void cancel_to_core(const resip::Data& branch, const resip::Tokens* reasons) override {
+        const std::scoped_lock lock(mutex_);
+        if (mw_ != nullptr) {
+            mw_->cancel(branch, reasons);
+        }
+    }
+    void cancel_to_ue(const resip::Data& branch, const resip::Tokens* reasons) override {
+        const std::scoped_lock lock(mutex_);
+        if (gm_ != nullptr) {
+            gm_->cancel(branch, reasons);
+        }
+    }
     void to_core(std::unique_ptr<resip::SipMessage> response) override {
         const std::scoped_lock lock(mutex_);
         if (mw_ != nullptr) {
@@ -259,6 +282,9 @@ int main() {
     auto protected_sets = meter->CreateInt64UpDownCounter(
         "pcscf_security_association_sets", "Sets of IPsec security associations towards UEs");
 
+    auto dialogs = meter->CreateInt64UpDownCounter(
+        "pcscf_dialogs", "SIP dialogs (calls and subscriptions) with a UE");
+
     const std::string instance_id = sbi_core::generate_uuid_v4();
     spdlog::info("pcscf: starting, nfInstanceId={}", instance_id);
 
@@ -276,10 +302,26 @@ int main() {
          .max_sets = nf_config::require<std::size_t>(config, "max_security_association_sets")},
         *ipsec);
     EndpointSender sender;
-    pcscf::RegisterProxy proxy(
-        std::move(register_config), associations, sender, [&](const std::string& method, int code) {
-            answered->Add(1, {{"method", method}, {"code", std::to_string(code)}});
-        });
+    const pcscf::CallConfig call_config{.protected_address = gm_address,
+                                        .protected_port = server_port,
+                                        .core_uri = register_config.core_uri,
+                                        .network = register_config.network,
+                                        .max_transactions = register_config.max_transactions,
+                                        .max_dialogs =
+                                            nf_config::require<std::size_t>(config, "max_dialogs")};
+    const pcscf::RegWatchConfig watch_config{.core_uri = register_config.core_uri,
+                                             .network = register_config.network,
+                                             .icscfs = register_config.icscfs};
+    const auto count = [&](const std::string& method, int code) {
+        answered->Add(1, {{"method", method}, {"code", std::to_string(code)}});
+    };
+    pcscf::RegisterProxy proxy(std::move(register_config), associations, sender, count);
+    pcscf::CallProxy calls(call_config, proxy, sender, count);
+    pcscf::RegWatch watch(watch_config, proxy, sender);
+    proxy.on_registered(
+        [&](const std::string& impi,
+            const pcscf::Registration& registration,
+            std::chrono::seconds life) { watch.registered(impi, registration, life); });
 
     std::latch endpoints_ready(1);
     ims_sip::Endpoint mw(
@@ -290,24 +332,40 @@ int main() {
                                     config, "sip_core_port", "PCSCF_SIP_CORE_PORT")},
         [&](std::unique_ptr<resip::SipMessage> message) {
             endpoints_ready.wait();
+            if (message->isResponse()) {
+                if (!calls.response_from_core(*message) && !watch.response(*message)) {
+                    proxy.from_core(*message);
+                }
+                return;
+            }
             const bool from_trusted = trusted.sent(*message);
-            proxy.from_core(std::move(message), from_trusted);
+            if (from_trusted && message->method() == resip::NOTIFY && watch.notify(*message)) {
+                return;
+            }
+            calls.from_core(std::move(message), from_trusted);
         });
     ims_sip::Endpoint gm(
-        ims_sip::EndpointConfig{
-            .name = "pcscf-gm",
-            .address = gm_address,
-            .port = gm_port,
-            .protected_ports =
-                ims_sip::ProtectedPorts{.server = server_port,
-                                        .clients = client_ports,
-                                        .client_for =
-                                            [&](const std::string& ip, std::uint16_t port) {
-                                                return associations.client_port(ip, port);
-                                            }}},
+        ims_sip::EndpointConfig{.name = "pcscf-gm",
+                                .address = gm_address,
+                                .port = gm_port,
+                                .protected_ports = ims_sip::ProtectedPorts{
+                                    .server = server_port,
+                                    .clients = client_ports,
+                                    .client_for =
+                                        [&](const std::string& ip, std::uint16_t port) {
+                                            return associations.client_port(ip, port);
+                                        },
+                                    .client_towards =
+                                        [&](const std::string& ip, std::uint16_t port) {
+                                            return associations.client_port_towards(ip, port);
+                                        }}},
         [&](std::unique_ptr<resip::SipMessage> message) {
             endpoints_ready.wait();
-            proxy.from_ue(std::move(message));
+            if (message->isRequest() && message->method() == resip::REGISTER) {
+                proxy.from_ue(std::move(message));
+            } else {
+                calls.from_ue(std::move(message));
+            }
         });
     sender.attach(&gm, &mw);
     endpoints_ready.count_down();
@@ -315,6 +373,7 @@ int main() {
     std::jthread timers([&](const std::stop_token& stop) {
         std::int64_t shown_registrations = 0;
         std::int64_t shown_sets = 0;
+        std::int64_t shown_dialogs = 0;
         const auto show = [](auto& counter, std::int64_t& shown, std::size_t now) {
             const auto value = static_cast<std::int64_t>(now);
             if (value != shown) {
@@ -324,6 +383,9 @@ int main() {
         };
         while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::milliseconds(200))) {
             proxy.tick();
+            calls.tick();
+            watch.tick();
+            show(dialogs, shown_dialogs, calls.dialogs());
             show(registered, shown_registrations, proxy.registrations());
             show(protected_sets, shown_sets, proxy.security_associations());
         }

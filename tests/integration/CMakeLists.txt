@@ -841,9 +841,10 @@ target_compile_definitions(hss_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(hss_integration_tests PROPERTIES TIMEOUT 120)
 
-# ADR-0824, ADR-0832: the S-CSCF (TS 24.229 5.4.1, 5.4.2.1). scscf_registrar_tests drives the
+# ADR-0824, ADR-0832, ADR-0835: the S-CSCF (TS 24.229 5.4.1 to 5.4.5). scscf_registrar_tests drives the
 # registrar and the reg event package with a scripted HSS (no processes); scscf_integration_tests runs nrf + hss + scscf.
-add_executable(scscf_registrar_tests test_scscf_registrar.cpp test_scscf_reg_event.cpp)
+add_executable(scscf_registrar_tests
+    test_scscf_registrar.cpp test_scscf_reg_event.cpp test_scscf_calls.cpp)
 target_link_libraries(scscf_registrar_tests PRIVATE scscf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
 
@@ -878,10 +879,10 @@ target_compile_definitions(icscf_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(icscf_integration_tests PROPERTIES TIMEOUT 120)
 
-# ADR-0831: the P-CSCF (TS 24.229 5.2.2, TS 33.203 7). pcscf_register_tests has no processes and no
+# ADR-0831, ADR-0835: the P-CSCF (TS 24.229 5.2, TS 33.203 7). pcscf_register_tests has no processes and no
 # kernel; pcscf_integration_tests runs nrf + hss + scscf + icscf + pcscf with ipsec "off", and
 # run_pcscf_ipsec.sh runs the same test with the kernel's IPsec between two containers.
-add_executable(pcscf_register_tests test_pcscf_register.cpp)
+add_executable(pcscf_register_tests test_pcscf_register.cpp test_pcscf_calls.cpp)
 target_link_libraries(pcscf_register_tests PRIVATE pcscf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
 
@@ -894,5 +895,6 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     SCSCF_PATH="$<TARGET_FILE:scscf>"
     ICSCF_PATH="$<TARGET_FILE:icscf>"
     PCSCF_PATH="$<TARGET_FILE:pcscf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
 gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)

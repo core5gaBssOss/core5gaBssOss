@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **IMS calls** ([ADR-0835](docs/decisions/ADR-0835-phone-to-phone-calls-through-the-p-cscf-and-s-cscf.md)): registered phones call each other through the P-CSCF
+  and S-CSCF, and the network can end a call. No voice QoS, call charging or emergency calls yet. New
+  settings: `max_dialogs` (P-CSCF, S-CSCF), `icscfs` and `sip_max_transactions` (S-CSCF).
 - **S-CSCF, registration state** ([ADR-0832](docs/decisions/ADR-0832-the-s-cscf-reports-registration-state-to-the-phone-and-its.md)): a phone and
   its P-CSCF can subscribe to the registration state and are told of every change, also when the
   network ends a registration.

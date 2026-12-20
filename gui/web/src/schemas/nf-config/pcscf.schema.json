@@ -94,6 +94,10 @@
       "type": "integer",
       "x-cpp-type": "std::size_t"
     },
+    "max_dialogs": {
+      "type": "integer",
+      "x-cpp-type": "std::size_t"
+    },
     "visited_network_id": {
       "type": "string",
       "x-cpp-type": "std::string"
@@ -121,6 +125,7 @@
     "icscf_response_timeout_ms",
     "ipsec",
     "ipsec_algorithms",
+    "max_dialogs",
     "max_security_association_sets",
     "metrics_bind_address",
     "network_ioi",

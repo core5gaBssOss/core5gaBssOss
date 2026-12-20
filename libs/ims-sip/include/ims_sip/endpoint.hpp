@@ -22,6 +22,11 @@ struct ProtectedPorts {
     // association and is dropped.
     std::function<std::optional<std::uint16_t>(const std::string& ip, std::uint16_t port)>
         client_for;
+    // The same for requests to a UE, by its address and protected server port (UDP only): such a
+    // request has a topmost Via with the address and port of `server`, where its answers arrive,
+    // and is sent from the port this returns. nullopt: it is dropped.
+    std::function<std::optional<std::uint16_t>(const std::string& ip, std::uint16_t port)>
+        client_towards;
 };
 
 struct EndpointConfig {
@@ -62,7 +67,7 @@ public:
     void send_to(std::unique_ptr<resip::SipMessage> message, const resip::Uri& next_hop);
     // Sends a CANCEL for an INVITE this endpoint sent, named by the transaction ID of its topmost
     // Via; waits for a provisional response first if none has come (RFC 3261 9.1).
-    void cancel(const resip::Data& transaction_id);
+    void cancel(const resip::Data& transaction_id, const resip::Tokens* reasons = nullptr);
 
 private:
     class Impl;

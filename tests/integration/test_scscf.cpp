@@ -250,14 +250,13 @@ TEST_P(Scscf, TheHssCallbackEndsARegistration) {
     EXPECT_EQ(code(*r), 500); // no longer registered here
 }
 
-TEST_P(Scscf, OtherMethodsAreNotAllowedYet) {
+TEST_P(Scscf, ARequestForNobodyIsRefused) {
     auto m = ue_.request("no");
     m->header(resip::h_RequestLine).method() = resip::OPTIONS;
     m->header(resip::h_CSeq).method() = resip::OPTIONS;
     const auto r = pcscf_.exchange(std::move(m));
     ASSERT_TRUE(r);
-    EXPECT_EQ(code(*r), 405);
-    EXPECT_EQ(r->header(resip::h_Allows).front().value(), "REGISTER");
+    EXPECT_EQ(code(*r), 480); // the Request-URI names no registered user
 }
 
 // "integrity-protected" says the P-CSCF checked the UE, so it counts only from a trusted address.

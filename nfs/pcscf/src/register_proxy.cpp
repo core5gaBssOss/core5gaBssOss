@@ -144,9 +144,6 @@ void RegisterProxy::from_ue(std::unique_ptr<resip::SipMessage> message) {
 }
 
 void RegisterProxy::request(std::unique_ptr<resip::SipMessage> message) {
-    if (message->method() == resip::ACK) {
-        return;
-    }
     const auto t = std::make_shared<Transaction>();
     t->request = std::move(message);
     int refusal = 0;
@@ -177,9 +174,6 @@ int RegisterProxy::prepare(Transaction& t) {
         }
         t.set = set->id;
         associations_.used(set->id, now_());
-    }
-    if (m.method() != resip::REGISTER) {
-        return is_protected ? 501 : 403; // 33.203 7.1: only a REGISTER may come unprotected
     }
     if (by_branch_.size() >= config_.max_transactions) {
         return 503;
@@ -372,16 +366,10 @@ void RegisterProxy::forward(const Ref& t) {
     sip_.to_core(std::move(message), next);
 }
 
-void RegisterProxy::from_core(std::unique_ptr<resip::SipMessage> message, bool trusted) {
+void RegisterProxy::from_core(const resip::SipMessage& message) {
     const std::scoped_lock lock(mutex_);
     try {
-        if (message->isResponse()) {
-            response(*message);
-        } else if (message->method() != resip::ACK) {
-            const int code = trusted ? 501 : 403;
-            sip_.to_core(make_response(*message, code));
-            count(text(message->methodStr()), code);
-        }
+        response(message);
     } catch (const resip::BaseException& error) {
         spdlog::warn("pcscf: SIP message not understood: {}", error.getMessage().c_str());
     }
@@ -473,12 +461,18 @@ void RegisterProxy::succeeded(const Ref& t, const resip::SipMessage& message) {
         auto& registration = registrations_[ue];
         const auto contact = text(t->contact->toString());
         if (registration.contact != contact) {
+            for (const auto& [impu, identity] : registration.identities) {
+                forget(identity);
+            }
             registration = {};
             registration.contact = contact;
         }
         registration.flow_token = text(t->request->header(resip::h_Paths).front().uri().user());
         auto& identity = registration.identities[t->impu];
         identity.expires = now + life;
+        forget(identity);
+        identity.flow_token = registration.flow_token;
+        by_token_[identity.flow_token] = ue;
         identity.associated.clear();
         if (message.exists(resip::h_PAssociatedUris)) {
             identity.associated = message.header(resip::h_PAssociatedUris);
@@ -498,7 +492,11 @@ void RegisterProxy::succeeded(const Ref& t, const resip::SipMessage& message) {
                 text(message.header(resip::h_PChargingVector).param(resip::p_termIoi));
         }
     } else if (known != registrations_.end() && (t->contact || t->all_contacts)) {
-        known->second.identities.erase(t->impu);
+        if (const auto gone = known->second.identities.find(t->impu);
+            gone != known->second.identities.end()) {
+            forget(gone->second);
+            known->second.identities.erase(gone);
+        }
         if (known->second.identities.empty()) {
             registrations_.erase(known);
         }
@@ -515,7 +513,86 @@ void RegisterProxy::succeeded(const Ref& t, const resip::SipMessage& message) {
     associations_.registered(t->set, longest, now);
     if (left == registrations_.end()) { // after this transaction: its answer is still protected
         associations_.wind_down(t->impi, t->ue_ip, now);
+    } else if (life > 0s && registered_) {
+        registered_(t->impi, left->second, longest);
     }
+}
+
+void RegisterProxy::forget(const Registration::Identity& identity) {
+    by_token_.erase(identity.flow_token);
+}
+
+// 5.2.5.2.
+void RegisterProxy::ended_by_network(const std::string& impi,
+                                     const std::vector<EndedIdentity>& ended) {
+    const std::scoped_lock lock(mutex_);
+    const auto now = now_();
+    for (auto it = registrations_.lower_bound({impi, ""});
+         it != registrations_.end() && it->first.first == impi;) {
+        auto& registration = it->second;
+        for (const auto& [impu, contact] : ended) {
+            if (contact && *contact != registration.contact) {
+                continue;
+            }
+            for (auto identity = registration.identities.begin();
+                 identity != registration.identities.end();) {
+                auto& associated = identity->second.associated;
+                bool last = false;
+                for (auto uri = associated.begin(); uri != associated.end();) {
+                    if (ims_sip::public_identity(uri->uri()) == impu) {
+                        uri = associated.erase(uri);
+                        last = associated.empty();
+                    } else {
+                        ++uri;
+                    }
+                }
+                if (identity->first == impu || last) {
+                    forget(identity->second);
+                    identity = registration.identities.erase(identity);
+                } else {
+                    ++identity;
+                }
+            }
+        }
+        if (registration.identities.empty()) {
+            spdlog::info("pcscf: the network ended the registration of a UE");
+            associations_.wind_down(impi, it->first.second, now); // its NOTIFY still gets there
+            it = registrations_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+bool RegisterProxy::registered(const std::string& impi) const {
+    const std::scoped_lock lock(mutex_);
+    const auto it = registrations_.lower_bound({impi, ""});
+    return it != registrations_.end() && it->first.first == impi;
+}
+
+std::optional<RegisterProxy::Sender> RegisterProxy::sender(const std::string& ip,
+                                                           std::uint16_t port) {
+    const std::scoped_lock lock(mutex_);
+    const auto* set = associations_.find(ip, port);
+    if (set == nullptr || set->state == SaSet::State::kTemporary) {
+        return std::nullopt; // 5.2.2.2: before the 200 (OK) only a REGISTER may come
+    }
+    associations_.used(set->id, now_());
+    return Sender{.ue = {.impi = set->impi, .ip = set->ue_ip}, .server_list = set->server_list};
+}
+
+std::optional<UeRef> RegisterProxy::by_flow_token(const std::string& token) const {
+    const std::scoped_lock lock(mutex_);
+    const auto found = by_token_.find(token);
+    return found == by_token_.end()
+               ? std::nullopt
+               : std::optional(UeRef{.impi = found->second.first, .ip = found->second.second});
+}
+
+std::uint16_t RegisterProxy::server_port(const UeRef& ue) const {
+    const std::scoped_lock lock(mutex_);
+    const auto* set = associations_.towards(ue.impi, ue.ip);
+    return set == nullptr ? 0 : set->ue.port_server;
 }
 
 // ---- Answers ------------------------------------------------------------------------------------
@@ -568,8 +645,13 @@ void RegisterProxy::tick() {
         forward(t);
     }
     for (auto it = registrations_.begin(); it != registrations_.end();) {
-        std::erase_if(it->second.identities,
-                      [&](const auto& identity) { return identity.second.expires <= now; });
+        std::erase_if(it->second.identities, [&](const auto& identity) {
+            const bool over = identity.second.expires <= now;
+            if (over) {
+                forget(identity.second);
+            }
+            return over;
+        });
         it = it->second.identities.empty() ? registrations_.erase(it) : std::next(it);
     }
     associations_.expire(now);

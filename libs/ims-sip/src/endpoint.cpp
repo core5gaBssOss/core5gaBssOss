@@ -42,9 +42,10 @@ public:
                              const ProtectedPorts& ports,
                              resip::IpVersion version,
                              const resip::Data& address,
-                             std::map<std::uint16_t, unsigned int> client_transports)
+                             std::map<std::uint16_t, resip::Transport*> client_transports)
         : UdpTransport(fifo, ports.server, version, resip::StunDisabled, address),
-          client_for_(ports.client_for), client_transports_(std::move(client_transports)) {}
+          client_for_(ports.client_for), client_towards_(ports.client_towards),
+          client_transports_(std::move(client_transports)) {}
 
 protected:
     void pushRxMsgUp(resip::SipMessage* message) override {
@@ -57,7 +58,7 @@ protected:
                 return;
             }
             resip::Tuple answer_through = owned->getSource();
-            answer_through.mTransportKey = transport->second;
+            answer_through.mTransportKey = transport->second->getKey();
             owned->setSource(answer_through);
             try {
                 owned->header(resip::h_Vias).front().remove(resip::p_rport);
@@ -68,9 +69,24 @@ protected:
         UdpTransport::pushRxMsgUp(owned.release());
     }
 
+    // Only requests to a UE come here, with their CANCEL and ACK: answers take a client port.
+    void send(std::unique_ptr<resip::SendData> data) override {
+        const auto ip = resip::Tuple::inet_ntop(data->destination);
+        const auto port =
+            client_towards_
+                ? client_towards_({ip.data(), ip.size()},
+                                  static_cast<std::uint16_t>(data->destination.getPort()))
+                : std::nullopt;
+        const auto transport = port ? client_transports_.find(*port) : client_transports_.end();
+        if (transport != client_transports_.end()) {
+            transport->second->send(std::move(data));
+        }
+    }
+
 private:
     decltype(ProtectedPorts::client_for) client_for_;
-    std::map<std::uint16_t, unsigned int> client_transports_;
+    decltype(ProtectedPorts::client_towards) client_towards_;
+    std::map<std::uint16_t, resip::Transport*> client_transports_;
 };
 
 } // namespace
@@ -112,9 +128,9 @@ public:
                 listen(resip::TCP, config.port);
             }
             if (const auto& ports = config.protected_ports) {
-                std::map<std::uint16_t, unsigned int> clients;
+                std::map<std::uint16_t, resip::Transport*> clients;
                 for (const auto port : ports->clients) {
-                    clients[port] = listen(resip::UDP, port)->getKey();
+                    clients[port] = listen(resip::UDP, port);
                 }
                 stack_->addTransport(std::make_unique<ProtectedServerTransport>(
                     stack_->stateMacFifo(), *ports, version, address, std::move(clients)));
@@ -155,8 +171,8 @@ public:
     void send_to(std::unique_ptr<resip::SipMessage> message, const resip::Uri& next_hop) {
         stack_->sendTo(std::move(message), next_hop, this);
     }
-    void cancel(const resip::Data& transaction_id) {
-        stack_->cancelClientInviteTransaction(transaction_id, nullptr);
+    void cancel(const resip::Data& transaction_id, const resip::Tokens* reasons) {
+        stack_->cancelClientInviteTransaction(transaction_id, reasons);
     }
 
 private:
@@ -197,8 +213,8 @@ void Endpoint::send_to(std::unique_ptr<resip::SipMessage> message, const resip::
     impl_->send_to(std::move(message), next_hop);
 }
 
-void Endpoint::cancel(const resip::Data& transaction_id) {
-    impl_->cancel(transaction_id);
+void Endpoint::cancel(const resip::Data& transaction_id, const resip::Tokens* reasons) {
+    impl_->cancel(transaction_id, reasons);
 }
 
 } // namespace ims_sip

@@ -6,8 +6,7 @@
 // tested.
 //
 // DISCLOSED, not built yet:
-//   * Third-party REGISTER to application servers (5.4.1.7) and the release of dialogs on
-//     deregistration (5.4.5.1.2): there are no calls yet.
+//   * Third-party REGISTER to application servers (5.4.1.7).
 //   * Security other than IMS AKA: SIP digest, TLS, NASS and GPRS bundled authentication get 403.
 //   * Multiple registrations (RFC 5626: "reg-id" is ignored and one contact is kept per private
 //     identity), GRUUs, "bnc" contacts and the restoration procedures of TS 23.380.

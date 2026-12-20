@@ -71,6 +71,20 @@
       "type": "integer",
       "x-cpp-type": "std::size_t"
     },
+    "sip_max_transactions": {
+      "type": "integer",
+      "x-cpp-type": "std::size_t"
+    },
+    "max_dialogs": {
+      "type": "integer",
+      "x-cpp-type": "std::size_t"
+    },
+    "icscfs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "server_name": {
       "type": "string",
       "x-env-override": "SCSCF_SERVER_NAME",
@@ -102,6 +116,7 @@
     "advertised_ipv4",
     "home_network",
     "hss_base_url",
+    "max_dialogs",
     "max_expires_seconds",
     "max_reg_event_subscriptions_per_user",
     "max_registered_users",
@@ -114,6 +129,7 @@
     "server_name",
     "sip_bind_address",
     "sip_max_pending_requests",
+    "sip_max_transactions",
     "sip_port",
     "sip_route_uri",
     "sip_worker_threads"
@@ -125,6 +141,7 @@
   "x-apply": "restart",
   "x-review": [
     "oauth2_required: present in the file but no source line visibly reads it",
-    "sip_trusted_networks: present in the file but no source line visibly reads it"
+    "sip_trusted_networks: present in the file but no source line visibly reads it",
+    "icscfs: present in the file but no source line visibly reads it"
   ]
 }

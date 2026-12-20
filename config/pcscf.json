@@ -47,6 +47,7 @@
     "127.0.0.0/8"
   ],
   "sip_max_transactions": 100000,
+  "max_dialogs": 100000,
   "visited_network_id": "ims.mnc070.mcc999.3gppnetwork.org",
   "network_ioi": "ims.mnc070.mcc999.3gppnetwork.org",
   "icscfs": [

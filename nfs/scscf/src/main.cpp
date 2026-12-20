@@ -37,12 +37,16 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <latch>
 #include <memory>
 #include <resip/stack/Helper.hxx>
+#include <rutil/BaseException.hxx>
 #include <stdexcept>
 #include <stop_token>
 #include <string>
@@ -50,6 +54,7 @@
 #include <vector>
 
 #include "TS29562_Nhss_imsUECM.hpp"
+#include "calls.hpp"
 #include "hss_client.hpp"
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
@@ -128,6 +133,39 @@ ims_sip::TrustedNetworks sip_trusted_networks(const json& config) {
     }
 }
 
+std::vector<std::string> sip_uris(const json& config, const char* key) {
+    auto uris = nf_config::require<std::vector<std::string>>(config, key);
+    if (uris.empty() || !std::ranges::all_of(uris, ims_sip::valid_sip_uri)) {
+        nf_config::fatal(std::string("scscf: ") + key + " needs SIP URIs");
+    }
+    return uris;
+}
+
+bool is_reg_event(const resip::SipMessage& message) {
+    try {
+        return message.method() == resip::SUBSCRIBE && message.exists(resip::h_Event) &&
+               message.header(resip::h_Event).value() == "reg";
+    } catch (const resip::BaseException&) {
+        return false; // the header is malformed
+    }
+}
+
+class EndpointSender : public scscf::CallSip {
+public:
+    explicit EndpointSender(std::function<ims_sip::Endpoint&()> endpoint)
+        : endpoint_(std::move(endpoint)) {}
+    void send(Message message) override { endpoint_().send(std::move(message)); }
+    void send_to(Message request, const resip::Uri& next) override {
+        endpoint_().send_to(std::move(request), next);
+    }
+    void cancel(const resip::Data& branch, const resip::Tokens* reasons) override {
+        endpoint_().cancel(branch, reasons);
+    }
+
+private:
+    std::function<ims_sip::Endpoint&()> endpoint_;
+};
+
 } // namespace
 
 int main() {
@@ -183,6 +221,13 @@ int main() {
                                                 "REGISTER requests answered, by status code");
     auto subscribes = meter->CreateUInt64Counter("scscf_subscribe_total",
                                                  "SUBSCRIBE requests answered, by status code");
+    auto call_requests = meter->CreateUInt64Counter(
+        "scscf_requests_total",
+        "Requests of calls and other services answered, by method and final status code");
+    auto released = meter->CreateUInt64Counter("scscf_calls_released_total",
+                                               "Calls ended because a registration ended");
+    auto dialogs = meter->CreateInt64UpDownCounter(
+        "scscf_dialogs", "SIP dialogs (calls and subscriptions) of served users");
     auto ended = meter->CreateUInt64Counter(
         "scscf_registration_ended_total",
         "Registration sets ended other than by the user, by reason (hss, expiry)");
@@ -205,7 +250,28 @@ int main() {
         endpoint_ready.wait();
         endpoint->send(std::move(m));
     });
-    registrar.on_change([&](const scscf::Change& change) { events.changed(change); });
+    const scscf::CallsConfig calls_config{
+        .server_name = registrar_config.server_name,
+        .route_uri = registrar_config.route_uri,
+        .home_network = registrar_config.home_network,
+        .icscfs = sip_uris(config, "icscfs"),
+        .max_transactions = nf_config::require<std::size_t>(config, "sip_max_transactions"),
+        .max_dialogs = nf_config::require<std::size_t>(config, "max_dialogs")};
+    EndpointSender sender([&]() -> ims_sip::Endpoint& {
+        endpoint_ready.wait();
+        return *endpoint;
+    });
+    scscf::Calls calls(calls_config, registrar, sender, [&](const std::string& method, int code) {
+        call_requests->Add(1, {{"method", method}, {"code", std::to_string(code)}});
+    });
+    registrar.on_change([&](const scscf::Change& change) {
+        // Calls first: the BYE must reach the UE before its P-CSCF hears of the deregistration.
+        if (const auto count = calls.changed(change); count > 0) {
+            released->Add(count);
+            spdlog::info("scscf: released {} calls: the registration ended", count);
+        }
+        events.changed(change);
+    });
 
     boost::asio::io_context ioc;
     http2::Server server(ioc, bind, port, scscf_tls());
@@ -247,29 +313,25 @@ int main() {
     const auto reply = [&](const resip::SipMessage& request, int code) {
         std::unique_ptr<resip::SipMessage> response(resip::Helper::makeResponse(request, code));
         response->remove(resip::h_Contacts);
-        if (code == 405) {
-            response->header(resip::h_Allows).push_back(resip::Token("REGISTER"));
-            response->header(resip::h_Allows).push_back(resip::Token("SUBSCRIBE"));
-        }
         endpoint->send(std::move(response));
     };
     const auto on_message = [&](std::unique_ptr<resip::SipMessage> message) {
         endpoint_ready.wait();
-        if (message->isResponse()) { // NOTIFY is the only request sent
-            return events.answered(*message);
-        }
-        if (message->method() == resip::ACK) {
+        if (message->isResponse()) {
+            if (!calls.response(*message)) { // to a NOTIFY or a BYE of our own
+                events.answered(*message);
+            }
             return;
         }
         if (!trusted.sent(*message)) {
+            if (message->method() == resip::ACK) {
+                return;
+            }
             spdlog::warn("scscf: SIP request from outside sip_trusted_networks refused");
             return reply(*message, 403);
         }
-        if (message->method() == resip::CANCEL) {
-            return reply(*message, 481);
-        }
-        if (message->method() != resip::REGISTER && message->method() != resip::SUBSCRIBE) {
-            return reply(*message, 405);
+        if (message->method() != resip::REGISTER && !is_reg_event(*message)) {
+            return calls.request(std::move(message));
         }
         if (waiting.fetch_add(1) >= max_pending) {
             waiting.fetch_sub(1);
@@ -309,12 +371,18 @@ int main() {
     endpoint_ready.count_down();
 
     std::jthread expiry([&](const std::stop_token& stop) {
+        std::int64_t shown_dialogs = 0;
         while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(1))) {
             if (const auto count = registrar.expire(); count > 0) {
                 ended->Add(count, {{"reason", "expiry"}});
                 spdlog::info("scscf: {} registration sets expired", count);
             }
             events.expire();
+            calls.tick();
+            if (const auto now = static_cast<std::int64_t>(calls.dialogs()); now != shown_dialogs) {
+                dialogs->Add(now - shown_dialogs);
+                shown_dialogs = now;
+            }
         }
     });
 

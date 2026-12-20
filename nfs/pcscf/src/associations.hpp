@@ -91,6 +91,12 @@ public:
     // it. Thread-safe.
     std::optional<std::uint16_t> client_port(const std::string& ue_ip, std::uint16_t ue_port) const;
 
+    // The set for a request to this user. nullptr if none can be used.
+    const SaSet* towards(const std::string& impi, const std::string& ue_ip) const;
+    // The port to send it from, by the UE's server port. Thread-safe.
+    std::optional<std::uint16_t> client_port_towards(const std::string& ue_ip,
+                                                     std::uint16_t ue_server_port) const;
+
 private:
     struct Entry {
         SaSet set;
@@ -98,6 +104,7 @@ private:
     };
     std::vector<Entry*> sets_of(const std::string& ue_ip);
     void remove(std::uint64_t id);
+    void refresh_towards(const std::string& ue_ip);
     std::uint32_t new_spi(const SaEnd& ue, std::uint32_t other);
 
     Config config_;
@@ -110,6 +117,7 @@ private:
 
     mutable std::mutex ports_mutex_;
     std::map<std::pair<std::string, std::uint16_t>, std::uint16_t> ports_;
+    std::map<std::pair<std::string, std::uint16_t>, std::uint16_t> towards_;
 };
 
 } // namespace pcscf
