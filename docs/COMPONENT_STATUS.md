@@ -91,7 +91,7 @@ Last updated: 2026-12-19 (rows 56 and 58 Subscriber Management and Roaming Inter
 | # | Component | Status |
 |---|---|---|
 | 53 | Online Charging (Gy Diameter CCR/CCA, CAP) in the CHF | ✅ Built |
-| 54 | Product Catalog | ✅ Built (2026-11-27: handler errors answer the TMF620 `Error`, ADR-0619; 2026-12-04: `prodSpecCharValueUse.id` optional as in TMF620, ADR-0671) |
+| 54 | Product Catalog | ✅ Built (2026-11-27: handler errors answer the TMF620 `Error`, ADR-0619; 2026-12-04: `prodSpecCharValueUse.id` optional as in TMF620, ADR-0671; 2026-12-19: serves its SBI on the sbi-core worker pool instead of one thread, ADR-0815; no test runs the binary itself on several threads, disclosed) |
 | 55 | Balance Management | ✅ Built (2026-12-18: serves its SBI on the sbi-core worker pool instead of one thread, ADR-0808; no test runs the binary itself on several threads, disclosed) |
 | 56 | Subscriber Management | ✅ Built (2026-12-19: serves its SBI on the sbi-core worker pool instead of one thread, ADR-0815; no test runs the binary itself on several threads, disclosed) |
 | 57 | Provisioning | ✅ Built (2026-11-27: TMF640 errors via `libs/tmf-core`; the internal order API answers ProblemDetails without a cause, ADR-0615) |
