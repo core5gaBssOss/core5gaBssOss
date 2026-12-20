@@ -138,3 +138,10 @@ target_include_directories(test_smf_pcc_flows PRIVATE ${CMAKE_SOURCE_DIR}/nfs/sm
 target_link_libraries(test_smf_pcc_flows PRIVATE pfcp_core sbi_generated GTest::gtest GTest::gtest_main)
 target_compile_features(test_smf_pcc_flows PRIVATE cxx_std_23)
 gtest_discover_tests(test_smf_pcc_flows)
+
+# ADR-0823: the SIP layer of the CSCFs -- digest AKA (RFC 3310, RFC 4169), P-Charging-Vector (RFC
+# 7315) and the endpoint over real UDP and TCP sockets on loopback. Its own binary: ims_sip + gtest.
+add_executable(test_ims_sip test_ims_sip.cpp)
+target_link_libraries(test_ims_sip PRIVATE ims_sip GTest::gtest GTest::gtest_main)
+target_compile_features(test_ims_sip PRIVATE cxx_std_23)
+gtest_discover_tests(test_ims_sip)

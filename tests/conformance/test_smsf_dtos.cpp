@@ -14,7 +14,7 @@ TEST(SmsfDtos, UeSmsContextDataRoundTrips) {
     sbi_gen::UeSmsContextData original;
     original.supi = "imsi-001010000000001";
     original.amfId = "5ba9a927-1d31-4c8e-8a10-0000000000aa";
-    original.accessType.value = sbi_gen::AccessType::V3GPP_ACCESS;
+    original.accessType.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
 
     nlohmann::json j = original;
     auto decoded = j.get<sbi_gen::UeSmsContextData>();
