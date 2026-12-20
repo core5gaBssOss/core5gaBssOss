@@ -154,6 +154,7 @@
 #include "n2_sm_info.hpp"
 #include "nas_5gsm_codec.hpp"
 #include "ngap_core/ngap_codec.hpp"
+#include "no_quota.hpp"
 #include "pcc_flows.hpp"
 #include "pdu_session_charging_info.hpp"
 #include "pdu_session_modification.hpp"
@@ -477,6 +478,7 @@ struct CpSeidSessionInfo {
     // ADR-0745: rating group per URR id (the session URR kUrrId plus one per charged SDF flow), so
     // a usage report is charged to its own rating group.
     std::map<std::uint32_t, std::int64_t> urr_rating_groups;
+    std::map<std::uint32_t, std::uint32_t> urr_qers; // ADR-0830: the QER gating each URR's flow
     // ADR-0753: the session's PDU Session Charging Information, sent on every Update.
     std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging> pdu_charging;
 };
@@ -1057,7 +1059,10 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     // ADR-0745: the session's SDF flows (PCC rules with flowInfos) and CHF's grant per rating
     // group, which decides whether a flow gets a URR.
     const std::vector<smf::pcc::SdfFlow>& sdf_flows = {},
-    const std::map<std::int64_t, std::uint64_t>& granted_by_rg = {}) {
+    const std::map<std::int64_t, std::uint64_t>& granted_by_rg = {},
+    // ADR-0830: the session QER's gate; set only when no_quota_action is "drop", which needs a
+    // session QER whether or not the PCF gave an AMBR.
+    std::optional<bool> session_gate_closed = std::nullopt) {
     const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(upf_ip),
                                                       g_upf_pfcp_port);
 
@@ -1169,12 +1174,13 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     // Gate status is OPEN/OPEN: this QER exists to apply a RATE limit, not to block traffic.
     // Closing a gate here would drop the session's packets entirely, which is a different policy
     // decision (and one PCF expresses differently), so it is not inferred from an AMBR.
-    if (ambr_uplink.has_value() || ambr_downlink.has_value()) {
+    if (ambr_uplink.has_value() || ambr_downlink.has_value() || session_gate_closed.has_value()) {
         const auto ul_kbps =
             ambr_uplink.has_value() ? smf::ambr_to_kbps(*ambr_uplink) : std::nullopt;
         const auto dl_kbps =
             ambr_downlink.has_value() ? smf::ambr_to_kbps(*ambr_downlink) : std::nullopt;
-        if (!ul_kbps.has_value() && !dl_kbps.has_value()) {
+        const bool no_rate = !ul_kbps.has_value() && !dl_kbps.has_value();
+        if (no_rate && !session_gate_closed.has_value()) {
             spdlog::warn("smf: PCF's authSessAmbr (ul={}, dl={}) is not a rate this build can "
                          "parse -- NO QER sent, so the session is UNTHROTTLED rather than "
                          "throttled by a guessed value",
@@ -1186,17 +1192,19 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
                                  static_cast<std::uint16_t>(pfcp_core::IeType::QerId),
                                  pfcp_core::encode_qer_id(kQerId));
             pfcp_core::GateStatus gate{};
-            gate.ul_closed = false;
-            gate.dl_closed = false;
+            gate.ul_closed = session_gate_closed.value_or(false);
+            gate.dl_closed = gate.ul_closed;
             pfcp_core::encode_ie(create_qer,
                                  static_cast<std::uint16_t>(pfcp_core::IeType::GateStatus),
                                  pfcp_core::encode_gate_status(gate));
             pfcp_core::Mbr mbr{};
             mbr.ul_kbps = ul_kbps.value_or(0);
             mbr.dl_kbps = dl_kbps.value_or(0);
-            pfcp_core::encode_ie(create_qer,
-                                 static_cast<std::uint16_t>(pfcp_core::IeType::Mbr),
-                                 pfcp_core::encode_mbr(mbr));
+            if (!no_rate) {
+                pfcp_core::encode_ie(create_qer,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::Mbr),
+                                     pfcp_core::encode_mbr(mbr));
+            }
             pfcp_core::encode_ie(create_qer,
                                  static_cast<std::uint16_t>(pfcp_core::IeType::Qfi),
                                  pfcp_core::encode_qfi(qfi));
@@ -1314,6 +1322,7 @@ struct ChargingDataCreateResult {
     std::string charging_data_ref;
     std::optional<std::uint64_t> granted_total_volume_octets; // kDefaultRatingGroup's grant
     std::map<std::int64_t, std::uint64_t> granted_by_rg;      // ADR-0745: every grant
+    std::string result_code; // kDefaultRatingGroup's, empty if the CHF sent none
 };
 
 std::optional<ChargingDataCreateResult>
@@ -1406,6 +1415,7 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
     // nothing" fallback ADR-0048 already established for a catalog with no matching offering).
     std::optional<std::uint64_t> granted_total_volume_octets;
     std::map<std::int64_t, std::uint64_t> granted_by_rg;
+    std::string result_code;
     try {
         const auto resp_body =
             json::parse(chf_resp->body).get<sbi_gen::ChargingDataResponse_Nchf_ConvergedCharging>();
@@ -1413,6 +1423,9 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
         // grant drives the session URR as before.
         if (resp_body.multipleUnitInformation.has_value()) {
             for (const auto& info : *resp_body.multipleUnitInformation) {
+                if (info.ratingGroup == kDefaultRatingGroup && info.resultCode.has_value()) {
+                    result_code = info.resultCode->value;
+                }
                 if (!info.grantedUnit.has_value() ||
                     info.grantedUnit->totalVolume.value_or(0) <= 0) { // TS 32.255 5.2.1.8
                     continue;
@@ -1437,7 +1450,8 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
                  granted_total_volume_octets.has_value()
                      ? std::to_string(*granted_total_volume_octets) + " octets"
                      : "none");
-    return ChargingDataCreateResult{charging_data_ref, granted_total_volume_octets, granted_by_rg};
+    return ChargingDataCreateResult{
+        charging_data_ref, granted_total_volume_octets, granted_by_rg, result_code};
 }
 
 // Real Nchf_ConvergedCharging_Release (TS 32.291, N40, ADR-0046), SMF's side.
@@ -1578,7 +1592,8 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     std::int64_t invocation_sequence_number,
     std::int64_t rating_group,
     std::int64_t local_sequence_number,
-    std::uint64_t used_total_volume_octets,
+    // ADR-0830: std::nullopt asks for quota without reporting usage (requestedUnit).
+    std::optional<std::uint64_t> used_total_volume_octets,
     const std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging>&
         pdu_charging,
     bool retransmission = false) {
@@ -1596,14 +1611,17 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     nf_id.nFIPv4Address = "127.0.0.1";
     nf_id.nodeFunctionality.value = sbi_gen::NodeFunctionality_Nchf_ConvergedCharging::SMF;
 
-    sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used_unit{};
-    used_unit.localSequenceNumber = local_sequence_number;
-    used_unit.totalVolume = static_cast<std::int64_t>(used_total_volume_octets);
-
     sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
     unit_usage.ratingGroup = rating_group;
-    unit_usage.usedUnitContainer =
-        std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used_unit};
+    if (used_total_volume_octets.has_value()) {
+        sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used_unit{};
+        used_unit.localSequenceNumber = local_sequence_number;
+        used_unit.totalVolume = static_cast<std::int64_t>(*used_total_volume_octets);
+        unit_usage.usedUnitContainer =
+            std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used_unit};
+    } else {
+        unit_usage.requestedUnit.emplace();
+    }
 
     sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging chf_req{};
     chf_req.nfConsumerIdentification = nf_id;
@@ -1674,7 +1692,7 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     spdlog::info("smf: Nchf_ConvergedCharging_Update succeeded for ChargingDataRef={}, reported {} "
                  "octets used, re-authorized {}",
                  charging_data_ref,
-                 used_total_volume_octets,
+                 used_total_volume_octets.value_or(0),
                  granted_total_volume_octets.has_value()
                      ? std::to_string(*granted_total_volume_octets) + " octets"
                      : "nothing");
@@ -1857,8 +1875,9 @@ bool perform_n4_session_modification_update_qer(smf::PfcpPeer& pfcp_peer,
                                                 const std::string& upf_ip,
                                                 std::uint64_t up_seid,
                                                 std::uint32_t qer_id,
-                                                const pfcp_core::Mbr& mbr,
-                                                bool create_instead) {
+                                                const std::optional<pfcp_core::Mbr>& mbr,
+                                                bool create_instead,
+                                                bool gate_closed) {
     const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(upf_ip),
                                                       g_upf_pfcp_port);
 
@@ -1866,16 +1885,18 @@ bool perform_n4_session_modification_update_qer(smf::PfcpPeer& pfcp_peer,
     pfcp_core::encode_ie(qer,
                          static_cast<std::uint16_t>(pfcp_core::IeType::QerId),
                          pfcp_core::encode_qer_id(qer_id));
-    // Gate stays OPEN/OPEN for the same reason establishment documents: this QER applies a RATE
-    // limit. Closing the gate would drop the session's packets entirely, which is a different
-    // policy decision that PCF expresses differently, and inferring it from an AMBR change would
-    // be inventing enforcement semantics.
+    // The gate is closed only for a flow the CHF refused quota for (ADR-0830). A rate change never
+    // closes it: that is a different policy decision, not inferred from an AMBR.
     pfcp_core::GateStatus gate{};
+    gate.ul_closed = gate_closed;
+    gate.dl_closed = gate_closed;
     pfcp_core::encode_ie(qer,
                          static_cast<std::uint16_t>(pfcp_core::IeType::GateStatus),
                          pfcp_core::encode_gate_status(gate));
-    pfcp_core::encode_ie(
-        qer, static_cast<std::uint16_t>(pfcp_core::IeType::Mbr), pfcp_core::encode_mbr(mbr));
+    if (mbr.has_value()) {
+        pfcp_core::encode_ie(
+            qer, static_cast<std::uint16_t>(pfcp_core::IeType::Mbr), pfcp_core::encode_mbr(*mbr));
+    }
 
     std::vector<std::uint8_t> ies;
     pfcp_core::encode_ie(ies,
@@ -1916,13 +1937,43 @@ bool perform_n4_session_modification_update_qer(smf::PfcpPeer& pfcp_peer,
                      cause.has_value() ? static_cast<int>(*cause) : -1);
         return false;
     }
-    spdlog::info("smf: UPF accepted QER {} re-authorisation (UP F-SEID={:#x}) -- ul={} kbps "
-                 "dl={} kbps",
-                 qer_id,
-                 up_seid,
-                 mbr.ul_kbps,
-                 mbr.dl_kbps);
+    if (mbr.has_value()) {
+        spdlog::info("smf: UPF accepted QER {} re-authorisation (UP F-SEID={:#x}) -- ul={} kbps "
+                     "dl={} kbps",
+                     qer_id,
+                     up_seid,
+                     mbr->ul_kbps,
+                     mbr->dl_kbps);
+    }
     return true;
+}
+
+// ADR-0830: closes or opens both gates of the flow `urr_id` measures (TS 29.244 8.2.7).
+bool set_flow_gate(smf::PfcpPeer& pfcp_peer,
+                   const CpSeidSessionInfo& info,
+                   std::uint32_t urr_id,
+                   bool closed) {
+    const auto qer = info.urr_qers.find(urr_id);
+    const bool done = qer != info.urr_qers.end() &&
+                      perform_n4_session_modification_update_qer(pfcp_peer,
+                                                                 info.upf_ip,
+                                                                 info.up_seid,
+                                                                 qer->second,
+                                                                 std::nullopt,
+                                                                 /*create_instead=*/false,
+                                                                 closed);
+    if (done) {
+        spdlog::info("smf: URR {} of ChargingDataRef={}: packets {}",
+                     urr_id,
+                     info.charging_data_ref,
+                     closed ? "dropped, no quota" : "pass again");
+    } else {
+        spdlog::error("smf: could not {} the gate of URR {} of ChargingDataRef={}",
+                      closed ? "close" : "open",
+                      urr_id,
+                      info.charging_data_ref);
+    }
+    return done;
 }
 
 bool perform_n4_session_modification_update_urr(smf::PfcpPeer& pfcp_peer,
@@ -2481,6 +2532,7 @@ struct ReleaseDeps {
     smf::dl_paging::SessionRefBySeid& dl_refs;      // ADR-0660
     smf::usage::ReportingMode usage_reporting_mode; // ADR-0803
     smf::usage::CarryForward& usage_carry;          // ADR-0803
+    smf::no_quota::BlockedFlows& blocked_flows;     // ADR-0830
 };
 
 // Step 2 (2a-2b): N4 Session Release; then 2ch-a (TS 32.255 5.2.2.2.4): Charging Data Request
@@ -2507,7 +2559,8 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
     if (stored.contains("cpSeid")) {
         const auto cp_seid = stored.at("cpSeid").get<std::uint64_t>();
         d.cp_seid_sessions.remove(cp_seid);
-        d.dl_refs.remove(cp_seid); // ADR-0660
+        d.blocked_flows.forget_session(cp_seid); // ADR-0830
+        d.dl_refs.remove(cp_seid);               // ADR-0660
         if (d.li_poi) {
             d.li_poi->cc_end(cp_seid); // ADR-0464: withdraw the PFCP session from the CC tasks
         }
@@ -3072,6 +3125,22 @@ int main() {
         spdlog::critical("smf: FATAL: no_grant_report_octets must be above 0 -- exiting");
         return 1;
     }
+    // ADR-0830: the Default Termination Action of TS 32.255 5.2.1.8, the operator's choice.
+    const auto no_quota_action_text =
+        nf_config::optional<std::string>(config, "no_quota_action", "SMF_NO_QUOTA_ACTION")
+            .value_or("allow");
+    const auto parsed_no_quota_action = smf::no_quota::parse_action(no_quota_action_text);
+    const std::chrono::seconds no_quota_retry(
+        nf_config::optional<int>(config, "no_quota_retry_seconds", "SMF_NO_QUOTA_RETRY_SECONDS")
+            .value_or(60));
+    if (!parsed_no_quota_action.has_value() || no_quota_retry.count() <= 0) {
+        spdlog::critical("smf: FATAL: no_quota_action must be \"allow\" or \"drop\" and "
+                         "no_quota_retry_seconds above 0 -- exiting");
+        return 1;
+    }
+    const smf::no_quota::Action no_quota_action = *parsed_no_quota_action;
+    smf::no_quota::BlockedFlows blocked_flows;
+    spdlog::info("smf: packets without quota: {}", no_quota_action_text);
     // ADR-0803 (ADR-0793 option B, stage 1): what the UPF's Usage Reports carry, and so what the
     // SMF forwards and how it re-arms the URR. Must match the UPF's usage_reporting_mode, and may
     // only be switched together with the CHF settlement change (ADR-0793 stage 2).
@@ -3148,6 +3217,9 @@ int main() {
                                           &dl_reports_dropped_counter,
                                           charging_update_retries,
                                           no_grant_report_octets,
+                                          no_quota_action,
+                                          no_quota_retry,
+                                          &blocked_flows,
                                           &usage_carry,
                                           usage_reporting_mode,
                                           &chf_report_client,
@@ -3371,6 +3443,10 @@ int main() {
              usage_reporting_mode,
              charging_update_retries,
              no_grant_report_octets,
+             no_quota_action,
+             no_quota_retry,
+             &blocked_flows,
+             cp_seid = header.seid,
              info,
              ur_seqn_value,
              used_volume_value,
@@ -3438,11 +3514,10 @@ int main() {
                 if (!update_result->granted_total_volume_octets.has_value()) {
                     // ADR-0826: the UPF has latched this crossing here too.
                     spdlog::warn("smf: the CHF granted nothing for ChargingDataRef={} (resultCode "
-                                 "{}); the session goes on and reports again after {} octets",
+                                 "{})",
                                  info.charging_data_ref,
                                  update_result->result_code.empty() ? "absent"
-                                                                    : update_result->result_code,
-                                 no_grant_report_octets);
+                                                                    : update_result->result_code);
                     const auto rearm = smf::usage::rearm_without_grant(
                         usage_reporting_mode, used_volume_value, no_grant_report_octets);
                     perform_n4_session_modification_update_urr(pfcp_peer,
@@ -3451,6 +3526,12 @@ int main() {
                                                                report_urr,
                                                                rearm.volume_threshold,
                                                                rearm.volume_quota);
+                    if (no_quota_action == smf::no_quota::Action::Drop &&
+                        smf::no_quota::is_refusal(update_result->result_code)) {
+                        set_flow_gate(pfcp_peer, info, report_urr, /*closed=*/true);
+                        blocked_flows.block({cp_seid, report_urr, used_volume_value},
+                                            std::chrono::steady_clock::now() + no_quota_retry);
+                    }
                     return;
                 }
                 // ADR-0050 Stage 5: the new Volume Threshold/Volume Quota are computed relative to
@@ -3471,6 +3552,11 @@ int main() {
                                                            report_urr,
                                                            rearm.volume_threshold,
                                                            rearm.volume_quota);
+                // A report that was under way when the gate closed.
+                if (blocked_flows.contains(cp_seid, report_urr) &&
+                    set_flow_gate(pfcp_peer, info, report_urr, /*closed=*/false)) {
+                    blocked_flows.unblock(cp_seid, report_urr);
+                }
             });
         if (!queued) {
             spdlog::error("smf: charging update queue full, usage report UR-SEQN {} for "
@@ -3485,6 +3571,73 @@ int main() {
             }
         }
     });
+
+    // ADR-0830: a blocked flow sends no packets, so no usage report asks for quota again. This
+    // does, every no_quota_retry_seconds, on the session's own charging queue.
+    const auto request_quota = [&](const smf::no_quota::BlockedFlows::Flow& flow) {
+        const auto info = cp_seid_sessions.get(flow.cp_seid);
+        if (!info.has_value()) {
+            blocked_flows.forget_session(flow.cp_seid);
+            return;
+        }
+        if (!blocked_flows.contains(flow.cp_seid, flow.urr_id)) {
+            return;
+        }
+        const auto answer = perform_n40_charging_data_update(
+            chf_report_client,
+            chf_report_oauth,
+            chf_base_url,
+            smf_instance_id,
+            info->supi,
+            info->charging_data_ref,
+            charging_data_invocation_seq.get_and_advance(info->charging_data_ref),
+            info->urr_rating_groups.at(flow.urr_id),
+            /*local_sequence_number=*/0,
+            std::nullopt,
+            info->pdu_charging);
+        if (!answer.has_value()) {
+            return; // asked again at the next turn
+        }
+        const auto& granted = answer->granted_total_volume_octets;
+        if (!granted.has_value() && smf::no_quota::is_refusal(answer->result_code)) {
+            // Closed again: the first attempt may not have reached the UPF.
+            set_flow_gate(pfcp_peer, *info, flow.urr_id, /*closed=*/true);
+            return;
+        }
+        const auto limits = granted.has_value()
+                                ? smf::usage::rearm_after_grant(
+                                      usage_reporting_mode, flow.reported_octets, *granted)
+                                : smf::usage::rearm_without_grant(usage_reporting_mode,
+                                                                  flow.reported_octets,
+                                                                  no_grant_report_octets);
+        perform_n4_session_modification_update_urr(pfcp_peer,
+                                                   info->upf_ip,
+                                                   info->up_seid,
+                                                   flow.urr_id,
+                                                   limits.volume_threshold,
+                                                   limits.volume_quota);
+        if (set_flow_gate(pfcp_peer, *info, flow.urr_id, /*closed=*/false)) {
+            blocked_flows.unblock(flow.cp_seid, flow.urr_id);
+        }
+    };
+    std::jthread no_quota_retries;
+    if (no_quota_action == smf::no_quota::Action::Drop) {
+        no_quota_retries = std::jthread([&](const std::stop_token& stop) {
+            while (!stop.stop_requested()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                for (const auto& flow :
+                     blocked_flows.take_due(std::chrono::steady_clock::now(), no_quota_retry)) {
+                    if (const auto info = cp_seid_sessions.get(flow.cp_seid); info.has_value()) {
+                        charging_update_queue.enqueue(
+                            info->charging_data_ref,
+                            [&request_quota, flow] { request_quota(flow); });
+                    } else {
+                        blocked_flows.forget_session(flow.cp_seid);
+                    }
+                }
+            }
+        });
+    }
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #107, ADR-0087): real Sx Node Report
     // Request handling (TS 29.244 §7.4.5.1/§7.4.5.2). Real, disclosed scope: this handler decodes
@@ -3771,6 +3924,9 @@ int main() {
          &chf_base_url,
          &chf_charging_data_create_counter,
          no_grant_report_octets,
+         no_quota_action,
+         no_quota_retry,
+         &blocked_flows,
          &smf_instance_id,
          &pfcp_peer,
          &cp_seid_sessions,
@@ -4116,6 +4272,7 @@ int main() {
             std::optional<std::uint64_t> granted_total_volume_octets;
             std::map<std::int64_t, std::uint64_t> granted_by_rg;
             std::string charging_data_ref;
+            bool blocked_at_create = false; // ADR-0830
             // ADR-0753: the same fields the SM context stores above.
             const json charging_context{{"pduSessionId", *body->pduSessionId},
                                         {"dnn", *body->dnn},
@@ -4139,10 +4296,13 @@ int main() {
                 if (smf::usage::measure_without_grant(
                         granted_by_rg, kDefaultRatingGroup, no_grant_report_octets)) {
                     granted_total_volume_octets = no_grant_report_octets;
+                    blocked_at_create = no_quota_action == smf::no_quota::Action::Drop &&
+                                        smf::no_quota::is_refusal(charging_result->result_code);
                     spdlog::warn("smf: the CHF granted nothing for ChargingDataRef={} at Create; "
-                                 "the session is measured and asks again within {} octets",
+                                 "{}",
                                  charging_data_ref,
-                                 no_grant_report_octets);
+                                 blocked_at_create ? "its packets are dropped until it does"
+                                                   : "the session is measured and asks again");
                 }
                 // An SDF flow's rating group stays without units: its gate is closed (ADR-0745).
                 // Pending-items cleanup turn: seed the real invocation-sequence counter for this
@@ -4240,7 +4400,10 @@ int main() {
                     ue_ipv4, // ADR-0655: none for an IPv6 session (no IPv6 UE IP Address IE yet)
                     flow.qfi,
                     sdf_flows,
-                    granted_by_rg);
+                    granted_by_rg,
+                    no_quota_action == smf::no_quota::Action::Drop
+                        ? std::optional<bool>(blocked_at_create)
+                        : std::nullopt);
                 if (!n4_result.has_value() && cc_triggered_seid.has_value()) {
                     // The establishment failed after the trigger went out; withdraw it.
                     li_poi->cc_end(*cc_triggered_seid);
@@ -4252,16 +4415,22 @@ int main() {
                 if (n4_result.has_value() && granted_total_volume_octets.has_value() &&
                     !charging_data_ref.empty()) {
                     CpSeidSessionInfo seid_info{
-                        *body->supi, charging_data_ref, n4_result->up_seid, *upf_ip, {}, {}};
+                        *body->supi, charging_data_ref, n4_result->up_seid, *upf_ip, {}, {}, {}};
+                    seid_info.urr_qers = {{kUrrId, kQerId}};
                     seid_info.urr_rating_groups = {{kUrrId, kDefaultRatingGroup}};
                     seid_info.pdu_charging = // ADR-0753
                         smf::pdu_session_charging_information_from(charging_context);
                     for (const auto& f : sdf_flows) { // ADR-0745
                         if (f.rating_group.has_value() && granted_by_rg.contains(*f.rating_group)) {
                             seid_info.urr_rating_groups[f.urr_id] = *f.rating_group;
+                            seid_info.urr_qers[f.urr_id] = f.qer_id;
                         }
                     }
                     cp_seid_sessions.put(n4_result->cp_seid, seid_info);
+                    if (blocked_at_create) {
+                        blocked_flows.block({n4_result->cp_seid, kUrrId, 0},
+                                            std::chrono::steady_clock::now() + no_quota_retry);
+                    }
                 }
                 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #101, ADR-0092): persisted
                 // unconditionally (not gated on a granted quota like cp_seid_sessions above --
@@ -4289,6 +4458,7 @@ int main() {
                         // valid message -- an Update against a QER that was never created is
                         // rejected by UPF.
                         (*stored)["qerInstalled"] =
+                            no_quota_action == smf::no_quota::Action::Drop || // ADR-0830
                             (policy_ambr_ul.has_value() &&
                              smf::ambr_to_kbps(*policy_ambr_ul).has_value()) ||
                             (policy_ambr_dl.has_value() &&
@@ -4586,7 +4756,8 @@ int main() {
                              ee_deps,
                              dl_refs,
                              usage_reporting_mode,
-                             usage_carry};
+                             usage_carry,
+                             blocked_flows};
 
     // ADR-0262: TS 28.552 clause 5.3.1.3-5, taken around the real handler.
     //
@@ -4829,6 +5000,7 @@ int main() {
         [&sm_contexts,
          &pcf_policy_update_counter,
          &pcf_policy_enforced_counter,
+         &blocked_flows,
          &pfcp_peer,
          &release_deps](const sbi_core::http2::Request& req) {
             // No bearer check: this is a notification endpoint PCF calls back on a URI SMF itself
@@ -4890,7 +5062,10 @@ int main() {
                         updated.at("upSeid").get<std::uint64_t>(),
                         kQerId,
                         mbr,
-                        create_instead);
+                        create_instead,
+                        updated.contains("cpSeid") &&
+                            blocked_flows.contains(updated.at("cpSeid").get<std::uint64_t>(),
+                                                   kUrrId));
                     if (applied) {
                         updated["qerInstalled"] = true;
                         // What was actually pushed to the user plane, which is not always what
@@ -6471,6 +6646,10 @@ int main() {
     //  3. the charging queue closes and drains every usage report received up to step 2 to the
     //     CHF, as before. A usage task whose CHF answer needs a Session Modification now waits out
     //     the PFCP retries (TS 29.244 6.4, T1 x N1) instead of getting a response.
+    if (no_quota_retries.joinable()) { // ADR-0830: it feeds the charging queue
+        no_quota_retries.request_stop();
+        no_quota_retries.join();
+    }
     dl_report_queue.close();
     pfcp_peer.stop();
     charging_update_queue.close();

@@ -419,3 +419,4 @@ Update 2026-12-19: ADR-0815 -- product catalog, subscriber management and roamin
 Update 2026-12-19: ADR-0820 -- the README carries twelve maturity badges, each linked to its proof; CI checks their counts.
 Update 2026-12-19: ADR-0822 -- NFs no longer wait up to 2 s for their metrics endpoint at exit, which was most of the time of every test that starts NFs.
 Update 2026-12-20: ADR-0826 -- a session the CHF grants nothing to keeps being reported; found on the v0.3.3 main run, where it left 193 sessions without charging records after a database outage.
+Update 2026-12-20: ADR-0830 -- the operator can block a subscriber without balance (`no_quota_action`); allowing stays the default.
