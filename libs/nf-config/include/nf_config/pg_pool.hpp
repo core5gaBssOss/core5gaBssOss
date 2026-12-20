@@ -4,7 +4,8 @@
 // not thread-safe, so each request LEASES one exclusively for the duration of its transaction.
 //
 // Fail-fast (architecture-bonded rule, see nf_config.hpp): every connection is opened at
-// construction; if any cannot connect, the process exits rather than serve degraded.
+// construction; if any cannot connect, the process exits rather than serve degraded. Later, a
+// connection the server has closed is opened again when it is next leased (ADR-0828).
 //
 // ADR-0445/ADR-0449: `acquire()` used to `cv_.wait()` with no bound -- real, disclosed debt
 // (ADR-0445): a fully exhausted pool hung the calling thread forever, with no metric ever showing
@@ -13,14 +14,15 @@
 // Throwing rather than returning `std::optional<Lease>` is a deliberate, narrow choice, not a
 // reach for convenience: every call site already either (a) sits inside an HTTP route handler,
 // which libs/sbi-core's own generic handler-exception boundary (ADR-0360) already converts to a
-// ProblemDetails response -- widened here to answer 503 specifically for this exception rather than
-// the generic 500 -- or (b) is nfs/chf/src/rating_decision_store.cpp's own two methods, which
-// already wrap their own pool access in a local try/catch with the explicit, pre-existing
-// "best-effort, must never block or fail the real charging response" discipline. Both real
-// backstops were confirmed to exist, not assumed, before this was built on top of them -- see
-// ADR-0449 for the call-site audit. This keeps all ~50 existing `pool_.acquire()` call sites
-// byte-identical on the happy path (still `auto lease = pool_.acquire(); pqxx::work txn(lease.
-// conn());`), with no function's return type widened just to thread an error through one layer.
+// ProblemDetails response -- widened here to catch this exception on its own (ADR-0449; it answered
+// 503 until ADR-0807 made it the TS 29.500 pairing, 500 SYSTEM_FAILURE) -- or (b) is
+// nfs/chf/src/rating_decision_store.cpp's own two methods, which already wrap their own pool access
+// in a local try/catch with the explicit, pre-existing "best-effort, must never block or fail the
+// real charging response" discipline. Both real backstops were confirmed to exist, not assumed,
+// before this was built on top of them -- see ADR-0449 for the call-site audit. This keeps all ~50
+// existing `pool_.acquire()` call sites byte-identical on the happy path (still `auto lease =
+// pool_.acquire(); pqxx::work txn(lease.conn());`), with no function's return type widened just to
+// thread an error through one layer.
 #pragma once
 
 #include <atomic>
@@ -36,13 +38,15 @@
 #include <vector>
 
 #include "nf_config/nf_config.hpp"
+#include "nf_config/pg_connection.hpp"
 
 namespace nf_config {
 
 // A real, recoverable "the pool was fully checked out and nothing freed up in time" outcome --
 // deliberately a distinct type from a generic pqxx/std::exception, so a catch site (ADR-0360's
-// generic handler boundary) can tell "we're overloaded, back off" (503) apart from "something is
-// actually broken" (500) without parsing message text.
+// generic handler boundary) can tell an exhausted pool apart from any other failure without parsing
+// message text. Both answer 500 SYSTEM_FAILURE since ADR-0807 (TS 29.500 table 5.2.7.2-1); the
+// pool's case is logged as such.
 class PoolExhaustedError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
@@ -66,7 +70,7 @@ public:
         }
         try {
             for (std::size_t i = 0; i < size; ++i) {
-                conns_.push_back(std::make_unique<pqxx::connection>(conninfo));
+                conns_.push_back(std::make_unique<PgConnection>(conninfo));
             }
         } catch (const std::exception& e) {
             fatal(std::string("PostgreSQL connection pool could not connect at startup: ") +
@@ -80,28 +84,31 @@ public:
     // RAII exclusive lease of one connection; returned to the pool on destruction.
     class Lease {
     public:
-        Lease(PgPool* pool, pqxx::connection* conn) : pool_(pool), conn_(conn) {}
+        Lease(PgPool* pool, PgConnection* conn) : pool_(pool), conn_(conn) {}
         ~Lease() {
             if (pool_ != nullptr) {
                 pool_->release(conn_);
             }
         }
-        Lease(Lease&& o) noexcept : pool_(o.pool_), conn_(o.conn_) {
+        Lease(Lease&& o) noexcept : pool_(o.pool_), conn_(o.conn_), live_(o.live_) {
             o.pool_ = nullptr;
             o.conn_ = nullptr;
         }
         Lease& operator=(Lease&&) = delete;
         Lease(const Lease&) = delete;
         Lease& operator=(const Lease&) = delete;
-        pqxx::connection& conn() { return *conn_; }
+        pqxx::connection& conn() { return *live_; }
 
     private:
+        friend class PgPool;
         PgPool* pool_;
-        pqxx::connection* conn_;
+        PgConnection* conn_;
+        pqxx::connection* live_ = nullptr; // set by acquire()
     };
 
     // Throws PoolExhaustedError (not: blocks forever) if no connection frees up within
-    // acquire_timeout_. See this file's own header for why every real call site is already safe
+    // acquire_timeout_, and pqxx::broken_connection if the server closed the connection and cannot
+    // be reached again. See this file's own header for why every real call site is already safe
     // to receive that exception.
     Lease acquire() {
         std::unique_lock<std::mutex> lk(m_);
@@ -115,7 +122,10 @@ public:
         }
         auto* c = free_.back();
         free_.pop_back();
-        return Lease(this, c);
+        lk.unlock(); // opening a connection must not hold up the other callers
+        Lease lease(this, c);
+        lease.live_ = &c->live(); // if this throws, the lease gives its place back
+        return lease;
     }
 
     std::size_t size() const { return conns_.size(); }
@@ -132,7 +142,7 @@ public:
     }
 
 private:
-    void release(pqxx::connection* c) {
+    void release(PgConnection* c) {
         {
             std::lock_guard<std::mutex> lk(m_);
             free_.push_back(c);
@@ -140,8 +150,8 @@ private:
         cv_.notify_one();
     }
 
-    std::vector<std::unique_ptr<pqxx::connection>> conns_;
-    std::vector<pqxx::connection*> free_;
+    std::vector<std::unique_ptr<PgConnection>> conns_;
+    std::vector<PgConnection*> free_;
     mutable std::mutex m_;
     std::condition_variable cv_;
     std::chrono::milliseconds acquire_timeout_;

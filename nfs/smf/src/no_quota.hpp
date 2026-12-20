@@ -1,0 +1,79 @@
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// ADR-0830: the SMF's Default Termination Action (TS 32.255 V19.7.0 5.2.1.8), what happens to a
+// rating group's packets when the CHF grants no quota for it. Header-only and pure apart from the
+// lock, so it is unit-tested.
+namespace smf::no_quota {
+
+enum class Action { Allow, Drop };
+
+inline std::optional<Action> parse_action(std::string_view text) {
+    if (text == "allow") {
+        return Action::Allow;
+    }
+    if (text == "drop") {
+        return Action::Drop;
+    }
+    return std::nullopt;
+}
+
+// False for the two resultCodes of TS 32.291 (MultipleUnitInformation) that authorize the service
+// without units; any other answer without units is a refusal, an absent resultCode included.
+inline bool is_refusal(std::string_view result_code) {
+    return result_code != "QUOTA_MANAGEMENT_NOT_APPLICABLE" && result_code != "QUOTA_MANAGEMENT";
+}
+
+// The flows whose gates this SMF closed. Thread-safe; in this process only.
+class BlockedFlows {
+public:
+    using Clock = std::chrono::steady_clock;
+    struct Flow {
+        std::uint64_t cp_seid = 0;
+        std::uint32_t urr_id = 0;
+        std::uint64_t reported_octets = 0; // the UPF's last reported total
+    };
+
+    void block(const Flow& flow, Clock::time_point next_request) {
+        const std::lock_guard lock(mutex_);
+        flows_[{flow.cp_seid, flow.urr_id}] = {flow, next_request};
+    }
+    bool contains(std::uint64_t cp_seid, std::uint32_t urr_id) const {
+        const std::lock_guard lock(mutex_);
+        return flows_.contains({cp_seid, urr_id});
+    }
+    void unblock(std::uint64_t cp_seid, std::uint32_t urr_id) {
+        const std::lock_guard lock(mutex_);
+        flows_.erase({cp_seid, urr_id});
+    }
+    void forget_session(std::uint64_t cp_seid) {
+        const std::lock_guard lock(mutex_);
+        flows_.erase(flows_.lower_bound({cp_seid, 0}), flows_.lower_bound({cp_seid + 1, 0}));
+    }
+    // The flows due for a new quota request; each is due again `interval` later.
+    std::vector<Flow> take_due(Clock::time_point now, Clock::duration interval) {
+        const std::lock_guard lock(mutex_);
+        std::vector<Flow> due;
+        for (auto& [key, entry] : flows_) {
+            if (entry.second <= now) {
+                entry.second = now + interval;
+                due.push_back(entry.first);
+            }
+        }
+        return due;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::map<std::pair<std::uint64_t, std::uint32_t>, std::pair<Flow, Clock::time_point>> flows_;
+};
+
+} // namespace smf::no_quota

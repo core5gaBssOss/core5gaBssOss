@@ -11,13 +11,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: write
   contents: read
 
 jobs:
   dispatch:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: write   # gh workflow run
     steps:
       - name: Dispatch ci.yml on main with the coverage leg
         env:

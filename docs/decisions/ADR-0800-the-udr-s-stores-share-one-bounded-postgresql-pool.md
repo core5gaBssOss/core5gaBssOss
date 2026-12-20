@@ -72,3 +72,9 @@ measurement only, nothing else differs.
   operations (lost updates under READ COMMITTED); it would need `SELECT ... FOR UPDATE` per store
   and its own review.
 - *Raise PostgreSQL's max_connections.* Treats the symptom; start-up still opens 84 connections.
+
+**Update (2026-12-18), ADR-0807 finding 2 (user decision):** an exhausted connection pool now
+answers **500** with cause SYSTEM_FAILURE, not 503. TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE
+the status 500; its 503 causes (NF_CONGESTION, NF_SERVICE_CONGESTION) are for overload control,
+which an exhausted pool is not. `PoolExhaustedError` is still caught on its own, so the pool's case
+is logged as such. Where this ADR says the pool's exhaustion answers 503, read 500.

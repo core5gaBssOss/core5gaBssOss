@@ -44,7 +44,7 @@ std::vector<std::uint8_t> from_hex(const std::string& hex) {
 
 void UeSecurityContextStore::put(std::uint32_t tmsi, const UeSecurityContext& context) {
     const auto key = context_key(redis_, tmsi);
-    redis_.with([&](auto& r) {
+    redis_.with_idempotent([&](auto& r) {
         r.hset(key, "supi", context.supi);
         r.hset(key, "kamf", to_hex({context.kamf.begin(), context.kamf.end()}));
         r.hset(key, "ngksi", std::to_string(context.ngksi));
@@ -57,7 +57,8 @@ void UeSecurityContextStore::put(std::uint32_t tmsi, const UeSecurityContext& co
 std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi) {
     const auto key = context_key(redis_, tmsi);
     std::vector<sw::redis::OptionalString> values;
-    redis_.with([&](auto& r) {
+    redis_.with_idempotent([&](auto& r) {
+        values.clear();
         r.hmget(key,
                 {"supi", "kamf", "ngksi", "uplink_count", "downlink_count", "ue_sec_cap"},
                 std::back_inserter(values));
@@ -98,7 +99,7 @@ std::uint32_t UeSecurityContextStore::next_downlink_count(std::uint32_t tmsi) {
 
 void UeSecurityContextStore::advance_uplink_count(std::uint32_t tmsi, std::uint32_t next) {
     const auto key = context_key(redis_, tmsi);
-    redis_.with([&](auto& r) {
+    redis_.with_idempotent([&](auto& r) {
         const auto current = r.hget(key, "uplink_count");
         if (!current || std::stoul(*current) < next) {
             r.hset(key, "uplink_count", std::to_string(next));
@@ -108,7 +109,7 @@ void UeSecurityContextStore::advance_uplink_count(std::uint32_t tmsi, std::uint3
 
 void UeSecurityContextStore::advance_downlink_count(std::uint32_t tmsi, std::uint32_t next) {
     const auto key = context_key(redis_, tmsi);
-    redis_.with([&](auto& r) {
+    redis_.with_idempotent([&](auto& r) {
         const auto current = r.hget(key, "downlink_count");
         if (current && std::stoul(*current) < next) {
             r.hset(key, "downlink_count", std::to_string(next));
@@ -118,7 +119,7 @@ void UeSecurityContextStore::advance_downlink_count(std::uint32_t tmsi, std::uin
 
 void UeSecurityContextStore::remove(std::uint32_t tmsi) {
     const auto key = context_key(redis_, tmsi);
-    redis_.with([&](auto& r) { r.del(key); });
+    redis_.with_idempotent([&](auto& r) { r.del(key); });
 }
 
 std::uint32_t UeSecurityContextStore::allocate_tmsi() {

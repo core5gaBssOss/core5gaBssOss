@@ -40,11 +40,14 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <netinet/in.h>
+#include <optional>
 #include <regex>
 #include <string>
+#include <sw/redis++/redis++.h>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
@@ -989,4 +992,48 @@ TEST(AmfRegistrationUpdate, AnUnknownGutiOrAFailedIntegrityCheckIsRejectedWithCa
     NgapTestGnb::DownlinkNas dl2;
     ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(reject2_pdu, dl2));
     EXPECT_EQ(dl2.nas_pdu, kReject9);
+}
+
+// ADR-0827: Valkey restarts (here: it closes every client's connection) and then the gNB goes. The
+// AMF saves each UE's downlink NAS COUNT as the association closes. The failed command used to end
+// the whole AMF; now the AMF goes on and the COUNT is saved, so the UE's registration update is
+// accepted with the next COUNT.
+TEST(AmfValkeyRestart, AGnbLeavingAfterValkeyDroppedItsClientsDoesNotEndTheAmf) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+
+    std::optional<NgapTestGnb> gnb(std::in_place);
+    ASSERT_TRUE(gnb->connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb->ng_setup(kGnbId));
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(*gnb, 1, ue));
+    gnb->send_raw(NgapTestGnb::build_initial_context_setup_response(ue.amf_ue_id, 1));
+    gnb->send_raw(gnb->build_uplink_nas_transport(
+        ue.amf_ue_id, 1, nf_test::build_registration_complete(ue.keys, /*uplink_count=*/1)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    const char* url = std::getenv("AMF_REDIS_URL");
+    sw::redis::Redis valkey(url != nullptr ? url : "tcp://127.0.0.1:6379");
+    // Skips this test's own connection.
+    ASSERT_GT(valkey.command<long long>("CLIENT", "KILL", "TYPE", "normal"), 0);
+    gnb.reset();
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+
+    NgapTestGnb again;
+    ASSERT_TRUE(again.connect(kAmfNgapAddress, kAmfNgapPort)) << "the AMF is gone";
+    ASSERT_TRUE(again.ng_setup(kGnbId));
+    again.send_raw(again.build_initial_ue_message(
+        2,
+        nf_test::build_registration_update_request(
+            ue.keys, /*uplink_count=*/2, ue.guti_value, /*mobility updating*/ 0b010, {})));
+    const auto accept_pdu = again.receive_raw();
+    ASSERT_FALSE(accept_pdu.empty());
+    NgapTestGnb::DownlinkNas dl;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(accept_pdu, dl));
+    const auto plain = nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/2, dl.nas_pdu);
+    ASSERT_TRUE(plain.has_value()) << "not protected with the next downlink COUNT";
+    ASSERT_GE(plain->size(), 3u);
+    EXPECT_EQ((*plain)[2], 0x42) << "expected a RegistrationAccept";
 }

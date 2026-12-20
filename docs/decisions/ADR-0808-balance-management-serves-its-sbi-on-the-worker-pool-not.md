@@ -84,3 +84,12 @@ waits. The first test still passes. Not covered: throughput; the gain is still u
 container with `deploy/db/charging/` applied: `--gtest_filter='BalanceManagementWorkerPool.*:BalanceLossless.*'`
 passed 9/9 twice; with the one-thread mutation, the second test failed and the first passed. No
 ctest total was run.
+**Measured** (2026-12-19, mastermindAI, 24 cores, while CI jobs ran on the same host): balance
+management alone, `POST /reserveBalance` over mTLS from `tools/sbi-loadgen`, closed loop, 32
+clients (one bucket each) x 4 outstanding requests, 5 s warm-up, 30 s windows, three interleaved
+rounds per binary, PostgreSQL 16 in Docker with the `deploy/db/charging` balance DDL. Build
+7d73eec7~1 (one thread): 813, 802, 791 req/s, p50 157 ms, p99 198 ms. Build 7d73eec7 (worker
+pool): 5,791, 5,811, 5,869 req/s, p50 22 ms, p99 35 ms. Every response was 201 and there were no
+transport errors. Afterwards, 715,354 reserves of 0.01 matched exactly the reserved and the
+consumed totals (7,153.54 each). This is the service in isolation, not the end-to-end CDR rate;
+the v0.3.3 qualification run keeps 8c6da321 and does not include this change.

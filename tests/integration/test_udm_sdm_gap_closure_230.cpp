@@ -222,7 +222,8 @@ TEST(UdmSdmGapClosure230Integration, LocalCompositionOpsReturnRealSeededData) {
         EXPECT_EQ((*result.amfInfo)[0].amfInstanceId, amf_data.amfInstanceId);
         EXPECT_EQ((*result.amfInfo)[0].guami.amfId, "ABCDEF");
         ASSERT_TRUE((*result.amfInfo)[0].accessType.has_value());
-        EXPECT_EQ((*result.amfInfo)[0].accessType->value, sbi_gen::AccessType::V3GPP_ACCESS);
+        EXPECT_EQ((*result.amfInfo)[0].accessType->value,
+                  sbi_gen::AccessType_CommonData::V3GPP_ACCESS);
         EXPECT_FALSE(result.epsInterworkingInfo.has_value());
     }
 
