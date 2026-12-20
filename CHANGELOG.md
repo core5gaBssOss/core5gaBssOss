@@ -79,6 +79,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **AMF: a Valkey restart no longer ends the AMF** ([ADR-0827](docs/decisions/ADR-0827-the-amf-survives-losing-its-valkey-connection.md)) when a
+  gNB leaves afterwards, and the UEs' downlink NAS COUNT is still saved.
 - **NFs recover by themselves after a PostgreSQL restart** ([ADR-0828](docs/decisions/ADR-0828-postgresql-connections-are-opened-again-after-the-server.md)):
   the UDR, CHF and the BSS services answered 500 until they were restarted too.
 - **SMF: a session the CHF grants nothing to keeps reporting its usage** ([ADR-0826](docs/decisions/ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md)): the

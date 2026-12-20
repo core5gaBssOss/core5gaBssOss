@@ -710,6 +710,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0819](decisions/ADR-0819-the-hss-serves-the-cscfs-over-nhss-ims-registration-sip.md) The HSS serves the CSCFs over Nhss_ims: registration, SIP authentication and subscriber data
 - [0820](decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md) README maturity badges, with counts CI keeps from overstating
 - [0822](decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md) NFs exit at once instead of waiting for the metrics endpoint
+- [0827](decisions/ADR-0827-the-amf-survives-losing-its-valkey-connection.md) The AMF survives losing its Valkey connection
 - [0828](decisions/ADR-0828-postgresql-connections-are-opened-again-after-the-server.md) PostgreSQL connections are opened again after the server closed them
 - [0826](decisions/ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md) SMF keeps reporting usage when the CHF grants nothing
 - [0830](decisions/ADR-0830-operator-choice-for-packets-without-quota.md) Operator choice for packets without quota

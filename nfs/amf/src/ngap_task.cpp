@@ -3766,7 +3766,15 @@ void handle_association(const PeerEndpoints& peers,
                     const auto next_downlink = ue_ngap_registry.unregister_ue(
                         ue.supi, static_cast<std::uint32_t>(ue.amf_ue_id), &assoc);
                     if (next_downlink.has_value() && ue.tmsi.has_value() && !ue.deregistered) {
-                        ue_security_contexts.advance_downlink_count(*ue.tmsi, *next_downlink);
+                        // ADR-0827: Valkey may be away. Uncaught here, that ended the whole AMF.
+                        try {
+                            ue_security_contexts.advance_downlink_count(*ue.tmsi, *next_downlink);
+                        } catch (const std::exception& e) {
+                            spdlog::error("amf-ngap: downlink NAS COUNT of 5G-TMSI {:08x} not "
+                                          "saved: {}",
+                                          *ue.tmsi,
+                                          e.what());
+                        }
                     }
                 }
             }
