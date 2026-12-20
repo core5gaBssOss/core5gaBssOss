@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Register of every reference point from N0 to N100** ([ADR-0834](docs/decisions/ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md)):
+  `docs/REFERENCE_POINTS.md` and a README table say which points are built, built on one side only or
+  still in the pipeline. CI checks them against the code.
 - **I-CSCF** ([ADR-0825](docs/decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md)): a new NF, `nfs/icscf`. It routes
   SIP registrations and incoming calls to the user's S-CSCF, named by the HSS or selected by
   capabilities, and tries another one when that is silent. Docker image, compose entry, Helm chart.
