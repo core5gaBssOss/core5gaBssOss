@@ -1,5 +1,7 @@
 #include "stores.hpp"
 
+#include "media_policy.hpp"
+
 namespace pcf {
 
 std::string AmPolicyStore::create(nlohmann::json policy_association) {
@@ -84,6 +86,39 @@ void AppSessionBindings::bind(const std::string& app_session_id, const std::stri
 void AppSessionBindings::unbind_app(const std::string& app_session_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     sm_policy_of_.erase(app_session_id);
+    rules_of_.erase(app_session_id);
+}
+
+std::optional<std::string> AppSessionBindings::sm_policy_of(const std::string& app_session_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = sm_policy_of_.find(app_session_id);
+    return it == sm_policy_of_.end() ? std::nullopt : std::optional(it->second);
+}
+
+std::optional<AppSessionBindings::RuleUpdate> AppSessionBindings::change_rules(
+    const std::string& app_session_id, nlohmann::json wanted, const nlohmann::json& policy_rules) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto bound = sm_policy_of_.find(app_session_id);
+    if (bound == sm_policy_of_.end()) {
+        return std::nullopt;
+    }
+    auto used = media_policy::precedences(policy_rules);
+    for (const auto& [other, rules] : rules_of_) {
+        const auto it = sm_policy_of_.find(other);
+        if (other != app_session_id && it != sm_policy_of_.end() && it->second == bound->second) {
+            used.merge(media_policy::precedences(rules));
+        }
+    }
+    const auto installed = rules_of_.find(app_session_id);
+    auto change = media_policy::change_rules(installed == rules_of_.end() ? nlohmann::json::object()
+                                                                          : installed->second,
+                                             std::move(wanted),
+                                             std::move(used));
+    rules_of_[app_session_id] = std::move(change.installed);
+    if (change.update.empty()) {
+        return std::nullopt;
+    }
+    return RuleUpdate{bound->second, std::move(change.update)};
 }
 
 std::vector<std::string> AppSessionBindings::unbind_sm_policy(const std::string& sm_policy_id) {
@@ -92,6 +127,7 @@ std::vector<std::string> AppSessionBindings::unbind_sm_policy(const std::string&
     for (auto it = sm_policy_of_.begin(); it != sm_policy_of_.end();) {
         if (it->second == sm_policy_id) {
             out.push_back(it->first);
+            rules_of_.erase(it->first);
             it = sm_policy_of_.erase(it);
         } else {
             ++it;

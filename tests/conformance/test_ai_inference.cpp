@@ -16,6 +16,7 @@
 // code path a real trained model would, with an exactly-known expected output so assertions don't
 // need floating-point-fuzzy trained-model tolerances.
 
+#include <chrono>
 #include <fstream>
 
 #include "ai_inference.hpp"
@@ -44,7 +45,9 @@ TEST(AiQuotaSizer, MissingModelFileStaysDisabled) {
 }
 
 TEST(AiQuotaSizer, LoadsRealOnnxModelAndPredicts) {
-    chf::AiQuotaSizer sizer(QUOTA_MODEL_FIXTURE_PATH, true);
+    // The result is tested here, not the speed: the default 50 ms budget discarded it under TSan on
+    // a busy CI machine (57.8 ms, 2026-12-20).
+    chf::AiQuotaSizer sizer(QUOTA_MODEL_FIXTURE_PATH, true, std::chrono::seconds(30));
     ASSERT_TRUE(sizer.is_enabled());
 
     const auto result = sizer.predict({1.0, 2.0, 3.0, 4.0});

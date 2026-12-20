@@ -256,3 +256,27 @@ TEST(PfcpFTeid, ChooseIdIsBit4AndTheOctetAfterTheFlags) {
     EXPECT_FALSE(pfcp_core::decode_f_teid_choose_id({0x0D}).has_value());
     EXPECT_TRUE(pfcp_core::decode_f_teid_is_choose_request({0x0D, 0x01}));
 }
+
+// ADR-0837, TS 29.512 4.2.6.1: null removes a PCC rule, a rule the update does not name stays.
+TEST(SmfPccFlows, ANullPccRuleInAnUpdateIsARemovalAndNotAFlow) {
+    auto update = json(voice_decision());
+    update["pccRules"]["af-1-1"] = nullptr;
+    const auto decision = update.get<sbi_gen::SmPolicyDecision>();
+    EXPECT_EQ(smf::pcc::removed_rule_ids(decision), std::set<std::string>{"af-1-1"});
+    const auto flows = smf::pcc::sdf_flows_from(decision, 9);
+    ASSERT_TRUE(flows.has_value()) << flows.error();
+    EXPECT_EQ(flows->size(), smf::pcc::sdf_flows_from(voice_decision(), 9)->size());
+    EXPECT_TRUE(smf::pcc::removed_rule_ids(voice_decision()).empty());
+}
+
+// ADR-0837: what makes an updated PCC rule a changed one.
+TEST(SmfPccFlows, ANewPortIsAChangedAuthorizationAndTheSmfsOwnNumbersAreNot) {
+    const auto flow = smf::pcc::sdf_flows_from(voice_decision(), 9)->front();
+    auto renumbered = smf::pcc::flows_from_json(smf::pcc::to_json({flow})).front();
+    renumbered.qos.qfi = 7;
+    renumbered.downlink_pdr_id = 25;
+    EXPECT_TRUE(smf::pcc::same_authorization(flow, renumbered));
+    auto changed = flow;
+    changed.flow_descriptions = {"permit out 17 from any 6004 to assigned"};
+    EXPECT_FALSE(smf::pcc::same_authorization(flow, changed));
+}

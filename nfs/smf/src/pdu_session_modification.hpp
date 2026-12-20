@@ -1,7 +1,8 @@
 #pragma once
 
 // ADR-0745 phase 2: the messages of the network-requested PDU session modification that adds a
-// QoS flow for one call (TS 23.502 V19.9.0 4.3.3.2, steps 3b-3c and 4-8; TS 24.501 6.3.2).
+// QoS flow for one call (TS 23.502 V19.9.0 4.3.3.2, steps 3b-3c and 4-8; TS 24.501 6.3.2), and
+// ADR-0837: the same procedure taking the flow away when the call ends.
 //
 // N1, TS 24.501 8.3.9 PDU SESSION MODIFICATION COMMAND (message type 0xCB, Table 9.7.1): the EPD,
 // PSI, PTI and message type, then Authorized QoS rules (IEI 7A, TLV-E, 9.11.4.13) and Authorized
@@ -14,6 +15,10 @@
 // N2, TS 38.413 V19.4.0 9.3.4.3 PDU Session Resource Modify Request Transfer: only the QoS Flow
 // Add or Modify Request List (id 135, criticality reject), one item per new flow with its QoS Flow
 // Identifier and QoS Flow Level QoS Parameters (5QI, ARP, GBR QoS Flow Information).
+//
+// A flow that ends (ADR-0837): "delete existing QoS rule" and "delete existing QoS flow
+// description" (operation codes 010) in N1, the QoS Flow to Release List (id 137, criticality
+// reject) in N2 with cause NAS "normal release", and Remove PDR, Remove QER and Remove URR in N4.
 //
 // The UE answers with PDU SESSION MODIFICATION COMPLETE (0xCC, 8.3.10) or PDU SESSION
 // MODIFICATION COMMAND REJECT (0xCD, 8.3.11, 5GSM cause mandatory, octet 5).
@@ -42,11 +47,15 @@ std::optional<std::vector<std::uint8_t>>
 encode_command(std::uint8_t pdu_session_id,
                std::uint8_t pti,
                const std::vector<smf::nas5gsm::QosRule>& rules,
-               const std::vector<smf::nas5gsm::QosFlowDescription>& descriptions);
+               const std::vector<smf::nas5gsm::QosFlowDescription>& descriptions,
+               const std::vector<std::uint8_t>& deleted_rule_ids = {},
+               const std::vector<std::uint8_t>& deleted_qfis = {});
 
-// The PDU Session Resource Modify Request Transfer adding `flows`; empty on an encoding failure.
+// The PDU Session Resource Modify Request Transfer adding `flows` and releasing `released_qfis`;
+// empty when there is neither, and on an encoding failure.
 std::vector<std::uint8_t>
-encode_modify_request_transfer(const std::vector<smf::n2::QosFlowSetup>& flows);
+encode_modify_request_transfer(const std::vector<smf::n2::QosFlowSetup>& flows,
+                               const std::vector<std::uint8_t>& released_qfis = {});
 
 struct UeAnswer {
     std::uint8_t pdu_session_id = 0;
@@ -57,22 +66,34 @@ struct UeAnswer {
 // std::nullopt when the bytes are not a 5GSM Modification Complete or Command Reject.
 std::optional<UeAnswer> decode_ue_answer(const std::vector<std::uint8_t>& bytes);
 
-// What one PCF UpdateNotify adds to a session: the PCC rules not already installed, numbered after
-// the session's existing SDF flows (PDR/QER/URR ids and the QoS rule id follow the flow's position,
-// pcc_flows.hpp) with QFIs that collide with neither the default flow's nor an existing flow's.
-// `candidates` is pcc::sdf_flows_from() over the notification's decision, numbered from zero.
+// What one PCF UpdateNotify changes on a session. Added: the PCC rules not already installed, each
+// at the lowest free position (pcc::flow_index) with a QFI that collides with neither the default
+// flow's nor another flow's. Released: the flows whose PCC rules are gone.
 struct Plan {
     std::vector<smf::pcc::SdfFlow> added;
-    std::size_t first_index = 0; // the position of added[0] among all the session's SDF flows
+    std::vector<smf::pcc::SdfFlow> released;
     std::vector<std::uint8_t> n1_command;
     std::vector<std::uint8_t> n2_transfer;
+    bool empty() const { return added.empty() && released.empty(); }
 };
-// An empty `added` when every candidate is already installed; an error when the session would
-// exceed pcc::kMaxFlows, runs out of QFIs, or a message cannot be encoded.
-tl::expected<Plan, std::string> plan_added_flows(const std::vector<smf::pcc::SdfFlow>& existing,
-                                                 std::vector<smf::pcc::SdfFlow> candidates,
-                                                 std::uint8_t default_qfi,
-                                                 std::uint8_t pdu_session_id);
+// `existing` are the flows that stay, `released` the ones that end; a released flow's ids and QFI
+// are not given to an added flow in the same message. `candidates` is pcc::sdf_flows_from() over
+// the notification's decision, numbered from zero. No messages when nothing changes; an error when
+// the session would exceed pcc::kMaxFlows, runs out of QFIs, or a message cannot be encoded.
+tl::expected<Plan, std::string> plan_modification(const std::vector<smf::pcc::SdfFlow>& existing,
+                                                  std::vector<smf::pcc::SdfFlow> released,
+                                                  std::vector<smf::pcc::SdfFlow> candidates,
+                                                  std::uint8_t default_qfi,
+                                                  std::uint8_t pdu_session_id);
+
+// ADR-0837: the N4 Session Modification IEs (TS 29.244 7.5.4.6, 7.5.4.8, 7.5.4.9) that take flows
+// away: Remove PDR for each SDF PDR the flow has (`downlink_installed`: the flows from session
+// establishment get theirs with the first downlink FAR), Remove URR when it has one (the rule of
+// n4_modification_ies), Remove QER.
+std::vector<std::uint8_t>
+n4_removal_ies(const std::vector<smf::pcc::SdfFlow>& flows,
+               bool downlink_installed,
+               const std::map<std::int64_t, std::uint64_t>& granted_octets);
 
 // TS 23.502 4.3.3.2 step 8's N4 Session Modification IEs (TS 29.244 7.5.4) for the flows the AN
 // accepted. Per flow: a Create PDR downlink (Source Interface Core, UE address as destination, SDF
