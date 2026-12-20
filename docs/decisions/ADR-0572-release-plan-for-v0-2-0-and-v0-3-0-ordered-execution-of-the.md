@@ -433,3 +433,7 @@ P-CSCF follow.
 
 Update 2026-12-20: ADR-0825 -- I-CSCF, a new NF `nfs/icscf`: routes registrations and incoming calls
 to the S-CSCF the HSS names or the I-CSCF selects. The P-CSCF is next.
+
+Update 2026-12-20: ADR-0831 -- P-CSCF, a new NF `nfs/pcscf`: registration and deregistration of phones
+with IMS AKA and IPsec. With it a phone registers through all three CSCFs against the HSS. Calls and
+the registration-state subscription follow.

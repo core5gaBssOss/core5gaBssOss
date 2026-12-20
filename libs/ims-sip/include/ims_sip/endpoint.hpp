@@ -3,12 +3,26 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <resip/stack/SipMessage.hxx>
 #include <resip/stack/Uri.hxx>
 #include <string>
 #include <vector>
 
 namespace ims_sip {
+
+// The protected ports of a P-CSCF (TS 33.203 7.1), beside its unprotected port. Requests arrive at
+// `server`. Over TCP the answer takes the same connection; over UDP it leaves from the client port
+// of the security associations that protected the request and goes to the port in the UE's Via, so
+// an "rport" there is dropped (TS 24.229 5.2.2.2 item 3d).
+struct ProtectedPorts {
+    std::uint16_t server = 0;
+    std::vector<std::uint16_t> clients;
+    // Called on the stack's thread with the source of a UDP request. nullopt: it has no security
+    // association and is dropped.
+    std::function<std::optional<std::uint16_t>(const std::string& ip, std::uint16_t port)>
+        client_for;
+};
 
 struct EndpointConfig {
     std::string name;    // shown in logs
@@ -19,7 +33,15 @@ struct EndpointConfig {
     // Messages waiting for the handler. Above 80 % the stack itself answers new requests with 503
     // and a Retry-After, so a slow handler cannot grow the queue without limit.
     std::uint32_t max_queued_messages = 10'000;
+    std::optional<ProtectedPorts> protected_ports = std::nullopt;
 };
+
+struct Source { // of a received message
+    std::string ip;
+    std::uint16_t port = 0;
+    std::uint16_t local_port = 0; // where it arrived
+};
+Source source_of(const resip::SipMessage& message);
 
 // One SIP listening point with its RFC 3261 transaction layer. reSIProcate runs on one thread, the
 // handler on a second one, in order of arrival; it must hand slow work (SBI calls) elsewhere.

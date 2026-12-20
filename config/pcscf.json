@@ -1,0 +1,56 @@
+{
+  "advertised_ipv4": "127.0.0.1",
+  "metrics_bind_address": "0.0.0.0:9503",
+  "nrf_base_url": "https://127.0.0.1:7777",
+  "gm_address": "auto",
+  "gm_port": 5060,
+  "gm_protected_server_port": 5062,
+  "gm_protected_client_ports": [
+    5063,
+    5064,
+    5065,
+    5066
+  ],
+  "ipsec": "kernel",
+  "ipsec_algorithms": [
+    {
+      "alg": "null",
+      "ealg": "aes-gcm-us"
+    },
+    {
+      "alg": "hmac-sha2-256-128",
+      "ealg": "null"
+    },
+    {
+      "alg": "aes-gmac-us",
+      "ealg": "null"
+    },
+    {
+      "alg": "null",
+      "ealg": "aes-gcm"
+    },
+    {
+      "alg": "hmac-sha-1-96",
+      "ealg": "aes-cbc"
+    },
+    {
+      "alg": "hmac-sha-1-96",
+      "ealg": "null"
+    }
+  ],
+  "reg_await_auth_seconds": 240,
+  "max_security_association_sets": 100000,
+  "sip_core_bind_address": "0.0.0.0",
+  "sip_core_port": 6062,
+  "sip_core_uri": "sip:127.0.0.1:6062",
+  "sip_trusted_networks": [
+    "127.0.0.0/8"
+  ],
+  "sip_max_transactions": 100000,
+  "visited_network_id": "ims.mnc070.mcc999.3gppnetwork.org",
+  "network_ioi": "ims.mnc070.mcc999.3gppnetwork.org",
+  "icscfs": [
+    "sip:127.0.0.1:6061;transport=tcp"
+  ],
+  "icscf_response_timeout_ms": 8000
+}

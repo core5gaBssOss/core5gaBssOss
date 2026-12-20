@@ -707,7 +707,8 @@
   "ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md",
   "ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md",
   "ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md",
-  "ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md"
+  "ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md",
+  "ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md"
  ],
  "split_commit": "0530e4f"
 }
