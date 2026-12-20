@@ -240,7 +240,7 @@ InterconnectAgreementStore::InterconnectAgreementStore(std::string resource_url,
 
 std::string InterconnectAgreementStore::create(InterconnectAgreement agreement) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     const auto id = txn.exec("SELECT nextval('subscriber_mgmt.agreement_id_seq')::text AS id")
                         .one_row()["id"]
                         .as<std::string>();
@@ -361,7 +361,7 @@ std::string InterconnectAgreementStore::create(InterconnectAgreement agreement) 
 
 std::optional<InterconnectAgreement> InterconnectAgreementStore::get(const std::string& id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     auto all = load_agreements(txn, id);
     if (all.empty()) {
         return std::nullopt;
@@ -371,7 +371,7 @@ std::optional<InterconnectAgreement> InterconnectAgreementStore::get(const std::
 
 std::vector<InterconnectAgreement> InterconnectAgreementStore::list() {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     return load_agreements(txn, std::nullopt);
 }
 
@@ -379,7 +379,7 @@ RoamingCdrFileStore::RoamingCdrFileStore(const std::string& conninfo) : conn_(co
 
 std::string RoamingCdrFileStore::create(RoamingCdrFile file) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     const auto id = txn.exec("SELECT nextval('roaming.roaming_cdr_file_id_seq')::text AS id")
                         .one_row()["id"]
                         .as<std::string>();
@@ -399,7 +399,7 @@ std::string RoamingCdrFileStore::create(RoamingCdrFile file) {
 
 std::optional<RoamingCdrFile> RoamingCdrFileStore::get(const std::string& id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     const auto result = txn.exec("SELECT id, agreement_id, format, raw_payload FROM "
                                  "roaming.roaming_cdr_file WHERE id = $1",
                                  pqxx::params{id});

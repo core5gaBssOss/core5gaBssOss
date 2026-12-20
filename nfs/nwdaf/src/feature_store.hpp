@@ -35,7 +35,8 @@ public:
     FeatureStore(const FeatureStore&) = delete;
     FeatureStore& operator=(const FeatureStore&) = delete;
 
-    bool connected() const { return conn_ != nullptr; }
+    // Connects again if the connection was lost (ADR-0829). Not thread-safe, like the reads.
+    bool connected();
 
     // Every subscriber-day row for `date` (YYYY-MM-DD), bounded by max_rows; empty for a day with
     // no rows, which is a real state. A query error is returned, not thrown (REVIEW-5ae0ef1
@@ -47,6 +48,12 @@ public:
     std::expected<std::string, std::string> latest_date();
 
 private:
+    void connect();
+    // Runs a read; once more on a new connection if the old one was lost.
+    bool query(const std::string& sql);
+    void close_if_lost();
+
+    FeatureStoreOptions options_;
     MYSQL* conn_ = nullptr;
     std::int64_t max_rows_;
 };
