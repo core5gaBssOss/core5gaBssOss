@@ -913,21 +913,24 @@ target_compile_definitions(icscf_integration_tests PRIVATE
 gtest_discover_tests(icscf_integration_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0831, ADR-0835: the P-CSCF (TS 24.229 5.2, TS 33.203 7). pcscf_register_tests has no processes and no
-# kernel; pcscf_integration_tests runs nrf + hss + scscf + icscf + pcscf with ipsec "off", and
+# kernel; pcscf_integration_tests runs nrf + hss + scscf + icscf + pcscf (+ bsf + pcf for the QoS of
+# calls, ADR-0838) with ipsec "off", and
 # run_pcscf_ipsec.sh runs the same test with the kernel's IPsec between two containers.
-add_executable(pcscf_register_tests test_pcscf_register.cpp test_pcscf_calls.cpp)
+add_executable(pcscf_register_tests test_pcscf_register.cpp test_pcscf_calls.cpp test_pcscf_media.cpp)
 target_link_libraries(pcscf_register_tests PRIVATE pcscf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
 
 add_executable(pcscf_integration_tests test_pcscf.cpp)
-target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core GTest::gtest GTest::gtest_main)
-add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf)
+target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf)
 target_compile_definitions(pcscf_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     HSS_PATH="$<TARGET_FILE:hss>"
     SCSCF_PATH="$<TARGET_FILE:scscf>"
     ICSCF_PATH="$<TARGET_FILE:icscf>"
     PCSCF_PATH="$<TARGET_FILE:pcscf>"
+    BSF_PATH="$<TARGET_FILE:bsf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
 gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)

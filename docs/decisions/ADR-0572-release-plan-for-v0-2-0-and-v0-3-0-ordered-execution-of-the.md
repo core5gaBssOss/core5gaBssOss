@@ -457,3 +457,4 @@ Update 2026-12-20: ADR-0837 -- the UPF removes a single service data flow and re
 Update 2026-12-20: ADR-0837, second part -- the SMF ends the flow of a removed PCC rule at the UPF, the UE and the radio and charges its last usage.
 
 Update 2026-12-20: ADR-0837, third part -- the PCF changes and removes a call's PCC rules with its AF session. The P-CSCF's N5 client is next.
+Update 2026-12-21: ADR-0838 -- the P-CSCF asks the PCF for the QoS of each call over N5 and releases a call that loses it: step 2 of voice (QoS for calls). Next: voice charging (step 3).

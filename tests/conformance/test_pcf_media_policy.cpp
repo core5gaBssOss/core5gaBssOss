@@ -129,6 +129,15 @@ TEST(PcfMediaPolicy, AnUplinkWrittenFilterIsFlippedToTheDownlinkForm) {
               "permit out 17 from any to assigned");
 }
 
+TEST(PcfMediaPolicy, TheDirectionWordDecidesWhenBothEndsHaveOneAddress) {
+    EXPECT_EQ(pcf::media_policy::normalize_flow_description(
+                  "permit out 17 from 127.0.0.1 to 127.0.0.1 50000", "127.0.0.1"),
+              "permit out 17 from 127.0.0.1 to assigned 50000");
+    EXPECT_EQ(pcf::media_policy::normalize_flow_description(
+                  "permit in 17 from 127.0.0.1 to 127.0.0.1 52000", "127.0.0.1"),
+              "permit out 17 from 127.0.0.1 52000 to assigned");
+}
+
 TEST(PcfMediaPolicy, OnlyTheUeEndIsRewritten) {
     EXPECT_EQ(pcf::media_policy::normalize_flow_description(
                   "permit out 17 from 192.0.2.10 to 10.45.0.70", "10.45.0.7"),

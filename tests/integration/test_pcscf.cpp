@@ -1,5 +1,7 @@
 // ADR-0831, ADR-0835: a phone registers, registers again and leaves, and two phones call each
-// other, through real pcscf, icscf, scscf, hss and nrf processes, over UDP and TCP.
+// other, through real pcscf, icscf, scscf, hss and nrf processes, over UDP and TCP. ADR-0838: a
+// call gets its QoS flows from a real PCF, found through a real BSF, and is released with the PDU
+// session; a scripted SMF takes the PCF's policy updates.
 //
 // Here the P-CSCF runs with ipsec "off": IPsec needs CAP_NET_ADMIN and two network stacks. With
 // PCSCF_TEST_GM_ADDRESS and PCSCF_TEST_UE_ADDRESS set, the test starts no process, talks to a
@@ -7,15 +9,22 @@
 // (tests/integration/run_pcscf_ipsec.sh).
 
 #include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
 
+#include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <resip/stack/GenericContents.hxx>
+#include <set>
+#include <thread>
 
 #include "pcscf_test_ue.hpp"
 #include "spawn_guard.hpp"
+#include "test_tokens.hpp"
 
 #include <gtest/gtest.h>
 
@@ -39,7 +48,8 @@ constexpr std::uint16_t kGmPort = 5060;
 
 class Network { // the IMS core, unless it runs elsewhere
 public:
-    Network() {
+    // `qos`: with a BSF and a PCF.
+    explicit Network(bool qos = false) {
         if (kRemote) {
             return;
         }
@@ -49,12 +59,17 @@ public:
         config["ipsec"] = "off";
         std::ofstream(path) << config.dump();
         setenv("PCSCF_CONFIG_FILE", path.c_str(), 1);
-        for (const auto* program : {NRF_PATH, HSS_PATH, SCSCF_PATH, ICSCF_PATH, PCSCF_PATH}) {
+        std::vector<const char*> programs{NRF_PATH, HSS_PATH, SCSCF_PATH, ICSCF_PATH, PCSCF_PATH};
+        std::vector<std::uint16_t> ports{7777, 7828, 6060, 6061, 6062, 5060, 7831};
+        if (qos) {
+            programs.insert(programs.end(), {BSF_PATH, PCF_PATH});
+            ports.insert(ports.end(), {7789, 7783});
+        }
+        for (const auto* program : programs) {
             processes_.push_back(std::make_unique<nf_test::SpawnedProcess>(program));
         }
         unsetenv("PCSCF_CONFIG_FILE");
-        for (const std::uint16_t port :
-             std::array<std::uint16_t, 6>{7777, 7828, 6060, 6061, 6062, 5060}) {
+        for (const auto port : ports) {
             EXPECT_TRUE(nf_test::wait_tcp_listening(port)) << port;
         }
     }
@@ -64,36 +79,39 @@ private:
 };
 
 class Phone {
+    std::string ue_; // first: the others use it
+
 public:
     // `ports`: the first of the phone's own; two phones here differ in that and in their user.
     Phone(bool tcp,
           const Algorithms& algorithms,
           std::uint16_t ports = 7100,
-          const std::string& user = "999700000000101")
-        : tcp_(tcp), algorithms_(algorithms), base_(ports),
+          const std::string& user = "999700000000101",
+          const std::string& ue = kUe)
+        : ue_(ue), tcp_(tcp), algorithms_(algorithms), base_(ports),
           server_port_(static_cast<std::uint16_t>(ports + 50)) {
         state_.impi = user + "@" + scscf_test::kDomain;
         state_.impu = "sip:" + state_.impi;
         state_.call_id = "register-" + user;
-        state_.contact = "sip:ue@" + kUe + ":" + std::to_string(server_port_);
+        state_.contact = "sip:ue@" + ue_ + ":" + std::to_string(server_port_);
         if (kRemote) {
             std::vector<std::uint16_t> all{server_port_};
             for (int i = 0; i < 4; ++i) {
                 all.push_back(static_cast<std::uint16_t>(base_ + i));
             }
-            ipsec_ = make_kernel_ipsec(kUe, all);
+            ipsec_ = make_kernel_ipsec(ue_, all);
         }
         if (!tcp) {
-            server_ = std::make_unique<Socket>(kUe, server_port_, false);
+            server_ = std::make_unique<Socket>(ue_, server_port_, false);
         }
     }
 
     // The challenge to an unprotected REGISTER; nullptr if there is none.
     Message challenge() {
         fresh_ports();
-        Socket plain(kUe, 0, tcp_);
+        Socket plain(ue_, 0, tcp_);
         auto m = state_.request("");
-        dress(*m, kUe, 5060, list(), tcp_);
+        dress(*m, ue_, 5060, list(), tcp_);
         m->header(resip::h_Vias).front().param(resip::p_rport);
         if (!plain.send(encoded(*m), kGm, kGmPort)) {
             return nullptr;
@@ -107,7 +125,7 @@ public:
         const auto through = pcscf_;
         fresh_ports();
         auto m = state_.request("");
-        dress(*m, kUe, server_port_, list(), tcp_);
+        dress(*m, ue_, server_port_, list(), tcp_);
         return exchange(*connection, *m, through);
     }
     // Sets up the associations of a challenge, then answers it over them.
@@ -124,11 +142,11 @@ public:
         }
         auto m = state_.answer(
             challenge, {secrets.res.begin(), secrets.res.end()}, secrets.ik, secrets.ck);
-        dress(*m, kUe, server_port_, list(), tcp_);
+        dress(*m, ue_, server_port_, list(), tcp_);
         for (const auto& server : challenge.header(resip::h_SecurityServers)) {
             m->header(resip::h_SecurityVerifies).push_back(server);
         }
-        auto fresh = std::make_unique<Socket>(kUe, ports_.port_client, tcp_);
+        auto fresh = std::make_unique<Socket>(ue_, ports_.port_client, tcp_);
         auto result = exchange(*fresh, *m, agreed->ue);
         current_ = std::move(fresh);
         pcscf_ = agreed->ue;
@@ -136,9 +154,9 @@ public:
     }
     // Sends to the protected port from a port without associations. True if anything comes back.
     bool answered_without_association() {
-        Socket other(kUe, 7200, false);
+        Socket other(ue_, 7200, false);
         auto m = state_.request("");
-        dress(*m, kUe, 7200, list());
+        dress(*m, ue_, 7200, list());
         other.send(encoded(*m), kGm, 5062);
         return other.receive(2s).has_value();
     }
@@ -213,8 +231,12 @@ public:
     void send(const resip::SipMessage& m) {
         EXPECT_TRUE(current_->send(encoded(m), kGm, pcscf_.port_server));
     }
-    void reply(const resip::SipMessage& request, int status) {
+    void reply(const resip::SipMessage& request, int status, const std::string& sdp = "") {
         const Message m(resip::Helper::makeResponse(request, status));
+        if (!sdp.empty()) {
+            m->setContents(std::make_unique<resip::GenericContents>(
+                resip::Data(sdp), resip::Mime("application", "sdp")));
+        }
         if (request.method() == resip::INVITE) {
             m->header(resip::h_To).param(resip::p_tag) = "callee";
             m->remove(resip::h_Contacts);
@@ -226,7 +248,8 @@ public:
     }
     // The next request of this method, or final or ringing answer with this code; what is repeated
     // or provisional meanwhile is passed over.
-    Message wait_for(resip::MethodTypes method, int status = 0) {
+    // `must`: a failure if nothing comes.
+    Message wait_for(resip::MethodTypes method, int status = 0, bool must = true) {
         const auto end = std::chrono::steady_clock::now() + 10s;
         while (std::chrono::steady_clock::now() < end) {
             auto got = server_->receive(1s);
@@ -241,6 +264,9 @@ public:
                 return std::move(got->message);
             }
         }
+        if (!must) {
+            return nullptr;
+        }
         ADD_FAILURE() << user() << " never got " << resip::getMethodName(method) << ' ' << status;
         return nullptr;
     }
@@ -249,7 +275,7 @@ private:
     void finish(resip::SipMessage& m) {
         resip::Via via;
         via.transport() = "UDP";
-        via.sentHost() = resip::Data(kUe);
+        via.sentHost() = resip::Data(ue_);
         via.sentPort() = server_port_;
         static_cast<void>(via.param(resip::p_branch).getTransactionId());
         m.header(resip::h_Vias).push_back(via);
@@ -287,8 +313,8 @@ private:
             const auto from = from_server ? sender.port_server : sender.port_client;
             const auto to = from_server ? receiver.port_client : receiver.port_server;
             EXPECT_TRUE(
-                ipsec_->add({.from = {.ip = to_us ? kGm : kUe, .port = from},
-                             .to = {.ip = to_us ? kUe : kGm, .port = to},
+                ipsec_->add({.from = {.ip = to_us ? kGm : ue_, .port = from},
+                             .to = {.ip = to_us ? ue_ : kGm, .port = to},
                              .spi = from_server ? receiver.spi_client : receiver.spi_server,
                              .inbound = to_us,
                              .algorithms = algorithms_,
@@ -484,6 +510,189 @@ TEST(PcscfCall, TwoPhonesCallEachOther) {
             return alice.wait_for(resip::MESSAGE, 403) != nullptr;
         };
         EXPECT_TRUE(refused());
+    }
+}
+
+std::string audio(const std::string& address, int port) {
+    return "v=0\r\no=- 1 1 IN IP4 " + address + "\r\ns=-\r\nc=IN IP4 " + address +
+           "\r\nt=0 0\r\nm=audio " + std::to_string(port) +
+           " RTP/AVP 96\r\na=rtpmap:96 AMR-WB/16000\r\n";
+}
+
+// The SMF's part of N7: it takes the PCF's policy updates.
+class ScriptedSmf {
+public:
+    ScriptedSmf()
+        : server_(ioc_,
+                  "127.0.0.1",
+                  7779,
+                  sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                             .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                             .ca_path = CERTS_DIR "/ca/ca.crt",
+                                             .verify = {}}) {
+        server_.add_route("POST", "/policy/update", [this](const sbi_core::http2::Request& req) {
+            const std::scoped_lock lock(mutex_);
+            updates_.push_back(json::parse(req.body).at("smPolicyDecision"));
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+        server_.start();
+        thread_ = std::jthread([this] { ioc_.run(); });
+    }
+    ~ScriptedSmf() { ioc_.stop(); }
+    ScriptedSmf(const ScriptedSmf&) = delete;
+    ScriptedSmf& operator=(const ScriptedSmf&) = delete;
+
+    // The PCC rules of the updates so far, null for those taken away.
+    json rules() const {
+        const std::scoped_lock lock(mutex_);
+        json out = json::object();
+        for (const auto& update : updates_) {
+            for (const auto& [id, rule] : update.value("pccRules", json::object()).items()) {
+                out[id] = rule;
+            }
+        }
+        return out;
+    }
+    std::size_t updates() const {
+        const std::scoped_lock lock(mutex_);
+        return updates_.size();
+    }
+
+private:
+    boost::asio::io_context ioc_;
+    sbi_core::http2::Server server_;
+    mutable std::mutex mutex_;
+    std::vector<json> updates_;
+    std::jthread thread_;
+};
+
+TEST(PcscfCall, ACallGetsItsQosFlowsAndIsReleasedWithThePduSession) {
+    if (kRemote) {
+        GTEST_SKIP() << "needs a PCF and a BSF of its own";
+    }
+    const ScriptedSmf smf;
+    const Network network(true);
+    const Algorithms gcm{.integrity = "null", .encryption = "aes-gcm-us"};
+    Phone alice(false, gcm);
+    Phone bob(false, gcm, 7300, "999700000000102", "127.0.0.2");
+    ASSERT_NO_FATAL_FAILURE(alice.enroll());
+    ASSERT_NO_FATAL_FAILURE(bob.enroll());
+
+    // Alice's IMS PDU session. Bob has none: the BSF knows no PCF for him, and his leg of the call
+    // goes on without a QoS flow of its own ("call_without_qos").
+    sbi_core::http2::Client client(
+        sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                   .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                   .ca_path = CERTS_DIR "/ca/ca.crt"});
+    sbi_core::http2::ClientRequest token;
+    token.method = "POST";
+    token.url = "https://127.0.0.1:7777/oauth2/token";
+    token.headers.emplace("content-type", "application/x-www-form-urlencoded");
+    token.body =
+        "grant_type=client_credentials&nfInstanceId=" + std::string(nf_test::kTestAfInstanceId) +
+        "&scope=npcf-smpolicycontrol&targetNfType=PCF";
+    const auto granted = nf_test::send_token_request(token);
+    ASSERT_TRUE(granted && granted->status == 200);
+    sbi_core::http2::ClientRequest create;
+    create.method = "POST";
+    create.url = "https://127.0.0.1:7783/npcf-smpolicycontrol/v1/sm-policies";
+    create.headers.emplace("content-type", "application/json");
+    create.headers.emplace("authorization",
+                           "Bearer " +
+                               json::parse(granted->body).at("access_token").get<std::string>());
+    create.body = json{
+        {"supi", "imsi-999700000000101"},
+        {"pduSessionId", 5},
+        {"pduSessionType", "IPV4"},
+        {"dnn", "ims"},
+        {"notificationUri", "https://127.0.0.1:7779/policy"},
+        {"sliceInfo", {{"sst", 1}}},
+        {"ipv4Address",
+         kUe}}.dump();
+    const auto policy = client.send(create);
+    ASSERT_TRUE(policy && policy->status == 201) << (policy ? policy->body : policy.error());
+
+    const auto invite = alice.request(resip::INVITE, bob.user());
+    invite->setContents(std::make_unique<resip::GenericContents>(
+        resip::Data(audio(kUe, 50000)), resip::Mime("application", "sdp")));
+    alice.send(*invite);
+    const auto ringing = bob.wait_for(resip::INVITE);
+    ASSERT_TRUE(ringing);
+    bob.reply(*ringing, 200, audio("127.0.0.2", 52000));
+    const auto ok = alice.wait_for(resip::INVITE, 200);
+    ASSERT_TRUE(ok);
+    auto ack = alice.later(resip::ACK, *invite, *ok, true);
+    ack->header(resip::h_CSeq).sequence() = invite->header(resip::h_CSeq).sequence();
+    alice.send(*ack);
+
+    // Alice's leg asks; the PCF gives the PDU session a rule for the call.
+    const auto active = [&] {
+        std::vector<json> out;
+        for (const auto& [id, rule] : smf.rules().items()) {
+            if (!rule.is_null() && id.starts_with("af-")) {
+                out.push_back(rule);
+            }
+        }
+        return out;
+    };
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return active().size() == 1; }, 10s))
+        << smf.rules().dump(1);
+    std::set<std::string> filters;
+    for (const auto& info : active().front().at("flowInfos")) {
+        filters.insert(info.at("flowDescription").get<std::string>());
+    }
+    EXPECT_EQ(filters,
+              (std::set<std::string>{"permit out 17 from 127.0.0.2 to assigned 50000",
+                                     "permit out 17 from 127.0.0.2 52000 to assigned",
+                                     "permit out 17 from 127.0.0.2 to assigned 50001",
+                                     "permit out 17 from 127.0.0.2 52001 to assigned"}))
+        << "RTP and RTCP, each way";
+
+    // Alice's PDU session ends: the PCF asks the P-CSCF to end the application session, which
+    // releases the call towards Bob (TS 24.229 5.2.8.1.2); Alice cannot be reached.
+    sbi_core::http2::ClientRequest remove;
+    remove.method = "POST";
+    remove.url = "https://127.0.0.1:7783" +
+                 policy->headers.find("location")
+                     ->second.substr(
+                         policy->headers.find("location")->second.find("/npcf-smpolicycontrol")) +
+                 "/delete";
+    remove.headers = create.headers;
+    remove.body = "{}";
+    const auto removed = client.send(remove);
+    ASSERT_TRUE(removed && removed->status == 204) << (removed ? removed->body : removed.error());
+    const auto bye = bob.wait_for(resip::BYE);
+    ASSERT_TRUE(bye);
+    EXPECT_EQ(bye->header(resip::h_Reasons).front().param(resip::p_cause), 503U);
+    bob.reply(*bye, 200);
+    EXPECT_FALSE(alice.wait_for(resip::BYE, 0, false));
+    // Both application sessions are deleted at the PCF (TS 29.514 4.2.5.3).
+    token.body =
+        "grant_type=client_credentials&nfInstanceId=" + std::string(nf_test::kTestAfInstanceId) +
+        "&scope=npcf-policyauthorization&targetNfType=PCF";
+    const auto af = nf_test::send_token_request(token);
+    ASSERT_TRUE(af && af->status == 200);
+    for (const auto& [id, rule] : smf.rules().items()) {
+        if (!id.starts_with("af-")) {
+            continue;
+        }
+        const auto session = id.substr(3, id.rfind('-') - 3);
+        EXPECT_TRUE(nf_test::wait_until_ready(
+            [&] {
+                sbi_core::http2::ClientRequest probe;
+                probe.method = "GET";
+                probe.url =
+                    "https://127.0.0.1:7783/npcf-policyauthorization/v1/app-sessions/" + session;
+                probe.headers.emplace(
+                    "authorization",
+                    "Bearer " + json::parse(af->body).at("access_token").get<std::string>());
+                const auto r = client.send(probe);
+                return r && r->status == 404;
+            },
+            5s))
+            << session;
     }
 }
 

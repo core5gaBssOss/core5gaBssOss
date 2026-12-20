@@ -26,6 +26,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **SMF: a voice flow can end before the PDU session** (ADR-0837). When the PCF removes a PCC rule, the SMF takes
   the flow off the UPF, the phone and the radio, and charges its last usage. Usage reports of a flow added
   to a running session are no longer discarded.
+- **P-CSCF: calls get their own voice QoS flow** ([ADR-0838](docs/decisions/ADR-0838-the-p-cscf-asks-the-pcf-for-the-qos-of-each-call-over-n5.md)).
+  The P-CSCF reads the media both ends agreed on, finds the phone's PCF through the BSF and asks it for
+  the call's QoS (N5); a call whose QoS is refused or lost is released. The call does not wait for its
+  flow. New settings `port`, `self_base_url`, `bsf_base_url`, `ims_dnn`, `policy_worker_threads`,
+  `call_without_qos`; the P-CSCF now listens on 7831 for the PCF.
 - **PCF: the rules of an AF session follow it** (ADR-0837). Changing or deleting the AF session of a call now
   changes or removes its PCC rules at the SMF, and two calls never share a precedence.
 - **Register of every reference point from N0 to N100** ([ADR-0834](docs/decisions/ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md)):

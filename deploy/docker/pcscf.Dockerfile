@@ -83,6 +83,6 @@ WORKDIR /build
 COPY --from=builder /build/build/nfs/pcscf/pcscf /build/pcscf
 
 # IPsec towards the UEs is set up in the kernel: the container needs CAP_NET_ADMIN (ADR-0831).
-EXPOSE 5060/tcp 5060/udp 5062/tcp 5062/udp 5063-5066/udp 6062/tcp 6062/udp 9503/tcp
+EXPOSE 7831/tcp 5060/tcp 5060/udp 5062/tcp 5062/udp 5063-5066/udp 6062/tcp 6062/udp 9503/tcp
 
 ENTRYPOINT ["/build/pcscf"]

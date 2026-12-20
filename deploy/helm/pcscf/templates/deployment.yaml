@@ -33,6 +33,9 @@ spec:
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           ports:
+            - name: sbi # the PCF's N5 termination requests (ADR-0838)
+              containerPort: 7831
+              protocol: TCP
             - name: gm-udp
               containerPort: 5060
               protocol: UDP

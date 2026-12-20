@@ -511,6 +511,8 @@ services:
         condition: service_started
       icscf:
         condition: service_started
+      bsf:
+        condition: service_started
     cap_add:
       - NET_ADMIN
     volumes:
@@ -520,6 +522,7 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
+      - "7831:7831"   # the PCF's N5 termination requests (TLS 1.3 + mTLS, ADR-0838)
       - "6062:6062/udp"   # SIP (Mw)
       - "6062:6062/tcp"
       - "9503:9503"   # Prometheus /metrics

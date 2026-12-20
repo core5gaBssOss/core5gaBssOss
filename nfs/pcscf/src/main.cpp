@@ -6,7 +6,9 @@
 // H and I for the security associations (associations.hpp, ipsec.hpp).
 //
 // Listening points, SIP over UDP and TCP: Gm (an unprotected port, and the protected ones) and Mw.
-// It offers no SBI service; it registers with the NRF as NFType PCSCF (TS 29.510).
+// Calls get their QoS flow from the PCF (media_policy.hpp, ADR-0838).
+// It offers no SBI service but takes the PCF's termination requests (N5); it registers with the NRF
+// as NFType PCSCF (TS 29.510).
 //
 // DISCLOSED, not hidden:
 //   * `ipsec` "off" keeps the whole procedure but protects nothing: whoever can send from the
@@ -17,12 +19,15 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
+#include "sbi_core/json_body.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
+#include "sbi_core/problem_details.hpp"
 #include "sbi_core/uuid.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -42,12 +47,14 @@
 #include <utility>
 #include <vector>
 
+#include "TS26510_CommonData_grp.hpp" // TerminationInfo of TS 29.514, deduplicated there
 #include "associations.hpp"
 #include "call_proxy.hpp"
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
 #include "ims_sip/trusted_networks.hpp"
 #include "ipsec.hpp"
+#include "media_policy.hpp"
 #include "nf_config/nf_config.hpp"
 #include "reg_watch.hpp"
 #include "register_proxy.hpp"
@@ -63,6 +70,10 @@ namespace http2 = sbi_core::http2;
 #ifndef CONFIG_DIR
 #error "CONFIG_DIR must be defined by CMake (see nfs/pcscf/CMakeLists.txt)"
 #endif
+
+// Where the PCF ends the QoS of a call: "{notifUri}/terminate" of TS 29.514 5.5.4; notifUri is this
+// and the call's name.
+constexpr const char* kPolicyCallback = "/callbacks/media-policy";
 
 http2::TlsConfig pcscf_tls() {
     return http2::TlsConfig{
@@ -252,6 +263,20 @@ int main() {
     if (gm_address == "auto") {
         gm_address = profile_ipv4;
     }
+    const auto sbi_bind = nf_config::require<std::string>(config, "sbi_bind_address");
+    const auto sbi_port = nf_config::require<std::uint16_t>(config, "port", "PCSCF_PORT");
+    const pcscf::PolicyConfig policy_config{
+        .bsf_base = nf_config::require<std::string>(config, "bsf_base_url", "PCSCF_BSF_BASE_URL"),
+        .dnn = nf_config::require<std::string>(config, "ims_dnn"),
+        .callback_base =
+            nf_config::require<std::string>(config, "self_base_url", "PCSCF_SELF_BASE_URL") +
+            kPolicyCallback,
+        .workers = nf_config::require<std::size_t>(config, "policy_worker_threads"),
+        .max_sessions = nf_config::require<std::size_t>(config, "max_dialogs"),
+        .call_without_qos = nf_config::require<bool>(config, "call_without_qos")};
+    if (policy_config.workers == 0) {
+        nf_config::fatal("pcscf: policy_worker_threads must not be 0");
+    }
     const auto gm_port = nf_config::require<std::uint16_t>(config, "gm_port", "PCSCF_GM_PORT");
     const auto server_port = nf_config::require<std::uint16_t>(config, "gm_protected_server_port");
     const auto client_ports =
@@ -285,6 +310,14 @@ int main() {
     auto dialogs = meter->CreateInt64UpDownCounter(
         "pcscf_dialogs", "SIP dialogs (calls and subscriptions) with a UE");
 
+    auto policy_requests = meter->CreateUInt64Counter(
+        "pcscf_policy_requests_total",
+        "Requests to the BSF and the PCF for the QoS of calls, by operation and status (0: none)");
+    auto policy_sessions = meter->CreateInt64UpDownCounter(
+        "pcscf_policy_sessions", "Calls with an application session at a PCF");
+    auto policy_releases = meter->CreateUInt64Counter(
+        "pcscf_calls_released_total", "Calls ended here because their QoS was refused or lost");
+
     const std::string instance_id = sbi_core::generate_uuid_v4();
     spdlog::info("pcscf: starting, nfInstanceId={}", instance_id);
 
@@ -317,6 +350,18 @@ int main() {
     };
     pcscf::RegisterProxy proxy(std::move(register_config), associations, sender, count);
     pcscf::CallProxy calls(call_config, proxy, sender, count);
+    pcscf::PolicyClient policy(
+        policy_config,
+        pcscf_tls(),
+        [&](const std::string& call, const pcscf::PolicyClient::Loss& loss) {
+            if (calls.release(call, loss.cause, loss.ue_reachable)) {
+                policy_releases->Add(1, {{"cause", loss.cause}});
+            }
+        },
+        [&](const char* operation, long status) {
+            policy_requests->Add(1, {{"operation", operation}, {"status", std::to_string(status)}});
+        });
+    calls.use(policy);
     pcscf::RegWatch watch(watch_config, proxy, sender);
     proxy.on_registered(
         [&](const std::string& impi,
@@ -374,6 +419,7 @@ int main() {
         std::int64_t shown_registrations = 0;
         std::int64_t shown_sets = 0;
         std::int64_t shown_dialogs = 0;
+        std::int64_t shown_policy = 0;
         const auto show = [](auto& counter, std::int64_t& shown, std::size_t now) {
             const auto value = static_cast<std::int64_t>(now);
             if (value != shown) {
@@ -386,10 +432,33 @@ int main() {
             calls.tick();
             watch.tick();
             show(dialogs, shown_dialogs, calls.dialogs());
+            show(policy_sessions, shown_policy, policy.sessions());
             show(registered, shown_registrations, proxy.registrations());
             show(protected_sets, shown_sets, proxy.security_associations());
         }
     });
+
+    boost::asio::io_context ioc;
+    http2::Server server(ioc, sbi_bind, sbi_port, pcscf_tls());
+    // terminationRequest of Npcf_PolicyAuthorization. A notification carries no access token
+    // (TS 33.501 13.4.1.0); mutual TLS authenticates the PCF, and the call's name is not guessable.
+    server.add_route(
+        "POST",
+        std::string(kPolicyCallback) + "/{call}/terminate",
+        [&](const http2::Request& req) {
+            http2::Response response;
+            const auto info = http2::parse_json_body<sbi_gen::TerminationInfo>(req, response);
+            if (!info) {
+                return response;
+            }
+            if (!policy.terminated(req.path_params.at("call"), info->termCause.value)) {
+                return http2::problem_response(
+                    404, "Not Found", "No such call", "RESOURCE_CONTEXT_NOT_FOUND");
+            }
+            response.status = 204;
+            return response;
+        },
+        http2::RouteAuth::None);
 
     const json profile{{"nfInstanceId", instance_id},
                        {"nfType", "PCSCF"},
@@ -398,8 +467,7 @@ int main() {
                        {"heartBeatTimer", 30}};
     std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
     spdlog::info("pcscf: SIP ready");
-    boost::asio::io_context ioc;
-    const auto work = boost::asio::make_work_guard(ioc); // runs until SIGTERM
+    server.start();
     sbi_core::run_multi_threaded(ioc);
     nrf_lifecycle.request_stop();
     timers.request_stop();

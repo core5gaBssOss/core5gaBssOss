@@ -71,7 +71,7 @@
    "protocol": "Npcf_PolicyAuthorization",
    "spec": "TS 29.514",
    "state": "built",
-   "note": "callers: NEF and TSCTSF; the P-CSCF does not call it yet",
+   "note": "callers: NEF, TSCTSF and the P-CSCF (ADR-0838)",
    "evidence": [
     {
      "in": "nfs/nef/src/main.cpp",
@@ -80,6 +80,10 @@
     {
      "in": "nfs/pcf/src/main.cpp",
      "pattern": "kPolicyAuthApiRoot"
+    },
+    {
+     "in": "nfs/pcscf/src/media_policy.cpp",
+     "pattern": "/npcf-policyauthorization/v1/app-sessions"
     }
    ]
   },
