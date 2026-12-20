@@ -814,6 +814,16 @@ add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
 target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
 gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
+# ADR-0829: the CHF's CdrWriter through a Doris outage. Its own binary, so it builds without
+# integration_tests.
+add_executable(cdr_doris_outage_tests test_cdr_doris_outage.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_asn1.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp)
+target_include_directories(cdr_doris_outage_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(cdr_doris_outage_tests PRIVATE
+    tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ GTest::gtest GTest::gtest_main)
+gtest_discover_tests(cdr_doris_outage_tests PROPERTIES TIMEOUT 120)
 # ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
 add_executable(smf_no_grant_tests test_smf_no_grant.cpp)
 target_link_libraries(smf_no_grant_tests PRIVATE

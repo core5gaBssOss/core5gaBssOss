@@ -79,6 +79,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **CHF: CDRs survive a Doris outage** ([ADR-0829](docs/decisions/ADR-0829-cdrs-survive-a-doris-outage.md)): after a
+  Doris restart every CDR was lost until the CHF was restarted. They are now held in memory (new
+  `config/chf.json` key `cdr_outage_buffer_rows`, default 200,000) and stored when Doris is back.
 - **AMF: a Valkey restart no longer ends the AMF** ([ADR-0827](docs/decisions/ADR-0827-the-amf-survives-losing-its-valkey-connection.md)) when a
   gNB leaves afterwards, and the UEs' downlink NAS COUNT is still saved.
 - **NFs recover by themselves after a PostgreSQL restart** ([ADR-0828](docs/decisions/ADR-0828-postgresql-connections-are-opened-again-after-the-server.md)):

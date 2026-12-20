@@ -429,6 +429,7 @@ Nhss_imsUEAU, Nhss_imsSDM). Disclosed: registration state in memory, IMS AKA onl
 service identities, and no CSCF calls it yet. The CSCFs are next.
 Update 2026-12-19: ADR-0820 -- the README carries twelve maturity badges, each linked to its proof; CI checks their counts.
 Update 2026-12-19: ADR-0822 -- NFs no longer wait up to 2 s for their metrics endpoint at exit, which was most of the time of every test that starts NFs.
+Update 2026-12-20: ADR-0829 -- CDRs written while Doris is away are kept and stored later; before, they were lost until the CHF was restarted.
 Update 2026-12-20: ADR-0827 -- the AMF survives losing its Valkey connection; found on the v0.3.3 main run.
 Update 2026-12-20: ADR-0828 -- NFs open their PostgreSQL connections again after a database restart; found on the v0.3.3 main run.
 Update 2026-12-20: ADR-0826 -- a session the CHF grants nothing to keeps being reported; found on the v0.3.3 main run, where it left 193 sessions without charging records after a database outage.
