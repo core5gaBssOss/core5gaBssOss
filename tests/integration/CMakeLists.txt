@@ -101,6 +101,7 @@ add_executable(integration_tests
     test_udm_invalid_params.cpp
     test_product_catalog_lossless.cpp
     test_balance_lossless.cpp
+    test_balance_management_worker_pool.cpp
     test_party_lossless.cpp
     test_roaming_lossless.cpp
     # ADR-0382: the OAM provisioning validator + its store, compiled in (udr is an executable).
@@ -814,6 +815,38 @@ add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
 target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
 gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
+# ADR-0829: the CHF's CdrWriter through a Doris outage. Its own binary, so it builds without
+# integration_tests.
+add_executable(cdr_doris_outage_tests test_cdr_doris_outage.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_asn1.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp)
+target_include_directories(cdr_doris_outage_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(cdr_doris_outage_tests PRIVATE
+    tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ GTest::gtest GTest::gtest_main)
+gtest_discover_tests(cdr_doris_outage_tests PROPERTIES TIMEOUT 120)
+# ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
+add_executable(smf_no_grant_tests test_smf_no_grant.cpp)
+target_link_libraries(smf_no_grant_tests PRIVATE
+    pfcp_core sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(smf_no_grant_tests nrf smf pcf)
+target_compile_definitions(smf_no_grant_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(smf_no_grant_tests PROPERTIES TIMEOUT 120)
+# ADR-0830: the CHF's answer to an empty account; real nrf and chf, scripted BSS.
+add_executable(chf_no_balance_tests test_chf_no_balance.cpp)
+target_link_libraries(chf_no_balance_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(chf_no_balance_tests nrf chf)
+target_compile_definitions(chf_no_balance_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(chf_no_balance_tests PROPERTIES TIMEOUT 120)
 # ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
 # (TS29255). Pure logic, no ports.
 add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)

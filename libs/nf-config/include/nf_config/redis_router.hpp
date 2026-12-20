@@ -85,6 +85,29 @@ public:
         return f(*single_);
     }
 
+    // with(f) for work that may safely run twice (reads, writes of a fixed value). After Valkey
+    // restarts, every pooled connection fails its first command before redis++ reopens it, so a
+    // lost connection is tried again here (ADR-0827). Never use it for a counter increment: the
+    // server may have run the command whose answer was lost.
+    template <typename F> auto with_idempotent(F&& f) const {
+        constexpr int kAttempts = 16; // more than the pools in use (redis_pool_size, default 8)
+        for (int attempt = 1;; ++attempt) {
+            try {
+                return with(f);
+            } catch (const sw::redis::TimeoutError&) {
+                throw; // a server that does not answer: trying again only waits longer
+            } catch (const sw::redis::ClosedError&) {
+                if (attempt == kAttempts) {
+                    throw;
+                }
+            } catch (const sw::redis::IoError&) {
+                if (attempt == kAttempts) {
+                    throw;
+                }
+            }
+        }
+    }
+
     // UDSF's own original entry point (ADR-0443). See header comment for the pinned-connection
     // semantics and the nesting hazard this carries.
     template <typename F>

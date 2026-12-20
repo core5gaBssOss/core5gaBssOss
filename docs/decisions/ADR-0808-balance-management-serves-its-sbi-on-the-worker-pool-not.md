@@ -61,6 +61,29 @@ Disclosed:
 runs the build, `BalanceLossless.*` and the sanitizers. No ctest total is quoted, because none
 was measured locally.
 
+**Update (2026-12-19), the spawned-binary test.** The first disclosure above ("no test exercises
+the balance-management binary itself on several threads") is closed by
+`tests/integration/test_balance_management_worker_pool.cpp`. It starts the real binary with
+`SBI_WORKER_THREADS=4` against the charging DB and drives `POST /reserveBalance` over HTTP/2 + mTLS:
+
+- `BalanceManagementWorkerPool.ParallelReservesOnOneBucketAreAllAnsweredAndNoneIsLost`: 32 reserves
+  of 5 against a bucket of 100, from 16 threads at once. All 32 are answered 201, exactly 20
+  complete and 12 fail, and the bucket ends at 0 remaining and 100 reserved. It guards
+  correctness only; it passes on one thread too.
+- `BalanceManagementWorkerPool.AReserveWaitingOnItsBucketDoesNotHoldUpAnotherBucket`: the test
+  holds bucket A's row lock, sends a reserve on A, and waits until PostgreSQL shows that UPDATE
+  blocked by the lock (`pg_blocking_pids`). A reserve on bucket B must then be answered 201
+  within 5 s while A still waits; A completes once the lock is released.
+
+`SBI_WORKER_THREADS` cannot select one thread (ADR-0670 clamps it to at least 2), so the
+one-thread case was checked by building `main()` with `ioc.run()` in place of
+`run_multi_threaded`. On that build the second test fails: B is not answered (status 0) while A
+waits. The first test still passes. Not covered: throughput; the gain is still unmeasured here.
+
+**Verified** (2026-12-19), on a local Debug `--coverage` build against a fresh `postgres-chf`
+container with `deploy/db/charging/` applied: `--gtest_filter='BalanceManagementWorkerPool.*:BalanceLossless.*'`
+passed 9/9 twice; with the one-thread mutation, the second test failed and the first passed. No
+ctest total was run.
 **Measured** (2026-12-19, mastermindAI, 24 cores, while CI jobs ran on the same host): balance
 management alone, `POST /reserveBalance` over mTLS from `tools/sbi-loadgen`, closed loop, 32
 clients (one bucket each) x 4 outstanding requests, 5 s warm-up, 30 s windows, three interleaved

@@ -49,3 +49,7 @@ run's figures and disclosures. A run takes days, so a release may be tagged and 
 its run ends: v0.3.3 was published on 2026-12-18 with a "qualification in progress" note, and its
 results are appended to the release notes and the README when the run completes. A run keeps the
 tagged build unchanged; fixes found during it ship in the next release.
+
+A run also tests IMS calls, 4G, 3G and 2G voice and SMS as soon as a release contains them
+([ADR-0836](decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md), which lists what each needs and what
+the run must show). What a release does not contain is listed in the results as not tested.
