@@ -173,6 +173,9 @@
       "x-env-override": "CHF_USAGE_SETTLEMENT_MODE",
       "x-cpp-type": "std::string"
     },
+    "policy_counters": {
+      "type": "array"
+    },
     "li_poi": {
       "type": "object",
       "additionalProperties": false,
@@ -258,6 +261,7 @@
   "x-review": [
     "product_catalog_base_url: present in the file but no source line visibly reads it",
     "balance_management_base_url: present in the file but no source line visibly reads it",
+    "policy_counters: empty array, item type unknown",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

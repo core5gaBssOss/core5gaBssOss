@@ -33,6 +33,7 @@
   "rating_db_pool_size": 8,
   "catalog_snapshot_refresh_interval_seconds": 30,
   "usage_settlement_mode": "release_figure",
+  "policy_counters": [],
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

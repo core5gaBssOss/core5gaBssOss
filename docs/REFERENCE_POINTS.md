@@ -40,7 +40,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N24 | V-PCF ↔ H-PCF | Npcf_UEPolicyControl | TS 29.525 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
 | N26 | AMF ↔ MME | GTPv2-C · EPS interworking | TS 29.274 | 🕒 Already in Pipeline | EPC interworking, ADR-0550 | 8 (the remaining reference points) |
 | N27 | V-NRF ↔ H-NRF | Nnrf_NFDiscovery | TS 29.510 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
-| N28 | PCF ↔ CHF | Nchf_SpendingLimitControl | TS 29.594 | ✅ Both sides built | on main the status is set by the operator; following the subscriber's spending is PR #272 (ADR-0833) |  |
+| N28 | PCF ↔ CHF | Nchf_SpendingLimitControl | TS 29.594 | ✅ Both sides built | the status follows the subscriber's spending (ADR-0833) |  |
 | N29 | NEF ↔ SMF | Nsmf_EventExposure / NIDD | TS 29.508 / 29.542 | ⚠️ One side only | the SMF serves it; the NEF never calls it | 8 (the remaining reference points) |
 | N30 | NEF ↔ PCF | Npcf_PolicyAuthorization | TS 29.514 | ✅ Both sides built |  |  |
 | N31 | V-NSSF ↔ H-NSSF | Nnssf_NSSelection | TS 29.531 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |

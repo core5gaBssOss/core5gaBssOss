@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **N28: policy counters follow the subscriber's spending** ([ADR-0833](docs/decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md)): new
+  `config/chf.json` key `policy_counters` (empty by default). The CHF counts each subscriber's spending
+  and tells the PCF when a limit is reached; the PCF limits the session and lifts the limit again.
 - **P-CSCF, registration** ([ADR-0831](docs/decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md)): a new NF,
   `nfs/pcscf`, where phones enter the IMS. It passes registrations to the I-CSCF and protects the
   phone's signalling with the kernel's IPsec, keyed by IMS AKA. No calls yet. Docker image, compose

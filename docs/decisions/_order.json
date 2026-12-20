@@ -714,6 +714,7 @@
   "ADR-0828-postgresql-connections-are-opened-again-after-the-server.md",
   "ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md",
   "ADR-0830-operator-choice-for-packets-without-quota.md",
+  "ADR-0833-policy-counters-follow-the-subscriber-s-spending.md",
   "ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md",
   "ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md",
   "ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md",
