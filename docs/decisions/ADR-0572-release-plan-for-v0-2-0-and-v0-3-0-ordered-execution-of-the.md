@@ -439,3 +439,4 @@ Update 2026-12-20: ADR-0823 -- the SIP layer for the IMS track (outside the A/B 
 Update 2026-12-20: ADR-0824 -- S-CSCF increment 1, a new NF `nfs/scscf`: IMS AKA registration,
 re-registration and deregistration against the HSS. Calls, the reg event package, the I-CSCF and the
 P-CSCF follow.
+Update 2026-12-20: ADR-0836 -- qualification runs test IMS, 4G, 3G and 2G calls and SMS from the first release that contains them. Requirement only.

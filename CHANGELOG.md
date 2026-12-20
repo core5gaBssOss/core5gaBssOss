@@ -105,8 +105,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   Every CHF grant calls reserveBalance, and a bare `ioc.run()` made those reserves queue behind
   one thread: the v0.3.3 qualification calibration measured 90.6 CDR/s at 250 UEs and 72.7 at
   350. It now uses `sbi_core::run_multi_threaded` like the NFs; each reserve stays one conditional
-  UPDATE on its own pooled connection. The gain is not measured yet, and no test runs the binary
-  itself on several threads.
+  UPDATE on its own pooled connection. The gain is not measured yet. A test now runs the binary
+  itself on 4 worker threads: a reserve blocked on one bucket's row lock no longer holds up a
+  reserve on another bucket, and 32 parallel reserves on one bucket lose no update.
 - **Product catalog serves its SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
   Each of its three stores already leases a pooled PostgreSQL connection per call, so its handlers
   now run on `sbi_core::run_multi_threaded` like balance management. No gain is measured, and no

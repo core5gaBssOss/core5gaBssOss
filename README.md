@@ -327,6 +327,9 @@ Every release, starting with v0.3.0, is qualified by one end-to-end run on a sin
 through the real 5G core and charging path, not from a synthetic CDR generator. Each release's
 notes carry that run's measured results; nothing in this section is extrapolated.
 
+IMS calls, 4G, 3G and 2G voice and SMS join this run with the first release that contains them
+([ADR-0836](docs/decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md)). No run has tested them yet.
+
 **The path under test:** UERANSIM UEs and gNBs → AMF and SMF (N1/N2/N4) → UPF (XDP datapath,
 usage reporting) → SMF → CHF (`Nchf_ConvergedCharging` over HTTP/2 with mTLS) → CDRs in Apache
 Doris. Subscribers are provisioned through the BSS provisioning API, a resumable order saga
