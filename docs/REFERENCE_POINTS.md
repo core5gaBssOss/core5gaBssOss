@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 29 |
-| ⚠️ One side only | 20 |
+| ✅ Both sides built | 30 |
+| ⚠️ One side only | 19 |
 | 🕒 Already in Pipeline | 35 |
 | Total | 84 |
 
@@ -77,7 +77,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N66 | NAF ↔ GBA BSF | Nbsp_GBA · bootstrapping | TS 29.309 / 33.220 | 🕒 Already in Pipeline | no GBA BSF, ADR-0545 | 8 (the remaining reference points) |
 | N67 | Push-NAF ↔ GBA BSF | Nbsp_GBA · GBA Push | TS 29.309 / 33.223 | 🕒 Already in Pipeline | no GBA BSF, ADR-0545 | 8 (the remaining reference points) |
 | N68 | GBA BSF ↔ UDM | Nudm_UEAuthentication · GetGbaAv | TS 29.503 / 33.220 | 🕒 Already in Pipeline | no GBA BSF, ADR-0545 | 8 (the remaining reference points) |
-| N70 | I/S-CSCF ↔ HSS | Nhss · IMS registration | TS 29.562 / 23.228 | ⚠️ One side only | the HSS serves it; the S-CSCF (#262) and I-CSCF (#263) that call it are not merged yet | 1-3 (calls, voice QoS, voice charging) |
+| N70 | I/S-CSCF ↔ HSS | Nhss · IMS registration | TS 29.562 / 23.228 | ✅ Both sides built | callers: S-CSCF and I-CSCF |  |
 | N71 | IMS AS ↔ HSS | Nhss · IMS subscriber data | TS 29.562 / 23.228 | 🕒 Already in Pipeline | no IMS AS | 8 (the remaining reference points) |
 | N72 | DCSF ↔ HSS | Nhss · IMS data channel | TS 29.562 / 23.228 | 🕒 Already in Pipeline | no DCSF | 8 (the remaining reference points) |
 | N80 | AMF ↔ NSACF | Nnsacf_NSAC · UE admission | TS 29.536 | ✅ Both sides built |  |  |

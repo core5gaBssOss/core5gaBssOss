@@ -1,0 +1,27 @@
+{
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9502",
+  "nrf_base_url": "https://nrf:7777",
+  "hss_base_url": "https://hss:7828",
+  "sip_bind_address": "0.0.0.0",
+  "sip_port": 6061,
+  "sip_own_uris": [
+    "sip:icscf:6061",
+    "sip:icscf.ims.mnc070.mcc999.3gppnetwork.org",
+    "sip:ims.mnc070.mcc999.3gppnetwork.org"
+  ],
+  "sip_trusted_networks": [],
+  "sip_max_transactions": 100000,
+  "scscf_response_timeout_ms": 5000,
+  "scscfs": [
+    {
+      "server_name": "sip:scscf.ims.mnc070.mcc999.3gppnetwork.org",
+      "sip_uri": "sip:scscf:6060;transport=tcp",
+      "capabilities": [
+        1
+      ]
+    }
+  ],
+  "hss_worker_threads": 16,
+  "hss_max_pending_queries": 10000
+}

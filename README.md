@@ -261,8 +261,8 @@ sides built" means that both ends have code, not that every procedure is covered
 <!-- reference-points:begin -->
 | State | Count | Reference points |
 |---|---|---|
-| ✅ Both sides built | 29 of 84 | N1, N2, N3, N4, N5, N6, N7, N11, N12, N13, N15, N20, N28, N30, N32, N33, N35, N36, N37, N40, N52, N61, N63, N80, N81, N84, N85, N86, N87 |
-| ⚠️ One side only | 20 of 84 | N8, N10, N14, N17, N18, N21, N22, N23, N29, N34, N41, N42, N44, N45, N46, N51, N62, N70, N82, N96 |
+| ✅ Both sides built | 30 of 84 | N1, N2, N3, N4, N5, N6, N7, N11, N12, N13, N15, N20, N28, N30, N32, N33, N35, N36, N37, N40, N52, N61, N63, N70, N80, N81, N84, N85, N86, N87 |
+| ⚠️ One side only | 19 of 84 | N8, N10, N14, N17, N18, N21, N22, N23, N29, N34, N41, N42, N44, N45, N46, N51, N62, N82, N96 |
 | 🕒 Already in Pipeline | 35 of 84 | N9, N16, N16a, N19, N24, N26, N27, N31, N38, N43, N47, N48, N49, N50, N55, N56, N57, N58, N59, N60, N65, N66, N67, N68, N71, N72, N83, N88, N88a, N89, N91, N92, N97, N99, N100 |
 <!-- reference-points:end -->
 
@@ -338,6 +338,9 @@ Every release, starting with v0.3.0, is qualified by one end-to-end run on a sin
 **100,000 provisioned subscribers and 10 million CDRs**. The CDRs come from simulated phones
 through the real 5G core and charging path, not from a synthetic CDR generator. Each release's
 notes carry that run's measured results; nothing in this section is extrapolated.
+
+IMS calls, 4G, 3G and 2G voice and SMS join this run with the first release that contains them
+([ADR-0836](docs/decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md)). No run has tested them yet.
 
 **The path under test:** UERANSIM UEs and gNBs → AMF and SMF (N1/N2/N4) → UPF (XDP datapath,
 usage reporting) → SMF → CHF (`Nchf_ConvergedCharging` over HTTP/2 with mTLS) → CDRs in Apache
@@ -549,7 +552,7 @@ libs/sbi-core/     Shared SBI infrastructure: HTTP/2 server+client, OAuth2 clien
                    ProblemDetails, 3gpp-Sbi-* headers, structured logging, OpenTelemetry tracing.
                    Every NF links this; no NF includes another NF's private headers.
 nfs/<nf>/          One independent binary + library per Network Function: nrf, amf, smf, udm, udr,
-                   ausf, pcf, upf, chf, nssf, bsf, nef, scp, sepp, aanf, tsctsf, hss, eir, smsf, gmlc, lmf, nsacf, udsf,
+                   ausf, pcf, upf, chf, nssf, bsf, nef, scp, sepp, aanf, tsctsf, hss, scscf, icscf, eir, smsf, gmlc, lmf, nsacf, udsf,
                    nwdaf (AnLF/MTLF), dccf, mfaf, adrf, and the Lawful Interception functions
                    li-admf, li-mdf, li-mdf3. nfs/hello-nf is a Phase 0 throwaway, not a real NF.
 bss/<service>/     Standalone TM Forum ODA-layer services (not 3GPP NFs, no NRF registration):
@@ -683,7 +686,7 @@ approved before any code is written.
 | V2X application enabler (VAE) | 12 VAE services, from application requirement and V2V config to HD map dynamic info and VRU zone management | TS 29.486 | 12 | [ADR-0542](docs/decisions/ADR-0542-v2x-application-enabler-server-vae-ts-29-486.md) | 🕒 Already in Pipeline |
 | Ambient IoT | AIOTF (`Naiotf_AIoT`), `Nadm_Sec`, AIoT fields in NRF/NSSF/CHF (the AMF, NEF and UDR AIoT parts are in; the NRF discovers AIOTFs by `aiot-area-ids`, ADR-0797) | TS 29.569, TS 29.369 | 2 + partial areas | [ADR-0543](docs/decisions/ADR-0543-ambient-iot-completion-aiotf-ts-29-569-nadm-sec-ts-29-369.md) | 🕒 Already in Pipeline |
 | Edge computing and application enablers | CAPIF, EES/ECS, NSCE, spatial maps, AIMLE, LMS, ADAE, SEAL, SEALDD, VFL | TS 29.222, TS 29.558, TS 24.558, TS 29.435, TS 29.437, TS 29.482, TS 29.549, TS 29.548, TS 29.530, … | 140 | [ADR-0544](docs/decisions/ADR-0544-edge-computing-and-application-enablers-ees-ecs-nsce-sm-san.md) | 🕒 Already in Pipeline (except the CAPIF core, built in part since 2026-12-14: provider and invoker management, publish and discover, [ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)) |
-| IMS, HSS, GBA and messaging | HSS, GBA BSF, SMS router, IWK-MSC, MMTel/data channel, IMS AS, MF, MSGin5G | TS 29.562, TS 29.563, TS 29.309, TS 29.577, TS 29.579, TS 29.392, TS 29.175, TS 29.176, TS 29.538 | 30 | [ADR-0545](docs/decisions/ADR-0545-ims-hss-gba-and-messaging-ts-29-562-29-563-29-309-29-577-29.md) | 🕒 Already in Pipeline (2026-12-14: ⚠️ HSS partial -- `nfs/hss` serves the five TS 29.563 UDM-HSS interworking services, Nhss_UEAU/SDM/UECM/EE/PP, and registers `hssInfo` with the NRF; subscriber data seeded from config into memory, no S6a/Diameter, EE monitoring refused 501 with no MME; TS 29.562 Nhss_ims* still in pipeline, [ADR-0796](docs/decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md); first VoNR step in: IMS voice indication and P-CSCF address delivery, off by default ([ADR-0818](docs/decisions/ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md))) |
+| IMS, HSS, GBA and messaging | HSS, GBA BSF, SMS router, IWK-MSC, MMTel/data channel, IMS AS, MF, MSGin5G | TS 29.562, TS 29.563, TS 29.309, TS 29.577, TS 29.579, TS 29.392, TS 29.175, TS 29.176, TS 29.538 | 30 | [ADR-0545](docs/decisions/ADR-0545-ims-hss-gba-and-messaging-ts-29-562-29-563-29-309-29-577-29.md) | 🕒 Already in Pipeline (2026-12-14: ⚠️ HSS partial -- `nfs/hss` serves the five TS 29.563 UDM-HSS interworking services, Nhss_UEAU/SDM/UECM/EE/PP, and registers `hssInfo` with the NRF; subscriber data seeded from config into memory, no S6a/Diameter, EE monitoring refused 501 with no MME; TS 29.562 Nhss_ims* (Nhss_imsUECM, Nhss_imsUEAU, Nhss_imsSDM) served since 2026-12-19, [ADR-0819](docs/decisions/ADR-0819-the-hss-serves-the-cscfs-over-nhss-ims-registration-sip.md), [ADR-0796](docs/decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md); 2026-12-20: ⚠️ S-CSCF partial -- `nfs/scscf` registers, authenticates with IMS AKA and deregisters users over SIP; no calls yet, [ADR-0824](docs/decisions/ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md); ⚠️ I-CSCF partial -- `nfs/icscf` routes registrations and incoming calls to the S-CSCF, [ADR-0825](docs/decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md); first VoNR step in: IMS voice indication and P-CSCF address delivery, off by default ([ADR-0818](docs/decisions/ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md))) |
 | ProSe, 5MBS, PIN and remaining 5GC services | 5G DDNMF, ProSe AF, PKMF, PAnF, SLPKMF, SoR AF, MNPF, PIN, MB-SMF, MBSF, MBSTF, EASDF, UCMF, NSSAAF, TSCTSF (rest), EIF | TS 29.555, 29.557, 29.559, 29.553, 29.586, 29.550, 29.578, 29.583, 29.532, 29.580, 29.581, 29.556, 29.673, 29.675, 29.526, 29.565, 29.566 | 28 | [ADR-0546](docs/decisions/ADR-0546-prose-5mbs-pin-and-remaining-5gc-services-ts-29-5xx-29-67x.md) | 🕒 Already in Pipeline |
 | OAM and media | Management services (provisioning, NRM, PM, fault, intent, energy, MDA, AI/ML NRM) and 5G media streaming / data collection | TS 28.xxx, TS 26.xxx | 84 | [ADR-0547](docs/decisions/ADR-0547-oam-ts-28-xxx-and-media-ts-26-xxx-rel-19-apis.md) | 🕒 Already in Pipeline |
 | Network slice management | Network slice provisioning (NSMF role, NSMS_P in TS 28.531) and network slice subnet provisioning (NSSMF role, NSSMS_P), ServiceProfile / SliceProfile create and delete, slice NRM, generic provisioning MnS; split out of ADR-0547 | TS 28.531, TS 28.541, TS 28.532 | 4 | [ADR-0795](docs/decisions/ADR-0795-network-slice-management-ts-28-531-ts-28-541-ts-28-532-as.md) | 🕒 Already in Pipeline |

@@ -961,12 +961,15 @@
    "between": "I/S-CSCF ↔ HSS",
    "protocol": "Nhss · IMS registration",
    "spec": "TS 29.562 / 23.228",
-   "state": "one side",
-   "note": "the HSS serves it; the S-CSCF (#262) and I-CSCF (#263) that call it are not merged yet",
-   "planned_step": "1-3 (calls, voice QoS, voice charging)",
+   "state": "built",
+   "note": "callers: S-CSCF and I-CSCF",
    "evidence": [
     {
      "in": "nfs/hss/src",
+     "pattern": "nhss-ims-uecm"
+    },
+    {
+     "in": "nfs/scscf/src",
      "pattern": "nhss-ims-uecm"
     }
    ]
