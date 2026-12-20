@@ -63,6 +63,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **AMF: a Valkey restart no longer ends the AMF** ([ADR-0827](docs/decisions/ADR-0827-the-amf-survives-losing-its-valkey-connection.md)) when a
+  gNB leaves afterwards, and the UEs' downlink NAS COUNT is still saved.
 - **GUI: Vite 8.3.5 -> 8.3.7** (dev dependency, `gui/web`), for GHSA-p4f5-76q4-ffq7 / CVE-2026-140097 (critical: a network-exposed Vite dev server permits remote code execution; fixed in 8.3.7). Only `npm run dev` with the server exposed was affected; the shipped GUI bundle is static. Vite's own dependencies move with it (rolldown 1.2.14 -> 1.2.19, postcss 8.5.31 -> 8.5.35, an optional wasm32 binding).
 - **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
   TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload

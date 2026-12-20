@@ -705,6 +705,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0815](decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md) Product catalog, subscriber management and roaming interconnect serve their SBI on the worker pool
 - [0820](decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md) README maturity badges, with counts CI keeps from overstating
 - [0822](decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md) NFs exit at once instead of waiting for the metrics endpoint
+- [0827](decisions/ADR-0827-the-amf-survives-losing-its-valkey-connection.md) The AMF survives losing its Valkey connection
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
