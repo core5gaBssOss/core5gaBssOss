@@ -858,3 +858,22 @@ target_compile_definitions(scscf_integration_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(scscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0825: the I-CSCF (TS 24.229 5.3). icscf_proxy_tests drives the proxy with a scripted HSS (no
+# processes); icscf_integration_tests runs nrf + hss + scscf + icscf.
+add_executable(icscf_proxy_tests test_icscf_proxy.cpp)
+target_link_libraries(icscf_proxy_tests PRIVATE icscf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(icscf_proxy_tests PROPERTIES TIMEOUT 60)
+
+add_executable(icscf_integration_tests test_icscf.cpp)
+target_link_libraries(icscf_integration_tests PRIVATE ims_sip sbi_core aka_crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(icscf_integration_tests nrf hss scscf icscf)
+target_compile_definitions(icscf_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    SCSCF_PATH="$<TARGET_FILE:scscf>"
+    ICSCF_PATH="$<TARGET_FILE:icscf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(icscf_integration_tests PROPERTIES TIMEOUT 120)

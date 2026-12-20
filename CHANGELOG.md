@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **I-CSCF** ([ADR-0825](docs/decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md)): a new NF, `nfs/icscf`. It routes
+  SIP registrations and incoming calls to the user's S-CSCF, named by the HSS or selected by
+  capabilities, and tries another one when that is silent. Docker image, compose entry, Helm chart.
 - **S-CSCF, increment 1** ([ADR-0824](docs/decisions/ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md)): a new NF, `nfs/scscf`. IMS users register,
   re-register and deregister over SIP with IMS AKA, checked against the HSS over TS 29.562. SIP is
   accepted only from `sip_trusted_networks`. No calls yet. Docker image, compose entry, Helm chart.

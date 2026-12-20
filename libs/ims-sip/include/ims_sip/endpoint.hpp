@@ -38,6 +38,9 @@ public:
     // Thread-safe. A request is routed by its topmost Route, then its Request-URI.
     void send(std::unique_ptr<resip::SipMessage> message);
     void send_to(std::unique_ptr<resip::SipMessage> message, const resip::Uri& next_hop);
+    // Sends a CANCEL for an INVITE this endpoint sent, named by the transaction ID of its topmost
+    // Via; waits for a provisional response first if none has come (RFC 3261 9.1).
+    void cancel(const resip::Data& transaction_id);
 
 private:
     class Impl;

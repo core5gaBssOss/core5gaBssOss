@@ -96,6 +96,9 @@ public:
     void send_to(std::unique_ptr<resip::SipMessage> message, const resip::Uri& next_hop) {
         stack_->sendTo(std::move(message), next_hop, this);
     }
+    void cancel(const resip::Data& transaction_id) {
+        stack_->cancelClientInviteTransaction(transaction_id, nullptr);
+    }
 
 private:
     void handle(const std::stop_token& stop) {
@@ -133,6 +136,10 @@ void Endpoint::send(std::unique_ptr<resip::SipMessage> message) {
 
 void Endpoint::send_to(std::unique_ptr<resip::SipMessage> message, const resip::Uri& next_hop) {
     impl_->send_to(std::move(message), next_hop);
+}
+
+void Endpoint::cancel(const resip::Data& transaction_id) {
+    impl_->cancel(transaction_id);
 }
 
 } // namespace ims_sip

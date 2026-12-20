@@ -4,6 +4,7 @@
 #include <numeric>
 #include <utility>
 
+#include "ims_sip/identity.hpp"
 #include "registrar.hpp"
 #include "scscf_test_ue.hpp"
 
@@ -117,8 +118,8 @@ TEST_F(ScscfRegistrar, ACorrectAnswerRegistersTheImplicitSet) {
     ASSERT_EQ(r->header(resip::h_Contacts).size(), 1U);
     EXPECT_EQ(r->header(resip::h_Contacts).front().param(resip::p_expires), 3600U);
     ASSERT_EQ(r->header(resip::h_PAssociatedUris).size(), 2U); // the barred one is not shown
-    EXPECT_EQ(scscf::public_identity(r->header(resip::h_PAssociatedUris).front().uri()), kImpu);
-    EXPECT_EQ(scscf::public_identity(r->header(resip::h_PAssociatedUris).back().uri()), kTel);
+    EXPECT_EQ(ims_sip::public_identity(r->header(resip::h_PAssociatedUris).front().uri()), kImpu);
+    EXPECT_EQ(ims_sip::public_identity(r->header(resip::h_PAssociatedUris).back().uri()), kTel);
     ASSERT_EQ(r->header(resip::h_Paths).size(), 1U);
     const auto& route = r->header(resip::h_ServiceRoutes).front().uri();
     EXPECT_EQ(route.host(), "127.0.0.1");
@@ -356,11 +357,11 @@ TEST_F(ScscfRegistrar, TheNumberOfUsersIsBounded) {
 }
 
 TEST(ScscfPublicIdentity, DropsPortParametersAndCase) {
-    EXPECT_EQ(scscf::public_identity(resip::Uri("sip:Bob@IMS.Test:5070;user=phone")),
+    EXPECT_EQ(ims_sip::public_identity(resip::Uri("sip:Bob@IMS.Test:5070;user=phone")),
               "sip:Bob@ims.test");
-    EXPECT_EQ(scscf::public_identity(resip::Uri("sips:bob@ims.test")), "sip:bob@ims.test");
-    EXPECT_EQ(scscf::public_identity(resip::Uri("tel:+123;phone-context=x")), "tel:+123");
-    EXPECT_TRUE(scscf::public_identity(resip::Uri("http:ims.test")).empty());
+    EXPECT_EQ(ims_sip::public_identity(resip::Uri("sips:bob@ims.test")), "sip:bob@ims.test");
+    EXPECT_EQ(ims_sip::public_identity(resip::Uri("tel:+123;phone-context=x")), "tel:+123");
+    EXPECT_TRUE(ims_sip::public_identity(resip::Uri("http:ims.test")).empty());
 }
 
 } // namespace
