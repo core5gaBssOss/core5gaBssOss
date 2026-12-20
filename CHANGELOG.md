@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **P-CSCF, registration** ([ADR-0831](docs/decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md)): a new NF,
+  `nfs/pcscf`, where phones enter the IMS. It passes registrations to the I-CSCF and protects the
+  phone's signalling with the kernel's IPsec, keyed by IMS AKA. No calls yet. Docker image, compose
+  entry, Helm chart; the container needs `NET_ADMIN`.
 - **Register of every reference point from N0 to N100** ([ADR-0834](docs/decisions/ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md)):
   `docs/REFERENCE_POINTS.md` and a README table say which points are built, built on one side only or
   still in the pipeline. CI checks them against the code.
