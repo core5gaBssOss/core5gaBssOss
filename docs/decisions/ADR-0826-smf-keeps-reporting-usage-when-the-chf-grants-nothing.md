@@ -24,7 +24,8 @@ This SMF already let the packets pass. What was missing is measuring them.
 
 **Decision:** An Update answered without a grant re-arms the URR `no_grant_report_octets` further
 on (`config/smf.json`, default 1,000,000; must be above 0). The next report's Update carries the
-usage and asks for quota again, so a session returns to normal by itself once the CHF grants.
+usage and asks for quota again. A rating group that gets no grant at Create is given a URR with the
+same volume; before, it got none and was never measured. So a session returns to normal by itself once the CHF grants.
 
 - Zero granted units count as no grant. Before, a zero grant re-armed at the volume already
   reported, so every packet would have caused a report.
@@ -38,7 +39,7 @@ The step is configuration, not a 3GPP value: smaller resumes charging sooner, la
 - **A subscriber without balance still gets service.** Pass-through stays the only default
   termination action. Dropping the packets, redirecting them and `finalUnitIndication` are not
   built. The operator's choice between them, which 5.2.1.8 asks for, needs its own change.
-- **A session that gets no grant at Create has no URR at all**, so it is still not measured.
+- A session whose Create the CHF did not answer at all has no ChargingDataRef and is not charged.
 - **Money for the ungranted volume.** The CHF writes a CDR for each of these Updates, but debits at
   most what it reserved, so that volume is recorded and not debited.
 - Our CHF sends no `resultCode`, so the SMF cannot tell a failed backend from an empty balance.
@@ -54,7 +55,8 @@ The step is configuration, not a 3GPP value: smaller resumes charging sooner, la
 
 **Verified.** `SmfNoGrant.ASessionTheChfGrantsNothingToKeepsReportingItsUsage`: real NRF, SMF and PCF
 with a scripted UPF and CHF; no grant, then a grant, then zero units with `QUOTA_LIMIT_REACHED`. It
-passes and fails when the re-arm is taken out. `SmfUsageReporting` (5 tests) covers the arithmetic in
-both modes; `SmfDlDataPaging` (2 tests) passes with the scripted UPF moved to
+passes and fails when the re-arm is taken out. `ASessionWithoutAGrantAtCreateIsMeasuredAndAsksAgain`
+covers Create. `SmfUsageReporting` (5 tests) covers the arithmetic in
+both modes; `SmfDlDataPaging` (2 tests) and `SmfVoiceSdfFlow` pass with the scripted UPF moved to
 `tests/integration/scripted_upf.hpp`. `since_last_report` was not run end to end. Not yet run on
 the long-run machine.

@@ -56,6 +56,11 @@ public:
         std::lock_guard lock(mutex_);
         return cp_seid_;
     }
+    // The IEs of the last Session Establishment Request.
+    std::vector<std::uint8_t> establishment() {
+        std::lock_guard lock(mutex_);
+        return establishment_;
+    }
     std::vector<std::vector<std::uint8_t>> modifications() {
         std::lock_guard lock(mutex_);
         return modifications_;
@@ -192,6 +197,7 @@ private:
                     {
                         std::lock_guard lock(mutex_);
                         cp_seid_ = cp_f_seid->seid;
+                        establishment_ = ie_bytes;
                     }
                     auto ies = accepted;
                     pfcp_core::encode_ie(ies,
@@ -256,6 +262,7 @@ private:
     std::atomic<std::uint32_t> next_sequence_{1};
     std::mutex mutex_;
     std::optional<std::uint64_t> cp_seid_;
+    std::vector<std::uint8_t> establishment_;
     std::vector<std::vector<std::uint8_t>> modifications_;
     std::size_t report_responses_ = 0;
     std::optional<pfcp_core::Cause> last_report_cause_;

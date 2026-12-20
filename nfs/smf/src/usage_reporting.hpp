@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -73,6 +74,19 @@ rearm_without_grant(ReportingMode mode, std::uint64_t reported, std::uint64_t st
         return UrrLimits{reported + step, reported + step};
     }
     return UrrLimits{step, step};
+}
+
+// The same at Create (ADR-0826): puts `step` where `rating_group` has no grant, or a zero one, so a
+// URR is provisioned for it. True if it did.
+inline bool measure_without_grant(std::map<std::int64_t, std::uint64_t>& granted_by_rg,
+                                  std::int64_t rating_group,
+                                  std::uint64_t step) {
+    auto& octets = granted_by_rg[rating_group];
+    if (octets != 0) {
+        return false;
+    }
+    octets = step;
+    return true;
 }
 
 // SinceLastReport only: octets reported by the UPF that no CHF request has carried yet, per

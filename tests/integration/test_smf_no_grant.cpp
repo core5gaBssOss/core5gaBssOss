@@ -59,13 +59,13 @@ private:
     std::thread thread_;
 };
 
-// Answers Create with 10,000 octets and every Update with what the test set.
+// Answers Create and every Update with what the test set.
 class ScriptedChf {
 public:
-    ScriptedChf() : server_(ioc_, "127.0.0.1", 7784, test_tls()) {
+    explicit ScriptedChf(const json& create) : server_(ioc_, "127.0.0.1", 7784, test_tls()) {
         const std::string api = "/nchf-convergedcharging/v3/chargingdata";
-        server_.add_route("POST", api, [this](const http2::Request& req) {
-            auto r = answer(req, json{{"grantedUnit", {{"totalVolume", 10'000}}}});
+        server_.add_route("POST", api, [create](const http2::Request& req) {
+            auto r = answer(req, create);
             r.status = 201;
             r.headers.emplace("location", "https://127.0.0.1:7784/chargingdata/chg-1");
             return r;
@@ -111,14 +111,15 @@ private:
     std::optional<ServerThread> thread_;
 };
 
-// Threshold and quota of the Update URR in a modification.
-std::optional<std::pair<std::uint64_t, std::uint64_t>>
-urr_limits(const std::vector<std::uint8_t>& modification) {
+using Limits = std::pair<std::uint64_t, std::uint64_t>;
+
+// Threshold and quota of the Create or Update URR in a message.
+std::optional<Limits> urr_limits(const std::vector<std::uint8_t>& message, pfcp_core::IeType type) {
     const auto find = [](const auto& ies, pfcp_core::IeType type) {
         return pfcp_core::find_ie(ies, static_cast<std::uint16_t>(type));
     };
-    const auto ies = pfcp_core::decode_ies(modification);
-    const auto* urr = ies ? find(*ies, pfcp_core::IeType::UpdateUrr) : nullptr;
+    const auto ies = pfcp_core::decode_ies(message);
+    const auto* urr = ies ? find(*ies, type) : nullptr;
     const auto inner = urr != nullptr ? pfcp_core::decode_ies(urr->value) : std::nullopt;
     if (!inner) {
         return std::nullopt;
@@ -174,90 +175,105 @@ http2::ClientRequest create_session(const std::string& token) {
     return req;
 }
 
-} // namespace
-
-TEST(SmfNoGrant, ASessionTheChfGrantsNothingToKeepsReportingItsUsage) {
-    boost::asio::io_context amf_ioc;
-    http2::Server amf(amf_ioc, "127.0.0.1", 7778, test_tls());
-    amf.add_route("POST",
-                  "/namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages",
-                  [](const http2::Request&) {
-                      return http2::Response::json(
-                          200, json{{"cause", "N1_N2_TRANSFER_INITIATED"}}.dump());
-                  });
-    amf.start();
-    const ServerThread amf_thread(amf_ioc);
-    ScriptedChf chf;
-    nf_test::ScriptedUpf upf;
-
-    nf_test::SpawnedProcess nrf(NRF_PATH);
-    ASSERT_GT(nrf.pid(), 0);
-    std::this_thread::sleep_for(200ms);
-    nf_test::register_test_nf("00000000-0000-4000-8000-0000000064f1", "AMF");
-    nf_test::register_test_nf("00000000-0000-4000-8000-0000000066f0", "UPF");
-    nf_test::register_test_nf("00000000-0000-4000-8000-0000000082f6", "CHF");
-    nf_test::SpawnedProcess smf(SMF_PATH);
-    ASSERT_GT(smf.pid(), 0);
-    nf_test::SpawnedProcess pcf(PCF_PATH);
-    ASSERT_GT(pcf.pid(), 0);
-
-    http2::Client client(test_tls());
-    for (const std::string url :
-         {"https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts/nonexistent/retrieve",
-          "https://127.0.0.1:7783/npcf-am-policy-control/v1/policies/nonexistent"}) {
-        http2::ClientRequest probe;
-        probe.method = "GET";
-        probe.url = url;
-        ASSERT_TRUE(nf_test::wait_until_ready([&] { return client.send(probe).has_value(); },
-                                              std::chrono::seconds(10)))
-            << url;
+// The scripted peers and the real NFs; start() sets up one PDU session.
+class Lab {
+public:
+    explicit Lab(const json& create) : chf(create), amf_(amf_ioc_, "127.0.0.1", 7778, test_tls()) {
+        amf_.add_route("POST",
+                       "/namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages",
+                       [](const http2::Request&) {
+                           return http2::Response::json(
+                               200, json{{"cause", "N1_N2_TRANSFER_INITIATED"}}.dump());
+                       });
+        amf_.start();
+        amf_thread_.emplace(amf_ioc_);
     }
-    const auto token = smf_token();
-    ASSERT_FALSE(token.empty());
-    // Retried until the N4 association is up and the session got its N4 session.
-    ASSERT_TRUE(nf_test::wait_until_ready(
-        [&] {
-            const auto resp = client.send(create_session(token));
-            return resp && resp->status == 201 && upf.cp_seid().has_value();
-        },
-        std::chrono::seconds(15)));
+
+    void start() {
+        nrf_.emplace(NRF_PATH);
+        std::this_thread::sleep_for(200ms);
+        nf_test::register_test_nf("00000000-0000-4000-8000-0000000064f1", "AMF");
+        nf_test::register_test_nf("00000000-0000-4000-8000-0000000066f0", "UPF");
+        nf_test::register_test_nf("00000000-0000-4000-8000-0000000082f6", "CHF");
+        smf_.emplace(SMF_PATH);
+        pcf_.emplace(PCF_PATH);
+        http2::Client client(test_tls());
+        for (const std::string url :
+             {"https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts/nonexistent/retrieve",
+              "https://127.0.0.1:7783/npcf-am-policy-control/v1/policies/nonexistent"}) {
+            http2::ClientRequest probe;
+            probe.method = "GET";
+            probe.url = url;
+            ASSERT_TRUE(nf_test::wait_until_ready([&] { return client.send(probe).has_value(); },
+                                                  std::chrono::seconds(10)))
+                << url;
+        }
+        const auto token = smf_token();
+        ASSERT_FALSE(token.empty());
+        // Retried until the N4 association is up and the session got its N4 session.
+        ASSERT_TRUE(nf_test::wait_until_ready(
+            [&] {
+                const auto resp = client.send(create_session(token));
+                return resp && resp->status == 201 && upf.cp_seid().has_value();
+            },
+            std::chrono::seconds(15)));
+    }
 
     // One usage report; returns the limits of the Update URR it leads to, if one comes.
-    std::uint32_t ur_seqn = 0;
-    const auto report = [&](std::uint64_t total) {
+    std::optional<Limits> report(std::uint64_t total) {
         const auto before = upf.modifications().size();
-        upf.send_usage_report(*upf.cp_seid(), kSessionUrr, ur_seqn++, total);
-        std::optional<std::pair<std::uint64_t, std::uint64_t>> limits;
+        upf.send_usage_report(*upf.cp_seid(), kSessionUrr, ur_seqn_++, total);
+        std::optional<Limits> limits;
         (void)nf_test::wait_until_ready(
             [&] {
                 const auto all = upf.modifications();
                 for (auto i = before; i < all.size() && !limits; ++i) {
-                    limits = urr_limits(all[i]);
+                    limits = urr_limits(all[i], pfcp_core::IeType::UpdateUrr);
                 }
                 return limits.has_value();
             },
             std::chrono::seconds(5));
         return limits;
-    };
-    using Limits = std::pair<std::uint64_t, std::uint64_t>;
+    }
+
+    ScriptedChf chf;
+    nf_test::ScriptedUpf upf;
+
+private:
+    boost::asio::io_context amf_ioc_;
+    http2::Server amf_;
+    std::optional<ServerThread> amf_thread_;
+    std::optional<nf_test::SpawnedProcess> nrf_;
+    std::optional<nf_test::SpawnedProcess> smf_;
+    std::optional<nf_test::SpawnedProcess> pcf_;
+    std::uint32_t ur_seqn_ = 0;
+};
+
+} // namespace
+
+TEST(SmfNoGrant, ASessionTheChfGrantsNothingToKeepsReportingItsUsage) {
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr),
+              (Limits{9'000, 10'000}));
 
     // What nfs/chf answers when the balance or the catalogue is not there: no grantedUnit.
-    chf.next(json::object());
-    EXPECT_EQ(report(9'000), (Limits{9'000 + kStep, 9'000 + kStep}));
+    lab.chf.next(json::object());
+    EXPECT_EQ(lab.report(9'000), (Limits{9'000 + kStep, 9'000 + kStep}));
 
     // The next report asks again, and a grant puts the session back to normal.
     const auto resumed = 9'000 + kStep;
-    chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
-    EXPECT_EQ(report(resumed), (Limits{resumed + 9'000, resumed + 10'000}));
+    lab.chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
+    EXPECT_EQ(lab.report(resumed), (Limits{resumed + 9'000, resumed + 10'000}));
 
     // Zero units are no grant either, and neither is a refusal.
-    chf.next({{"resultCode", "QUOTA_LIMIT_REACHED"}, {"grantedUnit", {{"totalVolume", 0}}}});
+    lab.chf.next({{"resultCode", "QUOTA_LIMIT_REACHED"}, {"grantedUnit", {{"totalVolume", 0}}}});
     const auto refused = resumed + 9'000;
-    EXPECT_EQ(report(refused), (Limits{refused + kStep, refused + kStep}));
+    EXPECT_EQ(lab.report(refused), (Limits{refused + kStep, refused + kStep}));
 
     // All the usage reached the CHF.
     std::vector<std::uint64_t> used;
-    for (const auto& update : chf.updates()) {
+    for (const auto& update : lab.chf.updates()) {
         used.push_back(update.at("multipleUnitUsage")
                            .at(0)
                            .at("usedUnitContainer")
@@ -266,4 +282,16 @@ TEST(SmfNoGrant, ASessionTheChfGrantsNothingToKeepsReportingItsUsage) {
                            .get<std::uint64_t>());
     }
     EXPECT_EQ(used, (std::vector<std::uint64_t>{9'000, resumed, refused}));
+}
+
+// The same outage while a session is set up: it used to get no URR, so it was never measured.
+TEST(SmfNoGrant, ASessionWithoutAGrantAtCreateIsMeasuredAndAsksAgain) {
+    Lab lab(json::object());
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr),
+              (Limits{kStep * 9 / 10, kStep}));
+
+    lab.chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
+    EXPECT_EQ(lab.report(900'000), (Limits{909'000, 910'000}));
+    EXPECT_EQ(lab.chf.updates().size(), 1u);
 }

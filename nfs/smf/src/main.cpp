@@ -3769,6 +3769,7 @@ int main() {
          &chf_oauth,
          &chf_base_url,
          &chf_charging_data_create_counter,
+         no_grant_report_octets,
          &smf_instance_id,
          &pfcp_peer,
          &cp_seid_sessions,
@@ -4132,6 +4133,19 @@ int main() {
                 granted_total_volume_octets = charging_result->granted_total_volume_octets;
                 granted_by_rg = charging_result->granted_by_rg;
                 charging_data_ref = charging_result->charging_data_ref;
+                // ADR-0826: a rating group the CHF granted nothing to is measured all the same,
+                // and its first report asks again.
+                if (smf::usage::measure_without_grant(
+                        granted_by_rg, kDefaultRatingGroup, no_grant_report_octets)) {
+                    granted_total_volume_octets = no_grant_report_octets;
+                    spdlog::warn("smf: the CHF granted nothing for ChargingDataRef={} at Create; "
+                                 "the session is measured and asks again within {} octets",
+                                 charging_data_ref,
+                                 no_grant_report_octets);
+                }
+                for (const auto rg : sdf_rating_groups) {
+                    smf::usage::measure_without_grant(granted_by_rg, rg, no_grant_report_octets);
+                }
                 // Pending-items cleanup turn: seed the real invocation-sequence counter for this
                 // ChargingDataRef unconditionally (not just when a grant/URR exists) -- Release can
                 // still be called on a no-grant session, and needs a real, non-colliding sequence
