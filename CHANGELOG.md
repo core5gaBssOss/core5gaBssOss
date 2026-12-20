@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **CI hardening from the OpenSSF Scorecard findings** ([ADR-0821](docs/decisions/ADR-0821-ci-hardening-from-the-openssf-scorecard-findings.md)): read-only workflow
+  tokens, actions and CI service images pinned by hash, and CodeQL code scanning on every PR.
 - **First VoNR step: IMS voice indication and P-CSCF address delivery** ([ADR-0818](docs/decisions/ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md)).
   The AMF can tell UEs that IMS voice over PS is supported (`ims_voice_over_ps_3gpp`), and the SMF
   gives a UE that asks the P-CSCF IPv4 addresses on the IMS DNN (`pcscf`). Both ship off: there is

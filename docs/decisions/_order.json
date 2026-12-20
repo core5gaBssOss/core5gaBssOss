@@ -702,6 +702,7 @@
   "ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md",
   "ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md",
   "ADR-0815-product-catalog-subscriber-management-and-roaming.md",
+  "ADR-0821-ci-hardening-from-the-openssf-scorecard-findings.md",
   "ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md",
   "ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md",
   "ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md",

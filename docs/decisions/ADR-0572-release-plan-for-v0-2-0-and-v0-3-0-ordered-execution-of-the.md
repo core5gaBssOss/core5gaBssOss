@@ -417,6 +417,7 @@ Update 2026-12-13: ADR-0789 -- the SMF's Downlink Data Report thread (its other 
 Update 2026-12-18: ADR-0808 -- balance management serves its SBI on the sbi-core worker pool instead of one thread; the v0.3.3 qualification calibration (90.6 CDR/s at 250 UEs, 72.7 at 350) pointed at it. Ships after v0.3.3; the v0.3.3 run keeps 8c6da321.
 Update 2026-12-19: ADR-0816 -- CI lint checks that the R19 completeness register matches the code (it had drifted 8 files: 305 listed unused, 297 actually).
 Update 2026-12-19: ADR-0815 -- product catalog, subscriber management and roaming interconnect also serve their SBI on the sbi-core worker pool (the three ADR-0808 left on one thread); no gain measured. Ships after v0.3.3; the v0.3.3 main run (250 UEs) keeps 8c6da321.
+Update 2026-12-19: ADR-0821 -- CI hardening from the OpenSSF Scorecard findings: read-only workflow tokens, pinned actions and service images, CodeQL as a workflow.
 Update 2026-12-19: IMS and VoNR are the user's top priority, with SMS, Diameter Ro and 2G/3G calls in the same scope. ADR-0818 is the first step: the AMF's IMS voice over PS indication and the SMF's P-CSCF address delivery, both off by default until a P-CSCF exists. The project's own SIP CSCFs are now in scope (ADR-0545).
 Update 2026-12-14: outside the A/B items, the IMS track (ADR-0545) starts with ADR-0796: HSS
 increment 1, a new NF `nfs/hss` serving the five TS 29.563 UDM-HSS interworking services and
