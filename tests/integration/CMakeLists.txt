@@ -814,6 +814,18 @@ add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
 target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
 gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
+# ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
+add_executable(smf_no_grant_tests test_smf_no_grant.cpp)
+target_link_libraries(smf_no_grant_tests PRIVATE
+    pfcp_core sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(smf_no_grant_tests nrf smf pcf)
+target_compile_definitions(smf_no_grant_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(smf_no_grant_tests PROPERTIES TIMEOUT 120)
 # ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
 # (TS29255). Pure logic, no ports.
 add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)

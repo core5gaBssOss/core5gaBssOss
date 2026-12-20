@@ -1563,7 +1563,8 @@ bool perform_n40_charging_data_release(
 // Update endpoint, now built, returns one) -- the exact grant Stage 5 needs to compute the new,
 // absolute Volume Threshold/Volume Quota values for a follow-on Session Modification Request.
 struct ChargingDataUpdateResult {
-    std::optional<std::uint64_t> granted_total_volume_octets;
+    std::optional<std::uint64_t> granted_total_volume_octets; // never 0
+    std::string result_code; // MultipleUnitInformation.resultCode, empty if the CHF sent none
 };
 
 std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
@@ -1646,15 +1647,21 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     // an empty/malformed body still means the Update itself succeeded (logged below), just with no
     // re-authorized quota to push to UPF this call.
     std::optional<std::uint64_t> granted_total_volume_octets;
+    std::string result_code;
     try {
         const auto resp_body =
             json::parse(chf_resp->body).get<sbi_gen::ChargingDataResponse_Nchf_ConvergedCharging>();
         if (resp_body.multipleUnitInformation.has_value() &&
-            !resp_body.multipleUnitInformation->empty() &&
-            (*resp_body.multipleUnitInformation)[0].grantedUnit.has_value() &&
-            (*resp_body.multipleUnitInformation)[0].grantedUnit->totalVolume.has_value()) {
-            granted_total_volume_octets =
-                *(*resp_body.multipleUnitInformation)[0].grantedUnit->totalVolume;
+            !resp_body.multipleUnitInformation->empty()) {
+            const auto& info = resp_body.multipleUnitInformation->front();
+            if (info.resultCode.has_value()) {
+                result_code = info.resultCode->value;
+            }
+            // TS 32.255 5.2.1.8: zero units granted is the same as no quota.
+            if (info.grantedUnit.has_value() && info.grantedUnit->totalVolume.value_or(0) > 0) {
+                granted_total_volume_octets =
+                    static_cast<std::uint64_t>(*info.grantedUnit->totalVolume);
+            }
         }
     } catch (const json::exception& e) {
         spdlog::warn(
@@ -1670,7 +1677,7 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
                  granted_total_volume_octets.has_value()
                      ? std::to_string(*granted_total_volume_octets) + " octets"
                      : "nothing");
-    return ChargingDataUpdateResult{granted_total_volume_octets};
+    return ChargingDataUpdateResult{granted_total_volume_octets, result_code};
 }
 
 // Real Sx Session Modification Request (TS 29.244 §7.5.4, ADR-0050 Stage 5), SMF's side. Pushes a
@@ -3055,6 +3062,15 @@ int main() {
     // `charging_update_retries` times with doubling backoff from 500 ms (config/smf.json).
     const int charging_update_retries =
         std::clamp(config.value("charging_update_retries", 3), 0, 10);
+    // ADR-0826: a session the CHF grants nothing to goes on and reports its usage, with a new
+    // request for quota, every this many octets. Configuration, not a 3GPP value: smaller resumes
+    // charging sooner, larger spares the CHF.
+    const auto no_grant_report_octets =
+        config.value("no_grant_report_octets", std::uint64_t{1'000'000});
+    if (no_grant_report_octets == 0) {
+        spdlog::critical("smf: FATAL: no_grant_report_octets must be above 0 -- exiting");
+        return 1;
+    }
     // ADR-0803 (ADR-0793 option B, stage 1): what the UPF's Usage Reports carry, and so what the
     // SMF forwards and how it re-arms the URR. Must match the UPF's usage_reporting_mode, and may
     // only be switched together with the CHF settlement change (ADR-0793 stage 2).
@@ -3130,6 +3146,7 @@ int main() {
                                           &dl_reports_stopping,
                                           &dl_reports_dropped_counter,
                                           charging_update_retries,
+                                          no_grant_report_octets,
                                           &usage_carry,
                                           usage_reporting_mode,
                                           &chf_report_client,
@@ -3352,6 +3369,7 @@ int main() {
              &usage_carry,
              usage_reporting_mode,
              charging_update_retries,
+             no_grant_report_octets,
              info,
              ur_seqn_value,
              used_volume_value,
@@ -3417,7 +3435,22 @@ int main() {
                     return;
                 }
                 if (!update_result->granted_total_volume_octets.has_value()) {
-                    return; // answered, nothing granted: no new quota to install
+                    // ADR-0826: the UPF has latched this crossing here too.
+                    spdlog::warn("smf: the CHF granted nothing for ChargingDataRef={} (resultCode "
+                                 "{}); the session goes on and reports again after {} octets",
+                                 info.charging_data_ref,
+                                 update_result->result_code.empty() ? "absent"
+                                                                    : update_result->result_code,
+                                 no_grant_report_octets);
+                    const auto rearm = smf::usage::rearm_without_grant(
+                        usage_reporting_mode, used_volume_value, no_grant_report_octets);
+                    perform_n4_session_modification_update_urr(pfcp_peer,
+                                                               info.upf_ip,
+                                                               info.up_seid,
+                                                               report_urr,
+                                                               rearm.volume_threshold,
+                                                               rearm.volume_quota);
+                    return;
                 }
                 // ADR-0050 Stage 5: the new Volume Threshold/Volume Quota are computed relative to
                 // this report's own real cumulative Volume Measurement -- the same technique TS

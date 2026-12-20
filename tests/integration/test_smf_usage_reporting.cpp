@@ -28,6 +28,14 @@ TEST(SmfUsageReporting, SinceLastReportReArmsRelativeToTheResetCount) {
               (UrrLimits{1, 1}));
 }
 
+// ADR-0826: an answer without a grant; the next report comes one step later, not never.
+TEST(SmfUsageReporting, WithoutAGrantTheUsageIsReportedAgainAfterTheStep) {
+    EXPECT_EQ(smf::usage::rearm_without_grant(ReportingMode::Cumulative, 5000, 700),
+              (UrrLimits{5700, 5700}));
+    EXPECT_EQ(smf::usage::rearm_without_grant(ReportingMode::SinceLastReport, 5000, 700),
+              (UrrLimits{700, 700}));
+}
+
 TEST(SmfUsageReporting, AnUnchargedIntervalIsCarriedOnceToTheSessionsNextRequest) {
     smf::usage::CarryForward carry;
     carry.add("ref-1", 700);

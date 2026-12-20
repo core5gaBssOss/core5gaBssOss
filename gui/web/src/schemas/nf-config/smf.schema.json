@@ -76,6 +76,9 @@
     "charging_update_retries": {
       "type": "integer"
     },
+    "no_grant_report_octets": {
+      "type": "integer"
+    },
     "usage_reporting_mode": {
       "type": "string",
       "x-env-override": "SMF_USAGE_REPORTING_MODE",
