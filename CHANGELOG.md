@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **P-CSCF, registration** ([ADR-0831](docs/decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md)): a new NF,
+  `nfs/pcscf`, where phones enter the IMS. It passes registrations to the I-CSCF and protects the
+  phone's signalling with the kernel's IPsec, keyed by IMS AKA. No calls yet. Docker image, compose
+  entry, Helm chart; the container needs `NET_ADMIN`.
 - **I-CSCF** ([ADR-0825](docs/decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md)): a new NF, `nfs/icscf`. It routes
   SIP registrations and incoming calls to the user's S-CSCF, named by the HSS or selected by
   capabilities, and tries another one when that is silent. Docker image, compose entry, Helm chart.

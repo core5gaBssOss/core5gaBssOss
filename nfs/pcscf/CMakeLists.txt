@@ -1,0 +1,16 @@
+# P-CSCF -- the UE's entry to the IMS: registration and the IPsec towards the UE, TS 24.229 5.2 and
+# TS 33.203 (ADR-0831).
+add_library(pcscf_core STATIC
+    src/associations.cpp
+    src/esp_keys.cpp
+    src/kernel_ipsec.cpp
+    src/register_proxy.cpp
+    src/sec_agree.cpp
+)
+target_include_directories(pcscf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(pcscf_core PUBLIC ims_sip sbi_core aka_crypto)
+
+add_executable(pcscf src/main.cpp)
+target_link_libraries(pcscf PRIVATE pcscf_core nf_config)
+# See nfs/hello-nf/CMakeLists.txt for why this is a compile-time absolute path.
+target_compile_definitions(pcscf PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs" CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
