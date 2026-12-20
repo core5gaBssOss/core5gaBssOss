@@ -54,8 +54,10 @@ std::string normalize_flow_description(const std::string& description, const std
     std::vector<std::string> source(from + 1, to);
     std::vector<std::string> destination(to + 1, tokens.end());
     if (source.front() == ue_ipv4) {
-        // Written for the uplink (UE -> remote): flip to the downlink form.
+        // Written for the uplink (UE -> remote): flip to the downlink form. An AF writes it as
+        // "permit in" (RFC 6733 4.3.1), N7 and N4 know "permit out" only.
         std::swap(source, destination);
+        std::replace(tokens.begin(), from, std::string("in"), std::string("out"));
     }
     if (destination.front() != ue_ipv4) {
         return description;

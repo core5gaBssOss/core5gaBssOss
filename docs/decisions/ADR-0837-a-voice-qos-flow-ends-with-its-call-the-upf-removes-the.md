@@ -39,6 +39,7 @@ UPF (decisions 1 to 4), SMF (5 to 10) and PCF (11 to 13).
     QosData and ChargingData (TS 29.512 4.2.6.1, TS 23.502 4.16.5.2).
 12. When the AF changes its media components (Npcf_PolicyAuthorization_Update), the PCF sends what is new
     or changed and null for what is gone. A component with the flow status REMOVED has no rule.
+    An uplink filter ("permit in", RFC 6733 4.3.1) becomes the "permit out" form that N7 and N4 take.
 13. Every rule of an AF session gets a precedence no other rule of the PDU session has, from the operator's
     value on. The UE takes two equal ones as an error (TS 29.512 4.2.6.2.1 NOTE 2).
 

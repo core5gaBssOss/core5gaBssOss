@@ -28,7 +28,7 @@ json call(const std::string& med_type) {
         "medCompN": 1, "medType": ")" +
                        med_type + R"(", "medSubComps": {"1": {"fNum": 1, "fDescs": [
             "permit out 17 from 192.0.2.10 49000 to 10.45.0.7 50000",
-            "permit out 17 from 10.45.0.7 50000 to 192.0.2.10 49000"]}}}}})");
+            "permit in 17 from 10.45.0.7 50000 to 192.0.2.10 49000"]}}}}})");
 }
 
 } // namespace
@@ -122,7 +122,7 @@ TEST(PcfMediaPolicy, BadTemplatesAreRefusedAndNoneMeansNoRules) {
 
 TEST(PcfMediaPolicy, AnUplinkWrittenFilterIsFlippedToTheDownlinkForm) {
     EXPECT_EQ(pcf::media_policy::normalize_flow_description(
-                  "permit out 17 from 10.45.0.7 50000-50001 to 192.0.2.10 49000", "10.45.0.7"),
+                  "permit in 17 from 10.45.0.7 50000-50001 to 192.0.2.10 49000", "10.45.0.7"),
               "permit out 17 from 192.0.2.10 49000 to assigned 50000-50001");
     EXPECT_EQ(pcf::media_policy::normalize_flow_description("permit out 17 from 10.45.0.7 to any",
                                                             "10.45.0.7"),
