@@ -1413,7 +1413,8 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
         // grant drives the session URR as before.
         if (resp_body.multipleUnitInformation.has_value()) {
             for (const auto& info : *resp_body.multipleUnitInformation) {
-                if (!info.grantedUnit.has_value() || !info.grantedUnit->totalVolume.has_value()) {
+                if (!info.grantedUnit.has_value() ||
+                    info.grantedUnit->totalVolume.value_or(0) <= 0) { // TS 32.255 5.2.1.8
                     continue;
                 }
                 granted_by_rg[info.ratingGroup] =
@@ -4143,9 +4144,7 @@ int main() {
                                  charging_data_ref,
                                  no_grant_report_octets);
                 }
-                for (const auto rg : sdf_rating_groups) {
-                    smf::usage::measure_without_grant(granted_by_rg, rg, no_grant_report_octets);
-                }
+                // An SDF flow's rating group stays without units: its gate is closed (ADR-0745).
                 // Pending-items cleanup turn: seed the real invocation-sequence counter for this
                 // ChargingDataRef unconditionally (not just when a grant/URR exists) -- Release can
                 // still be called on a no-grant session, and needs a real, non-colliding sequence

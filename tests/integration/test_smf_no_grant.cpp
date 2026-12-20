@@ -133,6 +133,32 @@ std::optional<Limits> urr_limits(const std::vector<std::uint8_t>& message, pfcp_
                      pfcp_core::decode_volume_total(quota->value).value_or(0)};
 }
 
+// The Gate Status of a Create or Update QER in a message.
+std::optional<pfcp_core::GateStatus>
+qer_gate(const std::vector<std::uint8_t>& message, pfcp_core::IeType type, std::uint32_t qer_id) {
+    const auto ies = pfcp_core::decode_ies(message);
+    if (!ies) {
+        return std::nullopt;
+    }
+    for (const auto& ie : *ies) {
+        if (ie.type != static_cast<std::uint16_t>(type)) {
+            continue;
+        }
+        const auto inner = pfcp_core::decode_ies(ie.value);
+        if (!inner) {
+            continue;
+        }
+        const auto* id =
+            pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(pfcp_core::IeType::QerId));
+        const auto* gate =
+            pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(pfcp_core::IeType::GateStatus));
+        if (id != nullptr && gate != nullptr && pfcp_core::decode_qer_id(id->value) == qer_id) {
+            return pfcp_core::decode_gate_status(gate->value);
+        }
+    }
+    return std::nullopt;
+}
+
 std::string smf_token() {
     http2::ClientRequest req;
     req.method = "POST";
@@ -147,7 +173,7 @@ std::string smf_token() {
                : "";
 }
 
-http2::ClientRequest create_session(const std::string& token) {
+http2::ClientRequest create_session(const std::string& token, const std::string& dnn) {
     sbi_core::multipart::Part json_part;
     json_part.content_type = "application/json";
     json_part.body = json{{"servingNfId", "00000000-0000-4000-8000-0000000000aa"},
@@ -156,7 +182,7 @@ http2::ClientRequest create_session(const std::string& token) {
                           {"smContextStatusUri", "https://example.com/sm-status"},
                           {"supi", "imsi-999700000000826"},
                           {"pduSessionId", 5},
-                          {"dnn", "internet"},
+                          {"dnn", dnn},
                           {"sNssai", {{"sst", 1}}},
                           {"n1SmMsg", {{"contentId", "n1SmMsg"}}}}
                          .dump();
@@ -189,7 +215,7 @@ public:
         amf_thread_.emplace(amf_ioc_);
     }
 
-    void start() {
+    void start(const std::string& dnn = "internet") {
         nrf_.emplace(NRF_PATH);
         std::this_thread::sleep_for(200ms);
         nf_test::register_test_nf("00000000-0000-4000-8000-0000000064f1", "AMF");
@@ -213,7 +239,7 @@ public:
         // Retried until the N4 association is up and the session got its N4 session.
         ASSERT_TRUE(nf_test::wait_until_ready(
             [&] {
-                const auto resp = client.send(create_session(token));
+                const auto resp = client.send(create_session(token, dnn));
                 return resp && resp->status == 201 && upf.cp_seid().has_value();
             },
             std::chrono::seconds(15)));
@@ -295,3 +321,22 @@ TEST(SmfNoGrant, ASessionWithoutAGrantAtCreateIsMeasuredAndAsksAgain) {
     EXPECT_EQ(lab.report(900'000), (Limits{909'000, 910'000}));
     EXPECT_EQ(lab.chf.updates().size(), 1u);
 }
+
+// ADR-0745: an online SDF flow (the IMS voice rule) without units stays closed, unlike the default
+// flow, whether the CHF sends no grant or a zero one.
+class SmfNoGrantVoice : public ::testing::TestWithParam<const char*> {};
+
+TEST_P(SmfNoGrantVoice, AVoiceFlowWithoutAGrantAtCreateKeepsItsGateClosed) {
+    Lab lab(json::parse(GetParam()));
+    ASSERT_NO_FATAL_FAILURE(lab.start("ims"));
+    const auto gate = qer_gate(lab.upf.establishment(), pfcp_core::IeType::CreateQer, 10);
+    ASSERT_TRUE(gate.has_value()) << "no QER for the voice flow";
+    EXPECT_TRUE(gate->ul_closed);
+    EXPECT_TRUE(gate->dl_closed);
+    EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr),
+              (Limits{kStep * 9 / 10, kStep}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Answers,
+                         SmfNoGrantVoice,
+                         ::testing::Values("{}", R"({"grantedUnit": {"totalVolume": 0}})"));

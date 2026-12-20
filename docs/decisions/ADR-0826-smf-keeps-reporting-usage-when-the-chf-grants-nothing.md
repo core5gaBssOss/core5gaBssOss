@@ -24,12 +24,14 @@ This SMF already let the packets pass. What was missing is measuring them.
 
 **Decision:** An Update answered without a grant re-arms the URR `no_grant_report_octets` further
 on (`config/smf.json`, default 1,000,000; must be above 0). The next report's Update carries the
-usage and asks for quota again. A rating group that gets no grant at Create is given a URR with the
-same volume; before, it got none and was never measured. So a session returns to normal by itself once the CHF grants.
+usage and asks for quota again. A session whose default rating group gets no grant at Create is given a URR
+with the same volume; before, it got none and was never measured. An SDF flow (voice) without units
+at Create keeps its gate closed, as ADR-0745 decided. So a session returns to normal by itself once the CHF grants.
 
 - Zero granted units count as no grant. Before, a zero grant re-armed at the volume already
   reported, so every packet would have caused a report.
 - The warning in the log names the `resultCode` the CHF sent, or says there was none.
+- A zero grant at Create also left a voice flow's gate open; it is closed now.
 - Both `usage_reporting_mode` values are covered.
 
 The step is configuration, not a 3GPP value: smaller resumes charging sooner, larger spares the CHF.
@@ -56,7 +58,7 @@ The step is configuration, not a 3GPP value: smaller resumes charging sooner, la
 **Verified.** `SmfNoGrant.ASessionTheChfGrantsNothingToKeepsReportingItsUsage`: real NRF, SMF and PCF
 with a scripted UPF and CHF; no grant, then a grant, then zero units with `QUOTA_LIMIT_REACHED`. It
 passes and fails when the re-arm is taken out. `ASessionWithoutAGrantAtCreateIsMeasuredAndAsksAgain`
-covers Create. `SmfUsageReporting` (5 tests) covers the arithmetic in
+covers Create. `SmfNoGrantVoice` (2 cases) covers the closed voice gate. `SmfUsageReporting` (5 tests) covers the arithmetic in
 both modes; `SmfDlDataPaging` (2 tests) and `SmfVoiceSdfFlow` pass with the scripted UPF moved to
 `tests/integration/scripted_upf.hpp`. `since_last_report` was not run end to end. Not yet run on
 the long-run machine.
