@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The NF's name: what every peer's config and the NF's certificate (DNS:hss) use.
+  name: {{ .Values.service.name | default "hss" }}
+  labels:
+    app.kubernetes.io/name: hss
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: hss
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: sbi
+      port: 7828
+      targetPort: sbi
+      protocol: TCP
+    - name: metrics
+      port: 9500
+      targetPort: metrics
+      protocol: TCP

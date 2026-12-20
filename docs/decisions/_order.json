@@ -699,11 +699,22 @@
   "ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md",
   "ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md",
   "ADR-0810-readme-append-only-check-accepts-removals-of-lines-the-user.md",
+  "ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md",
   "ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md",
   "ADR-0815-product-catalog-subscriber-management-and-roaming.md",
+  "ADR-0821-ci-hardening-from-the-openssf-scorecard-findings.md",
+  "ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md",
+  "ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md",
+  "ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md",
+  "ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md",
+  "ADR-0819-the-hss-serves-the-cscfs-over-nhss-ims-registration-sip.md",
   "ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md",
   "ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md",
-  "ADR-0829-cdrs-survive-a-doris-outage.md"
+  "ADR-0829-cdrs-survive-a-doris-outage.md",
+  "ADR-0827-the-amf-survives-losing-its-valkey-connection.md",
+  "ADR-0828-postgresql-connections-are-opened-again-after-the-server.md",
+  "ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md",
+  "ADR-0830-operator-choice-for-packets-without-quota.md"
  ],
  "split_commit": "0530e4f"
 }

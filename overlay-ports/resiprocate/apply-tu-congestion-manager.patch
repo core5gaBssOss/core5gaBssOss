@@ -1,0 +1,10 @@
+--- a/resip/stack/TuSelector.cxx
++++ b/resip/stack/TuSelector.cxx
+@@ -297,6 +297,7 @@
+ TuSelector::setCongestionManager(CongestionManager* manager)
+ {
+    Lock lock(mTuListMutex);
++   mCongestionManager = manager;
+    for(TuList::iterator i=mTuList.begin(); i!=mTuList.end();++i)
+    {
+       i->tu->setCongestionManager(manager);
