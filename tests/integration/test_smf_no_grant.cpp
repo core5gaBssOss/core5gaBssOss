@@ -1,0 +1,342 @@
+// ADR-0826: a session whose quota the CHF does not renew keeps being charged for. Real nrf, smf and
+// pcf processes; the UPF and the CHF are scripted in this process.
+//
+// TS 32.255 V19.7.0 5.2.1.8: without a grant the SMF's default termination action applies, here to
+// let the packets pass. TS 29.244 V19.6.0 5.2.2.3.1: the UPF reports again only against thresholds
+// the SMF provides.
+
+#include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
+#include "sbi_core/multipart.hpp"
+
+#include <boost/asio/io_context.hpp>
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "scripted_upf.hpp"
+#include "spawn_guard.hpp"
+#include "test_tokens.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using nlohmann::json;
+using namespace std::chrono_literals;
+namespace http2 = sbi_core::http2;
+
+constexpr std::uint32_t kSessionUrr = 1;   // the SMF's URR for the default rating group
+constexpr std::uint64_t kStep = 1'000'000; // config/smf.json no_grant_report_octets
+
+http2::TlsConfig test_tls() {
+    return {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+            .key_path = CERTS_DIR "/hello-nf/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+            .verify = {}};
+}
+
+class ServerThread {
+public:
+    explicit ServerThread(boost::asio::io_context& ioc)
+        : ioc_(ioc), thread_([&ioc] { ioc.run(); }) {}
+    ~ServerThread() {
+        ioc_.stop();
+        thread_.join();
+    }
+    ServerThread(const ServerThread&) = delete;
+    ServerThread& operator=(const ServerThread&) = delete;
+
+private:
+    boost::asio::io_context& ioc_;
+    std::thread thread_;
+};
+
+// Answers Create and every Update with what the test set.
+class ScriptedChf {
+public:
+    explicit ScriptedChf(const json& create) : server_(ioc_, "127.0.0.1", 7784, test_tls()) {
+        const std::string api = "/nchf-convergedcharging/v3/chargingdata";
+        server_.add_route("POST", api, [create](const http2::Request& req) {
+            auto r = answer(req, create);
+            r.status = 201;
+            r.headers.emplace("location", "https://127.0.0.1:7784/chargingdata/chg-1");
+            return r;
+        });
+        server_.add_route("POST", api + "/{ref}/update", [this](const http2::Request& req) {
+            const std::scoped_lock lock(mutex_);
+            updates_.push_back(json::parse(req.body));
+            return answer(req, next_);
+        });
+        server_.start();
+        thread_.emplace(ioc_);
+    }
+    void next(json unit_information) {
+        const std::scoped_lock lock(mutex_);
+        next_ = std::move(unit_information);
+    }
+    std::vector<json> updates() {
+        const std::scoped_lock lock(mutex_);
+        return updates_;
+    }
+
+private:
+    static http2::Response answer(const http2::Request& req, const json& information) {
+        const auto body = json::parse(req.body);
+        json units = json::array();
+        for (const auto& usage : body.value("multipleUnitUsage", json::array())) {
+            auto unit = information;
+            unit["ratingGroup"] = usage.at("ratingGroup");
+            units.push_back(unit);
+        }
+        return http2::Response::json(
+            200,
+            json{{"invocationTimeStamp", body.at("invocationTimeStamp")},
+                 {"invocationSequenceNumber", body.at("invocationSequenceNumber")},
+                 {"multipleUnitInformation", units}}
+                .dump());
+    }
+    boost::asio::io_context ioc_;
+    http2::Server server_;
+    std::mutex mutex_;
+    json next_ = json::object();
+    std::vector<json> updates_;
+    std::optional<ServerThread> thread_;
+};
+
+using Limits = std::pair<std::uint64_t, std::uint64_t>;
+
+// Threshold and quota of the Create or Update URR in a message.
+std::optional<Limits> urr_limits(const std::vector<std::uint8_t>& message, pfcp_core::IeType type) {
+    const auto find = [](const auto& ies, pfcp_core::IeType type) {
+        return pfcp_core::find_ie(ies, static_cast<std::uint16_t>(type));
+    };
+    const auto ies = pfcp_core::decode_ies(message);
+    const auto* urr = ies ? find(*ies, type) : nullptr;
+    const auto inner = urr != nullptr ? pfcp_core::decode_ies(urr->value) : std::nullopt;
+    if (!inner) {
+        return std::nullopt;
+    }
+    const auto* threshold = find(*inner, pfcp_core::IeType::VolumeThreshold);
+    const auto* quota = find(*inner, pfcp_core::IeType::VolumeQuota);
+    if (threshold == nullptr || quota == nullptr) {
+        return std::nullopt;
+    }
+    return std::pair{pfcp_core::decode_volume_total(threshold->value).value_or(0),
+                     pfcp_core::decode_volume_total(quota->value).value_or(0)};
+}
+
+// The Gate Status of a Create or Update QER in a message.
+std::optional<pfcp_core::GateStatus>
+qer_gate(const std::vector<std::uint8_t>& message, pfcp_core::IeType type, std::uint32_t qer_id) {
+    const auto ies = pfcp_core::decode_ies(message);
+    if (!ies) {
+        return std::nullopt;
+    }
+    for (const auto& ie : *ies) {
+        if (ie.type != static_cast<std::uint16_t>(type)) {
+            continue;
+        }
+        const auto inner = pfcp_core::decode_ies(ie.value);
+        if (!inner) {
+            continue;
+        }
+        const auto* id =
+            pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(pfcp_core::IeType::QerId));
+        const auto* gate =
+            pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(pfcp_core::IeType::GateStatus));
+        if (id != nullptr && gate != nullptr && pfcp_core::decode_qer_id(id->value) == qer_id) {
+            return pfcp_core::decode_gate_status(gate->value);
+        }
+    }
+    return std::nullopt;
+}
+
+std::string smf_token() {
+    http2::ClientRequest req;
+    req.method = "POST";
+    req.url = "https://127.0.0.1:7777/oauth2/token";
+    req.headers.emplace("content-type", "application/x-www-form-urlencoded");
+    req.body =
+        "grant_type=client_credentials&nfInstanceId=" + std::string(nf_test::kTestAfInstanceId) +
+        "&scope=nsmf-pdusession&targetNfType=SMF";
+    const auto resp = nf_test::send_token_request(req);
+    return resp && resp->status == 200
+               ? json::parse(resp->body).at("access_token").get<std::string>()
+               : "";
+}
+
+http2::ClientRequest create_session(const std::string& token, const std::string& dnn) {
+    sbi_core::multipart::Part json_part;
+    json_part.content_type = "application/json";
+    json_part.body = json{{"servingNfId", "00000000-0000-4000-8000-0000000000aa"},
+                          {"servingNetwork", {{"mcc", "999"}, {"mnc", "70"}}},
+                          {"anType", "3GPP_ACCESS"},
+                          {"smContextStatusUri", "https://example.com/sm-status"},
+                          {"supi", "imsi-999700000000826"},
+                          {"pduSessionId", 5},
+                          {"dnn", dnn},
+                          {"sNssai", {{"sst", 1}}},
+                          {"n1SmMsg", {{"contentId", "n1SmMsg"}}}}
+                         .dump();
+    sbi_core::multipart::Part n1_part;
+    n1_part.content_type = "application/vnd.3gpp.5gnas";
+    n1_part.content_id = "n1SmMsg";
+    const std::vector<std::uint8_t> establishment_request{0x2E, 0x05, 0x01, 0xC1};
+    n1_part.body.assign(establishment_request.begin(), establishment_request.end());
+    const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
+    http2::ClientRequest req;
+    req.method = "POST";
+    req.url = "https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts";
+    req.headers.emplace("content-type", encoded.content_type_header);
+    req.headers.emplace("authorization", "Bearer " + token);
+    req.body = encoded.body;
+    return req;
+}
+
+// The scripted peers and the real NFs; start() sets up one PDU session.
+class Lab {
+public:
+    explicit Lab(const json& create) : chf(create), amf_(amf_ioc_, "127.0.0.1", 7778, test_tls()) {
+        amf_.add_route("POST",
+                       "/namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages",
+                       [](const http2::Request&) {
+                           return http2::Response::json(
+                               200, json{{"cause", "N1_N2_TRANSFER_INITIATED"}}.dump());
+                       });
+        amf_.start();
+        amf_thread_.emplace(amf_ioc_);
+    }
+
+    void start(const std::string& dnn = "internet") {
+        nrf_.emplace(NRF_PATH);
+        std::this_thread::sleep_for(200ms);
+        nf_test::register_test_nf("00000000-0000-4000-8000-0000000064f1", "AMF");
+        nf_test::register_test_nf("00000000-0000-4000-8000-0000000066f0", "UPF");
+        nf_test::register_test_nf("00000000-0000-4000-8000-0000000082f6", "CHF");
+        smf_.emplace(SMF_PATH);
+        pcf_.emplace(PCF_PATH);
+        http2::Client client(test_tls());
+        for (const std::string url :
+             {"https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts/nonexistent/retrieve",
+              "https://127.0.0.1:7783/npcf-am-policy-control/v1/policies/nonexistent"}) {
+            http2::ClientRequest probe;
+            probe.method = "GET";
+            probe.url = url;
+            ASSERT_TRUE(nf_test::wait_until_ready([&] { return client.send(probe).has_value(); },
+                                                  std::chrono::seconds(10)))
+                << url;
+        }
+        const auto token = smf_token();
+        ASSERT_FALSE(token.empty());
+        // Retried until the N4 association is up and the session got its N4 session.
+        ASSERT_TRUE(nf_test::wait_until_ready(
+            [&] {
+                const auto resp = client.send(create_session(token, dnn));
+                return resp && resp->status == 201 && upf.cp_seid().has_value();
+            },
+            std::chrono::seconds(15)));
+    }
+
+    // One usage report; returns the limits of the Update URR it leads to, if one comes.
+    std::optional<Limits> report(std::uint64_t total) {
+        const auto before = upf.modifications().size();
+        upf.send_usage_report(*upf.cp_seid(), kSessionUrr, ur_seqn_++, total);
+        std::optional<Limits> limits;
+        (void)nf_test::wait_until_ready(
+            [&] {
+                const auto all = upf.modifications();
+                for (auto i = before; i < all.size() && !limits; ++i) {
+                    limits = urr_limits(all[i], pfcp_core::IeType::UpdateUrr);
+                }
+                return limits.has_value();
+            },
+            std::chrono::seconds(5));
+        return limits;
+    }
+
+    ScriptedChf chf;
+    nf_test::ScriptedUpf upf;
+
+private:
+    boost::asio::io_context amf_ioc_;
+    http2::Server amf_;
+    std::optional<ServerThread> amf_thread_;
+    std::optional<nf_test::SpawnedProcess> nrf_;
+    std::optional<nf_test::SpawnedProcess> smf_;
+    std::optional<nf_test::SpawnedProcess> pcf_;
+    std::uint32_t ur_seqn_ = 0;
+};
+
+} // namespace
+
+TEST(SmfNoGrant, ASessionTheChfGrantsNothingToKeepsReportingItsUsage) {
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr),
+              (Limits{9'000, 10'000}));
+
+    // What nfs/chf answers when the balance or the catalogue is not there: no grantedUnit.
+    lab.chf.next(json::object());
+    EXPECT_EQ(lab.report(9'000), (Limits{9'000 + kStep, 9'000 + kStep}));
+
+    // The next report asks again, and a grant puts the session back to normal.
+    const auto resumed = 9'000 + kStep;
+    lab.chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
+    EXPECT_EQ(lab.report(resumed), (Limits{resumed + 9'000, resumed + 10'000}));
+
+    // Zero units are no grant either, and neither is a refusal.
+    lab.chf.next({{"resultCode", "QUOTA_LIMIT_REACHED"}, {"grantedUnit", {{"totalVolume", 0}}}});
+    const auto refused = resumed + 9'000;
+    EXPECT_EQ(lab.report(refused), (Limits{refused + kStep, refused + kStep}));
+
+    // All the usage reached the CHF.
+    std::vector<std::uint64_t> used;
+    for (const auto& update : lab.chf.updates()) {
+        used.push_back(update.at("multipleUnitUsage")
+                           .at(0)
+                           .at("usedUnitContainer")
+                           .at(0)
+                           .at("totalVolume")
+                           .get<std::uint64_t>());
+    }
+    EXPECT_EQ(used, (std::vector<std::uint64_t>{9'000, resumed, refused}));
+}
+
+// The same outage while a session is set up: it used to get no URR, so it was never measured.
+TEST(SmfNoGrant, ASessionWithoutAGrantAtCreateIsMeasuredAndAsksAgain) {
+    Lab lab(json::object());
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr),
+              (Limits{kStep * 9 / 10, kStep}));
+
+    lab.chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
+    EXPECT_EQ(lab.report(900'000), (Limits{909'000, 910'000}));
+    EXPECT_EQ(lab.chf.updates().size(), 1u);
+}
+
+// ADR-0745: an online SDF flow (the IMS voice rule) without units stays closed, unlike the default
+// flow, whether the CHF sends no grant or a zero one.
+class SmfNoGrantVoice : public ::testing::TestWithParam<const char*> {};
+
+TEST_P(SmfNoGrantVoice, AVoiceFlowWithoutAGrantAtCreateKeepsItsGateClosed) {
+    Lab lab(json::parse(GetParam()));
+    ASSERT_NO_FATAL_FAILURE(lab.start("ims"));
+    const auto gate = qer_gate(lab.upf.establishment(), pfcp_core::IeType::CreateQer, 10);
+    ASSERT_TRUE(gate.has_value()) << "no QER for the voice flow";
+    EXPECT_TRUE(gate->ul_closed);
+    EXPECT_TRUE(gate->dl_closed);
+    EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr),
+              (Limits{kStep * 9 / 10, kStep}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Answers,
+                         SmfNoGrantVoice,
+                         ::testing::Values("{}", R"({"grantedUnit": {"totalVolume": 0}})"));
