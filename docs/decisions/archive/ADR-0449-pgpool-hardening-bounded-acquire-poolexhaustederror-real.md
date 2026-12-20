@@ -104,3 +104,9 @@ With both now actually clear: **15/15 tests passed** (`BalanceLossless` x7, `Chf
 x3, `ChaosCharging` x2, `CapScopedCharging` x1, `ChfDiameterRar` x2), confirming no regression from
 the bounded-`acquire()`/`PoolExhaustedError`/CMake-reorder change across every path it touches.
 
+
+**Update (2026-12-18), ADR-0807 finding 2 (user decision):** an exhausted connection pool now
+answers **500** with cause SYSTEM_FAILURE, not 503. TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE
+the status 500; its 503 causes (NF_CONGESTION, NF_SERVICE_CONGESTION) are for overload control,
+which an exhausted pool is not. `PoolExhaustedError` is still caught on its own, so the pool's case
+is logged as such. Where this ADR says the pool's exhaustion answers 503, read 500.

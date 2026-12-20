@@ -597,10 +597,11 @@ private:
             // exception escaped io_context::run() and took the whole NF down with it.
             //
             // ADR-0449: PoolExhaustedError is caught FIRST, ahead of the generic std::exception
-            // catch below (it derives from std::runtime_error, so order matters) -- a connection
-            // pool being fully checked out is a real, recoverable overload condition a caller
-            // should back off and retry on, not the generic "something is broken" 500 every other
-            // uncaught exception here still answers.
+            // catch below (it derives from std::runtime_error, so order matters), so that it is
+            // logged as an exhausted pool rather than as a failed handler. It answers 500
+            // SYSTEM_FAILURE: TS 29.500 table 5.2.7.2-1 gives that cause 500, and its 503 causes
+            // (NF_CONGESTION, NF_SERVICE_CONGESTION) are for overload control, which this is not
+            // (ADR-0807 finding 2, user decision 2026-12-18; it answered 503 before).
             Response resp;
             try {
                 // ADR-0499: authorization runs here, on the worker pool, not on the connection's
@@ -617,9 +618,9 @@ private:
                              req->method,
                              req->path,
                              e.what());
-                resp.status = 503;
+                resp.status = 500;
                 resp.headers.emplace("content-type", "application/problem+json");
-                resp.body = R"({"status":503,"title":"Service Unavailable",)"
+                resp.body = R"({"status":500,"title":"Internal Server Error",)"
                             R"("detail":"connection pool temporarily exhausted, retry shortly",)"
                             R"("cause":"SYSTEM_FAILURE"})"; // TS 29.500 Table 5.2.7.2-1
             } catch (const std::exception& e) {

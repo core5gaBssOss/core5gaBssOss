@@ -425,3 +425,4 @@ Update 2026-12-19: IMS continues with ADR-0819: the HSS serves the CSCFs over TS
 Nhss_imsUEAU, Nhss_imsSDM). Disclosed: registration state in memory, IMS AKA only, no wildcarded or
 service identities, and no CSCF calls it yet. The CSCFs are next.
 Update 2026-12-19: ADR-0822 -- NFs no longer wait up to 2 s for their metrics endpoint at exit, which was most of the time of every test that starts NFs.
+Update 2026-12-20: ADR-0823 -- the SIP layer for the IMS track (outside the A/B items): `libs/ims-sip` on reSIProcate, the base of the P-, I- and S-CSCF. No CSCF yet.

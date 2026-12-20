@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **SIP layer for the IMS call servers** ([ADR-0823](docs/decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md)): `libs/ims-sip`, on the open-source
+  reSIProcate stack, gives the coming P-, I- and S-CSCF a SIP endpoint over UDP and TCP, IMS AKA
+  digest authentication and charging-header access. No network function uses it yet.
 - **Docs: the seamless 5G-to-6G logo and the expanded Road to 6G poster** (#248): the README hero,
   the eight crystal diagrams and the 32K poster carry the approved logo, each on its live version.
   The poster's SVG edition (`docs/diagrams/the-road-to-6g-32k.svg`) adds a clickable
@@ -61,6 +64,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
+  TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload
+  control. Every NF answered a handler's `PoolExhaustedError` with 503 SYSTEM_FAILURE.
 - **NFs stop at once on SIGTERM** ([ADR-0822](docs/decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md)): the metrics endpoint held every process for up
   to 2 s at exit. The 18 HSS tests went from 36.4 s to 1.5 s.
 - **SEPP: an n32f-terminate for an unknown N32-f context is 404 with no cause** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 1).
@@ -72,6 +78,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   350. It now uses `sbi_core::run_multi_threaded` like the NFs; each reserve stays one conditional
   UPDATE on its own pooled connection. The gain is not measured yet, and no test runs the binary
   itself on several threads.
+- **Product catalog serves its SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
+  Each of its three stores already leases a pooled PostgreSQL connection per call, so its handlers
+  now run on `sbi_core::run_multi_threaded` like balance management. No gain is measured, and no
+  test runs the binary on several threads.
 - **Subscriber management and roaming interconnect serve their SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
   Two of the three BSS services ADR-0808 left on one thread now use `sbi_core::run_multi_threaded`
   too. They keep their one locked connection per store, so their database calls stay one at a
