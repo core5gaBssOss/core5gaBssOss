@@ -153,6 +153,9 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29563_Nhss_UECM.yaml
     TS29563_Nhss_EE.yaml
     TS29563_Nhss_PP.yaml
+    TS29562_Nhss_imsUEAU.yaml
+    TS29562_Nhss_imsUECM.yaml
+    TS29562_Nhss_imsSDM.yaml
     TS29591_Nnef_ECSAddress.yaml
     TS29522_ECSAddress.yaml
     TS29591_Nnef_EventExposure.yaml
@@ -344,6 +347,9 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29563_Nhss_UECM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29563_Nhss_EE.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29563_Nhss_PP.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsUEAU.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsUECM.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsSDM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29522_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_EventExposure.yaml
