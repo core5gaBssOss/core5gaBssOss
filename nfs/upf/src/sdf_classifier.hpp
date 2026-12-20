@@ -142,6 +142,13 @@ public:
     bool has_urr(std::uint32_t teid, std::uint32_t urr_id) const;
     bool has_rules(std::uint32_t teid) const;
 
+    // Remove PDR / QER / URR (7.5.4.6, 7.5.4.9, 7.5.4.8). False (nullopt) when the session has no
+    // such SDF PDR, QER or URR. Removing a URR gives its final usage, as remove() does; the octets
+    // the XDP program counted for it stay out of the session URR.
+    bool remove_rule(std::uint32_t teid, std::uint16_t pdr_id);
+    bool remove_qer(std::uint32_t teid, std::uint32_t qer_id);
+    std::optional<usage::Volumes> remove_urr(std::uint32_t teid, std::uint32_t urr_id);
+
     // The highest-precedence SDF rule of the session matching the packet, if any.
     std::optional<Match>
     classify(std::uint32_t teid, std::span<const std::uint8_t> packet, bool uplink) const;
@@ -185,5 +192,16 @@ private:
     usage::ReportingMode mode_ = usage::ReportingMode::Cumulative;
     std::unordered_map<std::uint32_t, Session> sessions_;
 };
+
+// Applies a Session Modification Request's Remove PDR, Remove QER and Remove URR (7.5.4.6, 7.5.4.9,
+// 7.5.4.8) to the session's SDF rules.
+struct RemovedFlowRules {
+    std::vector<std::pair<std::uint32_t, usage::Volumes>> usage; // final, per removed URR
+    bool other_qer = false;          // a Remove QER named no SDF QER: the session's own
+    std::vector<std::string> errors; // PDRs and URRs that do not exist, or IEs without an ID
+};
+RemovedFlowRules remove_flow_rules(const std::vector<pfcp_core::Ie>& ies,
+                                   std::uint32_t teid,
+                                   Classifier& classifier);
 
 } // namespace upf::sdf

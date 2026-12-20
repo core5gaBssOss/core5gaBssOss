@@ -436,3 +436,4 @@ Update 2026-12-20: ADR-0826 -- a session the CHF grants nothing to keeps being r
 Update 2026-12-20: ADR-0830 -- the operator can block a subscriber without balance (`no_quota_action`); allowing stays the default.
 Update 2026-12-20: ADR-0823 -- the SIP layer for the IMS track (outside the A/B items): `libs/ims-sip` on reSIProcate, the base of the P-, I- and S-CSCF. No CSCF yet.
 Update 2026-12-20: ADR-0836 -- qualification runs test IMS, 4G, 3G and 2G calls and SMS from the first release that contains them. Requirement only.
+Update 2026-12-20: ADR-0837 -- the UPF removes a single service data flow and reports its final usage, first of three parts that end a voice QoS flow with its call.

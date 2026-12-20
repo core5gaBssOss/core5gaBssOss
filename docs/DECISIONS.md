@@ -717,6 +717,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0830](decisions/ADR-0830-operator-choice-for-packets-without-quota.md) Operator choice for packets without quota
 - [0823](decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md) The CSCFs use reSIProcate behind a shared SIP library
 - [0836](decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md) Release qualification runs include IMS, 4G, 3G and 2G calls and SMS
+- [0837](decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md) A voice QoS flow ends with its call: the UPF removes the flow's rules
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

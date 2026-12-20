@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **UPF: a single service data flow can be removed** ([ADR-0837](docs/decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md)). Remove PDR, URR and QER take
+  the rules of one call's voice flow away, and the response reports its final usage. A Remove QER no longer deletes
+  the session's own QER when it names another one. The SMF does not send these yet.
 - **SMF: choice for subscribers without balance** ([ADR-0830](docs/decisions/ADR-0830-operator-choice-for-packets-without-quota.md)): new
   `config/smf.json` key `no_quota_action`, `allow` (default, as before) or `drop`, and
   `no_quota_retry_seconds`. The CHF now answers `QUOTA_LIMIT_REACHED` for an empty account.

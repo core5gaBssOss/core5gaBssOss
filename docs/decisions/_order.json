@@ -715,7 +715,8 @@
   "ADR-0828-postgresql-connections-are-opened-again-after-the-server.md",
   "ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md",
   "ADR-0830-operator-choice-for-packets-without-quota.md",
-  "ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md"
+  "ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md",
+  "ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md"
  ],
  "split_commit": "0530e4f"
 }
