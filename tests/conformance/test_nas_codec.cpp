@@ -811,6 +811,28 @@ TEST(NasCodec, RegistrationAcceptCarriesSmsAllowedOnlyWhenAsked) {
     }
 }
 
+// ADR-0818: 5GS network feature support (TS 24.501 V19.8.0 9.11.3.5, IEI 0x21) with IMS-VoPS-3GPP
+// (octet 3, bit 1), between the TAI list and the PDU session status (table 8.2.7.1.1). Absent when
+// the operator does not offer IMS voice: 8.2.7.8 reads that as all bits zero.
+TEST(NasCodec, RegistrationAcceptCarriesImsVoiceOverPsOnlyWhenSupported) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x31);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x32);
+    const auto tail = [&](bool vops) {
+        amf::nas::RegistrationAcceptExtras extras;
+        extras.ims_vops_3gpp = vops;
+        extras.pdu_session_status = 0x0020;
+        const auto pdu =
+            amf::nas::encode_registration_accept(knas_int, knas_enc, 1, 1, 0, 0, 0, false, extras);
+        const std::vector<std::uint8_t> ciphered(pdu.begin() + 7, pdu.end());
+        const auto plain = aka_crypto::nea2_apply(knas_enc, 1, 1, 1, ciphered);
+        return std::vector<std::uint8_t>(plain.begin() + 19, plain.end());
+    };
+    EXPECT_EQ(tail(true), (std::vector<std::uint8_t>{0x21, 0x01, 0x01, 0x50, 0x02, 0x20, 0x00}));
+    EXPECT_EQ(tail(false), (std::vector<std::uint8_t>{0x50, 0x02, 0x20, 0x00}));
+}
+
 // ADR-0486: payload container type SMS (TS 24.501 §9.11.3.40, value 2) is decoded and reported;
 // a DL NAS TRANSPORT built for SMS carries type 2 and no PDU session ID IE.
 TEST(NasCodec, UlNasTransportSmsDecodesAndDlNasTransportSmsEncodes) {

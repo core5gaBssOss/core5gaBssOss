@@ -40,7 +40,7 @@ jobs:
     # Build (ccache-warm: minutes; cold: the codec libraries only) + 9 targets x budget + slack.
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Locate caches and tools (same layout as ci.yml, ADR-0363)
         env:
