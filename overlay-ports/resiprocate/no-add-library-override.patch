@@ -1,0 +1,18 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1157,15 +1157,6 @@
+    source_group("Config and Text Files" REGULAR_EXPRESSION "\\.(config|txt|pem)$")
+ endfunction()
+ 
+-function(add_library)
+-   _add_library(${ARGV})
+-   _resip_flatten_source_groups()
+-endfunction()
+-
+-function(add_executable)
+-   _add_executable(${ARGV})
+-   _resip_flatten_source_groups()
+-endfunction()
+ 
+ if(MSVC)
+     add_compile_options(/W3 /sdl)

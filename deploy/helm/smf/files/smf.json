@@ -25,6 +25,10 @@
     "internet": "10.45.0.0/16",
     "ims": "10.46.0.0/16"
   },
+  "pcscf": {
+    "dnn": "ims",
+    "ipv4_addresses": []
+  },
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",
