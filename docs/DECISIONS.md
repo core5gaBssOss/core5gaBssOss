@@ -708,6 +708,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0820](decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md) README maturity badges, with counts CI keeps from overstating
 - [0822](decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md) NFs exit at once instead of waiting for the metrics endpoint
 - [0823](decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md) The CSCFs use reSIProcate behind a shared SIP library
+- [0824](decisions/ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md) The S-CSCF registers and authenticates IMS users against the HSS over SBI
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

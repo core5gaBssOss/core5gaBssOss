@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **S-CSCF, increment 1** ([ADR-0824](docs/decisions/ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md)): a new NF, `nfs/scscf`. IMS users register,
+  re-register and deregister over SIP with IMS AKA, checked against the HSS over TS 29.562. SIP is
+  accepted only from `sip_trusted_networks`. No calls yet. Docker image, compose entry, Helm chart.
 - **SIP layer for the IMS call servers** ([ADR-0823](docs/decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md)): `libs/ims-sip`, on the open-source
   reSIProcate stack, gives the coming P-, I- and S-CSCF a SIP endpoint over UDP and TCP, IMS AKA
   digest authentication and charging-header access. No network function uses it yet.
