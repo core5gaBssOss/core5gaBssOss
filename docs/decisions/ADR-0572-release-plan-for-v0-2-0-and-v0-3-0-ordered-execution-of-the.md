@@ -274,9 +274,6 @@ Update 2026-12-04 (later): the first group C analytic, QOS_SUSTAINABILITY statis
 throughput thresholds, reads that timeline (ADR-0742, open PR, stacked on ADR-0741).
 Update 2026-12-04 (later still): USER_DATA_CONGESTION statistics, user plane, from the same
 timeline (ADR-0743, open PR, stacked on ADR-0742).
-Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
-that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
-so the 10M-CDR run's gap check can be trusted.
 Update 2026-12-04, E2E CDR run: Doris INSERT latency held the CHF's CDR writer lock and capped the
 L2 run. ADR-0672 runs the batch INSERT outside that lock.
 Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
@@ -418,3 +415,5 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the NWDAF, ADR-0782 (th
 Update 2026-12-13: ADR-0786 -- the CHF's NRF lifecycle, catalog snapshot refresh and CDR retention threads are stopped and joined at exit (ADR-0757 follow-up), keeping the ADR-0353 flush order.
 Update 2026-12-13: ADR-0789 -- the SMF's Downlink Data Report thread (its other detached thread, found in the ADR-0757 follow-up) becomes a bounded queue joined at exit.
 Update 2026-12-18: ADR-0808 -- balance management serves its SBI on the sbi-core worker pool instead of one thread; the v0.3.3 qualification calibration (90.6 CDR/s at 250 UEs, 72.7 at 350) pointed at it. Ships after v0.3.3; the v0.3.3 run keeps 8c6da321.
+Update 2026-12-19: ADR-0815 -- product catalog, subscriber management and roaming interconnect also serve their SBI on the sbi-core worker pool (the three ADR-0808 left on one thread); no gain measured. Ships after v0.3.3; the v0.3.3 main run (250 UEs) keeps 8c6da321.
+Update 2026-12-19: ADR-0822 -- NFs no longer wait up to 2 s for their metrics endpoint at exit, which was most of the time of every test that starts NFs.

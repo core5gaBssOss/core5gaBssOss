@@ -200,8 +200,8 @@ content is TS 33.117.
 | 33.127 | LI architecture and functions | V19.7.0 | **Core** | **Partially implemented (corrected 2026-10-02)** -- F1, same status |
 | 33.128 | LI protocol and procedures, Stage 3 | V19.7.0 | **Core** | **Partially implemented (corrected 2026-10-02)** -- F1, same status |
 | 33.528 | SCAS for PCF | V19.0.0 | Core | Unapproved shell -- F9 |
-| 33.535 | AKMA | V19.0.0 | In scope, not built (AAnF, Tier 2) | Not implemented |
-| 33.122 | Security of CAPIF | V19.4.0 | In scope, not built (CAPIF, Tier 3) | Not implemented |
+| 33.535 | AKMA | V19.0.0 | In scope (AAnF, Tier 2) | **Partially implemented (corrected 2026-12-19)** -- AAnF built in part: anchor and application keys, context removal, GPSI for AFs and the NEF path, roaming check (ADR-0495..0497); no change notifications |
+| 33.122 | Security of CAPIF | V19.4.0 | In scope (CAPIF, Tier 3) | **Partially implemented (corrected 2026-12-19)** -- CAPIF core function `nfs/capif` (ADR-0794): API invoker onboarding with an OAuth 2.0 onboarding credential over server-certificate TLS, CCF-issued client certificates and mutual TLS for the other CAPIF APIs; see the README's 33-series table for the clause-level detail |
 | 33.203 | Access security for IP-based services (IMS) | V19.1.0 | In scope, not built (IMS AS, Tier 3) | Not implemented |
 | 33.220 | GBA | V19.1.0 | Not in scope. **Note:** this project's `nfs/bsf` is the 5G Binding Support Function (TS 29.521), not the GBA BSF | Out of scope |
 | 33.224 | GBA Push Layer | V19.0.0 | Not in scope | Out of scope |

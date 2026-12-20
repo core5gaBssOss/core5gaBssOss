@@ -8,6 +8,7 @@ find_package(unofficial-libmariadb CONFIG REQUIRED)
 
 add_executable(integration_tests
     test_hello_nf_registration.cpp
+    test_metrics_fast_exit.cpp
     test_nrf_gap_closure.cpp
     test_amf_namf_communication.cpp
     test_amf_namf_location_eventexposure.cpp
@@ -636,7 +637,7 @@ gtest_discover_tests(sbi_tls_client_cert_optional_tests PROPERTIES TIMEOUT 60)
 # ADR-0667: the SBI HTTP/2 server under concurrent streams on one TLS connection. In-process server
 # on an ephemeral port; no NF processes.
 add_executable(sbi_server_concurrent_streams_tests test_sbi_server_concurrent_streams.cpp)
-target_link_libraries(sbi_server_concurrent_streams_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_link_libraries(sbi_server_concurrent_streams_tests PRIVATE sbi_core nf_config GTest::gtest GTest::gtest_main)
 target_compile_definitions(sbi_server_concurrent_streams_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_server_concurrent_streams_tests PROPERTIES TIMEOUT 60)
 

@@ -10,6 +10,26 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Docs: the seamless 5G-to-6G logo and the expanded Road to 6G poster** (#248): the README hero,
+  the eight crystal diagrams and the 32K poster carry the approved logo, each on its live version.
+  The poster's SVG edition (`docs/diagrams/the-road-to-6g-32k.svg`) adds a clickable
+  protocol and reference-point register. `docs/diagrams/README.md` lists the wording the artwork
+  still owes (v0.3.3 badge, CAPIF and UAS partial, 50/43 tiles), checked against `main`.
+- **Docs review against `main` (2026-12-19).** `docs/R19_COMPLETENESS.md` regenerated: 297 REL-19
+  files unused, not 305 (the four CAPIF APIs, `Naf_Authentication` and three OAM specs are now
+  used). Corrected in place, dated: AKMA and CAPIF partially implemented
+  (`docs/SECURITY_COMPLIANCE.md`), the MCP server exists (`docs/AI_AGENTS_AND_MODELS.md`),
+  `ai_advisory_ref` is built (`docs/DATA_MODEL.md`), N3IWF is in the pipeline
+  (`docs/PERFORMANCE_MAPPING.md`), the SMF populates `pDUSessionChargingInformation`
+  (`docs/CHARGING_MAPPING.md`). Added: a dated status update to `docs/COMPLIANCE_P1_P15.md`
+  (NWDAF, event bus, 38 Helm charts, NEF exposure), the qualification run in
+  `docs/RELEASING.md`, and today's six CI runners in `docs/project-context/host-toolchain.md`.
+- **README loads faster; the overview and coverage atlas from the diagram suite.** The README
+  overview and the Release 19 coverage atlas are now the dark editions from the 2026-12-19 diagram
+  suite. The four large README images (hero, overview, poster preview, atlas) are shown as WebP
+  previews in `docs/diagrams/web/` (about 1 MB together instead of about 7 MB), each linking to its
+  full-resolution file. `tools/diagrams/check_readme_sync.py` accepts the overview's preview as the
+  lead image and still requires the full PNG and SVG to be linked.
 - README append-only check: a line the user approved removing can be listed with the quoted approval in `docs/project-context/readme-approved-removals.txt`; the check then allows that removal for the change that adds the entry, and for no later change (ADR-0810, extends ADR-0548).
 
 - **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
@@ -42,12 +62,28 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 ### Fixed
 
 - **GUI: Vite 8.3.5 -> 8.3.7** (dev dependency, `gui/web`), for GHSA-p4f5-76q4-ffq7 / CVE-2026-140097 (critical: a network-exposed Vite dev server permits remote code execution; fixed in 8.3.7). Only `npm run dev` with the server exposed was affected; the shipped GUI bundle is static. Vite's own dependencies move with it (rolldown 1.2.14 -> 1.2.19, postcss 8.5.31 -> 8.5.35, an optional wasm32 binding).
+- **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
+  TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload
+  control. Every NF answered a handler's `PoolExhaustedError` with 503 SYSTEM_FAILURE.
+- **NFs stop at once on SIGTERM** ([ADR-0822](docs/decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md)): the metrics endpoint held every process for up
+  to 2 s at exit. The 18 HSS tests went from 36.4 s to 1.5 s.
+- **SEPP: an n32f-terminate for an unknown N32-f context is 404 with no cause** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 1).
+  It carried CONTEXT_NOT_FOUND, which TS 29.573 defines only for N32-f, with 403; the N32 Handshake
+  API's table 6.1.6.3-1 has no cause for this case.
 - **Balance management serves its SBI on the worker pool, not one thread** ([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)).
   Every CHF grant calls reserveBalance, and a bare `ioc.run()` made those reserves queue behind
   one thread: the v0.3.3 qualification calibration measured 90.6 CDR/s at 250 UEs and 72.7 at
   350. It now uses `sbi_core::run_multi_threaded` like the NFs; each reserve stays one conditional
   UPDATE on its own pooled connection. The gain is not measured yet, and no test runs the binary
   itself on several threads.
+- **Product catalog serves its SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
+  Each of its three stores already leases a pooled PostgreSQL connection per call, so its handlers
+  now run on `sbi_core::run_multi_threaded` like balance management. No gain is measured, and no
+  test runs the binary on several threads.
+- **Subscriber management and roaming interconnect serve their SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
+  Two of the three BSS services ADR-0808 left on one thread now use `sbi_core::run_multi_threaded`
+  too. They keep their one locked connection per store, so their database calls stay one at a
+  time. No gain is measured, and no test runs these binaries on several threads.
 - **UDM: the MAP listener closes only after its accept thread is joined** ([ADR-0805](docs/decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md)).
   The destructor closed the listening SCTP socket while its accept thread was still inside
   `accept()`, a data race on the fd (the pattern TSan reported for the CHF's CAP listener). It now
