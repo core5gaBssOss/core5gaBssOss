@@ -113,6 +113,11 @@
       "x-env-override": "CHF_CDR_DIRECT_INSERT",
       "x-cpp-type": "bool"
     },
+    "cdr_outage_buffer_rows": {
+      "type": "integer",
+      "x-env-override": "CHF_CDR_OUTAGE_BUFFER_ROWS",
+      "x-cpp-type": "int"
+    },
     "cdr_event_bus_flush_timeout_ms": {
       "type": "integer",
       "x-env-override": "CHF_CDR_EVENT_BUS_FLUSH_TIMEOUT_MS",

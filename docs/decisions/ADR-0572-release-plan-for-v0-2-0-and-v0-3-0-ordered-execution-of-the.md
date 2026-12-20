@@ -445,3 +445,4 @@ Update 2026-12-20: ADR-0826 -- a session the CHF grants nothing to keeps being r
 Update 2026-12-20: ADR-0830 -- the operator can block a subscriber without balance (`no_quota_action`); allowing stays the default.
 Update 2026-12-20: ADR-0828 -- NFs open their PostgreSQL connections again after a database restart; found on the v0.3.3 main run.
 Update 2026-12-20: ADR-0827 -- the AMF survives losing its Valkey connection; found on the v0.3.3 main run.
+Update 2026-12-20: ADR-0829 -- CDRs written while Doris is away are kept and stored later; before, they were lost until the CHF was restarted.

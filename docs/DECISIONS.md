@@ -718,6 +718,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0830](decisions/ADR-0830-operator-choice-for-packets-without-quota.md) Operator choice for packets without quota
 - [0828](decisions/ADR-0828-postgresql-connections-are-opened-again-after-the-server.md) PostgreSQL connections are opened again after the server closed them
 - [0827](decisions/ADR-0827-the-amf-survives-losing-its-valkey-connection.md) The AMF survives losing its Valkey connection
+- [0829](decisions/ADR-0829-cdrs-survive-a-doris-outage.md) CDRs survive a Doris outage
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

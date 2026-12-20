@@ -720,7 +720,8 @@
   "ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md",
   "ADR-0830-operator-choice-for-packets-without-quota.md",
   "ADR-0828-postgresql-connections-are-opened-again-after-the-server.md",
-  "ADR-0827-the-amf-survives-losing-its-valkey-connection.md"
+  "ADR-0827-the-amf-survives-losing-its-valkey-connection.md",
+  "ADR-0829-cdrs-survive-a-doris-outage.md"
  ],
  "split_commit": "0530e4f"
 }
