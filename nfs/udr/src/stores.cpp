@@ -44,7 +44,7 @@ std::size_t ExpirySweeper::sweep(Clock::time_point now) {
         "udr_exposure_data_subs",
         "udr_nf_group_id_subscriptions",
     };
-    pqxx::work txn(conn_);
+    pqxx::work txn(conn_.live());
     std::size_t removed = 0;
     const auto at = sbi_core::format_rfc3339(now);
     for (const char* table : kTables) {
