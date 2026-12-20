@@ -589,6 +589,52 @@ bool push_sm_policy_update(sbi_core::http2::Client& client,
     return resp.has_value() && (resp->status == 204 || resp->status == 200);
 }
 
+// ADR-0745 phase 2, ADR-0837: gives the AF session the PCC rules of its media components as they
+// are in `asc_req_data`, and takes away the ones it no longer has (TS 23.502 4.16.5.2). Best-effort
+// for the AF: its request itself was authorized and bound, so a failure is logged, not a 5xx.
+void apply_media_rules(sbi_core::http2::Client& client,
+                       pcf::SmPolicyStore& sm_policies,
+                       pcf::AppSessionBindings& app_bindings,
+                       const pcf::media_policy::Templates& templates,
+                       const std::string& app_session_id,
+                       const nlohmann::json& asc_req_data) {
+    auto wanted = pcf::media_policy::decision_for(templates, app_session_id, asc_req_data);
+    if (!wanted.has_value()) {
+        spdlog::warn("pcf: AF session {}: {}", app_session_id, wanted.error());
+        return;
+    }
+    const auto sm_policy_id = app_bindings.sm_policy_of(app_session_id);
+    if (!sm_policy_id.has_value()) {
+        return; // its PDU session is gone, and the rules with it
+    }
+    const auto policy = sm_policies.get(*sm_policy_id);
+    const auto update = app_bindings.change_rules(
+        app_session_id,
+        std::move(*wanted),
+        policy.has_value() ? policy->value("policy", nlohmann::json::object())
+                           : nlohmann::json::object());
+    if (!update.has_value()) {
+        return;
+    }
+    std::size_t removed = 0;
+    const auto rules = update->decision.value("pccRules", nlohmann::json::object());
+    for (const auto& rule : rules) {
+        removed += rule.is_null() ? 1 : 0;
+    }
+    if (push_sm_policy_update(client, sm_policies, update->sm_policy_id, update->decision)) {
+        spdlog::info("pcf: AF session {} -- {} PCC rule(s) set and {} removed at the SMF of SM "
+                     "policy {}",
+                     app_session_id,
+                     rules.size() - removed,
+                     removed,
+                     update->sm_policy_id);
+    } else {
+        spdlog::warn("pcf: AF session {} -- the SMF of SM policy {} did not take its PCC rules",
+                     app_session_id,
+                     update->sm_policy_id);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1503,26 +1549,8 @@ int main() {
 
             // ADR-0745 phase 2: the media components' PCC rules go to the PDU session's SMF
             // (TS 23.502 4.16.5.2), which starts the PDU session modification (4.3.3.2 step 1b).
-            // The AF session stands even when this fails -- logged, not a 5xx: the AF's request
-            // itself was authorized and bound.
-            if (const auto decision = pcf::media_policy::decision_for(*media_templates, id, asc);
-                !decision.has_value()) {
-                spdlog::warn("pcf: AF session {}: {}", id, decision.error());
-            } else if (decision->contains("pccRules")) {
-                if (push_sm_policy_update(
-                        sm_policy_notify_client, sm_policies, *bound_sm_policy, *decision)) {
-                    spdlog::info("pcf: AF session {} -- {} PCC rule(s) pushed to the SMF of SM "
-                                 "policy {}",
-                                 id,
-                                 decision->at("pccRules").size(),
-                                 *bound_sm_policy);
-                } else {
-                    spdlog::warn("pcf: AF session {} -- the SMF of SM policy {} did not take its "
-                                 "PCC rules",
-                                 id,
-                                 *bound_sm_policy);
-                }
-            }
+            apply_media_rules(
+                sm_policy_notify_client, sm_policies, app_bindings, *media_templates, id, asc);
 
             sbi_core::http2::Response resp;
             resp.status = 201;
@@ -1551,7 +1579,12 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kPolicyAuthApiRoot) + "/app-sessions/{appSessionId}",
-        [&app_sessions, &policy_auth_update_counter](const sbi_core::http2::Request& req) {
+        [&app_sessions,
+         &policy_auth_update_counter,
+         &sm_policies,
+         &app_bindings,
+         &media_templates,
+         &sm_policy_notify_client](const sbi_core::http2::Request& req) {
             const auto id = req.path_params.at("appSessionId");
             auto ctx = app_sessions.get(id);
             if (!ctx.has_value()) {
@@ -1591,13 +1624,26 @@ int main() {
             }
             app_sessions.put(id, *ctx);
             policy_auth_update_counter->Add(1);
+            // ADR-0837: new, changed and removed media components change the call's QoS flows.
+            if (ctx->contains("ascReqData")) {
+                apply_media_rules(sm_policy_notify_client,
+                                  sm_policies,
+                                  app_bindings,
+                                  *media_templates,
+                                  id,
+                                  ctx->at("ascReqData"));
+            }
             return sbi_core::http2::Response::json(200, ctx->dump());
         });
 
     server.add_route("POST",
                      std::string(kPolicyAuthApiRoot) + "/app-sessions/{appSessionId}/delete",
-                     [&app_sessions, &policy_auth_delete_counter, &app_bindings](
-                         const sbi_core::http2::Request& req) {
+                     [&app_sessions,
+                      &policy_auth_delete_counter,
+                      &sm_policies,
+                      &app_bindings,
+                      &media_templates,
+                      &sm_policy_notify_client](const sbi_core::http2::Request& req) {
                          // EventsSubscReqData (the optional real request body here) has no
                          // mandatory fields -- accepted without requiring a specific typed parse,
                          // same convention as DeleteSMPolicy above.
@@ -1609,6 +1655,13 @@ int main() {
                                  "No app session " + id,
                                  "APPLICATION_SESSION_CONTEXT_NOT_FOUND");
                          }
+                         // ADR-0837, TS 29.514 4.2.4.2: the AF session's PCC rules go too.
+                         apply_media_rules(sm_policy_notify_client,
+                                           sm_policies,
+                                           app_bindings,
+                                           *media_templates,
+                                           id,
+                                           json::object());
                          app_bindings.unbind_app(id);
                          policy_auth_delete_counter->Add(1);
                          sbi_core::http2::Response resp;

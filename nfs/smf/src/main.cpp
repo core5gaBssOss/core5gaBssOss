@@ -212,6 +212,7 @@ extern "C" {
 #include <QosFlowPerTNLInformation.h>
 #include <QosFlowSetupRequestItem.h>
 #include <QosFlowSetupRequestList.h>
+#include <QosFlowWithCauseItem.h>
 #include <SecondaryRATDataUsageReportTransfer.h>
 #include <UEContextResumeRequestTransfer.h>
 #include <UEContextResumeResponseTransfer.h>
@@ -503,6 +504,26 @@ public:
             return std::nullopt;
         }
         return it->second;
+    }
+
+    // ADR-0837: a charged SDF flow added to or taken from a running session, so its usage reports
+    // are charged to its rating group and its gate can be closed. Nothing for an unknown session.
+    void put_flow_urr(std::uint64_t cp_seid,
+                      std::uint32_t urr_id,
+                      std::int64_t rating_group,
+                      std::uint32_t qer_id) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (const auto it = sessions_.find(cp_seid); it != sessions_.end()) {
+            it->second.urr_rating_groups[urr_id] = rating_group;
+            it->second.urr_qers[urr_id] = qer_id;
+        }
+    }
+    void remove_flow_urr(std::uint64_t cp_seid, std::uint32_t urr_id) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (const auto it = sessions_.find(cp_seid); it != sessions_.end()) {
+            it->second.urr_rating_groups.erase(urr_id);
+            it->second.urr_qers.erase(urr_id);
+        }
     }
 
     // ADR-0522: the N4 session is gone at release, so its entry goes too.
@@ -856,12 +877,62 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
     return std::nullopt;
 }
 
+// ADR-0522: the usage the UPF reported in its N4 Session Release Response (TS 29.244 7.5.7, Usage
+// Report IE 79), carried in Charging Data Request [Termination] (TS 32.255 5.2.2.2.4 step 2ch-a).
+// ADR-0837: also the one a Session Modification Response carries for a removed URR (7.5.5.2, IE
+// 78).
+struct FinalUsage {
+    std::uint32_t ur_seqn = 0;
+    std::uint64_t total_volume_octets = 0;
+    std::uint32_t urr_id = kUrrId; // ADR-0745: maps to the report's rating group
+    // ADR-0837: set for a flow that ended before the session, whose URR is gone.
+    std::optional<std::int64_t> rating_group;
+};
+
+// ADR-0745: one Usage Report per URR (TS 29.244 Table 7.5.7.1-1, the IE may repeat).
+std::vector<FinalUsage> final_usages_from(const std::vector<pfcp_core::Ie>& ies,
+                                          pfcp_core::IeType report_type,
+                                          std::uint64_t up_seid) {
+    std::vector<FinalUsage> usages;
+    for (const auto& ie : ies) {
+        if (ie.type != static_cast<std::uint16_t>(report_type)) {
+            continue;
+        }
+        const auto report = pfcp_core::decode_ies(ie.value);
+        const auto field = [&report](pfcp_core::IeType type) {
+            return report.has_value()
+                       ? pfcp_core::find_ie(*report, static_cast<std::uint16_t>(type))
+                       : nullptr;
+        };
+        const auto* urr_ie = field(pfcp_core::IeType::UrrId);
+        const auto* seqn_ie = field(pfcp_core::IeType::UrSeqn);
+        const auto* volume_ie = field(pfcp_core::IeType::VolumeMeasurement);
+        const auto urr = urr_ie != nullptr ? pfcp_core::decode_urr_id(urr_ie->value)
+                                           : std::optional<std::uint32_t>(kUrrId);
+        const auto seqn =
+            seqn_ie != nullptr ? pfcp_core::decode_ur_seqn(seqn_ie->value) : std::nullopt;
+        const auto volume =
+            volume_ie != nullptr ? pfcp_core::decode_volume_total(volume_ie->value) : std::nullopt;
+        if (!seqn.has_value() || !volume.has_value()) {
+            spdlog::warn("smf: an N4 response (UP F-SEID={:#x}) has a malformed Usage Report, its "
+                         "final usage is not charged",
+                         up_seid);
+            continue;
+        }
+        usages.push_back(FinalUsage{*seqn, *volume, urr.value_or(kUrrId), std::nullopt});
+    }
+    return usages;
+}
+
 // ADR-0660: one N4 Session Modification Request carrying `ies` to the session's UPF. True when the
-// UPF answered Request accepted. Blocking: never call it on PfcpPeer's receive thread.
+// UPF answered Request accepted. ADR-0837: `removed_usage` gets the Usage Reports of removed URRs,
+// also from a response that rejects part of the request. Blocking: never call it on PfcpPeer's
+// receive thread.
 bool send_n4_modification(smf::PfcpPeer& pfcp_peer,
                           const json& ctx,
                           const std::vector<std::uint8_t>& ies,
-                          const char* label) {
+                          const char* label,
+                          std::vector<FinalUsage>* removed_usage = nullptr) {
     if (!ctx.contains("upSeid") || !ctx.contains("upfIp")) {
         spdlog::warn("smf: {}: no N4 session on record", label);
         return false;
@@ -882,6 +953,10 @@ bool send_n4_modification(smf::PfcpPeer& pfcp_peer,
         header.sequence_number,
         label);
     const auto decoded = resp_ies.has_value() ? pfcp_core::decode_ies(*resp_ies) : std::nullopt;
+    if (removed_usage != nullptr && decoded.has_value()) {
+        *removed_usage = final_usages_from(
+            *decoded, pfcp_core::IeType::UsageReportSessionModification, header.seid);
+    }
     const auto* cause_ie =
         decoded.has_value()
             ? pfcp_core::find_ie(*decoded, static_cast<std::uint16_t>(pfcp_core::IeType::Cause))
@@ -1467,13 +1542,6 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
 // per invocation" violation this closes (a session that had at least one Update before Release
 // would previously send invocationSequenceNumber=2 for Release even after Update already used 2,
 // 3, ... for the same ChargingDataRef).
-// ADR-0522: the usage the UPF reported in its N4 Session Release Response (TS 29.244 7.5.7, Usage
-// Report IE 79), carried in Charging Data Request [Termination] (TS 32.255 5.2.2.2.4 step 2ch-a).
-struct FinalUsage {
-    std::uint32_t ur_seqn = 0;
-    std::uint64_t total_volume_octets = 0;
-    std::uint32_t urr_id = kUrrId; // ADR-0745: maps to the report's rating group
-};
 
 bool perform_n40_charging_data_release(
     sbi_core::http2::Client& chf_client,
@@ -1522,7 +1590,8 @@ bool perform_n40_charging_data_release(
         used_unit.localSequenceNumber = final_usage.ur_seqn;
         used_unit.totalVolume = static_cast<std::int64_t>(final_usage.total_volume_octets);
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
-        unit_usage.ratingGroup = rg != urr_rating_groups.end() ? rg->second : kDefaultRatingGroup;
+        unit_usage.ratingGroup = final_usage.rating_group.value_or(
+            rg != urr_rating_groups.end() ? rg->second : kDefaultRatingGroup);
         unit_usage.usedUnitContainer =
             std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used_unit};
         if (!chf_req.multipleUnitUsage.has_value()) {
@@ -1597,7 +1666,9 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     std::optional<std::uint64_t> used_total_volume_octets,
     const std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging>&
         pdu_charging,
-    bool retransmission = false) {
+    bool retransmission = false,
+    // ADR-0837: the last usage of a rating group whose last service data flow ended.
+    bool rating_group_ended = false) {
     auto token = chf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
@@ -1618,6 +1689,16 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
         sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used_unit{};
         used_unit.localSequenceNumber = local_sequence_number;
         used_unit.totalVolume = static_cast<std::int64_t>(*used_total_volume_octets);
+        if (rating_group_ended) {
+            // TS 32.255 V19.7.0 table 5.2.1.4.1 "Termination of service data flow", level RG,
+            // reported immediately. TS 32.291's TriggerType has no value of that name; FINAL at
+            // container level is this build's reading of it.
+            sbi_gen::Trigger_Nchf_ConvergedCharging ended{};
+            ended.triggerType = "FINAL";
+            ended.triggerCategory.value =
+                sbi_gen::TriggerCategory_Nchf_ConvergedCharging::IMMEDIATE_REPORT;
+            used_unit.triggers = std::vector<sbi_gen::Trigger_Nchf_ConvergedCharging>{ended};
+        }
         unit_usage.usedUnitContainer =
             std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used_unit};
     } else {
@@ -1813,47 +1894,10 @@ N4DeletionResult perform_n4_session_deletion(smf::PfcpPeer& pfcp_peer,
     }
     result.accepted = true;
 
-    // ADR-0745: one Usage Report per URR (TS 29.244 Table 7.5.7.1-1, the IE may repeat).
-    for (const auto& resp_ie : *resp_ies) {
-        if (resp_ie.type !=
-            static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionDeletion)) {
-            continue;
-        }
-        const auto* usage_ie = &resp_ie;
-        const auto usage_ies = pfcp_core::decode_ies(usage_ie->value);
-        const auto* report_urr_ie =
-            usage_ies.has_value()
-                ? pfcp_core::find_ie(*usage_ies,
-                                     static_cast<std::uint16_t>(pfcp_core::IeType::UrrId))
-                : nullptr;
-        const auto report_urr = report_urr_ie != nullptr
-                                    ? pfcp_core::decode_urr_id(report_urr_ie->value)
-                                    : std::optional<std::uint32_t>(kUrrId);
-        const auto* seqn_ie =
-            usage_ies.has_value()
-                ? pfcp_core::find_ie(*usage_ies,
-                                     static_cast<std::uint16_t>(pfcp_core::IeType::UrSeqn))
-                : nullptr;
-        const auto* volume_ie =
-            usage_ies.has_value()
-                ? pfcp_core::find_ie(
-                      *usage_ies, static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement))
-                : nullptr;
-        const auto seqn =
-            seqn_ie != nullptr ? pfcp_core::decode_ur_seqn(seqn_ie->value) : std::nullopt;
-        const auto volume =
-            volume_ie != nullptr ? pfcp_core::decode_volume_total(volume_ie->value) : std::nullopt;
-        if (seqn.has_value() && volume.has_value()) {
-            const FinalUsage usage{*seqn, *volume, report_urr.value_or(kUrrId)};
-            if (!result.final_usage.has_value()) {
-                result.final_usage = usage;
-            }
-            result.final_usages.push_back(usage);
-        } else {
-            spdlog::warn("smf: N4 Session Deletion Response (UP F-SEID={:#x}) has a malformed "
-                         "Usage Report; no final usage to charge",
-                         up_seid);
-        }
+    result.final_usages =
+        final_usages_from(*resp_ies, pfcp_core::IeType::UsageReportSessionDeletion, up_seid);
+    if (!result.final_usages.empty()) {
+        result.final_usage = result.final_usages.front();
     }
     spdlog::info("smf: UPF released N4 session (UP F-SEID={:#x}){}",
                  up_seid,
@@ -2534,6 +2578,7 @@ struct ReleaseDeps {
     smf::usage::ReportingMode usage_reporting_mode; // ADR-0803
     smf::usage::CarryForward& usage_carry;          // ADR-0803
     smf::no_quota::BlockedFlows& blocked_flows;     // ADR-0830
+    int charging_update_retries;                    // ADR-0668, ADR-0837
 };
 
 // Step 2 (2a-2b): N4 Session Release; then 2ch-a (TS 32.255 5.2.2.2.4): Charging Data Request
@@ -2576,6 +2621,16 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
                          "anyway",
                          charging_data_ref);
         }
+        // ADR-0837: cumulative figures of flows that ended earlier. The CHF settles a session on
+        // its Release (ADR-0804, release_figure), so a figure only an Update carried is not paid.
+        if (const auto it = stored.find("endedFlowUsage"); it != stored.end()) {
+            for (const auto& u : *it) {
+                final_usages.push_back(FinalUsage{u.value("urSeqn", 0U),
+                                                  u.value("octets", std::uint64_t{0}),
+                                                  0,
+                                                  u.at("ratingGroup").get<std::int64_t>()});
+            }
+        }
         // ADR-0803: since-last-report intervals no CHF request carried yet go in the Release,
         // on the session URR's final usage.
         if (!charging_data_ref.empty() &&
@@ -2611,7 +2666,7 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
             d.chf_charging_data_release_counter.Add(1);
         }
     }
-    for (const char* key : {"upSeid", "upfIp", "cpSeid", "chargingDataRef"}) {
+    for (const char* key : {"upSeid", "upfIp", "cpSeid", "chargingDataRef", "endedFlowUsage"}) {
         stored.erase(key);
     }
 }
@@ -2758,7 +2813,10 @@ bool send_release_command_via_amf(ReleaseDeps& d,
 // ADR-0745 phase 2: the network-requested PDU session modification that adds a PCC rule's SDF
 // flow (TS 23.502 4.3.3.2, trigger 1b). The procedure's state lives in the SM context:
 // "pendingSdfFlows" from step 3b until step 7, then the flows the AN accepted join "sdfFlows".
-// The message encoders and the planner are in pdu_session_modification.{hpp,cpp}.
+// ADR-0837: a flow whose PCC rule is removed leaves both at once. It is in "unsyncedReleases" while
+// the AMF has not taken the command that tells the UE and the AN (TS 23.502 4.3.3.2 step 1d:
+// "deleted in the 5GC but not synchronized with the UE yet"); the next modification carries it. The
+// message encoders and the planner are in pdu_session_modification.{hpp,cpp}.
 
 // Step 3b: Namf_Communication_N1N2MessageTransfer with the PDU SESSION MODIFICATION COMMAND (N1)
 // and the PDU Session Resource Modify Request Transfer (N2, ngapIeType PDU_RES_MOD_REQ). True when
@@ -2834,7 +2892,151 @@ std::vector<smf::pcc::SdfFlow> stored_flows(const json& ctx, const char* key) {
     return it == ctx.end() ? std::vector<smf::pcc::SdfFlow>{} : smf::pcc::flows_from_json(*it);
 }
 
-// Steps 1b-3b: the PCC rules of the PCF's updated decision that the session does not carry yet.
+// ADR-0837, TS 32.255 V19.7.0 5.2.2.2.3 ("termination of service data flow"): what the UPF counted
+// for flows that ended goes to the CHF in an Update on the session's charging queue, each flow's
+// usage on its own rating group. Cumulative mode also keeps the figure in `stored` for the Release.
+void charge_ended_flows(ReleaseDeps& d,
+                        const std::string& ref,
+                        json& stored,
+                        const std::vector<smf::pcc::SdfFlow>& ended,
+                        const std::vector<smf::pcc::SdfFlow>& remaining,
+                        const std::vector<FinalUsage>& usages) {
+    const auto charging_data_ref = stored.value("chargingDataRef", std::string{});
+    const auto supi = stored.value("supi", std::string{});
+    if (charging_data_ref.empty() || supi.empty()) {
+        return;
+    }
+    const bool cumulative = d.usage_reporting_mode == smf::usage::ReportingMode::Cumulative;
+    for (const auto& usage : usages) {
+        const auto flow = std::find_if(ended.begin(), ended.end(), [&usage](const auto& f) {
+            return f.urr_id == usage.urr_id && f.rating_group.has_value();
+        });
+        if (flow == ended.end()) {
+            continue;
+        }
+        const std::int64_t rating_group = *flow->rating_group;
+        const bool last_flow =
+            std::none_of(remaining.begin(), remaining.end(), [rating_group](const auto& f) {
+                return f.rating_group == rating_group;
+            });
+        if (cumulative) {
+            stored["endedFlowUsage"].push_back({{"ratingGroup", rating_group},
+                                                {"urSeqn", usage.ur_seqn},
+                                                {"octets", usage.total_volume_octets}});
+        }
+        spdlog::info("smf: the flow of PCC rule {} on smContextRef {} ended with {} octets on "
+                     "rating group {}",
+                     flow->pcc_rule_id,
+                     ref,
+                     usage.total_volume_octets,
+                     rating_group);
+        const bool queued = d.charging_update_queue.enqueue(
+            charging_data_ref,
+            [&d,
+             charging_data_ref,
+             supi,
+             usage,
+             rating_group,
+             last_flow,
+             cumulative,
+             pdu_charging = smf::pdu_session_charging_information_from(stored)]() {
+                const auto invocation_seq =
+                    d.charging_data_invocation_seq.get_and_advance(charging_data_ref);
+                for (int attempt = 0; attempt <= d.charging_update_retries; ++attempt) {
+                    if (attempt > 0) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(500) *
+                                                    (1 << (attempt - 1)));
+                    }
+                    if (perform_n40_charging_data_update(d.chf_client,
+                                                         d.chf_oauth,
+                                                         d.chf_base_url,
+                                                         d.smf_instance_id,
+                                                         supi,
+                                                         charging_data_ref,
+                                                         invocation_seq,
+                                                         rating_group,
+                                                         usage.ur_seqn,
+                                                         usage.total_volume_octets,
+                                                         pdu_charging,
+                                                         /*retransmission=*/attempt > 0,
+                                                         last_flow)
+                            .has_value()) {
+                        return;
+                    }
+                }
+                spdlog::error("smf: the CHF did not take the last usage of rating group {} for "
+                              "ChargingDataRef={}; the session's Release carries it",
+                              rating_group,
+                              charging_data_ref);
+                if (!cumulative) {
+                    d.usage_carry.add(charging_data_ref, usage.total_volume_octets);
+                }
+            });
+        if (!queued) {
+            spdlog::error("smf: charging update queue full, the last usage of rating group {} for "
+                          "ChargingDataRef={} goes with the session's Release",
+                          rating_group,
+                          charging_data_ref);
+            if (!cumulative) {
+                d.usage_carry.add(charging_data_ref, usage.total_volume_octets);
+            }
+        }
+    }
+}
+
+// ADR-0837: takes the flows of `removed` PCC rules off the session: their rules off the UPF, their
+// last usage to the CHF, the flows out of `stored`. Returns every flow the UE and the AN still have
+// to be told about, the ones an earlier attempt left over included.
+std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
+                                                 const std::string& ref,
+                                                 json& stored,
+                                                 const std::set<std::string>& removed) {
+    auto unsynced = stored_flows(stored, "unsyncedReleases");
+    const auto take = [&](const char* key) {
+        std::vector<smf::pcc::SdfFlow> gone;
+        std::vector<smf::pcc::SdfFlow> kept;
+        for (auto& flow : stored_flows(stored, key)) {
+            (removed.contains(flow.pcc_rule_id) ? gone : kept).push_back(std::move(flow));
+        }
+        if (!gone.empty()) {
+            stored[key] = smf::pcc::to_json(kept);
+            unsynced.insert(unsynced.end(), gone.begin(), gone.end());
+        }
+        return gone;
+    };
+    // Taken back before the AN answered: nothing is on the UPF yet, and finish_pcc_modification no
+    // longer finds it when the AN does answer.
+    take("pendingSdfFlows");
+    const auto granted = granted_by_rg_from(stored);
+    const auto ended = take("sdfFlows");
+    if (ended.empty()) {
+        return unsynced;
+    }
+    std::vector<FinalUsage> usages;
+    if (!send_n4_modification(d.pfcp_peer,
+                              stored,
+                              smf::modification::n4_removal_ies(
+                                  ended, stored.value("sdfDownlinkInstalled", false), granted),
+                              "Session Modification (ended SDF QoS flows)",
+                              &usages)) {
+        spdlog::warn("smf: the UPF did not accept the removal of {} ended flow(s) of smContextRef "
+                     "{} -- it may still hold their rules",
+                     ended.size(),
+                     ref);
+    }
+    if (stored.contains("cpSeid")) {
+        const auto cp_seid = stored.at("cpSeid").get<std::uint64_t>();
+        for (const auto& flow : ended) {
+            d.cp_seid_sessions.remove_flow_urr(cp_seid, flow.urr_id);
+            d.blocked_flows.unblock(cp_seid, flow.urr_id);
+        }
+    }
+    charge_ended_flows(d, ref, stored, ended, stored_flows(stored, "sdfFlows"), usages);
+    return unsynced;
+}
+
+// Steps 1b-3b: the PCC rules of the PCF's updated decision that the session does not carry yet, and
+// (ADR-0837) the ones the decision removes.
 void start_pcc_modification(ReleaseDeps& d,
                             const std::string& ref,
                             const sbi_gen::SmPolicyDecision& decision) {
@@ -2846,86 +3048,120 @@ void start_pcc_modification(ReleaseDeps& d,
     if (const auto it = stored->find("qosFlow"); it != stored->end() && it->is_object()) {
         default_qfi = it->value("qfi", std::uint8_t{1});
     }
-    auto candidates = smf::pcc::sdf_flows_from(decision, default_qfi);
-    if (!candidates.has_value()) {
-        spdlog::warn("smf: PCF's updated PCC rules for smContextRef {} not applied: {}",
-                     ref,
-                     candidates.error());
-        return;
+    std::vector<smf::pcc::SdfFlow> candidates;
+    if (auto flows = smf::pcc::sdf_flows_from(decision, default_qfi); flows.has_value()) {
+        candidates = std::move(*flows);
+    } else {
+        spdlog::warn(
+            "smf: PCF's updated PCC rules for smContextRef {} not applied: {}", ref, flows.error());
     }
-    if (candidates->empty()) {
-        return;
+    // A rule the PCF changed (a call's new port) is replaced: its flow ends, and the same command
+    // brings the new one.
+    auto removed = smf::pcc::removed_rule_ids(decision);
+    for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
+        for (const auto& flow : stored_flows(*stored, key)) {
+            for (const auto& candidate : candidates) {
+                if (candidate.pcc_rule_id == flow.pcc_rule_id &&
+                    !smf::pcc::same_authorization(candidate, flow)) {
+                    removed.insert(flow.pcc_rule_id);
+                }
+            }
+        }
     }
+    const auto released = release_sdf_flows(d, ref, *stored, removed);
     // In-flight flows count as installed: a repeated notification must not send them twice.
     auto known = stored_flows(*stored, "sdfFlows");
     const auto pending = stored_flows(*stored, "pendingSdfFlows");
     known.insert(known.end(), pending.begin(), pending.end());
-    const auto plan = smf::modification::plan_added_flows(
-        known,
-        std::move(*candidates),
-        default_qfi,
-        static_cast<std::uint8_t>(stored->value("pduSessionId", 0)));
+    const auto pdu_session_id = static_cast<std::uint8_t>(stored->value("pduSessionId", 0));
+    auto plan = smf::modification::plan_modification(
+        known, released, std::move(candidates), default_qfi, pdu_session_id);
     if (!plan.has_value()) {
-        spdlog::warn(
-            "smf: PDU session modification for smContextRef {} not started: {}", ref, plan.error());
+        spdlog::warn("smf: new PCC rules for smContextRef {} not installed: {}", ref, plan.error());
+        // What ended still has to reach the UE and the AN.
+        plan =
+            smf::modification::plan_modification(known, released, {}, default_qfi, pdu_session_id);
+    }
+    if (!plan.has_value() || plan->empty()) {
         return;
     }
-    if (plan->added.empty()) {
-        return;
-    }
-    if (!send_modification_via_amf(d, *stored, *plan)) {
-        spdlog::warn("smf: the AMF did not take the PDU SESSION MODIFICATION COMMAND for "
-                     "smContextRef {} -- {} PCC rule(s) recorded in the decision but NOT installed",
-                     ref,
-                     plan->added.size());
-        return;
-    }
+    // Stored before the command goes out: the AN's answer can come in before the AMF's.
+    const auto set_flows = [](json& ctx, const char* key, const auto& flows) {
+        if (flows.empty()) {
+            ctx.erase(key);
+        } else {
+            ctx[key] = smf::pcc::to_json(flows);
+        }
+    };
     auto all_pending = pending;
     all_pending.insert(all_pending.end(), plan->added.begin(), plan->added.end());
-    (*stored)["pendingSdfFlows"] = smf::pcc::to_json(all_pending);
+    set_flows(*stored, "pendingSdfFlows", all_pending);
+    stored->erase("unsyncedReleases");
     d.sm_contexts.update(ref, *stored);
+    if (!send_modification_via_amf(d, *stored, *plan)) {
+        spdlog::warn("smf: the AMF did not take the PDU SESSION MODIFICATION COMMAND for "
+                     "smContextRef {} -- {} PCC rule(s) recorded in the decision but NOT "
+                     "installed, {} ended flow(s) left for the next modification",
+                     ref,
+                     plan->added.size(),
+                     plan->released.size());
+        set_flows(*stored, "pendingSdfFlows", pending);
+        set_flows(*stored, "unsyncedReleases", plan->released);
+        d.sm_contexts.update(ref, *stored);
+        return;
+    }
     spdlog::info("smf: PDU SESSION MODIFICATION COMMAND for smContextRef {} sent via the AMF -- "
-                 "{} new QoS flow(s), first QFI {}",
+                 "{} new QoS flow(s), {} released",
                  ref,
                  plan->added.size(),
-                 plan->added.front().qos.qfi);
+                 plan->released.size());
 }
 
 // Steps 7-8: the AN accepted (or not) the new QoS flows. The accepted flows' SDF PDRs, QERs and
-// URRs go to the UPF; the rejected ones are dropped from the session. Returns an error text when
-// the UPF refused the N4 Session Modification.
-std::optional<std::string> finish_pcc_modification(smf::PfcpPeer& pfcp_peer,
-                                                   smf::SmContextStore& sm_contexts,
+// URRs go to the UPF; the ones it failed are dropped from the session. A flow in neither list
+// belongs to another command, still unanswered (ADR-0837). Returns an error text when the UPF
+// refused the N4 Session Modification.
+std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
                                                    const std::string& ref,
-                                                   const std::vector<long>& accepted_qfis) {
-    auto ctx = sm_contexts.get(ref);
+                                                   const std::vector<long>& accepted_qfis,
+                                                   const std::vector<long>& failed_qfis) {
+    auto ctx = d.sm_contexts.get(ref);
     if (!ctx.has_value() || !ctx->contains("pendingSdfFlows")) {
         return std::nullopt;
     }
+    const auto in = [](const std::vector<long>& qfis, const smf::pcc::SdfFlow& flow) {
+        return std::find(qfis.begin(), qfis.end(), flow.qos.qfi) != qfis.end();
+    };
     std::vector<smf::pcc::SdfFlow> accepted;
+    std::vector<smf::pcc::SdfFlow> waiting;
     for (auto& flow : stored_flows(*ctx, "pendingSdfFlows")) {
-        if (std::find(accepted_qfis.begin(), accepted_qfis.end(), flow.qos.qfi) !=
-            accepted_qfis.end()) {
+        if (in(accepted_qfis, flow)) {
             accepted.push_back(std::move(flow));
-        } else {
+        } else if (in(failed_qfis, flow)) {
             spdlog::warn("smf: the AN did not accept QFI {} (PCC rule {}) of smContextRef {} -- "
                          "the flow is dropped",
                          flow.qos.qfi,
                          flow.pcc_rule_id,
                          ref);
+        } else {
+            waiting.push_back(std::move(flow));
         }
     }
-    ctx->erase("pendingSdfFlows");
+    if (waiting.empty()) {
+        ctx->erase("pendingSdfFlows");
+    } else {
+        (*ctx)["pendingSdfFlows"] = smf::pcc::to_json(waiting);
+    }
     if (accepted.empty()) {
-        sm_contexts.update(ref, *ctx);
+        d.sm_contexts.update(ref, *ctx);
         return std::nullopt;
     }
     // ADR-0750: downlink SDF PDRs only, so no N3 uplink F-TEID is needed here.
     const auto granted = granted_by_rg_from(*ctx);
     const auto ies = smf::modification::n4_modification_ies(
         accepted, smf::UeIpPool::parse(ctx->value("ueIpv4", std::string{})), granted);
-    if (!send_n4_modification(pfcp_peer, *ctx, ies, "Session Modification (new SDF QoS flows)")) {
-        sm_contexts.update(ref, *ctx);
+    if (!send_n4_modification(d.pfcp_peer, *ctx, ies, "Session Modification (new SDF QoS flows)")) {
+        d.sm_contexts.update(ref, *ctx);
         return std::string("the UPF did not accept the new SDF flows' PDRs/QERs");
     }
     auto installed = stored_flows(*ctx, "sdfFlows");
@@ -2934,7 +3170,19 @@ std::optional<std::string> finish_pcc_modification(smf::PfcpPeer& pfcp_peer,
     // Their downlink PDRs went with this message: a later downlink FAR install (Service Request,
     // handover) must not create them again (downlink_match_from).
     (*ctx)["sdfDownlinkInstalled"] = true;
-    sm_contexts.update(ref, *ctx);
+    d.sm_contexts.update(ref, *ctx);
+    // ADR-0837: their usage reports are charged to their own rating groups from now on.
+    if (ctx->contains("cpSeid")) {
+        for (const auto& flow : accepted) {
+            if (flow.online && flow.rating_group.has_value() &&
+                granted.contains(*flow.rating_group)) {
+                d.cp_seid_sessions.put_flow_urr(ctx->at("cpSeid").get<std::uint64_t>(),
+                                                flow.urr_id,
+                                                *flow.rating_group,
+                                                flow.qer_id);
+            }
+        }
+    }
     spdlog::info("smf: {} new SDF QoS flow(s) installed on the UPF for smContextRef {}",
                  accepted.size(),
                  ref);
@@ -4770,7 +5018,8 @@ int main() {
                              dl_refs,
                              usage_reporting_mode,
                              usage_carry,
-                             blocked_flows};
+                             blocked_flows,
+                             charging_update_retries};
 
     // ADR-0262: TS 28.552 clause 5.3.1.3-5, taken around the real handler.
     //
@@ -5776,6 +6025,7 @@ int main() {
                 std::optional<GtpTunnelEndpoint> dl_endpoint;
                 std::vector<long> confirmed_qfis;
                 std::vector<long> mod_accepted_qfis;
+                std::vector<long> mod_failed_qfis; // ADR-0837
                 {
                     PDUSessionResourceSetupResponseTransfer_t* setup_rsp = nullptr;
                     PDUSessionResourceModifyResponseTransfer_t* mod_rsp = nullptr;
@@ -5803,6 +6053,12 @@ int main() {
                             for (int i = 0; added != nullptr && i < added->list.count; ++i) {
                                 if (const auto* item = added->list.array[i]; item != nullptr) {
                                     mod_accepted_qfis.push_back(item->qosFlowIdentifier);
+                                }
+                            }
+                            const auto* failed = mod_rsp->qosFlowFailedToAddOrModifyList;
+                            for (int i = 0; failed != nullptr && i < failed->list.count; ++i) {
+                                if (const auto* item = failed->list.array[i]; item != nullptr) {
+                                    mod_failed_qfis.push_back(item->qosFlowIdentifier);
                                 }
                             }
                         }
@@ -5917,7 +6173,7 @@ int main() {
                 // requested modification go to the UPF once the AN has accepted their QFIs.
                 if (is_mod_rsp) {
                     if (const auto error = finish_pcc_modification(
-                            pfcp_peer, sm_contexts, sm_context_ref, mod_accepted_qfis);
+                            release_deps, sm_context_ref, mod_accepted_qfis, mod_failed_qfis);
                         error.has_value()) {
                         // ADR-0750: say why, so a 500 here is diagnosable from the SMF log.
                         spdlog::warn("smf: new SDF QoS flows for smContextRef {} not installed: {}",

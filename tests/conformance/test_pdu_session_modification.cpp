@@ -85,9 +85,48 @@ TEST(PduSessionModification, ModifyRequestTransferMatchesReferenceBytes) {
     EXPECT_TRUE(smf::modification::encode_modify_request_transfer({}).empty());
 }
 
+// ADR-0837, TS 24.501 V19.8.0 9.11.4.13 / 9.11.4.12: "delete existing" is operation code 010. The
+// rule has no packet filters and neither precedence nor QFI; the description no parameters.
+TEST(PduSessionModification, CommandDeletesARuleAndItsFlowDescriptionBeforeItCreatesNewOnes) {
+    const auto bytes = smf::modification::encode_command(5, 0, {}, {}, {3}, {2});
+    ASSERT_TRUE(bytes.has_value());
+    const std::vector<std::uint8_t> expected = {0x2E,
+                                                0x05,
+                                                0x00,
+                                                0xCB, // header
+                                                0x7A,
+                                                0x00,
+                                                0x04, // QoS rules
+                                                0x03,
+                                                0x00,
+                                                0x01,
+                                                0x40, // rule 3
+                                                0x79,
+                                                0x00,
+                                                0x03,
+                                                0x02,
+                                                0x40,
+                                                0x00}; // QFI 2
+    EXPECT_EQ(*bytes, expected);
+
+    const auto both = smf::modification::encode_command(5, 0, {voice_rule()}, {}, {3}, {});
+    ASSERT_TRUE(both.has_value());
+    const std::vector<std::uint8_t> rules(both->begin() + 7, both->end());
+    ASSERT_EQ(rules.size(), 17U);
+    EXPECT_EQ(rules[0], 3) << "the deletion comes first";
+    EXPECT_EQ(rules[4], 2) << "then the new rule";
+}
+
+// Derived by hand from TS 38.413's ASN.1 (aligned PER): one IE, id 137, criticality reject, three
+// octets: one item (6-bit count - 1), QFI 2, cause NAS "normal release".
+TEST(PduSessionModification, ModifyRequestTransferReleasesAFlowWithNormalRelease) {
+    EXPECT_EQ(smf::modification::encode_modify_request_transfer({}, {2}),
+              from_hex("00000100890003000480"));
+}
+
 namespace {
 
-smf::pcc::SdfFlow sdf_flow(const std::string& id, std::uint8_t qfi) {
+smf::pcc::SdfFlow sdf_flow(const std::string& id, std::uint8_t qfi, std::size_t index = 0) {
     smf::pcc::SdfFlow f;
     f.pcc_rule_id = id;
     f.precedence = 10;
@@ -95,6 +134,9 @@ smf::pcc::SdfFlow sdf_flow(const std::string& id, std::uint8_t qfi) {
     f.qos = voice_flow();
     f.qos.qfi = qfi;
     f.mbr_ul_bps = f.mbr_dl_bps = 128000;
+    f.downlink_pdr_id = static_cast<std::uint16_t>(smf::pcc::kFirstDownlinkPdrId + index);
+    f.qer_id = static_cast<std::uint32_t>(smf::pcc::kFirstQerId + index);
+    f.urr_id = static_cast<std::uint32_t>(smf::pcc::kFirstUrrId + index);
     return f;
 }
 
@@ -113,15 +155,14 @@ std::size_t count(const std::vector<pfcp_core::Ie>& ies, pfcp_core::IeType type)
 TEST(PduSessionModification, PlanAddsOnlyNewRulesNumberedAfterTheSessionsFlows) {
     // The session already carries "call-1" on QFI 2 (default flow QFI 1); the notification
     // repeats "call-1" and adds "call-2", whose 5QI-derived QFI 2 is taken.
-    const auto plan = smf::modification::plan_added_flows(
-        {sdf_flow("call-1", 2)}, {sdf_flow("call-1", 2), sdf_flow("call-2", 2)}, 1, 5);
+    const auto plan = smf::modification::plan_modification(
+        {sdf_flow("call-1", 2)}, {}, {sdf_flow("call-1", 2), sdf_flow("call-2", 2)}, 1, 5);
     ASSERT_TRUE(plan.has_value()) << plan.error();
     ASSERT_EQ(plan->added.size(), 1U);
     const auto& added = plan->added[0];
     EXPECT_EQ(added.pcc_rule_id, "call-2");
-    EXPECT_EQ(plan->first_index, 1U);
     EXPECT_EQ(added.qos.qfi, 3);
-    EXPECT_EQ(added.uplink_pdr_id, 11);
+    EXPECT_EQ(added.uplink_pdr_id, 0) << "a flow added later has no uplink SDF PDR (ADR-0750)";
     EXPECT_EQ(added.downlink_pdr_id, 21);
     EXPECT_EQ(added.qer_id, 11U);
     EXPECT_EQ(added.urr_id, 11U);
@@ -138,23 +179,72 @@ TEST(PduSessionModification, TheFiltersThePcfDerivesFromAnAfSessionMakeAUeQosRul
     // nfs/pcf/src/media_policy.cpp's output for an AF call leg (test_pcf_media_policy.cpp).
     auto flow = sdf_flow("af-7-1", 2);
     flow.flow_descriptions = {"permit out 17 from 192.0.2.10 49000 to assigned 50000"};
-    const auto plan = smf::modification::plan_added_flows({}, {flow}, 1, 5);
+    const auto plan = smf::modification::plan_modification({}, {}, {flow}, 1, 5);
     ASSERT_TRUE(plan.has_value()) << plan.error();
     EXPECT_EQ(plan->added.size(), 1U);
 }
 
 TEST(PduSessionModification, NothingNewIsAnEmptyPlanAndTooManyFlowsAnError) {
-    const auto none =
-        smf::modification::plan_added_flows({sdf_flow("call-1", 2)}, {sdf_flow("call-1", 2)}, 1, 5);
+    const auto none = smf::modification::plan_modification(
+        {sdf_flow("call-1", 2)}, {}, {sdf_flow("call-1", 2)}, 1, 5);
     ASSERT_TRUE(none.has_value());
     EXPECT_TRUE(none->added.empty());
     EXPECT_TRUE(none->n1_command.empty());
     std::vector<smf::pcc::SdfFlow> full;
     for (std::size_t i = 0; i < smf::pcc::kMaxFlows; ++i) {
-        full.push_back(sdf_flow("rule-" + std::to_string(i), static_cast<std::uint8_t>(2 + i)));
+        full.push_back(sdf_flow("rule-" + std::to_string(i), static_cast<std::uint8_t>(2 + i), i));
     }
-    EXPECT_FALSE(
-        smf::modification::plan_added_flows(full, {sdf_flow("one-more", 2)}, 1, 5).has_value());
+    EXPECT_FALSE(smf::modification::plan_modification(full, {}, {sdf_flow("one-more", 2)}, 1, 5)
+                     .has_value());
+}
+
+// ADR-0837: calls come and go in any order. "call-1" ended, "call-2" stays at position 1; the next
+// call takes position 0 again, but not in the message that releases it.
+TEST(PduSessionModification, AnEndedFlowsPositionIsFreeForALaterCallButNotInTheSameMessage) {
+    const auto call_1 = sdf_flow("call-1", 2, 0);
+    const auto call_2 = sdf_flow("call-2", 3, 1);
+    const auto later =
+        smf::modification::plan_modification({call_2}, {}, {sdf_flow("call-3", 2)}, 1, 5);
+    ASSERT_TRUE(later.has_value()) << later.error();
+    ASSERT_EQ(later->added.size(), 1U);
+    EXPECT_EQ(later->added[0].downlink_pdr_id, 20);
+    EXPECT_EQ(later->added[0].qer_id, 10U);
+    EXPECT_EQ(later->added[0].qos.qfi, 2);
+
+    const auto same =
+        smf::modification::plan_modification({call_2}, {call_1}, {sdf_flow("call-3", 2)}, 1, 5);
+    ASSERT_TRUE(same.has_value()) << same.error();
+    ASSERT_EQ(same->added.size(), 1U);
+    EXPECT_EQ(same->added[0].downlink_pdr_id, 22);
+    EXPECT_EQ(same->added[0].qos.qfi, 4);
+    ASSERT_EQ(same->released.size(), 1U);
+
+    const auto only_release = smf::modification::plan_modification({call_2}, {call_1}, {}, 1, 5);
+    ASSERT_TRUE(only_release.has_value());
+    EXPECT_EQ(only_release->n1_command, from_hex("2e0500cb7a000402000140790003024000"));
+    EXPECT_EQ(only_release->n2_transfer, from_hex("00000100890003000480"));
+}
+
+// ADR-0837, TS 29.244 7.5.4.6, 7.5.4.8, 7.5.4.9: a Remove IE only for a rule the UPF has.
+TEST(PduSessionModification, N4RemovalNamesOnlyTheRulesTheFlowHas) {
+    auto flow = sdf_flow("call-1", 2);
+    flow.online = true;
+    flow.rating_group = 2;
+    const auto removed = [](const std::vector<std::uint8_t>& bytes) {
+        return pfcp_core::decode_ies(bytes).value_or(std::vector<pfcp_core::Ie>{});
+    };
+    const auto added_later = removed(smf::modification::n4_removal_ies({flow}, true, {{2, 1000}}));
+    EXPECT_EQ(count(added_later, pfcp_core::IeType::RemovePdr), 1U);
+    EXPECT_EQ(count(added_later, pfcp_core::IeType::RemoveQer), 1U);
+    EXPECT_EQ(count(added_later, pfcp_core::IeType::RemoveUrr), 1U);
+
+    flow.uplink_pdr_id = 10;
+    EXPECT_EQ(count(removed(smf::modification::n4_removal_ies({flow}, true, {})),
+                    pfcp_core::IeType::RemovePdr),
+              2U);
+    const auto no_downlink = removed(smf::modification::n4_removal_ies({flow}, false, {}));
+    EXPECT_EQ(count(no_downlink, pfcp_core::IeType::RemovePdr), 1U);
+    EXPECT_EQ(count(no_downlink, pfcp_core::IeType::RemoveUrr), 0U) << "never granted, no URR";
 }
 
 // ADR-0750, TS 29.244 V19.6.0 5.5.1: the UP function rejects a CP-provided F-TEID, and a CHOOSE ID

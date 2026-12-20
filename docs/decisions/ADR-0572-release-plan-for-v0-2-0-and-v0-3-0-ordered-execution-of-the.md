@@ -435,6 +435,7 @@ Update 2026-12-20: ADR-0828 -- NFs open their PostgreSQL connections again after
 Update 2026-12-20: ADR-0826 -- a session the CHF grants nothing to keeps being reported; found on the v0.3.3 main run, where it left 193 sessions without charging records after a database outage.
 Update 2026-12-20: ADR-0830 -- the operator can block a subscriber without balance (`no_quota_action`); allowing stays the default.
 Update 2026-12-20: ADR-0823 -- the SIP layer for the IMS track (outside the A/B items): `libs/ims-sip` on reSIProcate, the base of the P-, I- and S-CSCF. No CSCF yet.
+Update 2026-12-20: ADR-0834 -- a register of every reference point from N0 to N100, checked in CI: 30 of 84 built on both sides, 19 on one side, 35 in the pipeline.
 
 Update 2026-12-20: ADR-0824 -- S-CSCF increment 1, a new NF `nfs/scscf`: IMS AKA registration,
 re-registration and deregistration against the HSS. Calls, the reg event package, the I-CSCF and the
@@ -451,3 +452,8 @@ the registration-state subscription follow.
 Update 2026-12-20: ADR-0832 -- the S-CSCF reports registration state to the phone and its P-CSCF (reg
 event package). The P-CSCF's own subscription follows.
 Update 2026-12-20: ADR-0835 -- phones call each other through the P-CSCF and S-CSCF: ringing, answer, hang-up, cancel and release by the network, tested with test phones. Voice QoS (N5) and call charging are next.
+Update 2026-12-20: ADR-0837 -- the UPF removes a single service data flow and reports its final usage, first of three parts that end a voice QoS flow with its call.
+
+Update 2026-12-20: ADR-0837, second part -- the SMF ends the flow of a removed PCC rule at the UPF, the UE and the radio and charges its last usage.
+
+Update 2026-12-20: ADR-0837, third part -- the PCF changes and removes a call's PCC rules with its AF session. The P-CSCF's N5 client is next.

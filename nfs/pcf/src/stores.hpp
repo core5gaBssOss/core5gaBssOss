@@ -69,9 +69,23 @@ public:
     // Removes and returns every app session bound to `sm_policy_id`.
     std::vector<std::string> unbind_sm_policy(const std::string& sm_policy_id);
 
+    // ADR-0837: replaces the PCC rules the app session has on its SM policy with `wanted` (empty:
+    // none). `policy_rules` is the SM policy's own decision. Returns the SM policy and the update
+    // for its SMF, std::nullopt when the app session is not bound or nothing changes. The new state
+    // is recorded at once, so two AF sessions never pick the same precedence.
+    struct RuleUpdate {
+        std::string sm_policy_id;
+        nlohmann::json decision;
+    };
+    std::optional<std::string> sm_policy_of(const std::string& app_session_id);
+    std::optional<RuleUpdate> change_rules(const std::string& app_session_id,
+                                           nlohmann::json wanted,
+                                           const nlohmann::json& policy_rules);
+
 private:
     std::mutex mutex_;
     std::unordered_map<std::string, std::string> sm_policy_of_;
+    std::unordered_map<std::string, nlohmann::json> rules_of_; // ADR-0837: by app session
 };
 
 // ADR-0072 (gap-closure: real N28 end-to-end). Backs PCF's own real subscription lifecycle with

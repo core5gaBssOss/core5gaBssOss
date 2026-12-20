@@ -376,6 +376,37 @@ Classifier::volumes(std::uint32_t teid) const {
     return out;
 }
 
+bool Classifier::remove_rule(std::uint32_t teid, std::uint16_t pdr_id) {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    return s != sessions_.end() && std::erase_if(s->second.rules, [pdr_id](const Rule& rule) {
+                                       return rule.pdr_id == pdr_id;
+                                   }) > 0;
+}
+
+bool Classifier::remove_qer(std::uint32_t teid, std::uint32_t qer_id) {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    return s != sessions_.end() && s->second.qers.erase(qer_id) > 0;
+}
+
+std::optional<usage::Volumes> Classifier::remove_urr(std::uint32_t teid, std::uint32_t urr_id) {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    if (s == sessions_.end()) {
+        return std::nullopt;
+    }
+    const auto it = s->second.urrs.find(urr_id);
+    if (it == s->second.urrs.end()) {
+        return std::nullopt;
+    }
+    auto& urr = it->second;
+    const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
+    const auto final_usage = urr.reporting.final_usage(v, mode_);
+    s->second.urrs.erase(it);
+    return final_usage;
+}
+
 std::vector<std::pair<std::uint32_t, usage::Volumes>> Classifier::remove(std::uint32_t teid) {
     std::lock_guard lock(mutex_);
     std::vector<std::pair<std::uint32_t, usage::Volumes>> out;
@@ -388,6 +419,53 @@ std::vector<std::pair<std::uint32_t, usage::Volumes>> Classifier::remove(std::ui
         out.emplace_back(id, urr.reporting.final_usage(v, mode_));
     }
     sessions_.erase(s);
+    return out;
+}
+
+namespace {
+
+// The value of the one ID IE a Remove PDR / QER / URR holds.
+std::optional<std::vector<std::uint8_t>> id_value(const pfcp_core::Ie& remove,
+                                                  pfcp_core::IeType id_type) {
+    const auto inner = pfcp_core::decode_ies(remove.value);
+    const auto* id = inner.has_value()
+                         ? pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(id_type))
+                         : nullptr;
+    return id != nullptr ? std::optional(id->value) : std::nullopt;
+}
+
+} // namespace
+
+RemovedFlowRules remove_flow_rules(const std::vector<pfcp_core::Ie>& ies,
+                                   std::uint32_t teid,
+                                   Classifier& classifier) {
+    RemovedFlowRules out;
+    for (const auto* ie : find_all(ies, pfcp_core::IeType::RemovePdr)) {
+        const auto value = id_value(*ie, pfcp_core::IeType::PdrId);
+        const auto id = value.has_value() ? pfcp_core::decode_pdr_id(*value) : std::nullopt;
+        if (!id.has_value() || !classifier.remove_rule(teid, *id)) {
+            out.errors.push_back("Remove PDR " + std::to_string(id.value_or(0)) +
+                                 ": no such service data flow PDR");
+        }
+    }
+    for (const auto* ie : find_all(ies, pfcp_core::IeType::RemoveUrr)) {
+        const auto value = id_value(*ie, pfcp_core::IeType::UrrId);
+        const auto id = value.has_value() ? pfcp_core::decode_urr_id(*value) : std::nullopt;
+        const auto usage = id.has_value() ? classifier.remove_urr(teid, *id) : std::nullopt;
+        if (usage.has_value()) {
+            out.usage.emplace_back(*id, *usage);
+        } else {
+            out.errors.push_back("Remove URR " + std::to_string(id.value_or(0)) +
+                                 ": no such service data flow URR");
+        }
+    }
+    for (const auto* ie : find_all(ies, pfcp_core::IeType::RemoveQer)) {
+        const auto value = id_value(*ie, pfcp_core::IeType::QerId);
+        const auto id = value.has_value() ? pfcp_core::decode_qer_id(*value) : std::nullopt;
+        if (!id.has_value() || !classifier.remove_qer(teid, *id)) {
+            out.other_qer = true;
+        }
+    }
     return out;
 }
 

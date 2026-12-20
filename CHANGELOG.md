@@ -20,6 +20,17 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   `nfs/pcscf`, where phones enter the IMS. It passes registrations to the I-CSCF and protects the
   phone's signalling with the kernel's IPsec, keyed by IMS AKA. No calls yet. Docker image, compose
   entry, Helm chart; the container needs `NET_ADMIN`.
+- **UPF: a single service data flow can be removed** ([ADR-0837](docs/decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md)). Remove PDR, URR and QER take
+  the rules of one call's voice flow away, and the response reports its final usage. A Remove QER no longer deletes
+  the session's own QER when it names another one.
+- **SMF: a voice flow can end before the PDU session** (ADR-0837). When the PCF removes a PCC rule, the SMF takes
+  the flow off the UPF, the phone and the radio, and charges its last usage. Usage reports of a flow added
+  to a running session are no longer discarded.
+- **PCF: the rules of an AF session follow it** (ADR-0837). Changing or deleting the AF session of a call now
+  changes or removes its PCC rules at the SMF, and two calls never share a precedence.
+- **Register of every reference point from N0 to N100** ([ADR-0834](docs/decisions/ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md)):
+  `docs/REFERENCE_POINTS.md` and a README table say which points are built, built on one side only or
+  still in the pipeline. CI checks them against the code.
 - **I-CSCF** ([ADR-0825](docs/decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md)): a new NF, `nfs/icscf`. It routes
   SIP registrations and incoming calls to the user's S-CSCF, named by the HSS or selected by
   capabilities, and tries another one when that is silent. Docker image, compose entry, Helm chart.
