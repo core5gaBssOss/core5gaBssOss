@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **SIP layer for the IMS call servers** ([ADR-0823](docs/decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md)): `libs/ims-sip`, on the open-source
+  reSIProcate stack, gives the coming P-, I- and S-CSCF a SIP endpoint over UDP and TCP, IMS AKA
+  digest authentication and charging-header access. No network function uses it yet.
 - **Docs: the seamless 5G-to-6G logo and the expanded Road to 6G poster** (#248): the README hero,
   the eight crystal diagrams and the 32K poster carry the approved logo, each on its live version.
   The poster's SVG edition (`docs/diagrams/the-road-to-6g-32k.svg`) adds a clickable
