@@ -826,6 +826,16 @@ target_compile_definitions(smf_no_grant_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
 )
 gtest_discover_tests(smf_no_grant_tests PROPERTIES TIMEOUT 120)
+# ADR-0830: the CHF's answer to an empty account; real nrf and chf, scripted BSS.
+add_executable(chf_no_balance_tests test_chf_no_balance.cpp)
+target_link_libraries(chf_no_balance_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(chf_no_balance_tests nrf chf)
+target_compile_definitions(chf_no_balance_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(chf_no_balance_tests PROPERTIES TIMEOUT 120)
 # ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
 # (TS29255). Pure logic, no ports.
 add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)

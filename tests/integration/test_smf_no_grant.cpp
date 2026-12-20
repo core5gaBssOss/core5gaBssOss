@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -308,6 +309,113 @@ TEST(SmfNoGrant, ASessionTheChfGrantsNothingToKeepsReportingItsUsage) {
                            .get<std::uint64_t>());
     }
     EXPECT_EQ(used, (std::vector<std::uint64_t>{9'000, resumed, refused}));
+}
+
+// ADR-0830: no_quota_action "drop" (TS 32.255 5.2.1.8, "dropping the packets").
+class SmfNoQuotaDrop : public ::testing::Test {
+protected:
+    void SetUp() override {
+        ::setenv("SMF_NO_QUOTA_ACTION", "drop", 1);
+        ::setenv("SMF_NO_QUOTA_RETRY_SECONDS", "1", 1);
+    }
+    void TearDown() override {
+        ::unsetenv("SMF_NO_QUOTA_ACTION");
+        ::unsetenv("SMF_NO_QUOTA_RETRY_SECONDS");
+    }
+    // Waits for a Session Modification after the first `from` that sets the session QER's gates.
+    static std::optional<bool> next_gate_closed(Lab& lab, std::size_t from) {
+        std::optional<bool> closed;
+        (void)nf_test::wait_until_ready(
+            [&] {
+                const auto all = lab.upf.modifications();
+                for (auto i = from; i < all.size() && !closed; ++i) {
+                    if (const auto gate = qer_gate(all[i], pfcp_core::IeType::UpdateQer, 1)) {
+                        EXPECT_EQ(gate->ul_closed, gate->dl_closed);
+                        closed = gate->ul_closed;
+                    }
+                }
+                return closed.has_value();
+            },
+            std::chrono::seconds(6));
+        return closed;
+    }
+    static std::optional<Limits> last_limits(Lab& lab) {
+        std::optional<Limits> limits;
+        for (const auto& message : lab.upf.modifications()) {
+            if (const auto found = urr_limits(message, pfcp_core::IeType::UpdateUrr)) {
+                limits = found;
+            }
+        }
+        return limits;
+    }
+};
+
+TEST_F(SmfNoQuotaDrop, ASubscriberWithoutBalanceIsBlockedUntilTheChfGrantsAgain) {
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    const auto created = qer_gate(lab.upf.establishment(), pfcp_core::IeType::CreateQer, 1);
+    ASSERT_TRUE(created.has_value());
+    EXPECT_FALSE(created->ul_closed);
+
+    lab.chf.next({{"resultCode", "QUOTA_LIMIT_REACHED"}});
+    auto from = lab.upf.modifications().size();
+    ASSERT_TRUE(lab.report(9'000).has_value());
+    EXPECT_EQ(next_gate_closed(lab, from), true);
+
+    // No packets, so no reports: the SMF asks by itself, and reports no usage.
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return lab.chf.updates().size() >= 2; },
+                                          std::chrono::seconds(5)));
+    const json ask = lab.chf.updates().back().at("multipleUnitUsage").at(0);
+    EXPECT_TRUE(ask.contains("requestedUnit"));
+    EXPECT_FALSE(ask.contains("usedUnitContainer"));
+
+    // The subscriber topped up.
+    lab.chf.next({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    const auto opened = [&] {
+        const auto all = lab.upf.modifications();
+        for (const auto& message : all) {
+            const auto gate = qer_gate(message, pfcp_core::IeType::UpdateQer, 1);
+            if (gate && !gate->ul_closed) {
+                return true;
+            }
+        }
+        return false;
+    };
+    ASSERT_TRUE(nf_test::wait_until_ready(opened, std::chrono::seconds(6)));
+    EXPECT_EQ(last_limits(lab), (Limits{18'000, 19'000}));
+    const auto asked = lab.chf.updates().size();
+    std::this_thread::sleep_for(2500ms);
+    EXPECT_EQ(lab.chf.updates().size(), asked) << "still asking after the grant";
+}
+
+TEST_F(SmfNoQuotaDrop, ASessionRefusedQuotaAtCreateStartsBlocked) {
+    Lab lab({{"resultCode", "QUOTA_LIMIT_REACHED"}});
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    const auto created = qer_gate(lab.upf.establishment(), pfcp_core::IeType::CreateQer, 1);
+    ASSERT_TRUE(created.has_value());
+    EXPECT_TRUE(created->ul_closed);
+    EXPECT_TRUE(created->dl_closed);
+
+    lab.chf.next({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    const auto is_open = [&] {
+        for (const auto& message : lab.upf.modifications()) {
+            const auto gate = qer_gate(message, pfcp_core::IeType::UpdateQer, 1);
+            if (gate && !gate->ul_closed && !gate->dl_closed) {
+                return true;
+            }
+        }
+        return false;
+    };
+    EXPECT_TRUE(nf_test::wait_until_ready(is_open, std::chrono::seconds(6)));
+}
+
+// The service is authorized without units (TS 32.291 resultCode): not a refusal.
+TEST_F(SmfNoQuotaDrop, AServiceAuthorizedWithoutUnitsIsNotBlocked) {
+    Lab lab({{"resultCode", "QUOTA_MANAGEMENT_NOT_APPLICABLE"}});
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    const auto created = qer_gate(lab.upf.establishment(), pfcp_core::IeType::CreateQer, 1);
+    ASSERT_TRUE(created.has_value());
+    EXPECT_FALSE(created->ul_closed);
 }
 
 // The same outage while a session is set up: it used to get no URR, so it was never measured.

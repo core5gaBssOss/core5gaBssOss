@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **SMF: choice for subscribers without balance** ([ADR-0830](docs/decisions/ADR-0830-operator-choice-for-packets-without-quota.md)): new
+  `config/smf.json` key `no_quota_action`, `allow` (default, as before) or `drop`, and
+  `no_quota_retry_seconds`. The CHF now answers `QUOTA_LIMIT_REACHED` for an empty account.
 - **CI hardening from the OpenSSF Scorecard findings** ([ADR-0821](docs/decisions/ADR-0821-ci-hardening-from-the-openssf-scorecard-findings.md)): read-only workflow
   tokens, actions and CI service images pinned by hash, and CodeQL code scanning on every PR.
 - **First VoNR step: IMS voice indication and P-CSCF address delivery** ([ADR-0818](docs/decisions/ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md)).
