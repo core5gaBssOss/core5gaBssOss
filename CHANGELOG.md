@@ -79,6 +79,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **NFs recover by themselves after a PostgreSQL restart** ([ADR-0828](docs/decisions/ADR-0828-postgresql-connections-are-opened-again-after-the-server.md)):
+  the UDR, CHF and the BSS services answered 500 until they were restarted too.
 - **SMF: a session the CHF grants nothing to keeps reporting its usage** ([ADR-0826](docs/decisions/ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md)): the
   SMF stopped asking for usage reports after an Update answered without a grant, so the session was
   never reported to the CHF again, even after the CHF recovered. New `config/smf.json` key `no_grant_report_octets` (default 1,000,000).

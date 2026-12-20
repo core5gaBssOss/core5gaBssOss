@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "bss_sid/party.hpp"
+#include "nf_config/pg_connection.hpp"
 
 // Private to bss/subscriber-management. Real PostgreSQL persistence (libpqxx), same "one shared
 // connection, one mutex" discipline this project already applied to bss/product-catalog (ADR-0054)
@@ -50,7 +51,7 @@ public:
 private:
     std::string resource_url_;
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgConnection conn_;
 };
 
 class PartyOrganizationStore {
@@ -64,7 +65,7 @@ public:
 private:
     std::string resource_url_;
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgConnection conn_;
 };
 
 // E10 Account -- project-internal (docs/DATA_MODEL.md's own disclosure, schema.sql's header).
@@ -93,7 +94,7 @@ public:
 private:
     std::string resource_url_;
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgConnection conn_;
 };
 
 // E1 Subscriber -- project-internal linking table between a real SUPI and its real TMF632
@@ -141,7 +142,7 @@ public:
 private:
     std::string resource_url_;
     std::mutex mutex_;
-    pqxx::connection conn_;
+    nf_config::PgConnection conn_;
 };
 
 } // namespace subscriber_management
