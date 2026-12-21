@@ -34,6 +34,7 @@
 #include "diameter_core/avp.hpp"
 #include "diameter_core/dictionary.hpp"
 #include "diameter_core/header.hpp"
+#include "ro_client.hpp"
 #include "spawn_guard.hpp"
 
 #include <gtest/gtest.h>
@@ -416,4 +417,74 @@ TEST(ChfRoCharging, ASubscriberWithoutBalanceGetsCreditLimitReached) {
               std::optional<std::int32_t>(dict::ResultCode::kDiameterCreditLimitReached))
         << "the IMS node needs this to end the call (TS 32.299 7.1.11)";
     EXPECT_FALSE(initial.granted_s.has_value());
+}
+
+// ADR-0841: the IMS-GWF's own Diameter client (CER/CEA, then CCR-I, -U, -T) against the real CHF:
+// the same call as above, settled the same way.
+TEST(ChfRoCharging, TheImsGwfClientIsGrantedAndSettledByTheRealChf) {
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    seed_offering(offerings, prices);
+    seed_balances();
+
+    const std::string chf_log = log_file("chf-imsgwf");
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH, chf_log.c_str());
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7786));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7785));
+    std::this_thread::sleep_for(1s);
+
+    imsgwf::RoClient ro({.host = "127.0.0.1",
+                         .port = diameter_core::kDiameterTcpPort,
+                         .self = {.origin_host = "imsgwf.ims.example",
+                                  .origin_realm = "ims.example",
+                                  .destination_realm = "5gc-r19.local",
+                                  .host_ipv4 = 0x7f000001},
+                         .answer_within = 5000ms,
+                         .watchdog = 30s});
+    for (int i = 0; i < 50 && !ro.connected(); ++i) {
+        std::this_thread::sleep_for(100ms);
+    }
+    ASSERT_TRUE(ro.connected()) << "no CEA from the CHF";
+
+    const double before = remaining(std::string("imsi-") + kPayingImsi);
+    imsgwf::ChargingRequest call{.session_id = "imsgwf.ims.example;ro-call;3",
+                                 .type = dict::Dcc::CcRequestType::kInitial,
+                                 .number = 0,
+                                 .imsi = kPayingImsi,
+                                 .served_user = std::string("sip:") + kPayingImsi + "@ims.example",
+                                 .originating = true,
+                                 .calling_party =
+                                     std::string("sip:") + kPayingImsi + "@ims.example",
+                                 .called_party = "tel:+15550199",
+                                 .icid = "icid-imsgwf-1",
+                                 .rating_group = kRatingGroup,
+                                 .requested_s = 300,
+                                 .used_s = std::nullopt};
+    const auto initial = ro.charge(call);
+    ASSERT_TRUE(initial.has_value()) << "no CCA-I";
+    EXPECT_EQ(initial->result, dict::ResultCode::kDiameterSuccess);
+    EXPECT_EQ(initial->granted_s, std::optional<std::uint32_t>(kGrantSeconds));
+
+    call.type = dict::Dcc::CcRequestType::kUpdate;
+    call.number = 1;
+    call.used_s = 240;
+    const auto update = ro.charge(call);
+    ASSERT_TRUE(update.has_value());
+    EXPECT_EQ(update->granted_s, std::optional<std::uint32_t>(kGrantSeconds));
+
+    call.type = dict::Dcc::CcRequestType::kTermination;
+    call.number = 2;
+    call.requested_s.reset();
+    call.used_s = 90;
+    const auto end = ro.charge(call);
+    ASSERT_TRUE(end.has_value());
+    EXPECT_EQ(end->result, dict::ResultCode::kDiameterSuccess);
+    ASSERT_TRUE(wait_for_line(chf_log, "330 of 600 s", 10s));
+    EXPECT_NEAR(before - remaining(std::string("imsi-") + kPayingImsi), 330.0 / 600.0 * 2.0, 0.01);
 }

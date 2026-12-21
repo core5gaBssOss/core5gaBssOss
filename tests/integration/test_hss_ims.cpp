@@ -241,6 +241,13 @@ TEST_F(HssIms, RegistrationFromFirstContactToDeregistration) {
     r = send("GET", kSdm + "/ims-data/profile-data/priority-levels");
     EXPECT_EQ(r.status, 404);
     EXPECT_EQ(cause_of(r), "DATA_NOT_FOUND");
+    // TS 29.562 5.3.2.2.2.3 (ADR-0841): an IMS AS learns the IMPI and the IMSI.
+    r = send("GET", kSdm + "/identities/private-identities");
+    ASSERT_EQ(r.status, 200) << r.body;
+    EXPECT_EQ(body_of(r).at("privateIdentities"),
+              json::parse(R"([{"privateIdentity":")" + kImpi +
+                          R"(","privateIdentityType":"IMPI"},{"privateIdentity":"999700000000101",)"
+                          R"("privateIdentityType":"IMSI"}])"));
     r = send("GET", kSdm + "/identities/ims-associated-identities");
     ASSERT_EQ(r.status, 200) << r.body;
     EXPECT_EQ(body_of(r).at("irsState"), "REGISTERED");

@@ -237,7 +237,7 @@ set_source_files_properties(test_amf_paging.cpp PROPERTIES
 target_include_directories(integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src
                                                     ${CMAKE_SOURCE_DIR}/nfs/udr/src
                                                     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src)
-target_link_libraries(integration_tests PRIVATE libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core nf_config GTest::gtest GTest::gtest_main)
+target_link_libraries(integration_tests PRIVATE libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core imsgwf_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core nf_config GTest::gtest GTest::gtest_main)
 add_dependencies(integration_tests nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp)
 target_compile_definitions(integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -896,6 +896,11 @@ add_executable(scscf_registrar_tests
     test_scscf_registrar.cpp test_scscf_reg_event.cpp test_scscf_calls.cpp)
 target_link_libraries(scscf_registrar_tests PRIVATE scscf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0841: the IMS-GWF with a scripted CHF and HSS (no processes).
+add_executable(imsgwf_tests test_imsgwf.cpp)
+target_link_libraries(imsgwf_tests PRIVATE imsgwf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(imsgwf_tests PROPERTIES TIMEOUT 60)
 
 add_executable(scscf_integration_tests test_scscf.cpp)
 target_link_libraries(scscf_integration_tests PRIVATE ims_sip sbi_core aka_crypto

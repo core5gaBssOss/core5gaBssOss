@@ -454,10 +454,16 @@ http2::Response read_associated(const ImsView& v, const http2::Request&) {
         {{"irsState", to_string(v.state)}, {"publicIdentities", {{"publicIdentities", ids}}}});
 }
 
+// TS 29.562 5.3.2.2.2.3: the IMS Private User Identities of the set and their IMSIs (ADR-0841).
 http2::Response read_private(const ImsView& v, const http2::Request&) {
     json ids = json::array();
     for (const auto& impi : v.subscription.sets[v.set].impis) {
         ids.push_back({{"privateIdentity", impi}, {"privateIdentityType", "IMPI"}});
+    }
+    for (const auto& p : v.subscription.impis) {
+        if (v.subscription.sets[v.set].impis.contains(p.impi) && !p.imsi.empty()) {
+            ids.push_back({{"privateIdentity", p.imsi}, {"privateIdentityType", "IMSI"}});
+        }
     }
     return ok({{"privateIdentities", ids}});
 }

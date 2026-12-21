@@ -65,11 +65,16 @@ TokenDecision authorize_token_request(
     }
     // The certificate names the type as the NF itself is named: `5G_EIR` (TS 29.510 NFType) is the
     // `eir` of CN=eir / DNS:eir (ADR-0505); the full lower-cased type is accepted as well.
+    // A DNS name has no "_" (RFC 1035 2.3.1): `IMS_AS` is the `ims-as` of DNS:ims-as (ADR-0841).
     const auto type_name = lower(consumer_type);
     const auto short_name = type_name.starts_with("5g_") ? type_name.substr(3) : type_name;
+    const auto hyphenated = [](std::string n) {
+        std::ranges::replace(n, '_', '-');
+        return n;
+    };
     const auto names_type = [&](const std::string& n) {
         const auto l = lower(n);
-        return l == type_name || l == short_name;
+        return l == type_name || l == short_name || l == hyphenated(short_name);
     };
     const bool cert_names_type =
         names_type(requester.cert_cn) || std::ranges::any_of(requester.cert_dns_names, names_type);
