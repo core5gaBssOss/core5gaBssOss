@@ -464,3 +464,5 @@ Update 2026-12-20: ADR-0837, second part -- the SMF ends the flow of a removed P
 
 Update 2026-12-20: ADR-0837, third part -- the PCF changes and removes a call's PCC rules with its AF session. The P-CSCF's N5 client is next.
 Update 2026-12-21: ADR-0838 -- the P-CSCF asks the PCF for the QoS of each call over N5 and releases a call that loses it: step 2 of voice (QoS for calls). Next: voice charging (step 3).
+
+Update 2026-12-18: per-minute voice bundles (user-approved 2026-12-14, option b): UPF duration measurement and SMF usedUnitContainer.time, ADR-0806, open PR stacked on #223 (ADR-0803). Not in the v0.3.3 TESTMASTER run (8c6da321); targets the next release run.

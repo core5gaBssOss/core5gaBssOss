@@ -53,3 +53,31 @@ TEST(SmfUsageReporting, TheModeParsesOnlyItsTwoValues) {
               ReportingMode::SinceLastReport);
     EXPECT_FALSE(smf::usage::parse_reporting_mode("").has_value());
 }
+
+// ADR-0806: the time re-arm follows the volume rules -- 90% threshold, the grant as quota;
+// cumulative above the reported Duration Measurement, since-last-report relative to the reset
+// count; one second on after an Update that got no answer.
+TEST(SmfUsageReporting, TimeRearmAfterGrant) {
+    using smf::usage::ReportingMode;
+    EXPECT_EQ(smf::usage::rearm_time_after_grant(ReportingMode::Cumulative, 300, 60),
+              (smf::usage::TimeRearm{354, 360}));
+    EXPECT_EQ(smf::usage::rearm_time_after_grant(ReportingMode::SinceLastReport, 300, 60),
+              (smf::usage::TimeRearm{54, 60}));
+    EXPECT_EQ(smf::usage::rearm_time_after_failed_update(ReportingMode::Cumulative, 300),
+              (smf::usage::TimeRearm{301, 301}));
+    EXPECT_EQ(smf::usage::rearm_time_after_failed_update(ReportingMode::SinceLastReport, 300),
+              (smf::usage::TimeRearm{1, 1}));
+    // Saturates instead of wrapping the Unsigned32 field.
+    EXPECT_EQ(smf::usage::rearm_time_after_grant(ReportingMode::Cumulative, 0xFFFFFFF0U, 60),
+              (smf::usage::TimeRearm{0xFFFFFFFFU, 0xFFFFFFFFU}));
+}
+
+TEST(SmfUsageReporting, CarryForwardKeepsSecondsApartFromOctets) {
+    smf::usage::CarryForward carry;
+    carry.add("ref", 100);
+    carry.add_seconds("ref", 30);
+    carry.add_seconds("ref", 12);
+    EXPECT_EQ(carry.take("ref"), 100u);
+    EXPECT_EQ(carry.take_seconds("ref"), 42u);
+    EXPECT_EQ(carry.take_seconds("ref"), 0u);
+}

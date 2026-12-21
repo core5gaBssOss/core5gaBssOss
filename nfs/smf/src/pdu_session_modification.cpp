@@ -329,11 +329,11 @@ n4_removal_ies(const std::vector<smf::pcc::SdfFlow>& flows,
 std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
                     std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                    const std::map<std::int64_t, std::uint64_t>& granted_octets) {
+                    const std::map<std::int64_t, std::uint64_t>& granted_octets,
+                    const smf::pcc::TimeGrants& time_grants) {
     std::vector<std::uint8_t> ies;
     for (const auto& flow : flows) {
-        const bool with_urr = flow.online && flow.rating_group.has_value() &&
-                              granted_octets.contains(*flow.rating_group);
+        const bool with_urr = smf::pcc::granted(flow, granted_octets, time_grants);
         // ADR-0750: downlink only -- see the declaration.
         for (const bool uplink : {false}) {
             std::vector<std::uint8_t> pdi;
@@ -382,20 +382,17 @@ n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
         put(qer, pfcp_core::IeType::Qfi, pfcp_core::encode_qfi(flow.qos.qfi));
         put(ies, pfcp_core::IeType::CreateQer, qer);
         if (with_urr) {
-            const auto quota = granted_octets.at(*flow.rating_group);
-            std::vector<std::uint8_t> urr;
-            put(urr, pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(flow.urr_id));
-            put(urr,
-                pfcp_core::IeType::MeasurementMethod,
-                pfcp_core::encode_measurement_method_volume());
-            put(urr,
-                pfcp_core::IeType::ReportingTriggers,
-                pfcp_core::encode_reporting_triggers_volume());
-            put(urr,
-                pfcp_core::IeType::VolumeThreshold,
-                pfcp_core::encode_volume_total(smf::pcc::volume_threshold(quota)));
-            put(urr, pfcp_core::IeType::VolumeQuota, pfcp_core::encode_volume_total(quota));
-            put(ies, pfcp_core::IeType::CreateUrr, urr);
+            const auto rg = *flow.rating_group;
+            const auto octets = granted_octets.find(rg);
+            const auto seconds = time_grants.seconds.find(rg);
+            put(ies,
+                pfcp_core::IeType::CreateUrr,
+                smf::pcc::urr_body(
+                    flow.urr_id,
+                    octets != granted_octets.end() ? std::optional(octets->second) : std::nullopt,
+                    seconds != time_grants.seconds.end() ? std::optional(seconds->second)
+                                                         : std::nullopt,
+                    time_grants.inactivity_detection_s));
         }
     }
     return ies;
