@@ -716,6 +716,7 @@
   "ADR-0830-operator-choice-for-packets-without-quota.md",
   "ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md",
   "ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md",
+  "ADR-0833-policy-counters-follow-the-subscriber-s-spending.md",
   "ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md",
   "ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md",
   "ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md",
