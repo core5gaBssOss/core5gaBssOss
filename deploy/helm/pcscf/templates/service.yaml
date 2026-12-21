@@ -12,6 +12,10 @@ spec:
     app.kubernetes.io/name: pcscf
     app.kubernetes.io/instance: {{ .Release.Name }}
   ports:
+    - name: sbi
+      port: 7831
+      targetPort: sbi
+      protocol: TCP
     - name: sip-udp
       port: 6062
       targetPort: sip-udp

@@ -299,6 +299,7 @@ int CallProxy::originating(resip::SipMessage& m, const UeRef& ue, Way& way) {
 
     std::size_t routes = 0;
     std::string token;
+    std::optional<std::string> offer;
     if (makes_dialog(m)) {
         token = sbi_core::generate_uuid_v4();
         m.header(resip::h_RecordRoutes).push_front(own_route(core_, token, outbound(m)));
@@ -306,12 +307,14 @@ int CallProxy::originating(resip::SipMessage& m, const UeRef& ue, Way& way) {
         Entry entry(m, ue, Party::kCaller);
         entry.icid = icid;
         dialogs_.emplace(token, std::move(entry));
+        offer = offered(token, m);
         track(token, m, way);
     }
-    way.edit = [this, routes, token, ob = outbound(m)](resip::SipMessage& response) {
+    way.edit = [this, routes, token, offer, ob = outbound(m)](resip::SipMessage& response) {
         if (const auto it = dialogs_.find(token); it != dialogs_.end()) {
             it->second.dialog.answered(response);
         }
+        answered(token, response, Party::kCallee, offer);
         ims_sip::set_own_route(response, routes, own_route(gm_, token, ob));
         scrub_to_ue(response);
     };
@@ -327,12 +330,13 @@ int CallProxy::originating_in_dialog(resip::SipMessage& m, const UeRef& ue, Way&
         return 403;
     }
     auto& entry = found->second;
-    const auto other = entry.ue_party == Party::kCaller ? Party::kCallee : Party::kCaller;
+    const auto peer = other(entry);
     entry.dialog.requested(m);
+    const auto offer = offered(*token, m);
     m.remove(resip::h_PPreferredIdentities);
     m.remove(resip::h_Routes); // step 2 b
-    if (!entry.dialog.route_to(other).empty()) {
-        m.header(resip::h_Routes) = entry.dialog.route_to(other);
+    if (!entry.dialog.route_to(peer).empty()) {
+        m.header(resip::h_Routes) = entry.dialog.route_to(peer);
     }
     set_charging_vector(m, entry.icid, config_.network, "");
     std::size_t routes = 0;
@@ -341,10 +345,12 @@ int CallProxy::originating_in_dialog(resip::SipMessage& m, const UeRef& ue, Way&
         routes = m.header(resip::h_RecordRoutes).size();
     }
     track(*token, m, way);
-    way.edit = [this, routes, token = *token, ob = outbound(m)](resip::SipMessage& response) {
-        ims_sip::set_own_route(response, routes, own_route(gm_, token, ob));
-        scrub_to_ue(response);
-    };
+    way.edit =
+        [this, routes, token = *token, offer, peer, ob = outbound(m)](resip::SipMessage& response) {
+            answered(token, response, peer, offer);
+            ims_sip::set_own_route(response, routes, own_route(gm_, token, ob));
+            scrub_to_ue(response);
+        };
     return 0;
 }
 
@@ -434,10 +440,12 @@ int CallProxy::terminating(resip::SipMessage& m, Way& way) {
         end(own_token);
         return refusal;
     }
+    std::optional<std::string> offer;
     if (!own_token.empty()) {
+        offer = offered(own_token, m);
         track(own_token, m, way);
     }
-    way.edit = [this, record, own_token, called, icid, orig_ioi](
+    way.edit = [this, record, own_token, called, icid, orig_ioi, offer](
                    resip::SipMessage& response) mutable { // 5.2.6.4.4
         const int code = response.header(resip::h_StatusLine).statusCode();
         scrub_from_ue(response);
@@ -454,6 +462,7 @@ int CallProxy::terminating(resip::SipMessage& m, Way& way) {
         if (const auto it = dialogs_.find(own_token); it != dialogs_.end()) {
             it->second.dialog.answered(response);
         }
+        answered(own_token, response, Party::kCallee, offer);
     };
     return 0;
 }
@@ -481,9 +490,12 @@ int CallProxy::terminating_in_dialog(resip::SipMessage& m, const std::string& to
     if (const int refusal = send_to_ue(m, entry.ue, way); refusal != 0) {
         return refusal;
     }
+    const auto offer = offered(token, m);
     track(token, m, way);
-    way.edit = [this, record, token, icid, orig_ioi](resip::SipMessage& response) mutable {
+    way.edit = [this, record, token, icid, orig_ioi, offer, party = entry.ue_party](
+                   resip::SipMessage& response) mutable {
         scrub_from_ue(response);
+        answered(token, response, party, offer);
         response.remove(resip::h_PPreferredIdentities);
         set_charging_vector(response, icid, orig_ioi, config_.network);
         response.remove(resip::h_RecordRoutes);
@@ -501,23 +513,122 @@ int CallProxy::send_to_ue(resip::SipMessage& m, const UeRef& ue, Way& way) {
         return in_dialog(m) ? 481 : 404; // 5.2.8.1.4
     }
     m.remove(resip::h_Routes);
+    const auto target = ue_target(ue, port);
+    way.send = [this, target](Message out) { sip_.to_ue(std::move(out), target); };
+    way.cancel = [this](const resip::Data& branch, const resip::Tokens* reasons) {
+        sip_.cancel_to_ue(branch, reasons);
+    };
+    way.via = ue_via();
+    return 0;
+}
+
+resip::Uri CallProxy::ue_target(const UeRef& ue, std::uint16_t port) const {
     resip::Uri target;
     target.scheme() = "sip";
     target.host() = resip::Data(ue.ip);
     target.port() = port;
     target.param(resip::p_transport) = "udp";
-    way.send = [this, target](Message out) { sip_.to_ue(std::move(out), target); };
-    way.cancel = [this](const resip::Data& branch, const resip::Tokens* reasons) {
-        sip_.cancel_to_ue(branch, reasons);
-    };
-    // Step 6: answers come to the protected server port, whatever port the request leaves from.
-    way.via.transport() = "UDP";
-    way.via.sentHost() = gm_.host();
-    way.via.sentPort() = gm_.port();
-    return 0;
+    return target;
+}
+
+// Step 6: answers come to the protected server port, whatever port the request leaves from.
+resip::Via CallProxy::ue_via() const {
+    resip::Via via;
+    via.transport() = "UDP";
+    via.sentHost() = gm_.host();
+    via.sentPort() = gm_.port();
+    return via;
+}
+
+// ---- Media --------------------------------------------------------------------------------------
+
+Party CallProxy::other(const Entry& entry) const {
+    return entry.ue_party == Party::kCaller ? Party::kCallee : Party::kCaller;
+}
+
+// What a request says about the call's media. Returns the offer in it.
+std::optional<std::string> CallProxy::offered(const std::string& token,
+                                              const resip::SipMessage& request) {
+    const auto found = dialogs_.find(token);
+    if (policy_ == nullptr || found == dialogs_.end() || !found->second.call) {
+        return std::nullopt;
+    }
+    auto& entry = found->second;
+    auto offer = entry.media.request(request, entry.dialog.sender_of(request));
+    ask_for_qos(token, entry); // the answer may come in a PRACK or an ACK
+    return offer;
+}
+
+void CallProxy::answered(const std::string& token,
+                         const resip::SipMessage& response,
+                         Party responder,
+                         const std::optional<std::string>& offer) {
+    const auto found = dialogs_.find(token);
+    if (policy_ != nullptr && found != dialogs_.end() && found->second.call) {
+        found->second.media.response(response, responder, offer);
+        ask_for_qos(token, found->second);
+    }
+}
+
+void CallProxy::ask_for_qos(const std::string& token, Entry& entry) {
+    const auto agreed = entry.media.take();
+    if (!agreed) {
+        return;
+    }
+    const bool caller = entry.ue_party == Party::kCaller;
+    auto components = media_components(caller ? agreed->caller : agreed->callee,
+                                       caller ? agreed->callee : agreed->caller,
+                                       entry.ue.ip);
+    if (components.empty() || components == entry.components) {
+        return; // also: the 200 repeats the answer of the 183
+    }
+    entry.components = std::move(components);
+    policy_->update(
+        token, {.ue_ipv4 = entry.ue.ip, .charging_id = entry.icid, .components = entry.components});
+}
+
+bool CallProxy::release(const std::string& call, const std::string& reason, bool ue_reachable) {
+    const std::scoped_lock lock(mutex_);
+    const auto found = dialogs_.find(call);
+    if (found == dialogs_.end()) {
+        return false;
+    }
+    auto& entry = found->second;
+    spdlog::info("pcscf: releasing call {}: {}", call, reason);
+    const auto unavailable = ims_sip::sip_reason(503, "QoS not available");
+    if (!entry.dialog.confirmed()) { // 5.2.8.1.1; ends the dialog with the INVITE
+        const auto invite = entry.dialog.invite_id();
+        resip::Tokens reasons;
+        reasons.push_back(unavailable);
+        if (!relay_.abort(invite, 500, reasons)) {
+            end(call);
+        }
+        return true;
+    }
+    auto bye = entry.dialog.make_bye(other(entry), unavailable);
+    set_charging_vector(*bye, entry.icid, config_.network, "");
+    sip_.route_to_core(std::move(bye));
+    // Not in 5.2.8.1.2, which tells the far end only: a UE that can be reached would keep the call
+    // up with nobody at the other end.
+    if (const auto port = registers_.server_port(entry.ue); ue_reachable && port != 0) {
+        auto to_ue = entry.dialog.make_bye(entry.ue_party, unavailable);
+        to_ue->header(resip::h_Vias).front() = ue_via();
+        sip_.to_ue(std::move(to_ue), ue_target(entry.ue, port));
+    }
+    end(call);
+    return true;
 }
 
 // ---- Dialogs ------------------------------------------------------------------------------------
+
+void CallProxy::end(const std::string& token) {
+    if (const auto found = dialogs_.find(token); found != dialogs_.end()) {
+        if (policy_ != nullptr && found->second.call) {
+            policy_->end(token);
+        }
+        dialogs_.erase(found);
+    }
+}
 
 // Ends the dialog when this request, or its answer, does.
 void CallProxy::track(const std::string& token, const resip::SipMessage& request, Way& way) {
@@ -534,7 +645,7 @@ void CallProxy::track(const std::string& token, const resip::SipMessage& request
                 const bool ended = (first && code >= 300) || (bye && code != 401 && code != 407) ||
                                    (last_notify && !found->second.call);
                 if (ended) {
-                    dialogs_.erase(found);
+                    end(token);
                 }
             }
             if (answered_) {
@@ -577,8 +688,15 @@ void CallProxy::tick() {
     next_sweep_ = now_() + std::chrono::seconds(1);
     relay_.tick();
     // 5.2.8.1.4: without security associations there is nobody to tell.
-    std::erase_if(dialogs_,
-                  [this](const auto& item) { return registers_.server_port(item.second.ue) == 0; });
+    std::vector<std::string> over;
+    for (const auto& [token, entry] : dialogs_) {
+        if (registers_.server_port(entry.ue) == 0) {
+            over.push_back(token);
+        }
+    }
+    for (const auto& token : over) {
+        end(token);
+    }
 }
 
 } // namespace pcscf

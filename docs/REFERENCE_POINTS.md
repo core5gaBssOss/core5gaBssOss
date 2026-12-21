@@ -17,7 +17,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N2 | (R)AN ↔ AMF | NGAP / SCTP | TS 38.413 / 38.412 | ✅ Both sides built | the messages the AMF handles are listed in their ADRs |  |
 | N3 | (R)AN ↔ UPF | GTP-U / UDP | TS 29.281 | ✅ Both sides built | run with a simulated gNB (UERANSIM) |  |
 | N4 | SMF ↔ UPF | PFCP / UDP | TS 29.244 | ✅ Both sides built |  |  |
-| N5 | AF / TSN AF ↔ PCF | Npcf_PolicyAuthorization | TS 29.514 | ✅ Both sides built | callers: NEF and TSCTSF; the P-CSCF does not call it yet |  |
+| N5 | AF / TSN AF ↔ PCF | Npcf_PolicyAuthorization | TS 29.514 | ✅ Both sides built | callers: NEF, TSCTSF and the P-CSCF (ADR-0838) |  |
 | N6 | UPF ↔ DN | IP / Ethernet / unstructured | TS 23.501 §5.8 | ✅ Both sides built | IP only |  |
 | N7 | SMF ↔ PCF | Npcf_SMPolicyControl | TS 29.512 | ✅ Both sides built |  |  |
 | N8 | AMF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ⚠️ One side only | the UDM serves it; the AMF never calls it | 7 (missing callers) |

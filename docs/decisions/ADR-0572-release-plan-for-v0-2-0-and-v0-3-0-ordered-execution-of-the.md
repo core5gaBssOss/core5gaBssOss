@@ -458,3 +458,9 @@ the registration-state subscription follow.
 Update 2026-12-20: ADR-0832 -- the S-CSCF reports registration state to the phone and its P-CSCF (reg
 event package). The P-CSCF's own subscription follows.
 Update 2026-12-20: ADR-0835 -- phones call each other through the P-CSCF and S-CSCF: ringing, answer, hang-up, cancel and release by the network, tested with test phones. Voice QoS (N5) and call charging are next.
+Update 2026-12-20: ADR-0837 -- the UPF removes a single service data flow and reports its final usage, first of three parts that end a voice QoS flow with its call.
+
+Update 2026-12-20: ADR-0837, second part -- the SMF ends the flow of a removed PCC rule at the UPF, the UE and the radio and charges its last usage.
+
+Update 2026-12-20: ADR-0837, third part -- the PCF changes and removes a call's PCC rules with its AF session. The P-CSCF's N5 client is next.
+Update 2026-12-21: ADR-0838 -- the P-CSCF asks the PCF for the QoS of each call over N5 and releases a call that loses it: step 2 of voice (QoS for calls). Next: voice charging (step 3).

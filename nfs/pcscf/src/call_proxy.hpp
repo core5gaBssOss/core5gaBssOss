@@ -5,13 +5,17 @@
 // or clock of its own.
 //
 // DISCLOSED, not built:
-//   * N5 to the PCF: no dedicated voice QoS flow is asked for, and the P-CSCF does not release a
-//     call itself when the bearer is lost (5.2.8.1.1, 5.2.8.1.2). No charging either.
+//   * A call does not wait for its QoS flow: the PCF is asked when offer and answer have passed,
+//   and
+//     a refusal ends the call afterwards instead of refusing the INVITE (5.2.7.2).
+//   * A call that loses its QoS is released at once, without the operator-defined time for the UE
+//     to take the medium out itself (5.2.8.1.2), and all of it, not the one medium.
+//   * No charging.
 //   * Emergency calls (5.2.10): a "urn:service:sos" request takes the normal path and the S-CSCF
 //     refuses it.
 //   * Requests go to the UE over UDP only, large ones too (the IP layer fragments them). A UE may
 //     send over TCP and gets its answers there.
-//   * Media: the SDP passes unread, with no IMS-ALG, NAT traversal or early media policy
+//   * Media: the SDP passes unchanged, with no IMS-ALG, NAT traversal or early media policy
 //     (P-Early-Media). No session timer of its own (RFC 4028), so it finds out that a call is over
 //     by the BYE or the end of the registration.
 //   * Privileged senders, private network traffic, GRUUs, "fe-identifier", premium rate numbers,
@@ -31,6 +35,8 @@
 
 #include "ims_sip/dialog.hpp"
 #include "ims_sip/relay.hpp"
+#include "media.hpp"
+#include "media_policy.hpp"
 #include "register_proxy.hpp"
 
 namespace pcscf {
@@ -60,6 +66,12 @@ public:
     void from_core(Message request, bool trusted);
     // A response from the core. False if it does not answer a request sent here.
     bool response_from_core(const resip::SipMessage& response);
+    // Where the calls' QoS comes from; without it none is asked for. Once, before the first
+    // message.
+    void use(MediaPolicy& policy) { policy_ = &policy; }
+    // 5.2.8.1.1 and 5.2.8.1.2: ends a call that lost its QoS, for `reason`. The UE hears of it only
+    // if it can be reached. False: no such call.
+    bool release(const std::string& call, const std::string& reason, bool ue_reachable);
     void tick();
     std::size_t dialogs() const;
 
@@ -74,6 +86,8 @@ private:
         bool call;
         std::string icid;
         std::string orig_ioi; // received from the core
+        MediaExchange media;
+        nlohmann::json components; // what the PCF was asked for last
     };
     using Way = ims_sip::Relay::Way;
 
@@ -85,7 +99,16 @@ private:
     std::optional<std::string> take_own_route(resip::SipMessage& m, const resip::Uri& own) const;
     resip::NameAddr own_route(const resip::Uri& own, const std::string& token, bool outbound) const;
     void track(const std::string& token, const resip::SipMessage& request, Way& way);
-    void end(const std::string& token) { dialogs_.erase(token); }
+    void end(const std::string& token);
+    ims_sip::Dialog::Party other(const Entry& entry) const;
+    resip::Uri ue_target(const UeRef& ue, std::uint16_t port) const;
+    resip::Via ue_via() const;
+    std::optional<std::string> offered(const std::string& token, const resip::SipMessage& request);
+    void answered(const std::string& token,
+                  const resip::SipMessage& response,
+                  ims_sip::Dialog::Party responder,
+                  const std::optional<std::string>& offer);
+    void ask_for_qos(const std::string& token, Entry& entry);
     void refuse(const resip::SipMessage& request, int code, bool to_ue);
     void count(const resip::SipMessage& request, int code) const;
 
@@ -94,6 +117,7 @@ private:
     Sip& sip_;
     Answered answered_;
     ims_sip::Relay::Now now_;
+    MediaPolicy* policy_ = nullptr;
     resip::Uri gm_;
     resip::Uri core_;
 
