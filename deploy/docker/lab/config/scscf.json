@@ -25,5 +25,7 @@
   "min_expires_seconds": 600,
   "max_expires_seconds": 600000,
   "max_registered_users": 1000000,
-  "max_reg_event_subscriptions_per_user": 20
+  "max_reg_event_subscriptions_per_user": 20,
+  "as_answer_timeout_ms": 4000,
+  "shared_ifc_sets": []
 }

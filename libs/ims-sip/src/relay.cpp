@@ -16,7 +16,10 @@ struct Relay::Transaction {
     resip::Data branch;
     bool cancelled = false;
     bool done = false;
+    bool heard = false;       // any answer, 100 Trying too, on this attempt
+    bool provisional = false; // a 1xx above 100 on this attempt
     Clock::time_point deadline;
+    std::optional<Clock::time_point> answer_by; // of the way's answer_within
 };
 
 Relay::Relay(Config config, Now now) : config_(config), now_(std::move(now)) {}
@@ -36,7 +39,37 @@ bool Relay::forward(Message request, Way way) {
     // The stack itself ends any other transaction after 32 s without a final answer.
     t->deadline =
         now_() + (t->request->method() == resip::INVITE ? config_.timer_c : kTransactionLife + 4s);
+    if (t->way.answer_within && t->request->method() == resip::INVITE) {
+        t->answer_by = now_() + *t->way.answer_within;
+    }
     by_server_id_[t->server_id] = t;
+    by_branch_[t->branch] = t;
+    t->way.send(std::move(out));
+    return true;
+}
+
+// The same request, from here, to where the way's fail_over sends it: a new branch.
+bool Relay::try_fail_over(const Ref& t) {
+    if (!t->way.fail_over || t->cancelled || t->provisional) {
+        return false;
+    }
+    auto next = t->way.fail_over(*t->request);
+    if (!next) {
+        return false;
+    }
+    by_branch_.erase(t->branch);
+    auto out = std::make_unique<resip::SipMessage>(*t->request);
+    next->via.param(resip::p_branch).reset();
+    out->header(resip::h_Vias).push_front(next->via);
+    t->branch = next->via.param(resip::p_branch).getTransactionId();
+    t->way = std::move(*next);
+    t->heard = false;
+    t->answer_by.reset();
+    if (t->way.answer_within && t->request->method() == resip::INVITE) {
+        t->answer_by = now_() + *t->way.answer_within;
+    }
+    t->deadline =
+        now_() + (t->request->method() == resip::INVITE ? config_.timer_c : kTransactionLife + 4s);
     by_branch_[t->branch] = t;
     t->way.send(std::move(out));
     return true;
@@ -58,7 +91,11 @@ bool Relay::response(const resip::SipMessage& message) {
     const Ref t = found->second;
     const int code = message.header(resip::h_StatusLine).statusCode();
     const bool invite = t->request->method() == resip::INVITE;
-    if (message.method() == resip::CANCEL || code == 100) {
+    if (message.method() == resip::CANCEL) {
+        return true; // hop by hop
+    }
+    t->heard = true;
+    if (code == 100) {
         return true; // hop by hop
     }
     if (code / 100 == 2 && invite) { // RFC 3261 16.7: always passed on, repeated ones too
@@ -69,11 +106,15 @@ bool Relay::response(const resip::SipMessage& message) {
         return true;
     }
     if (code < 200) {
+        t->provisional = true;
         if (invite && !t->cancelled) {
             t->deadline = now_() + config_.timer_c;
         }
         pass_back(t, std::make_unique<resip::SipMessage>(message));
         return true;
+    }
+    if ((code == 408 || code / 100 == 5) && try_fail_over(t)) {
+        return true; // the ACK to it is the stack's
     }
     auto out = std::make_unique<resip::SipMessage>(message);
     if (code == 503) { // 16.7 step 6: to the sender, a 503 would be about this proxy
@@ -153,6 +194,27 @@ bool Relay::abort(const resip::Data& server_id, int code, const resip::Tokens& r
 
 void Relay::tick() {
     const auto now = now_();
+    std::vector<Ref> silent;
+    for (const auto& [id, t] : by_server_id_) {
+        if (!t->done && !t->heard && t->answer_by && *t->answer_by <= now) {
+            silent.push_back(t);
+        }
+    }
+    for (const auto& t : silent) {
+        const auto branch = t->branch;
+        const auto way = t->way;
+        if (try_fail_over(t)) {
+            if (t->request->method() == resip::INVITE) {
+                way.cancel(branch, nullptr); // the stack ends the silent attempt
+            }
+        } else { // the default handling says the session ends here
+            if (t->request->method() == resip::INVITE && !t->cancelled) {
+                t->cancelled = true;
+                t->way.cancel(t->branch, nullptr);
+            }
+            answer(t, 408);
+        }
+    }
     std::vector<Ref> over;
     for (const auto& [id, t] : by_server_id_) {
         if (t->deadline <= now) {

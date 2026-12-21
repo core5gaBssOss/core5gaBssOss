@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <resip/stack/SipMessage.hxx>
 #include <string>
 #include <vector>
@@ -33,6 +34,15 @@ public:
         std::function<void(resip::SipMessage&)> edit;
         std::function<void(int code)> answered; // once, with the final status code
         resip::Via via; // the topmost Via, but for its branch; empty: the stack fills it in
+        // Where a failed attempt may go on instead (TS 24.229 5.4.3.2/5.4.3.3, an application
+        // server's default handling). Called with the request as received, changed as forwarded,
+        // when an INVITE got no answer at all, not even 100 Trying, within `answer_within`, or when
+        // a 408 or 5xx came before any provisional answer; it may change the request and return the
+        // way for the next attempt. nullopt, or no fail_over: the failure goes back (a 408 for the
+        // silent INVITE). A non-INVITE has no 100 Trying to wait for: its own 408 comes from the
+        // stack after Timer F.
+        std::function<std::optional<Way>(resip::SipMessage& request)> fail_over;
+        std::optional<Clock::duration> answer_within;
     };
 
     explicit Relay(Config config, Now now = Clock::now);
@@ -55,6 +65,7 @@ private:
     using Ref = std::shared_ptr<Transaction>;
     void answer(const Ref& t, int code);
     void pass_back(const Ref& t, Message message);
+    bool try_fail_over(const Ref& t);
 
     Config config_;
     Now now_;

@@ -144,7 +144,14 @@ tl::expected<Profile, HssError> SbiHss::profile(const std::string& impu) {
         const auto data = json::parse(*body).get<sbi_gen::ImsProfileData>();
         Profile out;
         for (const auto& service : data.imsServiceProfiles) {
+            ServiceProfile kept;
+            if (service.ifcs) {
+                kept.ifcs = service.ifcs->ifcList.value_or(std::vector<sbi_gen::Ifc>{});
+                kept.shared_ifc_sets =
+                    service.ifcs->cscfFilterSetIdList.value_or(std::vector<std::int64_t>{});
+            }
             for (const auto& id : service.publicIdentifierList) {
+                kept.identities.push_back(id.publicIdentity.imsPublicId);
                 if (id.publicIdentity.identityType.value != sbi_gen::IdentityType::DISTINCT_IMPU) {
                     continue; // P-Associated-URI lists no wildcarded identity
                 }
@@ -152,6 +159,7 @@ tl::expected<Profile, HssError> SbiHss::profile(const std::string& impu) {
                                           .display_name = id.displayName.value_or(""),
                                           .barred = id.barringIndicator.value_or(false)});
             }
+            out.services.push_back(std::move(kept));
         }
         if (out.identities.empty()) {
             return malformed("no distinct public identity in the profile");
