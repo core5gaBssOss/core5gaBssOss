@@ -632,7 +632,7 @@
    "protocol": "Nchf_ConvergedCharging",
    "spec": "TS 32.291 / 32.255",
    "state": "built",
-   "note": "",
+   "note": "usage in octets and, for per-minute voice, seconds (usedUnitContainer.time, ADR-0806)",
    "evidence": [
     {
      "in": "nfs/smf/src/main.cpp",

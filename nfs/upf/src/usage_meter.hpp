@@ -5,6 +5,7 @@
 #include <optional>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 // ADR-0646: the URR's volume measurement over both directions (TS 29.244 V19.6.0 5.2.2.2).
 //
@@ -39,7 +40,52 @@ struct Counts {
 
 struct Crossing {
     Volumes volumes;
-    bool quota_exhausted = false; // false: Volume Threshold reached
+    bool quota_exhausted = false; // VOLQU
+    // ADR-0806: the other Usage Report Trigger bits (TS 29.244 8.2.41; several may be set) and,
+    // when the URR measures duration (Measurement Method DURAT), the Duration Measurement in
+    // seconds (8.2.45).
+    bool volume_threshold = false; // VOLTH
+    bool time_threshold = false;   // TIMTH
+    bool time_quota = false;       // TIMQU
+    std::optional<std::uint32_t> duration_s;
+};
+
+// ADR-0806: time-based measurement of one URR (TS 29.244 V19.6.0 5.2.2.2.1). Times are
+// milliseconds on a monotonic clock, passed in so the rules are unit-tested.
+//  - Time metering starts when the first packet is received (no "Immediate Start Time Metering"
+//    flag is supported).
+//  - With an Inactivity Detection Time, time measurement is suspended when no packets are received
+//    during it and resumed by the next packet. Read here as: each packet keeps the meter running
+//    for the Inactivity Detection Time after it (the 5.2.2.2.1 NOTE 2 quota consumption timer), so
+//    a silence longer than it counts as that time, not as the whole silence. Figure 5.2.2.2-1 is
+//    not in the text version of the specification in specs/, so this reading is not checked
+//    against the figure.
+//  - With no (or a zero) Inactivity Detection Time, the time is measured continuously.
+class DurationMeter {
+public:
+    void set_inactivity_detection_s(std::uint32_t seconds, std::uint64_t now_ms);
+    void on_packet(std::uint64_t now_ms);
+    std::uint64_t elapsed_ms(std::uint64_t now_ms) const;
+    bool started() const { return started_; }
+
+private:
+    std::uint64_t idt_ms_ = 0;
+    bool started_ = false;
+    bool running_ = false;           // a period is open
+    std::uint64_t accumulated_ = 0;  // closed periods
+    std::uint64_t period_start_ = 0; // open period
+    std::uint64_t last_packet_ = 0;
+};
+
+// ADR-0806: the time part of a URR -- Time Threshold (8.2.14), Time Quota (8.2.51) and
+// Inactivity Detection Time (8.2.18), seconds, 0 = not provisioned -- and whether it measures
+// duration at all (Measurement Method DURAT).
+struct TimeLimits {
+    bool measure = false;
+    std::uint32_t threshold_s = 0;
+    std::uint32_t quota_s = 0;
+    std::uint32_t inactivity_detection_s = 0;
+    bool operator==(const TimeLimits&) const = default;
 };
 
 // ADR-0803 (ADR-0793 option B, stage 1): what a Usage Report carries.
@@ -74,6 +120,23 @@ public:
     // What the Session Deletion Response reports for this URR.
     Volumes final_usage(const Volumes& cumulative, ReportingMode mode) const;
 
+    // ADR-0806: the time part. set_time() at Create URR, update_time() at Update URR (the values
+    // present replace the stored ones; the duration measured so far carries on, as the volume
+    // counts do). A packet of the URR: on_packet(). evaluate_at() is evaluate() with the time
+    // checks added; a report caused by either measurement resets both in SinceLastReport.
+    void set_time(const TimeLimits& limits, std::uint64_t now_ms);
+    void update_time(std::optional<std::uint32_t> threshold_s,
+                     std::optional<std::uint32_t> quota_s,
+                     std::optional<std::uint32_t> inactivity_detection_s,
+                     std::uint64_t now_ms);
+    const TimeLimits& time_limits() const { return time_; }
+    void on_packet(std::uint64_t now_ms) { duration_.on_packet(now_ms); }
+    std::optional<Crossing>
+    evaluate_at(const Volumes& cumulative, ReportingMode mode, std::uint64_t now_ms);
+    // The Duration Measurement the Session Deletion Response reports; std::nullopt when the URR
+    // does not measure duration.
+    std::optional<std::uint32_t> final_duration_s(ReportingMode mode, std::uint64_t now_ms) const;
+
 private:
     std::uint64_t volume_threshold_ = 0;
     std::uint64_t volume_quota_ = 0;
@@ -83,7 +146,18 @@ private:
     Volumes baseline_{};
     std::uint64_t threshold_left_ = 0;
     std::uint64_t quota_left_ = 0;
+    // ADR-0806.
+    TimeLimits time_{};
+    DurationMeter duration_{};
+    bool time_threshold_reported_ = false;
+    bool time_quota_reported_ = false;
+    std::uint32_t time_baseline_s_ = 0; // SinceLastReport: seconds already reported
+    std::uint32_t time_threshold_left_ = 0;
+    std::uint32_t time_quota_left_ = 0;
 };
+
+// Milliseconds on the steady clock, the time base of DurationMeter in the UPF.
+std::uint64_t now_ms();
 
 // Thread-safe: the PFCP thread provisions, the ring-buffer thread and the downlink thread count
 // and check.
@@ -109,6 +183,24 @@ public:
     // quota is checked first and each is reported once until update() re-arms it, mirroring the
     // kernel's urr_state latches.
     std::optional<Crossing> check(std::uint32_t teid, std::uint64_t kernel_uplink_octets);
+    // ADR-0806: the time part of the session URR (Create URR / Update URR); false without a URR.
+    bool set_time(std::uint32_t teid, const TimeLimits& limits);
+    bool update_time(std::uint32_t teid,
+                     std::optional<std::uint32_t> threshold_s,
+                     std::optional<std::uint32_t> quota_s,
+                     std::optional<std::uint32_t> inactivity_detection_s);
+    // A packet of the session URR that the meter does not count itself (the kernel-counted
+    // uplink): it still starts and keeps the duration measurement running. True when the URR
+    // measures duration.
+    bool touch(std::uint32_t teid);
+    // The sessions whose URR measures duration: a time crossing needs no packet, so the datapath
+    // checks these on its tick.
+    std::vector<std::uint32_t> duration_teids() const;
+    // Session Deletion's Duration Measurement, read before remove_final(); std::nullopt when the
+    // URR does not measure duration.
+    std::optional<std::uint32_t> final_duration_s(std::uint32_t teid) const;
+    // Tests: the clock the meter reads (default: now_ms()).
+    void set_clock(std::uint64_t (*clock)());
     std::optional<Counts> counts(std::uint32_t teid) const;
     // Session Deletion: forgets the session and returns what the meter counted.
     std::optional<Counts> remove(std::uint32_t teid);
@@ -126,6 +218,7 @@ private:
     mutable std::mutex mutex_;
     ReportingMode mode_ = ReportingMode::Cumulative;
     std::unordered_map<std::uint32_t, State> sessions_;
+    std::uint64_t (*clock_)() = &now_ms;
 };
 
 } // namespace upf::usage

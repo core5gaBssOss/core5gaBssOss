@@ -45,6 +45,8 @@ enum class IeType : std::uint16_t {
     UeIpAddress = 93, // TS 29.244 8.2.62 (ADR-0525)
     SdfFilter = 23,   // TS 29.244 8.2.5 (ADR-0745)
     VolumeThreshold = 31,
+    TimeThreshold = 32,           // TS 29.244 V19.6.0 8.2.14 (ADR-0806)
+    InactivityDetectionTime = 36, // 8.2.18 (ADR-0806)
     Precedence = 29,
     ReportingTriggers = 37,
     ApplyAction = 44,
@@ -58,7 +60,9 @@ enum class IeType : std::uint16_t {
     MeasurementMethod = 62,
     UsageReportTrigger = 63,
     VolumeMeasurement = 66,
+    DurationMeasurement = 67, // 8.2.45 (ADR-0806)
     VolumeQuota = 73,
+    TimeQuota = 74, // 8.2.51 (ADR-0806)
     CpFunctionFeatures = 89,
     RecoveryTimeStamp = 96,
     UrSeqn = 104,

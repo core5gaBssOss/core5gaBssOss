@@ -728,7 +728,9 @@
   "ADR-0838-the-p-cscf-asks-the-pcf-for-the-qos-of-each-call-over-n5.md",
   "ADR-0840-the-s-cscf-runs-the-served-user-s-initial-filter-criteria.md",
   "ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md",
-  "ADR-0841-the-ims-gwf-charges-ims-calls-online-over-diameter-ro-as-a.md"
+  "ADR-0841-the-ims-gwf-charges-ims-calls-online-over-diameter-ro-as-a.md",
+  "ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md",
+  "ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md"
  ],
  "split_commit": "0530e4f"
 }
