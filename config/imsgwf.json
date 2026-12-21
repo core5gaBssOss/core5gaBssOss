@@ -19,7 +19,7 @@
   "diameter_destination_realm": "5gc-r19.local",
   "ro_answer_timeout_ms": 2000,
   "diameter_watchdog_seconds": 30,
-  "rating_group": 2,
+  "rating_group": 12,
   "requested_seconds": 300,
   "reauthorise_before_seconds": 5,
   "charge_terminating": false,

@@ -895,6 +895,7 @@ gtest_discover_tests(hss_integration_tests PROPERTIES TIMEOUT 120)
 add_executable(scscf_registrar_tests
     test_scscf_registrar.cpp test_scscf_reg_event.cpp test_scscf_calls.cpp)
 target_link_libraries(scscf_registrar_tests PRIVATE scscf_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(scscf_registrar_tests PRIVATE SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0841: the IMS-GWF with a scripted CHF and HSS (no processes).

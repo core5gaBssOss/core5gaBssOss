@@ -69,19 +69,29 @@ OCS/CHF. The user decided (2026-12-21) that it reports itself as an AS.
     CI calls.
   - Metrics: `imsgwf_calls`, `imsgwf_calls_refused_total`, `imsgwf_calls_released_total`,
     `imsgwf_calls_uncharged_total` and `imsgwf_sip_overload_total`.
-- **How a call reaches it.** An iFC (own, in the HSS profile, or a shared set in
-  `config/scscf.json`) whose AS is `sip:imsgwf:6070` (the Compose lab) runs it through the
-  gateway. The lab keeps `shared_ifc_sets: []`, so the gateway is not in the path yet. See the
-  open question below.
+- **Its own rating group, 12 (user decision 2026-12-21, option a).** The SMF already charges the
+  voice bearer on rating group 2 over Nchf (ADR-0806). The IMS-GWF charges the call on rating group
+  12 (`config/imsgwf.json` `rating_group`; no lab seed used 12), so the two charges are told apart
+  and priced separately: RG 2 for the media the bearer carries, RG 12 for the call's minutes.
+  `scripts/e2e-voice/seed-voice-data-offering.sh` now also seeds RG 12 per minute, scoped
+  `{"protocol":"Ro"}` (the CHF rates a Ro CCR only against such a price, ADR-0839).
+- **How a call reaches it.** Every lab IMS profile in `config/hss.json` names shared filter set 1.
+  `config/scscf.json` now defines it: one iFC, priority 0, INVITE AND ORIGINATING_REGISTERED, AS
+  `sip:127.0.0.1:6070` (`sip:imsgwf:6070` in the Compose lab and Helm, generated), with
+  `sessionContinue: false` (SESSION_TERMINATED), so a call the IMS-GWF cannot take ends rather than
+  going on uncharged.
 
 **Disclosed stubs, simplifications and non-conformance.**
 
-- **Open question for the user: double charging.** The SMF already charges the voice bearer on
-  rating group 2 over Nchf (ADR-0806). An IMS-GWF also charging rating group 2 over Ro would bill
-  each call twice, which is why it is not in the lab's call path. The options are:
-  - (a) a separate rating group for the IMS-GWF;
-  - (b) the IMS-GWF's iFC off by default;
-  - (c) bearer rating group 2 zero-rated.
+- **Two charges per call, by design of option (a).** The user was asked how to avoid charging a
+  call twice on rating group 2: (a) a separate rating group for the IMS-GWF, (b) its iFC off by
+  default, (c) bearer rating group 2 zero-rated. The user chose (a). A lab call is therefore
+  charged on both RG 2 (the bearer, by volume in the e2e seed) and RG 12 (the call, per minute).
+  Whether a subscriber pays both is the rate card's choice; to charge only the minutes, price RG 2
+  at zero (option c on top).
+- **Every lab call now depends on the IMS-GWF and on an RG 12 price.** With SESSION_TERMINATED and
+  TERMINATE failure handling, a lab whose catalogue has no RG 12 price refuses every originating
+  call with 403 (as the smoke run below shows). Seed it with the script above.
 - **Session charging only.** Only INVITE sessions are charged (SCUR):
   - no ECUR or IEC for session-unrelated requests (MESSAGE, SUBSCRIBE; 5.3.2.1, 5.3.2.2.1.3.2);
   - a re-INVITE that changes media is not reported separately;
@@ -112,6 +122,12 @@ OCS/CHF. The user decided (2026-12-21) that it reports itself as an AS.
   RSU carries a CC-Time (ADR-0839), so the request names its seconds.
 
 **Verified (2026-12-21, on this branch).**
+
+- `scscf_registrar_tests`: 51 passed, with
+  ScscfFilterCriteria.TheLabSharedSetSendsOriginatingCallsToTheImsGwf (reads `config/scscf.json`:
+  set 1 matches an originating INVITE, not a terminating one or a MESSAGE).
+- The seed script's RG 12 price body was checked to parse as JSON with both characteristics; the
+  script was not run against a catalogue.
 
 - `imsgwf_tests`: 12 passed. They run the gateway with a scripted CHF, a scripted HSS and a test
   clock, the CCR encoding, the CCA reading per rating group, and the private-identities reading.

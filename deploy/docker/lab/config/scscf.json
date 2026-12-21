@@ -27,5 +27,37 @@
   "max_registered_users": 1000000,
   "max_reg_event_subscriptions_per_user": 20,
   "as_answer_timeout_ms": 4000,
-  "shared_ifc_sets": []
+  "shared_ifc_sets": [
+    {
+      "id": 1,
+      "ifcs": [
+        {
+          "priority": 0,
+          "trigger": {
+            "conditionType": "CNF",
+            "sptList": [
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  0
+                ],
+                "sipMethod": "INVITE"
+              },
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  1
+                ],
+                "sessionCase": "ORIGINATING_REGISTERED"
+              }
+            ]
+          },
+          "appServer": {
+            "asUri": "sip:imsgwf:6070",
+            "sessionContinue": false
+          }
+        }
+      ]
+    }
+  ]
 }

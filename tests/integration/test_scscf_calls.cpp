@@ -2,6 +2,7 @@
 // clock the test moves.
 
 #include <deque>
+#include <fstream>
 #include <resip/stack/ExtensionHeader.hxx>
 #include <resip/stack/GenericContents.hxx>
 
@@ -545,6 +546,26 @@ TEST(ScscfFilterCriteria, OwnAndSharedSetsInPriorityOrder) {
     EXPECT_EQ(list[0].priority, 10);
     EXPECT_EQ(list[1].priority, 20);
     EXPECT_EQ(list[2].priority, 30);
+}
+
+// ADR-0841 (user decision 2026-12-21, option a): the lab's shared set 1, which every lab profile
+// names, sends originating INVITEs, and only those, to the IMS-GWF, and a call it cannot reach
+// ends.
+TEST(ScscfFilterCriteria, TheLabSharedSetSendsOriginatingCallsToTheImsGwf) {
+    std::ifstream file(SOURCE_ROOT "/config/scscf.json");
+    const auto config = nlohmann::json::parse(file);
+    const auto& set = config.at("shared_ifc_sets").at(0);
+    EXPECT_EQ(set.at("id").get<std::int64_t>(), 1);
+    const auto ifcs = set.at("ifcs").get<std::vector<sbi_gen::Ifc>>();
+    ASSERT_EQ(ifcs.size(), 1u);
+    EXPECT_EQ(ifcs[0].appServer.asUri, "sip:127.0.0.1:6070") << "the IMS-GWF's sip_route_uri";
+    EXPECT_EQ(ifcs[0].appServer.sessionContinue, std::optional<bool>(false))
+        << "SESSION_TERMINATED: no call goes on uncharged";
+    const auto invite = ScscfCalls::request_for_test(resip::INVITE, "sip:b@b.test");
+    EXPECT_TRUE(scscf::matches(ifcs[0].trigger, *invite, kOrig));
+    EXPECT_FALSE(scscf::matches(ifcs[0].trigger, *invite, kTerm));
+    const auto message = ScscfCalls::request_for_test(resip::MESSAGE, "sip:b@b.test");
+    EXPECT_FALSE(scscf::matches(ifcs[0].trigger, *message, kOrig));
 }
 
 } // namespace
