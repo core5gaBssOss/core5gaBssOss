@@ -47,8 +47,8 @@
 //   configurable data, not code; Update is a real but separate future addition.
 // - Errors (ADR-0619): the handlers' 400s, 404s and 409s are the TMF620 `Error` body via
 //   libs/tmf-core (tmf_errors.hpp). The sbi-core framework's own errors (404 no route, 405, 501,
-//   413, the duplicate-member 400, the TPS ceiling's and pool-exhaustion 503s, an uncaught
-//   exception's 500) are still ProblemDetails -- BSS SBI-03 PR 7.
+//   413, the duplicate-member 400, the TPS ceiling's 503, the pool-exhaustion and
+//   uncaught-exception 500s) are still ProblemDetails -- BSS SBI-03 PR 7.
 
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
