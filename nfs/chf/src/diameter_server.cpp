@@ -208,7 +208,22 @@ std::vector<std::uint8_t> build_rar(const std::string& session_id,
 struct DecodedMscc {
     std::uint32_t rating_group = 0;
     std::optional<std::uint64_t> used_total_octets;
+    // ADR-0839: CC-Time (RFC 4006 8.21, seconds) in Used-Service-Unit and Requested-Service-Unit,
+    // what TS 32.299 6.4.2 / 6.4.3 use for time on Ro (IMS voice, SCUR).
+    std::optional<std::uint32_t> used_time_s;
+    std::optional<std::uint32_t> requested_time_s;
 };
+
+// ADR-0839: a Requested-Service-Unit with CC-Time asks for time, as requestedUnit.time does on
+// Nchf (TS 32.291 RequestedUnit).
+void add_requested_time(sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage,
+                        const DecodedMscc& mscc) {
+    if (mscc.requested_time_s.has_value()) {
+        sbi_gen::RequestedUnit requested{};
+        requested.time = *mscc.requested_time_s;
+        usage.requestedUnit = requested;
+    }
+}
 
 struct DecodedCcr {
     std::string session_id;
@@ -216,6 +231,7 @@ struct DecodedCcr {
     std::uint32_t cc_request_number = 0;
     std::string supi; // "" if no Subscription-Id (or none of Subscription-Id-Type END_USER_IMSI)
     std::vector<DecodedMscc> mscc;
+    std::string service_context_id; // ADR-0839: "" when absent
 };
 
 std::optional<DecodedCcr> decode_ccr(const std::vector<Avp>& avps) {
@@ -237,6 +253,10 @@ std::optional<DecodedCcr> decode_ccr(const std::vector<Avp>& avps) {
     out.session_id = *session_id;
     out.cc_request_type = *cc_request_type;
     out.cc_request_number = *cc_request_number;
+    if (const auto* context_avp = find_avp(avps, dictionary::Dcc::kServiceContextId);
+        context_avp != nullptr) {
+        out.service_context_id = decode_octet_string(context_avp->data).value_or("");
+    }
 
     // Subscription-Id (Grouped, 0+ per dict_dcca.c:1374) -- first END_USER_IMSI instance wins,
     // mapped onto this project's own real "imsi-<digits>" SUPI convention (already used
@@ -289,6 +309,19 @@ std::optional<DecodedCcr> decode_ccr(const std::vector<Avp>& avps) {
                     octets_avp != nullptr) {
                     mscc.used_total_octets = decode_unsigned64(octets_avp->data);
                 }
+                if (const auto* time_avp = find_avp(*usu_avps, dictionary::Dcc::kCcTime);
+                    time_avp != nullptr) {
+                    mscc.used_time_s = decode_unsigned32(time_avp->data); // ADR-0839
+                }
+            }
+        }
+        if (const auto* rsu_avp = find_avp(*mscc_avps, dictionary::Dcc::kRequestedServiceUnit);
+            rsu_avp != nullptr) {
+            if (const auto rsu_avps = decode_avps(rsu_avp->data); rsu_avps.has_value()) {
+                if (const auto* time_avp = find_avp(*rsu_avps, dictionary::Dcc::kCcTime);
+                    time_avp != nullptr) {
+                    mscc.requested_time_s = decode_unsigned32(time_avp->data); // ADR-0839
+                }
             }
         }
         out.mscc.push_back(mscc);
@@ -311,7 +344,10 @@ build_cca(const Header& request_header,
           std::uint32_t cc_request_number,
           std::int32_t result_code,
           const std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>>&
-              granted_per_group) {
+              granted_per_group,
+          // ADR-0839: Rating-Groups whose MSCC answers DIAMETER_CREDIT_LIMIT_REACHED (TS 32.299
+          // 7.1.9 and 7.1.11): the balance cannot cover the service, so the IMS node ends it.
+          const std::vector<std::uint32_t>& refused_groups = {}) {
     std::vector<std::uint8_t> avps_bytes;
 
     Avp session_id_avp;
@@ -361,6 +397,14 @@ build_cca(const Header& request_header,
 
         if (grant.has_value()) {
             std::vector<std::uint8_t> gsu_bytes;
+            // ADR-0839: a time grant (per-minute voice) is CC-Time (RFC 4006 8.21).
+            if (grant->time.has_value()) {
+                Avp time_avp;
+                time_avp.code = dictionary::Dcc::kCcTime;
+                time_avp.flags = AvpFlag::kMandatory;
+                time_avp.data = encode_unsigned32(static_cast<std::uint32_t>(*grant->time));
+                encode_avp(gsu_bytes, time_avp);
+            }
             // Same real, narrow unit-conversion choice charging_engine.cpp's build_rating_grant
             // already made: a totalVolume grant maps to CC-Total-Octets, otherwise
             // serviceSpecificUnits maps to CC-Service-Specific-Units.
@@ -386,6 +430,15 @@ build_cca(const Header& request_header,
                 gsu_avp.data = gsu_bytes;
                 encode_avp(mscc_bytes, gsu_avp);
             }
+        }
+        if (std::find(refused_groups.begin(), refused_groups.end(), rating_group) !=
+            refused_groups.end()) {
+            Avp mscc_result;
+            mscc_result.code = dictionary::Avp::kResultCode;
+            mscc_result.flags = AvpFlag::kMandatory;
+            mscc_result.data =
+                encode_integer32(dictionary::ResultCode::kDiameterCreditLimitReached);
+            encode_avp(mscc_bytes, mscc_result);
         }
 
         Avp mscc_avp;
@@ -964,6 +1017,14 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
     // consulted on CCR-Update/CCR-Termination, erased on CCR-Termination. No cross-connection
     // sharing: a real peer reconnect starts fresh sessions, same as a real OCS would see.
     std::unordered_map<std::string, std::string> session_to_ref;
+    // ADR-0839: octets and seconds the session's CCR-Updates reported. RFC 4006 has each request's
+    // Used-Service-Unit cover the time since the previous one, so the CCR-T settles on these plus
+    // its own; before, only the CCR-T's share was settled and every Update's usage went unpaid.
+    struct ReportedUsage {
+        double octets = 0.0;
+        double seconds = 0.0;
+    };
+    std::unordered_map<std::string, ReportedUsage> session_used;
 
     // Same real per-connection Session-Id -> ref scoping as session_to_ref above, for the real Rf
     // ACR/ACA path (ADR-0059 Stage 4) onto Nchf_OfflineOnlyCharging's own OfflineChargingDataStore
@@ -1404,6 +1465,13 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                      ccr->cc_request_number,
                      ccr->supi.empty() ? "?" : ccr->supi);
 
+        // ADR-0839: an IMS node's CCR (Service-Context-Id ...32260@3gpp.org) is Ro: priced as its
+        // own protocol, and its CDRs carry the IMS charging information.
+        const bool ro = chf::is_ims_service_context(ccr->service_context_id);
+        const std::string node_name = ro ? "Diameter-Ro" : "Diameter-Gy";
+        const auto attributes = ro ? chf::ro_attributes(*next_avps, ccr->supi)
+                                   : chf::gy_attributes(*next_avps, ccr->supi);
+
         if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kInitial) {
             const auto ref = charging_data_store_.create(ccr->supi);
             session_to_ref[ccr->session_id] = ref;
@@ -1419,9 +1487,11 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             }
 
             std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
+            std::vector<std::uint32_t> refused; // ADR-0839
             for (const auto& mscc : ccr->mscc) {
                 sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
                 usage.ratingGroup = mscc.rating_group;
+                add_requested_time(usage, mscc); // ADR-0839
                 // The single, shared code path -- identical to Nchf_ConvergedCharging's own HTTP
                 // Create handler (main.cpp), per CHARGING_PROMPT.md's explicit P4.5 requirement.
                 const auto charged =
@@ -1435,7 +1505,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                           ref,
                                           "Create",
                                           ccr->supi,
-                                          "Diameter-Gy",
+                                          node_name,
                                           // Real, disclosed: same reasoning as cap_server.cpp's
                                           // own call site -- "Diameter-Gy" is a protocol-identity
                                           // label, not a real TS 32.298 NetworkFunctionality
@@ -1454,10 +1524,13 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                           // attributes. Without this a Gy session could only ever
                                           // match an unscoped offering, so 4G voice, data, SMS and
                                           // content were unproductisable.
-                                          chf::gy_attributes(*next_avps, ccr->supi),
+                                          attributes,
                                           &catalog_snapshot_);
                 granted.emplace_back(mscc.rating_group,
                                      charged.reserved ? charged.rating.grant : std::nullopt);
+                if (charged.balance_refused) {
+                    refused.push_back(mscc.rating_group); // ADR-0839
+                }
             }
             const auto cca = build_cca(*next_header,
                                        origin_host_,
@@ -1466,7 +1539,8 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                        ccr->cc_request_type,
                                        ccr->cc_request_number,
                                        dictionary::ResultCode::kDiameterSuccess,
-                                       granted);
+                                       granted,
+                                       refused);
             boost::asio::write(socket, boost::asio::buffer(cca), ec);
         } else if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kUpdate) {
             const auto it = session_to_ref.find(ccr->session_id);
@@ -1490,12 +1564,18 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             }
 
             std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
+            std::vector<std::uint32_t> refused; // ADR-0839
             for (const auto& mscc : ccr->mscc) {
                 sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
                 usage.ratingGroup = mscc.rating_group;
-                if (mscc.used_total_octets.has_value()) {
+                if (mscc.used_total_octets.has_value() || mscc.used_time_s.has_value()) {
                     sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used{};
-                    used.totalVolume = static_cast<std::int64_t>(*mscc.used_total_octets);
+                    if (mscc.used_total_octets.has_value()) {
+                        used.totalVolume = static_cast<std::int64_t>(*mscc.used_total_octets);
+                    }
+                    if (mscc.used_time_s.has_value()) {
+                        used.time = *mscc.used_time_s; // ADR-0839
+                    }
                     // Real, disclosed mapping: RFC 4006 has no per-container sequence-number AVP
                     // equivalent to TS 32.291's localSequenceNumber -- CC-Request-Number (this
                     // session's own real Diameter monotonic counter) is the closest real
@@ -1504,6 +1584,10 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                     usage.usedUnitContainer =
                         std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used};
                 }
+                add_requested_time(usage, mscc); // ADR-0839
+                auto& reported = session_used[ccr->session_id];
+                reported.octets += static_cast<double>(mscc.used_total_octets.value_or(0));
+                reported.seconds += static_cast<double>(mscc.used_time_s.value_or(0));
                 const auto charged =
                     chf::charge_one_usage(catalog_client,
                                           balance_client,
@@ -1515,7 +1599,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                           ref,
                                           "Update",
                                           supi,
-                                          "Diameter-Gy",
+                                          node_name,
                                           "", // real, disclosed -- see the Create call site's own
                                               // comment above.
                                           static_cast<std::int64_t>(ccr->cc_request_number),
@@ -1530,10 +1614,13 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                           // attributes. Without this a Gy session could only ever
                                           // match an unscoped offering, so 4G voice, data, SMS and
                                           // content were unproductisable.
-                                          chf::gy_attributes(*next_avps, ccr->supi),
+                                          attributes,
                                           &catalog_snapshot_);
                 granted.emplace_back(mscc.rating_group,
                                      charged.reserved ? charged.rating.grant : std::nullopt);
+                if (charged.balance_refused) {
+                    refused.push_back(mscc.rating_group); // ADR-0839
+                }
             }
             const auto cca = build_cca(*next_header,
                                        origin_host_,
@@ -1542,7 +1629,8 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                        ccr->cc_request_type,
                                        ccr->cc_request_number,
                                        dictionary::ResultCode::kDiameterSuccess,
-                                       granted);
+                                       granted,
+                                       refused);
             boost::asio::write(socket, boost::asio::buffer(cca), ec);
         } else if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kTermination) {
             const auto it = session_to_ref.find(ccr->session_id);
@@ -1571,32 +1659,49 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             const auto reserved_total = charging_data_store_.get_reserved_total(ref);
             const auto granted_volume = charging_data_store_.get_granted_volume(ref);
             const auto granted_service_units = charging_data_store_.get_granted_service_units(ref);
+            const auto granted_time = charging_data_store_.get_granted_time(ref); // ADR-0839
             charging_data_store_.release(ref);
             // ADR-0297: RFC 4006's CCR-Termination reports final usage in Used-Service-Unit's
             // CC-Total-Octets, which this handler has always decoded (DecodedMscc) and, until now,
             // used only for the CDR. It is the Gy equivalent of TS 32.291's usedUnitContainer
             // totalVolume, so it proportions the debit the same way.
             double used_volume = 0.0;
+            double used_time = 0.0; // ADR-0839: Ro reports seconds (CC-Time)
+            if (const auto reported = session_used.find(ccr->session_id);
+                reported != session_used.end()) {
+                used_volume = reported->second.octets;
+                used_time = reported->second.seconds;
+                session_used.erase(reported);
+            }
             for (const auto& mscc : ccr->mscc) {
                 used_volume += static_cast<double>(mscc.used_total_octets.value_or(0));
+                used_time += static_cast<double>(mscc.used_time_s.value_or(0));
             }
             // Gy reports octets only -- no service-unit counterpart is decoded on this path, so
             // that dimension is passed as zero-used rather than invented.
-            const auto amount_to_debit = chf::proportional_debit(
-                reserved_total, granted_volume, used_volume, granted_service_units, 0.0);
+            const auto amount_to_debit = chf::proportional_debit(reserved_total,
+                                                                 granted_volume,
+                                                                 used_volume,
+                                                                 granted_service_units,
+                                                                 0.0,
+                                                                 granted_time,
+                                                                 used_time);
             if (supi.has_value() && !supi->empty()) {
-                spdlog::info("chf: Gy CCR-T finalize for {} -- reserved {}, debiting {} (used {} "
-                             "of {} octets)",
+                spdlog::info("chf: {} CCR-T finalize for {} -- reserved {}, debiting {} (used {} "
+                             "of {} octets, {} of {} s)",
+                             ro ? "Ro" : "Gy",
                              ref,
                              reserved_total,
                              amount_to_debit,
                              used_volume,
-                             granted_volume);
+                             granted_volume,
+                             used_time,
+                             granted_time);
                 chf::finalize_subscriber_balance(balance_client,
                                                  *supi,
                                                  reserved_total,
                                                  amount_to_debit,
-                                                 "Diameter-Gy CCR-Termination " + ref,
+                                                 node_name + " CCR-Termination " + ref,
                                                  ref);
             }
             // ADR-0192: CdrWriter::write() catches every real Doris error surface internally and
@@ -1608,7 +1713,14 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             cdr.service_type = "ConvergedCharging";
             cdr.operation = "Release";
             cdr.subscriber_identifier = supi.value_or("");
-            cdr.nf_consumer_node_functionality = "Diameter-Gy";
+            cdr.nf_consumer_node_functionality = node_name;
+            if (ro) { // ADR-0839: as charge_one_usage does for the Initial and the Updates
+                cdr.charging_information_type = "IMS";
+                if (const auto p = attributes.find("_chargingInformationPayload");
+                    p != attributes.end()) {
+                    cdr.service_charging_information = p->dump();
+                }
+            }
             if (reserved_total > 0.0) {
                 cdr.reserved_cost = reserved_total;
             }
