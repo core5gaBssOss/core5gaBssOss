@@ -33,3 +33,9 @@ old but true count only prints a note, so a PR that adds a test does not fail.
 - *"Production ready", "carrier grade" or "3GPP compliant".* No independent evidence (guardrail 6).
 - *VoNR and IMS.* Not before a call works.
 - *Exact test and ADR counts.* Nearly every PR would have to change the README.
+
+**Update 2026-12-21 (user request).**
+- **Layout.** The badges are laid out in one centered table, a labelled row each for Project, Quality, Standards, Charging and BSS, and Engineering, so the rows line up. Before, four centered paragraphs of different lengths were each centered on their own.
+- **Charging badge.** It now names N28 (PCF↔CHF spending limit control, ADR-0833) and Diameter Ro (the CHF's IMS side, ADR-0839), which were built but not shown.
+- **Two new counted badges.** The first shows the reference points of `docs/reference-points.json` in state "built" and "one side", out of 84 (30 and 19 today). The second shows the network functions, the directories of `nfs/` but the hello-nf sample (34 today). `gen_readme_badges.py` computes both and `--check` fails if either is overstated, as for the other counts.
+- **Counts refreshed.** Tests 2,000+, ADRs 710+, API files 185.
