@@ -127,6 +127,7 @@ add_executable(integration_tests
     test_udm_map_insert_subscriber_data.cpp
     test_chf_protocol_ceilings.cpp
     test_cap_scoped_charging.cpp
+    test_chf_ro_charging.cpp
     test_cdr_event_bus.cpp
     test_nwdaf_phase_a.cpp
     test_mfaf.cpp

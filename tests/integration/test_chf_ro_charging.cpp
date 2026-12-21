@@ -1,0 +1,418 @@
+// ADR-0839: Ro, an IMS node's Diameter credit control for a voice call, end to end through the CHF
+// with a real product catalog and a real balance.
+//
+//   * A per-minute price is seeded for one rating group, scoped to {"protocol": "Ro"}, so it only
+//     matches when the CHF has recognised the request as Ro (Service-Context-Id ...32260@3gpp.org,
+//     TS 32.299 7.1.12) and not as Gy.
+//   * The call is one SCUR session (TS 32.260 5.3.2.2): CCR-Initial asks for time with
+//     Requested-Service-Unit/CC-Time and is answered with Granted-Service-Unit/CC-Time; a
+//     CCR-Update reports used seconds and asks again; the CCR-Termination reports the last seconds.
+//     The CHF settles the call on all of the seconds the session reported, Updates included.
+//   * A subscriber without a balance gets DIAMETER_CREDIT_LIMIT_REACHED in the MSCC, which is
+//     what lets the IMS node end the call (TS 32.299 7.1.9, 7.1.11).
+
+#include "sbi_core/http2_client.hpp"
+
+#include <boost/asio/connect.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/read.hpp>
+#include <boost/asio/write.hpp>
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <pqxx/pqxx>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "../../bss/product-catalog/src/store.hpp"
+#include "diameter_core/avp.hpp"
+#include "diameter_core/dictionary.hpp"
+#include "diameter_core/header.hpp"
+#include "spawn_guard.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace std::chrono_literals;
+using nlohmann::json;
+namespace dict = diameter_core::dictionary;
+
+// Far from the lab catalog's 1..11 and from the CAP test's 4242.
+constexpr std::uint32_t kRatingGroup = 4390;
+constexpr const char* kPayingImsi = "999700000439001";
+constexpr const char* kBrokeImsi = "999700000439002";
+constexpr std::uint32_t kGrantSeconds = 300; // the price's unitOfMeasure: 5 MIN
+
+std::string conninfo() {
+    if (const char* env = std::getenv("TEST_POSTGRES_URL")) {
+        return env;
+    }
+    return "postgresql://postgres@127.0.0.1:5434/charging";
+}
+
+std::string log_file(const std::string& tag) {
+    return (std::filesystem::temp_directory_path() / ("ro-charging-" + tag + ".log")).string();
+}
+
+bool wait_for_line(const std::string& path, const std::string& needle, std::chrono::seconds limit) {
+    const auto deadline = std::chrono::steady_clock::now() + limit;
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::ifstream in(path);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.find(needle) != std::string::npos) {
+                return true;
+            }
+        }
+        std::this_thread::sleep_for(200ms);
+    }
+    return false;
+}
+
+void seed_offering(product_catalog::ProductOfferingStore& offerings,
+                   product_catalog::ProductOfferingPriceStore& prices) {
+    bss_sid::ProductOfferingPrice price{};
+    price.name = "Ro Test Per-Minute Voice";
+    price.priceType = "usage";
+    price.lifecycleStatus = "Active";
+    price.unitOfMeasure = bss_sid::Quantity{5.0, "MIN"};
+    bss_sid::Money money;
+    money.unit = "EUR";
+    money.value = 1.0;
+    price.price = money;
+    bss_sid::ProductSpecificationCharacteristicValueUse rg;
+    rg.id = "rg-ro-test";
+    rg.name = "ratingGroup";
+    bss_sid::CharacteristicValueSpecification rg_value;
+    rg_value.value = json(kRatingGroup);
+    rg.productSpecCharacteristicValue.push_back(rg_value);
+    price.prodSpecCharValueUse.push_back(rg);
+    bss_sid::ProductSpecificationCharacteristicValueUse scope;
+    scope.id = "sc-ro-test";
+    scope.name = "chargingScope";
+    bss_sid::CharacteristicValueSpecification scope_value;
+    scope_value.value = json{{"protocol", "Ro"}};
+    scope.productSpecCharacteristicValue.push_back(scope_value);
+    price.prodSpecCharValueUse.push_back(scope);
+    const auto price_id = prices.create(price);
+
+    bss_sid::ProductOffering offering{};
+    offering.name = "Ro Test Voice Offering";
+    offering.lifecycleStatus = "Active";
+    offering.isSellable = true;
+    bss_sid::ProductOfferingPriceRef ref;
+    ref.id = price_id;
+    offering.productOfferingPrice.push_back(ref);
+    offerings.create(offering);
+}
+
+// The paying subscriber's own bucket (the CHF reserves on the bucket named by the SUPI when no
+// shared bucket applies, ADR-0307); the broke one has an empty one.
+void seed_balances() {
+    pqxx::connection c(conninfo());
+    pqxx::work t(c);
+    for (const char* imsi : {kPayingImsi, kBrokeImsi}) {
+        t.exec("DELETE FROM balance_mgmt.bucket WHERE id = $1",
+               pqxx::params{std::string("imsi-") + imsi});
+    }
+    t.exec("INSERT INTO balance_mgmt.bucket (id, usage_type, remaining_value_unit, "
+           "remaining_value_amount, status) VALUES ($1,'monetary','EUR',100,'active')",
+           pqxx::params{std::string("imsi-") + kPayingImsi});
+    t.exec("INSERT INTO balance_mgmt.bucket (id, usage_type, remaining_value_unit, "
+           "remaining_value_amount, status) VALUES ($1,'monetary','EUR',0,'active')",
+           pqxx::params{std::string("imsi-") + kBrokeImsi});
+    t.commit();
+}
+
+double remaining(const std::string& bucket) {
+    pqxx::connection c(conninfo());
+    pqxx::work t(c);
+    return t
+        .exec1("SELECT remaining_value_amount::float8 FROM balance_mgmt.bucket WHERE id = $1",
+               pqxx::params{bucket})[0]
+        .as<double>();
+}
+
+diameter_core::Avp
+make(std::uint32_t code, std::vector<std::uint8_t> data, std::uint32_t vendor = 0) {
+    diameter_core::Avp a;
+    a.code = code;
+    a.flags = diameter_core::AvpFlag::kMandatory;
+    if (vendor != 0) {
+        a.flags |= diameter_core::AvpFlag::kVendor;
+        a.vendor_id = vendor;
+    }
+    a.data = std::move(data);
+    return a;
+}
+
+std::vector<std::uint8_t> group(const std::vector<diameter_core::Avp>& children) {
+    std::vector<std::uint8_t> out;
+    for (const auto& child : children) {
+        diameter_core::encode_avp(out, child);
+    }
+    return out;
+}
+
+// A Ro CCR from an S-CSCF-side CTF: Service-Context-Id for IMS, the IMSI as Subscription-Id, one
+// MSCC for the voice rating group with the asked and used seconds, and the IMS-Information.
+std::vector<std::uint8_t> ccr(const std::string& session_id,
+                              const char* imsi,
+                              std::int32_t type,
+                              std::uint32_t number,
+                              std::optional<std::uint32_t> requested_s,
+                              std::optional<std::uint32_t> used_s) {
+    using namespace diameter_core;
+    std::vector<Avp> avps = {
+        make(dict::Avp::kSessionId, encode_octet_string(session_id)),
+        make(dict::Avp::kOriginHost, encode_octet_string("ims-gwf.ims.example")),
+        make(dict::Avp::kOriginRealm, encode_octet_string("ims.example")),
+        make(dict::Avp::kDestinationRealm, encode_octet_string("example.com")),
+        make(dict::Avp::kAuthApplicationId, encode_unsigned32(dict::Dcc::kApplicationId)),
+        make(dict::Dcc::kServiceContextId, encode_octet_string("32260@3gpp.org")),
+        make(dict::Dcc::kCcRequestType, encode_integer32(type)),
+        make(dict::Dcc::kCcRequestNumber, encode_unsigned32(number)),
+        make(dict::Dcc::kSubscriptionId,
+             group({make(dict::Dcc::kSubscriptionIdType,
+                         encode_integer32(dict::Dcc::SubscriptionIdType::kEndUserImsi)),
+                    make(dict::Dcc::kSubscriptionIdData, encode_octet_string(imsi))}))};
+    std::vector<Avp> mscc = {make(dict::Dcc::kRatingGroup, encode_unsigned32(kRatingGroup))};
+    if (requested_s.has_value()) {
+        mscc.push_back(make(dict::Dcc::kRequestedServiceUnit,
+                            group({make(dict::Dcc::kCcTime, encode_unsigned32(*requested_s))})));
+    }
+    if (used_s.has_value()) {
+        mscc.push_back(make(dict::Dcc::kUsedServiceUnit,
+                            group({make(dict::Dcc::kCcTime, encode_unsigned32(*used_s))})));
+    }
+    avps.push_back(make(dict::Dcc::kMultipleServicesCreditControl, group(mscc)));
+    const auto v = dict::Ro::kVendorId;
+    avps.push_back(make(
+        dict::Ro::kServiceInformation,
+        group({make(
+            dict::Ro::kImsInformation,
+            group({make(dict::Ro::kRoleOfNode, encode_integer32(0), v),
+                   make(dict::Ro::kNodeFunctionality, encode_integer32(0), v),
+                   make(dict::Ro::kCallingPartyAddress,
+                        encode_octet_string("sip:" + std::string(imsi) + "@ims.example"),
+                        v),
+                   make(dict::Ro::kCalledPartyAddress, encode_octet_string("tel:+15550199"), v),
+                   make(dict::Ro::kImsChargingIdentifier, encode_octet_string(session_id), v)}),
+            v)}),
+        v));
+
+    std::vector<std::uint8_t> body;
+    for (const auto& a : avps) {
+        encode_avp(body, a);
+    }
+    Header h;
+    h.flags = CommandFlag::kRequest;
+    h.command_code = dict::Command::kCreditControl;
+    h.application_id = dict::Dcc::kApplicationId;
+    h.hop_by_hop_id = 0x4390 + number;
+    h.end_to_end_id = 0x9340 + number;
+    auto msg = encode_header(h, static_cast<std::uint32_t>(body.size()));
+    msg.insert(msg.end(), body.begin(), body.end());
+    return msg;
+}
+
+std::vector<std::uint8_t> cer() {
+    using namespace diameter_core;
+    const auto body =
+        group({make(dict::Avp::kOriginHost, encode_octet_string("ims-gwf.ims.example")),
+               make(dict::Avp::kOriginRealm, encode_octet_string("ims.example"))});
+    Header h;
+    h.flags = CommandFlag::kRequest;
+    h.command_code = dict::Command::kCapabilitiesExchange;
+    h.hop_by_hop_id = 1;
+    h.end_to_end_id = 1;
+    auto msg = encode_header(h, static_cast<std::uint32_t>(body.size()));
+    msg.insert(msg.end(), body.begin(), body.end());
+    return msg;
+}
+
+std::optional<std::vector<diameter_core::Avp>> read_answer(boost::asio::ip::tcp::socket& sock) {
+    boost::system::error_code ec;
+    std::vector<std::uint8_t> head(20);
+    boost::asio::read(sock, boost::asio::buffer(head), ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    std::size_t offset = 0;
+    std::uint32_t length = 0;
+    if (!diameter_core::decode_header(head, offset, length).has_value()) {
+        return std::nullopt;
+    }
+    std::vector<std::uint8_t> body(length);
+    boost::asio::read(sock, boost::asio::buffer(body), ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    return diameter_core::decode_avps(body);
+}
+
+struct Answer {
+    std::int32_t result_code = 0;
+    std::optional<std::int32_t> mscc_result_code;
+    std::optional<std::uint32_t> granted_s;
+};
+
+Answer summarise(const std::vector<diameter_core::Avp>& avps) {
+    Answer out;
+    if (const auto* rc = diameter_core::find_avp(avps, dict::Avp::kResultCode); rc != nullptr) {
+        out.result_code = diameter_core::decode_integer32(rc->data).value_or(0);
+    }
+    const auto* mscc = diameter_core::find_avp(avps, dict::Dcc::kMultipleServicesCreditControl);
+    const auto inner = mscc != nullptr ? diameter_core::decode_avps(mscc->data) : std::nullopt;
+    if (!inner.has_value()) {
+        return out;
+    }
+    if (const auto* rc = diameter_core::find_avp(*inner, dict::Avp::kResultCode); rc != nullptr) {
+        out.mscc_result_code = diameter_core::decode_integer32(rc->data);
+    }
+    if (const auto* gsu = diameter_core::find_avp(*inner, dict::Dcc::kGrantedServiceUnit);
+        gsu != nullptr) {
+        if (const auto units = diameter_core::decode_avps(gsu->data); units.has_value()) {
+            if (const auto* t = diameter_core::find_avp(*units, dict::Dcc::kCcTime); t != nullptr) {
+                out.granted_s = diameter_core::decode_unsigned32(t->data);
+            }
+        }
+    }
+    return out;
+}
+
+Answer exchange(boost::asio::ip::tcp::socket& sock, const std::vector<std::uint8_t>& request) {
+    boost::system::error_code ec;
+    boost::asio::write(sock, boost::asio::buffer(request), ec);
+    if (ec) {
+        return {};
+    }
+    const auto avps = read_answer(sock);
+    return avps.has_value() ? summarise(*avps) : Answer{};
+}
+
+} // namespace
+
+TEST(ChfRoCharging, AVoiceCallIsGrantedMinutesAndSettledOnEverySecondItReported) {
+    ASSERT_NO_THROW({ pqxx::connection probe(conninfo()); })
+        << "the catalog and balance database must be reachable, or this test proves nothing";
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    seed_offering(offerings, prices);
+    seed_balances();
+
+    const std::string chf_log = log_file("chf");
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH, chf_log.c_str());
+    ASSERT_GT(chf.pid(), 0);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort))
+        << "chf's Diameter port never opened";
+    {
+        sbi_core::http2::TlsConfig tls{
+            .cert_path = CERTS_DIR "/hello-nf/cert.pem",
+            .key_path = CERTS_DIR "/hello-nf/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+        };
+        sbi_core::http2::Client probe(std::move(tls));
+        const auto reachable = [&](const std::string& url) {
+            for (int attempt = 0; attempt < 200; ++attempt) {
+                sbi_core::http2::ClientRequest req;
+                req.method = "GET";
+                req.url = url;
+                if (probe.send(req).has_value()) {
+                    return true;
+                }
+                std::this_thread::sleep_for(100ms);
+            }
+            return false;
+        };
+        ASSERT_TRUE(reachable(
+            "https://127.0.0.1:7785/tmf-api/productCatalogManagement/v4/productOffering"));
+        ASSERT_TRUE(reachable("https://127.0.0.1:7786/tmf-api/prepayBalanceManagement/v4/bucket"));
+    }
+
+    boost::asio::io_context ioc;
+    boost::asio::ip::tcp::socket sock(ioc);
+    boost::system::error_code ec;
+    sock.connect({boost::asio::ip::make_address("127.0.0.1"), diameter_core::kDiameterTcpPort}, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    boost::asio::write(sock, boost::asio::buffer(cer()), ec);
+    ASSERT_TRUE(read_answer(sock).has_value()) << "no CEA";
+
+    const double before = remaining(std::string("imsi-") + kPayingImsi);
+    const std::string call = "ims-gwf.ims.example;ro-call;1";
+    const auto initial = exchange(
+        sock, ccr(call, kPayingImsi, dict::Dcc::CcRequestType::kInitial, 0, 300, std::nullopt));
+    EXPECT_EQ(initial.result_code, dict::ResultCode::kDiameterSuccess);
+    EXPECT_FALSE(initial.mscc_result_code.has_value());
+    EXPECT_EQ(initial.granted_s, std::optional<std::uint32_t>(kGrantSeconds))
+        << "the per-minute price scoped to Ro grants its 5 minutes as CC-Time";
+
+    // 240 s used of the first 5 minutes; the call goes on and asks again.
+    const auto update =
+        exchange(sock, ccr(call, kPayingImsi, dict::Dcc::CcRequestType::kUpdate, 1, 300, 240));
+    EXPECT_EQ(update.result_code, dict::ResultCode::kDiameterSuccess);
+    EXPECT_EQ(update.granted_s, std::optional<std::uint32_t>(kGrantSeconds));
+
+    // The call ends 90 s later: 330 s in all, of 600 s granted.
+    const auto termination = exchange(
+        sock, ccr(call, kPayingImsi, dict::Dcc::CcRequestType::kTermination, 2, std::nullopt, 90));
+    EXPECT_EQ(termination.result_code, dict::ResultCode::kDiameterSuccess);
+    ASSERT_TRUE(wait_for_line(chf_log, "Ro CCR-T finalize", 10s))
+        << "the call was not settled as Ro";
+    EXPECT_TRUE(wait_for_line(chf_log, "330 of 600 s", 2s))
+        << "the settlement must count the 240 s the Update reported as well as the CCR-T's 90 s";
+    const double after = remaining(std::string("imsi-") + kPayingImsi);
+    EXPECT_NEAR(before - after, 330.0 / 600.0 * 2.0, 0.01)
+        << "two 1 EUR reservations, debited for 330 of the 600 granted seconds";
+}
+
+TEST(ChfRoCharging, ASubscriberWithoutBalanceGetsCreditLimitReached) {
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    seed_offering(offerings, prices);
+    seed_balances();
+
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7786));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7785));
+    std::this_thread::sleep_for(1s);
+
+    boost::asio::io_context ioc;
+    boost::asio::ip::tcp::socket sock(ioc);
+    boost::system::error_code ec;
+    sock.connect({boost::asio::ip::make_address("127.0.0.1"), diameter_core::kDiameterTcpPort}, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    boost::asio::write(sock, boost::asio::buffer(cer()), ec);
+    ASSERT_TRUE(read_answer(sock).has_value()) << "no CEA";
+
+    const auto initial = exchange(sock,
+                                  ccr("ims-gwf.ims.example;ro-call;2",
+                                      kBrokeImsi,
+                                      dict::Dcc::CcRequestType::kInitial,
+                                      0,
+                                      300,
+                                      std::nullopt));
+    EXPECT_EQ(initial.result_code, dict::ResultCode::kDiameterSuccess);
+    EXPECT_EQ(initial.mscc_result_code,
+              std::optional<std::int32_t>(dict::ResultCode::kDiameterCreditLimitReached))
+        << "the IMS node needs this to end the call (TS 32.299 7.1.11)";
+    EXPECT_FALSE(initial.granted_s.has_value());
+}

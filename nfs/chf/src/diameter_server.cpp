@@ -1017,6 +1017,14 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
     // consulted on CCR-Update/CCR-Termination, erased on CCR-Termination. No cross-connection
     // sharing: a real peer reconnect starts fresh sessions, same as a real OCS would see.
     std::unordered_map<std::string, std::string> session_to_ref;
+    // ADR-0839: octets and seconds the session's CCR-Updates reported. RFC 4006 has each request's
+    // Used-Service-Unit cover the time since the previous one, so the CCR-T settles on these plus
+    // its own; before, only the CCR-T's share was settled and every Update's usage went unpaid.
+    struct ReportedUsage {
+        double octets = 0.0;
+        double seconds = 0.0;
+    };
+    std::unordered_map<std::string, ReportedUsage> session_used;
 
     // Same real per-connection Session-Id -> ref scoping as session_to_ref above, for the real Rf
     // ACR/ACA path (ADR-0059 Stage 4) onto Nchf_OfflineOnlyCharging's own OfflineChargingDataStore
@@ -1577,6 +1585,9 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                         std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used};
                 }
                 add_requested_time(usage, mscc); // ADR-0839
+                auto& reported = session_used[ccr->session_id];
+                reported.octets += static_cast<double>(mscc.used_total_octets.value_or(0));
+                reported.seconds += static_cast<double>(mscc.used_time_s.value_or(0));
                 const auto charged =
                     chf::charge_one_usage(catalog_client,
                                           balance_client,
@@ -1656,6 +1667,12 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             // totalVolume, so it proportions the debit the same way.
             double used_volume = 0.0;
             double used_time = 0.0; // ADR-0839: Ro reports seconds (CC-Time)
+            if (const auto reported = session_used.find(ccr->session_id);
+                reported != session_used.end()) {
+                used_volume = reported->second.octets;
+                used_time = reported->second.seconds;
+                session_used.erase(reported);
+            }
             for (const auto& mscc : ccr->mscc) {
                 used_volume += static_cast<double>(mscc.used_total_octets.value_or(0));
                 used_time += static_cast<double>(mscc.used_time_s.value_or(0));
