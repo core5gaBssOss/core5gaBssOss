@@ -18,6 +18,23 @@
 namespace chf {
 
 namespace {
+SpendingObserver& spending_observer() {
+    static SpendingObserver observer;
+    return observer;
+}
+
+void report_spending(const std::string& supi, double amount) {
+    if (spending_observer()) {
+        spending_observer()(supi, amount);
+    }
+}
+} // namespace
+
+void set_spending_observer(SpendingObserver observer) {
+    spending_observer() = std::move(observer);
+}
+
+namespace {
 
 using nlohmann::json;
 
@@ -613,6 +630,7 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
         spdlog::warn("chf: finalize unreserve call failed (SUPI={})", supi);
         return;
     }
+    report_spending(supi, amount_to_debit - total_reserved); // what was not used goes back
 
     // ADR-0297: the reservation was released in FULL above; only the consumed part is debited.
     if (amount_to_debit <= 0.0) {
@@ -799,6 +817,7 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
         result.balance_refused = outcome == ReserveOutcome::Refused;
         if (result.reserved) {
             charging_data_store.add_reserved(ref, *result.rating.cost->value);
+            report_spending(supi, *result.rating.cost->value);
             // ADR-0297: record what those units WERE, in the same place and at the same moment as
             // the money. Release cannot compute a consumed fraction from a monetary total alone,
             // and reconstructing the grant later would mean re-rating against a catalog that may
@@ -890,7 +909,8 @@ build_spending_limit_status(const sbi_gen::SpendingLimitContext& context,
         for (const auto& counter_id : *context.policyCounterIds) {
             sbi_gen::PolicyCounterInfo info{};
             info.policyCounterId = counter_id;
-            info.currentStatus = config_store.get_status(counter_id).value_or("unknown");
+            info.currentStatus =
+                config_store.status_for(context.supi.value_or(""), counter_id).value_or("unknown");
             status_infos[counter_id] = info;
         }
     }

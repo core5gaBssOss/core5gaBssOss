@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <tl/expected.hpp>
 #include <vector>
@@ -60,7 +61,7 @@ struct SdfFlow {
     std::optional<std::uint64_t> mbr_dl_bps;
     std::optional<std::int64_t> rating_group; // ChargingData.ratingGroup
     bool online = false;
-    std::uint16_t uplink_pdr_id = 0;
+    std::uint16_t uplink_pdr_id = 0; // 0: no uplink SDF PDR (a flow added later, ADR-0750)
     std::uint16_t downlink_pdr_id = 0;
     std::uint32_t qer_id = 0;
     std::uint32_t urr_id = 0;
@@ -74,6 +75,19 @@ std::optional<std::uint64_t> bit_rate_bps(const std::string& rate);
 // then the lowest free one.
 tl::expected<std::vector<SdfFlow>, std::string>
 sdf_flows_from(const sbi_gen::SmPolicyDecision& decision, std::uint8_t default_qfi);
+
+// ADR-0837: the PCC rules a decision update removes: a null value in the pccRules map (TS 29.512
+// 4.2.6.1 -- a rule that is absent from an update is unchanged).
+std::set<std::string> removed_rule_ids(const sbi_gen::SmPolicyDecision& decision);
+
+// The position an SDF flow holds in its session, 0 to kMaxFlows - 1. Its PDR, QER, URR and QoS rule
+// ids all follow from it, so it stays the same while other flows come and go.
+std::size_t flow_index(const SdfFlow& flow);
+std::uint8_t nas_qos_rule_id(std::size_t index);
+
+// True when two flows of one PCC rule id authorise the same thing. The ids and the QFI the SMF
+// chose do not count.
+bool same_authorization(const SdfFlow& a, const SdfFlow& b);
 
 // TS 24.501 9.11.4.13 QoS rule (rule id 2 + index; rule 1 is the default rule) and 9.11.4.12 QoS
 // flow description of a flow, for the PDU Session Establishment Accept.

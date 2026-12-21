@@ -5,15 +5,20 @@
 // callers existed.
 
 #include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
 
+#include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
 #include <chrono>
 #include <csignal>
+#include <memory>
+#include <mutex>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
+#include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
 #include "location_path.hpp"
@@ -415,4 +420,125 @@ TEST(PcfIntegration, ImsSmPolicyCarriesTheConfiguredVoicePccRule) {
     ASSERT_EQ(internet->status, 201);
     const auto plain = json::parse(internet->body).get<sbi_gen::SmPolicyDecision>();
     EXPECT_FALSE(plain.pccRules.has_value());
+}
+
+// ADR-0837, TS 23.502 4.16.5.2: a call's PCC rules follow its AF session. Two calls on one PDU
+// session, one changes its port and then ends; a scripted SMF takes the notifications.
+TEST(PcfIntegration, PccRulesFollowTheAfSessionThroughChangeAndDelete) {
+    boost::asio::io_context smf_ioc;
+    sbi_core::http2::Server smf(smf_ioc,
+                                "127.0.0.1",
+                                7779,
+                                sbi_core::http2::TlsConfig{
+                                    .cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                    .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                    .ca_path = CERTS_DIR "/ca/ca.crt",
+                                    .verify = {},
+                                });
+    std::mutex mutex;
+    std::vector<json> updates;
+    smf.add_route("POST", "/policy/update", [&](const sbi_core::http2::Request& req) {
+        std::lock_guard lock(mutex);
+        updates.push_back(json::parse(req.body).at("smPolicyDecision"));
+        sbi_core::http2::Response resp;
+        resp.status = 204;
+        return resp;
+    });
+    smf.start();
+    std::jthread smf_thread([&smf_ioc] { smf_ioc.run(); });
+    const auto stop = std::unique_ptr<boost::asio::io_context, void (*)(boost::asio::io_context*)>(
+        &smf_ioc, [](boost::asio::io_context* ioc) { ioc->stop(); });
+    const auto received = [&] {
+        std::lock_guard lock(mutex);
+        return updates;
+    };
+
+    auto d = spawn_all();
+    auto client = make_client();
+    ASSERT_TRUE(wait_reachable(
+        client, "https://127.0.0.1:7783/npcf-am-policy-control/v1/policies/nonexistent", 50));
+    const auto sm_token = fetch_token(client, "npcf-smpolicycontrol");
+    const auto af_token = fetch_token(client, "npcf-policyauthorization");
+    ASSERT_FALSE(sm_token.empty());
+    ASSERT_FALSE(af_token.empty());
+    const auto send = [&client](const std::string& method,
+                                const std::string& path,
+                                const std::string& token,
+                                const json& body) {
+        sbi_core::http2::ClientRequest req;
+        req.method = method;
+        req.url = "https://127.0.0.1:7783" + path;
+        req.headers.emplace("content-type",
+                            method == "PATCH" ? "application/merge-patch+json"
+                                              : "application/json");
+        req.headers.emplace("authorization", "Bearer " + token);
+        req.body = body.dump();
+        return client.send(req);
+    };
+
+    sbi_gen::SmPolicyContextData data{};
+    data.supi = "imsi-999700000000004";
+    data.pduSessionId = 8;
+    data.pduSessionType.value = sbi_gen::PduSessionType::IPV4;
+    data.dnn = "ims";
+    data.notificationUri = "https://127.0.0.1:7779/policy";
+    data.sliceInfo.sst = 1;
+    data.ipv4Address = "10.45.0.7";
+    const auto policy = send("POST", "/npcf-smpolicycontrol/v1/sm-policies", sm_token, json(data));
+    ASSERT_TRUE(policy.has_value());
+    ASSERT_EQ(policy->status, 201) << policy->body;
+
+    const auto media = [](int port) {
+        return json{{"1",
+                     {{"medCompN", 1},
+                      {"medType", "AUDIO"},
+                      {"medSubComps",
+                       {{"1",
+                         {{"fNum", 1},
+                          {"fDescs",
+                           {"permit out 17 from 192.0.2.10 " + std::to_string(port) +
+                            " to 10.45.0.7 50000"}}}}}}}}};
+    };
+    const std::string app_sessions = "/npcf-policyauthorization/v1/app-sessions";
+    const auto call = [&](int port) {
+        const auto resp = send("POST",
+                               app_sessions,
+                               af_token,
+                               json{{"ascReqData",
+                                     {{"ueIpv4", "10.45.0.7"},
+                                      {"dnn", "ims"},
+                                      {"notifUri", "https://127.0.0.1:7779/af"},
+                                      {"suppFeat", "0"},
+                                      {"medComponents", media(port)}}}});
+        EXPECT_TRUE(resp.has_value() && resp->status == 201) << (resp ? resp->body : resp.error());
+        const auto location = resp->headers.find("location")->second;
+        return location.substr(location.rfind('/') + 1);
+    };
+    const auto first = call(49000);
+    const auto second = call(49100);
+    const auto first_rule = "af-" + first + "-1";
+    ASSERT_EQ(received().size(), 2U);
+    EXPECT_EQ(received()[0].at("pccRules").at(first_rule).at("precedence"), 20);
+    EXPECT_EQ(received()[1].at("pccRules").at("af-" + second + "-1").at("precedence"), 21)
+        << "the UE takes two QoS rules with one precedence as an error (TS 24.501 6.3.2.4)";
+
+    const auto patch = send("PATCH",
+                            app_sessions + "/" + first,
+                            af_token,
+                            json{{"ascReqData", {{"medComponents", media(49002)}}}});
+    ASSERT_TRUE(patch.has_value());
+    EXPECT_EQ(patch->status, 200) << patch->body;
+    ASSERT_EQ(received().size(), 3U);
+    const auto changed = received()[2].at("pccRules").at(first_rule);
+    EXPECT_EQ(changed.at("precedence"), 20);
+    EXPECT_EQ(changed.at("flowInfos")[0].at("flowDescription"),
+              "permit out 17 from 192.0.2.10 49002 to assigned 50000");
+
+    const auto ended =
+        send("POST", app_sessions + "/" + first + "/delete", af_token, json::object());
+    ASSERT_TRUE(ended.has_value());
+    EXPECT_EQ(ended->status, 204);
+    ASSERT_EQ(received().size(), 4U);
+    EXPECT_EQ(received()[3].at("pccRules"), (json{{first_rule, nullptr}}))
+        << "only this call's rule goes";
 }

@@ -1371,6 +1371,22 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
     return result;
 }
 
+// The content of the Usage Report of a URR that goes away: URR ID, UR-SEQN, Usage Report Trigger
+// TERMR and Volume Measurement, the same in Tables 7.5.5.2-1 and 7.5.7.2-1.
+std::vector<std::uint8_t>
+final_usage_report(std::uint32_t urr_id, std::uint32_t seqn, const upf::usage::Volumes& v) {
+    std::vector<std::uint8_t> out;
+    const auto put = [&out](pfcp_core::IeType type, const std::vector<std::uint8_t>& value) {
+        pfcp_core::encode_ie(out, static_cast<std::uint16_t>(type), value);
+    };
+    put(pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(urr_id));
+    put(pfcp_core::IeType::UrSeqn, pfcp_core::encode_ur_seqn(seqn));
+    put(pfcp_core::IeType::UsageReportTrigger, pfcp_core::encode_usage_report_trigger_termr());
+    put(pfcp_core::IeType::VolumeMeasurement,
+        pfcp_core::encode_volume_measurement(v.total, v.uplink, v.downlink));
+    return out;
+}
+
 struct SessionModificationResult {
     std::vector<std::uint8_t> ies;
     std::uint64_t response_header_seid = 0;
@@ -1421,6 +1437,8 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     // so (this build has no per-IE Failed Rule ID reporting, a real, disclosed simplification: TS
     // 29.244 does support partial success via Failed Rule ID, not implemented here).
     bool failed = false;
+    std::vector<std::vector<std::uint8_t>> removed_usage; // Usage Reports of removed URRs
+    bool session_qer_removal = false;
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #101, ADR-0092): real Create PDR/Create
     // FAR within a Session Modification Request (TS 29.244 Table 7.5.4.1-1 -- both real,
@@ -1570,6 +1588,28 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                              new_ohc->ipv4[3]);
             }
         }
+    }
+
+    // ADR-0837: a call is over -- the PDR, QER and URR of its service data flow go (TS 29.244
+    // V19.6.0 7.5.4.6, 7.5.4.8, 7.5.4.9), before this request's own Create PDRs, which may use the
+    // same IDs again. Each removed URR's final usage goes into the response (7.5.5.2, trigger
+    // TERMR). Rules of the session itself are not removed here, only its QER further below.
+    if (ies.has_value() && datapath != nullptr) {
+        const auto removed = upf::sdf::remove_flow_rules(*ies, *teid, datapath->sdf_classifier());
+        for (const auto& error : removed.errors) {
+            spdlog::warn("upf: TEID {:#x}: {}", *teid, error);
+            failed = true;
+        }
+        for (const auto& [urr_id, usage] : removed.usage) {
+            const auto report_info = teid_session_store.get_and_advance_seqn(*teid);
+            removed_usage.push_back(final_usage_report(
+                urr_id, report_info.has_value() ? report_info->second : 0, usage));
+            spdlog::info("upf: removed URR {} of TEID {:#x}, final usage {} octets",
+                         urr_id,
+                         *teid,
+                         usage.total);
+        }
+        session_qer_removal = removed.other_qer;
     }
 
     // ADR-0745: SDF PDRs in a modification -- the downlink voice PDRs the SMF adds with the
@@ -1807,12 +1847,10 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     // ADR-0071: real Remove QER (TS 29.244 Table 7.5.4.9-1). Idempotent by design: if no QER is
     // currently registered (already removed, or never created), the real intent -- "no QER active
     // for this TEID" -- is already true, so this does NOT set `failed`, only logs.
-    const auto* remove_qer_ie =
-        ies.has_value()
-            ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::RemoveQer))
-            : nullptr;
-    if (remove_qer_ie != nullptr) {
-        if (datapath != nullptr && datapath->remove_qer(*teid)) {
+    // ADR-0837: the QER of a service data flow went by its QER ID above; any other ID is the
+    // session's QER, as before.
+    if (session_qer_removal) {
+        if (datapath->remove_qer(*teid)) {
             spdlog::info("upf: removed QER for TEID {:#x}", *teid);
         } else {
             spdlog::warn("upf: Remove QER for TEID {:#x} found no QER to remove", *teid);
@@ -1844,6 +1882,12 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                          static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
                          pfcp_core::encode_cause(failed ? pfcp_core::Cause::RequestRejected
                                                         : pfcp_core::Cause::RequestAccepted));
+    for (const auto& report : removed_usage) {
+        pfcp_core::encode_ie(
+            result.ies,
+            static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionModification),
+            report);
+    }
     return result;
 }
 
@@ -1938,21 +1982,8 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
     if (session_info.has_value()) {
         for (const auto& [sdf_urr_id, v] : sdf_volumes) {
             const auto report_info = teid_session_store.get_and_advance_seqn(*teid);
-            std::vector<std::uint8_t> usage_report;
-            pfcp_core::encode_ie(usage_report,
-                                 static_cast<std::uint16_t>(pfcp_core::IeType::UrrId),
-                                 pfcp_core::encode_urr_id(sdf_urr_id));
-            pfcp_core::encode_ie(
-                usage_report,
-                static_cast<std::uint16_t>(pfcp_core::IeType::UrSeqn),
-                pfcp_core::encode_ur_seqn(report_info.has_value() ? report_info->second : 0));
-            pfcp_core::encode_ie(usage_report,
-                                 static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportTrigger),
-                                 pfcp_core::encode_usage_report_trigger_termr());
-            pfcp_core::encode_ie(
-                usage_report,
-                static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
-                pfcp_core::encode_volume_measurement(v.total, v.uplink, v.downlink));
+            const auto usage_report = final_usage_report(
+                sdf_urr_id, report_info.has_value() ? report_info->second : 0, v);
             pfcp_core::encode_ie(
                 result.ies,
                 static_cast<std::uint16_t>(pfcp_core::IeType::UsageReportSessionDeletion),

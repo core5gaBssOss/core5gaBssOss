@@ -1,0 +1,361 @@
+// ADR-0833, TS 23.503 4.3.3.3 and TS 29.594: what a subscriber spends changes the status of their
+// policy counter, the CHF tells the PCF, and the PCF changes the session at the SMF. Real nrf, chf
+// and pcf; the UDR, the BSS and the SMF's notification endpoint are scripted here.
+
+#include "sbi_core/datetime.hpp"
+#include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
+#include "sbi_core/oauth2_client.hpp"
+
+#include <boost/asio/io_context.hpp>
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+#include "spawn_guard.hpp"
+#include "test_tokens.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using nlohmann::json;
+namespace http2 = sbi_core::http2;
+
+const std::string kCharging = "https://127.0.0.1:7784/nchf-convergedcharging/v3/chargingdata";
+const std::string kSubscriptions =
+    "https://127.0.0.1:7784/nchf-spendinglimitcontrol/v1/subscriptions";
+const std::string kSmPolicies = "https://127.0.0.1:7783/npcf-smpolicycontrol/v1/sm-policies";
+constexpr std::uint16_t kPeersPort = 19996;
+const std::string kPeers = "https://127.0.0.1:" + std::to_string(kPeersPort);
+const std::string kUdrInstanceId = "6c9e5f3a-1d2b-4c8e-9a10-000000000833";
+const std::string kCounter = "quota-exhausted"; // config/pcf.json has an action for "terminate"
+
+http2::TlsConfig test_tls() {
+    return {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+            .key_path = CERTS_DIR "/hello-nf/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+            .verify = {}};
+}
+
+// Every charging request costs 1, every subscriber has spending limits on, and what reaches the
+// SMF or the test's own subscription is kept by path.
+class Peers {
+public:
+    Peers() : server_(ioc_, "127.0.0.1", kPeersPort, test_tls()) {
+        const std::string catalog = "/tmf-api/productCatalogManagement/v4";
+        const std::string prepay = "/tmf-api/prepayBalanceManagement/v4";
+        const json price{
+            {"id", "price-10"},
+            {"name", "Data"},
+            {"price", {{"value", 1.0}, {"unit", "USD"}}},
+            {"unitOfMeasure", {{"amount", 1.0}, {"units", "MB"}}},
+            {"prodSpecCharValueUse",
+             json::array({{{"name", "ratingGroup"},
+                           {"productSpecCharacteristicValue", json::array({{{"value", 10}}})}}})}};
+        const json offering{{"id", "offering-10"},
+                            {"name", "Data"},
+                            {"isSellable", true},
+                            {"lifecycleStatus", "Active"},
+                            {"productOfferingPrice", json::array({{{"id", "price-10"}}})}};
+        const json policy_data{
+            {"smPolicySnssaiData",
+             {{"1-000001",
+               {{"snssai", {{"sst", 1}, {"sd", "000001"}}},
+                {"smPolicyDnnData",
+                 {{"internet",
+                   {{"dnn", "internet"},
+                    {"subscSpendingLimits", true},
+                    {"spendLimInfo",
+                     {{kCounter,
+                       {{"policyCounterId", kCounter}, {"currentStatus", "active"}}}}}}}}}}}}}};
+        const auto answer = [](int status, const json& body) {
+            return [status, body](const http2::Request&) {
+                return http2::Response::json(status, body.dump());
+            };
+        };
+        server_.add_route(
+            "GET", catalog + "/productOffering", answer(200, json::array({offering})));
+        server_.add_route(
+            "GET", catalog + "/productOfferingPrice", answer(200, json::array({price})));
+        server_.add_route("GET", catalog + "/productOfferingPrice/{id}", answer(200, price));
+        server_.add_route("GET", prepay + "/bucket", answer(200, json::array()));
+        for (const char* action : {"/reserveBalance", "/adjustBalance"}) {
+            server_.add_route("POST", prepay + action, [](const http2::Request& req) {
+                auto body = json::parse(req.body);
+                body["id"] = "action-1";
+                body["status"] = "completed";
+                return http2::Response::json(201, body.dump());
+            });
+        }
+        server_.add_route(
+            "GET", "/nudr-dr/v2/policy-data/ues/{ueId}/sm-data", answer(200, policy_data));
+        for (const std::string path : {"/smf/update", "/own/notify", "/own/terminate"}) {
+            server_.add_route("POST", path, [this, path](const http2::Request& req) {
+                const std::lock_guard lock(mutex_);
+                received_[path].push_back(json::parse(req.body));
+                http2::Response resp;
+                resp.status = 204;
+                return resp;
+            });
+        }
+        server_.start();
+        thread_ = std::thread([this] { ioc_.run(); });
+    }
+    ~Peers() {
+        ioc_.stop();
+        thread_.join();
+    }
+    Peers(const Peers&) = delete;
+    Peers& operator=(const Peers&) = delete;
+
+    std::vector<json> received(const std::string& path) {
+        const std::lock_guard lock(mutex_);
+        return received_[path];
+    }
+    bool wait_for(const std::string& path, std::size_t count) {
+        return nf_test::wait_until_ready([&] { return received(path).size() >= count; },
+                                         std::chrono::seconds(10));
+    }
+
+private:
+    boost::asio::io_context ioc_;
+    http2::Server server_;
+    std::thread thread_;
+    std::mutex mutex_;
+    std::map<std::string, std::vector<json>> received_;
+};
+
+// config/chf.json with one counter: "near-limit" from 2, "terminate" from 3.
+std::filesystem::path chf_config() {
+    json config = json::parse(std::ifstream(CONFIG_DIR "/chf.json"));
+    config["policy_counters"] =
+        json::array({{{"policyCounterId", kCounter},
+                      {"baseStatus", "active"},
+                      {"period", "none"},
+                      {"limits",
+                       json::array({{{"spend", 2}, {"status", "near-limit"}},
+                                    {{"spend", 3}, {"status", "terminate"}}})}}});
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("chf-counters-" + std::to_string(::getpid()) + ".json");
+    std::ofstream(path) << config.dump();
+    return path;
+}
+
+class Session {
+public:
+    Session() : client_(test_tls()) { nf_test::attach_test_tokens(client_); }
+
+    std::optional<http2::Response>
+    send(const std::string& method, const std::string& url, const json& body = {}) {
+        http2::ClientRequest req;
+        req.method = method;
+        req.url = url;
+        if (url.find("/chf-admin/") != std::string::npos) {
+            const auto token = admin_tokens_.get_bearer_token();
+            req.headers.emplace("authorization", "Bearer " + token.value_or(""));
+        }
+        if (!body.is_null()) {
+            req.headers.emplace("content-type", "application/json");
+            req.body = body.dump();
+        }
+        const auto resp = client_.send(req);
+        if (!resp) {
+            return std::nullopt;
+        }
+        http2::Response out;
+        out.status = resp->status;
+        out.body = resp->body;
+        if (const auto it = resp->headers.find("location"); it != resp->headers.end()) {
+            out.headers.emplace("location", it->second);
+        }
+        return out;
+    }
+
+    json sm_policy(const std::string& supi, std::string* id = nullptr) {
+        const auto resp = send("POST",
+                               kSmPolicies,
+                               {{"supi", supi},
+                                {"pduSessionId", 1},
+                                {"pduSessionType", "IPV4"},
+                                {"dnn", "internet"},
+                                {"notificationUri", kPeers + "/smf"},
+                                {"sliceInfo", {{"sst", 1}, {"sd", "000001"}}}});
+        if (!resp || resp->status != 201) {
+            ADD_FAILURE() << (resp ? resp->body : "no answer");
+            return json::object();
+        }
+        if (id != nullptr) {
+            const auto& location = resp->headers.find("location")->second;
+            *id = location.substr(location.rfind('/') + 1);
+        }
+        return json::parse(resp->body);
+    }
+
+    std::string charge(const std::string& url, const std::string& supi, int sequence) {
+        const auto resp = send(
+            "POST",
+            url,
+            {{"nfConsumerIdentification", {{"nodeFunctionality", "SMF"}}},
+             {"invocationTimeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
+             {"invocationSequenceNumber", sequence},
+             {"subscriberIdentifier", supi},
+             {"multipleUnitUsage", json::array({{{"ratingGroup", 10}}})}});
+        if (!resp || resp->status / 100 != 2) {
+            ADD_FAILURE() << (resp ? resp->body : "no answer");
+            return {};
+        }
+        const auto it = resp->headers.find("location");
+        return it == resp->headers.end() ? "" : it->second.substr(it->second.rfind('/') + 1);
+    }
+
+    // The status the CHF gives a new subscription of this subscriber.
+    std::string status(const std::string& supi) {
+        const auto resp = send("POST",
+                               kSubscriptions,
+                               {{"supi", supi},
+                                {"policyCounterIds", json::array({kCounter})},
+                                {"notifUri", kPeers + "/own"},
+                                {"notifId", "own-1"}});
+        if (!resp || resp->status != 201) {
+            ADD_FAILURE() << (resp ? resp->body : "no answer");
+            return {};
+        }
+        return json::parse(resp->body).at("statusInfos").at(kCounter).at("currentStatus");
+    }
+
+private:
+    http2::Client client_;
+    sbi_core::OAuth2Client admin_tokens_{nf_test::test_af_client(),
+                                         std::string(nf_test::kTestNrfBase) + "/oauth2/token",
+                                         nf_test::kTestAfInstanceId,
+                                         "chf-admin",
+                                         "CHF"};
+};
+
+json ambr(const json& decision) {
+    return decision.at("sessRules").begin().value().at("authSessAmbr");
+}
+
+} // namespace
+
+TEST(N28SpendingCounters, SpendingChangesTheStatusThePolicyAndTheSession) {
+    Peers peers;
+    const auto config = chf_config();
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ::setenv("CHF_CONFIG_FILE", config.c_str(), 1);
+    ::setenv("CHF_PRODUCT_CATALOG_BASE", kPeers.c_str(), 1);
+    ::setenv("CHF_BALANCE_MANAGEMENT_BASE", kPeers.c_str(), 1);
+    ::setenv("PCF_UDR_BASE_URL", kPeers.c_str(), 1);
+    nf_test::SpawnedProcess chf(CHF_PATH);
+    nf_test::SpawnedProcess pcf(PCF_PATH);
+    for (const char* name : {"CHF_CONFIG_FILE",
+                             "CHF_PRODUCT_CATALOG_BASE",
+                             "CHF_BALANCE_MANAGEMENT_BASE",
+                             "PCF_UDR_BASE_URL"}) {
+        ::unsetenv(name);
+    }
+
+    Session session;
+    for (const auto& url : {kCharging, kSmPolicies}) {
+        ASSERT_TRUE(nf_test::wait_until_ready(
+            [&] { return session.send("POST", url, json::object()).has_value(); },
+            std::chrono::seconds(20)))
+            << url << " never became reachable";
+    }
+    std::filesystem::remove(config);
+
+    // The NRF gives the PCF a token for the UDR only when a UDR is registered.
+    const json udr{
+        {"nfInstanceId", kUdrInstanceId},
+        {"nfType", "UDR"},
+        {"nfStatus", "REGISTERED"},
+        {"ipv4Addresses", json::array({"127.0.0.1"})},
+        {"nfServices",
+         json::array({{{"serviceInstanceId", "nudr-dr"},
+                       {"serviceName", "nudr-dr"},
+                       {"versions",
+                        json::array({{{"apiVersionInUri", "v2"}, {"apiFullVersion", "2.0.0"}}})},
+                       {"scheme", "https"},
+                       {"nfServiceStatus", "REGISTERED"}}})}};
+    const auto registered = session.send(
+        "PUT", "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances/" + kUdrInstanceId, udr);
+    ASSERT_TRUE(registered.has_value());
+    ASSERT_EQ(registered->status, 201) << registered->body;
+
+    const auto run = std::to_string(::getpid());
+    const std::string spender = "imsi-99970" + std::string(10 - run.size(), '0') + run;
+    const std::string other = "imsi-99971" + std::string(10 - run.size(), '0') + run;
+
+    std::string first_policy;
+    const auto before = session.sm_policy(spender, &first_policy);
+    ASSERT_TRUE(before.contains("sessRules"));
+    EXPECT_NE(ambr(before).at("downlink"), "1 Kbps");
+    EXPECT_EQ(session.status(spender), "active");
+
+    // Spending 1, 2 and 3. The first limit has no action at the PCF; the second one has.
+    const auto ref = session.charge(kCharging, spender, 1);
+    const auto charging = kCharging + "/" + ref;
+    session.charge(charging + "/update", spender, 2);
+    ASSERT_TRUE(peers.wait_for("/own/notify", 1));
+    const auto near = peers.received("/own/notify").at(0);
+    EXPECT_EQ(near.at("supi"), spender);
+    EXPECT_EQ(near.at("notifId"), "own-1");
+    EXPECT_EQ(near.at("statusInfos").at(kCounter).at("currentStatus"), "near-limit");
+    EXPECT_TRUE(peers.received("/smf/update").empty());
+
+    session.charge(charging + "/update", spender, 3);
+    ASSERT_TRUE(peers.wait_for("/smf/update", 1)) << "the SMF was not told";
+    EXPECT_EQ(ambr(peers.received("/smf/update").at(0).at("smPolicyDecision")).at("downlink"),
+              "1 Kbps");
+
+    // The status already applies to this subscriber's next session, and to nobody else's.
+    const auto next = session.sm_policy(spender);
+    EXPECT_EQ(ambr(next).at("downlink"), "1 Kbps");
+    EXPECT_EQ(next.at("sessRules").size(), 1U);
+    EXPECT_EQ(next.at("sessRules").begin().value().at("authDefQos"),
+              before.at("sessRules").begin().value().at("authDefQos"));
+    EXPECT_EQ(ambr(session.sm_policy(other)), ambr(before));
+
+    // A counter that follows spending cannot be set by hand.
+    const auto by_hand =
+        session.send("PUT",
+                     "https://127.0.0.1:7784/chf-admin/v1/policy-counters/" + kCounter,
+                     {{"currentStatus", "active"}});
+    ASSERT_TRUE(by_hand.has_value());
+    EXPECT_EQ(by_hand->status, 403);
+
+    // Nothing of the three reservations was used, so releasing the session gives all of it back.
+    // The sessions get their speed back.
+    session.charge(charging + "/release", spender, 4);
+    ASSERT_TRUE(peers.wait_for("/smf/update", 3)); // both sessions of this subscriber
+    for (const std::size_t i : {1U, 2U}) {
+        EXPECT_EQ(ambr(peers.received("/smf/update").at(i).at("smPolicyDecision")), ambr(before));
+    }
+    EXPECT_EQ(session.status(spender), "active");
+
+    // The subscriber is removed: every subscription ends, the PCF's included.
+    const auto removed =
+        session.send("DELETE", "https://127.0.0.1:7784/chf-admin/v1/subscribers/" + spender);
+    ASSERT_TRUE(removed.has_value());
+    EXPECT_EQ(removed->status, 204);
+    ASSERT_TRUE(peers.wait_for("/own/terminate", 2)); // this test subscribed twice
+    const json expected{
+        {"supi", spender}, {"notifId", "own-1"}, {"termCause", "REMOVED_SUBSCRIBER"}};
+    EXPECT_EQ(peers.received("/own/terminate").at(0), expected);
+    const auto again =
+        session.send("POST",
+                     kSmPolicies + "/" + first_policy + "/spending-limit-notify/terminate",
+                     {{"supi", spender}});
+    ASSERT_TRUE(again.has_value());
+    EXPECT_EQ(again->status, 404) << "the PCF did not process the CHF's termination";
+}
