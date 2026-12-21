@@ -184,6 +184,12 @@ struct QosFlowDescription {
 std::optional<std::vector<std::uint8_t>> encode_qos_rule(const QosRule& rule);
 std::optional<std::vector<std::uint8_t>> encode_qos_flow_description(const QosFlowDescription& d);
 
+// ADR-0837: "delete existing QoS rule" (rule operation code 010, no packet filters; the precedence
+// and QFI fields "shall not be included", 9.11.4.13) and "delete existing QoS flow description"
+// (operation code 010, E bit 0, no parameters, 9.11.4.12).
+std::vector<std::uint8_t> encode_qos_rule_deletion(std::uint8_t rule_id);
+std::vector<std::uint8_t> encode_qos_flow_description_deletion(std::uint8_t qfi);
+
 // The Accept above, plus `extra_rules` after the default rule in Authorized QoS rules and
 // `flow_descriptions` as Authorized QoS flow descriptions (Table 8.3.2.1.1, IEI 0x79, TLV-E,
 // after the PDU address). std::nullopt if an extra rule or description cannot be encoded.

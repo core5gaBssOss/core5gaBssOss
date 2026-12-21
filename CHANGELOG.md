@@ -10,6 +10,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **UPF: a single service data flow can be removed** ([ADR-0837](docs/decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md)). Remove PDR, URR and QER take
+  the rules of one call's voice flow away, and the response reports its final usage. A Remove QER no longer deletes
+  the session's own QER when it names another one.
+- **SMF: a voice flow can end before the PDU session** (ADR-0837). When the PCF removes a PCC rule, the SMF takes
+  the flow off the UPF, the phone and the radio, and charges its last usage. Usage reports of a flow added
+  to a running session are no longer discarded.
+- **PCF: the rules of an AF session follow it** (ADR-0837). Changing or deleting the AF session of a call now
+  changes or removes its PCC rules at the SMF, and two calls never share a precedence.
 - **N28: policy counters follow the subscriber's spending** ([ADR-0833](docs/decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md)): new
   `config/chf.json` key `policy_counters` (empty by default). The CHF counts each subscriber's spending
   and tells the PCF when a limit is reached; the PCF limits the session and lifts the limit again.

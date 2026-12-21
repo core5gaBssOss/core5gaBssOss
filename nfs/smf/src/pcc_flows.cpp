@@ -278,9 +278,43 @@ sdf_flows_from(const sbi_gen::SmPolicyDecision& decision, std::uint8_t default_q
     return flows;
 }
 
+std::set<std::string> removed_rule_ids(const sbi_gen::SmPolicyDecision& decision) {
+    std::set<std::string> ids;
+    if (decision.pccRules.has_value() && decision.pccRules->is_object()) {
+        for (const auto& [id, rule] : decision.pccRules->items()) {
+            if (rule.is_null()) {
+                ids.insert(id);
+            }
+        }
+    }
+    return ids;
+}
+
+std::size_t flow_index(const SdfFlow& flow) {
+    return static_cast<std::size_t>(flow.downlink_pdr_id - kFirstDownlinkPdrId);
+}
+
+std::uint8_t nas_qos_rule_id(std::size_t index) {
+    return static_cast<std::uint8_t>(2 + index);
+}
+
+bool same_authorization(const SdfFlow& a, const SdfFlow& b) {
+    const auto gbr = [](const SdfFlow& f) {
+        const auto g = f.qos.gbr.value_or(smf::n2::QosFlowSetup::Gbr{});
+        return std::array{g.mfbr_dl_bps, g.mfbr_ul_bps, g.gfbr_dl_bps, g.gfbr_ul_bps};
+    };
+    return a.precedence == b.precedence && a.flow_descriptions == b.flow_descriptions &&
+           a.direction == b.direction && a.qos.five_qi == b.qos.five_qi &&
+           a.qos.arp_priority_level == b.qos.arp_priority_level &&
+           a.qos.arp_may_trigger_pre_emption == b.qos.arp_may_trigger_pre_emption &&
+           a.qos.arp_pre_emptable == b.qos.arp_pre_emptable && gbr(a) == gbr(b) &&
+           a.mbr_ul_bps == b.mbr_ul_bps && a.mbr_dl_bps == b.mbr_dl_bps &&
+           a.rating_group == b.rating_group && a.online == b.online;
+}
+
 smf::nas5gsm::QosRule nas_qos_rule(const SdfFlow& flow, std::size_t index) {
     smf::nas5gsm::QosRule rule;
-    rule.id = static_cast<std::uint8_t>(2 + index);
+    rule.id = nas_qos_rule_id(index);
     rule.precedence = flow.precedence;
     rule.qfi = flow.qos.qfi;
     rule.direction = flow.direction;

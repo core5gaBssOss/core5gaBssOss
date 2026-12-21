@@ -18,6 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include <map>
+#include <set>
 #include <string>
 #include <tl/expected.hpp>
 
@@ -36,10 +37,27 @@ tl::expected<Templates, std::string> parse(const nlohmann::json& config);
 
 // The SmPolicyDecision fragment {pccRules, qosDecs, chgDecs} for the media components of
 // `asc_req_data` whose medType has a template; an empty object when none has. An error when a
-// matching component carries no flow description (an SDF needs one).
+// matching component carries no flow description (an SDF needs one). A component or sub-component
+// whose fStatus is REMOVED (TS 29.514 FlowStatus) gives no rule.
 tl::expected<nlohmann::json, std::string> decision_for(const Templates& templates,
                                                        const std::string& app_session_id,
                                                        const nlohmann::json& asc_req_data);
+
+// ADR-0837: what an AF session's rules become when the AF changes or deletes it. `installed` and
+// `wanted` are {pccRules, qosDecs, chgDecs} fragments (either may be empty).
+struct Change {
+    nlohmann::json update;    // the SmPolicyDecision to send: new and changed entries, and null for
+                              // each one that goes (TS 29.512 4.2.6.1); an empty object for none
+    nlohmann::json installed; // the session's rules after it
+};
+// A new rule gets the lowest precedence from its template's on that is not in `used_precedences`,
+// the ones of the PDU session's other rules: the UE takes equal ones as an error (TS 29.512
+// 4.2.6.2.1 NOTE 2). A rule that stays keeps its own.
+Change change_rules(const nlohmann::json& installed,
+                    nlohmann::json wanted,
+                    std::set<int> used_precedences);
+// The precedence values in a fragment's pccRules.
+std::set<int> precedences(const nlohmann::json& decision);
 
 // The AF's flow description in this project's SDF filter form (libs/pfcp-core sdf_filter.hpp,
 // TS 24.501 8.2.5 "as for downlink"): remote end as source, the UE as destination written

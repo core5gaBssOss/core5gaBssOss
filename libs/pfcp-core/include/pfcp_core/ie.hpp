@@ -69,6 +69,8 @@ enum class IeType : std::uint16_t {
     // already confirmed against).
     CreateQer = 7,   // Table 7.5.2.5-1
     UpdateQer = 14,  // Table 7.5.4.5-1
+    RemovePdr = 15,  // Table 7.5.4.6-1
+    RemoveUrr = 17,  // Table 7.5.4.8-1
     RemoveQer = 18,  // Table 7.5.4.9-1
     GateStatus = 25, // §8.2.7
     Mbr = 26,        // §8.2.8
@@ -93,6 +95,7 @@ enum class IeType : std::uint16_t {
     // reported at session teardown. Different child-IE set too (no Application Detection
     // Information/UE IP address/etc. -- Session Deletion's variant is the narrower one, matching
     // exactly the fields this project's UrrState already tracks).
+    UsageReportSessionModification = 78, // Table 7.5.5.2-1
     UsageReportSessionDeletion = 79,
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #107, ADR-0087): real IE types for Sx Node
     // Report Request (TS 29.244 §7.4.5.1/§8.2.69/§8.2.70), confirmed against the same vendored

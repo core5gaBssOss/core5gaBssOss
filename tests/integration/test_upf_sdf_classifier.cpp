@@ -285,3 +285,78 @@ TEST(UpfSdf, SinceLastReportTheSdfUrrReportsIntervalsAndTheDeletionTheRemainder)
     EXPECT_EQ(final_volumes[0].second.total, 40u); // since the last report
     EXPECT_EQ(th->volumes.total + qu->volumes.total + final_volumes[0].second.total, 1050u);
 }
+
+// ADR-0837: the call is over, its flow goes, the session stays.
+TEST(UpfSdf, ARemovedFlowReportsItsUsageAndLeavesTheRestAlone) {
+    upf::sdf::Classifier c;
+    voice_session(c);
+    const auto media = udp(kServer, 5004, kUe, 40000, 72); // 100 octets
+    ASSERT_TRUE(c.classify(kTeid, media, false).has_value());
+    c.count(kTeid, 10, false, 100, false);
+    c.count(kTeid, 10, true, 60, true); // the XDP program counted these as well
+    auto second = *upf::sdf::rule_from(*upf::sdf::parse_create_pdr(voice_pdr(21, false)));
+    second.precedence = 11;
+    second.urr_id = 11;
+    second.qer_id = 11;
+    c.add_rule(kTeid, second);
+    upf::sdf::QerInfo qer;
+    qer.qer_id = 11;
+    c.set_qer(kTeid, qer);
+    c.add_urr(kTeid, upf::sdf::UrrLimits{11, 900, 1000});
+
+    EXPECT_TRUE(c.remove_rule(kTeid, 10));
+    EXPECT_TRUE(c.remove_rule(kTeid, 20));
+    EXPECT_FALSE(c.remove_rule(kTeid, 20)) << "already gone";
+    EXPECT_TRUE(c.remove_qer(kTeid, 10));
+    EXPECT_FALSE(c.remove_qer(kTeid, 10));
+    const auto usage = c.remove_urr(kTeid, 10);
+    ASSERT_TRUE(usage.has_value());
+    EXPECT_EQ(usage->total, 160U);
+    EXPECT_EQ(usage->uplink, 60U);
+    EXPECT_EQ(usage->downlink, 100U);
+    EXPECT_FALSE(c.remove_urr(kTeid, 10).has_value());
+    EXPECT_EQ(c.kernel_uplink_octets(kTeid), 60U) << "still not the session URR's";
+
+    const auto match = c.classify(kTeid, media, false);
+    ASSERT_TRUE(match.has_value()) << "the second flow stays";
+    EXPECT_EQ(match->pdr_id, 21);
+    EXPECT_TRUE(c.has_qer(kTeid, 11));
+    EXPECT_TRUE(c.has_urr(kTeid, 11));
+    EXPECT_FALSE(c.remove_rule(kTeid + 1, 21)) << "another session";
+
+    // The next call may use the same IDs and starts counting at zero.
+    c.add_urr(kTeid, upf::sdf::UrrLimits{10, 900, 1000});
+    EXPECT_EQ(c.remove_urr(kTeid, 10)->total, 0U);
+}
+
+TEST(UpfSdf, TheRemoveIesOfAModificationTakeOneFlowAway) {
+    upf::sdf::Classifier c;
+    voice_session(c);
+    c.count(kTeid, 10, false, 250, false);
+    const auto remove = [](std::vector<std::uint8_t>& out,
+                           IeType type,
+                           IeType id_type,
+                           const std::vector<std::uint8_t>& id) {
+        std::vector<std::uint8_t> inner;
+        put(inner, id_type, id);
+        put(out, type, inner);
+    };
+    std::vector<std::uint8_t> request;
+    remove(request, IeType::RemovePdr, IeType::PdrId, pfcp_core::encode_pdr_id(10));
+    remove(request, IeType::RemovePdr, IeType::PdrId, pfcp_core::encode_pdr_id(20));
+    remove(request, IeType::RemoveUrr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    remove(request, IeType::RemoveQer, IeType::QerId, pfcp_core::encode_qer_id(10));
+    const auto ies = *pfcp_core::decode_ies(request);
+    auto removed = upf::sdf::remove_flow_rules(ies, kTeid, c);
+    EXPECT_TRUE(removed.errors.empty());
+    EXPECT_FALSE(removed.other_qer) << "the session's own QER stays";
+    ASSERT_EQ(removed.usage.size(), 1U);
+    EXPECT_EQ(removed.usage.front().first, 10U);
+    EXPECT_EQ(removed.usage.front().second.total, 250U);
+    EXPECT_FALSE(c.has_rules(kTeid));
+
+    removed = upf::sdf::remove_flow_rules(ies, kTeid, c); // the same again
+    EXPECT_EQ(removed.errors.size(), 3U);
+    EXPECT_TRUE(removed.other_qer);
+    EXPECT_TRUE(removed.usage.empty());
+}
