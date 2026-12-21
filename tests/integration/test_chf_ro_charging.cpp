@@ -135,8 +135,9 @@ double remaining(const std::string& bucket) {
     pqxx::connection c(conninfo());
     pqxx::work t(c);
     return t
-        .exec1("SELECT remaining_value_amount::float8 FROM balance_mgmt.bucket WHERE id = $1",
-               pqxx::params{bucket})[0]
+        .exec_params1(
+            "SELECT remaining_value_amount::float8 FROM balance_mgmt.bucket WHERE id = $1",
+            bucket)[0]
         .as<double>();
 }
 
@@ -288,7 +289,7 @@ Answer summarise(const std::vector<diameter_core::Avp>& avps) {
     return out;
 }
 
-Answer exchange(boost::asio::ip::tcp::socket& sock, const std::vector<std::uint8_t>& request) {
+Answer transact(boost::asio::ip::tcp::socket& sock, const std::vector<std::uint8_t>& request) {
     boost::system::error_code ec;
     boost::asio::write(sock, boost::asio::buffer(request), ec);
     if (ec) {
@@ -352,7 +353,7 @@ TEST(ChfRoCharging, AVoiceCallIsGrantedMinutesAndSettledOnEverySecondItReported)
 
     const double before = remaining(std::string("imsi-") + kPayingImsi);
     const std::string call = "ims-gwf.ims.example;ro-call;1";
-    const auto initial = exchange(
+    const auto initial = transact(
         sock, ccr(call, kPayingImsi, dict::Dcc::CcRequestType::kInitial, 0, 300, std::nullopt));
     EXPECT_EQ(initial.result_code, dict::ResultCode::kDiameterSuccess);
     EXPECT_FALSE(initial.mscc_result_code.has_value());
@@ -361,12 +362,12 @@ TEST(ChfRoCharging, AVoiceCallIsGrantedMinutesAndSettledOnEverySecondItReported)
 
     // 240 s used of the first 5 minutes; the call goes on and asks again.
     const auto update =
-        exchange(sock, ccr(call, kPayingImsi, dict::Dcc::CcRequestType::kUpdate, 1, 300, 240));
+        transact(sock, ccr(call, kPayingImsi, dict::Dcc::CcRequestType::kUpdate, 1, 300, 240));
     EXPECT_EQ(update.result_code, dict::ResultCode::kDiameterSuccess);
     EXPECT_EQ(update.granted_s, std::optional<std::uint32_t>(kGrantSeconds));
 
     // The call ends 90 s later: 330 s in all, of 600 s granted.
-    const auto termination = exchange(
+    const auto termination = transact(
         sock, ccr(call, kPayingImsi, dict::Dcc::CcRequestType::kTermination, 2, std::nullopt, 90));
     EXPECT_EQ(termination.result_code, dict::ResultCode::kDiameterSuccess);
     ASSERT_TRUE(wait_for_line(chf_log, "Ro CCR-T finalize", 10s))
@@ -403,7 +404,7 @@ TEST(ChfRoCharging, ASubscriberWithoutBalanceGetsCreditLimitReached) {
     boost::asio::write(sock, boost::asio::buffer(cer()), ec);
     ASSERT_TRUE(read_answer(sock).has_value()) << "no CEA";
 
-    const auto initial = exchange(sock,
+    const auto initial = transact(sock,
                                   ccr("ims-gwf.ims.example;ro-call;2",
                                       kBrokeImsi,
                                       dict::Dcc::CcRequestType::kInitial,
