@@ -443,3 +443,42 @@ TEST(UpfSdf, VoiceMediaDrawsDownATimeQuota) {
     ASSERT_EQ(durations.size(), 1u); // URR 10 is volume-only
     EXPECT_EQ(durations[0], (std::pair<std::uint32_t, std::uint32_t>{11, 61}));
 }
+
+// ADR-0806 with ADR-0837: a call whose flow goes before the session reports its seconds in the
+// Session Modification Response, or the end of every call is never charged.
+TEST(UpfSdf, ARemovedVoiceFlowReportsItsSeconds) {
+    upf::sdf::Classifier c;
+    c.set_clock(&sdf_clock);
+    g_sdf_now_ms = 0;
+    voice_session(c);
+    upf::sdf::UrrLimits time_urr{11, 0, 0};
+    time_urr.volume_present = false;
+    time_urr.measure_duration = true;
+    time_urr.time_threshold_s = 540;
+    time_urr.time_quota_s = 600;
+    time_urr.inactivity_detection_s = 2;
+    c.add_urr(kTeid, time_urr);
+    for (std::uint64_t t = 0; t <= 95000; t += 1000) {
+        g_sdf_now_ms = t;
+        c.count(kTeid, 11, true, 160, false);
+    }
+    const auto remove = [](std::vector<std::uint8_t>& out,
+                           IeType type,
+                           IeType id_type,
+                           const std::vector<std::uint8_t>& id) {
+        std::vector<std::uint8_t> inner;
+        put(inner, id_type, id);
+        put(out, type, inner);
+    };
+    std::vector<std::uint8_t> request;
+    remove(request, IeType::RemoveUrr, IeType::UrrId, pfcp_core::encode_urr_id(11));
+    remove(request, IeType::RemoveUrr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    const auto removed = upf::sdf::remove_flow_rules(*pfcp_core::decode_ies(request), kTeid, c);
+    EXPECT_TRUE(removed.errors.empty());
+    ASSERT_EQ(removed.usage.size(), 2U);
+    ASSERT_EQ(removed.durations.size(), 1U) << "URR 10 measures volume only";
+    EXPECT_EQ(removed.durations[0].first, 11U);
+    EXPECT_GE(removed.durations[0].second, 95U);
+    EXPECT_LE(removed.durations[0].second, 97U) << "95 s of media, at most the 2 s IDT after";
+    EXPECT_FALSE(c.final_duration(kTeid, 11).has_value()) << "gone with its URR";
+}

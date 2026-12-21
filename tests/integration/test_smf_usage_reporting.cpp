@@ -67,6 +67,13 @@ TEST(SmfUsageReporting, TimeRearmAfterGrant) {
               (smf::usage::TimeRearm{301, 301}));
     EXPECT_EQ(smf::usage::rearm_time_after_failed_update(ReportingMode::SinceLastReport, 300),
               (smf::usage::TimeRearm{1, 1}));
+    // ADR-0806 with ADR-0826: nothing granted, a duration URR reports again `step` seconds on.
+    EXPECT_EQ(smf::usage::rearm_time_without_grant(ReportingMode::Cumulative, 300, 60),
+              (smf::usage::TimeRearm{360, 360}));
+    EXPECT_EQ(smf::usage::rearm_time_without_grant(ReportingMode::SinceLastReport, 300, 60),
+              (smf::usage::TimeRearm{60, 60}));
+    EXPECT_EQ(smf::usage::rearm_time_without_grant(ReportingMode::Cumulative, 0xFFFFFFF0U, 60),
+              (smf::usage::TimeRearm{0xFFFFFFFFU, 0xFFFFFFFFU}));
     // Saturates instead of wrapping the Unsigned32 field.
     EXPECT_EQ(smf::usage::rearm_time_after_grant(ReportingMode::Cumulative, 0xFFFFFFF0U, 60),
               (smf::usage::TimeRearm{0xFFFFFFFFU, 0xFFFFFFFFU}));

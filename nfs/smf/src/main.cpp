@@ -3459,8 +3459,7 @@ int main() {
         return 1;
     }
     // ADR-0806 with ADR-0826: the same for a URR that measures duration, in seconds.
-    const auto no_grant_report_seconds =
-        config.value("no_grant_report_seconds", std::uint32_t{60});
+    const auto no_grant_report_seconds = config.value("no_grant_report_seconds", std::uint32_t{60});
     if (no_grant_report_seconds == 0) {
         spdlog::critical("smf: FATAL: no_grant_report_seconds must be above 0 -- exiting");
         return 1;

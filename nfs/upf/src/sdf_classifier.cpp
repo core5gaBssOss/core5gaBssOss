@@ -578,8 +578,7 @@ RemovedFlowRules remove_flow_rules(const std::vector<pfcp_core::Ie>& ies,
     for (const auto* ie : find_all(ies, pfcp_core::IeType::RemoveUrr)) {
         const auto value = id_value(*ie, pfcp_core::IeType::UrrId);
         const auto id = value.has_value() ? pfcp_core::decode_urr_id(*value) : std::nullopt;
-        const auto seconds =
-            id.has_value() ? classifier.final_duration(teid, *id) : std::nullopt;
+        const auto seconds = id.has_value() ? classifier.final_duration(teid, *id) : std::nullopt;
         const auto usage = id.has_value() ? classifier.remove_urr(teid, *id) : std::nullopt;
         if (usage.has_value()) {
             out.usage.emplace_back(*id, *usage);
