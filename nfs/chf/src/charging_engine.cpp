@@ -405,9 +405,12 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
 
     spdlog::info("chf: rating engine granted {} from ProductOffering '{}' / ProductOfferingPrice "
                  "'{}' (ratingGroup={})",
-                 units == "GB" || units == "MB"
-                     ? std::to_string(*grant.totalVolume) + " octets"
-                     : std::to_string(*grant.serviceSpecificUnits) + " service-specific units",
+                 // ADR-0839: by the field the grant has. A time grant (SEC/MIN/HOUR/DAY) has
+                 // neither totalVolume nor serviceSpecificUnits, and reading one aborted the CHF.
+                 grant.totalVolume.has_value() ? std::to_string(*grant.totalVolume) + " octets"
+                 : grant.time.has_value()      ? std::to_string(*grant.time) + " s"
+                                          : std::to_string(grant.serviceSpecificUnits.value_or(0)) +
+                                                " service-specific units",
                  offering.name.value_or(""),
                  price.name.value_or(""),
                  rating_group);
