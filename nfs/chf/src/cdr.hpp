@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <ctime>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <mysql.h>
@@ -87,6 +88,8 @@ struct DorisOptions {
     // Maximum time a buffered row may wait before being flushed regardless of batch fullness, so
     // a quiet period cannot strand a CDR in memory indefinitely.
     int flush_interval_ms = 1000;
+    // ADR-0829: rows kept in memory while Doris is away; past this the oldest are lost.
+    int outage_buffer_rows = 200000;
     std::string host;
     std::uint16_t port = 0; // set from config (doris_port); a literal default here would be a
                             // hardcoded port waiting for a caller that forgets to set it
@@ -153,7 +156,8 @@ public:
     // ADR-0338: force any buffered rows out now. Called by the destructor and by the retention
     // sweep; exposed because a caller that is about to read its own writes needs them visible.
     // Returns the number of rows flushed.
-    std::size_t flush();
+    // ADR-0829: while Doris is away the rows stay held; `now` tries once more without waiting.
+    std::size_t flush(bool now = false);
 
     // P14 (ADR-0283): retention-driven archival. Archives every `cdr` row older than
     // `retention_days` into `archive_dir` as newline-delimited JSON, then deletes ONLY the rows it
@@ -177,7 +181,7 @@ public:
     // this process's lifetime (see this file's own header) -- callers use this only for an
     // accurate startup log line, not as a precondition check before write()/detect_gaps(), which
     // are already safe to call regardless.
-    bool is_connected() const { return conn_ != nullptr; }
+    bool is_connected() const { return enabled_; }
 
     // ADR-0355: how many events the bus has acknowledged / failed, for a status line and tests.
     std::uint64_t events_delivered() const;
@@ -196,13 +200,33 @@ private:
     // project already uses for other C libraries.
     MYSQL* conn_ = nullptr;
 
+    // ADR-0829: surviving a Doris restart. conn_ and next_connect_ are guarded by conn_mutex_.
+    bool enabled_ = false; // the constructor reached Doris; never changes after it
+    DorisOptions link_;
+    std::chrono::steady_clock::time_point next_connect_{};
+    bool ensure_connected_locked();
+    bool drop_lost_connection_locked();
+    enum class Insert { Stored, NoConnection, Refused };
+    Insert insert_rows(const std::vector<std::string>& rows);
+    static constexpr std::chrono::seconds kRetryInterval{1};
+    static constexpr std::size_t kRowsPerInsert = 500; // at least this many held rows at once
+    // Doris' frontend answers before its backends do after a restart, so a refused batch is tried
+    // again for this many retries (about 5 minutes) before its rows are tried one by one.
+    static constexpr int kMaxRefusals = 300;
+    // Guarded by mutex_.
+    std::size_t max_held_rows_ = 1;
+    bool holding_ = false; // the last INSERT did not go through
+    int refusals_ = 0;
+    std::uint64_t dropped_ = 0;
+    std::chrono::steady_clock::time_point next_try_{};
+
     // ADR-0338: batching state. `pending_` holds fully-rendered VALUES tuples, not CdrRecords --
     // rendering (including BER encoding) happens at write() time so a flush is a string join
     // rather than a second pass over the records, and so a record's escaping uses the connection
     // it was written against.
     int batch_size_ = 1;
     std::chrono::milliseconds flush_interval_{1000};
-    std::vector<std::string> pending_;
+    std::deque<std::string> pending_;
     std::chrono::steady_clock::time_point last_flush_ = std::chrono::steady_clock::now();
 
     // ADR-0458: the flush interval must hold with NO traffic too. write() only checks it when the
@@ -214,7 +238,7 @@ private:
 
     // ADR-0672: takes the pending batch under mutex_ and inserts it under conn_mutex_ only, so
     // writers keep appending while it is in Doris. Caller must hold neither lock.
-    std::size_t flush_pending();
+    std::size_t flush_pending(bool now = false);
     // ADR-0672 addendum: past this many batches buffered (Doris not keeping up), a writer flushes
     // itself instead of only waking the flusher. A memory bound, not a 3GPP value.
     static constexpr std::size_t kBackpressureBatches = 10;

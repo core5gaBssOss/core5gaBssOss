@@ -376,6 +376,14 @@ std::optional<std::vector<std::uint8_t>> encode_qos_flow_description(const QosFl
     return out;
 }
 
+std::vector<std::uint8_t> encode_qos_rule_deletion(std::uint8_t rule_id) {
+    return {rule_id, 0x00, 0x01, 0b010 << 5};
+}
+
+std::vector<std::uint8_t> encode_qos_flow_description_deletion(std::uint8_t qfi) {
+    return {static_cast<std::uint8_t>(qfi & 0x3F), 0b010 << 5, 0x00};
+}
+
 std::optional<std::vector<std::uint8_t>>
 encode_establishment_accept(std::uint8_t pdu_session_id,
                             std::uint8_t pti,

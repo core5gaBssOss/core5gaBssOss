@@ -1,0 +1,31 @@
+image:
+  repository: 5gc-pcscf
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+
+# The IPsec security associations towards the UEs are set up in the pod's network namespace.
+securityContext:
+  capabilities:
+    add: [NET_ADMIN]
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Overrides merged over the generated files/pcscf.json (tools/lab/gen_helm_config.py), e.g.
+#   configOverrides: {nrf_base_url: "https://nrf.5gc.svc.cluster.local:7777"}
+# sip_trusted_networks must name the addresses of the other CSCFs (the pod network); a
+# request from anywhere else is refused with 403. It is empty until you set it, e.g.
+#   configOverrides: {sip_trusted_networks: ["10.244.0.0/16"]}
+configOverrides: {}
+
+certs:
+  # Secret holding ca.crt, cert.pem, key.pem and nrf-jwt-public.pem; default "pcscf-certs".
+  secretName: ""

@@ -33,7 +33,7 @@ TEST(NssfDtos, AuthorizedNetworkSliceInfoRoundTrips) {
 
     sbi_gen::AllowedNssai allowed_nssai;
     allowed_nssai.allowedSnssaiList = {allowed_snssai};
-    allowed_nssai.accessType.value = sbi_gen::AccessType::V3GPP_ACCESS;
+    allowed_nssai.accessType.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
 
     sbi_gen::AuthorizedNetworkSliceInfo original;
     original.allowedNssaiList = std::vector<sbi_gen::AllowedNssai>{allowed_nssai};

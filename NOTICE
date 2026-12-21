@@ -20,4 +20,8 @@ terms:
   (LICENSES/Apache-2.0.txt). They were rewritten against 3GPP TS 33.501, TS 33.210 and TS 29.510;
   see ADR-0552.
 
+- reSIProcate (https://github.com/resiprocate/resiprocate), fetched at build time and linked by
+  libs/ims-sip: Vovida Software License 1.0, Copyright (c) 2000 Vovida Networks, Inc. and others.
+  overlay-ports/resiprocate/ holds our two patches; see ADR-0823.
+
 3GPP and ETSI specification documents are not included; see specs/README.md.

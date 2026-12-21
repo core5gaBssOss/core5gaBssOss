@@ -22,7 +22,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf tsctsf oam-pm capif"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf tsctsf oam-pm capif hss scscf icscf pcscf"
 
   nrf:
     build:
@@ -425,6 +425,107 @@ services:
       - "7826:7826"   # CAPIF APIs (TLS 1.3 + mTLS)
       - "7827:7827"   # CAPIF_API_Invoker_Management onboarding (TLS 1.3, server certificate)
       - "9499:9499"   # Prometheus /metrics
+
+  # ADR-0796: HSS, the UDM-HSS interworking services (TS 29.563 Nhss_*). Subscribers come from
+  # config/hss.json; no S6a/Diameter toward an EPC.
+  hss:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/hss.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      # ADR-0453: every NF service gets this -- see this file's own header note (top of
+      # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
+      # host takes effect on container restart without an image rebuild.
+      - ../../config:/build/config:ro
+    ports:
+      - "7828:7828"   # Nhss_UEAU/SDM/UECM/EE/PP (TLS 1.3 + mTLS)
+      - "9500:9500"   # Prometheus /metrics
+
+  # ADR-0824: the S-CSCF, registration and authentication of IMS users (TS 24.229 5.4.1).
+  scscf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/scscf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      hss:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      # ADR-0453: every NF service gets this -- see this file's own header note (top of
+      # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
+      # host takes effect on container restart without an image rebuild.
+      - ../../config:/build/config:ro
+    ports:
+      - "7829:7829"   # HSS callbacks (TLS 1.3 + mTLS)
+      - "6060:6060/udp"   # SIP (Mw)
+      - "6060:6060/tcp"
+      - "9501:9501"   # Prometheus /metrics
+
+  # ADR-0825: the I-CSCF, entry of the home IMS for registrations and calls (TS 24.229 5.3).
+  icscf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/icscf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      hss:
+        condition: service_started
+      scscf:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      # ADR-0453: every NF service gets this -- see this file's own header note (top of
+      # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
+      # host takes effect on container restart without an image rebuild.
+      - ../../config:/build/config:ro
+    ports:
+      - "6061:6061/udp"   # SIP (Mw)
+      - "6061:6061/tcp"
+      - "9502:9502"   # Prometheus /metrics
+
+  # ADR-0831: the P-CSCF, the UEs' entry to the IMS (TS 24.229 5.2). NET_ADMIN is for the IPsec
+  # security associations of TS 33.203, set up in this container's own network namespace. Its Gm ports
+  # are not published: an address translated by Docker would not match the associations, so UEs reach
+  # it at its address in the lab network, over the UPF's N6.
+  pcscf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/pcscf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      icscf:
+        condition: service_started
+      bsf:
+        condition: service_started
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - certs_data:/build/certs
+      # ADR-0453: every NF service gets this -- see this file's own header note (top of
+      # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
+      # host takes effect on container restart without an image rebuild.
+      - ../../config:/build/config:ro
+    ports:
+      - "7831:7831"   # the PCF's N5 termination requests (TLS 1.3 + mTLS, ADR-0838)
+      - "6062:6062/udp"   # SIP (Mw)
+      - "6062:6062/tcp"
+      - "9503:9503"   # Prometheus /metrics
 
   # ADR-0498: TSCTSF (Ntsctsf_QoSandTSCAssistance). The NEF routes GPSI-only AF QoS requests here.
   tsctsf:

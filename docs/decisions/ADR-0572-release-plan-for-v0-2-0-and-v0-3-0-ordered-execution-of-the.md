@@ -274,9 +274,6 @@ Update 2026-12-04 (later): the first group C analytic, QOS_SUSTAINABILITY statis
 throughput thresholds, reads that timeline (ADR-0742, open PR, stacked on ADR-0741).
 Update 2026-12-04 (later still): USER_DATA_CONGESTION statistics, user plane, from the same
 timeline (ADR-0743, open PR, stacked on ADR-0742).
-Update 2026-12-04, E2E CDR run: the 1-UE traffic run on mastermind-007 logged CDR sequence gaps
-that were not real losses (unflushed rows; out-of-order Updates from the SMF). ADR-0668 fixes both,
-so the 10M-CDR run's gap check can be trusted.
 Update 2026-12-04, E2E CDR run: Doris INSERT latency held the CHF's CDR writer lock and capped the
 L2 run. ADR-0672 runs the batch INSERT outside that lock.
 Update 2026-12-04, E2E CDR run: the CHF's SBI handler pool (one thread per core) capped the L2 run
@@ -418,3 +415,57 @@ Update 2026-12-13: the ADR-0757 follow-up continues with the NWDAF, ADR-0782 (th
 Update 2026-12-13: ADR-0786 -- the CHF's NRF lifecycle, catalog snapshot refresh and CDR retention threads are stopped and joined at exit (ADR-0757 follow-up), keeping the ADR-0353 flush order.
 Update 2026-12-13: ADR-0789 -- the SMF's Downlink Data Report thread (its other detached thread, found in the ADR-0757 follow-up) becomes a bounded queue joined at exit.
 Update 2026-12-18: ADR-0808 -- balance management serves its SBI on the sbi-core worker pool instead of one thread; the v0.3.3 qualification calibration (90.6 CDR/s at 250 UEs, 72.7 at 350) pointed at it. Ships after v0.3.3; the v0.3.3 run keeps 8c6da321.
+Update 2026-12-19: ADR-0816 -- CI lint checks that the R19 completeness register matches the code (it had drifted 8 files: 305 listed unused, 297 actually).
+Update 2026-12-19: ADR-0815 -- product catalog, subscriber management and roaming interconnect also serve their SBI on the sbi-core worker pool (the three ADR-0808 left on one thread); no gain measured. Ships after v0.3.3; the v0.3.3 main run (250 UEs) keeps 8c6da321.
+Update 2026-12-19: ADR-0821 -- CI hardening from the OpenSSF Scorecard findings: read-only workflow tokens, pinned actions and service images, CodeQL as a workflow.
+Update 2026-12-19: IMS and VoNR are the user's top priority, with SMS, Diameter Ro and 2G/3G calls in the same scope. ADR-0818 is the first step: the AMF's IMS voice over PS indication and the SMF's P-CSCF address delivery, both off by default until a P-CSCF exists. The project's own SIP CSCFs are now in scope (ADR-0545).
+Update 2026-12-14: outside the A/B items, the IMS track (ADR-0545) starts with ADR-0796: HSS
+increment 1, a new NF `nfs/hss` serving the five TS 29.563 UDM-HSS interworking services and
+registering `hssInfo` with the NRF. Disclosed: subscriber data seeded from config into memory (one
+replica, not persisted), no S6a/Diameter, EE monitoring refused 501, the UDM does not call the HSS
+yet. TS 29.562 (Nhss_ims*) and the other IMS functions stay in pipeline.
+Update 2026-12-19: IMS continues with ADR-0819: the HSS serves the CSCFs over TS 29.562 (Nhss_imsUECM,
+Nhss_imsUEAU, Nhss_imsSDM). Disclosed: registration state in memory, IMS AKA only, no wildcarded or
+service identities, and no CSCF calls it yet. The CSCFs are next.
+Update 2026-12-19: ADR-0820 -- the README carries twelve maturity badges, each linked to its proof; CI checks their counts.
+Update 2026-12-19: ADR-0822 -- NFs no longer wait up to 2 s for their metrics endpoint at exit, which was most of the time of every test that starts NFs.
+Update 2026-12-20: ADR-0829 -- CDRs written while Doris is away are kept and stored later; before, they were lost until the CHF was restarted.
+Update 2026-12-20: ADR-0827 -- the AMF survives losing its Valkey connection; found on the v0.3.3 main run.
+Update 2026-12-20: ADR-0828 -- NFs open their PostgreSQL connections again after a database restart; found on the v0.3.3 main run.
+Update 2026-12-20: ADR-0826 -- a session the CHF grants nothing to keeps being reported; found on the v0.3.3 main run, where it left 193 sessions without charging records after a database outage.
+Update 2026-12-20: ADR-0830 -- the operator can block a subscriber without balance (`no_quota_action`); allowing stays the default.
+Update 2026-12-20: ADR-0823 -- the SIP layer for the IMS track (outside the A/B items): `libs/ims-sip` on reSIProcate, the base of the P-, I- and S-CSCF. No CSCF yet.
+Update 2026-12-20: ADR-0833 -- policy counters follow each subscriber's spending, so the CHF notifies the PCF over N28 by itself. First of the N1 to N100 steps the user approved today.
+Update 2026-12-20: ADR-0834 -- a register of every reference point from N0 to N100, checked in CI: 30 of 84 built on both sides, 19 on one side, 35 in the pipeline.
+
+Update 2026-12-20: ADR-0824 -- S-CSCF increment 1, a new NF `nfs/scscf`: IMS AKA registration,
+re-registration and deregistration against the HSS. Calls, the reg event package, the I-CSCF and the
+P-CSCF follow.
+
+Update 2026-12-20: ADR-0825 -- I-CSCF, a new NF `nfs/icscf`: routes registrations and incoming calls
+to the S-CSCF the HSS names or the I-CSCF selects. The P-CSCF is next.
+Update 2026-12-20: ADR-0836 -- qualification runs test IMS, 4G, 3G and 2G calls and SMS from the first release that contains them. Requirement only.
+Update 2026-12-20: ADR-0837 -- the UPF removes a single service data flow and reports its final usage, first of three parts that end a voice QoS flow with its call.
+
+Update 2026-12-20: ADR-0837, second part -- the SMF ends the flow of a removed PCC rule at the UPF, the UE and the radio and charges its last usage.
+
+Update 2026-12-20: ADR-0837, third part -- the PCF changes and removes a call's PCC rules with its AF session. The P-CSCF's N5 client is next.
+
+Update 2026-12-20: ADR-0831 -- P-CSCF, a new NF `nfs/pcscf`: registration and deregistration of phones
+with IMS AKA and IPsec. With it a phone registers through all three CSCFs against the HSS. Calls and
+the registration-state subscription follow.
+
+Update 2026-12-20: ADR-0832 -- the S-CSCF reports registration state to the phone and its P-CSCF (reg
+event package). The P-CSCF's own subscription follows.
+Update 2026-12-20: ADR-0835 -- phones call each other through the P-CSCF and S-CSCF: ringing, answer, hang-up, cancel and release by the network, tested with test phones. Voice QoS (N5) and call charging are next.
+Update 2026-12-20: ADR-0837 -- the UPF removes a single service data flow and reports its final usage, first of three parts that end a voice QoS flow with its call.
+
+Update 2026-12-20: ADR-0837, second part -- the SMF ends the flow of a removed PCC rule at the UPF, the UE and the radio and charges its last usage.
+
+Update 2026-12-20: ADR-0837, third part -- the PCF changes and removes a call's PCC rules with its AF session. The P-CSCF's N5 client is next.
+Update 2026-12-21: ADR-0838 -- the P-CSCF asks the PCF for the QoS of each call over N5 and releases a call that loses it: step 2 of voice (QoS for calls). Next: voice charging (step 3).
+
+Update 2026-12-21: ADR-0839 (voice step 4a, Diameter Ro at the CHF): CC-Time units, IMS-Information into the CDR, settlement on all reported usage (also fixes Gy), MSCC 4012 on no balance, and a fix for a CHF abort on every time grant (affects per-minute voice on Nchf too). The IMS node that sends Ro (IMS-GWF, step 4b) is next. Not in the v0.3.3 TESTMASTER run.
+Update 2026-12-18: per-minute voice bundles (user-approved 2026-12-14, option b): UPF duration measurement and SMF usedUnitContainer.time, ADR-0806, open PR stacked on #223 (ADR-0803). Not in the v0.3.3 TESTMASTER run (8c6da321); targets the next release run.
+
+Update 2026-12-21: ADR-0806 (voice step 3, per-minute charging) rebuilt on main as feat/voice-duration, replacing #232: duration measurement in the UPF and usedUnitContainer.time from the SMF, now also for a call whose flow ends before its session (ADR-0837) and with the no-grant re-arm of ADR-0826. Not in the v0.3.3 TESTMASTER run; targets the next release run.

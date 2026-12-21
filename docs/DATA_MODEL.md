@@ -530,6 +530,8 @@ AuditRecord
   before_snapshot / after_snapshot   jsonb
   ai_advisory_ref                FK -> nullable, if an Angle-1/4 model informed this action —
                                      governance requirement, not built until P4.8
+                                     (corrected 2026-12-19: built -- `ai_advisory_ref` is in
+                                     the CHF and BSS schemas, e.g. nfs/chf/schema.postgres.sql)
   recorded_at
 ```
 

@@ -578,9 +578,6 @@ compute(const std::string& event_id,
     }
 
     if (event_id == sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR) {
-        if (!features.connected()) {
-            return std::nullopt; // the caller answers with the YAML's 404 + the real reason
-        }
         std::vector<nwdaf::FeatureRow> today, yesterday;
         {
             const std::lock_guard<std::mutex> lock(features_mutex);

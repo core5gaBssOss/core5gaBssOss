@@ -37,7 +37,9 @@ first -- not quietly omitted.
 
 ## Agents
 
-The architecture `CLAUDE.md` already specifies is the right one and is not yet built: an **MCP
+The architecture `CLAUDE.md` already specifies is the right one (**corrected 2026-12-19:** it was
+not built when this was written; `tools/mcp-server` with `config/mcp-server.json` now exists, read-only,
+see the README's AI capabilities table, while the per-agent personas are still in the pipeline): an **MCP
 server exposing read-only NF and charging state as tools**, read-only by default, with any
 write/config action requiring explicit human approval. Agents are then thin: each is a persona plus
 a restricted tool subset over that one server. That matters because it means "multiple agents" is

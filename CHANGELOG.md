@@ -10,8 +10,91 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Diameter Ro at the CHF for IMS voice** ([ADR-0839](docs/decisions/ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md)). A CCR with Service-Context-Id `32260@3gpp.org` is rated as protocol Ro in seconds (CC-Time), its IMS-Information goes into the CDR as IMSChargingInformation, the CCR-T settles on every second and octet the session reported (fixing Gy as well), and a rating group the balance cannot cover gets Result-Code 4012. Fixed: the CHF aborted on every time grant (per-minute prices).
+- **UPF: a single service data flow can be removed** ([ADR-0837](docs/decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md)). Remove PDR, URR and QER take
+  the rules of one call's voice flow away, and the response reports its final usage. A Remove QER no longer deletes
+  the session's own QER when it names another one.
+- **SMF: a voice flow can end before the PDU session** (ADR-0837). When the PCF removes a PCC rule, the SMF takes
+  the flow off the UPF, the phone and the radio, and charges its last usage. Usage reports of a flow added
+  to a running session are no longer discarded.
+- **PCF: the rules of an AF session follow it** (ADR-0837). Changing or deleting the AF session of a call now
+  changes or removes its PCC rules at the SMF, and two calls never share a precedence.
+- **N28: policy counters follow the subscriber's spending** ([ADR-0833](docs/decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md)): new
+  `config/chf.json` key `policy_counters` (empty by default). The CHF counts each subscriber's spending
+  and tells the PCF when a limit is reached; the PCF limits the session and lifts the limit again.
+- **IMS calls** ([ADR-0835](docs/decisions/ADR-0835-phone-to-phone-calls-through-the-p-cscf-and-s-cscf.md)): registered phones call each other through the P-CSCF
+  and S-CSCF, and the network can end a call. No voice QoS, call charging or emergency calls yet. New
+  settings: `max_dialogs` (P-CSCF, S-CSCF), `icscfs` and `sip_max_transactions` (S-CSCF).
+- **S-CSCF, registration state** ([ADR-0832](docs/decisions/ADR-0832-the-s-cscf-reports-registration-state-to-the-phone-and-its.md)): a phone and
+  its P-CSCF can subscribe to the registration state and are told of every change, also when the
+  network ends a registration.
+- **P-CSCF, registration** ([ADR-0831](docs/decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md)): a new NF,
+  `nfs/pcscf`, where phones enter the IMS. It passes registrations to the I-CSCF and protects the
+  phone's signalling with the kernel's IPsec, keyed by IMS AKA. No calls yet. Docker image, compose
+  entry, Helm chart; the container needs `NET_ADMIN`.
+- **UPF: a single service data flow can be removed** ([ADR-0837](docs/decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md)). Remove PDR, URR and QER take
+  the rules of one call's voice flow away, and the response reports its final usage. A Remove QER no longer deletes
+  the session's own QER when it names another one.
+- **SMF: a voice flow can end before the PDU session** (ADR-0837). When the PCF removes a PCC rule, the SMF takes
+  the flow off the UPF, the phone and the radio, and charges its last usage. Usage reports of a flow added
+  to a running session are no longer discarded.
+- **P-CSCF: calls get their own voice QoS flow** ([ADR-0838](docs/decisions/ADR-0838-the-p-cscf-asks-the-pcf-for-the-qos-of-each-call-over-n5.md)).
+  The P-CSCF reads the media both ends agreed on, finds the phone's PCF through the BSF and asks it for
+  the call's QoS (N5); a call whose QoS is refused or lost is released. The call does not wait for its
+  flow. New settings `port`, `self_base_url`, `bsf_base_url`, `ims_dnn`, `policy_worker_threads`,
+  `call_without_qos`; the P-CSCF now listens on 7831 for the PCF.
+- **PCF: the rules of an AF session follow it** (ADR-0837). Changing or deleting the AF session of a call now
+  changes or removes its PCC rules at the SMF, and two calls never share a precedence.
+- **Register of every reference point from N0 to N100** ([ADR-0834](docs/decisions/ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md)):
+  `docs/REFERENCE_POINTS.md` and a README table say which points are built, built on one side only or
+  still in the pipeline. CI checks them against the code.
+- **I-CSCF** ([ADR-0825](docs/decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md)): a new NF, `nfs/icscf`. It routes
+  SIP registrations and incoming calls to the user's S-CSCF, named by the HSS or selected by
+  capabilities, and tries another one when that is silent. Docker image, compose entry, Helm chart.
+- **SMF: choice for subscribers without balance** ([ADR-0830](docs/decisions/ADR-0830-operator-choice-for-packets-without-quota.md)): new
+  `config/smf.json` key `no_quota_action`, `allow` (default, as before) or `drop`, and
+  `no_quota_retry_seconds`. The CHF now answers `QUOTA_LIMIT_REACHED` for an empty account.
+- **CI hardening from the OpenSSF Scorecard findings** ([ADR-0821](docs/decisions/ADR-0821-ci-hardening-from-the-openssf-scorecard-findings.md)): read-only workflow
+  tokens, actions and CI service images pinned by hash, and CodeQL code scanning on every PR.
+- **First VoNR step: IMS voice indication and P-CSCF address delivery** ([ADR-0818](docs/decisions/ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md)).
+  The AMF can tell UEs that IMS voice over PS is supported (`ims_voice_over_ps_3gpp`), and the SMF
+  gives a UE that asks the P-CSCF IPv4 addresses on the IMS DNN (`pcscf`). Both ship off: there is
+  no P-CSCF yet.
+- **CI checks the R19 completeness register** ([ADR-0816](docs/decisions/ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md)):
+  the `lint` job runs `gen_r19_deferred_register.py --check`, so code that starts using a REL-19
+  YAML without regenerating `docs/R19_COMPLETENESS.md` fails (the register itself was
+  regenerated by the docs review below: 297 files unused, not 305).
+- **S-CSCF, increment 1** ([ADR-0824](docs/decisions/ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md)): a new NF, `nfs/scscf`. IMS users register,
+  re-register and deregister over SIP with IMS AKA, checked against the HSS over TS 29.562. SIP is
+  accepted only from `sip_trusted_networks`. No calls yet. Docker image, compose entry, Helm chart.
+- **SIP layer for the IMS call servers** ([ADR-0823](docs/decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md)): `libs/ims-sip`, on the open-source
+  reSIProcate stack, gives the coming P-, I- and S-CSCF a SIP endpoint over UDP and TCP, IMS AKA
+  digest authentication and charging-header access. No network function uses it yet.
+- **README maturity badges** ([ADR-0820](docs/decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md)): twelve badges for quality, standards and platform,
+  each linked to its proof. CI checks that the counts never claim more than the repository holds.
+- **Docs: the seamless 5G-to-6G logo and the expanded Road to 6G poster** (#248): the README hero,
+  the eight crystal diagrams and the 32K poster carry the approved logo, each on its live version.
+  The poster's SVG edition (`docs/diagrams/the-road-to-6g-32k.svg`) adds a clickable
+  protocol and reference-point register. `docs/diagrams/README.md` lists the wording the artwork
+  still owes (v0.3.3 badge, CAPIF and UAS partial, 50/43 tiles), checked against `main`.
+- **Docs review against `main` (2026-12-19).** `docs/R19_COMPLETENESS.md` regenerated: 297 REL-19
+  files unused, not 305 (the four CAPIF APIs, `Naf_Authentication` and three OAM specs are now
+  used). Corrected in place, dated: AKMA and CAPIF partially implemented
+  (`docs/SECURITY_COMPLIANCE.md`), the MCP server exists (`docs/AI_AGENTS_AND_MODELS.md`),
+  `ai_advisory_ref` is built (`docs/DATA_MODEL.md`), N3IWF is in the pipeline
+  (`docs/PERFORMANCE_MAPPING.md`), the SMF populates `pDUSessionChargingInformation`
+  (`docs/CHARGING_MAPPING.md`). Added: a dated status update to `docs/COMPLIANCE_P1_P15.md`
+  (NWDAF, event bus, 38 Helm charts, NEF exposure), the qualification run in
+  `docs/RELEASING.md`, and today's six CI runners in `docs/project-context/host-toolchain.md`.
+- **README loads faster; the overview and coverage atlas from the diagram suite.** The README
+  overview and the Release 19 coverage atlas are now the dark editions from the 2026-12-19 diagram
+  suite. The four large README images (hero, overview, poster preview, atlas) are shown as WebP
+  previews in `docs/diagrams/web/` (about 1 MB together instead of about 7 MB), each linking to its
+  full-resolution file. `tools/diagrams/check_readme_sync.py` accepts the overview's preview as the
+  lead image and still requires the full PNG and SVG to be linked.
 - README append-only check: a line the user approved removing can be listed with the quoted approval in `docs/project-context/readme-approved-removals.txt`; the check then allows that removal for the change that adds the entry, and for no later change (ADR-0810, extends ADR-0548).
 
+- **Per-minute voice charging: UPF duration measurement and `usedUnitContainer.time` from the SMF** ([ADR-0806](docs/decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md)). The UPF measures duration for URRs with Measurement Method DURAT (TS 29.244 5.2.2.2.1, Inactivity Detection Time, Time Threshold/Quota, Duration Measurement); the SMF arms it from the CHF `grantedUnit.time` and reports `usedUnitContainer.time`. New SMF keys `usage_inactivity_detection_time_s` (default 2) and `no_grant_report_seconds` (default 60). A call whose flow ends before its PDU session (ADR-0837) reports and charges its seconds too (Modification Response, Update, Release).
 - **Usage reports can carry the usage since the last report (TS 29.244 5.2.2.3.1), UPF and SMF, behind `usage_reporting_mode`** ([ADR-0803](docs/decisions/ADR-0803-usage-reports-carry-the-usage-since-the-last-report-behind.md)), stage 1 of ADR-0793 option B. Default `"cumulative"` keeps today's behaviour; switch both NFs only together with stage 2 (CHF settlement on the sum of intervals).
 - **The CHF can settle a session on the sum of its usage intervals** ([ADR-0804](docs/decisions/ADR-0804-chf-settles-a-converged-charging-session-on-the-sum-of-its.md)). New `config/chf.json` key `usage_settlement_mode`: `release_figure` (default, unchanged) or `sum_of_intervals`, which adds every Update's usedUnitContainer interval and the Release's, per ChargingDataRef in Redis, and counts a retransmitted Update (same invocationSequenceNumber) once. Pairs with the SMF/UPF `usage_reporting_mode` of ADR-0803 (#223); the two flip together.
 
@@ -44,12 +127,40 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
   TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload
   control. Every NF answered a handler's `PoolExhaustedError` with 503 SYSTEM_FAILURE.
+- **CHF: CDRs survive a Doris outage** ([ADR-0829](docs/decisions/ADR-0829-cdrs-survive-a-doris-outage.md)): after a
+  Doris restart every CDR was lost until the CHF was restarted. They are now held in memory (new
+  `config/chf.json` key `cdr_outage_buffer_rows`, default 200,000) and stored when Doris is back.
+- **AMF: a Valkey restart no longer ends the AMF** ([ADR-0827](docs/decisions/ADR-0827-the-amf-survives-losing-its-valkey-connection.md)) when a
+  gNB leaves afterwards, and the UEs' downlink NAS COUNT is still saved.
+- **NFs recover by themselves after a PostgreSQL restart** ([ADR-0828](docs/decisions/ADR-0828-postgresql-connections-are-opened-again-after-the-server.md)):
+  the UDR, CHF and the BSS services answered 500 until they were restarted too.
+- **SMF: a session the CHF grants nothing to keeps reporting its usage** ([ADR-0826](docs/decisions/ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md)): the
+  SMF stopped asking for usage reports after an Update answered without a grant, so the session was
+  never reported to the CHF again, even after the CHF recovered. New `config/smf.json` key `no_grant_report_octets` (default 1,000,000).
+- **GUI: Vite 8.3.5 -> 8.3.7** (dev dependency, `gui/web`), for GHSA-p4f5-76q4-ffq7 / CVE-2026-140097 (critical: a network-exposed Vite dev server permits remote code execution; fixed in 8.3.7). Only `npm run dev` with the server exposed was affected; the shipped GUI bundle is static. Vite's own dependencies move with it (rolldown 1.2.14 -> 1.2.19, postcss 8.5.31 -> 8.5.35, an optional wasm32 binding).
+- **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
+  TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload
+  control. Every NF answered a handler's `PoolExhaustedError` with 503 SYSTEM_FAILURE.
+- **NFs stop at once on SIGTERM** ([ADR-0822](docs/decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md)): the metrics endpoint held every process for up
+  to 2 s at exit. The 18 HSS tests went from 36.4 s to 1.5 s.
+- **SEPP: an n32f-terminate for an unknown N32-f context is 404 with no cause** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 1).
+  It carried CONTEXT_NOT_FOUND, which TS 29.573 defines only for N32-f, with 403; the N32 Handshake
+  API's table 6.1.6.3-1 has no cause for this case.
 - **Balance management serves its SBI on the worker pool, not one thread** ([ADR-0808](docs/decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md)).
   Every CHF grant calls reserveBalance, and a bare `ioc.run()` made those reserves queue behind
   one thread: the v0.3.3 qualification calibration measured 90.6 CDR/s at 250 UEs and 72.7 at
   350. It now uses `sbi_core::run_multi_threaded` like the NFs; each reserve stays one conditional
-  UPDATE on its own pooled connection. The gain is not measured yet, and no test runs the binary
-  itself on several threads.
+  UPDATE on its own pooled connection. The gain is not measured yet. A test now runs the binary
+  itself on 4 worker threads: a reserve blocked on one bucket's row lock no longer holds up a
+  reserve on another bucket, and 32 parallel reserves on one bucket lose no update.
+- **Product catalog serves its SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
+  Each of its three stores already leases a pooled PostgreSQL connection per call, so its handlers
+  now run on `sbi_core::run_multi_threaded` like balance management. No gain is measured, and no
+  test runs the binary on several threads.
+- **Subscriber management and roaming interconnect serve their SBI on the worker pool** ([ADR-0815](docs/decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md)).
+  Two of the three BSS services ADR-0808 left on one thread now use `sbi_core::run_multi_threaded`
+  too. They keep their one locked connection per store, so their database calls stay one at a
+  time. No gain is measured, and no test runs these binaries on several threads.
 - **UDM: the MAP listener closes only after its accept thread is joined** ([ADR-0805](docs/decisions/ADR-0805-the-udm-s-map-listener-closes-only-after-its-accept-thread.md)).
   The destructor closed the listening SCTP socket while its accept thread was still inside
   `accept()`, a data race on the fd (the pattern TSan reported for the CHF's CAP listener). It now
@@ -111,6 +222,17 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   The same change as the UDR's (ADR-0757), for the NSSF: a `std::jthread` whose NRF probe loop,
   registration retries and heartbeats end on a stop request. No NSSF crash had been observed.
   23 NFs still detach theirs.
+- HSS, increment 1 (ADR-0796): a new NF, `nfs/hss`, serving the TS 29.563 UDM-HSS interworking
+  services Nhss_UEAU (GenerateAV: 5G HE AKA and EAP-AKA' vectors, SQN resynchronisation),
+  Nhss_SDM (UE context in PGW data, subscriptions), Nhss_UECM (DeregisterSN, IMEIUpdate,
+  RoamingStatusUpdate), Nhss_EE and Nhss_PP, registered with the NRF with `hssInfo`. Subscriber
+  data is seeded from `config/hss.json` into memory; no S6a/Diameter; EE monitoring is refused 501
+  (no MME). Docker image, compose entry and Helm chart.
+- HSS for IMS (ADR-0819): `nfs/hss` also serves TS 29.562 to the CSCFs. Nhss_imsUECM authorizes a
+  registration, stores the S-CSCF and its restoration information, and tells an S-CSCF that was
+  replaced; Nhss_imsUEAU gives IMS AKA vectors; Nhss_imsSDM gives the profile, filter criteria and
+  charging information, and notifies registration changes. Several devices and registration sets per
+  subscription. Registration state is in memory; SIP Digest and wildcarded identities are not built.
 
 ## [0.3.3] - 2026-12-13
 

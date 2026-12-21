@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <ctime>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -233,11 +234,15 @@ std::string resolve_bucket_id(sbi_core::http2::Client& balance_client, const std
 // until this change (found while building this increment, not assumed). This is what makes
 // "how much has this session reserved so far" (today: ChargingDataStore's Valkey HINCRBYFLOAT
 // only) recoverable from PostgreSQL: SUM(amount_value) WHERE charging_data_ref = ref.
-bool reserve_subscriber_balance(sbi_core::http2::Client& balance_client,
-                                const std::string& supi,
-                                const bss_sid::Money& cost,
-                                const std::string& description,
-                                const std::string& charging_data_ref);
+// ADR-0830: Refused is balance-management's own answer (the account cannot cover the amount);
+// Failed is no usable answer from it.
+enum class ReserveOutcome { Reserved, Refused, Failed };
+
+ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_client,
+                                          const std::string& supi,
+                                          const bss_sid::Money& cost,
+                                          const std::string& description,
+                                          const std::string& charging_data_ref);
 
 // P4.3 (ADR-0057): Release-time finalization -- unreserves everything this session held and turns
 // `amount_to_debit` of it into a real, permanent debit. See charging_engine.cpp's own comment for
@@ -340,6 +345,7 @@ void write_rating_decision(chf::RatingDecisionStore& rating_decision_store,
 struct ChargeUsageResult {
     RatingResult rating;
     bool reserved = true;
+    bool balance_refused = false; // ADR-0830: resultCode QUOTA_LIMIT_REACHED
 };
 
 // The single, shared code path: rating, balance reservation, CDR write, RatingDecision audit --
@@ -382,6 +388,13 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  // single-shared-code-path property this function already exists for means they
                  // could not reasonably each wire it differently.
                  chf::CatalogSnapshot* catalog_snapshot = nullptr);
+
+// ADR-0833: told of every change in what a subscriber has committed -- plus a reservation's cost,
+// minus the unused part when the session ends -- for all protocols, because all of them charge
+// through the two functions above. Set once, before the NF starts serving; it runs on the charging
+// threads, so it must be quick and must not throw.
+using SpendingObserver = std::function<void(const std::string& supi, double amount)>;
+void set_spending_observer(SpendingObserver observer);
 
 // P4.2/ADR-0055, TS 29.594 (Nchf_SpendingLimitControl): builds the real SpendingLimitStatus both
 // Subscribe/Update return, per the real confirmed schema. Extracted from main.cpp (was anonymous-

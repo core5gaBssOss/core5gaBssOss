@@ -8,6 +8,7 @@ find_package(unofficial-libmariadb CONFIG REQUIRED)
 
 add_executable(integration_tests
     test_hello_nf_registration.cpp
+    test_metrics_fast_exit.cpp
     test_nrf_gap_closure.cpp
     test_amf_namf_communication.cpp
     test_amf_namf_location_eventexposure.cpp
@@ -100,6 +101,7 @@ add_executable(integration_tests
     test_udm_invalid_params.cpp
     test_product_catalog_lossless.cpp
     test_balance_lossless.cpp
+    test_balance_management_worker_pool.cpp
     test_party_lossless.cpp
     test_roaming_lossless.cpp
     # ADR-0382: the OAM provisioning validator + its store, compiled in (udr is an executable).
@@ -125,6 +127,7 @@ add_executable(integration_tests
     test_udm_map_insert_subscriber_data.cpp
     test_chf_protocol_ceilings.cpp
     test_cap_scoped_charging.cpp
+    test_chf_ro_charging.cpp
     test_cdr_event_bus.cpp
     test_nwdaf_phase_a.cpp
     test_mfaf.cpp
@@ -813,9 +816,137 @@ add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
 target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
 gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
+# ADR-0829: the CHF's CdrWriter through a Doris outage. Its own binary, so it builds without
+# integration_tests.
+add_executable(cdr_doris_outage_tests test_cdr_doris_outage.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_asn1.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp)
+target_include_directories(cdr_doris_outage_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(cdr_doris_outage_tests PRIVATE
+    tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ GTest::gtest GTest::gtest_main)
+gtest_discover_tests(cdr_doris_outage_tests PROPERTIES TIMEOUT 120)
+# ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
+add_executable(smf_no_grant_tests test_smf_no_grant.cpp)
+target_link_libraries(smf_no_grant_tests PRIVATE
+    pfcp_core sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(smf_no_grant_tests nrf smf pcf)
+target_compile_definitions(smf_no_grant_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(smf_no_grant_tests PROPERTIES TIMEOUT 120)
+# ADR-0830: the CHF's answer to an empty account; real nrf and chf, scripted BSS.
+add_executable(chf_no_balance_tests test_chf_no_balance.cpp)
+target_link_libraries(chf_no_balance_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(chf_no_balance_tests nrf chf)
+target_compile_definitions(chf_no_balance_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(chf_no_balance_tests PROPERTIES TIMEOUT 120)
+# ADR-0833: policy counters that follow the subscriber's spending, CHF to PCF to SMF (N28, N7).
+# The counter logic is compiled directly; the other test runs nrf, chf and pcf.
+add_executable(spending_counter_tests test_policy_counter.cpp test_n28_spending_counters.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/policy_counter.cpp)
+target_include_directories(spending_counter_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(spending_counter_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(spending_counter_tests nrf chf pcf)
+target_compile_definitions(spending_counter_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(spending_counter_tests PROPERTIES TIMEOUT 120)
 # ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
 # (TS29255). Pure logic, no ports.
 add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)
 target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
+# ADR-0796: the HSS (TS 29.563 Nhss_*). hss_store_tests compiles the HSS's store and vector code
+# directly (no processes); hss_integration_tests runs nrf + hss.
+add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/ims_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/hss_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/av.cpp)
+target_include_directories(hss_store_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/hss/src)
+target_link_libraries(hss_store_tests PRIVATE sbi_core sbi_generated aka_crypto
+    GTest::gtest GTest::gtest_main)
+gtest_discover_tests(hss_store_tests PROPERTIES TIMEOUT 60)
+
+add_executable(hss_integration_tests test_hss.cpp test_hss_ims.cpp)
+target_link_libraries(hss_integration_tests PRIVATE sbi_core sbi_generated aka_crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(hss_integration_tests nrf hss)
+target_compile_definitions(hss_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(hss_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0824, ADR-0832, ADR-0835: the S-CSCF (TS 24.229 5.4.1 to 5.4.5). scscf_registrar_tests drives the
+# registrar and the reg event package with a scripted HSS (no processes); scscf_integration_tests runs nrf + hss + scscf.
+add_executable(scscf_registrar_tests
+    test_scscf_registrar.cpp test_scscf_reg_event.cpp test_scscf_calls.cpp)
+target_link_libraries(scscf_registrar_tests PRIVATE scscf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
+
+add_executable(scscf_integration_tests test_scscf.cpp)
+target_link_libraries(scscf_integration_tests PRIVATE ims_sip sbi_core aka_crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(scscf_integration_tests nrf hss scscf)
+target_compile_definitions(scscf_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    SCSCF_PATH="$<TARGET_FILE:scscf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(scscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0825: the I-CSCF (TS 24.229 5.3). icscf_proxy_tests drives the proxy with a scripted HSS (no
+# processes); icscf_integration_tests runs nrf + hss + scscf + icscf.
+add_executable(icscf_proxy_tests test_icscf_proxy.cpp)
+target_link_libraries(icscf_proxy_tests PRIVATE icscf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(icscf_proxy_tests PROPERTIES TIMEOUT 60)
+
+add_executable(icscf_integration_tests test_icscf.cpp)
+target_link_libraries(icscf_integration_tests PRIVATE ims_sip sbi_core aka_crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(icscf_integration_tests nrf hss scscf icscf)
+target_compile_definitions(icscf_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    SCSCF_PATH="$<TARGET_FILE:scscf>"
+    ICSCF_PATH="$<TARGET_FILE:icscf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(icscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0831, ADR-0835: the P-CSCF (TS 24.229 5.2, TS 33.203 7). pcscf_register_tests has no processes and no
+# kernel; pcscf_integration_tests runs nrf + hss + scscf + icscf + pcscf (+ bsf + pcf for the QoS of
+# calls, ADR-0838) with ipsec "off", and
+# run_pcscf_ipsec.sh runs the same test with the kernel's IPsec between two containers.
+add_executable(pcscf_register_tests test_pcscf_register.cpp test_pcscf_calls.cpp test_pcscf_media.cpp)
+target_link_libraries(pcscf_register_tests PRIVATE pcscf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
+
+add_executable(pcscf_integration_tests test_pcscf.cpp)
+target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf)
+target_compile_definitions(pcscf_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    SCSCF_PATH="$<TARGET_FILE:scscf>"
+    ICSCF_PATH="$<TARGET_FILE:icscf>"
+    PCSCF_PATH="$<TARGET_FILE:pcscf>"
+    BSF_PATH="$<TARGET_FILE:bsf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
+gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)

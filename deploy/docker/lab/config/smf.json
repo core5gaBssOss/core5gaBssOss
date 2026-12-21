@@ -2,7 +2,7 @@
   "port": 7779,
   "upf_pfcp_port": 8805,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.54",
+  "advertised_ipv4": "172.30.0.58",
   "metrics_bind_address": "0.0.0.0:9466",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://smf:7779",
@@ -15,12 +15,21 @@
   "charging_update_workers": 64,
   "charging_update_queue_bound": 65536,
   "charging_update_retries": 3,
+  "no_grant_report_octets": 1000000,
+  "no_grant_report_seconds": 60,
+  "no_quota_action": "allow",
+  "no_quota_retry_seconds": 60,
   "usage_reporting_mode": "cumulative",
   "dl_report_workers": 16,
   "dl_report_queue_bound": 1024,
+  "usage_inactivity_detection_time_s": 2,
   "ue_ipv4_pools": {
     "internet": "10.45.0.0/16",
     "ims": "10.46.0.0/16"
+  },
+  "pcscf": {
+    "dnn": "ims",
+    "ipv4_addresses": []
   },
   "li_poi": {
     "enabled": false,
