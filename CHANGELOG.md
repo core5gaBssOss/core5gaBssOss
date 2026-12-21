@@ -125,6 +125,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
+  TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload
+  control. Every NF answered a handler's `PoolExhaustedError` with 503 SYSTEM_FAILURE.
 - **CHF: CDRs survive a Doris outage** ([ADR-0829](docs/decisions/ADR-0829-cdrs-survive-a-doris-outage.md)): after a
   Doris restart every CDR was lost until the CHF was restarted. They are now held in memory (new
   `config/chf.json` key `cdr_outage_buffer_rows`, default 200,000) and stored when Doris is back.
