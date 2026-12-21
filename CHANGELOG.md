@@ -11,6 +11,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 ### Added
 
 - **The S-CSCF routes calls to application servers over ISC** ([ADR-0840](docs/decisions/ADR-0840-the-s-cscf-runs-the-served-user-s-initial-filter-criteria.md)). The served user's initial filter criteria from the HSS (own and shared sets) are ordered and matched per TS 29.228 (CNF/DNF, Request-URI, method, headers, session case, SDP); a matching request goes to the AS with an original dialog identifier and P-Served-User, and on to the next one when it comes back. An AS that stays silent or fails before ringing is passed by unless its default handling ends the session. Groundwork for the IMS-GWF that sends Diameter Ro (voice step 4b).
+- **README badges aligned, with N28, Diameter Ro, reference points and network functions** ([ADR-0820](docs/decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md)). One centered table with a labelled row per group. The charging badge names N28 and Diameter Ro. New counted badges show the reference points N0-N100 (built and one side, of 84) and the network functions. The counts are refreshed.
 - **Diameter Ro at the CHF for IMS voice** ([ADR-0839](docs/decisions/ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md)). A CCR with Service-Context-Id `32260@3gpp.org` is rated as protocol Ro in seconds (CC-Time), its IMS-Information goes into the CDR as IMSChargingInformation, the CCR-T settles on every second and octet the session reported (fixing Gy as well), and a rating group the balance cannot cover gets Result-Code 4012. Fixed: the CHF aborted on every time grant (per-minute prices).
 - **UPF: a single service data flow can be removed** ([ADR-0837](docs/decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md)). Remove PDR, URR and QER take
   the rules of one call's voice flow away, and the response reports its final usage. A Remove QER no longer deletes
@@ -125,6 +126,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
+  TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload
+  control. Every NF answered a handler's `PoolExhaustedError` with 503 SYSTEM_FAILURE.
 - **CHF: CDRs survive a Doris outage** ([ADR-0829](docs/decisions/ADR-0829-cdrs-survive-a-doris-outage.md)): after a
   Doris restart every CDR was lost until the CHF was restarted. They are now held in memory (new
   `config/chf.json` key `cdr_outage_buffer_rows`, default 200,000) and stored when Doris is back.
