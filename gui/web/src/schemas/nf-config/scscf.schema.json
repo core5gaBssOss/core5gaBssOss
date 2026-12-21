@@ -110,10 +110,18 @@
     "max_reg_event_subscriptions_per_user": {
       "type": "integer",
       "x-cpp-type": "std::size_t"
+    },
+    "as_answer_timeout_ms": {
+      "type": "integer",
+      "x-cpp-type": "std::int64_t"
+    },
+    "shared_ifc_sets": {
+      "type": "array"
     }
   },
   "required": [
     "advertised_ipv4",
+    "as_answer_timeout_ms",
     "home_network",
     "hss_base_url",
     "max_dialogs",
@@ -142,6 +150,7 @@
   "x-review": [
     "oauth2_required: present in the file but no source line visibly reads it",
     "sip_trusted_networks: present in the file but no source line visibly reads it",
-    "icscfs: present in the file but no source line visibly reads it"
+    "icscfs: present in the file but no source line visibly reads it",
+    "shared_ifc_sets: empty array, item type unknown"
   ]
 }

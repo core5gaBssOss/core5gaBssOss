@@ -28,6 +28,8 @@ const resip::ExtensionHeader kRelayedCharge("Relayed-Charge");
 const resip::ExtensionParameter kReselection("scscf-reselection"); // of the I-CSCF
 
 constexpr auto kAfterRelease = 64s; // requests on a released dialog get 481 that long
+constexpr auto kOdiLife = 185s;     // an AS may send the request back within Timer C
+const std::string kOdiPrefix = "odi-";
 
 std::string text(const resip::Data& data) {
     return {data.data(), data.size()};
@@ -117,16 +119,7 @@ void Calls::request(Message message) {
         }
         refusal = ims_sip::check_hop(m);
         if (refusal == 0) {
-            way.send = [this](Message out) { sip_.send(std::move(out)); };
-            way.respond = [this](Message out) { sip_.send(std::move(out)); };
-            way.cancel = [this](const resip::Data& branch, const resip::Tokens* reasons) {
-                sip_.cancel(branch, reasons);
-            };
-            way.answered = [this, method = text(m.methodStr())](int code) {
-                if (answered_) {
-                    answered_(method, code);
-                }
-            };
+            way = make_way(m);
             refusal = route(m, way);
         }
     } catch (const resip::BaseException& error) {
@@ -144,6 +137,21 @@ void Calls::request(Message message) {
     if (!relay_.forward(std::move(message), std::move(way))) {
         refuse(received, 503);
     }
+}
+
+Calls::Way Calls::make_way(const resip::SipMessage& m) {
+    Way way;
+    way.send = [this](Message out) { sip_.send(std::move(out)); };
+    way.respond = [this](Message out) { sip_.send(std::move(out)); };
+    way.cancel = [this](const resip::Data& branch, const resip::Tokens* reasons) {
+        sip_.cancel(branch, reasons);
+    };
+    way.answered = [this, method = text(m.methodStr())](int code) {
+        if (answered_) {
+            answered_(method, code);
+        }
+    };
+    return way;
 }
 
 bool Calls::response(const resip::SipMessage& response) {
@@ -165,7 +173,15 @@ int Calls::route(resip::SipMessage& m, Way& way) {
     if (m.method() == resip::ACK || m.method() == resip::BYE) {
         return 481;
     }
-    if (makes_dialog(m) && dialogs_.size() >= config_.max_dialogs) {
+    if (user && user->starts_with(kOdiPrefix)) { // 5.4.3.2 step 3, 5.4.3.3 step 2: back from an AS
+        if (const auto found = odis_.find(*user); found != odis_.end()) {
+            found->second.returned = true;
+            return next_step(m, *user, way);
+        }
+        return 481; // too late: the walk through the iFCs is over
+    }
+    if ((makes_dialog(m) && dialogs_.size() >= config_.max_dialogs) ||
+        odis_.size() >= config_.max_dialogs) {
         return 503;
     }
     return user && user->starts_with("orig-") ? originating(m, *user, way) : terminating(m, way);
@@ -225,7 +241,123 @@ int Calls::originating(resip::SipMessage& m, const std::string& route_user, Way&
         return 403;
     }
 
-    // Steps 10 to 11: every user this network knows is found by the I-CSCF.
+    add_sip_identity(m); // step 9
+    const auto received = vector_of(m);
+    Odi odi{.originating = true,
+            .impu = impu,
+            .binding = std::move(*binding),
+            .icid = received.icid,
+            .orig_ioi = received.orig_ioi};
+    return next_step(m, start_odi(std::move(odi)), way);
+}
+
+// The ordered list of iFCs of the served user (step 3), kept under a new original dialog
+// identifier.
+std::string Calls::start_odi(Odi odi) {
+    for (const auto& service : odi.binding.profile.services) {
+        if (std::ranges::find(service.identities, odi.impu) != service.identities.end()) {
+            odi.ifcs = ordered_ifcs(service.ifcs, service.shared_ifc_sets, config_.shared_ifc_sets);
+            break;
+        }
+    }
+    odi.expires = now_() + kOdiLife;
+    auto token = kOdiPrefix + sbi_core::generate_uuid_v4();
+    odis_.emplace(token, std::move(odi));
+    return token;
+}
+
+// 5.4.3.2 step 5, 5.4.3.3 step 4: the next AS whose filter criteria match, or on to the user.
+int Calls::next_step(resip::SipMessage& m, const std::string& token, Way& way) {
+    auto& odi = odis_.at(token);
+    const auto& session_case = odi.originating ? sbi_gen::RequestDirection::ORIGINATING_REGISTERED
+                                               : sbi_gen::RequestDirection::TERMINATING_REGISTERED;
+    while (odi.next < odi.ifcs.size()) {
+        const auto ifc = odi.ifcs[odi.next++];
+        if (matches(ifc.trigger, m, session_case)) {
+            return to_as(m, token, ifc, way);
+        }
+    }
+    m.remove(kServedUser); // 14A
+    if (odi.originating) {
+        return to_icscf(m, odi, way);
+    }
+    // An AS that changed the Request-URI sent the call elsewhere (disclosed: no ORIGINATING_CDIV).
+    const auto impu = ims_sip::public_identity(m.header(resip::h_RequestLine).uri());
+    return impu == odi.impu ? to_contact(m, odi, way) : to_icscf(m, odi, way);
+}
+
+// Step 5 a to d (5.4.3.2), step 4 (5.4.3.3): over ISC, with the identifier in our Route entry.
+int Calls::to_as(resip::SipMessage& m,
+                 const std::string& token,
+                 const sbi_gen::Ifc& ifc,
+                 Way& way) {
+    const auto& odi = odis_.at(token);
+    resip::Uri as;
+    try {
+        as = resip::Uri(resip::Data(ifc.appServer.asUri));
+    } catch (const resip::BaseException&) {
+        spdlog::warn("scscf: the AS URI {} of an iFC is not a SIP URI", ifc.appServer.asUri);
+        return 500;
+    }
+    m.remove(resip::h_Routes);
+    m.header(resip::h_Routes).push_back(resip::NameAddr(as));
+    resip::NameAddr back{resip::Uri(resip::Data(config_.route_uri))};
+    back.uri().user() = resip::Data(token);
+    back.uri().param(resip::p_lr);
+    m.header(resip::h_Routes).push_back(back);
+    m.remove(kServedUser); // RFC 5502 with the RFC 8498 parameters, as operator policy asks
+    m.header(kServedUser)
+        .push_back(resip::StringCategory(
+            resip::Data("<" + odi.impu + ">;sescase=" + (odi.originating ? "orig" : "term") +
+                        ";regstate=reg")));
+    set_vector(m, {.icid = odi.icid, .orig_ioi = config_.home_network}); // d: type 3
+    m.remove(resip::h_PAccessNetworkInfos);                              // step 14 (5.4.3.2)
+    m.remove(kPreferredService);
+    // The served user's own leg is the one towards its UE: the first on originating, the last on
+    // terminating.
+    const auto record_token = record(m, odi.binding, odi.impu, !odi.originating || odi.returned);
+    const auto routes = record_token ? m.header(resip::h_RecordRoutes).size() : 0;
+    way.edit = [this, record_token, routes, token](resip::SipMessage& response) {
+        if (const auto it = odis_.find(token); it != odis_.end()) {
+            edit_answer(response, record_token, routes, it->second);
+        } else if (record_token) {
+            ims_sip::set_own_route(response, routes, own_route(*record_token));
+        }
+    };
+    if (record_token) {
+        way.answered = [this, record_token = *record_token, count = way.answered](int code) {
+            if (code >= 300) {
+                dialogs_.erase(record_token);
+            }
+            count(code);
+        };
+    }
+    way.answer_within = config_.as_answer_within;
+    // The default handling (sessionContinue): absent counts as SESSION_CONTINUED.
+    if (ifc.appServer.sessionContinue.value_or(true)) {
+        way.fail_over =
+            [this, token, record_token](resip::SipMessage& request) -> std::optional<Way> {
+            const auto it = odis_.find(token);
+            if (it == odis_.end() || it->second.returned) {
+                return std::nullopt; // the request came back: what fails now is further on
+            }
+            spdlog::info("scscf: an AS did not answer or failed; its default handling goes on");
+            if (record_token) {
+                request.header(resip::h_RecordRoutes).pop_front();
+                dialogs_.erase(*record_token);
+            }
+            auto next = make_way(request);
+            if (next_step(request, token, next) != 0) {
+                return std::nullopt;
+            }
+            return next;
+        };
+    }
+    return 0;
+}
+
+// Steps 7 and 10 to 16 of 5.4.3.2: every user this network knows is found by the I-CSCF.
+int Calls::to_icscf(resip::SipMessage& m, const Odi& odi, Way& way) {
     auto& target = m.header(resip::h_RequestLine).uri();
     const auto scheme = text(target.scheme());
     if (scheme == "tel") {
@@ -238,16 +370,17 @@ int Calls::originating(resip::SipMessage& m, const std::string& route_user, Way&
         return 404;
     }
 
-    const auto received = vector_of(m);
-    set_vector(m, {.icid = received.icid, .orig_ioi = config_.home_network}); // type 2
+    set_vector(m, {.icid = odi.icid, .orig_ioi = config_.home_network}); // type 2
     m.remove(kServedUser);
     m.remove(resip::h_PAccessNetworkInfos); // step 14
     m.remove(kPreferredService);
     m.remove(kRelayedCharge);
     m.remove(resip::h_Routes);
-    add_sip_identity(m); // step 9
-    const auto token = record(m, *binding, impu);
+    // Back from an AS on the originating side, or sent on by one on the terminating side: the
+    // user's own leg is elsewhere.
+    const auto token = record(m, odi.binding, odi.impu, odi.returned || !odi.originating);
     const auto routes = token ? m.header(resip::h_RecordRoutes).size() : 0;
+    const Vector received{.icid = odi.icid, .orig_ioi = odi.orig_ioi};
 
     const auto index = next_icscf_;
     way.send = [this, next = icscfs_[index % icscfs_.size()]](Message out) {
@@ -293,19 +426,32 @@ int Calls::terminating(resip::SipMessage& m, Way& way) {
                             [&](const auto& id) { return id.uri == impu && id.barred; })) {
         return 404;
     }
+    m.remove(kUserDatabase);
     const auto received = vector_of(m);
-    set_vector(m, {.icid = received.icid, .orig_ioi = config_.home_network}); // step 7: type 1
-    m.remove(kServedUser);                                                    // step 13A
+    Odi odi{.originating = false,
+            .impu = impu,
+            .binding = std::move(*binding),
+            .icid = received.icid,
+            .orig_ioi = received.orig_ioi};
+    return next_step(m, start_odi(std::move(odi)), way);
+}
+
+// 5.4.3.3 steps 7 to 13: to the served user's contact, over the Path of its registration.
+int Calls::to_contact(resip::SipMessage& m, const Odi& odi, Way& way) {
+    auto& target = m.header(resip::h_RequestLine).uri();
+    set_vector(m, {.icid = odi.icid, .orig_ioi = config_.home_network}); // step 7: type 1
+    m.remove(kServedUser);                                               // step 13A
     m.remove(kUserDatabase);
     m.remove(kRelayedCharge);
     m.header(resip::h_PCalledPartyId) = resip::NameAddr(target); // step 10 c
-    target = binding->contact.uri();
+    target = odi.binding.contact.uri();
     m.remove(resip::h_Routes);
-    for (const auto& hop : binding->path) {
+    for (const auto& hop : odi.binding.path) {
         m.header(resip::h_Routes).push_back(hop);
     }
-    const auto token = record(m, *binding, impu);
+    const auto token = record(m, odi.binding, odi.impu, false);
     const auto routes = token ? m.header(resip::h_RecordRoutes).size() : 0;
+    const Vector received{.icid = odi.icid, .orig_ioi = odi.orig_ioi};
     way.edit = [this, token, routes, received](resip::SipMessage& response) {
         auto& status = response.header(resip::h_StatusLine);
         if (status.statusCode() == 404 || status.statusCode() == 408 ||
@@ -334,6 +480,23 @@ int Calls::terminating(resip::SipMessage& m, Way& way) {
     return 0;
 }
 
+// An answer from an AS on its way back: the charging vector and our Record-Route entry.
+void Calls::edit_answer(resip::SipMessage& response,
+                        const std::optional<std::string>& token,
+                        std::size_t routes,
+                        const Odi& odi) {
+    if (odi.originating) {
+        set_vector(response, {.icid = odi.icid, .orig_ioi = odi.orig_ioi}, config_.home_network);
+    }
+    response.remove(kRelayedCharge);
+    if (token) {
+        ims_sip::set_own_route(response, routes, own_route(*token));
+        if (const auto it = dialogs_.find(*token); it != dialogs_.end()) {
+            it->second.dialog.answered(response);
+        }
+    }
+}
+
 // The contact of a registered user to use, among those of every private identity that has it.
 std::optional<Binding> Calls::contact_of(const std::string& impu) const {
     std::optional<Binding> best;
@@ -356,7 +519,7 @@ std::optional<Binding> Calls::contact_of(const std::string& impu) const {
 
 // Steps 13 and 16 (5.4.3.2), 11 and 13 (5.4.3.3). nullopt if the request makes no dialog.
 std::optional<std::string>
-Calls::record(resip::SipMessage& m, const Binding& binding, const std::string& impu) {
+Calls::record(resip::SipMessage& m, const Binding& binding, const std::string& impu, bool as_leg) {
     if (!makes_dialog(m)) {
         return std::nullopt;
     }
@@ -368,7 +531,8 @@ Calls::record(resip::SipMessage& m, const Binding& binding, const std::string& i
                            .contact_id = binding.contact_id,
                            .impu = impu,
                            .call = m.method() == resip::INVITE,
-                           .released = std::nullopt});
+                           .released = std::nullopt,
+                           .as_leg = as_leg});
     return token;
 }
 
@@ -424,7 +588,7 @@ std::size_t Calls::changed(const Change& change) {
     };
     std::vector<std::string> over; // ending a call that is being set up changes dialogs_
     for (const auto& [token, entry] : dialogs_) {
-        if (entry.impi == change.impi && !entry.released &&
+        if (entry.impi == change.impi && !entry.released && !entry.as_leg &&
             std::ranges::any_of(change.ended,
                                 [&](const auto& ended) { return has(ended.first, entry); }) &&
             std::ranges::none_of(left, [&](const Binding& set) { return has(set, entry); })) {
@@ -464,6 +628,7 @@ void Calls::tick() {
     std::erase_if(dialogs_, [&](const auto& item) {
         return item.second.released && *item.second.released + kAfterRelease <= now;
     });
+    std::erase_if(odis_, [&](const auto& item) { return item.second.expires <= now; });
 }
 
 } // namespace scscf

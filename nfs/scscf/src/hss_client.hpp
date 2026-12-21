@@ -13,6 +13,7 @@
 #include <tl/expected.hpp>
 #include <vector>
 
+#include "TS29562_Nhss_imsSDM.hpp"
 #include "ims_sip/digest_aka.hpp"
 
 namespace scscf {
@@ -31,12 +32,21 @@ struct PublicIdentity {
     bool barred = false;
 };
 
+// One service profile: its identities and the initial filter criteria they share (TS 29.562
+// ImsServiceProfile.ifcs: the user's own iFCs and/or the numbers of shared iFC sets).
+struct ServiceProfile {
+    std::vector<std::string> identities;
+    std::vector<sbi_gen::Ifc> ifcs;
+    std::vector<std::int64_t> shared_ifc_sets;
+};
+
 struct Profile {
     // The implicit registration set, in the HSS's order: the first one not barred is the default
     // public user identity (TS 24.229 5.4.1.2.2F b).
     std::vector<PublicIdentity> identities;
     std::string ecf; // event charging function name; empty if not subscribed
     std::string ccf; // charging collection function name; empty if not subscribed
+    std::vector<ServiceProfile> services;
 };
 
 struct HssError {

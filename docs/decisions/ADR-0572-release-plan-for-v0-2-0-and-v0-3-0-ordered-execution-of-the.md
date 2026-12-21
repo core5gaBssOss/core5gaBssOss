@@ -465,6 +465,7 @@ Update 2026-12-20: ADR-0837, second part -- the SMF ends the flow of a removed P
 Update 2026-12-20: ADR-0837, third part -- the PCF changes and removes a call's PCC rules with its AF session. The P-CSCF's N5 client is next.
 Update 2026-12-21: ADR-0838 -- the P-CSCF asks the PCF for the QoS of each call over N5 and releases a call that loses it: step 2 of voice (QoS for calls). Next: voice charging (step 3).
 
+Update 2026-12-21: ADR-0840 (voice step 4b, first part): the S-CSCF runs initial filter criteria and routes over ISC to application servers, with the default handling of TS 24.229. The IMS-GWF that sends Diameter Ro is the second part; the user decided it reports Node-Functionality AS (6), since TS 32.299 7.2.113 has no IMS-GWF value. Not in the v0.3.3 TESTMASTER run.
 Update 2026-12-21: ADR-0839 (voice step 4a, Diameter Ro at the CHF): CC-Time units, IMS-Information into the CDR, settlement on all reported usage (also fixes Gy), MSCC 4012 on no balance, and a fix for a CHF abort on every time grant (affects per-minute voice on Nchf too). The IMS node that sends Ro (IMS-GWF, step 4b) is next. Not in the v0.3.3 TESTMASTER run.
 Update 2026-12-18: per-minute voice bundles (user-approved 2026-12-14, option b): UPF duration measurement and SMF usedUnitContainer.time, ADR-0806, open PR stacked on #223 (ADR-0803). Not in the v0.3.3 TESTMASTER run (8c6da321); targets the next release run.
 

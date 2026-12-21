@@ -10,7 +10,9 @@
 // HSS's DeregistrationNotification callback. The S-CSCF registers with the NRF as NFType SCSCF.
 //
 // DISCLOSED, not hidden (registrar.hpp and reg_event.hpp have their own lists):
-//   * Calls: every request other than REGISTER and SUBSCRIBE is answered 405 for now.
+//   * Calls (calls.hpp, ADR-0835) and application servers over ISC with the user's initial filter
+//     criteria (filter_criteria.hpp, ADR-0840) have their own lists. The shared iFC sets the HSS
+//     names by number are this S-CSCF's configuration (`shared_ifc_sets`).
 //   * Mw runs without TLS or IPsec of its own: TS 33.210 protects it between networks. The
 //     "integrity-protected" parameter is believed from the addresses of `sip_trusted_networks`
 //     only; anything else is refused with 403.
@@ -131,6 +133,15 @@ ims_sip::TrustedNetworks sip_trusted_networks(const json& config) {
     } catch (const std::invalid_argument& error) {
         nf_config::fatal(std::string("scscf: sip_trusted_networks: ") + error.what());
     }
+}
+
+// `shared_ifc_sets`: [{"id": <CscfFilterSetId>, "ifcs": [<TS 29.562 Ifc>, ...]}, ...]
+scscf::SharedIfcSets shared_ifc_sets(const json& config) {
+    scscf::SharedIfcSets out;
+    for (const auto& set : config.value("shared_ifc_sets", json::array())) {
+        out[set.at("id").get<std::int64_t>()] = set.at("ifcs").get<std::vector<sbi_gen::Ifc>>();
+    }
+    return out;
 }
 
 std::vector<std::string> sip_uris(const json& config, const char* key) {
@@ -256,7 +267,10 @@ int main() {
         .home_network = registrar_config.home_network,
         .icscfs = sip_uris(config, "icscfs"),
         .max_transactions = nf_config::require<std::size_t>(config, "sip_max_transactions"),
-        .max_dialogs = nf_config::require<std::size_t>(config, "max_dialogs")};
+        .max_dialogs = nf_config::require<std::size_t>(config, "max_dialogs"),
+        .shared_ifc_sets = shared_ifc_sets(config),
+        .as_answer_within = std::chrono::milliseconds(
+            nf_config::require<std::int64_t>(config, "as_answer_timeout_ms"))};
     EndpointSender sender([&]() -> ims_sip::Endpoint& {
         endpoint_ready.wait();
         return *endpoint;
