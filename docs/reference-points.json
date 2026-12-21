@@ -458,7 +458,7 @@
    "protocol": "Nchf_SpendingLimitControl",
    "spec": "TS 29.594",
    "state": "built",
-   "note": "on main the status is set by the operator; following the subscriber's spending is PR #272 (ADR-0833)",
+   "note": "the status follows the subscriber's spending (ADR-0833)",
    "evidence": [
     {
      "in": "nfs/pcf/src/main.cpp",

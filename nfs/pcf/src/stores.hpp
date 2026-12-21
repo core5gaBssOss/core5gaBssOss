@@ -98,8 +98,10 @@ public:
     struct Entry {
         std::string chf_subscription_id;
         std::string supi;
-        nlohmann::json last_status; // most recent real SpendingLimitStatus (initial subscribe
-                                    // response, updated by later statusNotification pushes)
+        nlohmann::json last_status;    // most recent real SpendingLimitStatus (initial subscribe
+                                       // response, updated by later statusNotification pushes)
+        nlohmann::json own_sess_rules; // ADR-0833: the session rules before any policy-counter
+                                       // action, given back when no action applies any more
     };
 
     void put(const std::string& sm_policy_id, Entry entry);

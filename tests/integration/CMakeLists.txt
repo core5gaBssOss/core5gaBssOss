@@ -847,6 +847,21 @@ target_compile_definitions(chf_no_balance_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
 )
 gtest_discover_tests(chf_no_balance_tests PROPERTIES TIMEOUT 120)
+# ADR-0833: policy counters that follow the subscriber's spending, CHF to PCF to SMF (N28, N7).
+# The counter logic is compiled directly; the other test runs nrf, chf and pcf.
+add_executable(spending_counter_tests test_policy_counter.cpp test_n28_spending_counters.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/policy_counter.cpp)
+target_include_directories(spending_counter_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(spending_counter_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(spending_counter_tests nrf chf pcf)
+target_compile_definitions(spending_counter_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+)
+gtest_discover_tests(spending_counter_tests PROPERTIES TIMEOUT 120)
 # ADR-0798: the NEF's UUAA mapping between Nnef_Authentication (TS29256) and Naf_Authentication
 # (TS29255). Pure logic, no ports.
 add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/uav_auth.cpp)
@@ -910,3 +925,22 @@ target_compile_definitions(icscf_integration_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(icscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0831: the P-CSCF (TS 24.229 5.2.2, TS 33.203 7). pcscf_register_tests has no processes and no
+# kernel; pcscf_integration_tests runs nrf + hss + scscf + icscf + pcscf with ipsec "off", and
+# run_pcscf_ipsec.sh runs the same test with the kernel's IPsec between two containers.
+add_executable(pcscf_register_tests test_pcscf_register.cpp)
+target_link_libraries(pcscf_register_tests PRIVATE pcscf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
+
+add_executable(pcscf_integration_tests test_pcscf.cpp)
+target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core GTest::gtest GTest::gtest_main)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf)
+target_compile_definitions(pcscf_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    SCSCF_PATH="$<TARGET_FILE:scscf>"
+    ICSCF_PATH="$<TARGET_FILE:icscf>"
+    PCSCF_PATH="$<TARGET_FILE:pcscf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
+gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)
