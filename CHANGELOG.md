@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **README badges aligned, with N28, Diameter Ro, reference points and network functions** ([ADR-0820](docs/decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md)). One centered table with a labelled row per group. The charging badge names N28 and Diameter Ro. New counted badges show the reference points N0-N100 (built and one side, of 84) and the network functions. The counts are refreshed.
 - **Diameter Ro at the CHF for IMS voice** ([ADR-0839](docs/decisions/ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md)). A CCR with Service-Context-Id `32260@3gpp.org` is rated as protocol Ro in seconds (CC-Time), its IMS-Information goes into the CDR as IMSChargingInformation, the CCR-T settles on every second and octet the session reported (fixing Gy as well), and a rating group the balance cannot cover gets Result-Code 4012. Fixed: the CHF aborted on every time grant (per-minute prices).
 - **UPF: a single service data flow can be removed** ([ADR-0837](docs/decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md)). Remove PDR, URR and QER take
   the rules of one call's voice flow away, and the response reports its final usage. A Remove QER no longer deletes
