@@ -51,7 +51,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N36 | PCF ↔ UDR | Nudr_DataRepository · policy | TS 29.504 / 29.519 | ✅ Both sides built |  |  |
 | N37 | NEF ↔ UDR | Nudr_DataRepository · application | TS 29.504 / 29.519 | ✅ Both sides built |  |  |
 | N38 | I/V-SMF ↔ I/V-SMF | Nsmf_PDUSession · peer relocation | TS 29.502 / 23.502 | 🕒 Already in Pipeline | no I-SMF or V-SMF | 8 (the remaining reference points) |
-| N40 | SMF ↔ CHF | Nchf_ConvergedCharging | TS 32.291 / 32.255 | ✅ Both sides built |  |  |
+| N40 | SMF ↔ CHF | Nchf_ConvergedCharging | TS 32.291 / 32.255 | ✅ Both sides built | usage in octets and, for per-minute voice, seconds (usedUnitContainer.time, ADR-0806) |  |
 | N41 | AMF ↔ H-CHF | Nchf · home charging | TS 32.291 / 32.256 | ⚠️ One side only | the CHF accepts it; the AMF never charges | 7 (missing callers) |
 | N42 | AMF ↔ V-CHF | Nchf · visited charging | TS 32.291 / 32.256 | ⚠️ One side only | the CHF accepts it; the AMF never charges | 7 (missing callers) |
 | N43 | PCF ↔ PCF | Npcf_UEPolicyControl / PolicyAuthorization | TS 29.525 / 29.514 | 🕒 Already in Pipeline | one PCF serves both roles | 8 (the remaining reference points) |

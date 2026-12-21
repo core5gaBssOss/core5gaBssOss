@@ -466,3 +466,5 @@ Update 2026-12-20: ADR-0837, third part -- the PCF changes and removes a call's 
 Update 2026-12-21: ADR-0838 -- the P-CSCF asks the PCF for the QoS of each call over N5 and releases a call that loses it: step 2 of voice (QoS for calls). Next: voice charging (step 3).
 
 Update 2026-12-18: per-minute voice bundles (user-approved 2026-12-14, option b): UPF duration measurement and SMF usedUnitContainer.time, ADR-0806, open PR stacked on #223 (ADR-0803). Not in the v0.3.3 TESTMASTER run (8c6da321); targets the next release run.
+
+Update 2026-12-21: ADR-0806 (voice step 3, per-minute charging) rebuilt on main as feat/voice-duration, replacing #232: duration measurement in the UPF and usedUnitContainer.time from the SMF, now also for a call whose flow ends before its session (ADR-0837) and with the no-grant re-arm of ADR-0826. Not in the v0.3.3 TESTMASTER run; targets the next release run.
