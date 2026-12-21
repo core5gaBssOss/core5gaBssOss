@@ -147,4 +147,5 @@ OCS/CHF. The user decided (2026-12-21) that it reports itself as an AS.
   - the IMS-GWF registered (HTTP 201), and its Diameter connection came up;
   - a raw INVITE got 100 Trying, then a CCR-I with `SUPI=imsi-999700000000101` taken from the HSS;
   - with no price configured for rating group 2, it ended in 403 Forbidden.
+- `pcscf_integration_tests`: 7 passed. These call tests start the real S-CSCF, and since the lab's shared set 1 sends originating INVITEs through the IMS-GWF, which they do not run, CI failed PcscfCall.TwoPhonesCallEachOther and PcscfCall.ACallGetsItsQosFlowsAndIsReleasedWithThePduSession (the callee never got the INVITE). The test now starts the S-CSCF with `shared_ifc_sets: []`; the lab and Helm configs keep set 1.
 - A full ctest was not run.
