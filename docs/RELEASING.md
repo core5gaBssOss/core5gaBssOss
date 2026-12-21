@@ -39,3 +39,17 @@ Releases are cut by the maintainer (ADR-0467, ADR-0509).
 
 v0.1.0, the first release, was published this way on 2026-10-31 (version 0.1.0 was already set in
 `CMakeLists.txt` and `vcpkg.json`, so it needed only the date in `CHANGELOG.md`, then steps 2 and 3).
+
+## Qualification run (added 2026-12-19)
+
+Every release from v0.3.0 is also qualified by one end-to-end run on a single machine, through the
+real core and charging path with UERANSIM traffic (ADR-0744; at least two network slices from the
+release after ADR-0751). The README section "End-to-end scale test — every release" carries each
+run's figures and disclosures. A run takes days, so a release may be tagged and published before
+its run ends: v0.3.3 was published on 2026-12-18 with a "qualification in progress" note, and its
+results are appended to the release notes and the README when the run completes. A run keeps the
+tagged build unchanged; fixes found during it ship in the next release.
+
+A run also tests IMS calls, 4G, 3G and 2G voice and SMS as soon as a release contains them
+([ADR-0836](decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md), which lists what each needs and what
+the run must show). What a release does not contain is listed in the results as not tested.

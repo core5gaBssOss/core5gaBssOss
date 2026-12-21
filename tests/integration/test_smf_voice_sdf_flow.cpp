@@ -6,6 +6,8 @@
 // CHOOSE ID F-TEID as PDR 1 per 8.2.3) and its QER (ID 10, the flow's QFI, gate open). With no
 // CHF reachable no rating group is granted, so no URR 10 and the voice QER's gate is closed (online
 // charging fails closed) -- the granted case is covered by test_smf_pcc_flows (conformance).
+//
+// ADR-0837: and the flow going away again (TS 23.502 4.3.3.2 from step 1b), with a scripted CHF.
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -41,6 +43,8 @@ using namespace std::chrono_literals;
 
 constexpr std::uint32_t kUlTeid = 0x00001234;
 constexpr std::uint64_t kUpSeid = 0x5500000000000001ULL;
+constexpr std::uint64_t kEndedFlowOctets = 48'000;
+constexpr std::uint32_t kEndedFlowSeconds = 95; // ADR-0806: the call lasted 95 s
 
 class IoContextThread {
 public:
@@ -233,11 +237,45 @@ private:
                         modifications_.push_back(ie_bytes);
                         cp_seid = cp_seid_.value_or(0);
                     }
+                    auto ies = accepted;
+                    const auto ies_in = pfcp_core::decode_ies(ie_bytes);
+                    for (const auto& ie : ies_in.value_or(std::vector<pfcp_core::Ie>{})) {
+                        if (ie.type != static_cast<std::uint16_t>(pfcp_core::IeType::RemoveUrr)) {
+                            continue;
+                        }
+                        // TS 29.244 7.5.5.2: the removed URR's last usage. A Remove URR holds the
+                        // URR ID IE, which the report repeats.
+                        auto report = ie.value;
+                        pfcp_core::encode_ie(report,
+                                             static_cast<std::uint16_t>(pfcp_core::IeType::UrSeqn),
+                                             pfcp_core::encode_ur_seqn(4));
+                        pfcp_core::encode_ie(
+                            report,
+                            static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
+                            pfcp_core::encode_volume_total(kEndedFlowOctets));
+                        // ADR-0806: the call's seconds, from a URR that measures duration.
+                        pfcp_core::encode_ie(
+                            report,
+                            static_cast<std::uint16_t>(pfcp_core::IeType::DurationMeasurement),
+                            pfcp_core::encode_seconds(kEndedFlowSeconds));
+                        pfcp_core::encode_ie(ies,
+                                             static_cast<std::uint16_t>(
+                                                 pfcp_core::IeType::UsageReportSessionModification),
+                                             report);
+                    }
                     reply(sender,
                           *header,
                           pfcp_core::MessageType::SessionModificationResponse,
-                          accepted,
+                          ies,
                           cp_seid);
+                    break;
+                }
+                case pfcp_core::MessageType::SessionDeletionRequest: {
+                    reply(sender,
+                          *header,
+                          pfcp_core::MessageType::SessionDeletionResponse,
+                          accepted,
+                          cp_seid().value_or(0));
                     break;
                 }
                 case pfcp_core::MessageType::SessionReportResponse: {
@@ -341,6 +379,53 @@ static const pfcp_core::Ie* child(const std::vector<pfcp_core::Ie>& ies, pfcp_co
     return pfcp_core::find_ie(ies, static_cast<std::uint16_t>(type));
 }
 
+// An "ims" PDU session through the SMF's own API, retried until the scripted UPF got an N4 session.
+// Returns the smContextRef, empty when none came about.
+static std::string
+create_ims_session(sbi_core::http2::Client& client, const std::string& token, ScriptedUpf& upf) {
+    std::string location;
+    bool created = false;
+    for (int attempt = 0; attempt < 60 && !created; ++attempt) {
+        const auto pdu_session_id = 6;
+        sbi_core::multipart::Part json_part;
+        json_part.content_type = "application/json";
+        json_part.body =
+            json{
+                {"servingNfId", "00000000-0000-4000-8000-0000000000aa"},
+                {"servingNetwork", json{{"mcc", "999"}, {"mnc", "70"}}},
+                {"anType", "3GPP_ACCESS"},
+                {"smContextStatusUri", "https://example.com/sm-status"},
+                {"supi", "imsi-999700000000661"},
+                {"pduSessionId", pdu_session_id},
+                {"dnn", "ims"},
+                {"sNssai", json{{"sst", 1}}},
+                {"n1SmMsg", json{{"contentId", "n1SmMsg"}}},
+            }
+                .dump();
+        sbi_core::multipart::Part n1_part;
+        n1_part.content_type = "application/vnd.3gpp.5gnas";
+        n1_part.content_id = "n1SmMsg";
+        const std::vector<std::uint8_t> establishment_request{
+            0x2E, static_cast<std::uint8_t>(pdu_session_id), 0x01, 0xC1};
+        n1_part.body.assign(establishment_request.begin(), establishment_request.end());
+        const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
+        sbi_core::http2::ClientRequest create;
+        create.method = "POST";
+        create.url = "https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts";
+        create.headers.emplace("content-type", encoded.content_type_header);
+        create.headers.emplace("authorization", "Bearer " + token);
+        create.body = encoded.body;
+        const auto resp = client.send(create);
+        created = resp.has_value() && resp->status == 201 && !upf.establishments().empty();
+        if (!created) {
+            std::this_thread::sleep_for(250ms);
+        } else if (const auto it = resp->headers.find("location"); it != resp->headers.end()) {
+            location = it->second;
+        }
+    }
+    return location.substr(location.rfind('/') + 1);
+}
+
 TEST(SmfVoiceSdfFlow, ImsSessionCarriesTheVoicePccRuleAsAnSdfPdrAndQer) {
     boost::asio::io_context amf_ioc;
     sbi_core::http2::Server amf(amf_ioc, "127.0.0.1", 7778, test_tls());
@@ -390,44 +475,8 @@ TEST(SmfVoiceSdfFlow, ImsSessionCarriesTheVoicePccRuleAsAnSdfPdrAndQer) {
     const std::string token = fetch_smf_token();
     ASSERT_FALSE(token.empty());
 
-    bool created = false;
-    for (int attempt = 0; attempt < 60 && !created; ++attempt) {
-        const auto pdu_session_id = 6;
-        sbi_core::multipart::Part json_part;
-        json_part.content_type = "application/json";
-        json_part.body =
-            json{
-                {"servingNfId", "00000000-0000-4000-8000-0000000000aa"},
-                {"servingNetwork", json{{"mcc", "999"}, {"mnc", "70"}}},
-                {"anType", "3GPP_ACCESS"},
-                {"smContextStatusUri", "https://example.com/sm-status"},
-                {"supi", "imsi-999700000000661"},
-                {"pduSessionId", pdu_session_id},
-                {"dnn", "ims"},
-                {"sNssai", json{{"sst", 1}}},
-                {"n1SmMsg", json{{"contentId", "n1SmMsg"}}},
-            }
-                .dump();
-        sbi_core::multipart::Part n1_part;
-        n1_part.content_type = "application/vnd.3gpp.5gnas";
-        n1_part.content_id = "n1SmMsg";
-        const std::vector<std::uint8_t> establishment_request{
-            0x2E, static_cast<std::uint8_t>(pdu_session_id), 0x01, 0xC1};
-        n1_part.body.assign(establishment_request.begin(), establishment_request.end());
-        const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
-        sbi_core::http2::ClientRequest create;
-        create.method = "POST";
-        create.url = "https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts";
-        create.headers.emplace("content-type", encoded.content_type_header);
-        create.headers.emplace("authorization", "Bearer " + token);
-        create.body = encoded.body;
-        const auto resp = client.send(create);
-        created = resp.has_value() && resp->status == 201 && !upf.establishments().empty();
-        if (!created) {
-            std::this_thread::sleep_for(250ms);
-        }
-    }
-    ASSERT_TRUE(created) << "no ims PDU session got an N4 session from the scripted UPF";
+    ASSERT_FALSE(create_ims_session(client, token, upf).empty())
+        << "no ims PDU session got an N4 session from the scripted UPF";
 
     const auto request = pfcp_core::decode_ies(upf.establishments().back());
     ASSERT_TRUE(request.has_value());
@@ -483,4 +532,234 @@ TEST(SmfVoiceSdfFlow, ImsSessionCarriesTheVoicePccRuleAsAnSdfPdrAndQer) {
         }
     }
     EXPECT_TRUE(voice_qer) << "no Create QER 10 for the voice flow";
+}
+
+namespace {
+
+std::vector<std::uint8_t> hex(const std::string& text) {
+    std::vector<std::uint8_t> out;
+    for (std::size_t i = 0; i + 1 < text.size(); i += 2) {
+        out.push_back(static_cast<std::uint8_t>(std::stoi(text.substr(i, 2), nullptr, 16)));
+    }
+    return out;
+}
+
+// What the SMF sent to a scripted SBI peer, in order.
+template <typename T> class Received {
+public:
+    void add(T value) {
+        std::lock_guard lock(mutex_);
+        values_.push_back(std::move(value));
+    }
+    std::vector<T> all() {
+        std::lock_guard lock(mutex_);
+        return values_;
+    }
+
+private:
+    std::mutex mutex_;
+    std::vector<T> values_;
+};
+
+struct N1N2Transfer {
+    std::vector<std::uint8_t> n1;
+    std::vector<std::uint8_t> n2;
+};
+
+std::size_t removals(const std::vector<std::uint8_t>& message, pfcp_core::IeType type) {
+    const auto ies = pfcp_core::decode_ies(message);
+    return ies.has_value() ? grouped(*ies, type).size() : 0;
+}
+
+// Octets reported on rating group 2 in a ChargingDataRequest.
+std::optional<std::int64_t> voice_octets(const json& request) {
+    std::optional<std::int64_t> octets;
+    for (const auto& usage : request.value("multipleUnitUsage", json::array())) {
+        if (usage.at("ratingGroup") == 2) {
+            for (const auto& used : usage.value("usedUnitContainer", json::array())) {
+                octets = octets.value_or(0) + used.value("totalVolume", std::int64_t{0});
+            }
+        }
+    }
+    return octets;
+}
+
+// ADR-0806: seconds reported on rating group 2 (UsedUnitContainer.time).
+std::optional<std::int64_t> voice_seconds(const json& request) {
+    std::optional<std::int64_t> seconds;
+    for (const auto& usage : request.value("multipleUnitUsage", json::array())) {
+        if (usage.at("ratingGroup") == 2) {
+            for (const auto& used : usage.value("usedUnitContainer", json::array())) {
+                if (used.contains("time")) {
+                    seconds = seconds.value_or(0) + used.at("time").get<std::int64_t>();
+                }
+            }
+        }
+    }
+    return seconds;
+}
+
+} // namespace
+
+// The call's QoS flow ends with its PCC rule: off the UPF, off the UE and the AN, and its last
+// usage to the CHF, at once and again in the session's Release, which is what the CHF settles.
+TEST(SmfVoiceSdfFlow, ARemovedPccRuleTakesItsFlowOffTheUpfTheUeAndTheAnAndIsCharged) {
+    boost::asio::io_context amf_ioc;
+    sbi_core::http2::Server amf(amf_ioc, "127.0.0.1", 7778, test_tls());
+    Received<N1N2Transfer> transfers;
+    std::atomic<bool> ue_reachable{false};
+    amf.add_route(
+        "POST",
+        "/namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages",
+        [&](const sbi_core::http2::Request& req) {
+            const auto parts =
+                sbi_core::multipart::parse(req.headers.find("content-type")->second, req.body);
+            if (parts.has_value()) {
+                transfers.add(
+                    {part_bytes(*parts, "n1Message").value_or(std::vector<std::uint8_t>{}),
+                     part_bytes(*parts, "n2SmInfo").value_or(std::vector<std::uint8_t>{})});
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 200;
+            resp.headers.emplace("content-type", "application/json");
+            resp.body = json{{"cause",
+                              ue_reachable ? "N1_N2_TRANSFER_INITIATED" : "N1_MSG_NOT_TRANSFERRED"}}
+                            .dump();
+            return resp;
+        });
+    amf.start();
+    IoContextThread amf_thread(amf_ioc);
+
+    // Grants 1 MB on the session's rating group and on the voice one.
+    boost::asio::io_context chf_ioc;
+    sbi_core::http2::Server chf(chf_ioc, "127.0.0.1", 7784, test_tls());
+    Received<json> updates;
+    Received<json> releases;
+    const auto grants = [] {
+        json info = json::array();
+        for (const int rating_group : {1, 2}) {
+            info.push_back({{"ratingGroup", rating_group},
+                            {"resultCode", "SUCCESS"},
+                            {"grantedUnit", {{"totalVolume", 1'000'000}}}});
+        }
+        return json{{"invocationTimeStamp", "2026-12-20T00:00:00Z"},
+                    {"invocationSequenceNumber", 1},
+                    {"multipleUnitInformation", info}}
+            .dump();
+    };
+    const std::string charging_data = "/nchf-convergedcharging/v3/chargingdata";
+    chf.add_route("POST", charging_data, [&](const sbi_core::http2::Request&) {
+        sbi_core::http2::Response resp;
+        resp.status = 201;
+        resp.headers.emplace("content-type", "application/json");
+        resp.headers.emplace("location", "https://127.0.0.1:7784" + charging_data + "/voice-1");
+        resp.body = grants();
+        return resp;
+    });
+    chf.add_route(
+        "POST", charging_data + "/{ref}/update", [&](const sbi_core::http2::Request& req) {
+            updates.add(json::parse(req.body));
+            sbi_core::http2::Response resp;
+            resp.status = 200;
+            resp.headers.emplace("content-type", "application/json");
+            resp.body = grants();
+            return resp;
+        });
+    chf.add_route(
+        "POST", charging_data + "/{ref}/release", [&](const sbi_core::http2::Request& req) {
+            releases.add(json::parse(req.body));
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+    chf.start();
+    IoContextThread chf_thread(chf_ioc);
+
+    ScriptedUpf upf;
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
+    std::this_thread::sleep_for(200ms);
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000064f1", "AMF");
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000066f0", "UPF");
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000063f0", "CHF");
+    nf_test::SpawnedProcess pcf(PCF_PATH);
+    ASSERT_GT(pcf.pid(), 0) << "failed to fork pcf";
+    nf_test::SpawnedProcess smf(SMF_PATH);
+    ASSERT_GT(smf.pid(), 0) << "failed to fork smf";
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7783));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7779));
+
+    sbi_core::http2::Client client(test_tls());
+    const std::string token = fetch_smf_token();
+    ASSERT_FALSE(token.empty());
+    const auto ref = create_ims_session(client, token, upf);
+    ASSERT_FALSE(ref.empty()) << "no ims PDU session got an N4 session from the scripted UPF";
+    const auto context = "https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts/" + ref;
+    ASSERT_EQ(removals(upf.establishments().back(), pfcp_core::IeType::CreateUrr), 2U)
+        << "the CHF granted both rating groups, so the voice flow has its own URR";
+
+    const auto notify = [&](const json& decision) {
+        sbi_core::http2::ClientRequest request;
+        request.method = "POST";
+        request.url = context + "/pcf-notify/update";
+        request.headers.emplace("content-type", "application/json");
+        request.body = json{
+            {"resourceUri",
+             "https://127.0.0.1:7783/npcf-smpolicycontrol/v1/"
+             "sm-policies/1"},
+            {"smPolicyDecision",
+             decision}}.dump();
+        const auto resp = client.send(request);
+        return resp.has_value() ? resp->status : 0;
+    };
+    const json removed{{"pccRules", {{"ims-voice-media", nullptr}}}};
+
+    // The flow ends while the AMF cannot reach the UE.
+    const auto before = upf.modifications().size();
+    const auto told = transfers.all().size(); // the Establishment Accepts
+    ASSERT_EQ(notify(removed), 204);
+    const auto modifications = upf.modifications();
+    ASSERT_EQ(modifications.size(), before + 1);
+    EXPECT_EQ(removals(modifications.back(), pfcp_core::IeType::RemovePdr), 1U)
+        << "the uplink SDF PDR; the downlink one is only made with the first downlink FAR";
+    EXPECT_EQ(removals(modifications.back(), pfcp_core::IeType::RemoveQer), 1U);
+    EXPECT_EQ(removals(modifications.back(), pfcp_core::IeType::RemoveUrr), 1U);
+    ASSERT_TRUE(eventually([&] { return !updates.all().empty(); }));
+    const auto update = updates.all().front();
+    EXPECT_EQ(voice_octets(update), std::optional<std::int64_t>(kEndedFlowOctets)) << update;
+    EXPECT_EQ(voice_seconds(update), std::optional<std::int64_t>(kEndedFlowSeconds))
+        << "a per-minute call is charged up to its end (ADR-0806)";
+    EXPECT_EQ(update.at("multipleUnitUsage")[0].at("usedUnitContainer")[0].at("triggers")[0],
+              (json{{"triggerType", "FINAL"}, {"triggerCategory", "IMMEDIATE_REPORT"}}));
+    ASSERT_EQ(transfers.all().size(), told + 1);
+
+    // The next notification carries the release the UE and the AN missed (TS 23.502 4.3.3.2 1d),
+    // and nothing is removed from the UPF or charged a second time.
+    ue_reachable = true;
+    ASSERT_EQ(notify(removed), 204);
+    EXPECT_EQ(upf.modifications().size(), before + 1);
+    ASSERT_EQ(transfers.all().size(), told + 2);
+    const auto sent = transfers.all().back();
+    EXPECT_EQ(sent.n1, hex("2e0600cb7a000402000140790003014000"))
+        << "rule 2 and QFI 1 (5QI 1) deleted";
+    EXPECT_EQ(sent.n2, hex("00000100890003000280")) << "QFI 1 released, NAS normal release";
+    ASSERT_EQ(notify(removed), 204);
+    EXPECT_EQ(transfers.all().size(), told + 2) << "once told, nothing is left to send";
+    EXPECT_EQ(updates.all().size(), 1U);
+
+    // The PDU session ends: its Release has the ended call's octets too.
+    sbi_core::http2::ClientRequest release;
+    release.method = "POST";
+    release.url = context + "/release";
+    release.headers.emplace("content-type", "application/json");
+    release.headers.emplace("authorization", "Bearer " + token);
+    release.body = "{}";
+    const auto released = client.send(release);
+    ASSERT_TRUE(released.has_value());
+    EXPECT_EQ(released->status, 204);
+    ASSERT_TRUE(eventually([&] { return !releases.all().empty(); }));
+    EXPECT_EQ(voice_octets(releases.all().front()), std::optional<std::int64_t>(kEndedFlowOctets))
+        << releases.all().front();
+    EXPECT_EQ(voice_seconds(releases.all().front()), std::optional<std::int64_t>(kEndedFlowSeconds))
+        << releases.all().front();
 }

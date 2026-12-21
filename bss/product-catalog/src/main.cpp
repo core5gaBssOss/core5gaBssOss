@@ -51,6 +51,7 @@
 //   uncaught-exception 500s) are still ProblemDetails -- BSS SBI-03 PR 7.
 
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/io_context_pool.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/otel.hpp"
@@ -354,6 +355,11 @@ int main() {
     server.start();
     spdlog::info("product-catalog: listening on https://0.0.0.0:{} (TLS 1.3 + mTLS)", port);
     spdlog::info("product-catalog: Prometheus metrics at http://{}/metrics", metrics_bind_address);
-    ioc.run();
+    // ADR-0815: serve on sbi_core's worker pool (ADR-0239/0670), not one thread, as balance
+    // management does since ADR-0808. Safe to run in parallel: each handler leases its own
+    // PostgreSQL connection from the store's mutex-guarded nf_config::PgPool (db_pool_size, 16 in
+    // config/product-catalog.json), and the stores hold no other mutable state (base URL and pool).
+    // The rate limiter is mutex-guarded and the OpenTelemetry counters are thread-safe.
+    sbi_core::run_multi_threaded(ioc);
     return 0;
 }

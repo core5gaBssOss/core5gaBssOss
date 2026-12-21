@@ -21,6 +21,7 @@
   "cdr_event_bus_brokers": "",
   "cdr_event_bus_topic": "chf.cdr",
   "cdr_direct_insert": true,
+  "cdr_outage_buffer_rows": 200000,
   "cdr_event_bus_flush_timeout_ms": 10000,
   "ai_quota_sizing_enabled": false,
   "ai_quota_multiplier_min": 0.5,
@@ -32,6 +33,7 @@
   "rating_db_pool_size": 8,
   "catalog_snapshot_refresh_interval_seconds": 30,
   "usage_settlement_mode": "release_figure",
+  "policy_counters": [],
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

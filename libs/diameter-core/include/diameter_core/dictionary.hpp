@@ -139,6 +139,7 @@ constexpr std::uint32_t kUsedServiceUnit = 446;               // dict_dcca.c:118
 constexpr std::uint32_t kValidityTime = 448;                  // dict_dcca.c:906
 constexpr std::uint32_t kSubscriptionIdData = 444;            // dict_dcca.c:754 (UTF8String)
 constexpr std::uint32_t kSubscriptionIdType = 450;            // dict_dcca.c:774 (Enumerated)
+constexpr std::uint32_t kCcTime = 420; // dict_dcca.c:293 (Unsigned32, seconds; ADR-0839)
 
 // CC-Request-Type real enumerated values (RFC 4006 §8.7).
 namespace CcRequestType {
@@ -159,6 +160,24 @@ constexpr std::int32_t kEndUserSipUri = 2;
 constexpr std::int32_t kEndUserNai = 3;
 } // namespace SubscriptionIdType
 } // namespace Dcc
+
+// ADR-0839: Ro, the IMS use of the Credit-Control application (TS 32.299 V19.0.0, the copy in
+// specs/TS_32-299.pdf; IMS charging content in TS 32.260 V19.3.0, specs/3gpp/32260-j30.zip). Same
+// Auth-Application-Id 4 and the RFC 4006 AVPs above; the 3GPP AVPs below carry Vendor-Id 10415.
+// Each code is from the TS 32.299 AVP table (clause 7.2) and the clause cited.
+namespace Ro {
+constexpr std::uint32_t kVendorId = 10415;
+// 7.1.12: "32260@3gpp.org for IMS charging", the end of a Service-Context-Id of the form
+// "extensions".MNC.MCC."Release"."service-context"@"domain".
+inline constexpr const char* kImsServiceContext = "32260@3gpp.org";
+constexpr std::uint32_t kServiceInformation = 873;    // 7.2.192 (Grouped)
+constexpr std::uint32_t kImsInformation = 876;        // 7.2.77 (Grouped)
+constexpr std::uint32_t kRoleOfNode = 829;            // 7.2.177 (Enumerated)
+constexpr std::uint32_t kNodeFunctionality = 862;     // 7.2.113 (Enumerated)
+constexpr std::uint32_t kCallingPartyAddress = 831;   // 7.2.33 (UTF8String)
+constexpr std::uint32_t kCalledPartyAddress = 832;    // 7.2.32 (UTF8String)
+constexpr std::uint32_t kImsChargingIdentifier = 841; // 7.2.75 (UTF8String)
+} // namespace Ro
 
 // TS 29.219 Sy reference point (spending-limit reporting, PCRF<->OCS) -- P4.5/ADR-0059 Stage 4 (Sy
 // half). Real, primary spec text read directly from the user-provided ETSI TS 129 219 V19.0.0 PDF

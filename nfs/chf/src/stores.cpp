@@ -5,6 +5,8 @@
 #include <chrono>
 #include <thread>
 
+#include "spending_counters.hpp"
+
 namespace chf {
 
 namespace {
@@ -41,6 +43,12 @@ constexpr const char* kPolicyCounterConfigKeyPrefix = "chf:policycounter:";
 // mode, the default this ADR does not change).
 std::string spending_limit_key(const nf_config::RedisRouter& router, const std::string& id) {
     return "chf:sub:" + router.tag(id);
+}
+
+// ADR-0833: the ids of one subscriber's subscriptions.
+std::string spending_limit_index_key(const nf_config::RedisRouter& router,
+                                     const std::string& supi) {
+    return "chf:sub:by-supi:" + router.tag(supi);
 }
 
 std::string policy_counter_config_key(const std::string& policy_counter_id) {
@@ -283,6 +291,10 @@ std::string SpendingLimitSubscriptionStore::create(sbi_gen::SpendingLimitContext
         r.set(key, j.dump());
         r.sadd(kSpendingLimitActiveSet, sub_id);
     });
+    if (context.supi.has_value()) {
+        const auto index = spending_limit_index_key(redis_, *context.supi);
+        redis_.with([&](auto& r) { r.sadd(index, sub_id); });
+    }
     return sub_id;
 }
 
@@ -293,8 +305,19 @@ bool SpendingLimitSubscriptionStore::update(const std::string& id,
     // same non-atomic check-then-act shape as ChargingDataStore::is_active's own callers
     // elsewhere in this codebase (e.g. the Update route checking is_active before proceeding) --
     // consistent with this project's existing concurrency-simplification level, not a new gap.
-    if (!redis_.with([&](auto& r) { return r.get(key); })) {
+    const auto previous = get(id);
+    if (!previous.has_value()) {
         return false;
+    }
+    if (previous->supi != context.supi) {
+        if (previous->supi.has_value()) {
+            const auto index = spending_limit_index_key(redis_, *previous->supi);
+            redis_.with([&](auto& r) { r.srem(index, id); });
+        }
+        if (context.supi.has_value()) {
+            const auto index = spending_limit_index_key(redis_, *context.supi);
+            redis_.with([&](auto& r) { r.sadd(index, id); });
+        }
     }
     const json j = context;
     redis_.with([&](auto& r) { r.set(key, j.dump()); });
@@ -303,6 +326,10 @@ bool SpendingLimitSubscriptionStore::update(const std::string& id,
 
 bool SpendingLimitSubscriptionStore::remove(const std::string& id) {
     const auto key = spending_limit_key(redis_, id);
+    if (const auto context = get(id); context.has_value() && context->supi.has_value()) {
+        const auto index = spending_limit_index_key(redis_, *context->supi);
+        redis_.with([&](auto& r) { r.srem(index, id); });
+    }
     redis_.with([&](auto& r) { r.srem(kSpendingLimitActiveSet, id); });
     return redis_.with([&](auto& r) { return r.del(key); }) > 0;
 }
@@ -329,6 +356,32 @@ SpendingLimitSubscriptionStore::list_all() {
         }
     }
     return out;
+}
+
+std::vector<std::pair<std::string, sbi_gen::SpendingLimitContext>>
+SpendingLimitSubscriptionStore::list_for(const std::string& supi) {
+    const auto index = spending_limit_index_key(redis_, supi);
+    std::vector<std::string> ids;
+    redis_.with([&](auto& r) { r.smembers(index, std::back_inserter(ids)); });
+    std::vector<std::pair<std::string, sbi_gen::SpendingLimitContext>> out;
+    out.reserve(ids.size());
+    for (const auto& id : ids) {
+        if (auto context = get(id); context.has_value()) {
+            out.emplace_back(id, std::move(*context));
+        }
+    }
+    return out;
+}
+
+std::optional<std::string>
+PolicyCounterConfigStore::status_for(const std::string& supi,
+                                     const std::string& policy_counter_id) {
+    if (spending_ != nullptr) {
+        if (auto status = spending_->status(supi, policy_counter_id); status.has_value()) {
+            return status;
+        }
+    }
+    return get_status(policy_counter_id);
 }
 
 PolicyCounterConfigStore::PolicyCounterConfigStore(nf_config::RedisRouter redis)

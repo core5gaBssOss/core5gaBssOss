@@ -11,6 +11,7 @@
 
 extern "C" {
 #include <AllocationAndRetentionPriority.h>
+#include <Cause.h>
 #include <GBR-QosInformation.h>
 #include <NonDynamic5QIDescriptor.h>
 #include <PDUSessionResourceModifyRequestTransfer.h>
@@ -18,6 +19,8 @@ extern "C" {
 #include <QosFlowAddOrModifyRequestItem.h>
 #include <QosFlowAddOrModifyRequestList.h>
 #include <QosFlowLevelQosParameters.h>
+#include <QosFlowListWithCause.h>
+#include <QosFlowWithCauseItem.h>
 }
 
 namespace smf::modification {
@@ -28,6 +31,7 @@ constexpr std::uint8_t kEpdSessionManagement = 0x2E; // TS 24.007 11.2.3.1.1A
 constexpr std::uint8_t kIeiAuthorizedQosRules = 0x7A;
 constexpr std::uint8_t kIeiAuthorizedQosFlowDescriptions = 0x79;
 constexpr long kIdQosFlowAddOrModifyRequestList = 135; // specs/NGAP/ngap-17.9.asn
+constexpr long kIdQosFlowToReleaseList = 137;
 
 bool put_tlv_e(std::vector<std::uint8_t>& out,
                std::uint8_t iei,
@@ -80,13 +84,20 @@ std::optional<std::vector<std::uint8_t>>
 encode_command(std::uint8_t pdu_session_id,
                std::uint8_t pti,
                const std::vector<smf::nas5gsm::QosRule>& rules,
-               const std::vector<smf::nas5gsm::QosFlowDescription>& descriptions) {
-    if (rules.empty() && descriptions.empty()) {
+               const std::vector<smf::nas5gsm::QosFlowDescription>& descriptions,
+               const std::vector<std::uint8_t>& deleted_rule_ids,
+               const std::vector<std::uint8_t>& deleted_qfis) {
+    if (rules.empty() && descriptions.empty() && deleted_rule_ids.empty() && deleted_qfis.empty()) {
         return std::nullopt;
     }
     std::vector<std::uint8_t> out{kEpdSessionManagement, pdu_session_id, pti, kMessageTypeCommand};
-    if (!rules.empty()) {
+    // The UE processes both lists in order (6.3.2.3), so the deletions go first.
+    if (!rules.empty() || !deleted_rule_ids.empty()) {
         std::vector<std::uint8_t> value;
+        for (const auto id : deleted_rule_ids) {
+            const auto bytes = smf::nas5gsm::encode_qos_rule_deletion(id);
+            value.insert(value.end(), bytes.begin(), bytes.end());
+        }
         for (const auto& rule : rules) {
             const auto bytes = smf::nas5gsm::encode_qos_rule(rule);
             if (!bytes.has_value()) {
@@ -98,8 +109,12 @@ encode_command(std::uint8_t pdu_session_id,
             return std::nullopt;
         }
     }
-    if (!descriptions.empty()) {
+    if (!descriptions.empty() || !deleted_qfis.empty()) {
         std::vector<std::uint8_t> value;
+        for (const auto qfi : deleted_qfis) {
+            const auto bytes = smf::nas5gsm::encode_qos_flow_description_deletion(qfi);
+            value.insert(value.end(), bytes.begin(), bytes.end());
+        }
         for (const auto& d : descriptions) {
             const auto bytes = smf::nas5gsm::encode_qos_flow_description(d);
             if (!bytes.has_value()) {
@@ -115,31 +130,51 @@ encode_command(std::uint8_t pdu_session_id,
 }
 
 std::vector<std::uint8_t>
-encode_modify_request_transfer(const std::vector<smf::n2::QosFlowSetup>& flows) {
-    if (flows.empty()) {
+encode_modify_request_transfer(const std::vector<smf::n2::QosFlowSetup>& flows,
+                               const std::vector<std::uint8_t>& released_qfis) {
+    if (flows.empty() && released_qfis.empty()) {
         return {};
     }
     PDUSessionResourceModifyRequestTransfer_t transfer{};
-    QosFlowAddOrModifyRequestList_t list{};
-    bool encoded = true;
-    for (const auto& flow : flows) {
-        auto* item = static_cast<QosFlowAddOrModifyRequestItem_t*>(
-            std::calloc(1, sizeof(QosFlowAddOrModifyRequestItem_t)));
-        item->qosFlowIdentifier = flow.qfi & 0x3F;
-        encoded =
-            fill_qos_parameters(::ngap::ensure(item->qosFlowLevelQosParameters), flow) && encoded;
-        ASN_SEQUENCE_ADD(&list.list, item);
-    }
-    if (!encoded) {
+    if (!flows.empty()) {
+        QosFlowAddOrModifyRequestList_t list{};
+        bool encoded = true;
+        for (const auto& flow : flows) {
+            auto* item = static_cast<QosFlowAddOrModifyRequestItem_t*>(
+                std::calloc(1, sizeof(QosFlowAddOrModifyRequestItem_t)));
+            item->qosFlowIdentifier = flow.qfi & 0x3F;
+            encoded = fill_qos_parameters(::ngap::ensure(item->qosFlowLevelQosParameters), flow) &&
+                      encoded;
+            ASN_SEQUENCE_ADD(&list.list, item);
+        }
+        if (!encoded) {
+            ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_QosFlowAddOrModifyRequestList, &list);
+            return {};
+        }
+        ::ngap::add_ie(transfer.protocolIEs,
+                       ::ngap::make_ie(kIdQosFlowAddOrModifyRequestList,
+                                       Criticality_reject,
+                                       &asn_DEF_QosFlowAddOrModifyRequestList,
+                                       &list));
         ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_QosFlowAddOrModifyRequestList, &list);
-        return {};
     }
-    ::ngap::add_ie(transfer.protocolIEs,
-                   ::ngap::make_ie(kIdQosFlowAddOrModifyRequestList,
-                                   Criticality_reject,
-                                   &asn_DEF_QosFlowAddOrModifyRequestList,
-                                   &list));
-    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_QosFlowAddOrModifyRequestList, &list);
+    if (!released_qfis.empty()) {
+        QosFlowListWithCause_t list{};
+        for (const auto qfi : released_qfis) {
+            auto* item = static_cast<QosFlowWithCauseItem_t*>(
+                std::calloc(1, sizeof(QosFlowWithCauseItem_t)));
+            item->qosFlowIdentifier = qfi & 0x3F;
+            auto& cause = ::ngap::ensure(item->cause);
+            cause.present = Cause_PR_nas;
+            cause.choice.nas = CauseNas_normal_release;
+            ASN_SEQUENCE_ADD(&list.list, item);
+        }
+        ::ngap::add_ie(
+            transfer.protocolIEs,
+            ::ngap::make_ie(
+                kIdQosFlowToReleaseList, Criticality_reject, &asn_DEF_QosFlowListWithCause, &list));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_QosFlowListWithCause, &list);
+    }
     auto bytes = ::ngap::encode_value(&asn_DEF_PDUSessionResourceModifyRequestTransfer, &transfer);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceModifyRequestTransfer, &transfer);
     return bytes;
@@ -177,23 +212,37 @@ std::uint64_t kbps(std::uint64_t bps) {
 
 } // namespace
 
-tl::expected<Plan, std::string> plan_added_flows(const std::vector<smf::pcc::SdfFlow>& existing,
-                                                 std::vector<smf::pcc::SdfFlow> candidates,
-                                                 std::uint8_t default_qfi,
-                                                 std::uint8_t pdu_session_id) {
+tl::expected<Plan, std::string> plan_modification(const std::vector<smf::pcc::SdfFlow>& existing,
+                                                  std::vector<smf::pcc::SdfFlow> released,
+                                                  std::vector<smf::pcc::SdfFlow> candidates,
+                                                  std::uint8_t default_qfi,
+                                                  std::uint8_t pdu_session_id) {
     Plan plan;
-    plan.first_index = existing.size();
     std::set<std::string> installed;
     std::set<std::uint8_t> used_qfi{default_qfi};
+    std::set<std::size_t> used_index;
     for (const auto& f : existing) {
         installed.insert(f.pcc_rule_id);
         used_qfi.insert(f.qos.qfi);
+        used_index.insert(smf::pcc::flow_index(f));
     }
+    std::vector<std::uint8_t> deleted_rule_ids;
+    std::vector<std::uint8_t> deleted_qfis;
+    for (const auto& f : released) {
+        used_qfi.insert(f.qos.qfi);
+        used_index.insert(smf::pcc::flow_index(f));
+        deleted_rule_ids.push_back(smf::pcc::nas_qos_rule_id(smf::pcc::flow_index(f)));
+        deleted_qfis.push_back(f.qos.qfi);
+    }
+    plan.released = std::move(released);
     for (auto& flow : candidates) {
         if (installed.contains(flow.pcc_rule_id)) {
             continue;
         }
-        const auto index = plan.first_index + plan.added.size();
+        std::size_t index = 0;
+        while (used_index.contains(index)) {
+            ++index;
+        }
         if (index >= smf::pcc::kMaxFlows) {
             return tl::unexpected("more than " + std::to_string(smf::pcc::kMaxFlows) +
                                   " SDF flows on one PDU session");
@@ -206,33 +255,34 @@ tl::expected<Plan, std::string> plan_added_flows(const std::vector<smf::pcc::Sdf
             qfi = candidate;
         }
         used_qfi.insert(qfi);
+        used_index.insert(index);
         flow.qos.qfi = qfi;
-        flow.uplink_pdr_id = static_cast<std::uint16_t>(smf::pcc::kFirstUplinkPdrId + index);
+        flow.uplink_pdr_id = 0; // ADR-0750: a flow added later has a downlink PDR only
         flow.downlink_pdr_id = static_cast<std::uint16_t>(smf::pcc::kFirstDownlinkPdrId + index);
         flow.qer_id = static_cast<std::uint32_t>(smf::pcc::kFirstQerId + index);
         flow.urr_id = static_cast<std::uint32_t>(smf::pcc::kFirstUrrId + index);
         installed.insert(flow.pcc_rule_id);
         plan.added.push_back(std::move(flow));
     }
-    if (plan.added.empty()) {
+    if (plan.empty()) {
         return plan;
     }
     std::vector<smf::nas5gsm::QosRule> rules;
     std::vector<smf::nas5gsm::QosFlowDescription> descriptions;
     std::vector<smf::n2::QosFlowSetup> n2_flows;
-    for (std::size_t i = 0; i < plan.added.size(); ++i) {
-        const auto& flow = plan.added[i];
-        rules.push_back(smf::pcc::nas_qos_rule(flow, plan.first_index + i));
+    for (const auto& flow : plan.added) {
+        rules.push_back(smf::pcc::nas_qos_rule(flow, smf::pcc::flow_index(flow)));
         descriptions.push_back(smf::pcc::nas_qos_flow_description(flow));
         n2_flows.push_back(flow.qos);
     }
-    auto command = encode_command(pdu_session_id, kNoPtiAssigned, rules, descriptions);
+    auto command = encode_command(
+        pdu_session_id, kNoPtiAssigned, rules, descriptions, deleted_rule_ids, deleted_qfis);
     if (!command.has_value()) {
         return tl::unexpected(
             std::string("a UE QoS rule cannot express the PCC rule's flow description"));
     }
     plan.n1_command = std::move(*command);
-    plan.n2_transfer = encode_modify_request_transfer(n2_flows);
+    plan.n2_transfer = encode_modify_request_transfer(n2_flows, deleted_qfis);
     if (plan.n2_transfer.empty()) {
         return tl::unexpected(
             std::string("the PDU Session Resource Modify Request Transfer did not encode"));
@@ -241,13 +291,49 @@ tl::expected<Plan, std::string> plan_added_flows(const std::vector<smf::pcc::Sdf
 }
 
 std::vector<std::uint8_t>
+n4_removal_ies(const std::vector<smf::pcc::SdfFlow>& flows,
+               bool downlink_installed,
+               const std::map<std::int64_t, std::uint64_t>& granted_octets) {
+    std::vector<std::uint8_t> ies;
+    const auto remove = [&ies](pfcp_core::IeType group,
+                               pfcp_core::IeType id_type,
+                               const std::vector<std::uint8_t>& id) {
+        std::vector<std::uint8_t> value;
+        put(value, id_type, id);
+        put(ies, group, value);
+    };
+    for (const auto& flow : flows) {
+        if (flow.uplink_pdr_id != 0) {
+            remove(pfcp_core::IeType::RemovePdr,
+                   pfcp_core::IeType::PdrId,
+                   pfcp_core::encode_pdr_id(flow.uplink_pdr_id));
+        }
+        if (downlink_installed) {
+            remove(pfcp_core::IeType::RemovePdr,
+                   pfcp_core::IeType::PdrId,
+                   pfcp_core::encode_pdr_id(flow.downlink_pdr_id));
+        }
+        if (flow.online && flow.rating_group.has_value() &&
+            granted_octets.contains(*flow.rating_group)) {
+            remove(pfcp_core::IeType::RemoveUrr,
+                   pfcp_core::IeType::UrrId,
+                   pfcp_core::encode_urr_id(flow.urr_id));
+        }
+        remove(pfcp_core::IeType::RemoveQer,
+               pfcp_core::IeType::QerId,
+               pfcp_core::encode_qer_id(flow.qer_id));
+    }
+    return ies;
+}
+
+std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
                     std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                    const std::map<std::int64_t, std::uint64_t>& granted_octets) {
+                    const std::map<std::int64_t, std::uint64_t>& granted_octets,
+                    const smf::pcc::TimeGrants& time_grants) {
     std::vector<std::uint8_t> ies;
     for (const auto& flow : flows) {
-        const bool with_urr = flow.online && flow.rating_group.has_value() &&
-                              granted_octets.contains(*flow.rating_group);
+        const bool with_urr = smf::pcc::granted(flow, granted_octets, time_grants);
         // ADR-0750: downlink only -- see the declaration.
         for (const bool uplink : {false}) {
             std::vector<std::uint8_t> pdi;
@@ -296,20 +382,17 @@ n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
         put(qer, pfcp_core::IeType::Qfi, pfcp_core::encode_qfi(flow.qos.qfi));
         put(ies, pfcp_core::IeType::CreateQer, qer);
         if (with_urr) {
-            const auto quota = granted_octets.at(*flow.rating_group);
-            std::vector<std::uint8_t> urr;
-            put(urr, pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(flow.urr_id));
-            put(urr,
-                pfcp_core::IeType::MeasurementMethod,
-                pfcp_core::encode_measurement_method_volume());
-            put(urr,
-                pfcp_core::IeType::ReportingTriggers,
-                pfcp_core::encode_reporting_triggers_volume());
-            put(urr,
-                pfcp_core::IeType::VolumeThreshold,
-                pfcp_core::encode_volume_total(smf::pcc::volume_threshold(quota)));
-            put(urr, pfcp_core::IeType::VolumeQuota, pfcp_core::encode_volume_total(quota));
-            put(ies, pfcp_core::IeType::CreateUrr, urr);
+            const auto rg = *flow.rating_group;
+            const auto octets = granted_octets.find(rg);
+            const auto seconds = time_grants.seconds.find(rg);
+            put(ies,
+                pfcp_core::IeType::CreateUrr,
+                smf::pcc::urr_body(
+                    flow.urr_id,
+                    octets != granted_octets.end() ? std::optional(octets->second) : std::nullopt,
+                    seconds != time_grants.seconds.end() ? std::optional(seconds->second)
+                                                         : std::nullopt,
+                    time_grants.inactivity_detection_s));
         }
     }
     return ies;

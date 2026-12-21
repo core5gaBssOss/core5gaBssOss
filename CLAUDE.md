@@ -66,7 +66,7 @@ Remaining stack bullets (Codegen, JSON, Async, PFCP/UP, Storage, Observability, 
   NSSF, NEF, SCP, BSF, CHF.
 - **Reference points**: every reference point in TS 23.501 §4.2.7 that is
   in scope for the implemented NFs, N1-N115. The numbering is sparse by
-  design (N25, N39, N53-54, N64, N69, N72-79, N98 never assigned;
+  design (N25, N39, N53-54, N64, N69, N73-79, N98 never assigned;
   N44-49/N100-109 reserved to TS 32.240; N90-95 to TS 23.503). Never
   invent numbers to fill gaps.
 

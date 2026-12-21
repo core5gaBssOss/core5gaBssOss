@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
+#include <optional>
 
 #include "diameter_core/avp.hpp"
 #include "diameter_core/avp_names.hpp"
+#include "diameter_core/dictionary.hpp"
 
 namespace chf {
 namespace {
@@ -114,6 +117,119 @@ nlohmann::json gy_attributes(const std::vector<diameter_core::Avp>& avps, const 
     }
     for (const auto& avp : avps) {
         add_avp(avp, "Gy", "Gy", out, 3);
+    }
+    return out;
+}
+
+bool is_ims_service_context(const std::string& service_context_id) {
+    const std::string suffix = diameter_core::dictionary::Ro::kImsServiceContext;
+    return service_context_id.size() >= suffix.size() &&
+           service_context_id.compare(
+               service_context_id.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+namespace {
+
+const diameter_core::Avp* find_3gpp(const std::vector<diameter_core::Avp>& avps,
+                                    std::uint32_t code) {
+    return diameter_core::find_avp(avps, code, diameter_core::dictionary::Ro::kVendorId);
+}
+
+std::optional<std::string> utf8(const diameter_core::Avp& avp) {
+    return diameter_core::decode_octet_string(avp.data);
+}
+
+// TS 32.299 7.2.177 Role-Of-Node -> TS 32.291 RoleOfIMSNode.
+std::optional<std::string> role_of_node(std::int32_t value) {
+    switch (value) {
+        case 0:
+            return "ORIGINATING";
+        case 1:
+            return "TERMINATING";
+        case 2:
+            return "FORWARDING";
+        default:
+            return std::nullopt;
+    }
+}
+
+// TS 32.299 7.2.113 Node-Functionality (0 to 21) -> TS 32.291 IMSNodeFunctionality, whose first
+// 22 values are the same list in the same order (PROXY for "Proxy Function").
+std::optional<std::string> node_functionality(std::int32_t value) {
+    static constexpr const char* kNames[] = {
+        "S_CSCF", "P_CSCF", "I_CSCF", "MRFC",   "MGCF", "BGCF",    "AS", "IBCF",
+        "S-GW",   "P-GW",   "HSGW",   "E-CSCF", "MME",  "TRF",     "TF", "ATCF",
+        "PROXY",  "EPDG",   "TDF",    "TWAG",   "SCEF", "IWK_SCEF"};
+    if (value < 0 || value >= static_cast<std::int32_t>(std::size(kNames))) {
+        return std::nullopt;
+    }
+    return kNames[value];
+}
+
+} // namespace
+
+nlohmann::json ims_charging_information(const std::vector<diameter_core::Avp>& avps) {
+    namespace ro = diameter_core::dictionary::Ro;
+    nlohmann::json out = nlohmann::json::object();
+    const auto* service = find_3gpp(avps, ro::kServiceInformation);
+    const auto service_avps =
+        service != nullptr ? diameter_core::decode_avps(service->data) : std::nullopt;
+    const auto* ims =
+        service_avps.has_value() ? find_3gpp(*service_avps, ro::kImsInformation) : nullptr;
+    const auto ims_avps = ims != nullptr ? diameter_core::decode_avps(ims->data) : std::nullopt;
+    if (!ims_avps.has_value()) {
+        return out;
+    }
+    if (const auto* a = find_3gpp(*ims_avps, ro::kRoleOfNode); a != nullptr) {
+        if (const auto v = diameter_core::decode_integer32(a->data); v.has_value()) {
+            if (const auto name = role_of_node(*v); name.has_value()) {
+                out["roleOfNode"] = *name;
+            }
+        }
+    }
+    if (const auto* a = find_3gpp(*ims_avps, ro::kNodeFunctionality); a != nullptr) {
+        if (const auto v = diameter_core::decode_integer32(a->data); v.has_value()) {
+            if (const auto name = node_functionality(*v); name.has_value()) {
+                out["iMSNodeFunctionality"] = *name;
+            }
+        }
+    }
+    nlohmann::json calling = nlohmann::json::array();
+    for (const auto& a : *ims_avps) {
+        if (a.code == ro::kCallingPartyAddress && a.vendor_id == ro::kVendorId) {
+            if (const auto v = utf8(a); v.has_value()) {
+                calling.push_back(*v);
+            }
+        }
+    }
+    if (!calling.empty()) {
+        out["callingPartyAddresses"] = calling;
+    }
+    if (const auto* a = find_3gpp(*ims_avps, ro::kCalledPartyAddress); a != nullptr) {
+        if (const auto v = utf8(*a); v.has_value()) {
+            out["calledPartyAddress"] = *v;
+        }
+    }
+    if (const auto* a = find_3gpp(*ims_avps, ro::kImsChargingIdentifier); a != nullptr) {
+        if (const auto v = utf8(*a); v.has_value()) {
+            out["imsChargingIdentifier"] = *v;
+        }
+    }
+    return out;
+}
+
+nlohmann::json ro_attributes(const std::vector<diameter_core::Avp>& avps, const std::string& supi) {
+    nlohmann::json out = nlohmann::json::object();
+    out["protocol"] = "Ro";
+    out["chargingInformationType"] = "IMS";
+    if (!supi.empty()) {
+        out["subscriberIdentifier"] = supi;
+    }
+    for (const auto& avp : avps) {
+        add_avp(avp, "Ro", "Ro", out, 3);
+    }
+    if (auto ims = ims_charging_information(avps); !ims.empty()) {
+        out["_chargingInformationPayload"] = nlohmann::json{{"IMS", std::move(ims)}};
     }
     return out;
 }

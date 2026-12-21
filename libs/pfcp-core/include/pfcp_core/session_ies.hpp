@@ -179,6 +179,48 @@ std::vector<std::uint8_t> encode_volume_measurement(std::uint64_t total_octets,
                                                     std::uint64_t uplink_octets,
                                                     std::uint64_t downlink_octets);
 
+// ADR-0806: time-based measurement (TS 29.244 V19.6.0 5.2.2.2.1), for per-minute charging.
+//
+// 8.2.40 Measurement Method: octet 5 bit 1 DURAT, bit 2 VOLUM, bit 3 EVENT; "Several bits may be
+// set to 1". The CP asks for duration and volume together, so the volume still reaches the CDR.
+struct MeasurementMethod {
+    bool durat = false;
+    bool volum = false;
+    bool event = false;
+    bool operator==(const MeasurementMethod&) const = default;
+};
+std::vector<std::uint8_t> encode_measurement_method(const MeasurementMethod& method);
+// std::nullopt for an empty value or one with no bit set ("At least one bit shall be set").
+std::optional<MeasurementMethod> decode_measurement_method(const std::vector<std::uint8_t>& value);
+
+// 8.2.19 Reporting Triggers: octet 5 bit 2 VOLTH, bit 3 TIMTH; octet 6 bit 1 VOLQU, bit 2 TIMQU.
+struct ReportingTriggerFlags {
+    bool volth = false;
+    bool volqu = false;
+    bool timth = false;
+    bool timqu = false;
+};
+std::vector<std::uint8_t> encode_reporting_triggers(const ReportingTriggerFlags& flags);
+
+// 8.2.14 Time Threshold, 8.2.18 Inactivity Detection Time, 8.2.45 Duration Measurement and
+// 8.2.51 Time Quota are each an Unsigned32 number of seconds in octets 5 to 8 ("octet(s) 9 to
+// (n+4) present only if explicitly specified", so a longer value decodes from its first four).
+std::vector<std::uint8_t> encode_seconds(std::uint32_t seconds);
+std::optional<std::uint32_t> decode_seconds(const std::vector<std::uint8_t>& value);
+
+// 8.2.41 Usage Report Trigger, the bits this UPF raises: octet 5 bit 2 VOLTH, bit 3 TIMTH; octet 6
+// bit 1 VOLQU, bit 2 TIMQU, bit 4 TERMR. "Several bits may be set to 1".
+struct UsageReportTriggerFlags {
+    bool volth = false;
+    bool timth = false;
+    bool volqu = false;
+    bool timqu = false;
+    bool termr = false;
+    bool operator==(const UsageReportTriggerFlags&) const = default;
+};
+std::vector<std::uint8_t> encode_usage_report_triggers(const UsageReportTriggerFlags& flags);
+UsageReportTriggerFlags decode_usage_report_triggers(const std::vector<std::uint8_t>& value);
+
 // TS 29.244 §8.2.21: Report Type -- this project only ever needs to recognize USAR (bit 2, Usage
 // Report present).
 bool decode_report_type_has_usage_report(const std::vector<std::uint8_t>& value);

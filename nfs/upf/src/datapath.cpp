@@ -449,7 +449,26 @@ struct Datapath::Impl {
 
     void report(std::uint32_t teid, const std::optional<usage::Crossing>& crossing) {
         if (crossing.has_value() && on_usage_report) {
-            on_usage_report(teid, crossing->volumes, crossing->quota_exhausted);
+            on_usage_report(teid, *crossing);
+        }
+    }
+
+    // ADR-0806: a URR measuring duration reaches its Time Threshold or Time Quota with no packet
+    // (the Inactivity Detection Time after the last one, or continuously without one). At most
+    // once a second, on the ring-buffer thread after each poll (which returns within 1 s), every
+    // such URR is checked. A time crossing is therefore reported up to about a second late.
+    std::uint64_t last_time_tick_ms = 0;
+    void tick_time_measurement() {
+        const std::uint64_t now = usage::now_ms();
+        if (now < last_time_tick_ms + 1000) {
+            return;
+        }
+        last_time_tick_ms = now;
+        for (const auto teid : usage_meter.duration_teids()) {
+            report_if_crossed(teid);
+        }
+        for (const auto& [teid, crossing] : sdf.check_time()) {
+            report_sdf(teid, crossing);
         }
     }
 
@@ -500,9 +519,14 @@ struct Datapath::Impl {
         // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.
         // ADR-0803: since-last-report re-applies the threshold after each report, while the
         // kernel's latch fires once until the CP re-arms it, so every uplink T-PDU is checked.
+        // ADR-0806: an uplink T-PDU of the session URR keeps its duration measurement running
+        // (the kernel counted its octets, so the meter sees only its time); a URR that measures
+        // duration is checked on every one.
+        const bool measures_time = !(sdf_match.has_value() && sdf_match->urr_id.has_value()) &&
+                                   impl->usage_meter.touch(rec.teid);
         const auto counted = impl->usage_meter.counts(rec.teid);
         if (counted.has_value() &&
-            (counted->downlink > 0 || counted->uplink > 0 ||
+            (counted->downlink > 0 || counted->uplink > 0 || measures_time ||
              impl->usage_meter.mode() == usage::ReportingMode::SinceLastReport)) {
             impl->report_if_crossed(rec.teid);
         }
@@ -686,6 +710,7 @@ std::optional<Datapath> Datapath::create(UsageReportHandler on_usage_report,
             if (n < 0) {
                 spdlog::warn("upf-datapath: ring_buffer__poll error {}", n);
             }
+            impl_ptr->tick_time_measurement();
         }
     });
 
@@ -854,6 +879,26 @@ sdf::Classifier& Datapath::sdf_classifier() {
 
 std::vector<std::pair<std::uint32_t, usage::Volumes>> Datapath::remove_sdf(std::uint32_t teid) {
     return impl_->sdf.remove(teid);
+}
+
+bool Datapath::set_urr_time(std::uint32_t teid, const usage::TimeLimits& limits) {
+    return impl_->usage_meter.set_time(teid, limits);
+}
+
+bool Datapath::update_urr_time(std::uint32_t teid,
+                               std::optional<std::uint32_t> threshold_s,
+                               std::optional<std::uint32_t> quota_s,
+                               std::optional<std::uint32_t> inactivity_detection_s) {
+    return impl_->usage_meter.update_time(teid, threshold_s, quota_s, inactivity_detection_s);
+}
+
+std::optional<std::uint32_t> Datapath::final_duration_s(std::uint32_t teid) const {
+    return impl_->usage_meter.final_duration_s(teid);
+}
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>>
+Datapath::final_sdf_durations(std::uint32_t teid) const {
+    return impl_->sdf.final_durations(teid);
 }
 
 bool Datapath::enable_downlink(std::array<std::uint8_t, 4> n3_ipv4) {

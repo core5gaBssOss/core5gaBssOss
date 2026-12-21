@@ -236,3 +236,88 @@ TEST(AvpNames, LookupIsExactAcrossTheWholeGeneratedTable) {
             << "vendor " << gap.vendor << " code " << gap.code << " is not in TS 32.299";
     }
 }
+
+// ADR-0839: Ro. The IMS-Information inside Service-Information becomes TS 32.291's
+// IMSChargingInformation, so a Ro call's CDR reads like an Nchf IMS one.
+namespace {
+diameter_core::Avp grouped(std::uint32_t code,
+                           const std::vector<diameter_core::Avp>& children,
+                           std::uint32_t vendor = 0) {
+    diameter_core::Avp a;
+    a.code = code;
+    a.vendor_id = vendor;
+    if (vendor != 0) {
+        a.flags = diameter_core::AvpFlag::kVendor;
+    }
+    for (const auto& child : children) {
+        diameter_core::encode_avp(a.data, child);
+    }
+    return a;
+}
+diameter_core::Avp vendor_u32(std::uint32_t code, std::uint32_t value) {
+    auto a = avp_u32(code, value);
+    a.vendor_id = diameter_core::dictionary::Ro::kVendorId;
+    a.flags = diameter_core::AvpFlag::kVendor;
+    return a;
+}
+diameter_core::Avp vendor_text(std::uint32_t code, const std::string& text) {
+    auto a = avp(code, text, diameter_core::dictionary::Ro::kVendorId);
+    a.flags = diameter_core::AvpFlag::kVendor;
+    return a;
+}
+} // namespace
+
+TEST(ProtocolAttributes, RoCarriesTheImsInformationAsImsChargingInformation) {
+    namespace ro = diameter_core::dictionary::Ro;
+    const std::vector<diameter_core::Avp> avps = {
+        avp(diameter_core::dictionary::Dcc::kServiceContextId, "10.001.19.32260@3gpp.org"),
+        grouped(ro::kServiceInformation,
+                {grouped(ro::kImsInformation,
+                         {vendor_u32(ro::kRoleOfNode, 0),
+                          vendor_u32(ro::kNodeFunctionality, 0),
+                          vendor_text(ro::kCallingPartyAddress, "sip:alice@ims.example"),
+                          vendor_text(ro::kCallingPartyAddress, "tel:+15550100"),
+                          vendor_text(ro::kCalledPartyAddress, "tel:+15550199"),
+                          vendor_text(ro::kImsChargingIdentifier, "icid-0001")},
+                         ro::kVendorId)},
+                ro::kVendorId)};
+
+    const auto ims = chf::ims_charging_information(avps);
+    EXPECT_EQ(ims,
+              (nlohmann::json{{"roleOfNode", "ORIGINATING"},
+                              {"iMSNodeFunctionality", "S_CSCF"},
+                              {"callingPartyAddresses", {"sip:alice@ims.example", "tel:+15550100"}},
+                              {"calledPartyAddress", "tel:+15550199"},
+                              {"imsChargingIdentifier", "icid-0001"}}));
+
+    const auto attributes = chf::ro_attributes(avps, "imsi-001010000000001");
+    EXPECT_EQ(attributes.at("protocol"), "Ro");
+    EXPECT_EQ(attributes.at("chargingInformationType"), "IMS");
+    EXPECT_EQ(attributes.at("_chargingInformationPayload"), (nlohmann::json{{"IMS", ims}}));
+    EXPECT_EQ(attributes.at("Ro.Service-Context-Id"), "10.001.19.32260@3gpp.org");
+}
+
+TEST(ProtocolAttributes, OnlyTheImsServiceContextIsRo) {
+    EXPECT_TRUE(chf::is_ims_service_context("32260@3gpp.org"));
+    EXPECT_TRUE(chf::is_ims_service_context("10.001.19.32260@3gpp.org"));
+    EXPECT_FALSE(chf::is_ims_service_context("32251@3gpp.org")) << "PS charging is Gy";
+    EXPECT_FALSE(chf::is_ims_service_context("32274@3gpp.org")) << "SMS, not voice";
+    EXPECT_FALSE(chf::is_ims_service_context(""));
+}
+
+TEST(ProtocolAttributes, AnUnknownImsEnumeratedValueIsLeftOutNotGuessed) {
+    namespace ro = diameter_core::dictionary::Ro;
+    const std::vector<diameter_core::Avp> avps = {
+        grouped(ro::kServiceInformation,
+                {grouped(ro::kImsInformation,
+                         {vendor_u32(ro::kRoleOfNode, 7),
+                          vendor_u32(ro::kNodeFunctionality, 22),
+                          vendor_u32(ro::kNodeFunctionality, 21)},
+                         ro::kVendorId)},
+                ro::kVendorId)};
+    const auto ims = chf::ims_charging_information(avps);
+    EXPECT_FALSE(ims.contains("roleOfNode")) << "TS 32.299 7.2.177 defines 0 to 2";
+    EXPECT_FALSE(ims.contains("iMSNodeFunctionality"))
+        << "the first Node-Functionality (22) is past TS 32.299 7.2.113's list";
+    EXPECT_TRUE(chf::ims_charging_information({}).empty());
+}

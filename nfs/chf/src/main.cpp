@@ -40,9 +40,9 @@
 //       (POST/PUT/DELETE /subscriptions) -- CHF is the real SERVER here (PCF subscribes TO CHF,
 //       confirmed directly against the YAML, correcting an initial assumption that this would be
 //       a CHF-as-PCF-client integration). The real statusNotification/subscriptionTermination
-//       callbacks (CHF as client, POSTing to the subscriber's notifUri) are NOT implemented --
-//       no real policy-counter-breach-detection engine exists yet to trigger them from, same
-//       deferred-not-dropped category as ConvergedCharging's own chargingNotification below.
+//       callbacks (CHF as client, POSTing to the subscriber's notifUri) are sent: a status change
+//       by the operator (ADR-0072) or by the subscriber's own spending (`policy_counters`,
+//       ADR-0833), a termination when the operator removes the subscriber (ADR-0833).
 //   Real, disclosed rename that came with adding OfflineOnlyCharging's YAML: it independently
 //   defines its own `ChargingDataRequest`/`ChargingDataResponse`/`MultipleUnitUsage`/
 //   `UsedUnitContainer`/`NFIdentification`/`NodeFunctionality` schema names, colliding with
@@ -64,10 +64,9 @@
 //
 // Deliberately still deferred, not dropped: the Nchf_ConvergedCharging chargingNotification
 // callback (real trigger condition -- e.g. server-initiated reauthorization -- doesn't exist yet),
-// Nchf_SpendingLimitControl's own notify/terminate callbacks (same reason), and N41/N42 (AMF)
-// wiring (AMF has no real UE Registration procedure in this codebase yet to trigger a charging
-// call from -- no NGAP/NAS stack exists; a separate, much larger plan for that is drafted but not
-// started). See docs/DECISIONS.md ADR-0044/ADR-0046/ADR-0048/ADR-0050/ADR-0055.
+// and N41/N42 (AMF) wiring (AMF has no real UE Registration procedure in this codebase yet to
+// trigger a charging call from -- no NGAP/NAS stack exists; a separate, much larger plan for that
+// is drafted but not started). See docs/DECISIONS.md ADR-0044/ADR-0046/ADR-0048/ADR-0050/ADR-0055.
 //
 // Disclosed simplifications, stated up front:
 // - No real subscriber-to-product assignment: the rating engine grants from whichever
@@ -159,6 +158,7 @@
 #include "diameter_server.hpp"
 #include "li_poi.hpp"
 #include "rating_decision_store.hpp"
+#include "spending_counters.hpp"
 #include "ss7_core/m3ua_dictionary.hpp"
 #include "stores.hpp"
 #include "unit_pooling.hpp"
@@ -308,6 +308,9 @@ chf::DorisOptions chf_doris_options(const nlohmann::json& config) {
     options.flush_interval_ms =
         nf_config::optional<int>(config, "cdr_flush_interval_ms", "CHF_CDR_FLUSH_INTERVAL_MS")
             .value_or(1000);
+    options.outage_buffer_rows =
+        nf_config::optional<int>(config, "cdr_outage_buffer_rows", "CHF_CDR_OUTAGE_BUFFER_ROWS")
+            .value_or(options.outage_buffer_rows);
     if (const char* env = std::getenv("CHF_CDR_BATCH_SIZE"); env != nullptr && *env != 0) {
         options.batch_size = std::atoi(env);
     }
@@ -571,6 +574,15 @@ int main() {
     chf::SpendingLimitSubscriptionStore spending_limit_store(redis);
     chf::PolicyCounterConfigStore policy_counter_config_store(redis);
 
+    // ADR-0833: policy counters that follow the subscriber's own spending (TS 23.503 4.3.3.3).
+    std::string policy_counters_error;
+    auto policy_counters = chf::parse_policy_counters(config, policy_counters_error);
+    if (!policy_counters.has_value()) {
+        nf_config::fatal("chf: " + policy_counters_error);
+    }
+    chf::SpendingCounters spending_counters(redis, std::move(*policy_counters));
+    policy_counter_config_store.use_spending(&spending_counters);
+
     // P4.4/ADR-0058: real CDF (CDR generation, TS 32.240/32.296) -- see cdr.hpp's own header for
     // the full disclosure of what this real CDR record is (and is not: not a conformant TS 32.298
     // CDR, that spec isn't vendored -- schema.doris.sql explains why). ADR-0192: CDR storage is
@@ -727,7 +739,21 @@ int main() {
         .key_path = CERTS_DIR "/chf/key.pem",
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
+    chf::SpendingLimitNotifier spending_limit_notifier(
+        notify_client_tls, spending_limit_store, policy_counter_config_store);
     sbi_core::http2::Client notify_client(std::move(notify_client_tls));
+    if (spending_counters.enabled()) {
+        chf::set_spending_observer([&](const std::string& supi, double amount) {
+            // A counter that cannot be written must not fail the charging request.
+            try {
+                if (spending_counters.add(supi, amount)) {
+                    spending_limit_notifier.status_changed(supi);
+                }
+            } catch (const std::exception& e) {
+                spdlog::error("chf: policy counters of {} not updated: {}", supi, e.what());
+            }
+        });
+    }
 
     auto meter = sbi_core::get_meter("chf");
 
@@ -1340,6 +1366,9 @@ int main() {
                         info.volumeQuotaThreshold = charged.rating.volumeQuotaThreshold;
                         info.timeQuotaThreshold = charged.rating.timeQuotaThreshold;
                         info.unitQuotaThreshold = charged.rating.unitQuotaThreshold;
+                    } else if (charged.balance_refused) { // ADR-0830
+                        info.resultCode.emplace().value =
+                            sbi_gen::ResultCode_Nchf_ConvergedCharging::QUOTA_LIMIT_REACHED;
                     }
                     granted.push_back(info);
                 }
@@ -1514,6 +1543,9 @@ int main() {
                         info.volumeQuotaThreshold = charged.rating.volumeQuotaThreshold;
                         info.timeQuotaThreshold = charged.rating.timeQuotaThreshold;
                         info.unitQuotaThreshold = charged.rating.unitQuotaThreshold;
+                    } else if (charged.balance_refused) { // ADR-0830
+                        info.resultCode.emplace().value =
+                            sbi_gen::ResultCode_Nchf_ConvergedCharging::QUOTA_LIMIT_REACHED;
                     }
                     granted.push_back(info);
                 }
@@ -1891,9 +1923,8 @@ int main() {
     // config surface, since the spec itself leaves the actual status values operator-defined). The
     // real statusNotification callback (CHF as client, POSTing `{notifUri}/notify`) is now
     // implemented too, triggered by that same admin endpoint -- every active subscription naming
-    // the changed policyCounterId gets a real push. Real, disclosed non-scope: no automated
-    // balance/usage-threshold-crossing engine triggers this on its own; the trigger is
-    // operator/GUI-driven (a real, disclosed choice, not a gap being hidden).
+    // the changed policyCounterId gets a real push. UPDATE (ADR-0833): a counter configured in
+    // `policy_counters` follows the subscriber's own spending instead, and pushes by itself.
 
     server.add_route(
         "POST",
@@ -1985,7 +2016,7 @@ int main() {
     server.add_route(
         "PUT",
         "/chf-admin/v1/policy-counters/{policyCounterId}",
-        [&policy_counter_config_store, &spending_limit_store, &notify_client](
+        [&policy_counter_config_store, &spending_limit_store, &notify_client, &spending_counters](
             const sbi_core::http2::Request& req) {
             json body;
             try {
@@ -2006,6 +2037,15 @@ int main() {
                                                                               : "missing")});
             }
             const auto policy_counter_id = req.path_params.at("policyCounterId");
+            if (spending_counters.manages(policy_counter_id)) {
+                return sbi_core::http2::problem_response(
+                    403,
+                    "Forbidden",
+                    "policy counter " + policy_counter_id +
+                        " follows each subscriber's spending (policy_counters); its status cannot "
+                        "be set by hand",
+                    "MODIFICATION_NOT_ALLOWED");
+            }
             const std::string new_status = body["currentStatus"].get<std::string>();
             policy_counter_config_store.set_status(policy_counter_id, new_status);
 
@@ -2039,6 +2079,44 @@ int main() {
                          new_status,
                          notified);
 
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+
+    // ADR-0833: the operator removed a subscriber. Every subscription for them ends with
+    // TS 29.594's subscriptionTermination, and their counters go. Not a 3GPP resource, as the route
+    // above.
+    server.add_route(
+        "DELETE",
+        "/chf-admin/v1/subscribers/{supi}",
+        [&spending_limit_store, &spending_counters, &notify_client](
+            const sbi_core::http2::Request& req) {
+            const auto supi = req.path_params.at("supi");
+            for (const auto& [subscription_id, context] : spending_limit_store.list_for(supi)) {
+                spending_limit_store.remove(subscription_id);
+                if (!context.notifUri.has_value()) {
+                    continue;
+                }
+                sbi_gen::SubscriptionTerminationInfo info{};
+                info.supi = supi;
+                info.notifId = context.notifId;
+                info.termCause = json("REMOVED_SUBSCRIBER")
+                                     .get<sbi_gen::TerminationCause_Nchf_SpendingLimitControl>();
+                sbi_core::http2::ClientRequest term;
+                term.method = "POST";
+                term.url = *context.notifUri + "/terminate";
+                term.headers.emplace("content-type", "application/json");
+                term.body = json(info).dump();
+                const auto resp = notify_client.send(term);
+                if (!resp.has_value() || resp->status != 204) {
+                    spdlog::warn("chf: {} was not told that subscription {} ended (status {})",
+                                 *context.notifUri,
+                                 subscription_id,
+                                 resp.has_value() ? resp->status : -1);
+                }
+            }
+            spending_counters.forget(supi);
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;

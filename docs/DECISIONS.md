@@ -634,7 +634,6 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0741](decisions/ADR-0741-nwdaf-data-collection-from-oam-ts-28-550-measurement-jobs.md) NWDAF data collection from OAM: TS 28.550 measurement jobs and TS 28.532 file data reporting into the oam_pm timeline
 - [0742](decisions/ADR-0742-nwdaf-qos-sustainability-statistics-from-collected-oam-ran.md) NWDAF QOS_SUSTAINABILITY statistics from collected OAM RAN UE throughput (TS 23.288 6.9)
 - [0743](decisions/ADR-0743-nwdaf-user-data-congestion-statistics-from-collected-oam.md) NWDAF USER_DATA_CONGESTION statistics from collected OAM cell throughput with a configured congestion level (TS 23.288 6.8)
-- [0668](decisions/ADR-0668-no-false-cdr-sequence-gaps-chf-checks-after-flushing-smf.md) No false CDR sequence gaps: CHF checks after flushing, SMF sends each session's Updates in order
 - [0672](decisions/ADR-0672-chf-batch-cdr-insert-runs-outside-the-writer-lock-a-short.md) CHF batch CDR insert runs outside the writer lock; a short Doris load is reported
 - [0658](decisions/ADR-0658-pr-labels-runs-on-pull-request-github-now-restricts-pull.md) PR labels runs on pull_request: GitHub now restricts pull_request_target on public repositories
 - [0670](decisions/ADR-0670-sbi-worker-threads-sizes-the-sbi-handler-thread-pool.md) SBI_WORKER_THREADS sizes the SBI handler thread pool, default one per core
@@ -702,6 +701,34 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0789](decisions/ADR-0789-the-smf-handles-downlink-data-reports-on-a-bounded-joined.md) The SMF handles Downlink Data Reports on a bounded, joined queue instead of a detached thread each
 - [0808](decisions/ADR-0808-balance-management-serves-its-sbi-on-the-worker-pool-not.md) Balance management serves its SBI on the worker pool, not one thread
 - [0810](decisions/ADR-0810-readme-append-only-check-accepts-removals-of-lines-the-user.md) README append-only check accepts removals of lines the user approved, one change at a time
+- [0816](decisions/ADR-0816-ci-checks-that-the-r19-completeness-register-matches-the.md) CI checks that the R19 completeness register matches the code
+- [0807](decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md) ProblemDetails cause audit against TS 29.500 table 5.2.7.2-1 and each API's application errors (read-only)
+- [0815](decisions/ADR-0815-product-catalog-subscriber-management-and-roaming.md) Product catalog, subscriber management and roaming interconnect serve their SBI on the worker pool
+- [0821](decisions/ADR-0821-ci-hardening-from-the-openssf-scorecard-findings.md) CI hardening from the OpenSSF Scorecard findings
+- [0818](decisions/ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md) The AMF indicates IMS voice over PS and the SMF delivers P-CSCF addresses
+- [0796](decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md) HSS: the UDM-HSS interworking services (TS 29.563 Nhss_UEAU, SDM, UECM, EE, PP), increment 1
+- [0819](decisions/ADR-0819-the-hss-serves-the-cscfs-over-nhss-ims-registration-sip.md) The HSS serves the CSCFs over Nhss_ims: registration, SIP authentication and subscriber data
+- [0820](decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md) README maturity badges, with counts CI keeps from overstating
+- [0822](decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md) NFs exit at once instead of waiting for the metrics endpoint
+- [0829](decisions/ADR-0829-cdrs-survive-a-doris-outage.md) CDRs survive a Doris outage
+- [0827](decisions/ADR-0827-the-amf-survives-losing-its-valkey-connection.md) The AMF survives losing its Valkey connection
+- [0828](decisions/ADR-0828-postgresql-connections-are-opened-again-after-the-server.md) PostgreSQL connections are opened again after the server closed them
+- [0826](decisions/ADR-0826-smf-keeps-reporting-usage-when-the-chf-grants-nothing.md) SMF keeps reporting usage when the CHF grants nothing
+- [0830](decisions/ADR-0830-operator-choice-for-packets-without-quota.md) Operator choice for packets without quota
+- [0823](decisions/ADR-0823-the-cscfs-use-resiprocate-behind-a-shared-sip-library.md) The CSCFs use reSIProcate behind a shared SIP library
+- [0833](decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md) Policy counters follow the subscriber's spending
+- [0834](decisions/ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md) A register of every reference point from N0 to N100, checked against the code
+- [0824](decisions/ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md) The S-CSCF registers and authenticates IMS users against the HSS over SBI
+- [0825](decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md) The I-CSCF routes registrations and incoming calls to the S-CSCF
+- [0836](decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md) Release qualification runs include IMS, 4G, 3G and 2G calls and SMS
+- [0837](decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md) A voice QoS flow ends with its call: the UPF removes the flow's rules
+- [0831](decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md) The P-CSCF registers phones and protects them with IPsec
+- [0832](decisions/ADR-0832-the-s-cscf-reports-registration-state-to-the-phone-and-its.md) The S-CSCF reports registration state to the phone and its P-CSCF
+- [0835](decisions/ADR-0835-phone-to-phone-calls-through-the-p-cscf-and-s-cscf.md) Phone-to-phone calls through the P-CSCF and S-CSCF
+- [0837](decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md) A voice QoS flow ends with its call: the UPF removes the flow's rules
+- [0838](decisions/ADR-0838-the-p-cscf-asks-the-pcf-for-the-qos-of-each-call-over-n5.md) The P-CSCF asks the PCF for the QoS of each call over N5 and releases a call that loses it
+- [0839](decisions/ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md) The CHF answers Diameter Ro for IMS voice: CC-Time units, IMS-Information into the CDR, and a refusal the IMS node can act on
+- [0806](decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md) UPF measures duration and the SMF reports usedUnitContainer.time, so per-minute voice bundles are charged
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

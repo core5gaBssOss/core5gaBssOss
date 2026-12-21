@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <tl/expected.hpp>
 #include <vector>
@@ -60,7 +61,7 @@ struct SdfFlow {
     std::optional<std::uint64_t> mbr_dl_bps;
     std::optional<std::int64_t> rating_group; // ChargingData.ratingGroup
     bool online = false;
-    std::uint16_t uplink_pdr_id = 0;
+    std::uint16_t uplink_pdr_id = 0; // 0: no uplink SDF PDR (a flow added later, ADR-0750)
     std::uint16_t downlink_pdr_id = 0;
     std::uint32_t qer_id = 0;
     std::uint32_t urr_id = 0;
@@ -75,27 +76,69 @@ std::optional<std::uint64_t> bit_rate_bps(const std::string& rate);
 tl::expected<std::vector<SdfFlow>, std::string>
 sdf_flows_from(const sbi_gen::SmPolicyDecision& decision, std::uint8_t default_qfi);
 
+// ADR-0837: the PCC rules a decision update removes: a null value in the pccRules map (TS 29.512
+// 4.2.6.1 -- a rule that is absent from an update is unchanged).
+std::set<std::string> removed_rule_ids(const sbi_gen::SmPolicyDecision& decision);
+
+// The position an SDF flow holds in its session, 0 to kMaxFlows - 1. Its PDR, QER, URR and QoS rule
+// ids all follow from it, so it stays the same while other flows come and go.
+std::size_t flow_index(const SdfFlow& flow);
+std::uint8_t nas_qos_rule_id(std::size_t index);
+
+// True when two flows of one PCC rule id authorise the same thing. The ids and the QFI the SMF
+// chose do not count.
+bool same_authorization(const SdfFlow& a, const SdfFlow& b);
+
 // TS 24.501 9.11.4.13 QoS rule (rule id 2 + index; rule 1 is the default rule) and 9.11.4.12 QoS
 // flow description of a flow, for the PDU Session Establishment Accept.
 smf::nas5gsm::QosRule nas_qos_rule(const SdfFlow& flow, std::size_t index);
 smf::nas5gsm::QosFlowDescription nas_qos_flow_description(const SdfFlow& flow);
 
+// ADR-0806: the time grants (GrantedUnit.time, seconds, TS 32.291) per rating group, and the
+// Inactivity Detection Time the SMF puts in a URR that measures duration (config/smf.json
+// usage_inactivity_detection_time_s; 0: none, the time is measured continuously).
+struct TimeGrants {
+    std::map<std::int64_t, std::uint32_t> seconds;
+    std::uint32_t inactivity_detection_s = 0;
+};
+
+// Whether the flow is charged online and its rating group holds a volume or (ADR-0806) a time
+// grant, so the flow gets a URR.
+bool granted(const SdfFlow& flow,
+             const std::map<std::int64_t, std::uint64_t>& granted_octets,
+             const TimeGrants& time_grants = {});
+
+// ADR-0806: the body of a Create URR (Table 7.5.2.4-1) for a grant of `octets` and/or `seconds`:
+// URR ID; Measurement Method VOLUM, plus DURAT with a time grant (8.2.40); Reporting Triggers
+// VOLTH/VOLQU for a volume grant and TIMTH/TIMQU for a time grant (8.2.19); Volume Threshold at
+// 90% and Volume Quota at the grant; Time Threshold at 90% and Time Quota at the grant, and the
+// Inactivity Detection Time when not 0 (8.2.14, 8.2.51, 8.2.18). With a volume grant only it is
+// byte for byte the URR this SMF sent before ADR-0806.
+std::vector<std::uint8_t> urr_body(std::uint32_t urr_id,
+                                   std::optional<std::uint64_t> octets,
+                                   std::optional<std::uint32_t> seconds,
+                                   std::uint32_t inactivity_detection_s);
+
 // For the N4 Session Establishment Request (Table 7.5.2.1-1): per flow Create PDR (uplink),
-// Create QER, and Create URR when `granted_octets` has the flow's rating group. `ue_ipv4` is
-// the session's address when it has one.
+// Create QER, and Create URR when `granted_octets` (or, ADR-0806, `time_grants`) has the flow's
+// rating group. `ue_ipv4` is the session's address when it has one.
 void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               const std::vector<SdfFlow>& flows,
                               std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                              const std::map<std::int64_t, std::uint64_t>& granted_octets);
+                              const std::map<std::int64_t, std::uint64_t>& granted_octets,
+                              const TimeGrants& time_grants = {});
 // For the Session Modification Request that installs the downlink FAR: per flow Create PDR
 // (downlink) to FAR kDownlinkFarId with the flow's QER and URR.
 void append_downlink_ies(std::vector<std::uint8_t>& ies,
                          const std::vector<SdfFlow>& flows,
                          std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                         const std::map<std::int64_t, std::uint64_t>& granted_octets);
+                         const std::map<std::int64_t, std::uint64_t>& granted_octets,
+                         const TimeGrants& time_grants = {});
 
 // The volume threshold a URR gets for a grant (90%, the session URR's rule in main.cpp).
 std::uint64_t volume_threshold(std::uint64_t granted_octets);
+// ADR-0806: the same 90% for a time grant, in whole seconds.
+std::uint32_t time_threshold(std::uint32_t granted_seconds);
 
 // The SM context keeps the flows (and the granted volume per rating group) between establishment
 // and the downlink install.

@@ -164,6 +164,63 @@ TEST(SmfPccFlows, EstablishmentIesHaveTheUplinkSdfPdrQerAndRatingGroupUrr) {
               pfcp_core::encode_volume_total(900000));
 }
 
+// ADR-0806, TS 29.244 V19.6.0 5.2.2.2.1 and 7.5.2.4: a time grant (GrantedUnit.time, the
+// per-minute voice price) gives the flow a URR that measures duration -- Measurement Method DURAT
+// with VOLUM, Reporting Triggers TIMTH and TIMQU, Time Threshold at 90%, Time Quota at the grant
+// and the configured Inactivity Detection Time -- and no Volume Threshold or Volume Quota.
+TEST(SmfPccFlows, ATimeGrantGivesTheFlowADurationMeasuringUrr) {
+    const auto flows = smf::pcc::sdf_flows_from(voice_decision(), 9);
+    ASSERT_TRUE(flows.has_value());
+    std::vector<std::uint8_t> ies;
+    smf::pcc::append_establishment_ies(
+        ies, *flows, std::nullopt, {}, smf::pcc::TimeGrants{{{2, 6000}}, 2});
+    const auto urrs = ies_of(ies, pfcp_core::IeType::CreateUrr);
+    ASSERT_EQ(urrs.size(), 1u);
+    const auto urr = pfcp_core::decode_ies(urrs[0]);
+    ASSERT_TRUE(urr.has_value());
+    EXPECT_EQ(*find(*urr, pfcp_core::IeType::UrrId), pfcp_core::encode_urr_id(10));
+    EXPECT_EQ(*find(*urr, pfcp_core::IeType::MeasurementMethod), (std::vector<std::uint8_t>{0x03}));
+    EXPECT_EQ(*find(*urr, pfcp_core::IeType::ReportingTriggers),
+              (std::vector<std::uint8_t>{0x04, 0x02})); // TIMTH | TIMQU
+    EXPECT_EQ(*find(*urr, pfcp_core::IeType::TimeThreshold), pfcp_core::encode_seconds(5400));
+    EXPECT_EQ(*find(*urr, pfcp_core::IeType::TimeQuota), pfcp_core::encode_seconds(6000));
+    EXPECT_EQ(*find(*urr, pfcp_core::IeType::InactivityDetectionTime),
+              pfcp_core::encode_seconds(2));
+    EXPECT_EQ(find(*urr, pfcp_core::IeType::VolumeThreshold), nullptr);
+    EXPECT_EQ(find(*urr, pfcp_core::IeType::VolumeQuota), nullptr);
+    // The PDR references the URR and the gate stays open: the flow is charged, not dropped.
+    const auto pdr = pfcp_core::decode_ies(ies_of(ies, pfcp_core::IeType::CreatePdr).at(0));
+    EXPECT_EQ(*find(*pdr, pfcp_core::IeType::UrrId), pfcp_core::encode_urr_id(10));
+    const auto qer = pfcp_core::decode_ies(ies_of(ies, pfcp_core::IeType::CreateQer).at(0));
+    const auto gate = pfcp_core::decode_gate_status(*find(*qer, pfcp_core::IeType::GateStatus));
+    ASSERT_TRUE(gate.has_value());
+    EXPECT_FALSE(gate->ul_closed);
+}
+
+// ADR-0806: with a volume grant only, the URR is byte for byte the one sent before.
+TEST(SmfPccFlows, AVolumeOnlyUrrIsUnchanged) {
+    std::vector<std::uint8_t> legacy;
+    const auto put = [&](pfcp_core::IeType t, const std::vector<std::uint8_t>& v) {
+        pfcp_core::encode_ie(legacy, static_cast<std::uint16_t>(t), v);
+    };
+    put(pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(1));
+    put(pfcp_core::IeType::MeasurementMethod, pfcp_core::encode_measurement_method_volume());
+    put(pfcp_core::IeType::ReportingTriggers, pfcp_core::encode_reporting_triggers_volume());
+    put(pfcp_core::IeType::VolumeThreshold, pfcp_core::encode_volume_total(900));
+    put(pfcp_core::IeType::VolumeQuota, pfcp_core::encode_volume_total(1000));
+    EXPECT_EQ(smf::pcc::urr_body(1, 1000, std::nullopt, 2), legacy);
+}
+
+// ADR-0806: an Inactivity Detection Time of 0 is not sent (the UPF then measures continuously).
+TEST(SmfPccFlows, NoInactivityDetectionTimeWhenConfiguredZero) {
+    const auto urr = pfcp_core::decode_ies(smf::pcc::urr_body(1, 1000, 60, 0));
+    ASSERT_TRUE(urr.has_value());
+    EXPECT_EQ(find(*urr, pfcp_core::IeType::InactivityDetectionTime), nullptr);
+    EXPECT_EQ(*find(*urr, pfcp_core::IeType::ReportingTriggers),
+              (std::vector<std::uint8_t>{0x06, 0x03})); // VOLTH|TIMTH, VOLQU|TIMQU
+    EXPECT_EQ(*find(*urr, pfcp_core::IeType::TimeThreshold), pfcp_core::encode_seconds(54));
+}
+
 TEST(SmfPccFlows, NoGrantForTheRatingGroupMeansNoUrr) {
     const auto flows = smf::pcc::sdf_flows_from(voice_decision(), 9);
     ASSERT_TRUE(flows.has_value());
@@ -255,4 +312,28 @@ TEST(PfcpFTeid, ChooseIdIsBit4AndTheOctetAfterTheFlags) {
     EXPECT_FALSE(pfcp_core::decode_f_teid_choose_id(pfcp_core::encode_f_teid_choose_ipv4()));
     EXPECT_FALSE(pfcp_core::decode_f_teid_choose_id({0x0D}).has_value());
     EXPECT_TRUE(pfcp_core::decode_f_teid_is_choose_request({0x0D, 0x01}));
+}
+
+// ADR-0837, TS 29.512 4.2.6.1: null removes a PCC rule, a rule the update does not name stays.
+TEST(SmfPccFlows, ANullPccRuleInAnUpdateIsARemovalAndNotAFlow) {
+    auto update = json(voice_decision());
+    update["pccRules"]["af-1-1"] = nullptr;
+    const auto decision = update.get<sbi_gen::SmPolicyDecision>();
+    EXPECT_EQ(smf::pcc::removed_rule_ids(decision), std::set<std::string>{"af-1-1"});
+    const auto flows = smf::pcc::sdf_flows_from(decision, 9);
+    ASSERT_TRUE(flows.has_value()) << flows.error();
+    EXPECT_EQ(flows->size(), smf::pcc::sdf_flows_from(voice_decision(), 9)->size());
+    EXPECT_TRUE(smf::pcc::removed_rule_ids(voice_decision()).empty());
+}
+
+// ADR-0837: what makes an updated PCC rule a changed one.
+TEST(SmfPccFlows, ANewPortIsAChangedAuthorizationAndTheSmfsOwnNumbersAreNot) {
+    const auto flow = smf::pcc::sdf_flows_from(voice_decision(), 9)->front();
+    auto renumbered = smf::pcc::flows_from_json(smf::pcc::to_json({flow})).front();
+    renumbered.qos.qfi = 7;
+    renumbered.downlink_pdr_id = 25;
+    EXPECT_TRUE(smf::pcc::same_authorization(flow, renumbered));
+    auto changed = flow;
+    changed.flow_descriptions = {"permit out 17 from any 6004 to assigned"};
+    EXPECT_FALSE(smf::pcc::same_authorization(flow, changed));
 }

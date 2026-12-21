@@ -690,3 +690,55 @@ TEST(PfcpUeIpAddress, FlagCombinationsTheClauseForbidsAreRefused) {
     EXPECT_FALSE(pfcp_core::decode_ue_ip_address({0x08}).has_value());             // IPv6D alone
     EXPECT_TRUE(pfcp_core::decode_ue_ip_address({0x10}).has_value()); // CHV4: no address
 }
+
+// ADR-0806: the time-based measurement IEs, TS 29.244 V19.6.0 clause 8.2. Figures 8.2.40-1 (DURAT
+// bit 1, VOLUM bit 2, EVENT bit 3), 8.2.19-1 (TIMTH octet 5 bit 3, TIMQU octet 6 bit 2), 8.2.41-1
+// (the same two bits in the Usage Report Trigger) and 8.2.14-1 / 8.2.18-1 / 8.2.45-1 / 8.2.51-1
+// (Unsigned32 seconds in octets 5 to 8).
+TEST(PfcpTimeMeasurement, IeTypesAreTheClause8Values) {
+    EXPECT_EQ(static_cast<int>(pfcp_core::IeType::TimeThreshold), 32);
+    EXPECT_EQ(static_cast<int>(pfcp_core::IeType::InactivityDetectionTime), 36);
+    EXPECT_EQ(static_cast<int>(pfcp_core::IeType::DurationMeasurement), 67);
+    EXPECT_EQ(static_cast<int>(pfcp_core::IeType::TimeQuota), 74);
+}
+
+TEST(PfcpTimeMeasurement, MeasurementMethodBits) {
+    pfcp_core::MeasurementMethod both;
+    both.durat = true;
+    both.volum = true;
+    EXPECT_EQ(pfcp_core::encode_measurement_method(both), (std::vector<std::uint8_t>{0x03}));
+    EXPECT_EQ(pfcp_core::decode_measurement_method({0x03}), std::optional(both));
+    EXPECT_EQ(pfcp_core::encode_measurement_method({.volum = true}),
+              pfcp_core::encode_measurement_method_volume());
+    // "At least one bit shall be set to 1".
+    EXPECT_FALSE(pfcp_core::decode_measurement_method({0x00}).has_value());
+    EXPECT_FALSE(pfcp_core::decode_measurement_method({}).has_value());
+}
+
+TEST(PfcpTimeMeasurement, ReportingAndUsageReportTriggerBits) {
+    EXPECT_EQ(pfcp_core::encode_reporting_triggers({.timth = true, .timqu = true}),
+              (std::vector<std::uint8_t>{0x04, 0x02}));
+    EXPECT_EQ(pfcp_core::encode_reporting_triggers({.volth = true, .volqu = true}),
+              pfcp_core::encode_reporting_triggers_volume());
+    EXPECT_EQ(pfcp_core::encode_usage_report_triggers({.timth = true}),
+              (std::vector<std::uint8_t>{0x04, 0x00}));
+    EXPECT_EQ(pfcp_core::encode_usage_report_triggers({.timqu = true}),
+              (std::vector<std::uint8_t>{0x00, 0x02}));
+    EXPECT_EQ(pfcp_core::encode_usage_report_triggers({.volqu = true}),
+              pfcp_core::encode_usage_report_trigger_volqu());
+    EXPECT_EQ(pfcp_core::encode_usage_report_triggers({.termr = true}),
+              pfcp_core::encode_usage_report_trigger_termr());
+    const pfcp_core::UsageReportTriggerFlags several{
+        .volth = true, .timth = true, .volqu = false, .timqu = true, .termr = false};
+    EXPECT_EQ(
+        pfcp_core::decode_usage_report_triggers(pfcp_core::encode_usage_report_triggers(several)),
+        several);
+}
+
+TEST(PfcpTimeMeasurement, SecondsAreUnsigned32) {
+    EXPECT_EQ(pfcp_core::encode_seconds(3600), (std::vector<std::uint8_t>{0, 0, 0x0E, 0x10}));
+    EXPECT_EQ(pfcp_core::decode_seconds({0, 0, 0x0E, 0x10}), std::optional<std::uint32_t>(3600));
+    // Octets 9 to (n+4) "present only if explicitly specified": the first four still decode.
+    EXPECT_EQ(pfcp_core::decode_seconds({0, 0, 0, 60, 0xAA}), std::optional<std::uint32_t>(60));
+    EXPECT_FALSE(pfcp_core::decode_seconds({0, 0, 60}).has_value());
+}

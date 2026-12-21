@@ -45,6 +45,8 @@ enum class IeType : std::uint16_t {
     UeIpAddress = 93, // TS 29.244 8.2.62 (ADR-0525)
     SdfFilter = 23,   // TS 29.244 8.2.5 (ADR-0745)
     VolumeThreshold = 31,
+    TimeThreshold = 32,           // TS 29.244 V19.6.0 8.2.14 (ADR-0806)
+    InactivityDetectionTime = 36, // 8.2.18 (ADR-0806)
     Precedence = 29,
     ReportingTriggers = 37,
     ApplyAction = 44,
@@ -58,7 +60,9 @@ enum class IeType : std::uint16_t {
     MeasurementMethod = 62,
     UsageReportTrigger = 63,
     VolumeMeasurement = 66,
+    DurationMeasurement = 67, // 8.2.45 (ADR-0806)
     VolumeQuota = 73,
+    TimeQuota = 74, // 8.2.51 (ADR-0806)
     CpFunctionFeatures = 89,
     RecoveryTimeStamp = 96,
     UrSeqn = 104,
@@ -69,6 +73,8 @@ enum class IeType : std::uint16_t {
     // already confirmed against).
     CreateQer = 7,   // Table 7.5.2.5-1
     UpdateQer = 14,  // Table 7.5.4.5-1
+    RemovePdr = 15,  // Table 7.5.4.6-1
+    RemoveUrr = 17,  // Table 7.5.4.8-1
     RemoveQer = 18,  // Table 7.5.4.9-1
     GateStatus = 25, // §8.2.7
     Mbr = 26,        // §8.2.8
@@ -93,6 +99,7 @@ enum class IeType : std::uint16_t {
     // reported at session teardown. Different child-IE set too (no Application Detection
     // Information/UE IP address/etc. -- Session Deletion's variant is the narrower one, matching
     // exactly the fields this project's UrrState already tracks).
+    UsageReportSessionModification = 78, // Table 7.5.5.2-1
     UsageReportSessionDeletion = 79,
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #107, ADR-0087): real IE types for Sx Node
     // Report Request (TS 29.244 §7.4.5.1/§8.2.69/§8.2.70), confirmed against the same vendored

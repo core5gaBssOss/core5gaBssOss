@@ -1,0 +1,191 @@
+{
+  "port": 7828,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "172.30.0.23",
+  "metrics_bind_address": "0.0.0.0:9500",
+  "nrf_base_url": "https://nrf:7777",
+  "self_base_url": "https://hss:7828",
+  "oauth2_required": true,
+  "store_max_entries": 10000,
+  "store_max_entries_per_consumer": 1000,
+  "hss_group_id": "hss-group-1",
+  "imsi_ranges": [
+    {
+      "start": "999700000000100",
+      "end": "999700000000199"
+    }
+  ],
+  "subscribers": [
+    {
+      "imsi": "999700000000101",
+      "k": "465b5ce8b199b49faa5f0a2ee238a6bc",
+      "op": "cdc202d5123e20f62b6d676ac72cb318",
+      "amf": "b9b9",
+      "sqn": "ff9bb4d0b607",
+      "servingNodes": {
+        "mme": true,
+        "sgsn": false,
+        "mscVlr": true
+      },
+      "imei": "35100000000002",
+      "ueContextInPgwData": {
+        "pgwInfo": [
+          {
+            "dnn": "internet",
+            "pgwFqdn": "smf.5gc.mnc070.mcc999.3gppnetwork.org",
+            "plmnId": {
+              "mcc": "999",
+              "mnc": "70"
+            }
+          }
+        ]
+      },
+      "allowedMtcProviders": [
+        "mtc-provider-1"
+      ]
+    },
+    {
+      "imsi": "999700000000102",
+      "k": "465b5ce8b199b49faa5f0a2ee238a6bc",
+      "op": "cdc202d5123e20f62b6d676ac72cb318",
+      "amf": "b9b9",
+      "sqn": "000000000000"
+    }
+  ],
+  "ims_private_identity_ranges": [
+    {
+      "start": "999700000000100@ims.mnc070.mcc999.3gppnetwork.org",
+      "end": "999700000000199@ims.mnc070.mcc999.3gppnetwork.org"
+    }
+  ],
+  "ims_public_identity_ranges": [
+    {
+      "start": "tel:+999700000000100",
+      "end": "tel:+999700000000199"
+    }
+  ],
+  "ims_subscriptions": [
+    {
+      "privateIdentities": [
+        {
+          "impi": "999700000000101@ims.mnc070.mcc999.3gppnetwork.org",
+          "imsi": "999700000000101"
+        }
+      ],
+      "implicitRegistrationSets": [
+        {
+          "publicIdentities": [
+            {
+              "impu": "sip:999700000000101@ims.mnc070.mcc999.3gppnetwork.org"
+            },
+            {
+              "impu": "tel:+999700000000101"
+            }
+          ],
+          "profile": {
+            "imsServiceProfiles": [
+              {
+                "publicIdentifierList": [
+                  {
+                    "publicIdentity": {
+                      "imsPublicId": "sip:999700000000101@ims.mnc070.mcc999.3gppnetwork.org",
+                      "identityType": "DISTINCT_IMPU"
+                    }
+                  },
+                  {
+                    "publicIdentity": {
+                      "imsPublicId": "tel:+999700000000101",
+                      "identityType": "DISTINCT_IMPU"
+                    }
+                  }
+                ],
+                "ifcs": {
+                  "cscfFilterSetIdList": [
+                    1
+                  ]
+                }
+              }
+            ],
+            "chargingInfo": {
+              "primaryEventChargingFunctionName": "chf.5gc.mnc070.mcc999.3gppnetwork.org"
+            }
+          }
+        }
+      ],
+      "allowedVisitedNetworks": [
+        "ims.mnc070.mcc999.3gppnetwork.org"
+      ],
+      "scscfSelectionAssistanceInfo": {
+        "scscfNames": [
+          "sip:scscf.ims.mnc070.mcc999.3gppnetwork.org"
+        ],
+        "scscfCapabilityList": {
+          "mandatoryCapabilityList": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "privateIdentities": [
+        {
+          "impi": "999700000000102@ims.mnc070.mcc999.3gppnetwork.org",
+          "imsi": "999700000000102"
+        }
+      ],
+      "implicitRegistrationSets": [
+        {
+          "publicIdentities": [
+            {
+              "impu": "sip:999700000000102@ims.mnc070.mcc999.3gppnetwork.org"
+            },
+            {
+              "impu": "tel:+999700000000102"
+            }
+          ],
+          "profile": {
+            "imsServiceProfiles": [
+              {
+                "publicIdentifierList": [
+                  {
+                    "publicIdentity": {
+                      "imsPublicId": "sip:999700000000102@ims.mnc070.mcc999.3gppnetwork.org",
+                      "identityType": "DISTINCT_IMPU"
+                    }
+                  },
+                  {
+                    "publicIdentity": {
+                      "imsPublicId": "tel:+999700000000102",
+                      "identityType": "DISTINCT_IMPU"
+                    }
+                  }
+                ],
+                "ifcs": {
+                  "cscfFilterSetIdList": [
+                    1
+                  ]
+                }
+              }
+            ],
+            "chargingInfo": {
+              "primaryEventChargingFunctionName": "chf.5gc.mnc070.mcc999.3gppnetwork.org"
+            }
+          }
+        }
+      ],
+      "allowedVisitedNetworks": [
+        "ims.mnc070.mcc999.3gppnetwork.org"
+      ],
+      "scscfSelectionAssistanceInfo": {
+        "scscfNames": [
+          "sip:scscf.ims.mnc070.mcc999.3gppnetwork.org"
+        ],
+        "scscfCapabilityList": {
+          "mandatoryCapabilityList": [
+            1
+          ]
+        }
+      }
+    }
+  ]
+}

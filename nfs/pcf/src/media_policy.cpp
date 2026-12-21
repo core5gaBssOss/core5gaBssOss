@@ -53,9 +53,15 @@ std::string normalize_flow_description(const std::string& description, const std
     }
     std::vector<std::string> source(from + 1, to);
     std::vector<std::string> destination(to + 1, tokens.end());
-    if (source.front() == ue_ipv4) {
-        // Written for the uplink (UE -> remote): flip to the downlink form.
+    // "in" is the uplink (RFC 6733 4.3.1); an "out" rule from the UE is taken as written for the
+    // uplink too, unless it also goes to the UE.
+    const bool uplink =
+        tokens[1] == "in" || (source.front() == ue_ipv4 && destination.front() != ue_ipv4);
+    if (uplink) {
+        // Written for the uplink (UE -> remote): flip to the downlink form. An AF writes it as
+        // "permit in" (RFC 6733 4.3.1), N7 and N4 know "permit out" only.
         std::swap(source, destination);
+        std::replace(tokens.begin(), from, std::string("in"), std::string("out"));
     }
     if (destination.front() != ue_ipv4) {
         return description;
@@ -86,6 +92,9 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
     }
     const auto ue_ipv4 = asc_req_data.value("ueIpv4", std::string{});
     for (const auto& [key, component] : components->items()) {
+        if (component.value("fStatus", std::string{}) == "REMOVED") {
+            continue;
+        }
         const auto med_type = component.value("medType", std::string{});
         const auto t = templates.find(med_type);
         if (t == templates.end()) {
@@ -99,6 +108,9 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
         if (const auto subs = component.find("medSubComps");
             subs != component.end() && subs->is_object()) {
             for (const auto& [sub_key, sub] : subs->items()) {
+                if (sub.value("fStatus", std::string{}) == "REMOVED") {
+                    continue;
+                }
                 const auto descs = sub.find("fDescs");
                 if (descs == sub.end() || !descs->is_array()) {
                     continue;
@@ -110,7 +122,8 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
                     const nlohmann::json info{
                         {"flowDescription",
                          normalize_flow_description(d.get<std::string>(), ue_ipv4)},
-                        {"flowDirection", t->second.flow_direction}};
+                        {"flowDirection", t->second.flow_direction},
+                        {"packetFilterUsage", true}}; // the UE needs it for its uplink
                     // An uplink/downlink pair of one flow normalizes to one filter.
                     if (std::find(flow_infos.begin(), flow_infos.end(), info) == flow_infos.end()) {
                         flow_infos.push_back(info);
@@ -138,6 +151,92 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
         decision["pccRules"][rule_id] = rule;
     }
     return decision;
+}
+
+std::set<int> precedences(const nlohmann::json& decision) {
+    std::set<int> out;
+    if (const auto rules = decision.find("pccRules");
+        rules != decision.end() && rules->is_object()) {
+        for (const auto& rule : *rules) {
+            if (rule.is_object() && rule.contains("precedence")) {
+                out.insert(rule.at("precedence").get<int>());
+            }
+        }
+    }
+    return out;
+}
+
+Change change_rules(const nlohmann::json& installed,
+                    nlohmann::json wanted,
+                    std::set<int> used_precedences) {
+    const auto entry = [](const nlohmann::json& decision,
+                          const char* map,
+                          const std::string& id) -> const nlohmann::json* {
+        const auto m = decision.find(map);
+        if (m == decision.end() || !m->is_object()) {
+            return nullptr;
+        }
+        const auto it = m->find(id);
+        return it == m->end() ? nullptr : &*it;
+    };
+    if (wanted.contains("pccRules")) {
+        for (auto& [id, rule] : wanted.at("pccRules").items()) {
+            if (const auto* before = entry(installed, "pccRules", id); before != nullptr) {
+                rule["precedence"] = before->at("precedence");
+            }
+            used_precedences.insert(entry(installed, "pccRules", id) != nullptr
+                                        ? rule.at("precedence").get<int>()
+                                        : -1);
+        }
+        for (auto& [id, rule] : wanted.at("pccRules").items()) {
+            if (entry(installed, "pccRules", id) == nullptr) {
+                int precedence = rule.at("precedence").get<int>();
+                while (!used_precedences.insert(precedence).second) {
+                    ++precedence;
+                }
+                rule["precedence"] = precedence;
+            }
+        }
+    }
+    Change change{nlohmann::json::object(), wanted};
+    for (const char* map : {"pccRules", "qosDecs", "chgDecs"}) {
+        if (wanted.contains(map)) {
+            for (const auto& [id, value] : wanted.at(map).items()) {
+                const auto* before = entry(installed, map, id);
+                if (before == nullptr || *before != value) {
+                    change.update[map][id] = value;
+                }
+            }
+        }
+        if (installed.contains(map)) {
+            for (const auto& [id, value] : installed.at(map).items()) {
+                if (entry(wanted, map, id) == nullptr) {
+                    change.update[map][id] = nullptr;
+                }
+            }
+        }
+    }
+    // A changed QosData or ChargingData alone still changes its rule's flow: the rule goes with it,
+    // and a changed rule brings the data it refers to.
+    if (wanted.contains("pccRules")) {
+        for (const auto& [id, rule] : wanted.at("pccRules").items()) {
+            const auto touched = [&](const char* map, const std::string& data_id) {
+                return entry(change.update, map, data_id) != nullptr;
+            };
+            if (!touched("pccRules", id) && !touched("qosDecs", id + "-qos") &&
+                !touched("chgDecs", id + "-chg")) {
+                continue;
+            }
+            change.update["pccRules"][id] = rule;
+            for (const auto& [map, suffix] :
+                 {std::pair{"qosDecs", "-qos"}, std::pair{"chgDecs", "-chg"}}) {
+                if (const auto* data = entry(wanted, map, id + suffix); data != nullptr) {
+                    change.update[map][id + suffix] = *data;
+                }
+            }
+        }
+    }
+    return change;
 }
 
 } // namespace pcf::media_policy

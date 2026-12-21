@@ -1,0 +1,9 @@
+apiVersion: v2
+name: hss
+description: >
+  HSS -- the UDM-HSS interworking services, TS 23.632 / TS 29.563 Nhss_*, increment 1 (ADR-0796).
+  Lab-grade Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml (ADR-0513). The EPC
+  subscribers come from the config (in memory, not persisted).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

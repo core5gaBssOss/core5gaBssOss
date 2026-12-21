@@ -325,7 +325,11 @@ std::optional<std::uint32_t> decode_ur_seqn(const std::vector<std::uint8_t>& val
 }
 
 namespace {
+constexpr std::uint8_t kMeasurementMethodDuratBit = 0x01; // bit 1 - DURAT (ADR-0806)
 constexpr std::uint8_t kMeasurementMethodVolumBit = 0x02; // bit 2 - VOLUM
+constexpr std::uint8_t kMeasurementMethodEventBit = 0x04; // bit 3 - EVENT (ADR-0806)
+constexpr std::uint8_t kReportingTriggersTimth = 0x04;    // octet 5, bit 3 - TIMTH (ADR-0806)
+constexpr std::uint8_t kReportingTriggersTimqu = 0x02;    // octet 6, bit 2 - TIMQU (ADR-0806)
 constexpr std::uint8_t kReportingTriggersVolth = 0x02;    // octet 5, bit 2 - VOLTH
 constexpr std::uint8_t kReportingTriggersVolqu = 0x01;    // octet 6, bit 1 - VOLQU
 constexpr std::uint8_t kVolumeTovolBit = 0x01;          // octet 5, bit 1 - TOVOL (all 3 volume IEs)
@@ -335,10 +339,76 @@ constexpr std::uint8_t kReportTypeUsar = 0x02;          // bit 2 - USAR
 constexpr std::uint8_t kUsageReportTriggerVolth = 0x02; // octet 5, bit 2 - VOLTH
 constexpr std::uint8_t kUsageReportTriggerVolqu = 0x01; // octet 6, bit 1 - VOLQU
 constexpr std::uint8_t kUsageReportTriggerTermr = 0x08; // octet 6, bit 4 - TERMR
+constexpr std::uint8_t kUsageReportTriggerTimth = 0x04; // octet 5, bit 3 - TIMTH (ADR-0806)
+constexpr std::uint8_t kUsageReportTriggerTimqu = 0x02; // octet 6, bit 2 - TIMQU (ADR-0806)
 } // namespace
 
 std::vector<std::uint8_t> encode_measurement_method_volume() {
     return {kMeasurementMethodVolumBit};
+}
+
+std::vector<std::uint8_t> encode_measurement_method(const MeasurementMethod& method) {
+    std::uint8_t octet = 0;
+    if (method.durat) {
+        octet |= kMeasurementMethodDuratBit;
+    }
+    if (method.volum) {
+        octet |= kMeasurementMethodVolumBit;
+    }
+    if (method.event) {
+        octet |= kMeasurementMethodEventBit;
+    }
+    return {octet};
+}
+
+std::optional<MeasurementMethod> decode_measurement_method(const std::vector<std::uint8_t>& value) {
+    if (value.empty()) {
+        return std::nullopt;
+    }
+    MeasurementMethod out;
+    out.durat = (value[0] & kMeasurementMethodDuratBit) != 0;
+    out.volum = (value[0] & kMeasurementMethodVolumBit) != 0;
+    out.event = (value[0] & kMeasurementMethodEventBit) != 0;
+    if (!out.durat && !out.volum && !out.event) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::vector<std::uint8_t> encode_reporting_triggers(const ReportingTriggerFlags& flags) {
+    std::uint8_t octet5 = 0;
+    std::uint8_t octet6 = 0;
+    if (flags.volth) {
+        octet5 |= kReportingTriggersVolth;
+    }
+    if (flags.timth) {
+        octet5 |= kReportingTriggersTimth;
+    }
+    if (flags.volqu) {
+        octet6 |= kReportingTriggersVolqu;
+    }
+    if (flags.timqu) {
+        octet6 |= kReportingTriggersTimqu;
+    }
+    return {octet5, octet6};
+}
+
+std::vector<std::uint8_t> encode_seconds(std::uint32_t seconds) {
+    return {
+        static_cast<std::uint8_t>((seconds >> 24) & 0xFF),
+        static_cast<std::uint8_t>((seconds >> 16) & 0xFF),
+        static_cast<std::uint8_t>((seconds >> 8) & 0xFF),
+        static_cast<std::uint8_t>(seconds & 0xFF),
+    };
+}
+
+std::optional<std::uint32_t> decode_seconds(const std::vector<std::uint8_t>& value) {
+    if (value.size() < 4) {
+        return std::nullopt;
+    }
+    return (static_cast<std::uint32_t>(value[0]) << 24) |
+           (static_cast<std::uint32_t>(value[1]) << 16) |
+           (static_cast<std::uint32_t>(value[2]) << 8) | static_cast<std::uint32_t>(value[3]);
 }
 
 std::vector<std::uint8_t> encode_reporting_triggers_volume() {
@@ -438,6 +508,41 @@ std::vector<std::uint8_t> encode_usage_report_trigger_volth() {
 
 std::vector<std::uint8_t> encode_usage_report_trigger_volqu() {
     return {0x00, kUsageReportTriggerVolqu};
+}
+
+std::vector<std::uint8_t> encode_usage_report_triggers(const UsageReportTriggerFlags& flags) {
+    std::uint8_t octet5 = 0;
+    std::uint8_t octet6 = 0;
+    if (flags.volth) {
+        octet5 |= kUsageReportTriggerVolth;
+    }
+    if (flags.timth) {
+        octet5 |= kUsageReportTriggerTimth;
+    }
+    if (flags.volqu) {
+        octet6 |= kUsageReportTriggerVolqu;
+    }
+    if (flags.timqu) {
+        octet6 |= kUsageReportTriggerTimqu;
+    }
+    if (flags.termr) {
+        octet6 |= kUsageReportTriggerTermr;
+    }
+    return {octet5, octet6};
+}
+
+UsageReportTriggerFlags decode_usage_report_triggers(const std::vector<std::uint8_t>& value) {
+    UsageReportTriggerFlags out;
+    if (!value.empty()) {
+        out.volth = (value[0] & kUsageReportTriggerVolth) != 0;
+        out.timth = (value[0] & kUsageReportTriggerTimth) != 0;
+    }
+    if (value.size() >= 2) {
+        out.volqu = (value[1] & kUsageReportTriggerVolqu) != 0;
+        out.timqu = (value[1] & kUsageReportTriggerTimqu) != 0;
+        out.termr = (value[1] & kUsageReportTriggerTermr) != 0;
+    }
+    return out;
 }
 
 std::vector<std::uint8_t> encode_usage_report_trigger_termr() {
