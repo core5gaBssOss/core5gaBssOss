@@ -44,6 +44,7 @@ using namespace std::chrono_literals;
 constexpr std::uint32_t kUlTeid = 0x00001234;
 constexpr std::uint64_t kUpSeid = 0x5500000000000001ULL;
 constexpr std::uint64_t kEndedFlowOctets = 48'000;
+constexpr std::uint32_t kEndedFlowSeconds = 95; // ADR-0806: the call lasted 95 s
 
 class IoContextThread {
 public:
@@ -252,6 +253,11 @@ private:
                             report,
                             static_cast<std::uint16_t>(pfcp_core::IeType::VolumeMeasurement),
                             pfcp_core::encode_volume_total(kEndedFlowOctets));
+                        // ADR-0806: the call's seconds, from a URR that measures duration.
+                        pfcp_core::encode_ie(
+                            report,
+                            static_cast<std::uint16_t>(pfcp_core::IeType::DurationMeasurement),
+                            pfcp_core::encode_seconds(kEndedFlowSeconds));
                         pfcp_core::encode_ie(ies,
                                              static_cast<std::uint16_t>(
                                                  pfcp_core::IeType::UsageReportSessionModification),
@@ -578,6 +584,21 @@ std::optional<std::int64_t> voice_octets(const json& request) {
     return octets;
 }
 
+// ADR-0806: seconds reported on rating group 2 (UsedUnitContainer.time).
+std::optional<std::int64_t> voice_seconds(const json& request) {
+    std::optional<std::int64_t> seconds;
+    for (const auto& usage : request.value("multipleUnitUsage", json::array())) {
+        if (usage.at("ratingGroup") == 2) {
+            for (const auto& used : usage.value("usedUnitContainer", json::array())) {
+                if (used.contains("time")) {
+                    seconds = seconds.value_or(0) + used.at("time").get<std::int64_t>();
+                }
+            }
+        }
+    }
+    return seconds;
+}
+
 } // namespace
 
 // The call's QoS flow ends with its PCC rule: off the UPF, off the UE and the AN, and its last
@@ -706,6 +727,8 @@ TEST(SmfVoiceSdfFlow, ARemovedPccRuleTakesItsFlowOffTheUpfTheUeAndTheAnAndIsChar
     ASSERT_TRUE(eventually([&] { return !updates.all().empty(); }));
     const auto update = updates.all().front();
     EXPECT_EQ(voice_octets(update), std::optional<std::int64_t>(kEndedFlowOctets)) << update;
+    EXPECT_EQ(voice_seconds(update), std::optional<std::int64_t>(kEndedFlowSeconds))
+        << "a per-minute call is charged up to its end (ADR-0806)";
     EXPECT_EQ(update.at("multipleUnitUsage")[0].at("usedUnitContainer")[0].at("triggers")[0],
               (json{{"triggerType", "FINAL"}, {"triggerCategory", "IMMEDIATE_REPORT"}}));
     ASSERT_EQ(transfers.all().size(), told + 1);
@@ -736,5 +759,7 @@ TEST(SmfVoiceSdfFlow, ARemovedPccRuleTakesItsFlowOffTheUpfTheUeAndTheAnAndIsChar
     EXPECT_EQ(released->status, 204);
     ASSERT_TRUE(eventually([&] { return !releases.all().empty(); }));
     EXPECT_EQ(voice_octets(releases.all().front()), std::optional<std::int64_t>(kEndedFlowOctets))
+        << releases.all().front();
+    EXPECT_EQ(voice_seconds(releases.all().front()), std::optional<std::int64_t>(kEndedFlowSeconds))
         << releases.all().front();
 }

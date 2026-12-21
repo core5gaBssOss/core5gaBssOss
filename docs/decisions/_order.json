@@ -726,7 +726,8 @@
   "ADR-0832-the-s-cscf-reports-registration-state-to-the-phone-and-its.md",
   "ADR-0835-phone-to-phone-calls-through-the-p-cscf-and-s-cscf.md",
   "ADR-0838-the-p-cscf-asks-the-pcf-for-the-qos-of-each-call-over-n5.md",
-  "ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md"
+  "ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md",
+  "ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md"
  ],
  "split_commit": "0530e4f"
 }
