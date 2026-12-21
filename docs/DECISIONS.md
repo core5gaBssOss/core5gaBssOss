@@ -727,6 +727,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0835](decisions/ADR-0835-phone-to-phone-calls-through-the-p-cscf-and-s-cscf.md) Phone-to-phone calls through the P-CSCF and S-CSCF
 - [0837](decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md) A voice QoS flow ends with its call: the UPF removes the flow's rules
 - [0838](decisions/ADR-0838-the-p-cscf-asks-the-pcf-for-the-qos-of-each-call-over-n5.md) The P-CSCF asks the PCF for the QoS of each call over N5 and releases a call that loses it
+- [0806](decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md) UPF measures duration and the SMF reports usedUnitContainer.time, so per-minute voice bundles are charged
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
