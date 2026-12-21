@@ -3860,6 +3860,7 @@ int main() {
                                                          charged_volume,
                                                          info.pdu_charging,
                                                          /*retransmission=*/attempt > 0,
+                                                         /*rating_group_ended=*/false,
                                                          charged_time);
                     if (update_result.has_value()) {
                         break;
