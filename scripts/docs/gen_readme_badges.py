@@ -7,7 +7,10 @@ usage: gen_readme_badges.py [--check]
 
 Test cases and ADRs are rounded down ("1,700+"), so ordinary work does not make them stale. --check
 fails only on an overstated count; an understated one is printed, because it is true but old. The
-API count is the one docs/R19_COMPLETENESS.md reports ("used" is a lower bound, not conformance)."""
+API count is the one docs/R19_COMPLETENESS.md reports ("used" is a lower bound, not conformance).
+The reference points are those of docs/reference-points.json in state "built" and "one side"; the
+network functions are the directories of nfs/ but the hello-nf sample."""
+import json
 import pathlib
 import re
 import sys
@@ -25,7 +28,11 @@ def counts():
     register = (ROOT / "docs/R19_COMPLETENESS.md").read_text()
     total, unused = map(int, re.search(
         r"has \*\*(\d+)\*\* files\. \*\*(\d+)\*\* of", register).groups())
-    return {"tests": tests // 100 * 100, "ADRs": adrs // 10 * 10, "APIs": total - unused}, total
+    states = [p["state"] for p in json.loads((ROOT / "docs/reference-points.json").read_text())["points"]]
+    nfs = sum(1 for p in (ROOT / "nfs").iterdir() if p.is_dir() and p.name != "hello-nf")
+    return {"tests": tests // 100 * 100, "ADRs": adrs // 10 * 10, "APIs": total - unused,
+            "points built": states.count("built"), "points one side": states.count("one side"),
+            "NFs": nfs}, total
 
 
 # name -> the count inside its badge, in the alt text and in the shields.io URL
@@ -37,6 +44,12 @@ PATTERNS = {
              lambda n: f"decisions-{n:,}%2B%20ADRs-".replace(",", "%2C")),
     "APIs": (r"REL-19 API files in use: (\d+) of", r"API%20files%20in%20use-(\d+)%20of%20",
              "REL-19 API files in use: {} of", lambda n: f"API%20files%20in%20use-{n}%20of%20"),
+    "points built": (r"Reference points N0-N100: (\d+) built", r"N0--N100-(\d+)%20built",
+                     "Reference points N0-N100: {} built", lambda n: f"N0--N100-{n}%20built"),
+    "points one side": (r"built, (\d+) one side", r"built%20%7C%20(\d+)%20one%20side",
+                        "built, {} one side", lambda n: f"built%20%7C%20{n}%20one%20side"),
+    "NFs": (r"Network functions: (\d+)", r"network%20functions-(\d+)-", "Network functions: {}",
+            lambda n: f"network%20functions-{n}-"),
 }
 
 
