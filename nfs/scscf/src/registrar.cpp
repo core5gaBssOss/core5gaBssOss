@@ -263,8 +263,19 @@ std::unique_ptr<resip::SipMessage> Registrar::authenticate(const Request& reques
     return request.expires == seconds(0) ? unbind(request) : bind(request, true);
 }
 
-// 5.4.1.2.2 steps 4A to 11.
 std::unique_ptr<resip::SipMessage> Registrar::bind(const Request& request, bool authenticated) {
+    Change change{.impi = request.impi, .ended = {}};
+    auto response = bind(request, authenticated, change);
+    // One report for the whole request: a new contact that replaces the old one is one event.
+    if (response->header(resip::h_StatusLine).statusCode() == 200 || !change.ended.empty()) {
+        report(change);
+    }
+    return response;
+}
+
+// 5.4.1.2.2 steps 4A to 11.
+std::unique_ptr<resip::SipMessage>
+Registrar::bind(const Request& request, bool authenticated, Change& change) {
     if (request.expires < config_.min_expires) {
         auto response = respond(request, 423);
         response->header(resip::h_MinExpires).value() =
@@ -293,6 +304,7 @@ std::unique_ptr<resip::SipMessage> Registrar::bind(const Request& request, bool 
             tell_hss(request.impi, name, Assignment::kUserDeregistration);
         }
         remove(request.impi, name);
+        change.ended.emplace_back(binding, End::kUnregistered);
     }
 
     Binding next;
@@ -316,12 +328,26 @@ std::unique_ptr<resip::SipMessage> Registrar::bind(const Request& request, bool 
             tell_hss(request.impi, request.impu, Assignment::kUserDeregistration);
             if (current) {
                 remove(request.impi, current->profile.identities.front().uri);
+                change.ended.emplace_back(*current,
+                                          profile || profile.error().refused ? End::kRejected
+                                                                             : End::kDeactivated);
             }
             return respond(request, profile || profile.error().refused ? 403 : 500);
         }
         next.profile = std::move(*profile);
     }
     next.impi = request.impi;
+    if (current && same_address(current->contact, *request.contact)) {
+        next.refreshed = true;
+        // Identities the new profile no longer has.
+        change.ended.emplace_back(*current, End::kDeactivated);
+    } else {
+        next.refreshed = false;
+        next.contact_id = sbi_core::generate_uuid_v4();
+        next.registered = request.impu;
+    }
+    next.call_id = request.call_id;
+    next.cseq = request.message.header(resip::h_CSeq).sequence();
     next.contact = *request.contact;
     next.contact.remove(resip::p_expires);
     next.path.clear();
@@ -364,10 +390,11 @@ std::unique_ptr<resip::SipMessage> Registrar::unbind(const Request& request) {
     // The UE leaves whatever the HSS says; the HSS then still names this S-CSCF.
     tell_hss(request.impi, request.impu, Assignment::kUserDeregistration);
     remove(request.impi, current->profile.identities.front().uri);
+    report({.impi = request.impi, .ended = {{*current, End::kUnregistered}}});
     return success(request, *current, seconds(0));
 }
 
-std::size_t Registrar::deregistered_by_hss(const std::vector<std::string>& impis) {
+std::size_t Registrar::deregistered_by_hss(const std::vector<std::string>& impis, End reason) {
     std::size_t removed = 0;
     for (const auto& impi : impis) {
         const std::scoped_lock user(user_lock(impi));
@@ -379,8 +406,13 @@ std::size_t Registrar::deregistered_by_hss(const std::vector<std::string>& impis
                 sets = it->second;
             }
         }
+        Change change{.impi = impi, .ended = {}};
         for (const auto& set : sets) {
             remove(impi, set.profile.identities.front().uri);
+            change.ended.emplace_back(set, reason);
+        }
+        if (!sets.empty()) {
+            report(change);
         }
         removed += sets.size();
     }
@@ -422,21 +454,27 @@ std::size_t Registrar::expire() {
     std::size_t ended = 0;
     for (const auto& impi : impis) {
         const std::scoped_lock user(user_lock(impi));
-        std::vector<std::string> names; // looked up again: the user may have re-registered
+        std::vector<Binding> over; // looked up again: the user may have re-registered
         {
             const std::scoped_lock lock(mutex_);
             if (const auto it = bindings_.find(impi); it != bindings_.end()) {
                 for (const auto& set : it->second) {
                     if (set.expires_at <= now) {
-                        names.push_back(set.profile.identities.front().uri);
+                        over.push_back(set);
                     }
                 }
             }
         }
-        for (const auto& name : names) {
+        Change change{.impi = impi, .ended = {}};
+        for (const auto& set : over) {
+            const auto& name = set.profile.identities.front().uri;
             tell_hss(impi, name, Assignment::kTimeoutDeregistration);
             remove(impi, name);
+            change.ended.emplace_back(set, End::kExpired);
             ++ended;
+        }
+        if (!over.empty()) {
+            report(change);
         }
     }
     return ended;
@@ -549,6 +587,24 @@ std::optional<Binding> Registrar::find(const std::string& impu) const {
         }
     }
     return std::nullopt;
+}
+
+std::vector<Binding> Registrar::sets_of(const std::string& impi) const {
+    const std::scoped_lock lock(mutex_);
+    const auto it = bindings_.find(impi);
+    return it == bindings_.end() ? std::vector<Binding>{} : it->second;
+}
+
+std::vector<std::string> Registrar::impis_of(const std::string& impu) const {
+    const std::scoped_lock lock(mutex_);
+    const auto it = impis_of_.find(impu);
+    return it == impis_of_.end() ? std::vector<std::string>{} : it->second;
+}
+
+void Registrar::report(const Change& change) const {
+    if (observer_) {
+        observer_(change);
+    }
 }
 
 std::size_t Registrar::registered_sets() const {

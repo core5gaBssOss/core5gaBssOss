@@ -175,6 +175,7 @@ void Associations::used(std::uint64_t id, Clock::time_point now) {
             set.expires = std::min(set.expires, now + kTransactionLife);
         }
     }
+    refresh_towards(fresh.ue_ip);
 }
 
 void Associations::registered(std::uint64_t id, std::chrono::seconds life, Clock::time_point now) {
@@ -206,6 +207,7 @@ void Associations::registered(std::uint64_t id, std::chrono::seconds life, Clock
     }
     set.state = reauthentication ? State::kNew : State::kCurrent;
     set.expires = latest;
+    refresh_towards(set.ue_ip);
 }
 
 void Associations::wind_down(const std::string& impi,
@@ -251,8 +253,66 @@ void Associations::remove(std::uint64_t id) {
     {
         const std::scoped_lock lock(ports_mutex_);
         ports_.erase(flow);
+        towards_.erase({set.ue_ip, set.ue.port_server});
     }
+    const auto ue_ip = set.ue_ip;
     sets_.erase(entry);
+    refresh_towards(ue_ip);
+}
+
+namespace {
+
+// 33.203 7.4: requests to the UE take the old set until the UE has used the new one.
+int rank(const SaSet& set) {
+    switch (set.state) {
+        case SaSet::State::kCurrent:
+            return 3;
+        case SaSet::State::kNew:
+            return 2;
+        case SaSet::State::kOld:
+            return 1;
+        case SaSet::State::kTemporary:
+            break;
+    }
+    return 0;
+}
+
+} // namespace
+
+const SaSet* Associations::towards(const std::string& impi, const std::string& ue_ip) const {
+    const SaSet* best = nullptr;
+    if (const auto ids = by_ue_.find(ue_ip); ids != by_ue_.end()) {
+        for (const auto id : ids->second) {
+            const auto& set = sets_.at(id).set;
+            if (set.impi == impi && rank(set) > (best == nullptr ? 0 : rank(*best))) {
+                best = &set;
+            }
+        }
+    }
+    return best;
+}
+
+void Associations::refresh_towards(const std::string& ue_ip) {
+    std::map<std::uint16_t, const SaSet*> best; // by the UE's server port
+    for (const auto* entry : sets_of(ue_ip)) {
+        auto& known = best[entry->set.ue.port_server];
+        if (rank(entry->set) > (known == nullptr ? 0 : rank(*known))) {
+            known = &entry->set;
+        }
+    }
+    const std::scoped_lock lock(ports_mutex_);
+    for (const auto& [port, set] : best) {
+        if (set != nullptr) {
+            towards_[{ue_ip, port}] = set->pcscf.port_client;
+        }
+    }
+}
+
+std::optional<std::uint16_t> Associations::client_port_towards(const std::string& ue_ip,
+                                                               std::uint16_t ue_server_port) const {
+    const std::scoped_lock lock(ports_mutex_);
+    const auto found = towards_.find({ue_ip, ue_server_port});
+    return found == towards_.end() ? std::nullopt : std::optional(found->second);
 }
 
 std::optional<std::uint16_t> Associations::client_port(const std::string& ue_ip,

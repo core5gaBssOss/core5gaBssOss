@@ -1,16 +1,16 @@
-// nfs/scscf: S-CSCF, increment 1 (ADR-0824): registration and authentication with IMS AKA, and
-// deregistration by the user, by the HSS and by expiry.
+// nfs/scscf: S-CSCF. Registration and authentication with IMS AKA, and deregistration by the user,
+// by the HSS and by expiry (ADR-0824); the registration-state event package (ADR-0832).
 //
 // Stage 2: TS 23.228 V19.8.0 5.2.2, 5.3 and Annex AA (the HSS over SBI). Stage 3: TS 24.229
-// V19.7.0 5.4.1 for SIP (registrar.hpp), TS 29.562 V19.6.0 for the HSS (hss_client.hpp) with
-// TS29562_Nhss_{imsUEAU,imsUECM,imsSDM}.yaml (specs/5G_APIs-REL-19, commit bca84b6), DTOs
-// generated into sbi_gen.
+// V19.7.0 5.4.1 and 5.4.2.1 for SIP (registrar.hpp, reg_event.hpp), TS 29.562 V19.6.0 for the HSS
+// (hss_client.hpp) with TS29562_Nhss_{imsUEAU,imsUECM,imsSDM}.yaml (specs/5G_APIs-REL-19, commit
+// bca84b6), DTOs generated into sbi_gen.
 //
 // Listening points: SIP over UDP and TCP (Mw, towards the P-CSCF and I-CSCF), and SBI for the
 // HSS's DeregistrationNotification callback. The S-CSCF registers with the NRF as NFType SCSCF.
 //
-// DISCLOSED, not hidden (the registrar's own list is in registrar.hpp):
-//   * Calls: every request other than REGISTER is answered 405 until the next increment.
+// DISCLOSED, not hidden (registrar.hpp and reg_event.hpp have their own lists):
+//   * Calls: every request other than REGISTER and SUBSCRIBE is answered 405 for now.
 //   * Mw runs without TLS or IPsec of its own: TS 33.210 protects it between networks. The
 //     "integrity-protected" parameter is believed from the addresses of `sip_trusted_networks`
 //     only; anything else is refused with 403.
@@ -37,12 +37,16 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <latch>
 #include <memory>
 #include <resip/stack/Helper.hxx>
+#include <rutil/BaseException.hxx>
 #include <stdexcept>
 #include <stop_token>
 #include <string>
@@ -50,11 +54,13 @@
 #include <vector>
 
 #include "TS29562_Nhss_imsUECM.hpp"
+#include "calls.hpp"
 #include "hss_client.hpp"
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
 #include "ims_sip/trusted_networks.hpp"
 #include "nf_config/nf_config.hpp"
+#include "reg_event.hpp"
 #include "registrar.hpp"
 
 namespace {
@@ -127,6 +133,39 @@ ims_sip::TrustedNetworks sip_trusted_networks(const json& config) {
     }
 }
 
+std::vector<std::string> sip_uris(const json& config, const char* key) {
+    auto uris = nf_config::require<std::vector<std::string>>(config, key);
+    if (uris.empty() || !std::ranges::all_of(uris, ims_sip::valid_sip_uri)) {
+        nf_config::fatal(std::string("scscf: ") + key + " needs SIP URIs");
+    }
+    return uris;
+}
+
+bool is_reg_event(const resip::SipMessage& message) {
+    try {
+        return message.method() == resip::SUBSCRIBE && message.exists(resip::h_Event) &&
+               message.header(resip::h_Event).value() == "reg";
+    } catch (const resip::BaseException&) {
+        return false; // the header is malformed
+    }
+}
+
+class EndpointSender : public scscf::CallSip {
+public:
+    explicit EndpointSender(std::function<ims_sip::Endpoint&()> endpoint)
+        : endpoint_(std::move(endpoint)) {}
+    void send(Message message) override { endpoint_().send(std::move(message)); }
+    void send_to(Message request, const resip::Uri& next) override {
+        endpoint_().send_to(std::move(request), next);
+    }
+    void cancel(const resip::Data& branch, const resip::Tokens* reasons) override {
+        endpoint_().cancel(branch, reasons);
+    }
+
+private:
+    std::function<ims_sip::Endpoint&()> endpoint_;
+};
+
 } // namespace
 
 int main() {
@@ -167,6 +206,11 @@ int main() {
             nf_config::fatal("scscf: not a SIP URI: " + uri);
         }
     }
+    const scscf::RegEventConfig event_config{.route_uri = registrar_config.route_uri,
+                                             .home_network = registrar_config.home_network,
+                                             .max_expires = registrar_config.max_expires,
+                                             .max_per_user = nf_config::require<std::size_t>(
+                                                 config, "max_reg_event_subscriptions_per_user")};
     if (registrar_config.min_expires > registrar_config.max_expires) {
         nf_config::fatal("scscf: min_expires_seconds is larger than max_expires_seconds");
     }
@@ -175,6 +219,15 @@ int main() {
     auto meter = sbi_core::get_meter("scscf");
     auto registers = meter->CreateUInt64Counter("scscf_register_total",
                                                 "REGISTER requests answered, by status code");
+    auto subscribes = meter->CreateUInt64Counter("scscf_subscribe_total",
+                                                 "SUBSCRIBE requests answered, by status code");
+    auto call_requests = meter->CreateUInt64Counter(
+        "scscf_requests_total",
+        "Requests of calls and other services answered, by method and final status code");
+    auto released = meter->CreateUInt64Counter("scscf_calls_released_total",
+                                               "Calls ended because a registration ended");
+    auto dialogs = meter->CreateInt64UpDownCounter(
+        "scscf_dialogs", "SIP dialogs (calls and subscriptions) of served users");
     auto ended = meter->CreateUInt64Counter(
         "scscf_registration_ended_total",
         "Registration sets ended other than by the user, by reason (hss, expiry)");
@@ -191,6 +244,34 @@ int main() {
          .instance_id = instance_id,
          .dereg_callback_uri = self_base + kDeregistrationPath});
     scscf::Registrar registrar(registrar_config, hss);
+    std::latch endpoint_ready(1);
+    std::unique_ptr<ims_sip::Endpoint> endpoint;
+    scscf::RegEvents events(event_config, registrar, [&](std::unique_ptr<resip::SipMessage> m) {
+        endpoint_ready.wait();
+        endpoint->send(std::move(m));
+    });
+    const scscf::CallsConfig calls_config{
+        .server_name = registrar_config.server_name,
+        .route_uri = registrar_config.route_uri,
+        .home_network = registrar_config.home_network,
+        .icscfs = sip_uris(config, "icscfs"),
+        .max_transactions = nf_config::require<std::size_t>(config, "sip_max_transactions"),
+        .max_dialogs = nf_config::require<std::size_t>(config, "max_dialogs")};
+    EndpointSender sender([&]() -> ims_sip::Endpoint& {
+        endpoint_ready.wait();
+        return *endpoint;
+    });
+    scscf::Calls calls(calls_config, registrar, sender, [&](const std::string& method, int code) {
+        call_requests->Add(1, {{"method", method}, {"code", std::to_string(code)}});
+    });
+    registrar.on_change([&](const scscf::Change& change) {
+        // Calls first: the BYE must reach the UE before its P-CSCF hears of the deregistration.
+        if (const auto count = calls.changed(change); count > 0) {
+            released->Add(count);
+            spdlog::info("scscf: released {} calls: the registration ended", count);
+        }
+        events.changed(change);
+    });
 
     boost::asio::io_context ioc;
     http2::Server server(ioc, bind, port, scscf_tls());
@@ -211,7 +292,12 @@ int main() {
                 impis.insert(
                     impis.end(), data->associatedImpis->begin(), data->associatedImpis->end());
             }
-            const auto removed = registrar.deregistered_by_hss(impis);
+            // Only PERMANENT_TERMINATION tells the UE not to register again (5.4.1.5).
+            const auto removed = registrar.deregistered_by_hss(impis,
+                                                               data->deregReason.reasonCode.value ==
+                                                                       "PERMANENT_TERMINATION"
+                                                                   ? scscf::End::kRejected
+                                                                   : scscf::End::kDeactivated);
             ended->Add(removed, {{"reason", "hss"}});
             spdlog::info("scscf: the HSS ended {} registration sets, reason {}",
                          removed,
@@ -224,30 +310,28 @@ int main() {
     // The registrar waits for the HSS, so requests leave the endpoint's handler thread at once.
     boost::asio::thread_pool pool(workers);
     std::atomic<std::size_t> waiting{0};
-    std::latch endpoint_ready(1);
-    std::unique_ptr<ims_sip::Endpoint> endpoint;
     const auto reply = [&](const resip::SipMessage& request, int code) {
         std::unique_ptr<resip::SipMessage> response(resip::Helper::makeResponse(request, code));
         response->remove(resip::h_Contacts);
-        if (code == 405) {
-            response->header(resip::h_Allows).push_back(resip::Token("REGISTER"));
-        }
         endpoint->send(std::move(response));
     };
     const auto on_message = [&](std::unique_ptr<resip::SipMessage> message) {
         endpoint_ready.wait();
-        if (!message->isRequest() || message->method() == resip::ACK) {
+        if (message->isResponse()) {
+            if (!calls.response(*message)) { // to a NOTIFY or a BYE of our own
+                events.answered(*message);
+            }
             return;
         }
         if (!trusted.sent(*message)) {
+            if (message->method() == resip::ACK) {
+                return;
+            }
             spdlog::warn("scscf: SIP request from outside sip_trusted_networks refused");
             return reply(*message, 403);
         }
-        if (message->method() == resip::CANCEL) {
-            return reply(*message, 481);
-        }
-        if (message->method() != resip::REGISTER) {
-            return reply(*message, 405);
+        if (message->method() != resip::REGISTER && !is_reg_event(*message)) {
+            return calls.request(std::move(message));
         }
         if (waiting.fetch_add(1) >= max_pending) {
             waiting.fetch_sub(1);
@@ -255,7 +339,14 @@ int main() {
             return reply(*message, 503);
         }
         boost::asio::post(pool, [&, request = std::shared_ptr(std::move(message))] {
+            const bool subscribe = request->method() == resip::SUBSCRIBE;
             try {
+                if (subscribe) {
+                    const int code = events.subscribe(*request);
+                    subscribes->Add(1, {{"code", std::to_string(code)}});
+                    waiting.fetch_sub(1);
+                    return;
+                }
                 auto response = registrar.handle(*request);
                 registers->Add(
                     1,
@@ -263,8 +354,8 @@ int main() {
                 endpoint->send(std::move(response));
             } catch (const std::exception& error) {
                 // reSIProcate parses a header when it is first read and throws if it is malformed.
-                spdlog::warn("scscf: REGISTER not understood: {}", error.what());
-                registers->Add(1, {{"code", "400"}});
+                spdlog::warn("scscf: SIP request not understood: {}", error.what());
+                (subscribe ? subscribes : registers)->Add(1, {{"code", "400"}});
                 reply(*request, 400);
             }
             waiting.fetch_sub(1);
@@ -280,10 +371,17 @@ int main() {
     endpoint_ready.count_down();
 
     std::jthread expiry([&](const std::stop_token& stop) {
+        std::int64_t shown_dialogs = 0;
         while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(1))) {
             if (const auto count = registrar.expire(); count > 0) {
                 ended->Add(count, {{"reason", "expiry"}});
                 spdlog::info("scscf: {} registration sets expired", count);
+            }
+            events.expire();
+            calls.tick();
+            if (const auto now = static_cast<std::int64_t>(calls.dialogs()); now != shown_dialogs) {
+                dialogs->Add(now - shown_dialogs);
+                shown_dialogs = now;
             }
         }
     });

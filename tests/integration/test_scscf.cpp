@@ -45,9 +45,19 @@ public:
                                    cv_.notify_all();
                                }) {}
     std::unique_ptr<resip::SipMessage> exchange(std::unique_ptr<resip::SipMessage> request) {
+        send(std::move(request));
+        return next();
+    }
+    void send(std::unique_ptr<resip::SipMessage> request) {
         endpoint_.send_to(std::move(request),
                           resip::Uri(resip::Data(std::string("sip:127.0.0.1:6060;transport=") +
                                                  (udp_ ? "udp" : "tcp"))));
+    }
+    void reply(const resip::SipMessage& request, int code) {
+        endpoint_.send(
+            std::unique_ptr<resip::SipMessage>(resip::Helper::makeResponse(request, code)));
+    }
+    std::unique_ptr<resip::SipMessage> next() {
         std::unique_lock lock(mutex_);
         if (!cv_.wait_for(lock, 20s, [this] { return !received_.empty(); })) {
             return nullptr;
@@ -174,6 +184,46 @@ TEST_P(Scscf, RefusesAUserWithTheWrongKey) {
     EXPECT_EQ(status(), "NOT_REGISTERED");
 }
 
+// The P-CSCF subscribes to the registration state (TS 24.229 5.2.3) and sees the user leave.
+TEST_P(Scscf, TellsTheSubscriberWhatHappensToTheRegistration) {
+    ASSERT_EQ(code(*register_fully()), 200);
+    const std::string me = "sip:pcscf@127.0.0.1:25480";
+    pcscf_.send(ue_.subscribe(ue_.hop, me + (GetParam() ? "" : ";transport=tcp")));
+    // The response and the first NOTIFY may arrive in either order.
+    std::unique_ptr<resip::SipMessage> notify;
+    for (int i = 0; i < 2; ++i) {
+        auto m = pcscf_.next();
+        ASSERT_TRUE(m);
+        if (m->isRequest()) {
+            notify = std::move(m);
+        } else {
+            EXPECT_EQ(code(*m), 200);
+        }
+    }
+    ASSERT_TRUE(notify);
+    ASSERT_EQ(notify->method(), resip::NOTIFY);
+    EXPECT_EQ(notify->header(resip::h_SubscriptionState).value(), "active");
+    pcscf_.reply(*notify, 200);
+
+    ue_.expires = 0;
+    pcscf_.send(ue_.request("yes"));
+    notify.reset();
+    for (int i = 0; i < 2; ++i) {
+        auto m = pcscf_.next();
+        ASSERT_TRUE(m);
+        if (m->isRequest()) {
+            notify = std::move(m);
+        } else {
+            EXPECT_EQ(code(*m), 200);
+        }
+    }
+    ASSERT_TRUE(notify);
+    pcscf_.reply(*notify, 200);
+    EXPECT_EQ(notify->header(resip::h_SubscriptionState).value(), "terminated");
+    const std::string body = notify->getContents()->getBodyData().c_str();
+    EXPECT_NE(body.find("state=\"terminated\" event=\"unregistered\""), std::string::npos) << body;
+}
+
 // The HSS's DeregistrationNotification: no access token needed (TS 33.501 13.4.1.0).
 TEST_P(Scscf, TheHssCallbackEndsARegistration) {
     ASSERT_EQ(code(*register_fully()), 200);
@@ -200,14 +250,13 @@ TEST_P(Scscf, TheHssCallbackEndsARegistration) {
     EXPECT_EQ(code(*r), 500); // no longer registered here
 }
 
-TEST_P(Scscf, OtherMethodsAreNotAllowedYet) {
+TEST_P(Scscf, ARequestForNobodyIsRefused) {
     auto m = ue_.request("no");
     m->header(resip::h_RequestLine).method() = resip::OPTIONS;
     m->header(resip::h_CSeq).method() = resip::OPTIONS;
     const auto r = pcscf_.exchange(std::move(m));
     ASSERT_TRUE(r);
-    EXPECT_EQ(code(*r), 405);
-    EXPECT_EQ(r->header(resip::h_Allows).front().value(), "REGISTER");
+    EXPECT_EQ(code(*r), 480); // the Request-URI names no registered user
 }
 
 // "integrity-protected" says the P-CSCF checked the UE, so it counts only from a trusted address.

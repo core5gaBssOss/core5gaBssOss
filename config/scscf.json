@@ -13,9 +13,13 @@
   "sip_trusted_networks": ["127.0.0.0/8"],
   "sip_worker_threads": 16,
   "sip_max_pending_requests": 10000,
+  "sip_max_transactions": 100000,
+  "max_dialogs": 1000000,
+  "icscfs": ["sip:127.0.0.1:6061;transport=tcp"],
   "server_name": "sip:scscf.ims.mnc070.mcc999.3gppnetwork.org",
   "home_network": "ims.mnc070.mcc999.3gppnetwork.org",
   "min_expires_seconds": 600,
   "max_expires_seconds": 600000,
-  "max_registered_users": 1000000
+  "max_registered_users": 1000000,
+  "max_reg_event_subscriptions_per_user": 20
 }

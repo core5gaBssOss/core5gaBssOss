@@ -21,6 +21,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **N28: policy counters follow the subscriber's spending** ([ADR-0833](docs/decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md)): new
   `config/chf.json` key `policy_counters` (empty by default). The CHF counts each subscriber's spending
   and tells the PCF when a limit is reached; the PCF limits the session and lifts the limit again.
+- **IMS calls** ([ADR-0835](docs/decisions/ADR-0835-phone-to-phone-calls-through-the-p-cscf-and-s-cscf.md)): registered phones call each other through the P-CSCF
+  and S-CSCF, and the network can end a call. No voice QoS, call charging or emergency calls yet. New
+  settings: `max_dialogs` (P-CSCF, S-CSCF), `icscfs` and `sip_max_transactions` (S-CSCF).
+- **S-CSCF, registration state** ([ADR-0832](docs/decisions/ADR-0832-the-s-cscf-reports-registration-state-to-the-phone-and-its.md)): a phone and
+  its P-CSCF can subscribe to the registration state and are told of every change, also when the
+  network ends a registration.
 - **P-CSCF, registration** ([ADR-0831](docs/decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md)): a new NF,
   `nfs/pcscf`, where phones enter the IMS. It passes registrations to the I-CSCF and protects the
   phone's signalling with the kernel's IPsec, keyed by IMS AKA. No calls yet. Docker image, compose

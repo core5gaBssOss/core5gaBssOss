@@ -1,11 +1,11 @@
 // ADR-0824: the S-CSCF's registrar (TS 24.229 V19.7.0 5.4.1.2, 5.4.1.4, 5.4.1.5) with a scripted
 // HSS and a clock the test moves.
 
-#include <numeric>
 #include <utility>
 
 #include "ims_sip/identity.hpp"
 #include "registrar.hpp"
+#include "scscf_fake_hss.hpp"
 #include "scscf_test_ue.hpp"
 
 #include <gtest/gtest.h>
@@ -15,58 +15,6 @@ namespace {
 using namespace std::chrono_literals;
 using namespace scscf_test;
 using scscf::Assignment;
-
-const std::string kTel = "tel:+999700000000101";
-const std::string kBarred = "sip:hidden@" + kDomain;
-
-class FakeHss : public scscf::Hss {
-public:
-    tl::expected<scscf::AuthVector, scscf::HssError>
-    auth_vector(const std::string&, const std::optional<scscf::Resynchronisation>& r) override {
-        resync = r;
-        ++vectors;
-        if (error) {
-            return tl::unexpected(*error);
-        }
-        return vector();
-    }
-    tl::expected<void, scscf::HssError>
-    assign(const std::string&, const std::string& impu, Assignment assignment) override {
-        assignments.emplace_back(impu, assignment);
-        if (error) {
-            return tl::unexpected(*error);
-        }
-        return {};
-    }
-    tl::expected<scscf::Profile, scscf::HssError> profile(const std::string&) override {
-        if (profile_error) {
-            return tl::unexpected(*profile_error);
-        }
-        return data;
-    }
-    // A different vector each time, as from a real HSS.
-    scscf::AuthVector vector() const {
-        scscf::AuthVector v;
-        const auto base = static_cast<std::uint8_t>(vectors * 16);
-        std::iota(v.rand.begin(), v.rand.end(), base);
-        std::iota(v.autn.begin(), v.autn.end(), static_cast<std::uint8_t>(base + 1));
-        std::iota(v.ck.begin(), v.ck.end(), static_cast<std::uint8_t>(base + 2));
-        std::iota(v.ik.begin(), v.ik.end(), static_cast<std::uint8_t>(base + 3));
-        v.xres = {1, 0, 3, 4, 5, 6, 7, static_cast<std::uint8_t>(vectors)};
-        return v;
-    }
-
-    std::optional<scscf::HssError> error;
-    std::optional<scscf::HssError> profile_error;
-    std::optional<scscf::Resynchronisation> resync;
-    std::vector<std::pair<std::string, Assignment>> assignments;
-    scscf::Profile data{.identities = {{.uri = kBarred, .display_name = "", .barred = true},
-                                       {.uri = kImpu, .display_name = "Alice", .barred = false},
-                                       {.uri = kTel, .display_name = "", .barred = false}},
-                        .ecf = "ecf.test",
-                        .ccf = "ccf.test"};
-    int vectors = 0;
-};
 
 class ScscfRegistrar : public ::testing::Test {
 protected:

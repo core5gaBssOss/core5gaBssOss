@@ -12,9 +12,11 @@ find_library(RESIPROCATE_ARES_LIBRARY NAMES resipares REQUIRED)
 
 add_library(ims_sip STATIC
     src/charging_vector.cpp
+    src/dialog.cpp
     src/digest_aka.cpp
     src/endpoint.cpp
     src/identity.cpp
+    src/relay.cpp
     src/trusted_networks.cpp
 )
 

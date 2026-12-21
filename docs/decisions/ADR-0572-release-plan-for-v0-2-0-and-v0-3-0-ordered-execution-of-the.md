@@ -454,3 +454,7 @@ Update 2026-12-20: ADR-0837, third part -- the PCF changes and removes a call's 
 Update 2026-12-20: ADR-0831 -- P-CSCF, a new NF `nfs/pcscf`: registration and deregistration of phones
 with IMS AKA and IPsec. With it a phone registers through all three CSCFs against the HSS. Calls and
 the registration-state subscription follow.
+
+Update 2026-12-20: ADR-0832 -- the S-CSCF reports registration state to the phone and its P-CSCF (reg
+event package). The P-CSCF's own subscription follows.
+Update 2026-12-20: ADR-0835 -- phones call each other through the P-CSCF and S-CSCF: ringing, answer, hang-up, cancel and release by the network, tested with test phones. Voice QoS (N5) and call charging are next.

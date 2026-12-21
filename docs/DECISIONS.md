@@ -723,6 +723,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0836](decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md) Release qualification runs include IMS, 4G, 3G and 2G calls and SMS
 - [0837](decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md) A voice QoS flow ends with its call: the UPF removes the flow's rules
 - [0831](decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md) The P-CSCF registers phones and protects them with IPsec
+- [0832](decisions/ADR-0832-the-s-cscf-reports-registration-state-to-the-phone-and-its.md) The S-CSCF reports registration state to the phone and its P-CSCF
+- [0835](decisions/ADR-0835-phone-to-phone-calls-through-the-p-cscf-and-s-cscf.md) Phone-to-phone calls through the P-CSCF and S-CSCF
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
