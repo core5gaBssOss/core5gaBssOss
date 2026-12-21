@@ -98,18 +98,51 @@ std::optional<UrrLimits> parse_urr_limits(const std::vector<std::uint8_t>& value
         return std::nullopt;
     }
     const auto* id_ie = find(*ies, pfcp_core::IeType::UrrId);
-    const auto* threshold_ie = find(*ies, pfcp_core::IeType::VolumeThreshold);
-    const auto* quota_ie = find(*ies, pfcp_core::IeType::VolumeQuota);
     const auto id = id_ie != nullptr ? pfcp_core::decode_urr_id(id_ie->value) : std::nullopt;
-    const auto threshold = threshold_ie != nullptr
-                               ? pfcp_core::decode_volume_total(threshold_ie->value)
-                               : std::nullopt;
-    const auto quota =
-        quota_ie != nullptr ? pfcp_core::decode_volume_total(quota_ie->value) : std::nullopt;
-    if (!id.has_value() || !threshold.has_value() || !quota.has_value()) {
+    if (!id.has_value()) {
         return std::nullopt;
     }
-    return UrrLimits{*id, *threshold, *quota};
+    UrrLimits out;
+    out.urr_id = *id;
+    const auto* threshold_ie = find(*ies, pfcp_core::IeType::VolumeThreshold);
+    const auto* quota_ie = find(*ies, pfcp_core::IeType::VolumeQuota);
+    out.volume_present = threshold_ie != nullptr || quota_ie != nullptr;
+    if (threshold_ie != nullptr) {
+        const auto v = pfcp_core::decode_volume_total(threshold_ie->value);
+        if (!v.has_value()) {
+            return std::nullopt;
+        }
+        out.volume_threshold = *v;
+    }
+    if (quota_ie != nullptr) {
+        const auto v = pfcp_core::decode_volume_total(quota_ie->value);
+        if (!v.has_value()) {
+            return std::nullopt;
+        }
+        out.volume_quota = *v;
+    }
+    // ADR-0806: the time part.
+    if (const auto* ie = find(*ies, pfcp_core::IeType::MeasurementMethod); ie != nullptr) {
+        const auto method = pfcp_core::decode_measurement_method(ie->value);
+        if (!method.has_value()) {
+            return std::nullopt;
+        }
+        out.measure_duration = method->durat;
+    }
+    const auto seconds = [&](pfcp_core::IeType type, std::optional<std::uint32_t>& field) -> bool {
+        const auto* ie = find(*ies, type);
+        if (ie == nullptr) {
+            return true;
+        }
+        field = pfcp_core::decode_seconds(ie->value);
+        return field.has_value();
+    };
+    if (!seconds(pfcp_core::IeType::TimeThreshold, out.time_threshold_s) ||
+        !seconds(pfcp_core::IeType::TimeQuota, out.time_quota_s) ||
+        !seconds(pfcp_core::IeType::InactivityDetectionTime, out.inactivity_detection_s)) {
+        return std::nullopt;
+    }
+    return out;
 }
 
 std::optional<QerInfo> parse_qer(const std::vector<std::uint8_t>& value) {
@@ -248,10 +281,27 @@ void Classifier::set_reporting_mode(usage::ReportingMode mode) {
     mode_ = mode;
 }
 
+namespace {
+Crossing sdf_crossing(std::uint32_t urr_id, const usage::Crossing& c) {
+    Crossing out{urr_id, c.volumes, c.quota_exhausted};
+    out.volume_threshold = c.volume_threshold;
+    out.time_threshold = c.time_threshold;
+    out.time_quota = c.time_quota;
+    out.duration_s = c.duration_s;
+    return out;
+}
+} // namespace
+
 void Classifier::add_urr(std::uint32_t teid, const UrrLimits& limits) {
     std::lock_guard lock(mutex_);
-    sessions_[teid].urrs[limits.urr_id] =
-        Urr{limits, usage::UrrReporting(limits.volume_threshold, limits.volume_quota)};
+    auto& urr = sessions_[teid].urrs[limits.urr_id];
+    urr = Urr{limits, usage::UrrReporting(limits.volume_threshold, limits.volume_quota)};
+    // ADR-0806.
+    urr.reporting.set_time(usage::TimeLimits{limits.measure_duration.value_or(false),
+                                             limits.time_threshold_s.value_or(0),
+                                             limits.time_quota_s.value_or(0),
+                                             limits.inactivity_detection_s.value_or(0)},
+                           clock_());
 }
 
 bool Classifier::update_urr(std::uint32_t teid, const UrrLimits& limits) {
@@ -264,8 +314,28 @@ bool Classifier::update_urr(std::uint32_t teid, const UrrLimits& limits) {
     if (u == s->second.urrs.end()) {
         return false;
     }
-    u->second.limits = limits;
-    u->second.reporting.update(limits.volume_threshold, limits.volume_quota);
+    Urr& urr = u->second;
+    const std::uint64_t now = clock_();
+    if (limits.volume_present) {
+        urr.limits.volume_threshold = limits.volume_threshold;
+        urr.limits.volume_quota = limits.volume_quota;
+        urr.reporting.update(limits.volume_threshold, limits.volume_quota);
+    }
+    // ADR-0806: a Measurement Method that turns duration measurement on or off sets the time part
+    // anew; otherwise the time values present replace the stored ones.
+    if (limits.measure_duration.has_value() &&
+        *limits.measure_duration != urr.reporting.time_limits().measure) {
+        const auto& old = urr.reporting.time_limits();
+        urr.reporting.set_time(
+            usage::TimeLimits{*limits.measure_duration,
+                              limits.time_threshold_s.value_or(old.threshold_s),
+                              limits.time_quota_s.value_or(old.quota_s),
+                              limits.inactivity_detection_s.value_or(old.inactivity_detection_s)},
+            now);
+    } else {
+        urr.reporting.update_time(
+            limits.time_threshold_s, limits.time_quota_s, limits.inactivity_detection_s, now);
+    }
     return true;
 }
 
@@ -348,12 +418,69 @@ std::optional<Crossing> Classifier::count(std::uint32_t teid,
         s->second.kernel_uplink_octets += octets;
     }
     const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
+    // ADR-0806: the packet keeps the URR's duration measurement running.
+    const std::uint64_t now = clock_();
+    urr.reporting.on_packet(now);
     // ADR-0803: the same reporting rules as the session URR (upf::usage::UrrReporting).
-    const auto crossing = urr.reporting.evaluate(v, mode_);
+    const auto crossing = urr.reporting.evaluate_at(v, mode_, now);
     if (!crossing.has_value()) {
         return std::nullopt;
     }
-    return Crossing{urr_id, crossing->volumes, crossing->quota_exhausted};
+    return sdf_crossing(urr_id, *crossing);
+}
+
+std::vector<std::pair<std::uint32_t, Crossing>> Classifier::check_time() {
+    std::lock_guard lock(mutex_);
+    std::vector<std::pair<std::uint32_t, Crossing>> out;
+    const std::uint64_t now = clock_();
+    for (auto& [teid, session] : sessions_) {
+        for (auto& [urr_id, urr] : session.urrs) {
+            if (!urr.reporting.time_limits().measure) {
+                continue;
+            }
+            const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
+            if (const auto c = urr.reporting.evaluate_at(v, mode_, now); c.has_value()) {
+                out.emplace_back(teid, sdf_crossing(urr_id, *c));
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<std::pair<std::uint32_t, std::uint32_t>>
+Classifier::final_durations(std::uint32_t teid) const {
+    std::lock_guard lock(mutex_);
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> out;
+    const auto s = sessions_.find(teid);
+    if (s == sessions_.end()) {
+        return out;
+    }
+    const std::uint64_t now = clock_();
+    for (const auto& [urr_id, urr] : s->second.urrs) {
+        if (const auto d = urr.reporting.final_duration_s(mode_, now); d.has_value()) {
+            out.emplace_back(urr_id, *d);
+        }
+    }
+    return out;
+}
+
+std::optional<std::uint32_t> Classifier::final_duration(std::uint32_t teid,
+                                                        std::uint32_t urr_id) const {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    if (s == sessions_.end()) {
+        return std::nullopt;
+    }
+    const auto it = s->second.urrs.find(urr_id);
+    if (it == s->second.urrs.end()) {
+        return std::nullopt;
+    }
+    return it->second.reporting.final_duration_s(mode_, clock_());
+}
+
+void Classifier::set_clock(std::uint64_t (*clock)()) {
+    std::lock_guard lock(mutex_);
+    clock_ = clock;
 }
 
 std::uint64_t Classifier::kernel_uplink_octets(std::uint32_t teid) const {
@@ -451,9 +578,13 @@ RemovedFlowRules remove_flow_rules(const std::vector<pfcp_core::Ie>& ies,
     for (const auto* ie : find_all(ies, pfcp_core::IeType::RemoveUrr)) {
         const auto value = id_value(*ie, pfcp_core::IeType::UrrId);
         const auto id = value.has_value() ? pfcp_core::decode_urr_id(*value) : std::nullopt;
+        const auto seconds = id.has_value() ? classifier.final_duration(teid, *id) : std::nullopt;
         const auto usage = id.has_value() ? classifier.remove_urr(teid, *id) : std::nullopt;
         if (usage.has_value()) {
             out.usage.emplace_back(*id, *usage);
+            if (seconds.has_value()) {
+                out.durations.emplace_back(*id, *seconds);
+            }
         } else {
             out.errors.push_back("Remove URR " + std::to_string(id.value_or(0)) +
                                  ": no such service data flow URR");

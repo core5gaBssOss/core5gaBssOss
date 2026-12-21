@@ -48,6 +48,22 @@ namespace chf {
 // value (an MSCC's Service-Identifier, say) is reachable as "Gy.avp.456.avp.439".
 nlohmann::json gy_attributes(const std::vector<diameter_core::Avp>& avps, const std::string& supi);
 
+// ADR-0839: true when a CCR's Service-Context-Id ends in "32260@3gpp.org" (IMS charging, TS 32.299
+// 7.1.12), i.e. the request is Ro from an IMS node, not Gy.
+bool is_ims_service_context(const std::string& service_context_id);
+
+// ADR-0839: the IMS-Information inside a CCR's Service-Information (TS 32.299 7.2.192, 7.2.77),
+// as TS 32.291's IMSChargingInformation (TS32291_Nchf_ConvergedCharging.yaml): roleOfNode,
+// iMSNodeFunctionality, callingPartyAddresses, calledPartyAddress, imsChargingIdentifier. Only
+// these five; an enumerated value the mapping does not know is left out, not guessed. Empty object
+// when the request has no IMS-Information.
+nlohmann::json ims_charging_information(const std::vector<diameter_core::Avp>& avps);
+
+// ADR-0839: what gy_attributes gives, under the protocol name "Ro", with chargingInformationType
+// "IMS" and the IMS block as the CDR's service charging information -- the same two attributes
+// the Nchf path sets for an iMSChargingInformation request (ADR-0344).
+nlohmann::json ro_attributes(const std::vector<diameter_core::Avp>& avps, const std::string& supi);
+
 // CAMEL/CAP: the parsed InitialDP's own parameters, by their real field names -- which come from
 // this project's own cap_core, built against vendored material, so naming them invents nothing.
 // Takes the parameters in the types cap_core actually decodes them into: the party numbers are

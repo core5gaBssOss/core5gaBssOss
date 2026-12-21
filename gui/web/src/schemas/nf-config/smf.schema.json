@@ -79,6 +79,9 @@
     "no_grant_report_octets": {
       "type": "integer"
     },
+    "no_grant_report_seconds": {
+      "type": "integer"
+    },
     "no_quota_action": {
       "type": "string",
       "x-env-override": "SMF_NO_QUOTA_ACTION",
@@ -98,6 +101,9 @@
       "type": "integer"
     },
     "dl_report_queue_bound": {
+      "type": "integer"
+    },
+    "usage_inactivity_detection_time_s": {
       "type": "integer"
     },
     "ue_ipv4_pools": {

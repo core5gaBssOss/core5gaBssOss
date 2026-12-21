@@ -360,3 +360,125 @@ TEST(UpfSdf, TheRemoveIesOfAModificationTakeOneFlowAway) {
     EXPECT_TRUE(removed.other_qer);
     EXPECT_TRUE(removed.usage.empty());
 }
+
+// ---- ADR-0806: an SDF URR that measures duration (the per-minute voice rating group) ----
+
+namespace {
+std::uint64_t g_sdf_now_ms = 0;
+std::uint64_t sdf_clock() {
+    return g_sdf_now_ms;
+}
+} // namespace
+
+// Create URR with Measurement Method DURAT|VOLUM, Time Threshold, Time Quota and Inactivity
+// Detection Time and no volume limits (what smf::pcc::urr_body sends for a time grant).
+TEST(UpfSdf, ATimeOnlyCreateUrrParses) {
+    std::vector<std::uint8_t> urr;
+    put(urr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    put(urr, IeType::MeasurementMethod, pfcp_core::encode_measurement_method({true, true, false}));
+    put(urr, IeType::TimeThreshold, pfcp_core::encode_seconds(54));
+    put(urr, IeType::TimeQuota, pfcp_core::encode_seconds(60));
+    put(urr, IeType::InactivityDetectionTime, pfcp_core::encode_seconds(2));
+    const auto limits = upf::sdf::parse_urr_limits(urr);
+    ASSERT_TRUE(limits.has_value());
+    EXPECT_FALSE(limits->volume_present);
+    EXPECT_EQ(limits->volume_quota, 0u);
+    EXPECT_EQ(limits->measure_duration, std::optional<bool>(true));
+    EXPECT_EQ(limits->time_threshold_s, std::optional<std::uint32_t>(54));
+    EXPECT_EQ(limits->time_quota_s, std::optional<std::uint32_t>(60));
+    EXPECT_EQ(limits->inactivity_detection_s, std::optional<std::uint32_t>(2));
+    // A Time Quota that does not decode makes the IE malformed, not silently unlimited.
+    std::vector<std::uint8_t> bad;
+    put(bad, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    put(bad, IeType::TimeQuota, {0, 60});
+    EXPECT_FALSE(upf::sdf::parse_urr_limits(bad).has_value());
+}
+
+// Voice media at one packet a second counts minutes on the SDF URR; the tick finds the time quota
+// with no packet; an Update URR with a new Time Quota re-arms it; the Session Deletion Response
+// gets the seconds.
+TEST(UpfSdf, VoiceMediaDrawsDownATimeQuota) {
+    upf::sdf::Classifier c;
+    c.set_clock(&sdf_clock);
+    g_sdf_now_ms = 0;
+    voice_session(c);
+    upf::sdf::UrrLimits time_urr{11, 0, 0};
+    time_urr.volume_present = false;
+    time_urr.measure_duration = true;
+    time_urr.time_threshold_s = 54;
+    time_urr.time_quota_s = 60;
+    time_urr.inactivity_detection_s = 2;
+    c.add_urr(kTeid, time_urr);
+    std::optional<upf::sdf::Crossing> threshold;
+    for (std::uint64_t t = 0; t <= 54000; t += 1000) {
+        g_sdf_now_ms = t;
+        if (auto x = c.count(kTeid, 11, true, 160, false); x.has_value()) {
+            threshold = x;
+        }
+    }
+    ASSERT_TRUE(threshold.has_value());
+    EXPECT_TRUE(threshold->time_threshold);
+    EXPECT_EQ(threshold->duration_s, std::optional<std::uint32_t>(54));
+    for (std::uint64_t t = 55000; t <= 59000; t += 1000) {
+        g_sdf_now_ms = t;
+        EXPECT_FALSE(c.count(kTeid, 11, true, 160, false).has_value());
+    }
+    // No packet after 59 s; the 2 s Inactivity Detection Time carries the meter to 61 s.
+    g_sdf_now_ms = 60500;
+    const auto ticked = c.check_time();
+    ASSERT_EQ(ticked.size(), 1u);
+    EXPECT_EQ(ticked[0].first, kTeid);
+    EXPECT_EQ(ticked[0].second.urr_id, 11u);
+    EXPECT_TRUE(ticked[0].second.time_quota);
+    EXPECT_EQ(ticked[0].second.duration_s, std::optional<std::uint32_t>(60));
+    EXPECT_TRUE(c.check_time().empty()); // reported once
+    upf::sdf::UrrLimits regrant{11, 0, 0};
+    regrant.volume_present = false;
+    regrant.time_threshold_s = 108;
+    regrant.time_quota_s = 120;
+    EXPECT_TRUE(c.update_urr(kTeid, regrant));
+    g_sdf_now_ms = 100000;
+    EXPECT_TRUE(c.check_time().empty()); // 61 s < 108 s
+    const auto durations = c.final_durations(kTeid);
+    ASSERT_EQ(durations.size(), 1u); // URR 10 is volume-only
+    EXPECT_EQ(durations[0], (std::pair<std::uint32_t, std::uint32_t>{11, 61}));
+}
+
+// ADR-0806 with ADR-0837: a call whose flow goes before the session reports its seconds in the
+// Session Modification Response, or the end of every call is never charged.
+TEST(UpfSdf, ARemovedVoiceFlowReportsItsSeconds) {
+    upf::sdf::Classifier c;
+    c.set_clock(&sdf_clock);
+    g_sdf_now_ms = 0;
+    voice_session(c);
+    upf::sdf::UrrLimits time_urr{11, 0, 0};
+    time_urr.volume_present = false;
+    time_urr.measure_duration = true;
+    time_urr.time_threshold_s = 540;
+    time_urr.time_quota_s = 600;
+    time_urr.inactivity_detection_s = 2;
+    c.add_urr(kTeid, time_urr);
+    for (std::uint64_t t = 0; t <= 95000; t += 1000) {
+        g_sdf_now_ms = t;
+        c.count(kTeid, 11, true, 160, false);
+    }
+    const auto remove = [](std::vector<std::uint8_t>& out,
+                           IeType type,
+                           IeType id_type,
+                           const std::vector<std::uint8_t>& id) {
+        std::vector<std::uint8_t> inner;
+        put(inner, id_type, id);
+        put(out, type, inner);
+    };
+    std::vector<std::uint8_t> request;
+    remove(request, IeType::RemoveUrr, IeType::UrrId, pfcp_core::encode_urr_id(11));
+    remove(request, IeType::RemoveUrr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    const auto removed = upf::sdf::remove_flow_rules(*pfcp_core::decode_ies(request), kTeid, c);
+    EXPECT_TRUE(removed.errors.empty());
+    ASSERT_EQ(removed.usage.size(), 2U);
+    ASSERT_EQ(removed.durations.size(), 1U) << "URR 10 measures volume only";
+    EXPECT_EQ(removed.durations[0].first, 11U);
+    EXPECT_GE(removed.durations[0].second, 95U);
+    EXPECT_LE(removed.durations[0].second, 97U) << "95 s of media, at most the 2 s IDT after";
+    EXPECT_FALSE(c.final_duration(kTeid, 11).has_value()) << "gone with its URR";
+}
