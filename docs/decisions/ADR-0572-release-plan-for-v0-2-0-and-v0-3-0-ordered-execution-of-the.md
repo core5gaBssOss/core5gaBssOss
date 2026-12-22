@@ -487,3 +487,5 @@ Update 2026-12-22: ADR-0845 (SMS, step 5, N21): the SMSF registers at the UDM wh
 Update 2026-12-22: ADR-0846: the UPF enforces the uplink and downlink Session-AMBR in its userspace paths. Needed for the throttling test (1, 10 and 100 Mbps) of the next TESTMASTER run (user, 2026-12-22). Not in the v0.3.3 run.
 
 Update 2026-12-22: ADR-0847: every reference point is configured on the operator screens at each of its nodes (user, 2026-12-22, mandatory for each further point); 29 of 31 built points are ready.
+
+Update 2026-12-22: ADR-0848 (SMS, step 5, N46): the SMSF charges each SMS at the CHF, reserved first and paid when delivered; the CHF handles one-time events. Next for SMS: SMS over IMS, onboarding of the SMS subscription, SMS traffic for the qualification run (ADR-0836). Not in the v0.3.3 TESTMASTER run.

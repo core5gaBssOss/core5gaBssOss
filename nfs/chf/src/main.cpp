@@ -157,6 +157,7 @@
 #include "diameter_core/header.hpp"
 #include "diameter_server.hpp"
 #include "li_poi.hpp"
+#include "one_time_event.hpp"
 #include "rating_decision_store.hpp"
 #include "spending_counters.hpp"
 #include "ss7_core/m3ua_dictionary.hpp"
@@ -561,6 +562,9 @@ int main() {
     const chf::UsageSettlementMode usage_settlement_mode = *parsed_usage_settlement_mode;
     chf::UsageIntervalLedger usage_ledger(redis);
     spdlog::info("chf: usage_settlement_mode = {} (ADR-0804)", usage_settlement_mode_value);
+    // ADR-0848: the rating group of a single SMS, whose request carries none (one_time_event.hpp).
+    const auto sms_rating_group =
+        nf_config::require<std::int64_t>(config, "sms_rating_group", "CHF_SMS_RATING_GROUP");
     chf::IdempotencyStore idempotency_store(
         redis,
         idempotency_key_ttl_seconds,
@@ -1264,6 +1268,7 @@ int main() {
          &rating_decision_store,
          &ai_quota_sizer,
          &quota_feature_store,
+         sms_rating_group,
          &chf_instance_id](const sbi_core::http2::Request& req) {
             // TS 33.128 clause 7.19.3.1: the CHF "receives a ChargingDataRequest over the Nchf
             // interface for a target" (ADR-0488).
@@ -1298,6 +1303,15 @@ int main() {
                 return err;
             }
 
+            const auto event = chf::event_kind(*body);
+            if (!event.has_value()) {
+                return sbi_core::http2::problem_response(
+                    400, "Bad Request", event.error(), "OPTIONAL_IE_INCORRECT");
+            }
+            const bool one_time = *event != chf::EventKind::None;
+            const bool single_sms = chf::add_single_sms_usage(
+                *body, sms_rating_group, one_time ? chf::SmsPhase::Event : chf::SmsPhase::Initial);
+
             const auto supi = body->subscriberIdentifier.value_or("");
             const auto ref = charging_data_store.create(supi);
 
@@ -1329,6 +1343,8 @@ int main() {
             // against the subscriber's real balance (bss/balance-management) -- real prepaid
             // enforcement, closing this project's long-disclosed "no balance/wallet deduction"
             // gap.
+            bool refused = false;
+            bool reserve_failed = false;
             if (body->multipleUnitUsage.has_value()) {
                 std::vector<sbi_gen::MultipleUnitInformation> granted;
                 for (const auto& usage : *body->multipleUnitUsage) {
@@ -1343,7 +1359,7 @@ int main() {
                         grant_counter.get(),
                         reserve_rejected_counter.get(),
                         ref,
-                        "Create",
+                        one_time ? "Event" : "Create",
                         supi,
                         body->nfConsumerIdentification.nodeFunctionality.value,
                         chf_instance_id,
@@ -1355,7 +1371,12 @@ int main() {
                         // ADR-0303: the request's own attributes, so an offering scoped to a
                         // slice, a UPF, a DNN or a visited PLMN can be matched or skipped.
                         chf::collect_charging_attributes(*body, usage),
-                        &catalog_snapshot);
+                        &catalog_snapshot,
+                        one_time ? chf::event_service_units(usage)
+                                 : (single_sms ? std::optional<std::uint64_t>(1) : std::nullopt));
+                    refused = refused || charged.balance_refused;
+                    reserve_failed =
+                        reserve_failed || (!charged.reserved && !charged.balance_refused);
                     if (charged.reserved && charged.rating.grant.has_value()) {
                         info.grantedUnit = charged.rating.grant;
                         // ADR-0072 (gap-closure: real N40 product-configurability): real
@@ -1372,7 +1393,40 @@ int main() {
                     }
                     granted.push_back(info);
                 }
-                response.multipleUnitInformation = std::move(granted);
+                // The caller of a single SMS named no rating group: the status code is its answer.
+                if (!single_sms) {
+                    response.multipleUnitInformation = std::move(granted);
+                }
+            }
+
+            // ADR-0848: an event is over at once, and a refused SMS never starts. Either way there
+            // is no resource left to update or release.
+            const bool deny = (refused || reserve_failed) &&
+                              (*event == chf::EventKind::Iec || (single_sms && !one_time));
+            if (one_time || deny) {
+                const auto reserved_total = charging_data_store.get_reserved_total(ref);
+                chf::finalize_subscriber_balance(balance_client,
+                                                 supi,
+                                                 reserved_total,
+                                                 deny ? 0.0 : reserved_total,
+                                                 "Nchf_ConvergedCharging_Event " + ref,
+                                                 ref);
+                charging_data_store.release(ref);
+            }
+            if (deny) {
+                create_counter->Add(1);
+                // TS 32.291 table 6.1.7.3-1; an unanswered balance system is not an empty account
+                // (ADR-0830).
+                return refused ? sbi_core::http2::problem_response(
+                                     403,
+                                     "Forbidden",
+                                     "the account of " + supi + " does not cover the service",
+                                     "QUOTA_LIMIT_REACHED")
+                               : sbi_core::http2::problem_response(500,
+                                                                   "Internal Server Error",
+                                                                   "the balance of " + supi +
+                                                                       " could not be reserved",
+                                                                   "SYSTEM_FAILURE");
             }
 
             create_counter->Add(1);
@@ -1590,6 +1644,7 @@ int main() {
          &cdr_sequence_gap_counter,
          &usage_ledger,
          usage_settlement_mode,
+         sms_rating_group,
          &chf_instance_id](const sbi_core::http2::Request& req) {
             // TS 33.128 clause 7.19.3.1: the CHF "receives a ChargingDataRequest over the Nchf
             // interface for a target" (ADR-0488).
@@ -1626,6 +1681,8 @@ int main() {
                 return err;
             }
 
+            const bool single_sms = chf::add_single_sms_usage(
+                *body, sms_rating_group, chf::SmsPhase::Termination); // ADR-0848
             const auto ref = req.path_params.at("ChargingDataRef");
             // ADR-0057: finalize (real permanent debit + unreserve) whatever this session
             // reserved, BEFORE releasing the ref -- get_supi/get_reserved_total read
@@ -1725,7 +1782,14 @@ int main() {
                 cdr.nf_consumer_node_functionality =
                     body->nfConsumerIdentification.nodeFunctionality.value;
                 cdr.recording_network_function_id = chf_instance_id;
-                if (reserved_total > 0.0) {
+                if (single_sms) {
+                    // ADR-0848: what the SMS cost, not what was held for it: a bill is made from
+                    // this row, and an undelivered SMS costs nothing.
+                    cdr.rating_group = sms_rating_group;
+                    if (amount_to_debit > 0.0) {
+                        cdr.reserved_cost = amount_to_debit;
+                    }
+                } else if (reserved_total > 0.0) {
                     cdr.reserved_cost = reserved_total;
                 }
                 // Real TS 32.291 `invocationTimeStamp` from the Release request itself, falling

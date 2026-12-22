@@ -924,21 +924,26 @@
    "between": "SMSF ↔ CHF",
    "protocol": "Nchf · SMS charging",
    "spec": "TS 32.291 / 32.274",
-   "state": "one side",
-   "note": "the CHF accepts it; the SMSF never charges",
-   "planned_step": "5 (SMS)",
+   "state": "built",
+   "note": "the CHF is configured, not chosen by charging characteristics",
    "evidence": [
     {
      "in": "nfs/chf/src",
      "pattern": "sMSChargingInformation"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/smsf/src",
-     "pattern": "nchf-"
+     "pattern": "/nchf-convergedcharging/"
     }
-   ]
+   ],
+   "settings": {
+    "smsf": [
+     "sms_charging"
+    ],
+    "chf": [
+     "sms_rating_group"
+    ]
+   }
   },
   {
    "id": "N47",

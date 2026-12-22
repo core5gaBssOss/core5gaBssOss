@@ -17,7 +17,7 @@ cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
 
         bss_sid::AppliedCustomerBillingRate item{};
         item.id = cdr.charging_data_ref + "-" + std::to_string(cdr.invocation_sequence_number);
-        item.name = "Data usage";
+        item.name = cdr.nf_consumer_node_functionality == "SMSF" ? "SMS" : "Data usage";
         item.type = "appliedBillingCharge";
         item.isBilled = false;
         item.date = sbi_core::format_rfc3339(
@@ -71,7 +71,7 @@ cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
                 plmn_char.value = cdr.serving_plmn;
                 item.characteristic.push_back(plmn_char);
             }
-            item.name = "Roaming data usage";
+            item.name = item.name == "SMS" ? "Roaming SMS" : "Roaming data usage";
         }
 
         items.push_back(std::move(item));

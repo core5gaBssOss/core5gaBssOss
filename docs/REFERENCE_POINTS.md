@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 31 |
-| ⚠️ One side only | 18 |
+| ✅ Both sides built | 32 |
+| ⚠️ One side only | 17 |
 | 🕒 Already in Pipeline | 35 |
 | Total | 84 |
 
@@ -57,7 +57,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N43 | PCF ↔ PCF | Npcf_UEPolicyControl / PolicyAuthorization | TS 29.525 / 29.514 | 🕒 Already in Pipeline | one PCF serves both roles | 8 (the remaining reference points) |
 | N44 | NEF ↔ CHF | Nchf · exposure charging | TS 32.291 / 32.254 | ⚠️ One side only | the CHF accepts it; the NEF never charges | 8 (the remaining reference points) |
 | N45 | IMS node ↔ CHF | Nchf · IMS charging | TS 32.291 / 32.260 | ⚠️ One side only | the CHF accepts it; no IMS node charges yet | 1-3 (calls, voice QoS, voice charging) |
-| N46 | SMSF ↔ CHF | Nchf · SMS charging | TS 32.291 / 32.274 | ⚠️ One side only | the CHF accepts it; the SMSF never charges | 5 (SMS) |
+| N46 | SMSF ↔ CHF | Nchf · SMS charging | TS 32.291 / 32.274 | ✅ Both sides built | the CHF is configured, not chosen by charging characteristics |  |
 | N47 | V-SMF ↔ H-CHF | Nchf · inter-PLMN charging | TS 32.291 / 32.255 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
 | N48 | 5G DDNMF ↔ CHF | Nchf · ProSe charging | TS 32.291 / 32.277 | 🕒 Already in Pipeline | the CHF accepts ProSe charging; there is no 5G DDNMF | 8 (the remaining reference points) |
 | N49 | EES ↔ CHF | Nchf · edge charging | TS 32.291 / 32.257 | 🕒 Already in Pipeline | no EES | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-29 of the 31 built points are ready.
+30 of the 32 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -127,6 +127,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N36 | PCF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N37 | NEF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N40 | SMF: `chf_base_url`, `charging_update_retries`, `no_grant_report_octets`, `no_quota_action`, `no_quota_retry_seconds`; CHF: `usage_settlement_mode`, `ai_quota_sizing_enabled`, `idempotency_key_ttl_seconds` | ✅ Ready |  |
+| N46 | SMSF: `sms_charging`; CHF: `sms_rating_group` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
 | N61 | AUSF: `akma`; AANF: `kaf_lifetime_seconds` | ✅ Ready |  |
 | N63 | NEF: `aanf_base_url`; AANF: `allowed_af_fqdns`, `gpsi_af_fqdns`, `supi_to_af_without_token`, `deny_roaming_ues` | ✅ Ready |  |

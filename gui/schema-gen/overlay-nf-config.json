@@ -403,6 +403,72 @@
     }
    }
   },
+  "sms_charging": {
+   "source": "nfs/smsf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "mode",
+     "chf_base_url"
+    ],
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "chf_base_url": {
+      "type": "string"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "ECUR",
+       "IEC",
+       "PEC"
+      ]
+     },
+     "charge_mo": {
+      "type": "boolean"
+     },
+     "charge_mt": {
+      "type": "boolean"
+     },
+     "continue_on_chf_failure": {
+      "type": "boolean"
+     },
+     "refused_rp_cause": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 127
+     },
+     "chf_failure_rp_cause": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 127
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "report_attempts": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "retry_interval_ms": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "workers": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "max_queued": {
+      "type": "integer",
+      "minimum": 1
+     }
+    }
+   }
+  },
   "mo_sms": {
    "source": "nfs/smsf/src/main.cpp",
    "schema": {

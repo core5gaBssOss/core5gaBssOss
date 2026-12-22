@@ -526,6 +526,23 @@ target_compile_definitions(smsf_udm_registration_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(smsf_udm_registration_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0848: SMS charging on N46 through the real nrf, smsf and chf, with a scripted balance.
+add_executable(sms_charging_integration_tests test_sms_charging.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smsf/src/sms_charging.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/one_time_event.cpp)
+target_include_directories(sms_charging_integration_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/nfs/smsf/src ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(sms_charging_integration_tests PRIVATE
+    sms_core sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+add_dependencies(sms_charging_integration_tests nrf smsf chf)
+target_compile_definitions(sms_charging_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMSF_PATH="$<TARGET_FILE:smsf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    SMSF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsf.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(sms_charging_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0844: SMS phone to phone through the real nrf, udr, udm, smsf and smsc, with an AMF stand-in;
 # the SMSC's own PostgreSQL (SMSC_DATABASE_URL, CI's postgres-smsc) or the suite skips.
 add_executable(smsc_e2e_integration_tests test_smsc_e2e.cpp)
@@ -598,6 +615,7 @@ target_compile_definitions(amf_sms_integration_tests PRIVATE
     PCF_PATH="$<TARGET_FILE:pcf>"
     SMSF_PATH="$<TARGET_FILE:smsf>"
     AMF_PATH="$<TARGET_FILE:amf>"
+    SMSF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsf.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(amf_sms_integration_tests PROPERTIES TIMEOUT 300)
 

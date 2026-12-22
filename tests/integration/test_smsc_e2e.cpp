@@ -279,7 +279,8 @@ struct Lab {
     std::string smsf_cfg =
         write_json(SMSF_CONFIG_TEMPLATE,
                    json{{"amf_base_url", "https://127.0.0.1:" + std::to_string(amf.port())},
-                        {"li_poi", {{"enabled", false}}}},
+                        {"li_poi", {{"enabled", false}}},
+                        {"sms_charging", {{"enabled", false}}}}, // no CHF here (ADR-0848)
                    "smsc_e2e_smsf.json");
     // retry_seconds far beyond the test: an absent recipient is reached only through the alert.
     std::string smsc_cfg =
