@@ -111,6 +111,19 @@ TEST_F(NrfTokenAuthz, A5GPrefixedNfTypeMatchesTheCertificateNamedWithoutThePrefi
     EXPECT_EQ(ask(eir, {.cert_cn = "smf", .cert_dns_names = {"smf"}}).error, "invalid_client");
 }
 
+TEST_F(NrfTokenAuthz, AnNfTypeWithAnUnderscoreMatchesTheCertificateNamedWithAHyphen) {
+    // TS 29.510 NFType "IMS_AS": the IMS-GWF's lab certificate has DNS:ims-as (ADR-0841).
+    registered["gwf-1"] = json{{"nfInstanceId", "gwf-1"}, {"nfType", "IMS_AS"}};
+    const std::map<std::string, std::string> gwf{{"nfInstanceId", "gwf-1"},
+                                                 {"nfType", "IMS_AS"},
+                                                 {"targetNfType", "NRF"},
+                                                 {"scope", "nnrf-nfm"}};
+    EXPECT_EQ(ask(gwf, {.cert_cn = "imsgwf", .cert_dns_names = {"imsgwf", "ims-as"}}).error, "");
+    EXPECT_EQ(ask(gwf, {.cert_cn = "imsgwf", .cert_dns_names = {"imsgwf"}}).error,
+              "invalid_client");
+    EXPECT_EQ(ask(gwf, {.cert_cn = "", .cert_dns_names = {"ims"}}).error, "invalid_client");
+}
+
 TEST_F(NrfTokenAuthz, AServiceNoProducerOffersToTheConsumerIsInvalidScope) {
     // Not offered by any registered PCF.
     EXPECT_EQ(ask({{"scope", "npcf-policyauthorization"}}).error, "invalid_scope");

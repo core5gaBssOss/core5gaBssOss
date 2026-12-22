@@ -177,6 +177,15 @@ constexpr std::uint32_t kNodeFunctionality = 862;     // 7.2.113 (Enumerated)
 constexpr std::uint32_t kCallingPartyAddress = 831;   // 7.2.33 (UTF8String)
 constexpr std::uint32_t kCalledPartyAddress = 832;    // 7.2.32 (UTF8String)
 constexpr std::uint32_t kImsChargingIdentifier = 841; // 7.2.75 (UTF8String)
+
+namespace RoleOfNode { // 7.2.177
+constexpr std::int32_t kOriginating = 0;
+constexpr std::int32_t kTerminating = 1;
+} // namespace RoleOfNode
+
+namespace NodeFunctionality { // 7.2.113; no IMS-GWF value: it reports AS (ADR-0841)
+constexpr std::int32_t kAs = 6;
+} // namespace NodeFunctionality
 } // namespace Ro
 
 // TS 29.219 Sy reference point (spending-limit reporting, PCRF<->OCS) -- P4.5/ADR-0059 Stage 4 (Sy

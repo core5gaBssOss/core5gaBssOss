@@ -59,6 +59,16 @@ public:
         config["ipsec"] = "off";
         std::ofstream(path) << config.dump();
         setenv("PCSCF_CONFIG_FILE", path.c_str(), 1);
+        // The lab's shared filter set 1 sends every originating INVITE through the IMS-GWF
+        // (ADR-0841), which these tests do not run (it has its own, imsgwf_tests and
+        // ChfRoCharging): without it the S-CSCF would end each call (SESSION_TERMINATED).
+        const auto scscf_path =
+            std::filesystem::path(::testing::TempDir()) / "pcscf-test-scscf.json";
+        std::ifstream scscf_in(CONFIG_DIR "/scscf.json");
+        auto scscf_config = json::parse(scscf_in);
+        scscf_config["shared_ifc_sets"] = json::array();
+        std::ofstream(scscf_path) << scscf_config.dump();
+        setenv("SCSCF_CONFIG_FILE", scscf_path.c_str(), 1);
         std::vector<const char*> programs{NRF_PATH, HSS_PATH, SCSCF_PATH, ICSCF_PATH, PCSCF_PATH};
         std::vector<std::uint16_t> ports{7777, 7828, 6060, 6061, 6062, 5060, 7831};
         if (qos) {
@@ -69,6 +79,7 @@ public:
             processes_.push_back(std::make_unique<nf_test::SpawnedProcess>(program));
         }
         unsetenv("PCSCF_CONFIG_FILE");
+        unsetenv("SCSCF_CONFIG_FILE");
         for (const auto port : ports) {
             EXPECT_TRUE(nf_test::wait_tcp_listening(port)) << port;
         }

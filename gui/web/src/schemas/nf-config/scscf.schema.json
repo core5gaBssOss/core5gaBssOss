@@ -116,7 +116,73 @@
       "x-cpp-type": "std::int64_t"
     },
     "shared_ifc_sets": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "ifcs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "priority": {
+                  "type": "integer"
+                },
+                "trigger": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "conditionType": {
+                      "type": "string"
+                    },
+                    "sptList": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "conditionNegated": {
+                            "type": "boolean"
+                          },
+                          "sptGroup": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          },
+                          "sipMethod": {
+                            "type": "string"
+                          },
+                          "sessionCase": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "appServer": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "asUri": {
+                      "type": "string"
+                    },
+                    "sessionContinue": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "required": [
@@ -151,6 +217,10 @@
     "oauth2_required: present in the file but no source line visibly reads it",
     "sip_trusted_networks: present in the file but no source line visibly reads it",
     "icscfs: present in the file but no source line visibly reads it",
-    "shared_ifc_sets: empty array, item type unknown"
+    "shared_ifc_sets[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "shared_ifc_sets[].ifcs[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "shared_ifc_sets[].ifcs[].trigger: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "shared_ifc_sets[].ifcs[].trigger.sptList[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "shared_ifc_sets[].ifcs[].appServer: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

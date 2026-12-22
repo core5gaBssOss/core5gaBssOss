@@ -729,6 +729,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0838](decisions/ADR-0838-the-p-cscf-asks-the-pcf-for-the-qos-of-each-call-over-n5.md) The P-CSCF asks the PCF for the QoS of each call over N5 and releases a call that loses it
 - [0840](decisions/ADR-0840-the-s-cscf-runs-the-served-user-s-initial-filter-criteria.md) The S-CSCF runs the served user's initial filter criteria and routes over ISC to application servers
 - [0839](decisions/ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md) The CHF answers Diameter Ro for IMS voice: CC-Time units, IMS-Information into the CDR, and a refusal the IMS node can act on
+- [0841](decisions/ADR-0841-the-ims-gwf-charges-ims-calls-online-over-diameter-ro-as-a.md) The IMS-GWF charges IMS calls online over Diameter Ro as a SIP AS on ISC
+- [0839](decisions/ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md) The CHF answers Diameter Ro for IMS voice: CC-Time units, IMS-Information into the CDR, and a refusal the IMS node can act on
 - [0806](decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md) UPF measures duration and the SMF reports usedUnitContainer.time, so per-minute voice bundles are charged
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):

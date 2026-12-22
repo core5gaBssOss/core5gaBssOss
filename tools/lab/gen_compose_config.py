@@ -45,7 +45,7 @@ INFRA = {
 # Host-only keys whose value is a bare address, not a URL.
 HOST_KEYS = {
     'doris_host': 'doris', 'feature_store_host': 'doris', 'host': 'doris',
-    'mdf2_host': 'li-mdf', 'mdf3_host': 'li-mdf3',
+    'mdf2_host': 'li-mdf', 'mdf3_host': 'li-mdf3', 'chf_diameter_host': 'chf',
 }
 LOOPBACK = r'(?:127\.0\.0\.1|localhost)'
 # A compose service running another NF's binary: it reads that NF's config (and env var name).
