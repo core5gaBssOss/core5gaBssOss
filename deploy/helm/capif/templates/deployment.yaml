@@ -81,3 +81,6 @@ spec:
               # ADR-0794: the onboarding credential / regSec issuer the CCF trusts.
               - key: capif-issuer-public.pem
                 path: capif-issuer/public.pem
+              # ADR-0794 PR 3: signs CAPIF access tokens (TS 33.122 6.5.2.3, Annex C).
+              - key: capif-token-private.pem
+                path: capif-token/private.pem
