@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "aka_crypto/milenage.hpp"
@@ -323,6 +324,9 @@ struct EeSubscriptionEntry {
     std::string ue_identity;
     nlohmann::json data;
     Clock::time_point expires_at; // the confirmed reportingOptions.expiry (ADR-0535)
+    // ADR-0842: the SUPI a GPSI-keyed subscription stands for, resolved at subscribe time (an
+    // SMS-GMSC subscribes by GPSI, TS 23.540 5.1.5 step 11); empty when ue_identity is the SUPI.
+    std::string resolved_supi;
 };
 
 class EeSubscriptionStore {
@@ -340,6 +344,12 @@ public:
                                               const nlohmann::json& patch_ops,
                                               const ExpiryFinisher& finish);
     bool remove(const std::string& subscription_id);
+    // ADR-0842: the subscriptions of `supi` (by SUPI, or by a GPSI resolved to it) that monitor
+    // `event_type`, each with its id. A subscription whose every monitoring configuration is of
+    // that type is removed from the store as it is returned: TS 23.540 5.1.8 steps 3-4, the UDM
+    // "deletes the subscription to UE reachability for SMS event" once it has notified.
+    std::vector<std::pair<std::string, EeSubscriptionEntry>>
+    take_for_event(const std::string& supi, const std::string& event_type);
     // Drops every subscription whose confirmed expiry is not after `now`; returns how many.
     std::size_t remove_expired(Clock::time_point now);
 
