@@ -101,6 +101,8 @@
 #include "sbi_core/uuid.hpp"
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -142,6 +144,12 @@ namespace {
 // resource.
 std::string seg(std::string_view value) {
     return sbi_core::uri::encode_path_segment(value);
+}
+
+// A SUPI (TS 23.003 2.2A: imsi-, nai-, gci-, gli-) as opposed to a GPSI (msisdn-, extid-).
+bool is_supi_shaped(std::string_view ue_id) {
+    return ue_id.starts_with("imsi-") || ue_id.starts_with("nai-") || ue_id.starts_with("gci-") ||
+           ue_id.starts_with("gli-");
 }
 
 using nlohmann::json;
@@ -658,6 +666,105 @@ int main() {
     // seeded here are seeded in the UDR now (nfs/udr/src/main.cpp).
     udm::UdrAuthSubscriptionSource auth_subscriptions(udr_client, udr_oauth, udr_base_url);
 
+    // ADR-0842: GPSI -> SUPI through the UDR's Identity Data, which TS 29.505 keys by SUPI or GPSI
+    // (/subscription-data/{ueId}/identity-data, IdentityData.supiList; ADR-0498). Used by SDM
+    // id-translation-result, by UECM SendRoutingInfoForSM (an SMS-GMSC asks with the recipient's
+    // GPSI, TS 23.540 5.1.2 step 3) and by an EE subscription for an SMS event made with a GPSI
+    // (TS 23.540 5.1.5 step 11). A SUPI is returned as it is. nullopt: the UDR knows no SUPI for
+    // it.
+    auto resolve_supi = [&udr_client, &udr_oauth, &udr_base_url](
+                            const std::string& ue_id) -> std::optional<std::string> {
+        if (is_supi_shaped(ue_id)) {
+            return ue_id;
+        }
+        auto token = udr_oauth.get_bearer_token();
+        sbi_core::http2::ClientRequest q;
+        q.method = "GET";
+        q.url = udr_base_url + kUdrApiRoot + "/subscription-data/" + seg(ue_id) + "/identity-data";
+        if (token) {
+            q.headers.emplace("authorization", "Bearer " + *token);
+        }
+        const auto r = udr_client.send(q);
+        if (!r || r->status != 200) {
+            return std::nullopt;
+        }
+        const auto ident = json::parse(r->body, nullptr, false);
+        if (!ident.is_object() || !ident.contains("supiList") || !ident.at("supiList").is_array() ||
+            ident.at("supiList").empty() || !ident.at("supiList").at(0).is_string()) {
+            return std::nullopt;
+        }
+        return ident.at("supiList").at(0).get<std::string>();
+    };
+
+    // ADR-0842: Nudm_EE notifications (TS 29.503 eventOccurrenceNotification: a POST of an array
+    // of MonitoringReport to the subscription's callbackReference) for UE_REACHABILITY_FOR_SMS
+    // and UE_MEMORY_AVAILABLE_FOR_SMS (TS 23.540 5.1.8 steps 2-4). They go out on their own worker
+    // so an SMSF's registration answer never waits on the SMS-GMSC. A callback carries no OAuth2
+    // token (TS 29.500 6.7.3); the UDM's mTLS identity is its client certificate.
+    sbi_core::http2::TlsConfig notify_client_tls{
+        .cert_path = CERTS_DIR "/udm/cert.pem",
+        .key_path = CERTS_DIR "/udm/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    };
+    sbi_core::http2::Client notify_client(std::move(notify_client_tls));
+    // Destroyed (stopped and joined) before notify_client, which it uses.
+    boost::asio::thread_pool notify_pool(1);
+    auto notify_sms_event =
+        [&ee_subscriptions, &notify_client, &notify_pool](const std::string& supi,
+                                                          const std::string& event_type,
+                                                          const std::string& access_type) {
+            for (const auto& [id, entry] : ee_subscriptions.take_for_event(supi, event_type)) {
+                const auto callback = entry.data.value("callbackReference", "");
+                if (callback.empty()) {
+                    continue;
+                }
+                json reports = json::array();
+                for (const auto& [ref, cfg] : entry.data.at("monitoringConfigurations").items()) {
+                    if (!cfg.is_object() || cfg.value("eventType", "") != event_type) {
+                        continue;
+                    }
+                    std::int64_t reference_id = 0;
+                    try {
+                        reference_id = std::stoll(ref);
+                    } catch (const std::exception&) {
+                        continue; // ReferenceId is a Uint64: a non-numeric key has none
+                    }
+                    json report{
+                        {"referenceId", reference_id},
+                        {"eventType", event_type},
+                        {"timeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())}};
+                    if (event_type == "UE_REACHABILITY_FOR_SMS") {
+                        report["reachabilityForSmsReport"] = json{{"smsfAccessType", access_type}};
+                    }
+                    if (!entry.resolved_supi.empty()) {
+                        report["gpsi"] = entry.ue_identity; // subscribed by GPSI
+                    }
+                    reports.push_back(std::move(report));
+                }
+                if (reports.empty()) {
+                    continue;
+                }
+                boost::asio::post(
+                    notify_pool, [&notify_client, callback, id, event_type, body = reports.dump()] {
+                        sbi_core::http2::ClientRequest q;
+                        q.method = "POST";
+                        q.url = callback;
+                        q.headers.emplace("content-type", "application/json");
+                        q.body = body;
+                        const auto r = notify_client.send(q);
+                        if (!r || r->status / 100 != 2) {
+                            spdlog::warn("udm: {} notification for {} to {} failed ({})",
+                                         event_type,
+                                         id,
+                                         callback,
+                                         r ? std::to_string(r->status) : std::string("no answer"));
+                            return;
+                        }
+                        spdlog::info("udm: notified {} for {} to {}", event_type, id, callback);
+                    });
+            }
+        };
+
     auto meter = sbi_core::get_meter("udm");
     auto amf_reg_counter =
         meter->CreateUInt64Counter("udm_amf_registration_total", "Total 3GppRegistration calls");
@@ -1122,34 +1229,38 @@ int main() {
     //   this project's simple merge-patch has no partial-apply semantics to report on, so a
     //   successful merge returns the real, also-documented `204` (same precedent as
     //   `UpdateNon3GppRegistration` above).
-    server.add_route(
-        "PUT",
-        std::string(kUecmApiRoot) + "/{ueId}/registrations/smsf-3gpp-access",
-        [&smsf_3gpp_registrations, &smsf_3gpp_reg_counter](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::SmsfRegistration>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            const auto ue_id = req.path_params.at("ueId");
-            const bool is_new = !smsf_3gpp_registrations.get(ue_id).has_value();
-            json j = *body;
-            if (!smsf_3gpp_registrations.put(ue_id, j, req.token_sub)) {
-                return store_full("SMSF 3GPP-access registrations");
-            }
-            smsf_3gpp_reg_counter->Add(1);
+    server.add_route("PUT",
+                     std::string(kUecmApiRoot) + "/{ueId}/registrations/smsf-3gpp-access",
+                     [&smsf_3gpp_registrations, &smsf_3gpp_reg_counter, &notify_sms_event](
+                         const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::SmsfRegistration>(req, err);
+                         if (!body.has_value()) {
+                             return err;
+                         }
+                         const auto ue_id = req.path_params.at("ueId");
+                         const bool is_new = !smsf_3gpp_registrations.get(ue_id).has_value();
+                         json j = *body;
+                         if (!smsf_3gpp_registrations.put(ue_id, j, req.token_sub)) {
+                             return store_full("SMSF 3GPP-access registrations");
+                         }
+                         smsf_3gpp_reg_counter->Add(1);
+                         // ADR-0842: an SMSF registration makes the UE reachable for SMS
+                         // (TS 23.540 5.1.8 step 2).
+                         notify_sms_event(ue_id, "UE_REACHABILITY_FOR_SMS", "3GPP_ACCESS");
 
-            sbi_core::http2::Response resp;
-            resp.status = is_new ? 201 : 200;
-            resp.headers.emplace("content-type", "application/json");
-            if (is_new) {
-                resp.headers.emplace("location",
-                                     std::string(kUecmApiRoot) + "/" + ue_id +
-                                         "/registrations/smsf-3gpp-access");
-            }
-            resp.body = j.dump();
-            return resp;
-        });
+                         sbi_core::http2::Response resp;
+                         resp.status = is_new ? 201 : 200;
+                         resp.headers.emplace("content-type", "application/json");
+                         if (is_new) {
+                             resp.headers.emplace("location",
+                                                  std::string(kUecmApiRoot) + "/" + ue_id +
+                                                      "/registrations/smsf-3gpp-access");
+                         }
+                         resp.body = j.dump();
+                         return resp;
+                     });
 
     server.add_route("GET",
                      std::string(kUecmApiRoot) + "/{ueId}/registrations/smsf-3gpp-access",
@@ -1187,7 +1298,8 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kUecmApiRoot) + "/{ueId}/registrations/smsf-3gpp-access",
-        [&smsf_3gpp_registrations, &smsf_3gpp_patch_counter](const sbi_core::http2::Request& req) {
+        [&smsf_3gpp_registrations, &smsf_3gpp_patch_counter, &notify_sms_event](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto patch_dto =
                 sbi_core::http2::parse_json_body<sbi_gen::SmsfRegistrationModification>(req, err);
@@ -1204,6 +1316,11 @@ int main() {
                     "CONTEXT_NOT_FOUND");
             }
             smsf_3gpp_patch_counter->Add(1);
+            // ADR-0842: Nudm_UECM_Update from the SMSF with the UE's memory available again
+            // (TS 23.540 5.1.8 step 2).
+            if (patch_dto->ueMemoryAvailableInd.value_or(false)) {
+                notify_sms_event(ue_id, "UE_MEMORY_AVAILABLE_FOR_SMS", "3GPP_ACCESS");
+            }
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
@@ -1211,8 +1328,8 @@ int main() {
 
     server.add_route("PUT",
                      std::string(kUecmApiRoot) + "/{ueId}/registrations/smsf-non-3gpp-access",
-                     [&smsf_non3gpp_registrations,
-                      &smsf_non3gpp_reg_counter](const sbi_core::http2::Request& req) {
+                     [&smsf_non3gpp_registrations, &smsf_non3gpp_reg_counter, &notify_sms_event](
+                         const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
                          auto body =
                              sbi_core::http2::parse_json_body<sbi_gen::SmsfRegistration>(req, err);
@@ -1226,6 +1343,8 @@ int main() {
                              return store_full("SMSF non-3GPP-access registrations");
                          }
                          smsf_non3gpp_reg_counter->Add(1);
+                         // ADR-0842: TS 23.540 5.1.8 step 2, over non-3GPP access.
+                         notify_sms_event(ue_id, "UE_REACHABILITY_FOR_SMS", "NON_3GPP_ACCESS");
 
                          sbi_core::http2::Response resp;
                          resp.status = is_new ? 201 : 200;
@@ -1275,8 +1394,8 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kUecmApiRoot) + "/{ueId}/registrations/smsf-non-3gpp-access",
-        [&smsf_non3gpp_registrations,
-         &smsf_non3gpp_patch_counter](const sbi_core::http2::Request& req) {
+        [&smsf_non3gpp_registrations, &smsf_non3gpp_patch_counter, &notify_sms_event](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto patch_dto =
                 sbi_core::http2::parse_json_body<sbi_gen::SmsfRegistrationModification>(req, err);
@@ -1293,6 +1412,9 @@ int main() {
                     "CONTEXT_NOT_FOUND");
             }
             smsf_non3gpp_patch_counter->Add(1);
+            if (patch_dto->ueMemoryAvailableInd.value_or(false)) {
+                notify_sms_event(ue_id, "UE_MEMORY_AVAILABLE_FOR_SMS", "NON_3GPP_ACCESS");
+            }
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
@@ -1695,13 +1817,24 @@ int main() {
         [&smsf_3gpp_registrations,
          &smsf_non3gpp_registrations,
          &ip_sm_gw_registrations,
-         &send_routing_info_sm_counter](const sbi_core::http2::Request& req) {
+         &send_routing_info_sm_counter,
+         &resolve_supi](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::RoutingInfoSmRequest>(req, err);
             if (!body.has_value()) {
                 return err;
             }
-            const auto ue_id = req.path_params.at("ueId");
+            // ADR-0842: the SMS-GMSC asks with the recipient's GPSI (TS 23.540 5.1.2 step 3); the
+            // SMSF registered under the SUPI.
+            const auto supi = resolve_supi(req.path_params.at("ueId"));
+            if (!supi) {
+                return sbi_core::http2::problem_response(404,
+                                                         "Not Found",
+                                                         "no SUPI is associated with " +
+                                                             req.path_params.at("ueId"),
+                                                         "USER_NOT_FOUND");
+            }
+            const auto& ue_id = *supi;
 
             sbi_gen::RoutingInfoSmResponse result{};
             bool found_any = false;
@@ -2919,40 +3052,18 @@ int main() {
     server.add_route(
         "GET",
         std::string(kSdmApiRoot) + "/{ueId}/id-translation-result",
-        [&fetch_from_udr, &id_translation_counter, &udr_client, &udr_oauth, &udr_base_url](
+        [&fetch_from_udr, &id_translation_counter, &resolve_supi](
             const sbi_core::http2::Request& req) {
             const auto ue_id = req.path_params.at("ueId");
-            const bool is_supi_shaped = ue_id.rfind("imsi-", 0) == 0 ||
-                                        ue_id.rfind("nai-", 0) == 0 ||
-                                        ue_id.rfind("gci-", 0) == 0 || ue_id.rfind("gli-", 0) == 0;
-            if (!is_supi_shaped) {
-                // ADR-0498: GPSI -> SUPI via the UDR's Identity Data resource, which TS 29.505
-                // keys by SUPI *or GPSI* (/subscription-data/{ueId}/identity-data, IdentityData
-                // supiList) -- closes the gap ADR-0236 disclosed.
-                auto token = udr_oauth.get_bearer_token();
-                sbi_core::http2::ClientRequest q;
-                q.method = "GET";
-                q.url = udr_base_url + kUdrApiRoot + "/subscription-data/" + seg(ue_id) +
-                        "/identity-data";
-                if (token) {
-                    q.headers.emplace("authorization", "Bearer " + *token);
-                }
-                const auto r = udr_client.send(q);
-                if (!r || r->status != 200) {
-                    return sbi_core::http2::problem_response(404,
-                                                             "Not Found",
-                                                             "no identity data for " + ue_id +
-                                                                 " at the UDR",
-                                                             "USER_NOT_FOUND");
-                }
-                const auto ident = json::parse(r->body, nullptr, false);
-                if (!ident.is_object() || !ident.contains("supiList") ||
-                    !ident.at("supiList").is_array() || ident.at("supiList").empty()) {
+            if (!is_supi_shaped(ue_id)) {
+                // ADR-0498: GPSI -> SUPI via the UDR's Identity Data (resolve_supi, ADR-0842).
+                const auto supi = resolve_supi(ue_id);
+                if (!supi) {
                     return sbi_core::http2::problem_response(
                         404, "Not Found", "no SUPI is associated with " + ue_id, "USER_NOT_FOUND");
                 }
                 sbi_gen::IdTranslationResult out;
-                out.supi = ident.at("supiList").at(0).get<std::string>();
+                out.supi = *supi;
                 out.gpsi = ue_id;
                 id_translation_counter->Add(1);
                 return sbi_core::http2::Response::json(200, json(out).dump());
@@ -3427,6 +3538,7 @@ int main() {
          &ee_subscribe_counter,
          &amf_registrations,
          &home_plmns,
+         &resolve_supi,
          subscription_max_lifetime](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription_Nudm_EE>(req, err);
@@ -3435,6 +3547,30 @@ int main() {
             }
             const auto ue_identity = req.path_params.at("ueIdentity");
             json j = *body;
+            // ADR-0842: an SMS-GMSC subscribes by GPSI (TS 23.540 5.1.5 step 11) while the SMSF
+            // registers under the SUPI; resolve it now so the registration can find this
+            // subscription (TS 23.540 5.1.8).
+            std::string resolved_supi;
+            bool sms_event = false;
+            if (j.contains("monitoringConfigurations") &&
+                j.at("monitoringConfigurations").is_object()) {
+                for (const auto& [ref, cfg] : j.at("monitoringConfigurations").items()) {
+                    const auto type = cfg.is_object() ? cfg.value("eventType", "") : std::string{};
+                    sms_event = sms_event || type == "UE_REACHABILITY_FOR_SMS" ||
+                                type == "UE_MEMORY_AVAILABLE_FOR_SMS";
+                }
+            }
+            if (sms_event && !is_supi_shaped(ue_identity)) {
+                const auto supi = resolve_supi(ue_identity);
+                if (!supi) {
+                    return sbi_core::http2::problem_response(404,
+                                                             "Not Found",
+                                                             "no SUPI is associated with " +
+                                                                 ue_identity,
+                                                             "USER_NOT_FOUND");
+                }
+                resolved_supi = *supi;
+            }
             // ADR-0497: ROAMING_STATUS with immediateFlag -> an immediate RoamingStatusReport in
             // eventReports (TS 29.503 Nudm_EE; consumer: the AAnF, TS 33.535 6.2.1 step 5-6). The
             // serving PLMN is the one of the UE's AMF registration (guami.plmnId); roaming = not
@@ -3485,10 +3621,12 @@ int main() {
                 expires_at = udm::Clock::now();
                 j["reportingOptions"]["expiry"] = sbi_core::format_rfc3339(expires_at);
             }
-            const auto id = ee_subscriptions.create(
-                udm::EeSubscriptionEntry{
-                    .ue_identity = ue_identity, .data = j, .expires_at = expires_at},
-                req.token_sub);
+            const auto id =
+                ee_subscriptions.create(udm::EeSubscriptionEntry{.ue_identity = ue_identity,
+                                                                 .data = j,
+                                                                 .expires_at = expires_at,
+                                                                 .resolved_supi = resolved_supi},
+                                        req.token_sub);
             if (!id) {
                 return store_full("EE subscriptions");
             }

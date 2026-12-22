@@ -488,6 +488,38 @@ bool EeSubscriptionStore::remove(const std::string& subscription_id) {
     return subscriptions_.erase(subscription_id) > 0;
 }
 
+std::vector<std::pair<std::string, EeSubscriptionEntry>>
+EeSubscriptionStore::take_for_event(const std::string& supi, const std::string& event_type) {
+    std::vector<std::pair<std::string, EeSubscriptionEntry>> out;
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto it = subscriptions_.begin(); it != subscriptions_.end();) {
+        const auto& entry = it->second;
+        const bool for_ue = entry.ue_identity == supi || entry.resolved_supi == supi;
+        const auto configs = entry.data.find("monitoringConfigurations");
+        bool any = false;
+        bool all = true;
+        if (for_ue && configs != entry.data.end() && configs->is_object()) {
+            for (const auto& [ref, cfg] : configs->items()) {
+                const bool match = cfg.is_object() && cfg.value("eventType", "") == event_type;
+                any = any || match;
+                all = all && match;
+            }
+        }
+        if (!any) {
+            ++it;
+            continue;
+        }
+        out.emplace_back(it->first, entry);
+        if (all) {
+            quota_.release(it->first);
+            it = subscriptions_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    return out;
+}
+
 std::size_t EeSubscriptionStore::remove_expired(Clock::time_point now) {
     std::lock_guard<std::mutex> lock(mutex_);
     return std::erase_if(subscriptions_, [&](const auto& kv) {

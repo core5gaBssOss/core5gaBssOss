@@ -732,6 +732,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0841](decisions/ADR-0841-the-ims-gwf-charges-ims-calls-online-over-diameter-ro-as-a.md) The IMS-GWF charges IMS calls online over Diameter Ro as a SIP AS on ISC
 - [0839](decisions/ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md) The CHF answers Diameter Ro for IMS voice: CC-Time units, IMS-Information into the CDR, and a refusal the IMS node can act on
 - [0806](decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md) UPF measures duration and the SMF reports usedUnitContainer.time, so per-minute voice bundles are charged
+- [0842](decisions/ADR-0842-the-udm-resolves-a-gpsi-in-sendroutinginfoforsm-and.md) The UDM resolves a GPSI in SendRoutingInfoForSM and notifies SMS reachability and memory-available events
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
