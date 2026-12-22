@@ -6,7 +6,7 @@
 // lab's 5440); without one the suite skips.
 //
 // Stand-in, disclosed: the SMSF does not yet register itself at the UDM on SMServiceActivation
-// (TS 23.502 4.13.2.2 step 3, Nudm_UECM_Registration), so the test makes that registration for it
+// (TS 23.502 4.13.3.1, Nudm_UECM_Registration), so the test makes that registration for it
 // -- without it the UDM has no SMSF to return in SendRoutingInfoForSM.
 
 #include "sbi_core/http2_client.hpp"
