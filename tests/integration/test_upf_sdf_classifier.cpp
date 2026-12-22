@@ -136,6 +136,8 @@ TEST(UpfSdf, VoiceMatchesBothWaysOtherTrafficFallsToTheDefaultPdr) {
     ASSERT_TRUE(dl.has_value());
     EXPECT_EQ(dl->pdr_id, 20);
     EXPECT_EQ(dl->qfi, std::optional<std::uint8_t>(1)); // the QER's QFI for the DL container
+    EXPECT_TRUE(ul->own_qer); // ADR-0846: so the Session-AMBR does not slow the voice down
+    EXPECT_TRUE(dl->own_qer);
     // Web traffic, another remote port, and an uplink packet looked up as downlink: default PDR.
     EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 443, 100), true).has_value());
     EXPECT_FALSE(c.classify(kTeid, udp(kServer, 5005, kUe, 50000, 100), false).has_value());

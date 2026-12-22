@@ -19,7 +19,7 @@
 // a PDU Session Container (5.2.2.7) with DL PDU SESSION INFORMATION (TS 38.415 V19.1.0 5.5.2.1).
 //
 // Scope (disclosed in ADR-0645): one downlink PDR per session, IPv4 only, exact destination match
-// (no SDF filters, no precedence between several PDRs); the DL MBR is not enforced; no buffering
+// (no SDF filters, no precedence between several PDRs); no buffering
 // (a session without a downlink target drops). The URR counts downlink octets since ADR-0646
 // (usage_meter.hpp).
 namespace upf::downlink {

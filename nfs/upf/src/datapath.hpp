@@ -103,7 +103,8 @@ public:
     bool register_qer(std::uint32_t teid,
                       bool ul_gate_closed,
                       bool dl_gate_closed,
-                      std::uint32_t mbr_ul_kbps);
+                      std::uint32_t mbr_ul_kbps,
+                      std::uint64_t mbr_dl_kbps);
 
     // ADR-0071: real Update QER (TS 29.244 Table 7.5.4.5-1) -- unlike register_qer (used for a
     // real Create QER, where Gate Status is Mandatory so always fully specified), a real Update
@@ -124,7 +125,8 @@ public:
     bool update_qer(std::uint32_t teid,
                     std::optional<bool> ul_gate_closed,
                     std::optional<bool> dl_gate_closed,
-                    std::optional<std::uint32_t> mbr_ul_kbps);
+                    std::optional<std::uint32_t> mbr_ul_kbps,
+                    std::optional<std::uint64_t> mbr_dl_kbps);
 
     // ADR-0071: real Remove QER (TS 29.244 Table 7.5.4.9-1) -- removes the QER state entirely, so
     // this TEID's traffic is neither gated nor rate-limited afterward (same "absent provisioning
