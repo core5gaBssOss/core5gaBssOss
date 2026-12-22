@@ -22,7 +22,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf tsctsf oam-pm capif hss scscf icscf pcscf imsgwf"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf tsctsf oam-pm capif hss scscf icscf pcscf imsgwf smsc"
 
   nrf:
     build:
@@ -954,6 +954,50 @@ services:
       - "7793:7793"   # Nsmsf_SMService (TLS 1.3 + mTLS)
       - "9481:9481"   # Prometheus /metrics
 
+  # ADR-0844: the SMSC's store-and-forward queue, its own PostgreSQL ("one postgres per consumer").
+  # The smsc binary applies nfs/smsc/schema.sql itself at start.
+  postgres-smsc:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: smsc
+      POSTGRES_PASSWORD: smsc
+      POSTGRES_DB: smsc
+    volumes:
+      - postgres_smsc_data:/var/lib/postgresql/data
+    ports:
+      - "5440:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smsc"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ADR-0844: the SMSC -- SMS-IWMSC, SMS-SC and SMS-GMSC over SBI (TS 23.540).
+  smsc:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/smsc.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      udm:
+        condition: service_started
+      smsf:
+        condition: service_started
+      postgres-smsc:
+        condition: service_healthy
+    volumes:
+      - certs_data:/build/certs
+      # ADR-0453: every NF service gets this -- see this file's own header note (top of
+      # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
+      # host takes effect on container restart without an image rebuild.
+      - ../../config:/build/config:ro
+    ports:
+      - "7832:7832"   # Niwmsc_SMService (TLS 1.3 + mTLS)
+      - "9505:9505"   # Prometheus /metrics
+
   gmlc:
     build:
       context: ../..
@@ -1662,4 +1706,5 @@ volumes:
   postgres_udr_data:
   postgres_adrf_data:
   postgres_li_data:
+  postgres_smsc_data:
   nwdaf_training_data:   # ADR-0369: the MTLF's trained models, reports and MLflow lineage

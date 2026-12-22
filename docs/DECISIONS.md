@@ -734,6 +734,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0806](decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md) UPF measures duration and the SMF reports usedUnitContainer.time, so per-minute voice bundles are charged
 - [0842](decisions/ADR-0842-the-udm-resolves-a-gpsi-in-sendroutinginfoforsm-and.md) The UDM resolves a GPSI in SendRoutingInfoForSM and notifies SMS reachability and memory-available events
 - [0843](decisions/ADR-0843-the-smsf-sends-mo-sms-to-the-sms-iwmsc-over-niwmsc.md) The SMSF sends MO SMS to the SMS-IWMSC over Niwmsc_SMService and returns the SC's report to the UE
+- [0844](decisions/ADR-0844-the-smsc-takes-stores-and-forwards-sms-over-sbi-sms-iwmsc.md) The SMSC takes, stores and forwards SMS over SBI: SMS-IWMSC, SC and SMS-GMSC
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

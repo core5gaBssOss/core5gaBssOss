@@ -1,0 +1,479 @@
+// ADR-0844: SMS phone to phone through the REAL nrf, udr, udm, smsf and smsc (TS 23.540 5.2.2 MO
+// to the SMS-IWMSC, 5.1.2 MT from the SMS-GMSC, 5.1.5 + 5.1.8 an absent recipient and the UDM's
+// alert). The AMF is a loopback HTTP/2 stand-in: it records each N1N2MessageTransfer (what a phone
+// would receive) and the test answers for the phones through Nsmsf_SMService_UplinkSMS, as the
+// AMF relays them. The SMSC's queue is a real PostgreSQL (SMSC_DATABASE_URL, default the local
+// lab's 5440); without one the suite skips.
+//
+// Stand-in, disclosed: the SMSF does not yet register itself at the UDM on SMServiceActivation
+// (TS 23.502 4.13.3.1, Nudm_UECM_Registration), so the test makes that registration for it
+// -- without it the UDM has no SMSF to return in SendRoutingInfoForSM.
+
+#include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
+#include "sbi_core/multipart.hpp"
+
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <fstream>
+#include <mutex>
+#include <optional>
+#include <pqxx/pqxx>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "sms_core/sms.hpp"
+#include "spawn_guard.hpp"
+#include "test_tokens.hpp"
+#include "udr_test_provisioning.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace std::chrono_literals;
+using nlohmann::json;
+using sms_core::Bytes;
+
+constexpr const char* kUdm = "https://127.0.0.1:7780";
+constexpr const char* kUdr = "https://127.0.0.1:7781";
+constexpr const char* kSmsf = "https://127.0.0.1:7793/nsmsf-sms/v2";
+constexpr const char* kAmfId = "00000000-0000-4000-8000-000000000aaa";
+// TP-UD "hellohello", GSM 7 bit (TP-UDL 10 septets).
+const Bytes kUserData = {0xE8, 0x32, 0x9B, 0xFD, 0x46, 0x97, 0xD9, 0xEC, 0x37};
+
+std::string database_url() {
+    if (const char* env = std::getenv("SMSC_DATABASE_URL"); env != nullptr && *env != '\0') {
+        return env;
+    }
+    std::ifstream in(SMSC_CONFIG_TEMPLATE);
+    return json::parse(in).at("database_url").get<std::string>();
+}
+
+bool database_reachable() {
+    try {
+        pqxx::connection c(database_url());
+        return c.is_open();
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+template <typename T> class Inbox {
+public:
+    void push(T v) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        items_.push_back(std::move(v));
+        cv_.notify_all();
+    }
+    // The first item matching `pred` that arrives within `timeout`.
+    template <typename Pred>
+    std::optional<T> wait_for(Pred pred, std::chrono::milliseconds timeout) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        std::optional<T> found;
+        cv_.wait_for(lock, timeout, [&] {
+            for (auto& it : items_) {
+                if (!it.taken && pred(it)) {
+                    it.taken = true;
+                    found = it;
+                    return true;
+                }
+            }
+            return false;
+        });
+        return found;
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::vector<T> items_;
+};
+
+struct N1n2Call {
+    std::string ue_context_id;
+    json body;
+    Bytes n1;
+    bool taken = false;
+};
+
+sbi_core::http2::TlsConfig tls_of(const char* nf) {
+    sbi_core::http2::TlsConfig tls;
+    tls.cert_path = std::string(CERTS_DIR) + "/" + nf + "/cert.pem";
+    tls.key_path = std::string(CERTS_DIR) + "/" + nf + "/key.pem";
+    tls.ca_path = CERTS_DIR "/ca/ca.crt";
+    return tls;
+}
+
+// The AMF: n1-n2-messages (what the phone receives) and ue-reachind (always REACHABLE).
+class FakeAmf {
+public:
+    FakeAmf() : server_(ioc_, "127.0.0.1", 0, tls_of("amf")) {
+        server_.add_route("POST",
+                          "/namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages",
+                          [this](const sbi_core::http2::Request& req) {
+                              N1n2Call call;
+                              call.ue_context_id = req.path_params.at("ueContextId");
+                              auto parts = sbi_core::multipart::parse(
+                                  req.headers.find("content-type")->second, req.body);
+                              if (parts && !parts->empty()) {
+                                  call.body = json::parse((*parts)[0].body);
+                                  for (const auto& p : *parts) {
+                                      if (p.content_id && *p.content_id == "n1Message") {
+                                          call.n1.assign(p.body.begin(), p.body.end());
+                                      }
+                                  }
+                              }
+                              calls.push(std::move(call));
+                              return sbi_core::http2::Response::json(
+                                  200, R"({"cause":"N1_N2_TRANSFER_INITIATED"})");
+                          });
+        server_.add_route("PUT",
+                          "/namf-mt/v1/ue-contexts/{ueContextId}/ue-reachind",
+                          [](const sbi_core::http2::Request&) {
+                              return sbi_core::http2::Response::json(
+                                  200, R"({"reachability":"REACHABLE"})");
+                          });
+        server_.start();
+        thread_ = std::thread([this] { ioc_.run(); });
+    }
+    ~FakeAmf() {
+        guard_.reset();
+        ioc_.stop();
+        thread_.join();
+    }
+    FakeAmf(const FakeAmf&) = delete;
+    FakeAmf& operator=(const FakeAmf&) = delete;
+    unsigned short port() const { return server_.local_port(); }
+
+    // The next SMS payload the AMF was asked to send to `supi`.
+    std::optional<N1n2Call> next_for(const std::string& supi, std::chrono::milliseconds limit) {
+        return calls.wait_for([&](const N1n2Call& c) { return c.ue_context_id == supi; }, limit);
+    }
+    Inbox<N1n2Call> calls;
+
+private:
+    boost::asio::io_context ioc_;
+    boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard_{
+        boost::asio::make_work_guard(ioc_)};
+    sbi_core::http2::Server server_;
+    std::thread thread_;
+};
+
+std::string write_json(const char* template_path, const json& patch, const char* name) {
+    std::ifstream in(template_path);
+    json cfg = json::parse(in);
+    cfg.merge_patch(patch);
+    const std::string path = std::string(::testing::TempDir()) + name;
+    std::ofstream(path) << cfg.dump(2);
+    return path;
+}
+
+sbi_core::http2::ClientResponse send(sbi_core::http2::Client& c,
+                                     const std::string& method,
+                                     const std::string& url,
+                                     const std::string& content_type = "",
+                                     const std::string& body = "") {
+    sbi_core::http2::ClientRequest req;
+    req.method = method;
+    req.url = url;
+    if (!content_type.empty()) {
+        req.headers.emplace("content-type", content_type);
+    }
+    req.body = body;
+    auto resp = c.send(req);
+    if (!resp.has_value()) {
+        sbi_core::http2::ClientResponse failed;
+        failed.body = resp.error();
+        return failed;
+    }
+    return *resp;
+}
+
+struct Subscriber {
+    std::string supi;
+    std::string msisdn;
+    std::string gpsi() const { return "msisdn-" + msisdn; }
+};
+
+// UDR provisioning (am_data GPSI) and the GPSI -> SUPI identity data the SMS-GMSC's lookup needs.
+void provision(sbi_core::http2::Client& c, const Subscriber& s) {
+    const auto p = nf_test::provision_subscriber(s.supi, s.msisdn);
+    ASSERT_TRUE(p.has_value()) << p.error();
+    const auto ident = send(
+        c,
+        "PATCH",
+        std::string(kUdr) + "/nudr-dr/v2/subscription-data/" + s.gpsi() + "/identity-data",
+        "application/json-patch+json",
+        json::array({json{{"op", "add"}, {"path", "/supiList"}, {"value", json::array({s.supi})}}})
+            .dump());
+    ASSERT_TRUE(ident.status == 200 || ident.status == 204) << ident.status << " " << ident.body;
+}
+
+// The AMF's Nsmsf_SMService_Activate for the UE.
+void activate(sbi_core::http2::Client& c, const Subscriber& s) {
+    const auto body =
+        json{{"supi", s.supi}, {"amfId", kAmfId}, {"accessType", "3GPP_ACCESS"}, {"gpsi", s.gpsi()}}
+            .dump();
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        const auto r =
+            send(c, "PUT", std::string(kSmsf) + "/ue-contexts/" + s.supi, "application/json", body);
+        if (r.status == 201 || r.status == 204) {
+            return;
+        }
+        std::this_thread::sleep_for(100ms);
+    }
+    FAIL() << "SMServiceActivation for " << s.supi << " failed";
+}
+
+// Nudm_UECM_Registration for the SMSF, as the SMSF should make it (see the header).
+void register_smsf_at_udm(sbi_core::http2::Client& c, const Subscriber& s) {
+    const json reg{{"smsfInstanceId", "5a3f7c1e-8d2b-4e6a-9c10-00000000005f"},
+                   {"plmnId", json{{"mcc", "999"}, {"mnc", "70"}}}};
+    const auto r =
+        send(c,
+             "PUT",
+             std::string(kUdm) + "/nudm-uecm/v1/" + s.supi + "/registrations/smsf-3gpp-access",
+             "application/json",
+             reg.dump());
+    ASSERT_TRUE(r.status == 201 || r.status == 200) << r.status << " " << r.body;
+}
+
+// Nsmsf_SMService_UplinkSMS as the AMF relays the phone's SMS payload.
+void uplink(sbi_core::http2::Client& c, const Subscriber& s, const Bytes& payload) {
+    sbi_core::multipart::Part json_part;
+    json_part.content_type = "application/json";
+    json_part.body = json{{"smsRecordId", "rec-1"}, {"smsPayload", {{"contentId", "sms"}}}}.dump();
+    sbi_core::multipart::Part bin_part;
+    bin_part.content_type = "application/vnd.3gpp.sms";
+    bin_part.content_id = "sms";
+    bin_part.body.assign(payload.begin(), payload.end());
+    const auto encoded = sbi_core::multipart::encode({json_part, bin_part});
+    const auto r = send(c,
+                        "POST",
+                        std::string(kSmsf) + "/ue-contexts/" + s.supi + "/sendsms",
+                        encoded.content_type_header,
+                        encoded.body);
+    ASSERT_EQ(r.status, 200) << r.body;
+}
+
+// The phone's CP-DATA(RP-DATA [SMS-SUBMIT to `to`]), TI 1, RP-MR 0x21, TP-MR 0x07.
+Bytes submit_to(const std::string& to_digits) {
+    Bytes tpdu = {0x01, 0x07}; // SMS-SUBMIT, no TP-VP; TP-MR
+    const auto da = sms_core::encode_tp_address(to_digits, 0x91);
+    tpdu.insert(tpdu.end(), da.begin(), da.end());
+    tpdu.push_back(0x00); // TP-PID
+    tpdu.push_back(0x00); // TP-DCS GSM 7 bit
+    tpdu.push_back(10);   // TP-UDL septets
+    tpdu.insert(tpdu.end(), kUserData.begin(), kUserData.end());
+    sms_core::RpMessage rp;
+    rp.mti = sms_core::RpMti::DataMsToNetwork;
+    rp.message_reference = 0x21;
+    rp.destination_address = {0x91, 0x99, 0x79, 0x00, 0x00, 0x00, 0xF0}; // the SC, 99970000000
+    rp.user_data = tpdu;
+    sms_core::CpMessage cp;
+    cp.ti_value = 1;
+    cp.rpdu = sms_core::encode_rp(rp);
+    return sms_core::encode_cp(cp);
+}
+
+struct Lab {
+    FakeAmf amf;
+    std::string smsf_cfg =
+        write_json(SMSF_CONFIG_TEMPLATE,
+                   json{{"amf_base_url", "https://127.0.0.1:" + std::to_string(amf.port())},
+                        {"li_poi", {{"enabled", false}}}},
+                   "smsc_e2e_smsf.json");
+    // retry_seconds far beyond the test: an absent recipient is reached only through the alert.
+    std::string smsc_cfg =
+        write_json(SMSC_CONFIG_TEMPLATE,
+                   json{{"database_url", database_url()},
+                        {"delivery", {{"poll_interval_ms", 200}, {"retry_seconds", 3600}}}},
+                   "smsc_e2e_smsc.json");
+    std::optional<nf_test::SpawnedProcess> nrf, udr, udm, smsf, smsc;
+    sbi_core::http2::Client client{tls_of("hello-nf")};
+
+    Lab() {
+        nrf.emplace(NRF_PATH);
+        nf_test::wait_tcp_listening(7777);
+        nf_test::register_test_nf(kAmfId, "AMF");
+        udr.emplace(UDR_PATH);
+        nf_test::wait_tcp_listening(7781);
+        udm.emplace(UDM_PATH);
+        nf_test::wait_tcp_listening(7780);
+        ::setenv("SMSF_CONFIG_FILE", smsf_cfg.c_str(), 1);
+        smsf.emplace(SMSF_PATH);
+        ::unsetenv("SMSF_CONFIG_FILE");
+        nf_test::wait_tcp_listening(7793);
+        ::setenv("SMSC_CONFIG_FILE", smsc_cfg.c_str(), 1);
+        smsc.emplace(SMSC_PATH);
+        ::unsetenv("SMSC_CONFIG_FILE");
+        nf_test::wait_tcp_listening(7832);
+        nf_test::attach_test_tokens(client);
+    }
+};
+
+std::string run_digits() {
+    return std::to_string(1000000 + ::getpid() % 1000000).substr(1); // 6 digits, this run only
+}
+
+// The queue row of the newest message for `recipient_gpsi` once it reaches `state`.
+std::string wait_state(const std::string& recipient_gpsi,
+                       const std::string& state,
+                       std::chrono::seconds limit) {
+    const auto until = std::chrono::steady_clock::now() + limit;
+    std::string seen;
+    while (std::chrono::steady_clock::now() < until) {
+        pqxx::connection c(database_url());
+        pqxx::work txn(c);
+        const auto r = txn.exec(
+            "SELECT state FROM sms_message WHERE recipient_gpsi = $1 ORDER BY id DESC LIMIT 1",
+            pqxx::params{recipient_gpsi});
+        seen = r.empty() ? "" : r[0][0].as<std::string>();
+        if (seen == state) {
+            return seen;
+        }
+        std::this_thread::sleep_for(200ms);
+    }
+    return seen;
+}
+
+bool alert_recorded(const std::string& recipient_gpsi, std::chrono::seconds limit) {
+    const auto until = std::chrono::steady_clock::now() + limit;
+    while (std::chrono::steady_clock::now() < until) {
+        pqxx::connection c(database_url());
+        pqxx::work txn(c);
+        if (!txn.exec("SELECT 1 FROM sms_alert WHERE recipient_gpsi = $1 AND event_type = "
+                      "'UE_REACHABILITY_FOR_SMS'",
+                      pqxx::params{recipient_gpsi})
+                 .empty()) {
+            return true;
+        }
+        std::this_thread::sleep_for(200ms);
+    }
+    return false;
+}
+
+// The sender gets its CP-ACK and then the SC's RP-ACK [SMS-SUBMIT-REPORT].
+void expect_submit_accepted(FakeAmf& amf, const Subscriber& from) {
+    const auto ack = amf.next_for(from.supi, 15s);
+    ASSERT_TRUE(ack.has_value()) << "no CP-ACK to the sender";
+    EXPECT_EQ(sms_core::decode_cp(ack->n1)->type, sms_core::CpMessageType::Ack);
+    const auto report = amf.next_for(from.supi, 15s);
+    ASSERT_TRUE(report.has_value()) << "no RP reply to the sender";
+    EXPECT_TRUE(report->body.value("lastMsgIndication", false));
+    const auto cp = sms_core::decode_cp(report->n1);
+    ASSERT_TRUE(cp.has_value());
+    const auto rp = sms_core::decode_rp(cp->rpdu);
+    ASSERT_TRUE(rp.has_value());
+    EXPECT_EQ(rp->mti, sms_core::RpMti::AckNetworkToMs)
+        << "the SC refused: cause " << int(rp->cause.value_or(0));
+    EXPECT_EQ(rp->message_reference, 0x21);
+}
+
+// The recipient's phone gets the SMS-DELIVER, acknowledges it and the SMSC marks it delivered.
+void expect_delivered(Lab& lab, const Subscriber& from, const Subscriber& to) {
+    const auto down = lab.amf.next_for(to.supi, 20s);
+    ASSERT_TRUE(down.has_value()) << "the recipient never got the SMS";
+    const auto cp = sms_core::decode_cp(down->n1);
+    ASSERT_TRUE(cp.has_value());
+    ASSERT_EQ(cp->type, sms_core::CpMessageType::Data);
+    const auto rp = sms_core::decode_rp(cp->rpdu);
+    ASSERT_TRUE(rp.has_value());
+    EXPECT_EQ(rp->mti, sms_core::RpMti::DataNetworkToMs);
+    EXPECT_EQ(rp->originator_address, (Bytes{0x91, 0x99, 0x79, 0x00, 0x00, 0x00, 0xF0}))
+        << "RP-OA = SC";
+    ASSERT_TRUE(rp->user_data.has_value());
+    const auto& tpdu = *rp->user_data;
+    EXPECT_EQ(sms_core::classify_tpdu(tpdu[0], sms_core::Direction::ScToMs),
+              sms_core::TpduType::Deliver);
+    const auto mt = sms_core::decode_mt_tpdu(tpdu);
+    ASSERT_TRUE(mt.has_value()) << mt.error();
+    ASSERT_TRUE(mt->originating.has_value());
+    EXPECT_EQ(mt->originating->digits, from.msisdn) << "TP-OA = the sender's MSISDN";
+    ASSERT_GE(tpdu.size(), kUserData.size());
+    EXPECT_EQ(Bytes(tpdu.end() - static_cast<std::ptrdiff_t>(kUserData.size()), tpdu.end()),
+              kUserData);
+    EXPECT_EQ(tpdu[tpdu.size() - kUserData.size() - 1], 10) << "TP-UDL as submitted";
+
+    // The phone: CP-ACK, then CP-DATA(RP-ACK [SMS-DELIVER-REPORT]).
+    ASSERT_NO_FATAL_FAILURE(
+        uplink(lab.client, to, sms_core::encode_cp(sms_core::make_cp_ack(*cp))));
+    sms_core::RpMessage ack;
+    ack.mti = sms_core::RpMti::AckMsToNetwork;
+    ack.message_reference = rp->message_reference;
+    ack.user_data = Bytes{0x00, 0x00};
+    ASSERT_NO_FATAL_FAILURE(
+        uplink(lab.client,
+               to,
+               sms_core::encode_cp(sms_core::make_cp_data_reply(*cp, sms_core::encode_rp(ack)))));
+    EXPECT_EQ(wait_state(to.gpsi(), "delivered", 20s), "delivered");
+}
+
+} // namespace
+
+TEST(SmscEndToEnd, PhoneToPhoneThroughTheSmsc) {
+    if (!database_reachable()) {
+        GTEST_SKIP() << "no SMSC PostgreSQL at " << database_url();
+    }
+    Lab lab;
+    const auto run = run_digits();
+    const Subscriber a{"imsi-999708844" + run, "99971844" + run};
+    const Subscriber b{"imsi-999708845" + run, "99971845" + run};
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, a));
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, b));
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, a));
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, b));
+    ASSERT_NO_FATAL_FAILURE(register_smsf_at_udm(lab.client, b));
+
+    ASSERT_NO_FATAL_FAILURE(uplink(lab.client, a, submit_to(b.msisdn)));
+    ASSERT_NO_FATAL_FAILURE(expect_submit_accepted(lab.amf, a));
+    ASSERT_NO_FATAL_FAILURE(expect_delivered(lab, a, b));
+}
+
+TEST(SmscEndToEnd, AbsentRecipientGetsTheMessageWhenTheUdmAlerts) {
+    if (!database_reachable()) {
+        GTEST_SKIP() << "no SMSC PostgreSQL at " << database_url();
+    }
+    Lab lab;
+    const auto run = run_digits();
+    const Subscriber a{"imsi-999708846" + run, "99971846" + run};
+    const Subscriber c{"imsi-999708847" + run, "99971847" + run};
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, a));
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, c));
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, a));
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, c));
+
+    // No SMSF registered for C: TS 23.540 5.1.5 steps 4 and 11.
+    ASSERT_NO_FATAL_FAILURE(uplink(lab.client, a, submit_to(c.msisdn)));
+    ASSERT_NO_FATAL_FAILURE(expect_submit_accepted(lab.amf, a));
+    ASSERT_TRUE(alert_recorded(c.gpsi(), 20s)) << "the SMS-GMSC never subscribed at the UDM";
+    EXPECT_EQ(wait_state(c.gpsi(), "pending", 5s), "pending");
+    EXPECT_FALSE(lab.amf.next_for(c.supi, 1s).has_value())
+        << "delivered before the UE was reachable";
+
+    // 5.1.8: the SMSF registers, the UDM notifies, the SMS-GMSC delivers.
+    ASSERT_NO_FATAL_FAILURE(register_smsf_at_udm(lab.client, c));
+    ASSERT_NO_FATAL_FAILURE(expect_delivered(lab, a, c));
+}
+
+TEST(SmscEndToEnd, UnknownRecipientFails) {
+    if (!database_reachable()) {
+        GTEST_SKIP() << "no SMSC PostgreSQL at " << database_url();
+    }
+    Lab lab;
+    const auto run = run_digits();
+    const Subscriber a{"imsi-999708848" + run, "99971848" + run};
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, a));
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, a));
+    const std::string nobody = "99971849" + run;
+    ASSERT_NO_FATAL_FAILURE(uplink(lab.client, a, submit_to(nobody)));
+    ASSERT_NO_FATAL_FAILURE(expect_submit_accepted(lab.amf, a));
+    EXPECT_EQ(wait_state("msisdn-" + nobody, "failed", 20s), "failed");
+}

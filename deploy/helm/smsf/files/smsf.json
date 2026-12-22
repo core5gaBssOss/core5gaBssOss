@@ -8,7 +8,10 @@
   "amf_base_url": "https://amf:7778",
   "mo_sms": {
     "no_iwmsc_rp_cause": 38,
-    "no_iwmsc_tp_failure_cause": 194
+    "no_iwmsc_tp_failure_cause": 194,
+    "iwmsc": {
+      "base_url": "https://smsc:7832"
+    }
   },
   "mt_sms": {
     "tr1n_seconds": 40,

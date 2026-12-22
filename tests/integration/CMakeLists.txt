@@ -513,6 +513,23 @@ target_compile_definitions(smsf_mo_iwmsc_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(smsf_mo_iwmsc_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0844: SMS phone to phone through the real nrf, udr, udm, smsf and smsc, with an AMF stand-in;
+# the SMSC's own PostgreSQL (SMSC_DATABASE_URL, CI's postgres-smsc) or the suite skips.
+add_executable(smsc_e2e_integration_tests test_smsc_e2e.cpp)
+target_link_libraries(smsc_e2e_integration_tests PRIVATE
+    sms_core sbi_core sbi_generated provisioning_store libpqxx::pqxx GTest::gtest GTest::gtest_main)
+add_dependencies(smsc_e2e_integration_tests nrf udr udm smsf smsc)
+target_compile_definitions(smsc_e2e_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    SMSF_PATH="$<TARGET_FILE:smsf>"
+    SMSC_PATH="$<TARGET_FILE:smsc>"
+    SMSF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsf.json"
+    SMSC_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsc.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(smsc_e2e_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0488: the CHF IRI-POI (TS 33.128 7.19 ChargingDataEvent) at the real chf process, with real
 # LI_X1 provisioning (ChargingDataEvents extension) and a loopback MDF2.
 add_executable(li_chf_e2e_integration_tests test_li_chf_e2e.cpp)

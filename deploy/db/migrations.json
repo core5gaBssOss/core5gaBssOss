@@ -23,6 +23,17 @@
       ],
       "dir": "deploy/db/migrations/adrf"
     },
+    "smsc": {
+      "database": "smsc",
+      "url_env": "MIGRATE_URL_SMSC",
+      "files": [
+        {
+          "version": "0001",
+          "file": "nfs/smsc/schema.sql"
+        }
+      ],
+      "dir": "deploy/db/migrations/smsc"
+    },
     "charging": {
       "database": "charging",
       "url_env": "MIGRATE_URL_CHARGING",
