@@ -731,7 +731,8 @@
   "ADR-0841-the-ims-gwf-charges-ims-calls-online-over-diameter-ro-as-a.md",
   "ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md",
   "ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md",
-  "ADR-0842-the-udm-resolves-a-gpsi-in-sendroutinginfoforsm-and.md"
+  "ADR-0842-the-udm-resolves-a-gpsi-in-sendroutinginfoforsm-and.md",
+  "ADR-0843-the-smsf-sends-mo-sms-to-the-sms-iwmsc-over-niwmsc.md"
  ],
  "split_commit": "0530e4f"
 }

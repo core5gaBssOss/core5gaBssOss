@@ -7,6 +7,7 @@
 
 #include "TS29540_Nsmsf_SMService.hpp"
 #include "TS29577_Nipsmgw_SMService.hpp"
+#include "TS29579_Niwmsc_SMService.hpp"
 
 #include <gtest/gtest.h>
 
@@ -35,10 +36,28 @@ TEST(SmsfDtos, SmsRecordDeliveryDataRoundTrips) {
 }
 
 TEST(SmsfDtos, IpSmGwSmsDataRoundTrips) {
-    sbi_gen::SmsData original;
+    // ADR-0843: TS29579_Niwmsc_SMService.yaml defines an SmsData too, so the IP-SM-GW's carries
+    // its file tag (ADR-0017).
+    sbi_gen::SmsData_Nipsmgw_SMService original;
     original.smsPayload.contentId = "smsPayload";
 
     nlohmann::json j = original;
-    auto decoded = j.get<sbi_gen::SmsData>();
+    auto decoded = j.get<sbi_gen::SmsData_Nipsmgw_SMService>();
     EXPECT_EQ(decoded.smsPayload.contentId, "smsPayload");
+}
+
+// ADR-0843: Niwmsc_SMService_MoForwardSm bodies (TS29579_Niwmsc_SMService.yaml): SmsData and
+// SmsDeliveryData each carry only the required smsPayload (RefToBinaryData.contentId).
+TEST(SmsfDtos, IwmscSmsDataAndDeliveryDataMatchTheYaml) {
+    sbi_gen::SmsData_Niwmsc_SMService data;
+    data.smsPayload.contentId = "smsPayload";
+    const nlohmann::json j = data;
+    EXPECT_EQ(j, (nlohmann::json{{"smsPayload", {{"contentId", "smsPayload"}}}}));
+
+    const auto report = nlohmann::json{{"smsPayload", {{"contentId", "report"}}}}
+                            .get<sbi_gen::SmsDeliveryData_Niwmsc_SMService>();
+    EXPECT_EQ(report.smsPayload.contentId, "report");
+    EXPECT_THROW((void)nlohmann::json::object().get<sbi_gen::SmsDeliveryData_Niwmsc_SMService>(),
+                 nlohmann::json::exception)
+        << "smsPayload is required";
 }

@@ -1264,9 +1264,9 @@ int main() {
                                                          "Malformed multipart/related body",
                                                          "MANDATORY_IE_INCORRECT");
             }
-            sbi_gen::SmsData jsonData;
+            sbi_gen::SmsData_Nipsmgw_SMService jsonData;
             try {
-                jsonData = json::parse((*parts)[0].body).get<sbi_gen::SmsData>();
+                jsonData = json::parse((*parts)[0].body).get<sbi_gen::SmsData_Nipsmgw_SMService>();
             } catch (const json::exception& e) {
                 return sbi_core::http2::problem_response(
                     400, "Invalid Service Request", e.what(), sbi_core::http2::dto_error_cause(e));
@@ -1292,7 +1292,7 @@ int main() {
             // build, so the binary delivery-report part is an honest empty placeholder, not a
             // fabricated PDU. This NEF also has no real onward IP-SM-GW/SMSF relay wired -- the
             // real ack is NEF-level acceptance only, same disclosed non-scope.
-            sbi_gen::SmsDeliveryData resp_json;
+            sbi_gen::SmsDeliveryData_Nipsmgw_SMService resp_json;
             resp_json.smsPayload.contentId = "smsPayload";
 
             sbi_core::multipart::Part json_part;
