@@ -98,6 +98,46 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N99 | NSACF ↔ NSACF | Nnsacf_NSAC · intra-PLMN | TS 29.536 / 23.501 | 🕒 Already in Pipeline | one NSACF | 8 (the remaining reference points) |
 | N100 | MMS node ↔ CHF | Nchf · MMS charging | TS 32.291 / 32.270 | 🕒 Already in Pipeline | the CHF accepts MMS charging; there is no MMS node | 8 (the remaining reference points) |
 
+## Settings on the operator screens
+
+Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
+
+29 of the 31 built points are ready.
+
+| Point | Settings | On the screens | Missing |
+|---|---|---|---|
+| N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp` | ✅ Ready |  |
+| N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer` | ✅ Ready |  |
+| N3 | UPF: `advertised_ipv4` | ✅ Ready |  |
+| N4 | SMF: `upf_pfcp_port`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode` | ✅ Ready |  |
+| N5 | PCF: `media_component_policies`; NEF: `pcf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
+| N6 | UPF: none | 🕒 Partly | UPF has no setting for it |
+| N7 | SMF: `pcf_base_url`; PCF: `dnn_policy_decisions` | ✅ Ready |  |
+| N11 | AMF: `smf_base_url`; SMF: `amf_base_url`, `ue_ipv4_pools`, `pcscf` | ✅ Ready |  |
+| N12 | AMF: `ausf_base_url`; AUSF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N13 | AUSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N15 | AMF: `pcf_base_url`; PCF: `ue_policy_plmn` | ✅ Ready |  |
+| N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |
+| N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N28 | CHF: `policy_counters`; PCF: `chf_base_url`, `policy_counter_actions` | ✅ Ready |  |
+| N30 | NEF: `pcf_base_url`; PCF: `media_component_policies` | ✅ Ready |  |
+| N32 | SEPP: `n32_port`, `peers`, `trust_anchors`, `security_capabilities`, `protection_policy`, `allowed_purposes`, `handshake_retry_seconds` | ✅ Ready |  |
+| N33 | NEF: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds`, `uss_base_urls` | ✅ Ready |  |
+| N35 | UDM: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
+| N36 | PCF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
+| N37 | NEF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
+| N40 | SMF: `chf_base_url`, `charging_update_retries`, `no_grant_report_octets`, `no_quota_action`, `no_quota_retry_seconds`; CHF: `usage_settlement_mode`, `ai_quota_sizing_enabled`, `idempotency_key_ttl_seconds` | ✅ Ready |  |
+| N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
+| N61 | AUSF: `akma`; AANF: `kaf_lifetime_seconds` | ✅ Ready |  |
+| N63 | NEF: `aanf_base_url`; AANF: `allowed_af_fqdns`, `gpsi_af_fqdns`, `supi_to_af_without_token`, `deny_roaming_ues` | ✅ Ready |  |
+| N70 | ICSCF: `hss_base_url`, `scscfs`; SCSCF: `hss_base_url`, `server_name`; HSS: `ims_subscriptions`, `subscribers` | 🕒 Partly | HSS is read-only; HSS ims_subscriptions has no full data model; HSS subscribers has no full data model |
+| N80 | AMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
+| N81 | SMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
+| N84 | TSCTSF: `bsf_base_url`; PCF: `media_component_policies` | ✅ Ready |  |
+| N85 | NEF: `tsctsf_base_url`; TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N86 | TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N87 | TSCTSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
+
 ## Numbers without a reference point
 
 | Numbers | Why |

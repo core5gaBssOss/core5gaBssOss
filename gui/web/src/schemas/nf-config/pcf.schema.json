@@ -47,12 +47,19 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "policyCounterId",
+          "currentStatus",
+          "smPolicyDecision"
+        ],
         "properties": {
           "policyCounterId": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "currentStatus": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "smPolicyDecision": {
             "type": "object",
@@ -4467,7 +4474,8 @@
             "x-yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/SmPolicyDecision"
           }
         }
-      }
+      },
+      "x-parsed-by": "nfs/pcf/src/main.cpp"
     },
     "bsf_base_url": {
       "type": "string"
@@ -4488,12 +4496,40 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "pqi"
+        ],
         "properties": {
           "pqi": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "gfbr_bps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mfbr_bps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "range_m": {
+            "type": "integer",
+            "enum": [
+              50,
+              80,
+              180,
+              200,
+              350,
+              400,
+              500,
+              700,
+              1000
+            ]
           }
         }
-      }
+      },
+      "x-parsed-by": "nfs/pcf/src/v2x.cpp"
     },
     "pc5_link_aggregate_bit_rate_bps": {
       "type": "integer"
@@ -4501,215 +4537,1694 @@
     "ue_policy_plmn": {
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "mcc",
+        "mnc"
+      ],
       "properties": {
         "mcc": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^\\d{3}$"
         },
         "mnc": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^\\d{2,3}$"
         }
-      }
+      },
+      "x-parsed-by": "nfs/pcf/src/main.cpp"
     },
     "dnn_policy_decisions": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "dnn",
+          "smPolicyDecision"
+        ],
         "properties": {
           "dnn": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "smPolicyDecision": {
             "type": "object",
             "additionalProperties": false,
+            "required": [
+              "pccRules"
+            ],
             "properties": {
               "pccRules": {
                 "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "ims-voice-media": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                      "pccRuleId": {
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "flowInfos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "flowDescription": {
+                            "type": "string"
+                          },
+                          "ethFlowDescription": {
+                            "type": "object",
+                            "required": [
+                              "ethType"
+                            ],
+                            "properties": {
+                              "destMacAddr": {
+                                "type": "string",
+                                "pattern": "^([0-9a-fA-F]{2})((-[0-9a-fA-F]{2}){5})$"
+                              },
+                              "ethType": {
+                                "type": "string"
+                              },
+                              "fDesc": {
+                                "type": "string"
+                              },
+                              "fDir": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "DOWNLINK",
+                                      "UPLINK",
+                                      "BIDIRECTIONAL",
+                                      "UNSPECIFIED"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "sourceMacAddr": {
+                                "type": "string",
+                                "pattern": "^([0-9a-fA-F]{2})((-[0-9a-fA-F]{2}){5})$"
+                              },
+                              "vlanTags": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "maxItems": 2
+                              },
+                              "srcMacAddrEnd": {
+                                "type": "string",
+                                "pattern": "^([0-9a-fA-F]{2})((-[0-9a-fA-F]{2}){5})$"
+                              },
+                              "destMacAddrEnd": {
+                                "type": "string",
+                                "pattern": "^([0-9a-fA-F]{2})((-[0-9a-fA-F]{2}){5})$"
+                              }
+                            }
+                          },
+                          "packFiltId": {
+                            "type": "string"
+                          },
+                          "packetFilterUsage": {
+                            "type": "boolean"
+                          },
+                          "tosTrafficClass": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "spi": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "flowLabel": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "flowDirection": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "DOWNLINK",
+                                      "UPLINK",
+                                      "BIDIRECTIONAL",
+                                      "UNSPECIFIED"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              {
+                                "enum": [
+                                  null
+                                ]
+                              }
+                            ]
+                          },
+                          "mpxMediaUlInfos": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "ssrcId": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 4294967295
+                                },
+                                "payloadType": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 127
+                                },
+                                "identificationTag": {
+                                  "type": "string"
+                                },
+                                "rtpSdesHdrExtId": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "rtcpPacketType": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 255
+                                }
+                              },
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "ssrcId"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "payloadType"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "identificationTag"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "rtcpPacketType"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "identificationTag",
+                                    "rtpSdesHdrExtId"
+                                  ]
+                                }
+                              ]
+                            },
+                            "minItems": 1
+                          },
+                          "mpxMediaDlInfos": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "ssrcId": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 4294967295
+                                },
+                                "payloadType": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 127
+                                },
+                                "identificationTag": {
+                                  "type": "string"
+                                },
+                                "rtpSdesHdrExtId": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "rtcpPacketType": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 255
+                                }
+                              },
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "ssrcId"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "payloadType"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "identificationTag"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "rtcpPacketType"
+                                  ]
+                                },
+                                {
+                                  "required": [
+                                    "identificationTag",
+                                    "rtpSdesHdrExtId"
+                                  ]
+                                }
+                              ]
+                            },
+                            "minItems": 1
+                          }
+                        }
+                      },
+                      "minItems": 1
+                    },
+                    "appId": {
+                      "type": "string"
+                    },
+                    "appDescriptor": {
+                      "format": "byte",
+                      "type": "string"
+                    },
+                    "contVer": {
+                      "type": "integer"
+                    },
+                    "protoDescDl": {
+                      "type": "object",
+                      "properties": {
+                        "transportProto": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "RTP",
+                                "SRTP",
+                                "MOQT"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "rtpHeaderExtInfo": {
+                          "type": "object",
+                          "properties": {
+                            "rtpHeaderExtType": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "PDU_SET_MARKING",
+                                    "DYN_CHANGING_TRAFFIC_CHAR",
+                                    "EXPEDITED_TRANSFER_IND"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "rtpHeaderExtId": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 255
+                            },
+                            "longFormat": {
+                              "type": "boolean"
+                            },
+                            "pduSetSizeActive": {
+                              "type": "boolean"
+                            },
+                            "pduSetPduCountActive": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "addRtpHeaderExtInfo": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rtpHeaderExtType": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "PDU_SET_MARKING",
+                                      "DYN_CHANGING_TRAFFIC_CHAR",
+                                      "EXPEDITED_TRANSFER_IND"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "rtpHeaderExtId": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
+                              },
+                              "longFormat": {
+                                "type": "boolean"
+                              },
+                              "pduSetSizeActive": {
+                                "type": "boolean"
+                              },
+                              "pduSetPduCountActive": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "minItems": 1
+                        },
+                        "rtpPayloadInfoList": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rtpPayloadTypeList": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 127
+                                },
+                                "minItems": 1
+                              },
+                              "rtpPayloadFormat": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "H264",
+                                      "H265"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "minItems": 1
+                        },
+                        "mriTransferInfo": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "UDP_OPTION"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "protoDescUl": {
+                      "type": "object",
+                      "properties": {
+                        "transportProto": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "RTP",
+                                "SRTP",
+                                "MOQT"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "rtpHeaderExtInfo": {
+                          "type": "object",
+                          "properties": {
+                            "rtpHeaderExtType": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "PDU_SET_MARKING",
+                                    "DYN_CHANGING_TRAFFIC_CHAR",
+                                    "EXPEDITED_TRANSFER_IND"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "rtpHeaderExtId": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 255
+                            },
+                            "longFormat": {
+                              "type": "boolean"
+                            },
+                            "pduSetSizeActive": {
+                              "type": "boolean"
+                            },
+                            "pduSetPduCountActive": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "addRtpHeaderExtInfo": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rtpHeaderExtType": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "PDU_SET_MARKING",
+                                      "DYN_CHANGING_TRAFFIC_CHAR",
+                                      "EXPEDITED_TRANSFER_IND"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "rtpHeaderExtId": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 255
+                              },
+                              "longFormat": {
+                                "type": "boolean"
+                              },
+                              "pduSetSizeActive": {
+                                "type": "boolean"
+                              },
+                              "pduSetPduCountActive": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "minItems": 1
+                        },
+                        "rtpPayloadInfoList": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rtpPayloadTypeList": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 127
+                                },
+                                "minItems": 1
+                              },
+                              "rtpPayloadFormat": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "H264",
+                                      "H265"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "minItems": 1
+                        },
+                        "mriTransferInfo": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "UDP_OPTION"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "pccRuleId": {
+                      "type": "string"
+                    },
+                    "precedence": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "afSigProtocol": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "NO_INFORMATION",
+                            "SIP"
+                          ]
+                        },
+                        {
+                          "enum": [
+                            null
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "appReloc": {
+                      "type": "boolean"
+                    },
+                    "easRedisInd": {
+                      "type": "boolean"
+                    },
+                    "refQosData": {
+                      "type": "array",
+                      "items": {
                         "type": "string"
                       },
-                      "precedence": {
-                        "type": "integer"
+                      "minItems": 1,
+                      "maxItems": 1
+                    },
+                    "refAltQosParams": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       },
-                      "flowInfos": {
-                        "type": "array",
-                        "items": {
+                      "minItems": 1
+                    },
+                    "refTcData": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "maxItems": 1
+                    },
+                    "refChgData": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "maxItems": 1,
+                      "nullable": true
+                    },
+                    "refChgN3gData": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "maxItems": 1,
+                      "nullable": true
+                    },
+                    "refUmData": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "maxItems": 1,
+                      "nullable": true
+                    },
+                    "refUmN3gData": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "maxItems": 1,
+                      "nullable": true
+                    },
+                    "refCondData": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "refQosMon": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "nullable": true
+                    },
+                    "addrPreserInd": {
+                      "type": "boolean",
+                      "nullable": true
+                    },
+                    "tscaiInputDl": {
+                      "type": "object",
+                      "properties": {
+                        "periodicity": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "burstArrivalTime": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "surTimeInNumMsg": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "surTimeInTime": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "burstArrivalTimeWnd": {
                           "type": "object",
-                          "additionalProperties": false,
                           "properties": {
-                            "flowDescription": {
+                            "startTime": {
+                              "format": "date-time",
                               "type": "string"
                             },
-                            "flowDirection": {
+                            "stopTime": {
+                              "format": "date-time",
                               "type": "string"
+                            }
+                          },
+                          "required": [
+                            "startTime",
+                            "stopTime"
+                          ]
+                        },
+                        "periodicityRange": {
+                          "type": "object",
+                          "oneOf": [
+                            {
+                              "required": [
+                                "lowerBound",
+                                "upperBound"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "periodicVals"
+                              ]
+                            }
+                          ],
+                          "properties": {
+                            "lowerBound": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "upperBound": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "periodicVals": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "minItems": 1
+                            },
+                            "addPeriodicVals": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "minItems": 1
                             }
                           }
                         }
                       },
-                      "refQosData": {
-                        "type": "array",
-                        "items": {
+                      "nullable": true
+                    },
+                    "tscaiInputUl": {
+                      "type": "object",
+                      "properties": {
+                        "periodicity": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "burstArrivalTime": {
+                          "format": "date-time",
                           "type": "string"
+                        },
+                        "surTimeInNumMsg": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "surTimeInTime": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "burstArrivalTimeWnd": {
+                          "type": "object",
+                          "properties": {
+                            "startTime": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "stopTime": {
+                              "format": "date-time",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "startTime",
+                            "stopTime"
+                          ]
+                        },
+                        "periodicityRange": {
+                          "type": "object",
+                          "oneOf": [
+                            {
+                              "required": [
+                                "lowerBound",
+                                "upperBound"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "periodicVals"
+                              ]
+                            }
+                          ],
+                          "properties": {
+                            "lowerBound": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "upperBound": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "periodicVals": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "minItems": 1
+                            },
+                            "addPeriodicVals": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "minItems": 1
+                            }
+                          }
                         }
                       },
-                      "refChgData": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
+                      "nullable": true
+                    },
+                    "tscaiTimeDom": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "capBatAdaptation": {
+                      "type": "boolean"
+                    },
+                    "ddNotifCtrl": {
+                      "type": "object",
+                      "properties": {
+                        "notifCtrlInds": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "DDN_FAILURE",
+                                  "DDD_STATUS"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "minItems": 1
+                        },
+                        "typesOfNotif": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BUFFERED",
+                                  "TRANSMITTED",
+                                  "DISCARDED"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "minItems": 1
                         }
                       }
+                    },
+                    "ddNotifCtrl2": {
+                      "type": "object",
+                      "properties": {
+                        "notifCtrlInds": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "DDN_FAILURE",
+                                  "DDD_STATUS"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "minItems": 1,
+                          "nullable": true
+                        },
+                        "typesOfNotif": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BUFFERED",
+                                  "TRANSMITTED",
+                                  "DISCARDED"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "minItems": 1,
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "disUeNotif": {
+                      "type": "boolean",
+                      "nullable": true
+                    },
+                    "packFiltAllPrec": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "nscSuppFeats": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "pattern": "^[A-Fa-f0-9]*$"
+                      },
+                      "minProperties": 1
+                    },
+                    "callInfo": {
+                      "type": "object",
+                      "properties": {
+                        "callingPartyAddrs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
+                        },
+                        "calleeInfo": {
+                          "type": "object",
+                          "properties": {
+                            "calledPartyAddr": {
+                              "type": "string"
+                            },
+                            "requestPartyAddrs": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1
+                            },
+                            "calledAssertIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1
+                            }
+                          },
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "traffParaData": {
+                      "type": "object",
+                      "properties": {
+                        "periodUl": {
+                          "type": "integer"
+                        },
+                        "periodDl": {
+                          "type": "integer"
+                        },
+                        "reqTrafficParas": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "DL_N6_JITTER",
+                                  "DL_PERIOD",
+                                  "UL_PERIOD"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "minItems": 1
+                        },
+                        "repFreqs": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "EVENT_TRIGGERED",
+                                  "PERIODIC"
+                                ]
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "minItems": 1
+                        },
+                        "dlN6JitterThr": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "repPeriod": {
+                          "type": "integer",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "multiModalId": {
+                      "type": "string"
+                    },
+                    "expTranInd": {
+                      "type": "boolean",
+                      "nullable": true
+                    },
+                    "ulBrRecInd": {
+                      "type": "boolean",
+                      "nullable": true
                     }
-                  }
+                  },
+                  "required": [
+                    "pccRuleId"
+                  ],
+                  "nullable": true,
+                  "x-yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/PccRule"
                 }
               },
               "qosDecs": {
                 "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "qos-voice": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                      "qosId": {
-                        "type": "string"
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "qosId": {
+                      "type": "string"
+                    },
+                    "5qi": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "maxbrUl": {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                      "nullable": true
+                    },
+                    "maxbrDl": {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                      "nullable": true
+                    },
+                    "gbrUl": {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                      "nullable": true
+                    },
+                    "gbrDl": {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                      "nullable": true
+                    },
+                    "arp": {
+                      "type": "object",
+                      "properties": {
+                        "priorityLevel": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 15,
+                          "nullable": true
+                        },
+                        "preemptCap": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "NOT_PREEMPT",
+                                "MAY_PREEMPT"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "preemptVuln": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "NOT_PREEMPTABLE",
+                                "PREEMPTABLE"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        }
                       },
-                      "5qi": {
-                        "type": "integer"
-                      },
-                      "gbrUl": {
-                        "type": "string"
-                      },
-                      "gbrDl": {
-                        "type": "string"
-                      },
-                      "maxbrUl": {
-                        "type": "string"
-                      },
-                      "maxbrDl": {
-                        "type": "string"
-                      },
-                      "arp": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                          "priorityLevel": {
-                            "type": "integer"
-                          },
-                          "preemptCap": {
-                            "type": "string"
-                          },
-                          "preemptVuln": {
-                            "type": "string"
-                          }
+                      "required": [
+                        "priorityLevel",
+                        "preemptCap",
+                        "preemptVuln"
+                      ]
+                    },
+                    "qnc": {
+                      "type": "boolean"
+                    },
+                    "priorityLevel": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 127,
+                      "nullable": true
+                    },
+                    "averWindow": {
+                      "type": "integer",
+                      "maximum": 4095,
+                      "default": 2000,
+                      "minimum": 1,
+                      "nullable": true
+                    },
+                    "maxDataBurstVol": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4095,
+                      "nullable": true
+                    },
+                    "reflectiveQos": {
+                      "type": "boolean"
+                    },
+                    "sharingKeyDl": {
+                      "type": "string"
+                    },
+                    "sharingKeyUl": {
+                      "type": "string"
+                    },
+                    "maxPacketLossRateDl": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000,
+                      "nullable": true
+                    },
+                    "maxPacketLossRateUl": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000,
+                      "nullable": true
+                    },
+                    "defQosFlowIndication": {
+                      "type": "boolean"
+                    },
+                    "extMaxDataBurstVol": {
+                      "type": "integer",
+                      "minimum": 4096,
+                      "maximum": 2000000,
+                      "nullable": true
+                    },
+                    "packetDelayBudget": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "packetErrorRate": {
+                      "type": "string",
+                      "pattern": "^([0-9]E-[0-9])$"
+                    },
+                    "pduSetQosDl": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "pduSetDelayBudget": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "nullable": true
+                        },
+                        "pduSetErrRate": {
+                          "type": "string",
+                          "pattern": "^([0-9]E-[0-9])$",
+                          "nullable": true
+                        },
+                        "pduSetHandlingInfo": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "ALL_PDUS_NEEDED",
+                                    "ALL_PDUS_NOT_NEEDED"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "enum": [
+                                null
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "pduSetQosUl": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "pduSetDelayBudget": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "nullable": true
+                        },
+                        "pduSetErrRate": {
+                          "type": "string",
+                          "pattern": "^([0-9]E-[0-9])$",
+                          "nullable": true
+                        },
+                        "pduSetHandlingInfo": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "ALL_PDUS_NEEDED",
+                                    "ALL_PDUS_NOT_NEEDED"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            {
+                              "enum": [
+                                null
+                              ]
+                            }
+                          ]
                         }
                       }
                     }
-                  }
+                  },
+                  "required": [
+                    "qosId"
+                  ],
+                  "nullable": true,
+                  "x-yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/QosData"
                 }
               },
               "chgDecs": {
                 "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "chg-voice": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                      "chgId": {
-                        "type": "string"
-                      },
-                      "ratingGroup": {
-                        "type": "integer"
-                      },
-                      "online": {
-                        "type": "boolean"
-                      },
-                      "meteringMethod": {
-                        "type": "string"
-                      }
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "chgId": {
+                      "type": "string"
+                    },
+                    "meteringMethod": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "DURATION",
+                            "VOLUME",
+                            "DURATION_VOLUME",
+                            "EVENT"
+                          ]
+                        },
+                        {
+                          "enum": [
+                            null
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "offline": {
+                      "type": "boolean"
+                    },
+                    "online": {
+                      "type": "boolean"
+                    },
+                    "sdfHandl": {
+                      "type": "boolean"
+                    },
+                    "ratingGroup": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "reportingLevel": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "SER_ID_LEVEL",
+                            "RAT_GR_LEVEL",
+                            "SPON_CON_LEVEL"
+                          ]
+                        },
+                        {
+                          "enum": [
+                            null
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "serviceId": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "sponsorId": {
+                      "type": "string"
+                    },
+                    "appSvcProvId": {
+                      "type": "string"
+                    },
+                    "afChargingIdentifier": {
+                      "deprecated": true,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "afChargId": {
+                      "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "chgId"
+                  ],
+                  "nullable": true,
+                  "x-yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/ChargingData"
                 }
               }
             }
           }
         }
-      }
+      },
+      "x-unique": "dnn",
+      "x-parsed-by": "nfs/pcf/src/dnn_policy.cpp"
     },
     "media_component_policies": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "medType",
+          "qosData"
+        ],
         "properties": {
           "medType": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "precedence": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           },
           "flowDirection": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "qosData": {
             "type": "object",
-            "additionalProperties": false,
             "properties": {
               "5qi": {
-                "type": "integer"
-              },
-              "gbrUl": {
-                "type": "string"
-              },
-              "gbrDl": {
-                "type": "string"
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
               },
               "maxbrUl": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                "nullable": true
               },
               "maxbrDl": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                "nullable": true
+              },
+              "gbrUl": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                "nullable": true
+              },
+              "gbrDl": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                "nullable": true
               },
               "arp": {
                 "type": "object",
-                "additionalProperties": false,
                 "properties": {
                   "priorityLevel": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 15,
+                    "nullable": true
                   },
                   "preemptCap": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "NOT_PREEMPT",
+                          "MAY_PREEMPT"
+                        ]
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
                   },
                   "preemptVuln": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "NOT_PREEMPTABLE",
+                          "PREEMPTABLE"
+                        ]
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "priorityLevel",
+                  "preemptCap",
+                  "preemptVuln"
+                ]
+              },
+              "qnc": {
+                "type": "boolean"
+              },
+              "priorityLevel": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 127,
+                "nullable": true
+              },
+              "averWindow": {
+                "type": "integer",
+                "maximum": 4095,
+                "default": 2000,
+                "minimum": 1,
+                "nullable": true
+              },
+              "maxDataBurstVol": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4095,
+                "nullable": true
+              },
+              "reflectiveQos": {
+                "type": "boolean"
+              },
+              "sharingKeyDl": {
+                "type": "string"
+              },
+              "sharingKeyUl": {
+                "type": "string"
+              },
+              "maxPacketLossRateDl": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000,
+                "nullable": true
+              },
+              "maxPacketLossRateUl": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000,
+                "nullable": true
+              },
+              "defQosFlowIndication": {
+                "type": "boolean"
+              },
+              "extMaxDataBurstVol": {
+                "type": "integer",
+                "minimum": 4096,
+                "maximum": 2000000,
+                "nullable": true
+              },
+              "packetDelayBudget": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "packetErrorRate": {
+                "type": "string",
+                "pattern": "^([0-9]E-[0-9])$"
+              },
+              "pduSetQosDl": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "pduSetDelayBudget": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "nullable": true
+                  },
+                  "pduSetErrRate": {
+                    "type": "string",
+                    "pattern": "^([0-9]E-[0-9])$",
+                    "nullable": true
+                  },
+                  "pduSetHandlingInfo": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "ALL_PDUS_NEEDED",
+                              "ALL_PDUS_NOT_NEEDED"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "enum": [
+                          null
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "pduSetQosUl": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "pduSetDelayBudget": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "nullable": true
+                  },
+                  "pduSetErrRate": {
+                    "type": "string",
+                    "pattern": "^([0-9]E-[0-9])$",
+                    "nullable": true
+                  },
+                  "pduSetHandlingInfo": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "ALL_PDUS_NEEDED",
+                              "ALL_PDUS_NOT_NEEDED"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "enum": [
+                          null
+                        ]
+                      }
+                    ]
                   }
                 }
               }
-            }
+            },
+            "required": [],
+            "nullable": true,
+            "x-yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/QosData"
           },
           "chargingData": {
             "type": "object",
-            "additionalProperties": false,
             "properties": {
-              "ratingGroup": {
-                "type": "integer"
+              "meteringMethod": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "DURATION",
+                      "VOLUME",
+                      "DURATION_VOLUME",
+                      "EVENT"
+                    ]
+                  },
+                  {
+                    "enum": [
+                      null
+                    ]
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "offline": {
+                "type": "boolean"
               },
               "online": {
                 "type": "boolean"
               },
-              "meteringMethod": {
+              "sdfHandl": {
+                "type": "boolean"
+              },
+              "ratingGroup": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "reportingLevel": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "SER_ID_LEVEL",
+                      "RAT_GR_LEVEL",
+                      "SPON_CON_LEVEL"
+                    ]
+                  },
+                  {
+                    "enum": [
+                      null
+                    ]
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "serviceId": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "sponsorId": {
+                "type": "string"
+              },
+              "appSvcProvId": {
+                "type": "string"
+              },
+              "afChargingIdentifier": {
+                "deprecated": true,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "afChargId": {
                 "type": "string"
               }
-            }
+            },
+            "required": [],
+            "nullable": true,
+            "x-yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/ChargingData"
           }
         }
-      }
+      },
+      "x-unique": "medType",
+      "x-parsed-by": "nfs/pcf/src/media_policy.cpp"
     }
   },
   "required": [
@@ -4727,23 +6242,5 @@
     "nfs/pcf"
   ],
   "x-apply": "restart",
-  "x-review": [
-    "policy_counter_actions[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "v2x_pc5_qos_flows[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "ue_policy_plmn: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision.pccRules: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision.pccRules.ims-voice-media: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision.pccRules.ims-voice-media.flowInfos[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision.qosDecs: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision.qosDecs.qos-voice: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision.qosDecs.qos-voice.arp: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision.chgDecs: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "dnn_policy_decisions[].smPolicyDecision.chgDecs.chg-voice: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "media_component_policies[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "media_component_policies[].qosData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "media_component_policies[].qosData.arp: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "media_component_policies[].chargingData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
-  ]
+  "x-review": []
 }

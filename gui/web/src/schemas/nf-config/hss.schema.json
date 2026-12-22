@@ -56,16 +56,35 @@
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          {
+            "required": [
+              "pattern"
+            ]
+          }
+        ],
         "properties": {
           "start": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9]+$"
           },
           "end": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "pattern": {
             "type": "string"
           }
-        }
-      }
+        },
+        "x-yaml": "TS29510_Nnrf_NFManagement.yaml#/components/schemas/ImsiRange"
+      },
+      "x-parsed-by": "nfs/hss/src/main.cpp"
     },
     "subscribers": {
       "type": "array",
@@ -77,10 +96,12 @@
             "type": "string"
           },
           "k": {
-            "type": "string"
+            "type": "string",
+            "x-sensitivity": "credential"
           },
           "op": {
-            "type": "string"
+            "type": "string",
+            "x-sensitivity": "credential"
           },
           "amf": {
             "type": "string"
@@ -152,31 +173,69 @@
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          {
+            "required": [
+              "pattern"
+            ]
+          }
+        ],
         "properties": {
           "start": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9]+$"
           },
           "end": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "pattern": {
             "type": "string"
           }
-        }
-      }
+        },
+        "x-yaml": "TS29510_Nnrf_NFManagement.yaml#/components/schemas/IdentityRange"
+      },
+      "x-parsed-by": "nfs/hss/src/main.cpp"
     },
     "ims_public_identity_ranges": {
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          {
+            "required": [
+              "pattern"
+            ]
+          }
+        ],
         "properties": {
           "start": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9]+$"
           },
           "end": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "pattern": {
             "type": "string"
           }
-        }
-      }
+        },
+        "x-yaml": "TS29510_Nnrf_NFManagement.yaml#/components/schemas/IdentityRange"
+      },
+      "x-parsed-by": "nfs/hss/src/main.cpp"
     },
     "ims_subscriptions": {
       "type": "array",
@@ -327,16 +386,11 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "imsi_ranges[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "subscribers[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "subscribers[].servingNodes: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "subscribers[].ueContextInPgwData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "subscribers[].ueContextInPgwData.pgwInfo[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "subscribers[].ueContextInPgwData.pgwInfo[].plmnId: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "ims_private_identity_ranges[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "ims_private_identity_ranges: present in the file but no source line visibly reads it",
-    "ims_public_identity_ranges[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "ims_public_identity_ranges: present in the file but no source line visibly reads it",
     "ims_subscriptions[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "ims_subscriptions[].privateIdentities[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "ims_subscriptions[].implicitRegistrationSets[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",

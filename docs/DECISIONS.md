@@ -737,6 +737,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0844](decisions/ADR-0844-the-smsc-takes-stores-and-forwards-sms-over-sbi-sms-iwmsc.md) The SMSC takes, stores and forwards SMS over SBI: SMS-IWMSC, SC and SMS-GMSC
 - [0845](decisions/ADR-0845-the-smsf-registers-at-the-udm-and-checks-the-sms.md) The SMSF registers at the UDM and checks the SMS subscription (N21)
 - [0846](decisions/ADR-0846-the-upf-holds-a-session-to-its-uplink-and-downlink-session.md) The UPF holds a session to its uplink and downlink Session-AMBR
+- [0847](decisions/ADR-0847-every-reference-point-is-configured-on-the-operator-screens.md) Every reference point is configured on the operator screens, at each of its nodes
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

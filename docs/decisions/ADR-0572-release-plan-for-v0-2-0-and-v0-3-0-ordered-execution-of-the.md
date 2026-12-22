@@ -485,3 +485,5 @@ Update 2026-12-22: ADR-0843 merged (#286). ADR-0844 (SMS, step 5a-1): the SMSC, 
 Update 2026-12-22: ADR-0845 (SMS, step 5, N21): the SMSF registers at the UDM when the AMF activates SMS for a phone and checks the SMS subscription, so the SMSC finds a recipient by itself. Follow-ups: onboarding writes the SMS subscription data, the AMF calls Deactivate, the UDM notifies subscription changes. Next for SMS: charging (N46), SMS over IMS, SMS traffic for the qualification run (ADR-0836). Not in the v0.3.3 TESTMASTER run.
 
 Update 2026-12-22: ADR-0846: the UPF enforces the uplink and downlink Session-AMBR in its userspace paths. Needed for the throttling test (1, 10 and 100 Mbps) of the next TESTMASTER run (user, 2026-12-22). Not in the v0.3.3 run.
+
+Update 2026-12-22: ADR-0847: every reference point is configured on the operator screens at each of its nodes (user, 2026-12-22, mandatory for each further point); 29 of 31 built points are ready.

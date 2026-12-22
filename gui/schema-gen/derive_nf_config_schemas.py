@@ -97,6 +97,17 @@ def is_credential(key: str, value) -> bool:
     return isinstance(value, str) and re.match(r"^[a-z][a-z0-9+.-]*://[^/@\s]+:[^/@\s]+@", value) is not None
 
 
+# TS 33.401 / TS 35.206 names of a subscriber's long-term keys, as config/hss.json spells them.
+SIM_KEYS = {"k", "op", "opc"}
+
+
+def nested_schema(key: str, value, path: str, review: list[str]) -> dict:
+    schema = value_schema(value, path, review)
+    if isinstance(value, str) and (key in SIM_KEYS or is_credential(key, value)):
+        schema["x-sensitivity"] = "credential"
+    return schema
+
+
 def value_schema(value, path: str, review: list[str]) -> dict:
     if isinstance(value, bool):
         return {"type": "boolean"}
@@ -126,7 +137,7 @@ def value_schema(value, path: str, review: list[str]) -> dict:
         return {
             "type": "object",
             "additionalProperties": False,
-            "properties": {k: value_schema(v, f"{path}.{k}", review) for k, v in value.items()},
+            "properties": {k: nested_schema(k, v, f"{path}.{k}", review) for k, v in value.items()},
         }
     raise SystemExit(f"{path}: unsupported JSON value {value!r}")
 
@@ -170,9 +181,32 @@ def resolve_yaml_ref(specs: Path, ref: str) -> dict:
     return walk({"$ref": f"{name}#{ptr}"}, name, frozenset())
 
 
+def resolve_inline(repo: Path, node):
+    """In a hand-reviewed schema, {"$yaml": "<file>#<pointer>"} stands for that 3GPP type, and
+    "$without" lists members the component fills in itself."""
+    if isinstance(node, list):
+        return [resolve_inline(repo, n) for n in node]
+    if not isinstance(node, dict):
+        return node
+    if "$yaml" not in node:
+        return {k: resolve_inline(repo, v) for k, v in node.items()}
+    out = resolve_yaml_ref(repo / "specs" / "5G_APIs-REL-19", node["$yaml"])
+    for name in node.get("$without", []):
+        del out["properties"][name]
+        out["required"] = [r for r in out.get("required", []) if r != name]
+    out["x-yaml"] = node["$yaml"]
+    return out
+
+
+# Settings the general operator screens show but never change: lawful interception belongs to the
+# LI administration (TS 33.127 keeps it apart from network operation).
+LOCKED = {"li_poi": "lawful interception: changed by the LI administration only"}
+
+
 def apply_overlay(repo: Path, nf: str, props: dict, review: list[str]) -> None:
-    """Reviewed replacements (overlay-nf-config.json): {nf: {"key[].sub": "<yaml file>#<pointer>"}}.
-    Each replaces a subtree the deriver could only guess from the current file values."""
+    """Reviewed replacements (overlay-nf-config.json): {nf: {"key[].sub": "<yaml file>#<pointer>"}}, or, for
+    a setting of our own that no YAML describes, {"schema": {...}, "source": "<the code that parses
+    it>"}. Each replaces a subtree the deriver could only guess from the current file values."""
     if not OVERLAY.is_file():
         return
     for path, ref in json.loads(OVERLAY.read_text()).get(nf, {}).items():
@@ -185,8 +219,13 @@ def apply_overlay(repo: Path, nf: str, props: dict, review: list[str]) -> None:
                 container = container["properties"][part]
         if leaf not in container["properties"]:
             raise SystemExit(f"overlay {nf}: {path} does not exist in config/{nf}.json")
-        resolved = resolve_yaml_ref(repo / "specs" / "5G_APIs-REL-19", ref)
-        resolved["x-yaml"] = ref
+        if isinstance(ref, dict):
+            if not (repo / ref["source"]).is_file():
+                raise SystemExit(f"overlay {nf}: {path} names a missing source {ref['source']}")
+            resolved = {**resolve_inline(repo, ref["schema"]), "x-parsed-by": ref["source"]}
+        else:
+            resolved = resolve_yaml_ref(repo / "specs" / "5G_APIs-REL-19", ref)
+            resolved["x-yaml"] = ref
         container["properties"][leaf] = resolved
         review[:] = [r for r in review if not r.startswith(path)]
 
@@ -206,6 +245,8 @@ def derive_one(repo: Path, cfg: Path) -> tuple[dict, dict]:
             s["x-cpp-type"] = typed["cpp"]
         if is_credential(key, value):
             s["x-sensitivity"] = "credential"
+        if key in LOCKED:
+            s["x-locked"] = LOCKED[key]
         if key not in read:
             review.append(f"{key}: present in the file but no source line visibly reads it")
         props[key] = s

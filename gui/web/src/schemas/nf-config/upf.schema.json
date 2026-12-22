@@ -85,7 +85,8 @@
         "x1_allow_deactivate_all": {
           "type": "boolean"
         }
-      }
+      },
+      "x-locked": "lawful interception: changed by the LI administration only"
     },
     "oauth2_required": {
       "type": "boolean",

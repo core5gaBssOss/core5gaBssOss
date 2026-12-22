@@ -135,16 +135,40 @@
         "x1_allow_deactivate_all": {
           "type": "boolean"
         }
-      }
+      },
+      "x-locked": "lawful interception: changed by the LI administration only"
     },
     "nas_security": {
       "type": "object",
       "additionalProperties": false,
+      "required": [],
       "properties": {
         "alg_providers": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "type": "string",
+                "minLength": 1
+              },
+              "vectors": {
+                "type": "string"
+              }
+            }
+          }
         }
-      }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
     },
     "oauth2_required": {
       "type": "boolean",
@@ -176,8 +200,6 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "nas_security: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "nas_security.alg_providers: empty array, item type unknown"
+    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

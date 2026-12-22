@@ -93,7 +93,8 @@
         "x1_allow_deactivate_all": {
           "type": "boolean"
         }
-      }
+      },
+      "x-locked": "lawful interception: changed by the LI administration only"
     },
     "tsctsf_base_url": {
       "type": "string"
@@ -125,8 +126,11 @@
     },
     "uss_base_urls": {
       "type": "object",
-      "additionalProperties": false,
-      "properties": {}
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/nef/src/main.cpp"
     },
     "uss_default_base_url": {
       "type": "string",
@@ -160,8 +164,6 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "uss_base_urls: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "uss_base_urls: present in the file but no source line visibly reads it"
+    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

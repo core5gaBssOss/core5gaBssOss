@@ -44,13 +44,23 @@
       "x-sensitivity": "credential"
     },
     "allowed_af_fqdns": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/aanf/src/main.cpp"
     },
     "udm_base_url": {
       "type": "string"
     },
     "gpsi_af_fqdns": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/aanf/src/main.cpp"
     },
     "self_base_url": {
       "type": "string"
@@ -81,8 +91,5 @@
     "nfs/aanf"
   ],
   "x-apply": "restart",
-  "x-review": [
-    "allowed_af_fqdns: empty array, item type unknown",
-    "gpsi_af_fqdns: empty array, item type unknown"
-  ]
+  "x-review": []
 }

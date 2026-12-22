@@ -95,22 +95,30 @@
         "x1_allow_deactivate_all": {
           "type": "boolean"
         }
-      }
+      },
+      "x-locked": "lawful interception: changed by the LI administration only"
     },
     "home_plmns": {
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "mcc": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^\\d{3}$"
           },
           "mnc": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^\\d{2,3}$"
           }
-        }
-      }
+        },
+        "required": [
+          "mcc",
+          "mnc"
+        ],
+        "x-yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
+      },
+      "x-parsed-by": "nfs/udm/src/main.cpp"
     },
     "oauth2_required": {
       "type": "boolean",
@@ -160,7 +168,6 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "home_plmns[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }
