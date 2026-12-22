@@ -43,6 +43,10 @@ process_uplink_sms(std::span<const std::uint8_t> payload,
                 break;
             }
             out.tpdu = *tpdu;
+            if (policy.refuse_mo_rp_cause) {
+                reply.cause = *policy.refuse_mo_rp_cause;
+                break;
+            }
             reply.cause = policy.no_iwmsc_rp_cause;
             reply.user_data = sms_core::encode_submit_report_error(policy.no_iwmsc_tp_failure_cause,
                                                                    sms_core::encode_scts(now));

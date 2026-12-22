@@ -5,9 +5,8 @@
 // AMF relays them. The SMSC's queue is a real PostgreSQL (SMSC_DATABASE_URL, default the local
 // lab's 5440); without one the suite skips.
 //
-// Stand-in, disclosed: the SMSF does not yet register itself at the UDM on SMServiceActivation
-// (TS 23.502 4.13.3.1, Nudm_UECM_Registration), so the test makes that registration for it
-// -- without it the UDM has no SMSF to return in SendRoutingInfoForSM.
+// The SMSF registers itself at the UDM when the AMF activates a phone (TS 23.502 4.13.3.1,
+// ADR-0845): that is how SendRoutingInfoForSM finds it, and what raises the UDM's alert.
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -17,6 +16,7 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -111,7 +111,8 @@ sbi_core::http2::TlsConfig tls_of(const char* nf) {
     return tls;
 }
 
-// The AMF: n1-n2-messages (what the phone receives) and ue-reachind (always REACHABLE).
+// The AMF: n1-n2-messages (what the phone receives) and ue-reachind (REACHABLE unless the test says
+// otherwise).
 class FakeAmf {
 public:
     FakeAmf() : server_(ioc_, "127.0.0.1", 0, tls_of("amf")) {
@@ -136,9 +137,11 @@ public:
                           });
         server_.add_route("PUT",
                           "/namf-mt/v1/ue-contexts/{ueContextId}/ue-reachind",
-                          [](const sbi_core::http2::Request&) {
+                          [this](const sbi_core::http2::Request&) {
                               return sbi_core::http2::Response::json(
-                                  200, R"({"reachability":"REACHABLE"})");
+                                  200,
+                                  reachable ? R"({"reachability":"REACHABLE"})"
+                                            : R"({"reachability":"UNREACHABLE"})");
                           });
         server_.start();
         thread_ = std::thread([this] { ioc_.run(); });
@@ -157,6 +160,7 @@ public:
         return calls.wait_for([&](const N1n2Call& c) { return c.ue_context_id == supi; }, limit);
     }
     Inbox<N1n2Call> calls;
+    std::atomic<bool> reachable = true;
 
 private:
     boost::asio::io_context ioc_;
@@ -230,19 +234,6 @@ void activate(sbi_core::http2::Client& c, const Subscriber& s) {
         std::this_thread::sleep_for(100ms);
     }
     FAIL() << "SMServiceActivation for " << s.supi << " failed";
-}
-
-// Nudm_UECM_Registration for the SMSF, as the SMSF should make it (see the header).
-void register_smsf_at_udm(sbi_core::http2::Client& c, const Subscriber& s) {
-    const json reg{{"smsfInstanceId", "5a3f7c1e-8d2b-4e6a-9c10-00000000005f"},
-                   {"plmnId", json{{"mcc", "999"}, {"mnc", "70"}}}};
-    const auto r =
-        send(c,
-             "PUT",
-             std::string(kUdm) + "/nudm-uecm/v1/" + s.supi + "/registrations/smsf-3gpp-access",
-             "application/json",
-             reg.dump());
-    ASSERT_TRUE(r.status == 201 || r.status == 200) << r.status << " " << r.body;
 }
 
 // Nsmsf_SMService_UplinkSMS as the AMF relays the phone's SMS payload.
@@ -430,7 +421,6 @@ TEST(SmscEndToEnd, PhoneToPhoneThroughTheSmsc) {
     ASSERT_NO_FATAL_FAILURE(provision(lab.client, b));
     ASSERT_NO_FATAL_FAILURE(activate(lab.client, a));
     ASSERT_NO_FATAL_FAILURE(activate(lab.client, b));
-    ASSERT_NO_FATAL_FAILURE(register_smsf_at_udm(lab.client, b));
 
     ASSERT_NO_FATAL_FAILURE(uplink(lab.client, a, submit_to(b.msisdn)));
     ASSERT_NO_FATAL_FAILURE(expect_submit_accepted(lab.amf, a));
@@ -448,9 +438,8 @@ TEST(SmscEndToEnd, AbsentRecipientGetsTheMessageWhenTheUdmAlerts) {
     ASSERT_NO_FATAL_FAILURE(provision(lab.client, a));
     ASSERT_NO_FATAL_FAILURE(provision(lab.client, c));
     ASSERT_NO_FATAL_FAILURE(activate(lab.client, a));
-    ASSERT_NO_FATAL_FAILURE(activate(lab.client, c));
 
-    // No SMSF registered for C: TS 23.540 5.1.5 steps 4 and 11.
+    // C's phone has not registered: no SMSF registered for C: TS 23.540 5.1.5 steps 4 and 11.
     ASSERT_NO_FATAL_FAILURE(uplink(lab.client, a, submit_to(c.msisdn)));
     ASSERT_NO_FATAL_FAILURE(expect_submit_accepted(lab.amf, a));
     ASSERT_TRUE(alert_recorded(c.gpsi(), 20s)) << "the SMS-GMSC never subscribed at the UDM";
@@ -458,9 +447,35 @@ TEST(SmscEndToEnd, AbsentRecipientGetsTheMessageWhenTheUdmAlerts) {
     EXPECT_FALSE(lab.amf.next_for(c.supi, 1s).has_value())
         << "delivered before the UE was reachable";
 
-    // 5.1.8: the SMSF registers, the UDM notifies, the SMS-GMSC delivers.
-    ASSERT_NO_FATAL_FAILURE(register_smsf_at_udm(lab.client, c));
+    // 5.1.8: C's phone registers, so the SMSF does; the UDM notifies, the SMS-GMSC delivers.
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, c));
     ASSERT_NO_FATAL_FAILURE(expect_delivered(lab, a, c));
+}
+
+// The recipient's phone was registered and went out of reach; its UE SMS context stays. When it
+// registers again the SMSF tells the UDM (ADR-0845), else only the SC's retry timer would help.
+TEST(SmscEndToEnd, ReturningRecipientGetsTheMessageWhenTheUdmAlerts) {
+    if (!database_reachable()) {
+        GTEST_SKIP() << "no SMSC PostgreSQL at " << database_url();
+    }
+    Lab lab;
+    const auto run = run_digits();
+    const Subscriber a{"imsi-999708850" + run, "99971850" + run};
+    const Subscriber d{"imsi-999708851" + run, "99971851" + run};
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, a));
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, d));
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, a));
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, d));
+
+    lab.amf.reachable = false;
+    ASSERT_NO_FATAL_FAILURE(uplink(lab.client, a, submit_to(d.msisdn)));
+    ASSERT_NO_FATAL_FAILURE(expect_submit_accepted(lab.amf, a));
+    ASSERT_TRUE(alert_recorded(d.gpsi(), 20s)) << "the SMS-GMSC never subscribed at the UDM";
+    EXPECT_FALSE(lab.amf.next_for(d.supi, 1s).has_value()) << "delivered to a phone out of reach";
+
+    lab.amf.reachable = true;
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, d));
+    ASSERT_NO_FATAL_FAILURE(expect_delivered(lab, a, d));
 }
 
 TEST(SmscEndToEnd, UnknownRecipientFails) {

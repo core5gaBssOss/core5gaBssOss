@@ -41,7 +41,10 @@ sbi_core::http2::Client make_client() {
 
 nf_test::SpawnedProcess spawn_smsf_after_nrf() {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    return nf_test::SpawnedProcess(SMSF_PATH);
+    ::setenv("SMSF_UDM_REGISTRATION_ENABLED", "false", 1); // no UDM here (ADR-0845)
+    nf_test::SpawnedProcess smsf(SMSF_PATH);
+    ::unsetenv("SMSF_UDM_REGISTRATION_ENABLED");
+    return smsf;
 }
 
 class SmsfInvalidParams : public ::testing::Test {

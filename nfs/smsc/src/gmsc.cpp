@@ -53,6 +53,10 @@ Outcome classify_mt_error(long status, const std::string& cause) {
     if (status == 404 || status == 504) {
         return outcome(Verdict::Absent, why);
     }
+    // ADR-0845: the recipient's subscription does not allow MT SMS; trying again cannot help.
+    if (status == 403 && cause == "SERVICE_NOT_ALLOWED") {
+        return outcome(Verdict::Rejected, why);
+    }
     return outcome(Verdict::TryAgainLater, why);
 }
 

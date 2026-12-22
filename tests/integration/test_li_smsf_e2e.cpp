@@ -150,6 +150,7 @@ std::string write_config(std::uint16_t mdf2_port, unsigned short amf_port) {
     std::ifstream in(SMSF_CONFIG_TEMPLATE);
     json cfg = json::parse(in);
     cfg["amf_base_url"] = "https://127.0.0.1:" + std::to_string(amf_port);
+    cfg["udm_registration_enabled"] = false; // no UDM here (ADR-0845)
     auto& lp = cfg["li_poi"];
     lp["enabled"] = true;
     lp["x1_bind_address"] = "127.0.0.1";

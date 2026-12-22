@@ -42,6 +42,9 @@ struct MoSmsPolicy {
     std::uint8_t no_iwmsc_rp_cause = 38;
     std::uint8_t no_iwmsc_tp_failure_cause = 0xC2;
     bool forward_to_iwmsc = false; // ADR-0843
+    // ADR-0845: the user may not send SMS (SMS management subscription data, TS 23.502 4.13.3.3
+    // steps 3-5): an RP-DATA is answered RP-ERROR with this cause and goes nowhere.
+    std::optional<std::uint8_t> refuse_mo_rp_cause;
 };
 
 struct UplinkOutcome {

@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 30 |
-| ⚠️ One side only | 19 |
+| ✅ Both sides built | 31 |
+| ⚠️ One side only | 18 |
 | 🕒 Already in Pipeline | 35 |
 | Total | 84 |
 
@@ -34,7 +34,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N18 | Any NF ↔ UDSF | Nudsf_DataRepository | TS 29.598 | ⚠️ One side only | the UDSF serves it; no NF stores its data there | 8 (the remaining reference points) |
 | N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | 🕒 Already in Pipeline | 5G LAN | 8 (the remaining reference points) |
 | N20 | AMF ↔ SMSF | Nsmsf_SMService / Namf_MT | TS 29.540 / 29.518 | ✅ Both sides built |  |  |
-| N21 | SMSF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ⚠️ One side only | the UDM serves it; the SMSF never calls it | 5 (SMS) |
+| N21 | SMSF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | no Nudm_SDM_Subscribe: the UDM sends no notification when subscription data changes |  |
 | N22 | AMF ↔ NSSF | Nnssf_NSSelection | TS 29.531 | ⚠️ One side only | the NSSF serves it; the AMF uses a configured slice | 7 (missing callers) |
 | N23 | PCF ↔ NWDAF | Nnwdaf_AnalyticsInfo | TS 29.520 | ⚠️ One side only | the NWDAF serves it; the PCF never calls it | 8 (the remaining reference points) |
 | N24 | V-PCF ↔ H-PCF | Npcf_UEPolicyControl | TS 29.525 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
