@@ -145,3 +145,9 @@ add_executable(test_ims_sip test_ims_sip.cpp)
 target_link_libraries(test_ims_sip PRIVATE ims_sip GTest::gtest GTest::gtest_main)
 target_compile_features(test_ims_sip PRIVATE cxx_std_23)
 gtest_discover_tests(test_ims_sip)
+
+# ADR-0844: the SMSC's SC / SMS-GMSC logic (nfs/smsc smsc_core), its own executable like
+# test_li_x1_gating so conformance_tests does not link the SMSC.
+add_executable(smsc_conformance_tests test_smsc.cpp)
+target_link_libraries(smsc_conformance_tests PRIVATE smsc_core sms_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(smsc_conformance_tests)
