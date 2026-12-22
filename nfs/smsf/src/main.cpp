@@ -31,13 +31,16 @@
 // UE's CP-ACK and delivery report back through UplinkSMS, the closing CP-ACK, and the delivery
 // report in the 200 response (mt_sms.hpp, which also lists its disclosed interpretations).
 //
-// Real, disclosed limits: this project has no SMS-IWMSC/SMS-GMSC, so an SMS-SUBMIT is answered with
-// an RP-ERROR + SMS-SUBMIT-REPORT (configurable causes, config/smsf.json `mo_sms`), never an RP-ACK
-// that would claim a Service Centre took it; `SendSMS` still answers SMS_DELIVERY_SMSF_ACCEPTED
-// ("accepted for further processing", not "delivered"). Nothing in this project calls `SendMtSMS`
-// except tests: there is no SMS-GMSC (and no Nudm_UECM_SendRoutingInfoForSM consumer). The AMF
-// address is configuration (`amf_base_url`), not UeSmsContextData.amfId. The SMS management
-// subscription data check of TS 23.502 clause 4.13.3.6 step 4 is not made.
+// ADR-0843: an SMS-SUBMIT goes to the SMS-IWMSC found through the NRF
+// (Niwmsc_SMService_MoForwardSm, iwmsc_forwarder.hpp) and its delivery report becomes the RP reply.
+// With no SMS-IWMSC (none registered, discovery failed, or mo_sms.iwmsc.enabled false) it is
+// answered with an RP-ERROR + SMS-SUBMIT-REPORT (configurable causes, config/smsf.json `mo_sms`),
+// never an RP-ACK that would claim a Service Centre took it. `SendSMS` answers
+// SMS_DELIVERY_SMSF_ACCEPTED either way ("accepted for further processing", not "delivered").
+// Nothing in this project calls `SendMtSMS` except tests: there is no SMS-GMSC yet (the SMSC NF
+// that will call it follows ADR-0843). The AMF address is configuration (`amf_base_url`), not
+// UeSmsContextData.amfId. The SMS management subscription data check of TS 23.502 clause 4.13.3.6
+// step 4 is not made.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -70,6 +73,7 @@
 #include "TS29518_Namf_MT.hpp"
 #include "TS29540_Nsmsf_SMService.hpp"
 #include "TS29577_Nipsmgw_SMService.hpp"
+#include "iwmsc_forwarder.hpp"
 #include "li_poi.hpp"
 #include "mt_sms.hpp"
 #include "n1n2_sender.hpp"
@@ -248,6 +252,21 @@ int main() {
         mo_sms_policy.no_iwmsc_tp_failure_cause =
             mo.value("no_iwmsc_tp_failure_cause", mo_sms_policy.no_iwmsc_tp_failure_cause);
     }
+    // ADR-0843: MO SMS to the SMS-IWMSC over Niwmsc_SMService (iwmsc_forwarder.hpp), on unless
+    // config/smsf.json's mo_sms.iwmsc.enabled is false.
+    smsf::IwmscPolicy iwmsc_policy;
+    mo_sms_policy.forward_to_iwmsc = true;
+    if (config.contains("mo_sms") && config.at("mo_sms").contains("iwmsc")) {
+        const auto& iw = config.at("mo_sms").at("iwmsc");
+        mo_sms_policy.forward_to_iwmsc = iw.value("enabled", true);
+        if (iw.contains("base_url") && !iw.at("base_url").get<std::string>().empty()) {
+            iwmsc_policy.base_url = iw.at("base_url").get<std::string>();
+        }
+        iwmsc_policy.discovery_cache =
+            std::chrono::seconds(iw.value("discovery_cache_seconds", 60));
+        iwmsc_policy.workers = iw.value("workers", iwmsc_policy.workers);
+        iwmsc_policy.max_queued = iw.value("max_queued", iwmsc_policy.max_queued);
+    }
     // ADR-0486 increment 4: MT SMS (mt_sms.hpp). TR1N and the in-flight cap are configuration.
     smsf::MtSmsPolicy mt_sms_policy;
     if (config.contains("mt_sms")) {
@@ -294,6 +313,16 @@ int main() {
                                      .key_path = CERTS_DIR "/smsf/key.pem",
                                      .ca_path = CERTS_DIR "/ca/ca.crt",
                                  });
+
+    // Declared after n1n2_sender: its workers hand replies to it, so they are joined first.
+    smsf::IwmscForwarder iwmsc_forwarder(iwmsc_policy,
+                                         nrf_base,
+                                         smsf_instance_id,
+                                         sbi_core::http2::TlsConfig{
+                                             .cert_path = CERTS_DIR "/smsf/cert.pem",
+                                             .key_path = CERTS_DIR "/smsf/key.pem",
+                                             .ca_path = CERTS_DIR "/ca/ca.crt",
+                                         });
 
     auto meter = sbi_core::get_meter("smsf");
     auto activation_counter = meter->CreateUInt64Counter("smsf_sm_service_activation_total",
@@ -409,8 +438,13 @@ int main() {
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/ue-contexts/{supi}/sendsms",
-        [&contexts, &send_sms_counter, &mo_sms_policy, &mt_transactions, &n1n2_sender, &li_poi](
-            const sbi_core::http2::Request& req) {
+        [&contexts,
+         &send_sms_counter,
+         &mo_sms_policy,
+         &mt_transactions,
+         &n1n2_sender,
+         &iwmsc_forwarder,
+         &li_poi](const sbi_core::http2::Request& req) {
             const auto supi = req.path_params.at("supi");
             const auto ue_context = contexts.get(supi);
             if (!ue_context.has_value()) {
@@ -504,30 +538,63 @@ int main() {
                 mt_delivery_report = outcome->cp.type == sms_core::CpMessageType::Data;
             }
 
-            // TS 23.502 4.13.3.3 steps 2c and 6a: CP-ACK, then the RP reply, to the UE via the AMF.
-            if (!outcome->downlink.empty()) {
-                smsf::N1n2Sender::Job job;
-                job.supi = supi;
-                job.payloads = std::move(outcome->downlink);
-                job.last_is_final = outcome->rp_reply.has_value() || mt_delivery_report;
-                if (outcome->rp_reply && !li_matches.empty()) {
-                    const std::size_t reply_index = job.payloads.size() - 1;
-                    job.on_sent = [&li_poi,
-                                   matches = std::move(li_matches),
-                                   reply = *outcome->rp_reply,
-                                   reply_index](std::size_t index, bool accepted) {
+            // The SMSReport IRI for the RP reply (TS 33.128 6.2.5.3), once the AMF has taken it.
+            auto report_reply = [&li_poi](std::vector<li_poi::Match> matches,
+                                          sms_core::RpMessage reply,
+                                          std::size_t reply_index) {
+                return
+                    [&li_poi, matches = std::move(matches), reply = std::move(reply), reply_index](
+                        std::size_t index, bool accepted) {
                         // SMSReport: "the SMSF sends ... CP-DATA_RP-ERROR [SMS-SUBMIT-REPORT]"
                         // -- reported once the AMF has taken it, not before.
                         if (index == reply_index && accepted && li_poi) {
                             li_poi->report_sms_report(matches, reply);
                         }
                     };
+            };
+
+            // TS 23.502 4.13.3.3 steps 2c and 6a: CP-ACK, then the RP reply, to the UE via the AMF.
+            if (!outcome->downlink.empty()) {
+                smsf::N1n2Sender::Job job;
+                job.supi = supi;
+                job.payloads = std::move(outcome->downlink);
+                job.last_is_final =
+                    (outcome->rp_reply.has_value() && !outcome->forward) || mt_delivery_report;
+                if (outcome->rp_reply && !outcome->forward && !li_matches.empty()) {
+                    job.on_sent = report_reply(
+                        std::move(li_matches), *outcome->rp_reply, job.payloads.size() - 1);
                 }
                 n1n2_sender.enqueue(std::move(job));
             }
 
+            // ADR-0843, TS 23.540 5.2.2 steps 2-6: the SMS-SUBMIT goes to the SMS-IWMSC; its
+            // delivery report (or the fallback RP-ERROR) follows the CP-ACK to the UE.
+            if (outcome->forward && outcome->rp && outcome->rp_reply) {
+                smsf::IwmscForwarder::Job fwd;
+                fwd.supi = supi;
+                fwd.payload = payload;
+                fwd.message_reference = outcome->rp->message_reference;
+                fwd.fallback = *outcome->rp_reply;
+                fwd.done = [&n1n2_sender,
+                            report_reply,
+                            supi,
+                            cp = outcome->cp,
+                            matches =
+                                std::move(li_matches)](const sms_core::RpMessage& reply) mutable {
+                    smsf::N1n2Sender::Job job;
+                    job.supi = supi;
+                    job.payloads.push_back(smsf::rp_reply_payload(cp, reply));
+                    job.last_is_final = true;
+                    if (!matches.empty()) {
+                        job.on_sent = report_reply(std::move(matches), reply, 0);
+                    }
+                    n1n2_sender.enqueue(std::move(job));
+                };
+                iwmsc_forwarder.submit(std::move(fwd));
+            }
+
             // SMSF_ACCEPTED: the SMSF took the message for further processing -- never a
-            // fabricated "delivered" status (there is no SMS-IWMSC; the UE gets the RP-ERROR).
+            // fabricated "delivered" status (the SC's report reaches the UE in the RP reply).
             sbi_gen::SmsRecordDeliveryData resp_body;
             resp_body.smsRecordId = jsonData.smsRecordId;
             resp_body.deliveryStatus.value = sbi_gen::SmsDeliveryStatus::SMS_DELIVERY_SMSF_ACCEPTED;
@@ -562,9 +629,9 @@ int main() {
                                                          "Malformed multipart/related body",
                                                          "MANDATORY_IE_INCORRECT");
             }
-            sbi_gen::SmsData jsonData;
+            sbi_gen::SmsData_Nipsmgw_SMService jsonData;
             try {
-                jsonData = json::parse((*parts)[0].body).get<sbi_gen::SmsData>();
+                jsonData = json::parse((*parts)[0].body).get<sbi_gen::SmsData_Nipsmgw_SMService>();
             } catch (const json::exception& e) {
                 return sbi_core::http2::problem_response(
                     400, "Invalid Service Request", e.what(), sbi_core::http2::dto_error_cause(e));
@@ -660,7 +727,7 @@ int main() {
                 }
                 li_poi->report_sms_report(matches, outcome->rp, location);
             }
-            sbi_gen::SmsDeliveryData resp_json;
+            sbi_gen::SmsDeliveryData_Nipsmgw_SMService resp_json;
             resp_json.smsPayload.contentId = "smsPayload";
             sbi_core::multipart::Part json_part;
             json_part.content_type = "application/json";

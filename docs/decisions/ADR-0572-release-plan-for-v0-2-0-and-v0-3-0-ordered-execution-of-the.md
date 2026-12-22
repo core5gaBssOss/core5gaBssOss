@@ -477,3 +477,5 @@ Update 2026-12-18: per-minute voice bundles (user-approved 2026-12-14, option b)
 Update 2026-12-21: ADR-0806 (voice step 3, per-minute charging) rebuilt on main as feat/voice-duration, replacing #232: duration measurement in the UPF and usedUnitContainer.time from the SMF, now also for a call whose flow ends before its session (ADR-0837) and with the no-grant re-arm of ADR-0826. Not in the v0.3.3 TESTMASTER run; targets the next release run.
 
 Update 2026-12-22: ADR-0842 (SMS, step 5, first of three PRs: UDM, SMSF, SMSC; user-chosen order, SMSC queue in PostgreSQL): the UDM resolves a GPSI in SendRoutingInfoForSM and notifies UE_REACHABILITY_FOR_SMS / UE_MEMORY_AVAILABLE_FOR_SMS to the SMS-GMSC. Not in the v0.3.3 TESTMASTER run; SMS joins the first run of a release that contains it (ADR-0836).
+
+Update 2026-12-22: ADR-0842 merged (#285). ADR-0843 (SMS, step 5a-2): the SMSF sends MO SMS to the SMS-IWMSC over Niwmsc_SMService_MoForwardSm and returns the SC's report (or the TS 23.540 table 5.3.2-2 RP-ERROR) to the phone; with no SMS-IWMSC, the RP-ERROR of before. The SMSC NF (step 5a-1) follows. Not in the v0.3.3 TESTMASTER run.
