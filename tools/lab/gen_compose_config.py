@@ -39,6 +39,7 @@ INFRA = {
     5437: ('postgres-udr', 5432),
     5438: ('postgres-adrf', 5432),
     5439: ('postgres-li', 5432),
+    5440: ('postgres-smsc', 5432),
     9092: ('kafka-1', 9092),
     9030: ('doris', 9030),
 }
@@ -145,6 +146,10 @@ def generate():
         if cfg.exists() and mounts_config and not own:
             data = rewrite(json.loads(cfg.read_text()), '', ports, ips, name, unresolved)
             valkey_auth(data, binary, svc.get('environment') or {})
+            if name == 'smsf' and 'smsc' in services:
+                # ADR-0844: the NRF's answer holds the SMSC's IP address, which no lab certificate
+                # names, and `smsc` is no TS 29.571 Fqdn (it has one label), so the lab names it.
+                data['mo_sms'].setdefault('iwmsc', {})['base_url'] = 'https://smsc:7832'
             files[f'{name}.json'] = json.dumps(data, indent=2) + '\n'
             entry['environment'] = {f'{binary.upper()}_CONFIG_FILE': f'{MOUNT}/{name}.json'}
             entry['volumes'] = [f'./lab/config:{MOUNT}:ro']

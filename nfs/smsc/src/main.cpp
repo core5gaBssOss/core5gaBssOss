@@ -221,7 +221,9 @@ int main() {
         .smsf_base_url =
             nf_config::require<std::string>(config, "smsf_base_url", "SMSC_SMSF_BASE_URL"),
         .sc_address = nf_config::require<std::string>(config, "sc_address"),
-        .callback_base_url = "https://" + profile_ipv4 + ":" + std::to_string(port),
+        // Not advertised_ipv4: the UDM verifies this name against the SMSC's certificate.
+        .callback_base_url =
+            nf_config::require<std::string>(config, "self_base_url", "SMSC_SELF_BASE_URL"),
         .workers = nf_config::require<std::size_t>(delivery, "workers"),
         .poll_interval = std::chrono::milliseconds(
             nf_config::require<std::uint32_t>(delivery, "poll_interval_ms")),

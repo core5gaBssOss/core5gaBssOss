@@ -4,6 +4,7 @@
   "advertised_ipv4": "127.0.0.1",
   "metrics_bind_address": "0.0.0.0:9505",
   "nrf_base_url": "https://127.0.0.1:7777",
+  "self_base_url": "https://127.0.0.1:7832",
   "udm_base_url": "https://127.0.0.1:7780",
   "smsf_base_url": "https://127.0.0.1:7793",
   "database_url": "postgresql://smsc:smsc@127.0.0.1:5440/smsc",

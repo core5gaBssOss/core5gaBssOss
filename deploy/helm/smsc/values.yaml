@@ -1,0 +1,26 @@
+image:
+  repository: 5gc-smsc
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Overrides merged over the generated files/smsc.json (tools/lab/gen_helm_config.py), e.g.
+#   configOverrides: {nrf_base_url: "https://nrf.5gc.svc.cluster.local:7777"}
+# database_url names the SMSC's own PostgreSQL (no chart here deploys one): the default is the
+# compose lab's user, password and host, so set it, e.g.
+#   configOverrides: {database_url: "postgresql://smsc:<password>@smsc-db.5gc.svc.cluster.local:5432/smsc"}
+configOverrides: {}
+
+certs:
+  # Secret holding ca.crt, cert.pem, key.pem and nrf-jwt-public.pem; default "smsc-certs".
+  secretName: ""

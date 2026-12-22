@@ -1,0 +1,9 @@
+apiVersion: v2
+name: smsc
+description: >
+  SMSC -- SMS-IWMSC, SMS Service Centre and SMS-GMSC over SBI (TS 23.540, ADR-0844). Lab-grade
+  Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml (ADR-0513). It needs its own
+  PostgreSQL (the store-and-forward queue): set configOverrides.database_url.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

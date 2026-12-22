@@ -1,0 +1,25 @@
+{
+  "port": 7832,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "172.30.0.61",
+  "metrics_bind_address": "0.0.0.0:9505",
+  "nrf_base_url": "https://nrf:7777",
+  "self_base_url": "https://smsc:7832",
+  "udm_base_url": "https://udm:7780",
+  "smsf_base_url": "https://smsf:7793",
+  "database_url": "postgresql://smsc:smsc@postgres-smsc:5432/smsc",
+  "db_pool_size": 4,
+  "sc_address": "99970000000",
+  "delivery": {
+    "workers": 2,
+    "poll_interval_ms": 1000,
+    "lease_seconds": 120,
+    "retry_seconds": 300,
+    "transient_retry_seconds": 30,
+    "retention_seconds": 86400
+  },
+  "validity": {
+    "default_seconds": 259200,
+    "max_seconds": 604800
+  }
+}

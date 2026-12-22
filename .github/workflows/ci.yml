@@ -75,7 +75,7 @@ env:
   # job network -- the same host ports the services were published on before.
   CI_SERVICE_FORWARDS: >-
     15437=postgres-udr:5432 15434=postgres-chf:5432 15438=postgres-adrf:5432
-    15439=postgres-li:5432 16379=redis:6379 19092=kafka:9092
+    15439=postgres-li:5432 15440=postgres-smsc:5432 16379=redis:6379 19092=kafka:9092
     18030=doris:8030 19030=doris:9030 18040=doris:8040
 
 jobs:
@@ -244,6 +244,18 @@ jobs:
           POSTGRES_DB: li_admf
         options: >-
           --health-cmd "pg_isready -U li_admf"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      # ADR-0844: the SMSC's queue, mirroring compose's postgres-smsc (host port 5440 there, +10000 here).
+      postgres-smsc:
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        env:
+          POSTGRES_USER: smsc
+          POSTGRES_PASSWORD: smsc
+          POSTGRES_DB: smsc
+        options: >-
+          --health-cmd "pg_isready -U smsc"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -565,6 +577,8 @@ jobs:
           ADRF_ML_MODEL_STORE_DATABASE_URL: postgresql://adrf:adrf@localhost:15438/adrf
           # ADR-0462: the li-admf suite and the li-admf process it spawns share this one database.
           LI_ADMF_DATABASE_URL: postgresql://li_admf:li_admf@localhost:15439/li_admf
+          # ADR-0844: smsc_e2e_integration_tests and the smsc it spawns share this one database.
+          SMSC_DATABASE_URL: postgresql://smsc:smsc@localhost:15440/smsc
           # ADR-0365: the MFAF test spawns two MFAF replicas on the CI Kafka; under TSan the test skips itself.
           MFAF_EVENT_BUS_BROKERS: 127.0.0.1:19092
           NWDAF_FEATURE_STORE_HOST: 127.0.0.1
@@ -684,6 +698,18 @@ jobs:
           POSTGRES_DB: li_admf
         options: >-
           --health-cmd "pg_isready -U li_admf"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      # ADR-0844: the SMSC's queue, mirroring compose's postgres-smsc (host port 5440 there, +10000 here).
+      postgres-smsc:
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        env:
+          POSTGRES_USER: smsc
+          POSTGRES_PASSWORD: smsc
+          POSTGRES_DB: smsc
+        options: >-
+          --health-cmd "pg_isready -U smsc"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -1033,6 +1059,8 @@ jobs:
           ADRF_ML_MODEL_STORE_DATABASE_URL: postgresql://adrf:adrf@localhost:15438/adrf
           # ADR-0462: the li-admf suite and the li-admf process it spawns share this one database.
           LI_ADMF_DATABASE_URL: postgresql://li_admf:li_admf@localhost:15439/li_admf
+          # ADR-0844: smsc_e2e_integration_tests and the smsc it spawns share this one database.
+          SMSC_DATABASE_URL: postgresql://smsc:smsc@localhost:15440/smsc
           # ADR-0365: the MFAF test spawns two MFAF replicas on the CI Kafka; under TSan the test skips itself.
           MFAF_EVENT_BUS_BROKERS: 127.0.0.1:19092
           NWDAF_FEATURE_STORE_HOST: 127.0.0.1

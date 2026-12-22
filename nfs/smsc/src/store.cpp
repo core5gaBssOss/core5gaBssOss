@@ -3,6 +3,8 @@
 #include <pqxx/pqxx>
 #include <stdexcept>
 
+#include "schema_sql.hpp"
+
 namespace smsc {
 
 namespace {
@@ -51,34 +53,9 @@ Bytes from_hex(const std::string& s) {
 void SmsStore::ensure_schema() {
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());
-    txn.exec(R"sql(
-CREATE TABLE IF NOT EXISTS sms_message (
-    id BIGSERIAL PRIMARY KEY,
-    originator_supi TEXT NOT NULL,
-    originator_gpsi TEXT NOT NULL,
-    recipient_gpsi TEXT NOT NULL,
-    submit_mr INTEGER NOT NULL,
-    deliver_tpdu TEXT NOT NULL,
-    state TEXT NOT NULL DEFAULT 'pending',
-    attempts INTEGER NOT NULL DEFAULT 0,
-    received_at TIMESTAMPTZ NOT NULL,
-    expires_at TIMESTAMPTZ NOT NULL,
-    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    lease_until TIMESTAMPTZ,
-    last_error TEXT,
-    finished_at TIMESTAMPTZ,
-    CONSTRAINT sms_message_state CHECK (state IN ('pending', 'sending', 'delivered', 'failed', 'expired')));
-CREATE INDEX IF NOT EXISTS sms_message_open ON sms_message (recipient_gpsi, id)
-    WHERE state IN ('pending', 'sending');
-CREATE INDEX IF NOT EXISTS sms_message_finished ON sms_message (finished_at)
-    WHERE state IN ('delivered', 'failed', 'expired');
-CREATE TABLE IF NOT EXISTS sms_alert (
-    recipient_gpsi TEXT NOT NULL,
-    event_type TEXT NOT NULL,
-    subscription_uri TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (recipient_gpsi, event_type));
-)sql");
+    // Replicas starting together: CREATE TABLE IF NOT EXISTS can still collide in the catalogue.
+    txn.exec("SELECT pg_advisory_xact_lock(hashtext('smsc.schema'))");
+    txn.exec(kSchemaSql);
     txn.commit();
 }
 
