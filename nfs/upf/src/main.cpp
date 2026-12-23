@@ -88,6 +88,7 @@
 #include <ctime>
 #include <memory>
 #include <mutex>
+#include <regex>
 #include <set>
 #include <span>
 #include <stop_token>
@@ -101,6 +102,7 @@
 #include "datapath.hpp"
 #include "event_subscription_store.hpp"
 #include "li_poi.hpp"
+#include "n6_config.hpp"
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"
@@ -2400,11 +2402,28 @@ int main() {
         return 1;
     }
 
+    const auto n6 = upf::parse_n6_config(config);
+    if (!n6.has_value()) {
+        nf_config::fatal("upf: " + n6.error());
+    }
+
     sbi_core::init_logging("upf");
     sbi_core::init_tracing("upf");
     sbi_core::init_metrics(metrics_bind_address);
 
-    const std::string upf_instance_id = sbi_core::generate_uuid_v4();
+    // ADR-0851: a fixed ID when the operator sets one: prices can name this UPF (uPFID), and a new
+    // ID at every start would end them.
+    static const std::regex kUuid(
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    const auto configured_id =
+        nf_config::optional<std::string>(config, "nf_instance_id", "UPF_NF_INSTANCE_ID")
+            .value_or("");
+    if (!configured_id.empty() && !std::regex_match(configured_id, kUuid)) {
+        nf_config::fatal(
+            "upf: nf_instance_id must be a UUID, or empty for a new one at each start");
+    }
+    const std::string upf_instance_id =
+        configured_id.empty() ? sbi_core::generate_uuid_v4() : configured_id;
     spdlog::info("upf: starting, nfInstanceId={}", upf_instance_id);
 
     // ADR-0466: what the SMF will send PFCP to. Failing here is deliberate -- a guessed address
@@ -2583,6 +2602,7 @@ int main() {
             }
         });
     if (datapath.has_value()) {
+        (void)upf::Datapath::configure_n6(*n6); // logs what failed; N3 and N4 work without it
         datapath->set_reporting_mode(*usage_reporting_mode); // ADR-0803
         spdlog::info("upf: usage reporting mode {}", usage_reporting_mode_text);
         // ADR-0745: an SDF URR's threshold or quota crossing, reported with its own URR ID.

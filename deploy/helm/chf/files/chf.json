@@ -6,6 +6,12 @@
   "nrf_base_url": "https://nrf:7777",
   "product_catalog_base_url": "https://product-catalog:7785",
   "balance_management_base_url": "https://balance-management:7786",
+  "subscriber_management_base_url": "https://subscriber-management:7787",
+  "customer_products": {
+    "enabled": false,
+    "default_offering_ids": [],
+    "cache_seconds": 60
+  },
   "rating_database_url": "postgresql://postgres@postgres-chf:5432/charging",
   "idempotency_key_ttl_seconds": 3600,
   "idempotency_wait_poll_ms": 20,
@@ -34,7 +40,27 @@
   "catalog_snapshot_refresh_interval_seconds": 30,
   "usage_settlement_mode": "release_figure",
   "sms_rating_group": 5,
-  "policy_counters": [],
+  "policy_counters": [
+    {
+      "policyCounterId": "speed-limit",
+      "baseStatus": "full-speed",
+      "period": "month",
+      "limits": [
+        {
+          "spend": 10,
+          "status": "100-mbps"
+        },
+        {
+          "spend": 20,
+          "status": "10-mbps"
+        },
+        {
+          "spend": 30,
+          "status": "1-mbps"
+        }
+      ]
+    }
+  ],
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

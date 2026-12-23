@@ -1,0 +1,66 @@
+#pragma once
+
+#include "sbi_core/http2_client.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstddef>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// ADR-0850: which products a customer bought and how they pay, from bss/subscriber-management.
+namespace chf {
+
+struct CustomerProfile {
+    bool postpaid = false;
+    // Offerings this customer may be rated from, first match first: their own, then the
+    // operator's default_offering_ids.
+    std::vector<std::string> offering_ids;
+};
+
+struct CustomerProductsConfig {
+    bool enabled = false;
+    std::vector<std::string> default_offering_ids;
+    std::chrono::seconds cache_seconds{60};
+};
+
+// config/chf.json `customer_products`; absent means disabled. An unusable value is an error.
+std::optional<CustomerProductsConfig> parse_customer_products(const nlohmann::json& config,
+                                                              std::string& error);
+
+// The profile in a Subscriber answer of subscriber-management. Throws nlohmann::json::exception on
+// a body of another shape.
+CustomerProfile customer_profile_from(const nlohmann::json& subscriber,
+                                      const std::vector<std::string>& default_offering_ids);
+
+// Only characters a SUPI (TS 23.003) can have: it goes into a URL path.
+bool is_safe_supi(const std::string& supi);
+
+class CustomerProducts {
+public:
+    CustomerProducts(CustomerProductsConfig config, std::vector<std::string> bases);
+
+    // std::nullopt when subscriber-management gives no usable answer and none is remembered: the
+    // price is then unknown. A customer it does not know has the default offerings only.
+    std::optional<CustomerProfile> find(sbi_core::http2::Client& client, const std::string& supi);
+
+private:
+    struct Entry {
+        CustomerProfile profile;
+        std::chrono::steady_clock::time_point fetched;
+    };
+
+    void remember(const std::string& supi, const CustomerProfile& profile);
+
+    static constexpr std::size_t kMaxRemembered = 500'000;
+    const CustomerProductsConfig config_;
+    const std::vector<std::string> bases_;
+    std::mutex mutex_;
+    std::unordered_map<std::string, Entry> remembered_;
+};
+
+} // namespace chf

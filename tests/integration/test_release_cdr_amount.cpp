@@ -12,12 +12,14 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
 #include <unistd.h>
 
+#include "cap_test_gsmssf.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 
@@ -135,6 +137,12 @@ protected:
                 {"invocationTimeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
                 {"invocationSequenceNumber", sequence},
                 {"subscriberIdentifier", supi},
+                {"pDUSessionChargingInformation",
+                 {{"pduSessionInformation",
+                   {{"pduSessionID", 5},
+                    {"dnnId", "internet"},
+                    {"hPlmnId", {{"mcc", "999"}, {"mnc", "70"}}},
+                    {"servingCNPlmnId", {{"mcc", "001"}, {"mnc", "01"}}}}}}},
                 {"multipleUnitUsage", json::array({usage})}};
     }
 
@@ -206,10 +214,35 @@ TEST_F(ReleaseCdrAmount, TheBillCarriesWhatWasUsedAndItsCurrency) {
     const auto amount = items.at(0).at("taxExcludedAmount");
     EXPECT_NEAR(amount.at("value").get<double>(), 250'000.0 / granted_, 1e-6);
     EXPECT_EQ(amount.at("unit"), "USD");
+    // ADR-0853: the final record says what was used, on which rating group and where.
+    std::map<std::string, json> facts;
+    for (const auto& c : items.at(0).at("characteristic")) {
+        facts[c.at("name")] = c.at("value");
+    }
+    EXPECT_EQ(facts["usedTotalVolume"], 250'000);
+    EXPECT_FALSE(facts["ratingGroup"].is_null());
+    EXPECT_EQ(facts["roaming"], true);
+    EXPECT_EQ(facts["servingPlmn"], "001-01");
 }
 
 TEST_F(ReleaseCdrAmount, ASessionThatUsedNothingIsNotBilled) {
     const auto supi = subscriber("99973");
     session(supi, 0);
     EXPECT_TRUE(bill(supi, 1).at("appliedCustomerBillingRate").empty());
+}
+
+// ADR-0853: a 2G/3G call wrote no final record, so it never reached the bill. The offering is
+// priced by volume, so the whole reservation is settled (cap_server.cpp).
+TEST_F(ReleaseCdrAmount, ACallChargedOverCapReachesTheBill) {
+    const auto supi = subscriber("99975");
+    nf_test::GsmSsf gsmssf;
+    ASSERT_TRUE(gsmssf.connect());
+    gsmssf.send_initial_dp(/*service_key=*/10, supi.substr(5));
+    ASSERT_TRUE(gsmssf.receive()) << "no answer to the InitialDP";
+    gsmssf.send_final_report(30);
+    ASSERT_TRUE(gsmssf.receive()) << "the CHF did not end the dialogue";
+    const auto items = bill(supi, 1).at("appliedCustomerBillingRate");
+    ASSERT_EQ(items.size(), 1U);
+    EXPECT_EQ(items.at(0).at("name"), "Voice call");
+    EXPECT_NEAR(items.at(0).at("taxExcludedAmount").at("value").get<double>(), 1.0, 1e-6);
 }

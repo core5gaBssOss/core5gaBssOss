@@ -180,6 +180,39 @@ TEST(UdrOamProvisioningContract, AdapterDocumentsPassUdrValidation) {
     EXPECT_EQ(docs->serving_plmn_id, "99970");
     // The PCF's smPolicySnssaiData key form ("<sst>-<sd>", nfs/pcf/src/main.cpp).
     EXPECT_TRUE(docs->sm_policy_data["smPolicySnssaiData"].contains("1-000001"));
+    // ADR-0852: SMS is allowed unless the profile says otherwise.
+    ASSERT_TRUE(docs->sms_data.has_value() && docs->sms_mng_data.has_value());
+    EXPECT_EQ(*docs->sms_data, (json{{"smsSubscribed", true}}));
+    EXPECT_EQ(*docs->sms_mng_data, (json{{"moSmsSubscribed", true}, {"mtSmsSubscribed", true}}));
+}
+
+TEST(UdrOamProvisioningContract, AProfileDecidesOnSmsAndTheSpeedLimitCounter) {
+    auto config = adapter_config();
+    auto& profile = config.network_profiles.at("default");
+    profile.mo_sms = false;
+    profile.policy_counter = "speed-limit";
+    const auto body = provisioning::UdrAdapter(config,
+                                               sbi_core::http2::TlsConfig{
+                                                   .cert_path = CERTS_DIR "/provisioning/cert.pem",
+                                                   .key_path = CERTS_DIR "/provisioning/key.pem",
+                                                   .ca_path = CERTS_DIR "/ca/ca.crt",
+                                               })
+                          .build_documents(spec(), nullptr);
+    ASSERT_TRUE(body.has_value()) << body.error();
+    EXPECT_EQ(body->at("smsMngData"),
+              (json{{"moSmsSubscribed", false}, {"mtSmsSubscribed", true}}));
+    // ADR-0855: what the PCF reads (fetch_sm_policy_dnn_data) to ask the CHF about the counter.
+    const auto& dnn = body->at("smPolicyData")
+                          .at("smPolicySnssaiData")
+                          .at("1-000001")
+                          .at("smPolicyDnnData")
+                          .at("internet");
+    EXPECT_EQ(dnn.at("subscSpendingLimits"), true);
+    EXPECT_TRUE(dnn.at("spendLimInfo").contains("speed-limit"));
+
+    auto bad = *body;
+    bad["smsMngData"]["moSmsSubscribed"] = "yes";
+    EXPECT_FALSE(udr::oam::parse_subscriber_documents(kSupi, bad).has_value());
 }
 
 TEST(UdrOamProvisioningContract, RejectionsNameFieldsButNeverEchoKeys) {
@@ -272,6 +305,10 @@ TEST(UdrOamProvisioningIntegration, OnlyProvisioningIdentityWritesAndNudrReadsIt
 
     const json sm = get_json(other_nf, ue + "/99970/provisioned-data/sm-data", token);
     EXPECT_FALSE(sm.is_null());
+    const json sms = get_json(other_nf, ue + "/99970/provisioned-data/sms-mng-data", token);
+    EXPECT_EQ(sms["moSmsSubscribed"], true); // ADR-0852
+    const json sms_data = get_json(other_nf, ue + "/99970/provisioned-data/sms-data", token);
+    EXPECT_EQ(sms_data["smsSubscribed"], true);
 
     const json auth =
         get_json(other_nf, ue + "/authentication-data/authentication-subscription", token);

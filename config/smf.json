@@ -23,6 +23,12 @@
   "dl_report_workers": 16,
   "dl_report_queue_bound": 1024,
   "usage_inactivity_detection_time_s": 2,
+  "home_plmns": [
+    {
+      "mcc": "999",
+      "mnc": "70"
+    }
+  ],
   "ue_ipv4_pools": { "internet": "10.45.0.0/16", "ims": "10.46.0.0/16" },
   "pcscf": { "dnn": "ims", "ipv4_addresses": [] },
   "li_poi": {

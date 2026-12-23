@@ -30,6 +30,8 @@
 
 namespace upf {
 
+struct N6Config;
+
 class Datapath {
 public:
     // ADR-0050 Stage 2, ADR-0646: invoked whenever a session's measured volume, uplink (counted
@@ -56,6 +58,10 @@ public:
 
     static std::optional<Datapath> create(UsageReportHandler on_usage_report,
                                           PacketHandler on_packet = nullptr);
+
+    // ADR-0854: N6, the side towards the data network: the MTU of the TUN device and the UE address
+    // pools routed to it. False when one of them could not be set.
+    static bool configure_n6(const N6Config& n6);
 
     Datapath(Datapath&& other) noexcept;
     Datapath& operator=(Datapath&& other) noexcept;

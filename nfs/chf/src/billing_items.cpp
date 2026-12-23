@@ -17,7 +17,10 @@ cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
 
         bss_sid::AppliedCustomerBillingRate item{};
         item.id = cdr.charging_data_ref + "-" + std::to_string(cdr.invocation_sequence_number);
-        item.name = cdr.nf_consumer_node_functionality == "SMSF" ? "SMS" : "Data usage";
+        // Ro charges IMS sessions, CAP 2G/3G calls.
+        const auto& node = cdr.nf_consumer_node_functionality;
+        const bool voice = node == "Diameter-Ro" || node == "CAP-gsmSSF";
+        item.name = node == "SMSF" ? "SMS" : voice ? "Voice call" : "Data usage";
         item.type = "appliedBillingCharge";
         item.isBilled = false;
         item.date = sbi_core::format_rfc3339(
@@ -71,7 +74,9 @@ cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
                 plmn_char.value = cdr.serving_plmn;
                 item.characteristic.push_back(plmn_char);
             }
-            item.name = item.name == "SMS" ? "Roaming SMS" : "Roaming data usage";
+            item.name = node == "SMSF" ? "Roaming SMS"
+                        : voice        ? "Roaming voice call"
+                                       : "Roaming data usage";
         }
 
         items.push_back(std::move(item));

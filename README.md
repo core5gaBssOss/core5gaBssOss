@@ -449,6 +449,17 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **Shared / family / group bundle** | **Supported** | a TMF654 `Bucket` with `isShared: true` whose `relatedParty` names its members: every member's usage reserves and debits against that one bucket, so a family genuinely draws down a single allowance (ADR-0307). No new resource and no schema change were needed — `isShared` and `relatedParty` are the standard's own fields and both columns already existed. An expired or suspended shared bucket is refused in the store rather than at each call site, and a subscriber never resolves to a bucket they are not a member of |
 | **Postpaid billing / invoicing** | **Partial — bill generation done, delivery not** | real TS 32.298 BER-encoded CDRs land in Doris with retention and archival (ADR-0283), and `billing::run_bill` aggregates TMF678 `AppliedCustomerBillingRate` line items into a real `CustomerBill` with derived totals, marking items billed so a re-run cannot double-charge (ADR-0310). Line items are produced from real Release CDRs by `chf::cdrs_to_billing_items`, with the amount the session was settled at and its currency (ADR-0849), and the chain is covered end to end by `test_cdr_billing_chain.cpp`. **Still absent**: a bill-cycle scheduler, delivery, dunning and payment. Mixed-currency accounts and zero-activity bills omit the amount rather than stating a wrong or fabricated one |
 
+**Which product applies to which customer** ([ADR-0850](docs/decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md)): with
+`customer_products.enabled` in `config/chf.json`, the CHF rates each customer only from the products
+they bought, then from the operator's standard tariff, and a postpaid customer needs no balance. It
+is off by default; off, every customer is rated from the first catalogue price that matches, so
+different products must then differ by slice, data network or rating group.
+
+**Throttled bundles** ([ADR-0855](docs/decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md)): the shipped `speed-limit` counter takes a customer to 100, 10 and 1 Mbps
+as their monthly spending rises. A customer gets it through a network profile with `policy_counter`; everyone else keeps
+their speed. **Roaming-, radio- and UPF-specific prices** ([ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)): the SMF tells the CHF the networks,
+the radio type and the UPF of each session.
+
 **Every `Partial` row above is committed work, not a permanent state** (ADR-0300, user-directed): a
 standard telco has to be able to sell all of them. The attribute-based mechanism that paragraph
 planned is built (ADR-0303): any attribute arriving at CHF on N40 or N28 -- `sNssai`, `uPFID`, `dnn`,

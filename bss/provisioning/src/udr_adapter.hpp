@@ -35,6 +35,9 @@ struct NetworkProfile {
     std::string dnn;
     std::string ue_ambr_uplink;   // BitRate, e.g. "100 Mbps"
     std::string ue_ambr_downlink; // BitRate
+    bool mo_sms = true;           // may send SMS (ADR-0852)
+    bool mt_sms = true;           // may receive SMS
+    std::string policy_counter;   // spending counter that limits the speed, "" = none (ADR-0855)
 };
 
 struct UdrAdapterConfig {

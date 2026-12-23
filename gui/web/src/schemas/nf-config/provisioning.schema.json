@@ -62,81 +62,84 @@
     },
     "network_profiles": {
       "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "default": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "snssais": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "sst": {
-                    "type": "integer"
-                  },
-                  "sd": {
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "dnn": {
-              "type": "string"
-            },
-            "ue_ambr": {
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "snssais",
+          "dnn",
+          "ue_ambr"
+        ],
+        "properties": {
+          "snssais": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
               "type": "object",
-              "additionalProperties": false,
               "properties": {
-                "uplink": {
-                  "type": "string"
+                "sst": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
                 },
-                "downlink": {
-                  "type": "string"
+                "sd": {
+                  "type": "string",
+                  "pattern": "^[A-Fa-f0-9]{6}$"
                 }
+              },
+              "required": [
+                "sst"
+              ],
+              "x-yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+            }
+          },
+          "dnn": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ue_ambr": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "uplink",
+              "downlink"
+            ],
+            "properties": {
+              "uplink": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                "x-yaml": "TS29571_CommonData.yaml#/components/schemas/BitRate"
+              },
+              "downlink": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                "x-yaml": "TS29571_CommonData.yaml#/components/schemas/BitRate"
               }
             }
-          }
-        },
-        "rfs-5g-data": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "snssais": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "sst": {
-                    "type": "integer"
-                  },
-                  "sd": {
-                    "type": "string"
-                  }
-                }
-              }
-            },
-            "dnn": {
-              "type": "string"
-            },
-            "ue_ambr": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "uplink": {
-                  "type": "string"
-                },
-                "downlink": {
-                  "type": "string"
-                }
+          },
+          "sms": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mo",
+              "mt"
+            ],
+            "properties": {
+              "mo": {
+                "type": "boolean"
+              },
+              "mt": {
+                "type": "boolean"
               }
             }
+          },
+          "policy_counter": {
+            "type": "string",
+            "title": "CHF policy counter that limits the speed (config chf policy_counters)"
           }
         }
-      }
+      },
+      "x-parsed-by": "bss/provisioning/src/udr_adapter.cpp"
     }
   },
   "required": [
@@ -154,13 +157,6 @@
   "x-apply": "restart",
   "x-review": [
     "advertised_ipv4: present in the file but no source line visibly reads it",
-    "authentication: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "network_profiles: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "network_profiles.default: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "network_profiles.default.snssais[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "network_profiles.default.ue_ambr: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "network_profiles.rfs-5g-data: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "network_profiles.rfs-5g-data.snssais[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "network_profiles.rfs-5g-data.ue_ambr: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "authentication: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

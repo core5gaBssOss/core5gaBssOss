@@ -174,11 +174,30 @@ void check(const json& s, const json& v, const std::string& path, std::vector<st
     }
 }
 
-// `other` (the document the credentials are compared with) is not followed into arrays: entries can
-// have moved, and an entry must never take the credential of another one.
+// `other` is the document the credentials are compared with. Entries of an array can have moved, and
+// an entry must never take the credential of another one: `other` is followed into an array only
+// where the schema names what identifies an entry (x-unique), to the entry with that same value.
+const json* same_entry(const json& s, const json& item, const json* other) {
+    const auto id = s.value("x-unique", "");
+    if (id.empty() || other == nullptr || !other->is_array() || !item.is_object() ||
+        !item.contains(id)) {
+        return nullptr;
+    }
+    const json* found = nullptr;
+    for (const auto& candidate : *other) {
+        if (candidate.is_object() && candidate.contains(id) && candidate[id] == item[id]) {
+            if (found != nullptr) {
+                return nullptr;
+            }
+            found = &candidate;
+        }
+    }
+    return found;
+}
+
 template <typename Fn> void each_credential(const json& s, json& v, const json* other, Fn&& fn) {
     if (v.is_array() && s.contains("items")) {
-        for (auto& item : v) each_credential(s["items"], item, nullptr, fn);
+        for (auto& item : v) each_credential(s["items"], item, same_entry(s, item, other), fn);
         return;
     }
     if (!v.is_object() || !s.contains("properties"))
@@ -219,6 +238,12 @@ std::optional<json> NfConfigManager::current(const std::string& nf) const {
 std::vector<std::string> NfConfigManager::validate(const json& schema, const json& doc) {
     std::vector<std::string> errs;
     check(schema, doc, "", errs);
+    json copy = doc;
+    each_credential(schema, copy, nullptr, [&errs](json& v, const json*) {
+        if (v.is_string() && v.get<std::string>() == kCredentialMask) {
+            errs.push_back("a masked value has no stored value to keep: enter it");
+        }
+    });
     return errs;
 }
 

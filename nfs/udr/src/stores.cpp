@@ -3855,8 +3855,8 @@ ProvisionWrite SubscriberProvisioningStore::replace(const std::string& ue_id,
     const bool created =
         txn.exec("SELECT 1 FROM udr_provisioned_data WHERE ue_id = $1", pqxx::params{ue_id})
             .empty();
-    // Only the three provisioned-data columns this API owns are replaced; the sibling columns
-    // (lcs_bca/sms/trace) keep whatever they already hold.
+    // Only the provisioned-data columns this API owns are replaced, the SMS ones when sent
+    // (ADR-0852); the sibling columns (lcs_bca/trace) keep whatever they already hold.
     txn.exec("INSERT INTO udr_provisioned_data (ue_id, serving_plmn_id, am_data, smf_sel_data, "
              "sm_data) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb) "
              "ON CONFLICT (ue_id, serving_plmn_id) DO UPDATE SET am_data = EXCLUDED.am_data, "
@@ -3866,6 +3866,14 @@ ProvisionWrite SubscriberProvisioningStore::replace(const std::string& ue_id,
                           docs.am_data.dump(),
                           docs.smf_selection_data.dump(),
                           docs.sm_data.dump()});
+    const auto dump = [](const std::optional<nlohmann::json>& v) {
+        return v.has_value() ? std::optional<std::string>(v->dump()) : std::nullopt;
+    };
+    txn.exec(
+        "UPDATE udr_provisioned_data SET sms_data = COALESCE($3::jsonb, sms_data), "
+        "sms_mng_data = COALESCE($4::jsonb, sms_mng_data) "
+        "WHERE ue_id = $1 AND serving_plmn_id = $2",
+        pqxx::params{ue_id, docs.serving_plmn_id, dump(docs.sms_data), dump(docs.sms_mng_data)});
     if (docs.authentication_subscription.has_value()) {
         txn.exec("INSERT INTO udr_authentication_subscription (ue_id, data) VALUES ($1, $2::jsonb) "
                  "ON CONFLICT (ue_id) DO UPDATE SET data = EXCLUDED.data",

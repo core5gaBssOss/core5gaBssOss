@@ -390,10 +390,15 @@ void run_nrf_lifecycle(const std::stop_token& stop,
 // run_pfcp_lifecycle's thread on shutdown would then hang forever in every test/deployment where
 // no UPF is present yet -- trading ADR-0394's original crash for a guaranteed hang, which is
 // worse. Found and fixed in the same pass as the crash itself, not discovered separately later.
-std::optional<std::string> discover_upf_ipv4(sbi_core::http2::Client& http_client,
-                                             sbi_core::OAuth2Client& oauth,
-                                             const std::string& nrf_base,
-                                             std::atomic<bool>& stop_requested) {
+struct DiscoveredUpf {
+    std::string ipv4;
+    std::string nf_instance_id;
+};
+
+std::optional<DiscoveredUpf> discover_upf(sbi_core::http2::Client& http_client,
+                                          sbi_core::OAuth2Client& oauth,
+                                          const std::string& nrf_base,
+                                          std::atomic<bool>& stop_requested) {
     while (!stop_requested.load()) {
         auto token = oauth.get_bearer_token();
         if (!token.has_value()) {
@@ -415,7 +420,8 @@ std::optional<std::string> discover_upf_ipv4(sbi_core::http2::Client& http_clien
             const auto body = json::parse(resp->body);
             for (const auto& instance : body.at("nfInstances")) {
                 if (instance.contains("ipv4Addresses") && !instance.at("ipv4Addresses").empty()) {
-                    return instance.at("ipv4Addresses")[0].get<std::string>();
+                    return DiscoveredUpf{instance.at("ipv4Addresses")[0].get<std::string>(),
+                                         instance.at("nfInstanceId").get<std::string>()};
                 }
             }
         } catch (const json::exception& e) {
@@ -440,6 +446,29 @@ constexpr std::array<std::uint8_t, 4> kSmfNodeIpv4{127, 0, 0, 1};
 std::string smf_node_address() {
     return std::to_string(kSmfNodeIpv4[0]) + "." + std::to_string(kSmfNodeIpv4[1]) + "." +
            std::to_string(kSmfNodeIpv4[2]) + "." + std::to_string(kSmfNodeIpv4[3]);
+}
+
+// ADR-0851: the NF instance ID of the UPF this SMF uses, the uPFID of TS 32.291's
+// MultipleUnitUsage. One per process, because this SMF has one UPF.
+class ServingUpfId {
+public:
+    void set(std::string id) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        id_ = std::move(id);
+    }
+    std::optional<std::string> get() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return id_;
+    }
+
+private:
+    std::mutex mutex_;
+    std::optional<std::string> id_;
+};
+
+ServingUpfId& serving_upf_id() {
+    static ServingUpfId id;
+    return id;
 }
 
 // Thread-safe holder for the UPF endpoint learned via run_pfcp_lifecycle's real Nnrf_NFDiscovery +
@@ -597,12 +626,13 @@ void run_pfcp_lifecycle(const std::string& smf_instance_id,
     sbi_core::OAuth2Client oauth(
         http_client, nrf_base + "/oauth2/token", smf_instance_id, "nnrf-disc", "NRF");
 
-    const auto upf_ip = discover_upf_ipv4(http_client, oauth, nrf_base, stop_requested);
-    if (!upf_ip.has_value()) {
+    const auto upf = discover_upf(http_client, oauth, nrf_base, stop_requested);
+    if (!upf.has_value()) {
         spdlog::info("smf: PFCP lifecycle stopping before UPF discovery ever succeeded (SIGTERM)");
         return;
     }
-    spdlog::info("smf: discovered UPF at {} via Nnrf_NFDiscovery", *upf_ip);
+    const auto* const upf_ip = &upf->ipv4;
+    spdlog::info("smf: discovered UPF {} at {} via Nnrf_NFDiscovery", upf->nf_instance_id, *upf_ip);
 
     const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(*upf_ip),
                                                       g_upf_pfcp_port);
@@ -645,6 +675,7 @@ void run_pfcp_lifecycle(const std::string& smf_instance_id,
 
         if (cause.has_value() && *cause == pfcp_core::Cause::RequestAccepted) {
             spdlog::info("smf: PFCP Sx Association established with UPF at {}", *upf_ip);
+            serving_upf_id().set(upf->nf_instance_id);
             upf_endpoint_store.set(*upf_ip);
             return;
         }
@@ -1457,6 +1488,7 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
     // rather than SMF requesting a specific amount (see nfs/chf/src/main.cpp's own comment).
     sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
     unit_usage.ratingGroup = kDefaultRatingGroup;
+    unit_usage.uPFID = serving_upf_id().get(); // ADR-0851
     chf_req.multipleUnitUsage =
         std::vector<sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging>{unit_usage};
     // ADR-0745: one MultipleUnitUsage (a units request) per further rating group, e.g. voice.
@@ -1466,6 +1498,7 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
         }
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging extra{};
         extra.ratingGroup = rating_group;
+        extra.uPFID = serving_upf_id().get();
         chf_req.multipleUnitUsage->push_back(extra);
     }
 
@@ -1625,6 +1658,7 @@ bool perform_n40_charging_data_release(
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
         unit_usage.ratingGroup = final_usage.rating_group.value_or(
             rg != urr_rating_groups.end() ? rg->second : kDefaultRatingGroup);
+        unit_usage.uPFID = serving_upf_id().get();
         unit_usage.usedUnitContainer =
             std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used_unit};
         if (!chf_req.multipleUnitUsage.has_value()) {
@@ -1721,6 +1755,7 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
 
     sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
     unit_usage.ratingGroup = rating_group;
+    unit_usage.uPFID = serving_upf_id().get();
     if (used_total_volume_octets.has_value()) {
         sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used_unit{};
         used_unit.localSequenceNumber = local_sequence_number;
@@ -3289,6 +3324,15 @@ int main() {
         nf_config::require<std::uint16_t>(config, "upf_pfcp_port", "SMF_UPF_PFCP_PORT");
     const auto metrics_bind_address =
         nf_config::require<std::string>(config, "metrics_bind_address");
+    // ADR-0851: the home networks subscribers are recognised by, own and roaming partners'.
+    const auto home_plmns =
+        nf_config::optional<json>(config, "home_plmns", "SMF_HOME_PLMNS").value_or(json::array());
+    for (const auto& plmn : home_plmns) {
+        if (!plmn.is_object() || !plmn.contains("mcc") || !plmn.at("mcc").is_string() ||
+            !plmn.contains("mnc") || !plmn.at("mnc").is_string()) {
+            nf_config::fatal("smf: home_plmns needs entries with mcc and mnc");
+        }
+    }
     const auto sbi_bind_address = nf_config::require<std::string>(config, "sbi_bind_address");
     const auto nrf_base_url =
         nf_config::require<std::string>(config, "nrf_base_url", "SMF_NRF_BASE_URL");
@@ -4336,6 +4380,7 @@ int main() {
     const auto create_sm_context_inner =
 
         [&sm_contexts,
+         &home_plmns,
          &ue_ip_pool,
          &pcscf,
          &create_counter,
@@ -4654,23 +4699,36 @@ int main() {
             // ReleaseSMContext can tear the association down again. `supi` is stored here too
             // (ADR-0046) so ReleaseSMContext can populate Nchf_ConvergedCharging_Release's
             // subscriberIdentifier without re-deriving it from anywhere else.
-            sm_contexts.update(sm_context_ref,
-                               json{{"smPolicyId", sm_policy_id},
+            // What N40 says about the session (ADR-0753, ADR-0851); the SM context keeps it for the
+            // later requests.
+            json charging_context{
+                {"pduSessionId", *body->pduSessionId},
+                {"dnn", *body->dnn},
+                // ADR-0660: the N2 SM information of a later
+                // downlink-data N1N2MessageTransfer names the S-NSSAI.
+                {"sNssai", json(*body->sNssai)},
+                {"servingNetwork",
+                 json{{"mcc", body->servingNetwork.mcc}, {"mnc", body->servingNetwork.mnc}}}};
+            if (body->ratType.has_value()) {
+                charging_context["ratType"] = json(*body->ratType);
+            }
+            if (auto home = smf::home_plmn_of(*body->supi, home_plmns); home.has_value()) {
+                charging_context["hPlmnId"] = std::move(*home);
+            }
+            json new_context = json{{"smPolicyId", sm_policy_id},
                                     {"policy", json(decision)},
                                     {"supi", *body->supi},
                                     // ADR-0523: what a network-requested release needs -- the
-                                    // PDU session ID for the N1 command and N1N2MessageTransfer,
-                                    // and the AMF's callback for SMContextStatusNotify (step 11).
-                                    {"pduSessionId", *body->pduSessionId},
+                                    // PDU session ID (in charging_context) for the N1 command and
+                                    // N1N2MessageTransfer, and the AMF's callback for
+                                    // SMContextStatusNotify (step 11).
                                     // ADR-0525: released at PDU session release (step 2).
                                     {"ueIpv4", ue_ipv4_text},
                                     // ADR-0655: the /64, released with the session too.
                                     {"ueIpv6Prefix", ue_ipv6_prefix_text},
-                                    {"dnn", *body->dnn},
-                                    // ADR-0660: the N2 SM information of a later
-                                    // downlink-data N1N2MessageTransfer names the S-NSSAI.
-                                    {"sNssai", json(*body->sNssai)},
-                                    {"smContextStatusUri", body->smContextStatusUri}});
+                                    {"smContextStatusUri", body->smContextStatusUri}};
+            new_context.update(charging_context);
+            sm_contexts.update(sm_context_ref, new_context);
             pcf_sm_policy_create_counter->Add(1);
 
             // N40, ADR-0044/ADR-0046/ADR-0050: real Nchf_ConvergedCharging_Create, moved ahead of
@@ -4706,10 +4764,6 @@ int main() {
             std::map<std::int64_t, std::uint32_t> granted_time_by_rg; // ADR-0806
             std::string charging_data_ref;
             bool blocked_at_create = false; // ADR-0830
-            // ADR-0753: the same fields the SM context stores above.
-            const json charging_context{{"pduSessionId", *body->pduSessionId},
-                                        {"dnn", *body->dnn},
-                                        {"sNssai", json(*body->sNssai)}};
             if (const auto charging_result =
                     perform_n40_charging_data_create(chf_client,
                                                      chf_oauth,

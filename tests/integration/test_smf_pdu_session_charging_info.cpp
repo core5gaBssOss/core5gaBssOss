@@ -104,3 +104,34 @@ TEST(SmfPduSessionChargingInfo, NothingIsInventedWhenTheContextLacksTheRequiredF
     no_id.erase("pduSessionId");
     EXPECT_FALSE(smf::pdu_session_charging_information_from(no_id).has_value());
 }
+
+// ADR-0851
+TEST(SmfPduSessionChargingInfo, TheNetworksAndTheRadioAreSentWhenKnownAndLeftOutWhenNot) {
+    auto context = sm_context("internet");
+    const auto without = charging_request_on_the_wire(context)
+                             .at("pDUSessionChargingInformation")
+                             .at("pduSessionInformation");
+    for (const char* name : {"servingCNPlmnId", "hPlmnId", "ratType"}) {
+        EXPECT_FALSE(without.contains(name)) << name;
+    }
+    context["servingNetwork"] = {{"mcc", "001"}, {"mnc", "01"}};
+    context["hPlmnId"] = {{"mcc", "999"}, {"mnc", "70"}};
+    context["ratType"] = "NR";
+    const auto pdu = charging_request_on_the_wire(context)
+                         .at("pDUSessionChargingInformation")
+                         .at("pduSessionInformation");
+    EXPECT_EQ(pdu.at("servingCNPlmnId"), context["servingNetwork"]);
+    EXPECT_EQ(pdu.at("hPlmnId"), context["hPlmnId"]);
+    EXPECT_EQ(pdu.at("ratType"), "NR");
+}
+
+TEST(SmfPduSessionChargingInfo, TheHomeNetworkIsTheLongestConfiguredMatchOrUnknown) {
+    const json plmns = json::array({{{"mcc", "310"}, {"mnc", "26"}},
+                                    {{"mcc", "310"}, {"mnc", "260"}},
+                                    {{"mcc", "999"}, {"mnc", "70"}}});
+    EXPECT_EQ(smf::home_plmn_of("imsi-310260123456789", plmns), plmns[1]);
+    EXPECT_EQ(smf::home_plmn_of("imsi-310261234567890", plmns), plmns[0]);
+    EXPECT_FALSE(smf::home_plmn_of("imsi-001010000000001", plmns).has_value());
+    EXPECT_FALSE(smf::home_plmn_of("nai-user@example.com", plmns).has_value());
+    EXPECT_FALSE(smf::home_plmn_of("imsi-999700000000001", json::array()).has_value());
+}

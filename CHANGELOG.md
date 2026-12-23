@@ -14,19 +14,23 @@ A minor release on v0.3.3, targeting 3GPP Release 19 (5G-Advanced). Phones regis
 and call each other through the P-CSCF, I-CSCF and S-CSCF with a voice QoS flow per call, and calls
 are charged per minute, on Nchf and on Diameter Ro. SMS goes from phone to phone through the new
 SMSC and is charged on N46. The UPF holds a session to its speed in both directions, so spending
-limits (N28) throttle downloads too. 32 of the 84 reference points from N0 to N100 are built on both
-sides, and 30 of those can be configured at each node from the operator screens. Postpaid bills now
+limits (N28) throttle downloads too, in steps of 100, 10 and 1 Mbps. Each customer can be charged for
+the product they bought, and 2G/3G calls reach the bill. 32 of the 84 reference points from N0 to N100 are built on both
+sides, and all of those can be configured at each node from the operator screens. Postpaid bills now
 ask for what was used, not for what was reserved.
 
 **Before upgrading:** use this release's configuration files; the CHF and the SMSF need new
-settings. SMS charging is on by default: without a reachable CHF, SMS are refused unless
+settings. Prices per customer are off until `customer_products` is enabled in the CHF's configuration.
+Customers onboarded before this version can use SMS once their network data is written again.
+SMS charging is on by default: without a reachable CHF, SMS are refused unless
 `sms_charging.enabled` is false in the SMSF's configuration. CDRs written by earlier versions keep
 the reserved amount.
 
 **Not qualified yet.** This version is published before its end-to-end run (100,000 subscribers,
 30 million CDRs) has started; the v0.3.3 run is still going. IMS calls and SMS are tested with
-simulated phones, not with real ones, and neither they nor throttling have been tested at load. 4G, 3G and 2G voice, SMS over IMS and roaming SMS charging are not ready for
-that run. The results are added here and in the README when it ends.
+simulated phones, not with real ones, and neither they nor throttling have been tested at load. The run is to
+test 4G, 3G and 2G at the charging and signalling interfaces only, not with radio. SMS over IMS and roaming SMS charging are
+not built. The results are added here and in the README when it ends.
 
 ### Added
 
@@ -146,6 +150,12 @@ that run. The results are added here and in the README when it ends.
 
 ### Fixed
 
+- **Throttled bundles with three speeds** ([ADR-0855](docs/decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md)). Customers of such a bundle go to 100, 10 and 1 Mbps as their monthly spending rises.
+- **SMS for customers created through an order** ([ADR-0852](docs/decisions/ADR-0852-customer-onboarding-stores-the-sms-subscription.md)). Onboarding now stores the SMS subscription; before, only the test subscribers had one.
+- **2G/3G calls charged over CAP reach the bill**, and bill lines show the rating group, the volume and roaming ([ADR-0853](docs/decisions/ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md)).
+- **N6 and the HSS on the operator screens** ([ADR-0854](docs/decisions/ADR-0854-n6-and-the-hss-on-the-operator-screens.md)). SIM keys stay masked, and saving keeps each subscriber's own key.
+- **SMF: roaming-, radio- and UPF-specific prices work with real sessions** ([ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)). The SMF now tells the CHF the serving and home network, the radio type and the UPF of a session. The new `home_plmns` setting lists the operator's own network and its roaming partners.
+- **CHF: each customer pays for the product they bought** ([ADR-0850](docs/decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md)). The CHF charged everybody from the first matching price of the catalogue. With `customer_products.enabled` it uses the customer's own products, then the operator's standard tariff, and a postpaid customer no longer needs a balance. Off by default.
 - **CHF: a postpaid bill asks for what was used, not for what was reserved** ([ADR-0849](docs/decisions/ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md)). The final CDR of a data or voice session carried the whole reservation and no currency; it now carries the amount settled against the balance and its currency, on Nchf and on Diameter Gy/Ro. A session that cost nothing makes no bill line. Records written before this are not corrected.
 - **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
   TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload

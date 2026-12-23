@@ -660,6 +660,15 @@ load_subscribers(pqxx::work& txn, const std::string& where_sql, const pqxx::para
             v.msisdn = r["resource_value"].as<std::string>();
         }
     }
+    for (auto r : txn.exec("SELECT subscriber_id, product_offering_id FROM "
+                           "subscriber_mgmt.product_subscription WHERE status = 'active' AND "
+                           "start_date <= now() AND (end_date IS NULL OR end_date > now()) AND "
+                           "subscriber_id IN (SELECT s.id FROM subscriber_mgmt.subscriber s " +
+                               where_sql + ") ORDER BY start_date, id",
+                           params)) {
+        out[idx.at(r["subscriber_id"].as<std::string>())].productOfferingIds.push_back(
+            r["product_offering_id"].as<std::string>());
+    }
     return out;
 }
 
@@ -1136,6 +1145,10 @@ void to_json(nlohmann::json& j, const Subscriber& v) {
     put_optional(j, "chargingMode", v.chargingMode);
     put_optional(j, "billCycleDay", v.billCycleDay);
     j["servicePreferences"] = v.servicePreferences;
+    j["productSubscriptions"] = nlohmann::json::array();
+    for (const auto& id : v.productOfferingIds) {
+        j["productSubscriptions"].push_back({{"productOfferingId", id}});
+    }
 }
 
 void from_json(const nlohmann::json& j, Subscriber& v) {

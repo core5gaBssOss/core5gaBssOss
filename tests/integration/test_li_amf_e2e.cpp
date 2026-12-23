@@ -25,6 +25,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <condition_variable>
@@ -228,6 +229,9 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls) {
             10s,
             50ms);
         ASSERT_TRUE(reachable) << "NF never became reachable: " << url;
+    }
+    if (std::ranges::find(urls, kAusfProbe) != urls.end()) { // a UE registers through the AMF
+        ASSERT_TRUE(nf_test::wait_amf_registered()) << "the AMF never registered at the NRF";
     }
 }
 

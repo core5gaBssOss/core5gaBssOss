@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <fstream>
 
 #include "bff.hpp"
@@ -224,6 +225,37 @@ TEST(NfConfig, KeysInsideListsAreMaskedAndLiSettingsAreLocked) {
     EXPECT_EQ(NfConfigManager::locked_changes(*smf_schema, changed, *smf).size(), 1u);
     changed.erase("li_poi"); // leaving it out is a change too
     EXPECT_EQ(NfConfigManager::locked_changes(*smf_schema, changed, *smf).size(), 1u);
+}
+
+// ADR-0854: a masked key in a list belongs to the entry with the same identity, wherever it moved.
+TEST(NfConfig, AMaskedSimKeyIsKeptForItsOwnSubscriberOnly) {
+    const auto schema = load("hss");
+    const std::string k1(32, '1');
+    const std::string k2(32, '2');
+    const auto subscriber = [](const char* imsi, const std::string& k) {
+        return json{{"imsi", imsi}, {"k", k}, {"op", k}, {"amf", "b9b9"}, {"sqn", "000000000000"}};
+    };
+    const json current = {{"subscribers",
+                           json::array({subscriber("999700000000101", k1),
+                                        subscriber("999700000000102", k2)})}};
+    auto proposed = NfConfigManager::mask(schema, current);
+    std::swap(proposed["subscribers"][0], proposed["subscribers"][1]);
+    proposed["subscribers"].push_back(subscriber("999700000000103", kCredentialMask));
+    const auto merged = NfConfigManager::unmask_unchanged(schema, proposed, current);
+    EXPECT_EQ(merged["subscribers"][0]["k"], k2);
+    EXPECT_EQ(merged["subscribers"][1]["k"], k1);
+    // A new subscriber has no stored key: refused, not written as a mask.
+    EXPECT_EQ(merged["subscribers"][2]["k"], kCredentialMask);
+    const auto masked_errors = [&](const json& doc) {
+        const auto errors = NfConfigManager::validate(schema, doc);
+        return std::count_if(errors.begin(), errors.end(), [](const std::string& e) {
+            return e.find("masked value") != std::string::npos;
+        });
+    };
+    EXPECT_EQ(masked_errors(merged), 2); // k and op
+    auto without = merged;
+    without["subscribers"].erase(2);
+    EXPECT_EQ(masked_errors(without), 0);
 }
 
 TEST(NfConfig, CredentialsAreMaskedAndMaskMeansUnchanged) {

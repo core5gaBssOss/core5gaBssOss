@@ -493,3 +493,9 @@ Update 2026-12-22: ADR-0848 (SMS, step 5, N46): the SMSF charges each SMS at the
 Update 2026-12-23: ADR-0849: the final CDR and the postpaid bill carry what a session cost, not what was reserved for it. The records of the v0.3.3 TESTMASTER run predate this. The user asked on 2026-12-23 for the next release as soon as possible.
 
 Update 2026-12-23: the user decided to release v0.4.0 now, with ADR-0849, and to publish it before its qualification run (100,000 subscribers, 30 million CDRs, ADR-0836) finishes. v0.4.0 therefore also carries the voice and SMS work; the operability items not done yet move to a later release.
+
+Update 2026-12-23: ADR-0850: the CHF rates each customer from the products they bought and bills postpaid customers without a balance. The user decided on 2026-12-23 that v0.4.0 waits for this and for as many other fixes as possible, and is then the release that the 100,000-subscriber, 30M-CDR run tests.
+
+Update 2026-12-23: ADR-0851: the SMF tells the CHF the serving and home network, the radio type and the UPF of a session.
+
+Update 2026-12-23: ADR-0852 to ADR-0855: onboarding stores the SMS subscription, the final CDR carries its details, N6 and the HSS are on the operator screens, and throttled bundles have three speeds.

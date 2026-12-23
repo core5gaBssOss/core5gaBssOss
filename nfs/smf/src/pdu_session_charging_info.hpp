@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <optional>
+#include <string>
 
 #include "TS26510_CommonData_grp.hpp"
 
@@ -17,9 +18,17 @@ namespace smf {
 // `required` properties of PDUSessionInformation in TS32291_Nchf_ConvergedCharging.yaml) and
 // networkSlicingInfo.sNSSAI (TS 32.255: "Network Slice Instance Identifier", OM; its S-NSSAI, M).
 // std::nullopt when the context lacks pduSessionId or dnn: no value is invented for either.
+// ADR-0851: servingCNPlmnId (the AMF's servingNetwork), hPlmnId and ratType, each when the context
+// holds it, so roaming- and RAT-scoped prices can match.
 // Not filled (the SMF holds no value for them): chargingId / sMFchargingId, userInformation,
-// userLocationinfo, uetimeZone, pduType, pduAddress, ratType, servingNetworkFunctionID.
+// userLocationinfo, uetimeZone, pduType, pduAddress, servingNetworkFunctionID.
 std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging>
 pdu_session_charging_information_from(const nlohmann::json& sm_context);
+
+// ADR-0851: the subscriber's home network: the longest of `home_plmns` (PlmnId objects) that starts
+// the IMSI. std::nullopt when none does: a SUPI alone does not say how long its MNC is
+// (TS 23.003 2.2), so an unknown home network stays unknown.
+std::optional<nlohmann::json> home_plmn_of(const std::string& supi,
+                                           const nlohmann::json& home_plmns);
 
 } // namespace smf

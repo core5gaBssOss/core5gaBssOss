@@ -106,6 +106,29 @@
     "usage_inactivity_detection_time_s": {
       "type": "integer"
     },
+    "home_plmns": {
+      "type": "array",
+      "title": "Home networks subscribers are recognised by (own and roaming partners')",
+      "items": {
+        "type": "object",
+        "properties": {
+          "mcc": {
+            "type": "string",
+            "pattern": "^\\d{3}$"
+          },
+          "mnc": {
+            "type": "string",
+            "pattern": "^\\d{2,3}$"
+          }
+        },
+        "required": [
+          "mcc",
+          "mnc"
+        ],
+        "x-yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
+      },
+      "x-parsed-by": "nfs/smf/src/main.cpp"
+    },
     "ue_ipv4_pools": {
       "type": "object",
       "additionalProperties": {

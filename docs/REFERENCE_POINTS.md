@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-30 of the 32 built points are ready.
+32 of the 32 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N3 | UPF: `advertised_ipv4` | ✅ Ready |  |
 | N4 | SMF: `upf_pfcp_port`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode` | ✅ Ready |  |
 | N5 | PCF: `media_component_policies`; NEF: `pcf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
-| N6 | UPF: none | 🕒 Partly | UPF has no setting for it |
+| N6 | UPF: `n6` | ✅ Ready |  |
 | N7 | SMF: `pcf_base_url`; PCF: `dnn_policy_decisions` | ✅ Ready |  |
 | N11 | AMF: `smf_base_url`; SMF: `amf_base_url`, `ue_ipv4_pools`, `pcscf` | ✅ Ready |  |
 | N12 | AMF: `ausf_base_url`; AUSF: `port`, `advertised_ipv4` | ✅ Ready |  |
@@ -131,7 +131,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
 | N61 | AUSF: `akma`; AANF: `kaf_lifetime_seconds` | ✅ Ready |  |
 | N63 | NEF: `aanf_base_url`; AANF: `allowed_af_fqdns`, `gpsi_af_fqdns`, `supi_to_af_without_token`, `deny_roaming_ues` | ✅ Ready |  |
-| N70 | ICSCF: `hss_base_url`, `scscfs`; SCSCF: `hss_base_url`, `server_name`; HSS: `ims_subscriptions`, `subscribers` | 🕒 Partly | HSS is read-only; HSS ims_subscriptions has no full data model; HSS subscribers has no full data model |
+| N70 | ICSCF: `hss_base_url`, `scscfs`; SCSCF: `hss_base_url`, `server_name`; HSS: `ims_subscriptions`, `subscribers` | ✅ Ready |  |
 | N80 | AMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N81 | SMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N84 | TSCTSF: `bsf_base_url`; PCF: `media_component_policies` | ✅ Ready |  |

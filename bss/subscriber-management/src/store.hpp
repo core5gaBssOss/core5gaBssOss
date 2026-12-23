@@ -108,6 +108,8 @@ struct Subscriber {
     std::optional<std::string> chargingMode; // "PREPAID" | "POSTPAID"
     std::optional<int> billCycleDay;         // 1-28
     nlohmann::json servicePreferences = nlohmann::json::object();
+    // ADR-0850, read only: the offerings of the products active now, oldest first.
+    std::vector<std::string> productOfferingIds;
 };
 
 void to_json(nlohmann::json& j, const Subscriber& v);
