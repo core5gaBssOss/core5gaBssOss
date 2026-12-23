@@ -38,8 +38,13 @@ def curl_tls():
             "--key", certs + "/hello-nf/key.pem"]
 
 
+def read_json(path):
+    with open(path) as f:
+        return json.load(f)
+
+
 def load_bundles(path):
-    doc = json.load(open(path))
+    doc = read_json(path)
     total = sum(b["share"] for b in doc["bundles"])
     if total != 100:
         raise SystemExit("bundles.json: the shares add up to %d, not 100" % total)
@@ -103,9 +108,9 @@ def settings(doc, ids, provisioning, chf):
 def cmd_settings(args):
     if os.path.realpath(args.config_dir) == os.path.realpath(ROOT + "/config"):
         raise SystemExit("--config-dir is the repository's own config; choose another folder")
-    provisioning, chf = settings(load_bundles(args.bundles), json.load(open(args.ids)),
-                                 json.load(open(ROOT + "/config/provisioning.json")),
-                                 json.load(open(ROOT + "/config/chf.json")))
+    provisioning, chf = settings(load_bundles(args.bundles), read_json(args.ids),
+                                 read_json(ROOT + "/config/provisioning.json"),
+                                 read_json(ROOT + "/config/chf.json"))
     os.makedirs(args.config_dir, exist_ok=True)
     for name, value in (("provisioning", provisioning), ("chf", chf)):
         with open("%s/%s.json" % (args.config_dir, name), "w") as f:
@@ -128,7 +133,7 @@ def quoted(text):
 
 
 def cmd_customers(args):
-    table, ids = bundle_table(load_bundles(args.bundles)), json.load(open(args.ids))
+    table, ids = bundle_table(load_bundles(args.bundles)), read_json(args.ids)
     sim = {"k": os.environ.get("SIM_K", ""), "opc": os.environ.get("SIM_OPC", "")}
     if not all(re.fullmatch("[0-9A-Fa-f]{32}", v) for v in sim.values()):
         raise SystemExit("SIM_K and SIM_OPC must each be 32 hex digits")

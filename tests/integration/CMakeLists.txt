@@ -1056,3 +1056,18 @@ target_compile_definitions(service_traffic_tests PRIVATE
     TRAFFIC_CONFIG="${CMAKE_SOURCE_DIR}/scripts/e2e-voice/service-traffic.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(service_traffic_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0857: the bundles and customers of the load run, through the real BSS and UDR.
+add_executable(seed_bundles_tests test_seed_bundles.cpp)
+target_link_libraries(seed_bundles_tests PRIVATE sbi_core libpqxx::pqxx GTest::gtest GTest::gtest_main)
+add_dependencies(seed_bundles_tests nrf udr product-catalog subscriber-management provisioning)
+target_compile_definitions(seed_bundles_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"
+    SUBSCRIBER_MANAGEMENT_PATH="$<TARGET_FILE:subscriber-management>"
+    PROVISIONING_PATH="$<TARGET_FILE:provisioning>"
+    SUBSCRIBERS_ROOT="/bss-api/subscriberManagement/v1"
+    SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(seed_bundles_tests PROPERTIES TIMEOUT 180)
