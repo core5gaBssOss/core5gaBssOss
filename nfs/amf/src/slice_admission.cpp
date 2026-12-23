@@ -1,0 +1,161 @@
+#include "slice_admission.hpp"
+
+#include <algorithm>
+#include <fmt/format.h>
+
+#include "pdu_session_resource_setup.hpp"
+#include "peer_uris.hpp"
+
+namespace amf {
+
+namespace {
+
+bool contains(const Nssai& nssai, const ngap::SNssaiBytes& slice) {
+    return std::find(nssai.begin(), nssai.end(), slice) != nssai.end();
+}
+
+void add(Nssai& nssai, const ngap::SNssaiBytes& slice, std::size_t limit) {
+    if (nssai.size() < limit && !contains(nssai, slice)) {
+        nssai.push_back(slice);
+    }
+}
+
+} // namespace
+
+SliceDecision decide_slices(const std::optional<Nssai>& requested,
+                            const SubscribedNssai& subscribed,
+                            const Nssai& supported) {
+    SliceDecision out;
+    for (const auto* part : {&subscribed.defaults, &subscribed.others}) {
+        for (const auto& slice : *part) {
+            if (!contains(supported, slice)) {
+                continue;
+            }
+            add(out.configured, slice, kMaxConfiguredNssai);
+            if (requested.has_value() && contains(*requested, slice)) {
+                add(out.allowed, slice, kMaxAllowedNssai);
+            }
+        }
+    }
+    if (requested.has_value()) {
+        for (const auto& slice : *requested) {
+            if (!contains(out.configured, slice)) {
+                add(out.rejected, slice, kMaxAllowedNssai);
+            }
+        }
+    }
+    if (out.allowed.empty()) {
+        for (const auto& slice : subscribed.defaults) {
+            if (contains(supported, slice)) {
+                add(out.allowed, slice, kMaxAllowedNssai);
+            }
+        }
+    }
+    if (requested.has_value() && out.rejected.empty()) {
+        out.configured.clear();
+    }
+    return out;
+}
+
+std::optional<ngap::SNssaiBytes> session_slice(const std::optional<ngap::SNssaiBytes>& requested,
+                                               const Nssai& allowed) {
+    if (!requested.has_value()) {
+        return allowed.empty() ? std::nullopt : std::optional(allowed.front());
+    }
+    return contains(allowed, *requested) ? requested : std::nullopt;
+}
+
+ngap::SNssaiBytes recorded_session_slice(const std::optional<nlohmann::json>& ue_context,
+                                         const std::string& psi,
+                                         const ngap::SNssaiBytes& fallback) {
+    if (!ue_context.has_value() || !ue_context->is_object()) {
+        return fallback;
+    }
+    const auto it = ue_context->find("smContextSnssais");
+    if (it == ue_context->end() || !it->is_object() || !it->contains(psi)) {
+        return fallback;
+    }
+    return slice_from_json(it->at(psi)).value_or(fallback);
+}
+
+nlohmann::json to_json(const ngap::SNssaiBytes& slice) {
+    nlohmann::json out{{"sst", slice.sst}};
+    if (slice.sd.has_value()) {
+        out["sd"] =
+            fmt::format("{:02x}{:02x}{:02x}", (*slice.sd)[0], (*slice.sd)[1], (*slice.sd)[2]);
+    }
+    return out;
+}
+
+std::optional<ngap::SNssaiBytes> slice_from_json(const nlohmann::json& snssai) {
+    if (!snssai.is_object() || !snssai.contains("sst") || !snssai.at("sst").is_number_unsigned() ||
+        snssai.at("sst").get<std::uint64_t>() > 255) {
+        return std::nullopt;
+    }
+    ngap::SNssaiBytes out;
+    out.sst = snssai.at("sst").get<std::uint8_t>();
+    if (snssai.contains("sd")) {
+        if (!snssai.at("sd").is_string()) {
+            return std::nullopt;
+        }
+        out.sd = ngap::parse_sd(snssai.at("sd").get<std::string>());
+        if (!out.sd.has_value()) {
+            return std::nullopt;
+        }
+    }
+    return out;
+}
+
+Nssai nssai_from_json(const nlohmann::json& list) {
+    Nssai out;
+    if (list.is_array()) {
+        for (const auto& item : list) {
+            if (const auto slice = slice_from_json(item)) {
+                out.push_back(*slice);
+            }
+        }
+    }
+    return out;
+}
+
+std::string to_string(const Nssai& nssai) {
+    auto list = nlohmann::json::array();
+    for (const auto& slice : nssai) {
+        list.push_back(to_json(slice));
+    }
+    return list.dump();
+}
+
+SliceSubscriptions::SliceSubscriptions(std::string udm_base,
+                                       const std::string& nrf_base,
+                                       const std::string& amf_instance_id,
+                                       sbi_core::http2::TlsConfig tls)
+    : udm_base_(std::move(udm_base)), client_(std::move(tls)),
+      oauth_(client_, nrf_base + "/oauth2/token", amf_instance_id, "nudm-sdm", "UDM") {}
+
+tl::expected<SubscribedNssai, std::string> SliceSubscriptions::get(const std::string& supi) {
+    const auto token = oauth_.get_bearer_token();
+    if (!token.has_value()) {
+        return tl::make_unexpected("no UDM token: " + token.error());
+    }
+    sbi_core::http2::ClientRequest req;
+    req.method = "GET";
+    req.url = peer_uris::udm_nssai(udm_base_, supi);
+    req.headers.emplace("authorization", "Bearer " + *token);
+    const auto resp = client_.send(req);
+    if (!resp.has_value()) {
+        return tl::make_unexpected(resp.error());
+    }
+    if (resp->status == 404) {
+        return SubscribedNssai{};
+    }
+    const auto body = nlohmann::json::parse(resp->body, nullptr, /*allow_exceptions=*/false);
+    if (resp->status != 200 || !body.is_object()) {
+        return tl::make_unexpected("UDM answered " + std::to_string(resp->status));
+    }
+    return SubscribedNssai{
+        .defaults = nssai_from_json(body.value("defaultSingleNssais", nlohmann::json::array())),
+        .others = nssai_from_json(body.value("singleNssais", nlohmann::json::array()))};
+}
+
+} // namespace amf

@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 33 |
-| ⚠️ One side only | 16 |
+| ✅ Both sides built | 34 |
+| ⚠️ One side only | 15 |
 | 🕒 Already in Pipeline | 35 |
 | Total | 84 |
 
@@ -20,7 +20,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N5 | AF / TSN AF ↔ PCF | Npcf_PolicyAuthorization | TS 29.514 | ✅ Both sides built | callers: NEF, TSCTSF and the P-CSCF (ADR-0838) |  |
 | N6 | UPF ↔ DN | IP / Ethernet / unstructured | TS 23.501 §5.8 | ✅ Both sides built | IP only |  |
 | N7 | SMF ↔ PCF | Npcf_SMPolicyControl | TS 29.512 | ✅ Both sides built |  |  |
-| N8 | AMF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ⚠️ One side only | the UDM serves it; the AMF never calls it | 7 (missing callers) |
+| N8 | AMF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | the AMF reads the subscribed slices at registration (SDM); it does not register itself at the UDM (UECM) yet |  |
 | N9 | UPF ↔ UPF | GTP-U / UDP | TS 29.281 | 🕒 Already in Pipeline | one UPF per session | 8 (the remaining reference points) |
 | N10 | SMF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ⚠️ One side only | the UDM serves it; the SMF never calls it | 7 (missing callers) |
 | N11 | AMF ↔ SMF | Nsmf_PDUSession / Namf_Communication | TS 29.502 / 29.518 | ✅ Both sides built |  |  |
@@ -102,17 +102,18 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-33 of the 33 built points are ready.
+34 of the 34 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
 | N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp` | ✅ Ready |  |
-| N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer` | ✅ Ready |  |
+| N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `supported_slices` | ✅ Ready |  |
 | N3 | UPF: `advertised_ipv4`, `n3_receive_buffer_kilobytes` | ✅ Ready |  |
 | N4 | SMF: `upf_pfcp_port`, `pfcp_bind_address`, `pfcp_bind_port`, `pfcp_advertised_ipv4`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode`, `dl_buffering` | ✅ Ready |  |
 | N5 | PCF: `media_component_policies`; NEF: `pcf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
 | N6 | UPF: `n6` | ✅ Ready |  |
 | N7 | SMF: `pcf_base_url`; PCF: `dnn_policy_decisions` | ✅ Ready |  |
+| N8 | AMF: `udm_base_url`, `slice_admission` | ✅ Ready |  |
 | N11 | AMF: `smf_base_url`, `smf_selection`; SMF: `amf_base_url`, `served_slices`, `ue_ipv4_pools`, `pcscf` | ✅ Ready |  |
 | N12 | AMF: `ausf_base_url`; AUSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N13 | AUSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |

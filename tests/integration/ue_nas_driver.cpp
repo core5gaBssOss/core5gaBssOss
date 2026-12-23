@@ -300,10 +300,19 @@ bool security_mode_command_is_valid(const NasKeys& keys,
            std::vector<std::uint8_t>(nas_pdu.begin() + 13, nas_pdu.end()) == ue_security_capability;
 }
 
-std::vector<std::uint8_t> build_security_mode_complete(const NasKeys& keys,
-                                                       std::uint32_t uplink_count) {
-    const std::vector<std::uint8_t> inner_plain{
+std::vector<std::uint8_t>
+build_security_mode_complete(const NasKeys& keys,
+                             std::uint32_t uplink_count,
+                             const std::vector<std::uint8_t>& registration_request) {
+    std::vector<std::uint8_t> inner_plain{
         kEpdMobilityManagement, kSecurityHeaderNotProtected, kMessageTypeSecurityModeComplete};
+    if (!registration_request.empty()) {
+        inner_plain.push_back(0x71);
+        inner_plain.push_back(static_cast<std::uint8_t>(registration_request.size() >> 8));
+        inner_plain.push_back(static_cast<std::uint8_t>(registration_request.size() & 0xFF));
+        inner_plain.insert(
+            inner_plain.end(), registration_request.begin(), registration_request.end());
+    }
     // Security header type 0x04: this is the first message under a security context AMF has only
     // just commanded, so it is the "with new security context" variant. Every later uplink message
     // uses 0x02.

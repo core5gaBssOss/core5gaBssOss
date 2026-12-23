@@ -421,6 +421,28 @@
      "nrf"
     ]
    }
+  },
+  "slice_admission": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "Slices a phone may use: those of its subscription, or all that are served",
+    "enum": [
+     "subscription",
+     "all"
+    ]
+   }
+  },
+  "supported_slices": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices this AMF serves (told to every gNB)",
+    "minItems": 1,
+    "items": {
+     "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+    }
+   }
   }
  },
  "nsacf": {

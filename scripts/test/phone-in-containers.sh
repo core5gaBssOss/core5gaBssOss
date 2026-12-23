@@ -103,6 +103,7 @@ start_nf() { # name, directory
         -e SMF_CONFIG_FILE=/out/smf.json -e CHF_CONFIG_FILE=/out/chf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" "$id-core" \
         sh -c "exec '$build/${2:-nfs}/$1/$1' > /out/$1.log 2>&1"
 }
+if declare -F change_configs >/dev/null; then change_configs; fi # the caller may edit $out/*.json, gnb.yaml, ue.yaml
 start_nf nrf; wait_for 20 "$out/nrf.log" 'starting'
 if [ "$charging" = 1 ]; then
     cdrs() { docker exec "$doris" mysql -h 127.0.0.1 -P 9030 -u root -N -B -e "$1"; }

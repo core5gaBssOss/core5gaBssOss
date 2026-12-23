@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "aka_crypto/kdf.hpp"
+#include "nssai.hpp"
 
 // Minimal NAS-5GS (TS 24.501) codec -- Stage 2+ of docs/DECISIONS.md's staged NGAP/NAS plan.
 // Hand-rolled: NAS-5GS is TLV-encoded, not ASN.1, so no codegen tool applies the way NGAP's PER
@@ -100,6 +101,7 @@ struct GutiRegistrationRequestInfo {
     std::optional<std::uint16_t> uplink_data_status; // TS 24.501 9.11.3.57, IEI 0x40
     std::optional<std::uint16_t> pdu_session_status; // TS 24.501 9.11.3.44, IEI 0x50
     std::vector<std::uint8_t> ue_security_capability;
+    std::optional<Nssai> requested_nssai; // TS 24.501 9.11.3.37, IEI 0x2F
     bool nas_message_container_present = false;
 };
 
@@ -133,6 +135,10 @@ struct RegistrationAcceptExtras {
     // PDU session reactivation result, IEI 0x26 (9.11.3.42): bit PSI(N)=1 means the UE asked for
     // the user plane of PDU session N in its Uplink data status and it was not re-established.
     std::optional<std::uint16_t> pdu_session_reactivation_result;
+    // ADR-0871: IEI 0x15, 0x11 and 0x31 (9.11.3.37, 9.11.3.46). An empty one is left out.
+    Nssai allowed_nssai;
+    Nssai rejected_nssai;
+    Nssai configured_nssai;
 };
 
 // ngksi: 0-6, a fresh key set identifier this AMF is allocating for this authentication run (no
@@ -213,6 +219,9 @@ struct SecurityModeCompleteOutcome {
     // ADR-0749: the uplink NAS COUNT estimated from the message's sequence number (TS 24.501
     // 4.4.3.1); after a valid MAC the caller stores uplink_count + 1 as its next expected COUNT.
     std::uint32_t uplink_count = 0;
+    // ADR-0871: the requested NSSAI of the whole REGISTRATION REQUEST in the NAS message container.
+    // It is no cleartext IE (TS 24.501 4.4.6), so a UE without a security context sends it here.
+    std::optional<Nssai> requested_nssai;
 };
 
 // Verifies MAC (128-NIA2) and deciphers (128-NEA2) a NAS-PDU carried in UplinkNASTransport,
@@ -277,12 +286,15 @@ std::vector<std::uint8_t> encode_registration_reject_plain(std::uint8_t mm_cause
 // simulators/ransim/vendor/UERANSIM/src/lib/nas/enums.hpp's EMmCause, the same real source this
 // file's other cause values cite.
 //
+// rejected_nssai: IEI 0x69, with cause #62 "No network slices available" (5.5.1.2.5, ADR-0871).
+//
 // downlink_count: 1 -- it replaces RegistrationAccept, which is this association's second secured
 // downlink message (SecurityModeCommand was 0). A rejected UE never receives both.
 std::vector<std::uint8_t> encode_registration_reject(const aka_crypto::NasIntKey& knas_int,
                                                      const aka_crypto::NasEncKey& knas_enc,
                                                      std::uint32_t downlink_count,
-                                                     std::uint8_t mm_cause);
+                                                     std::uint8_t mm_cause,
+                                                     const Nssai& rejected_nssai = {});
 
 struct RegistrationCompleteOutcome {
     // Same split as SecurityModeCompleteOutcome::mac_valid -- see that struct's own comment.

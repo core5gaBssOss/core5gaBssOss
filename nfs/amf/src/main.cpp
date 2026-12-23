@@ -378,6 +378,32 @@ int main() {
         return 1;
     }
 
+    // ADR-0871: the slices this AMF serves, and who may use them (TS 23.501 5.15.5.2.1).
+    peers.supported_slices = amf::nssai_from_json(
+        config.value("supported_slices", json::array({json{{"sst", 1}, {"sd", "000001"}}})));
+    if (peers.supported_slices.empty()) {
+        spdlog::critical("amf: supported_slices names no valid S-NSSAI");
+        return 1;
+    }
+    const auto slice_admission =
+        nf_config::optional<std::string>(config, "slice_admission", "AMF_SLICE_ADMISSION")
+            .value_or("subscription");
+    if (slice_admission == "subscription") {
+        peers.slice_subscriptions = std::make_shared<amf::SliceSubscriptions>(
+            nf_config::require<std::string>(config, "udm_base_url", "AMF_UDM_BASE_URL"),
+            nrf_base,
+            amf_instance_id,
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/amf/cert.pem",
+                .key_path = CERTS_DIR "/amf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
+    } else if (slice_admission != "all") {
+        spdlog::critical("amf: slice_admission must be \"subscription\" or \"all\", got \"{}\"",
+                         slice_admission);
+        return 1;
+    }
+
     sbi_core::http2::TlsConfig server_tls{
         .cert_path = CERTS_DIR "/amf/cert.pem",
         .key_path = CERTS_DIR "/amf/key.pem",

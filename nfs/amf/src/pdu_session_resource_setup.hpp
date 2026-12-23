@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "nssai.hpp"
+
 // ADR-0643: NGAP PDU Session Resource Setup (TS 38.413 V19.4.0 8.2.1, procedure code 29), the N2
 // PDU Session Request / Response of TS 23.502 V19.9.0 4.3.2.2.1 steps 12 and 14. The AMF relays
 // the SMF's transfers byte for byte in both directions (TS 38.413 9.3.4.1: "This IE is transparent
@@ -17,11 +19,6 @@ namespace amf::ngap {
 // AMF does not read the subscribed UE-AMBR from the UDM's Access and Mobility Subscription Data.
 inline constexpr unsigned long kLabUeAmbrDlBitsPerSecond = 1000000000UL;
 inline constexpr unsigned long kLabUeAmbrUlBitsPerSecond = 500000000UL;
-
-struct SNssaiBytes {
-    std::uint8_t sst = 0;
-    std::optional<std::array<std::uint8_t, 3>> sd;
-};
 
 // Parses an SBI Snssai's `sd` (TS 29.571: 6 hexadecimal characters) into 3 octets.
 std::optional<std::array<std::uint8_t, 3>> parse_sd(const std::string& sd);

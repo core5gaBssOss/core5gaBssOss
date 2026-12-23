@@ -1040,3 +1040,44 @@ TEST(NasCodecRegistrationUpdate, PlainRegistrationRejectCarriesTheCause) {
     EXPECT_EQ(amf::nas::encode_registration_reject_plain(0x09),
               (std::vector<std::uint8_t>{0x7e, 0x00, 0x44, 0x09}));
 }
+
+// ADR-0871: the requested NSSAI arrives in the SECURITY MODE COMPLETE's NAS message container (TS
+// 24.501 4.4.6) in each length of 9.11.2.8, and a malformed one counts as none.
+TEST(NasCodec, SecurityModeCompleteCarriesTheRequestedNssai) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x31);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x32);
+    const auto requested = [&](const std::vector<std::uint8_t>& nssai) {
+        std::vector<std::uint8_t> request{0x7E, 0x00, 0x41, 0x71, 0x00, 0x02, 0x01, 0x02};
+        request.insert(request.end(), {0x10, 0x01, 0x00, 0x2F}); // 5GMM capability, then the IE
+        request.push_back(static_cast<std::uint8_t>(nssai.size()));
+        request.insert(request.end(), nssai.begin(), nssai.end());
+        // An IMEISV (0x77, TLV-E) first.
+        std::vector<std::uint8_t> inner{0x7E, 0x00, 0x5E, 0x77, 0x00, 0x01, 0xAA, 0x71, 0x00};
+        inner.push_back(static_cast<std::uint8_t>(request.size()));
+        inner.insert(inner.end(), request.begin(), request.end());
+        const auto ciphered = aka_crypto::nea2_apply(knas_enc, 0, 1, 0, inner);
+        std::vector<std::uint8_t> covered{0x00};
+        covered.insert(covered.end(), ciphered.begin(), ciphered.end());
+        const auto mac = aka_crypto::nas_mac(knas_int, 0, 1, 0, covered);
+        std::vector<std::uint8_t> pdu{0x7E, 0x04};
+        for (const int shift : {24, 16, 8, 0}) {
+            pdu.push_back(static_cast<std::uint8_t>(mac >> shift));
+        }
+        pdu.insert(pdu.end(), covered.begin(), covered.end());
+        const auto out = amf::nas::decode_security_mode_complete(knas_int, knas_enc, 0, pdu);
+        EXPECT_TRUE(out.has_value() && out->mac_valid);
+        return out->requested_nssai;
+    };
+    using Sd = std::array<std::uint8_t, 3>;
+    EXPECT_EQ(
+        requested({1, 1, 2, 2, 9, 4, 3, 0, 0, 1, 5, 4, 0, 0, 2, 9, 8, 5, 0, 0, 3, 9, 0, 0, 9}),
+        (amf::Nssai{{1, std::nullopt},
+                    {2, std::nullopt},
+                    {3, Sd{0, 0, 1}},
+                    {4, Sd{0, 0, 2}},
+                    {5, Sd{0, 0, 3}}}));
+    EXPECT_EQ(requested({3, 1, 0, 0}), std::nullopt);
+    EXPECT_EQ(requested({4, 1, 0}), std::nullopt);
+}

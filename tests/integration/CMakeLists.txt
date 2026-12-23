@@ -116,6 +116,7 @@ add_executable(integration_tests
     test_smf_n4_identity.cpp
     test_smf_voice_sdf_flow.cpp
     test_amf_ngap_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/smf_selection.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/nf_profile.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
     test_amf_pdu_session_resource_modify.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_modify.cpp
@@ -224,6 +225,8 @@ set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
 set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
+set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
+    COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
 # ADR-0745 phase 2: the AMF's PDU Session Resource Modify codec (nfs/amf/src/pdu_session_resource_modify.*).

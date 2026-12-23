@@ -757,7 +757,8 @@
   "ADR-0867-one-amount-for-a-session-on-the-balance-the-record-and-the.md",
   "ADR-0868-nrf-notifications-follow-the-subscription.md",
   "ADR-0869-smf-discovery-by-slice-dnn-and-tracking-area.md",
-  "ADR-0870-the-amf-chooses-the-smf-by-slice-and-data-network.md"
+  "ADR-0870-the-amf-chooses-the-smf-by-slice-and-data-network.md",
+  "ADR-0871-a-phone-registers-only-on-the-slices-of-its-subscription.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -44,7 +44,8 @@
      "ngap_bind_port",
      "amf_region_id",
      "amf_set_id",
-     "amf_pointer"
+     "amf_pointer",
+     "supported_slices"
     ]
    }
   },
@@ -187,9 +188,8 @@
    "between": "AMF ↔ UDM",
    "protocol": "Nudm_UECM / SDM",
    "spec": "TS 29.503",
-   "state": "one side",
-   "note": "the UDM serves it; the AMF never calls it",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "the AMF reads the subscribed slices at registration (SDM); it does not register itself at the UDM (UECM) yet",
    "evidence": [
     {
      "in": "nfs/udm/src",
@@ -198,14 +198,18 @@
     {
      "in": "nfs/udm/src",
      "pattern": "/nudm-sdm/v2"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "nudm-(uecm|sdm)"
+     "pattern": "/nudm-sdm/v2"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "udm_base_url",
+     "slice_admission"
+    ]
+   }
   },
   {
    "id": "N9",

@@ -18,6 +18,7 @@
 #include "li_location.hpp"
 #include "li_poi.hpp"
 #include "ngap_core/ngap_codec.hpp"
+#include "ngap_nssai.hpp"
 #include "paging.hpp"
 
 extern "C" {
@@ -88,15 +89,13 @@ namespace {
 // "locally-duplicated-constant convention". It now arrives in `peers`, loaded from
 // config/amf.json -- which is what this file's own comment said the real fix was.
 
-// This lab's fixed test PLMN/S-NSSAI, matching nfs/amf/src/ngap_task.cpp's own kMcc/kMnc/kSst/kSd
+// This lab's fixed test PLMN, matching nfs/amf/src/ngap_task.cpp's own kMcc/kMnc
 // exactly -- deliberately duplicated here (not shared via a common header) since these handlers
 // live in a separate translation unit for real, disclosed CI-memory reasons (see this file's own
 // .hpp header comment), matching this file's own established "locally duplicate small lab
 // constants across files" convention already used for e.g. kAusfBase/kPcfBase.
 constexpr const char* kMcc = "999";
 constexpr const char* kMnc = "70";
-constexpr std::uint8_t kSst = 1;
-constexpr std::uint32_t kSd = 1;
 
 OCTET_STRING_t make_octet_string(const std::uint8_t* data, std::size_t len) {
     OCTET_STRING_t s{};
@@ -616,7 +615,7 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
         ::ngap::make_ie(15 /* id-Cause */, Criticality_ignore, &asn_DEF_Cause, &relayed_cause));
 
     // This lab's own fixed default UE-AMBR -- no real per-subscriber AMBR tracked anywhere in
-    // this project yet (same real, disclosed gap class as kSst/kSd's own fixed S-NSSAI).
+    // this project yet (a real, disclosed gap).
     UEAggregateMaximumBitRate_t ambr{};
     asn_ulong2INTEGER(&ambr.uEAggregateMaximumBitRateDL, amf::ngap::kLabUeAmbrDlBitsPerSecond);
     asn_ulong2INTEGER(&ambr.uEAggregateMaximumBitRateUL, amf::ngap::kLabUeAmbrUlBitsPerSecond);
@@ -685,7 +684,10 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
         auto* item = static_cast<PDUSessionResourceSetupItemHOReq_t*>(
             std::calloc(1, sizeof(PDUSessionResourceSetupItemHOReq_t)));
         item->pDUSessionID = pdu_session_id;
-        ::ngap::ensure(item->s_NSSAI).sST = make_octet_string(&kSst, 1);
+        set_s_nssai(::ngap::ensure(item->s_NSSAI),
+                    recorded_session_slice(ue_contexts.get(ctx->supi),
+                                           std::to_string(pdu_session_id),
+                                           peers.supported_slices.front()));
         item->handoverRequestTransfer =
             make_octet_string(transfer_bytes->data(), transfer_bytes->size());
         ASN_SEQUENCE_ADD(&setup_list.list, item);
@@ -718,16 +720,9 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceSetupListHOReq, &setup_list);
 
     AllowedNSSAI_t allowed_nssai{};
-    auto* nssai_item =
-        static_cast<AllowedNSSAI_Item_t*>(std::calloc(1, sizeof(AllowedNSSAI_Item_t)));
-    ::ngap::ensure(nssai_item->s_NSSAI).sST = make_octet_string(&kSst, 1);
-    auto* sd = static_cast<SD_t*>(std::calloc(1, sizeof(SD_t)));
-    const std::uint8_t sd_bytes[3] = {static_cast<std::uint8_t>((kSd >> 16) & 0xff),
-                                      static_cast<std::uint8_t>((kSd >> 8) & 0xff),
-                                      static_cast<std::uint8_t>(kSd & 0xff)};
-    *sd = make_octet_string(sd_bytes, 3);
-    nssai_item->s_NSSAI->sD = sd;
-    ASN_SEQUENCE_ADD(&allowed_nssai.list, nssai_item);
+    set_allowed_nssai(allowed_nssai,
+                      ctx->allowed_nssai.empty() ? Nssai{peers.supported_slices.front()}
+                                                 : ctx->allowed_nssai);
     ::ngap::add_ie(
         req.protocolIEs,
         ::ngap::make_ie(

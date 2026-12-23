@@ -9,6 +9,7 @@
 #include "aka_crypto/kdf.hpp"
 #include "nas_algorithm_selection.hpp"
 #include "nf_config/redis_router.hpp"
+#include "nssai.hpp"
 
 // Private to nfs/amf -- not shared with any other NF, per CLAUDE.md's "no NF includes another
 // NF's private headers" rule.
@@ -62,6 +63,8 @@ struct UeSecurityContext {
     // these, whatever the operator's lists say later. Contexts stored before ADR-0864 have none;
     // they were always 128-NEA2/128-NIA2.
     NasAlgorithms nas_algorithms{.ciphering = 2, .integrity = 2};
+    // ADR-0871: the UE's allowed NSSAI. Empty in a context stored before that.
+    Nssai allowed_nssai;
 };
 
 // docs/DECISIONS.md ADR-0444: Redis-cluster-capable, same real routing UDSF's own store already

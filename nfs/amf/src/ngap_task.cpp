@@ -36,6 +36,7 @@
 #include "ngap_core/ngap_codec.hpp"
 #include "ngap_core/sctp_socket.hpp"
 #include "ngap_handover.hpp"
+#include "ngap_nssai.hpp"
 #include "paging.hpp"
 #include "pdu_session_resource_modify.hpp"
 #include "pdu_session_resource_setup.hpp"
@@ -144,10 +145,12 @@ namespace {
 // as an arbitrary, unambiguous lab placeholder -- disclosed, not sourced from any real deployment
 // plan, chosen specifically to sidestep bit-packing direction ambiguity for this first stage
 // (an all-zero bit pattern is unambiguous regardless of MSB/LSB-first packing convention).
+// 5GMM causes, TS 24.501 table 9.11.3.2.1.
+constexpr std::uint8_t kMmCauseNoNetworkSlicesAvailable = 62;
+constexpr std::uint8_t kMmCauseProtocolErrorUnspecified = 111;
+
 constexpr const char* kMcc = "999";
 constexpr const char* kMnc = "70";
-constexpr std::uint8_t kSst = 1;
-constexpr std::uint32_t kSd = 1;
 constexpr const char* kAmfName = "5gc-r19-amf";
 
 // Task #109 (ADR-0273): AUSF's, PCF's and SMF's base URLs, and this AMF's own advertised base,
@@ -362,6 +365,8 @@ struct UeAuthState {
     // may carry "SMS over NAS allowed".
     bool sms_requested = false;
     bool sms_allowed = false;
+    // ADR-0871: the slices this UE may use, its default ones first.
+    Nssai allowed_nssai;
     // Allocated in Stage 2 (handle_initial_ue_message) and reused for every later
     // DownlinkNASTransport this association sends (Stage 4's SecurityModeCommand, and beyond) --
     // this lab's single-UE-at-a-time scope (ADR-0031) makes storing them here, once, correct.
@@ -517,7 +522,7 @@ BIT_STRING_t make_zero_bit_string(std::size_t bits) {
     return s;
 }
 
-NGSetupResponse_t build_ng_setup_response() {
+NGSetupResponse_t build_ng_setup_response(const Nssai& supported_slices) {
     NGSetupResponse_t resp{};
 
     // id-AMFName (mandatory).
@@ -555,19 +560,16 @@ NGSetupResponse_t build_ng_setup_response() {
                                    &asn_DEF_RelativeAMFCapacity,
                                    &capacity));
 
-    // id-PLMNSupportList (mandatory) -- this lab's fixed PLMN + S-NSSAI (sst=1, sd=1).
+    // id-PLMNSupportList (mandatory) -- this lab's fixed PLMN and the slices of `supported_slices`.
     PLMNSupportList_t plmn_support{};
     auto* plmn_item = static_cast<PLMNSupportItem_t*>(std::calloc(1, sizeof(PLMNSupportItem_t)));
     plmn_item->pLMNIdentity = make_octet_string(plmn_bytes, 3);
-    auto* slice_item = static_cast<SliceSupportItem_t*>(std::calloc(1, sizeof(SliceSupportItem_t)));
-    ::ngap::ensure(slice_item->s_NSSAI).sST = make_octet_string(&kSst, 1);
-    auto* sd = static_cast<SD_t*>(std::calloc(1, sizeof(SD_t)));
-    const std::uint8_t sd_bytes[3] = {static_cast<std::uint8_t>((kSd >> 16) & 0xff),
-                                      static_cast<std::uint8_t>((kSd >> 8) & 0xff),
-                                      static_cast<std::uint8_t>(kSd & 0xff)};
-    *sd = make_octet_string(sd_bytes, 3);
-    slice_item->s_NSSAI->sD = sd;
-    ASN_SEQUENCE_ADD(&::ngap::ensure(plmn_item->sliceSupportList).list, slice_item);
+    for (const auto& slice : supported_slices) {
+        auto* slice_item =
+            static_cast<SliceSupportItem_t*>(std::calloc(1, sizeof(SliceSupportItem_t)));
+        set_s_nssai(::ngap::ensure(slice_item->s_NSSAI), slice);
+        ASN_SEQUENCE_ADD(&::ngap::ensure(plmn_item->sliceSupportList).list, slice_item);
+    }
     ASN_SEQUENCE_ADD(&plmn_support.list, plmn_item);
     ::ngap::add_ie(resp.protocolIEs,
                    ::ngap::make_ie(80 /* id-PLMNSupportList */,
@@ -636,11 +638,12 @@ std::optional<std::vector<std::uint8_t>> extract_global_gnb_id(const InitiatingM
 // for optional-to-this-lab data, matching every other handler's mandatory-but-log-only IEs), but
 // a gNB whose identity couldn't be captured cannot later be a real HandoverRequest target.
 std::optional<std::vector<std::uint8_t>> handle_ng_setup_request(ngap_core::SctpSocket& assoc,
+                                                                 const Nssai& supported_slices,
                                                                  const InitiatingMessage_t& msg) {
     spdlog::info("amf-ngap: received NGSetupRequest, sending NGSetupResponse");
     auto gnb_id = extract_global_gnb_id(msg);
 
-    NGSetupResponse_t response = build_ng_setup_response();
+    NGSetupResponse_t response = build_ng_setup_response(supported_slices);
     NGAP_PDU_t pdu = wrap_successful_outcome_ng_setup(response);
     const auto bytes = ::ngap::encode_pdu(pdu);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
@@ -728,28 +731,26 @@ void forward_n2_sm_info_to_smf(const PeerEndpoints& peers,
 
 namespace {
 
-// ADR-0755: the S-NSSAI of a PDU session, recorded when its SM context was created
-// ("smContextSnssais"). A session created before ADR-0755 has none and gets the AMF's one allowed
-// S-NSSAI (kSst/kSd), the only one a session here can be established on.
-amf::ngap::SNssaiBytes session_s_nssai(const std::optional<nlohmann::json>& ctx,
-                                       const std::string& psi) {
-    amf::ngap::SNssaiBytes out;
-    out.sst = static_cast<std::uint8_t>(kSst);
-    out.sd = std::array<std::uint8_t, 3>{static_cast<std::uint8_t>(kSd >> 16),
-                                         static_cast<std::uint8_t>(kSd >> 8),
-                                         static_cast<std::uint8_t>(kSd)};
-    if (!ctx.has_value()) {
-        return out;
+// ADR-0871: the slices of a registration (TS 23.501 5.15.5.2.1). nullopt: the UDM did not answer.
+std::optional<SliceDecision> decide_slices_for(const PeerEndpoints& peers,
+                                               const std::string& supi,
+                                               const std::optional<Nssai>& requested) {
+    SubscribedNssai subscribed{.defaults = peers.supported_slices, .others = {}};
+    if (peers.slice_subscriptions != nullptr) {
+        auto answer = peers.slice_subscriptions->get(supi);
+        if (!answer.has_value()) {
+            spdlog::error("amf-ngap: no slice subscription for SUPI {}: {}", supi, answer.error());
+            return std::nullopt;
+        }
+        subscribed = std::move(*answer);
     }
-    const auto it = ctx->find("smContextSnssais");
-    if (it == ctx->end() || !it->is_object() || !it->contains(psi)) {
-        return out;
-    }
-    const auto& recorded = it->at(psi);
-    out.sst = recorded.value("sst", static_cast<std::uint8_t>(kSst));
-    out.sd = recorded.contains("sd") ? amf::ngap::parse_sd(recorded.at("sd").get<std::string>())
-                                     : std::nullopt;
-    return out;
+    auto decision = decide_slices(requested, subscribed, peers.supported_slices);
+    spdlog::info("amf-ngap: SUPI {} asks for slices {}, allowed {}, rejected {}",
+                 supi,
+                 requested.has_value() ? to_string(*requested) : "(none named)",
+                 to_string(decision.allowed),
+                 to_string(decision.rejected));
+    return decision;
 }
 
 // ADR-0755: Nsmf_PDUSession_UpdateSMContext (POST .../sm-contexts/{smContextRef}/modify) with a
@@ -874,7 +875,7 @@ UserPlaneActivation activate_user_planes(const PeerEndpoints& peers,
         }
         amf::ngap::InitialContextSetupInput::PduSession session;
         session.pdu_session_id = psi;
-        session.s_nssai = session_s_nssai(ctx, psi_key);
+        session.s_nssai = recorded_session_slice(ctx, psi_key, peers.supported_slices.front());
         session.setup_request_transfer = std::move(transfer);
         out.sessions.push_back(std::move(session));
         spdlog::info("amf-ngap: SMF returned the N2 SM information to re-activate PDU session {} "
@@ -940,7 +941,8 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     const aka_crypto::Kamf& kamf,
     std::uint32_t uplink_count,
     std::vector<std::uint8_t> nas_pdu,
-    std::vector<amf::ngap::InitialContextSetupInput::PduSession> pdu_sessions) {
+    std::vector<amf::ngap::InitialContextSetupInput::PduSession> pdu_sessions,
+    const Nssai& allowed_nssai) {
     const auto security_caps = amf::ngap::ngap_security_capabilities(ue_security_capability);
     if (!security_caps.has_value()) {
         return {};
@@ -952,10 +954,7 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     ics.amf_region_id = amf_region_id;
     ics.amf_set_id = amf_set_id;
     ics.amf_pointer = amf_pointer;
-    ics.allowed_s_nssai.sst = kSst;
-    ics.allowed_s_nssai.sd = std::array<std::uint8_t, 3>{static_cast<std::uint8_t>(kSd >> 16),
-                                                         static_cast<std::uint8_t>(kSd >> 8),
-                                                         static_cast<std::uint8_t>(kSd)};
+    ics.allowed_nssai = allowed_nssai;
     ics.security_capabilities = *security_caps;
     ics.kgnb = aka_crypto::derive_kgnb(kamf, uplink_count, aka_crypto::kAccessType3gpp);
     ics.nas_pdu = std::move(nas_pdu);
@@ -1217,6 +1216,8 @@ void handle_service_request(const PeerEndpoints& peers,
     auth_state.amf_ue_id = fresh_amf_ue_id;
     auth_state.ran_ue_id = ran_ue_id;
     auth_state.supi = ctx->supi;
+    auth_state.allowed_nssai =
+        ctx->allowed_nssai.empty() ? Nssai{peers.supported_slices.front()} : ctx->allowed_nssai;
     auth_state.knas_int = knas_int;
     auth_state.knas_enc = knas_enc;
     auth_state.kamf = ctx->kamf;
@@ -1258,7 +1259,8 @@ void handle_service_request(const PeerEndpoints& peers,
                                                ctx->kamf,
                                                info->uplink_count,
                                                accept_nas,
-                                               std::move(activation.sessions));
+                                               std::move(activation.sessions),
+                                               auth_state.allowed_nssai);
     if (!ics_bytes.empty()) {
         assoc.send(ics_bytes);
     } else {
@@ -1412,9 +1414,35 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     amf::UeSecurityContext new_ctx = *ctx;
     new_ctx.uplink_count = info->uplink_count + 1;
     new_ctx.downlink_count = downlink_count + 1;
+    amf::nas::RegistrationAcceptExtras extras;
+    // ADR-0871: the slices the UE has stay allowed, so no session of it loses its slice; those it
+    // now asks for are added when it may have them.
+    auto& allowed = new_ctx.allowed_nssai;
+    if (allowed.empty()) {
+        allowed = {peers.supported_slices.front()};
+    }
+    if (info->requested_nssai.has_value()) {
+        if (const auto decision = decide_slices_for(peers, ctx->supi, info->requested_nssai)) {
+            for (const auto& slice : decision->allowed) {
+                if (allowed.size() < kMaxAllowedNssai &&
+                    std::find(allowed.begin(), allowed.end(), slice) == allowed.end()) {
+                    allowed.push_back(slice);
+                }
+            }
+            for (const auto& slice : decision->rejected) {
+                if (std::find(allowed.begin(), allowed.end(), slice) == allowed.end()) {
+                    extras.rejected_nssai.push_back(slice);
+                }
+            }
+            if (!extras.rejected_nssai.empty()) {
+                extras.configured_nssai = decision->configured;
+            }
+        }
+        extras.allowed_nssai = allowed;
+    }
+    auth_state.allowed_nssai = allowed;
     ue_security_contexts.put(new_tmsi, new_ctx);
 
-    amf::nas::RegistrationAcceptExtras extras;
     const auto tai = paging::nr_tai_from_ies(container);
     if (tai.has_value()) {
         extras.tai = amf::nas::TrackingAreaIdentity{tai->plmn, tai->tac};
@@ -1455,7 +1483,8 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                                ctx->kamf,
                                                info->uplink_count,
                                                accept_nas,
-                                               std::move(activation.sessions));
+                                               std::move(activation.sessions),
+                                               auth_state.allowed_nssai);
     if (!ics_bytes.empty()) {
         assoc.send(ics_bytes);
     } else {
@@ -1715,9 +1744,7 @@ void handle_ue_context_release_complete(const ngap_core::SctpSocket& assoc,
 // genuinely OPTIONAL per the ASN.1 module), not a fabricated tunnel endpoint.
 // UserLocationInformation/UESecurityCapabilities are checked for mandatory presence only, not
 // decoded -- same "mandatory but log-only" precedent Cause already set in
-// handle_ue_context_release_request above. AllowedNSSAI is this lab's own fixed single S-NSSAI
-// (sst=kSst, sd=kSd), the same value NG Setup/registration already use everywhere else in this
-// file, not derived per-UE.
+// handle_ue_context_release_request above. AllowedNSSAI is the one the UE got at registration.
 //
 // Real vertical key derivation (TS 33.501 Annex A.9/A.10, aka_crypto::derive_kgnb/derive_nh) for
 // the mandatory SecurityContext IE -- see kdf.hpp's own header comment for this project's
@@ -1737,7 +1764,8 @@ void handle_ue_context_release_complete(const ngap_core::SctpSocket& assoc,
 // Failure -- that procedure's own PDUSessionResourceReleasedListPSFail IE is mandatory with a
 // SIZE(1..) real ASN.1 constraint this project has no real PDU session IDs to populate for a
 // wholly-unrecognized UE).
-void handle_path_switch_request(ngap_core::SctpSocket& assoc,
+void handle_path_switch_request(const PeerEndpoints& peers,
+                                ngap_core::SctpSocket& assoc,
                                 UeSecurityContextStore& ue_security_contexts,
                                 AmfUeIdIndexStore& amf_ue_id_index,
                                 NgapUeRegistry& ue_ngap_registry,
@@ -1887,16 +1915,9 @@ void handle_path_switch_request(ngap_core::SctpSocket& assoc,
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceSwitchedList, &switched_list);
 
     AllowedNSSAI_t allowed_nssai{};
-    auto* nssai_item =
-        static_cast<AllowedNSSAI_Item_t*>(std::calloc(1, sizeof(AllowedNSSAI_Item_t)));
-    ::ngap::ensure(nssai_item->s_NSSAI).sST = make_octet_string(&kSst, 1);
-    auto* sd = static_cast<SD_t*>(std::calloc(1, sizeof(SD_t)));
-    const std::uint8_t sd_bytes[3] = {static_cast<std::uint8_t>((kSd >> 16) & 0xff),
-                                      static_cast<std::uint8_t>((kSd >> 8) & 0xff),
-                                      static_cast<std::uint8_t>(kSd & 0xff)};
-    *sd = make_octet_string(sd_bytes, 3);
-    nssai_item->s_NSSAI->sD = sd;
-    ASN_SEQUENCE_ADD(&allowed_nssai.list, nssai_item);
+    set_allowed_nssai(allowed_nssai,
+                      ctx->allowed_nssai.empty() ? Nssai{peers.supported_slices.front()}
+                                                 : ctx->allowed_nssai);
     ::ngap::add_ie(
         ack.protocolIEs,
         ::ngap::make_ie(
@@ -2085,7 +2106,6 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
     if (!algorithms.has_value()) {
         // TS 24.501 5.5.1.2.8: invalid or unacceptable UE security capabilities -> REGISTRATION
         // REJECT. The clause names no cause; #111 "Protocol error, unspecified" (9.11.3.2).
-        constexpr std::uint8_t kMmCauseProtocolErrorUnspecified = 0x6F;
         spdlog::warn("amf-ngap: SUPI {} supports none of the allowed NAS algorithms, rejecting the "
                      "registration",
                      auth_state.supi);
@@ -2301,6 +2321,7 @@ bool report_ue_to_nsacf(const PeerEndpoints& peers,
                         sbi_core::http2::Client& nsacf_client,
                         sbi_core::OAuth2Client& nsacf_oauth,
                         const std::string& supi,
+                        const SNssaiBytes& slice,
                         bool increase) {
     if (peers.nsacf_base.empty()) {
         return true;
@@ -2312,19 +2333,13 @@ bool report_ue_to_nsacf(const PeerEndpoints& peers,
         return true;
     }
 
-    // The UE's own slice. kSst/kSd are this lab's single configured S-NSSAI -- the same pair the
-    // Allowed NSSAI and the PDU session carry, so the admission control counts the slice the UE is
-    // really on.
-    nlohmann::json snssai{{"sst", kSst}};
-    snssai["sd"] = fmt::format("{:06x}", kSd);
-
     nlohmann::json request;
     request["ueACRequestInfo"] = nlohmann::json::array({nlohmann::json{
         {"supi", supi},
         {"anType", "3GPP_ACCESS"},
         {"acuOperationList",
          nlohmann::json::array({nlohmann::json{{"updateFlag", increase ? "INCREASE" : "DECREASE"},
-                                               {"snssai", snssai}}})}}});
+                                               {"snssai", to_json(slice)}}})}}});
     request["nfId"] = "00000000-0000-4000-8000-0000000000aa";
 
     sbi_core::http2::ClientRequest http_req;
@@ -2345,7 +2360,7 @@ bool report_ue_to_nsacf(const PeerEndpoints& peers,
     if (resp->status == 204) {
         spdlog::info("amf-ngap: NSACF admitted SUPI {} onto slice sst={} ({})",
                      supi,
-                     static_cast<int>(kSst),
+                     static_cast<int>(slice.sst),
                      increase ? "INCREASE" : "DECREASE");
         return true;
     }
@@ -2468,20 +2483,46 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     // registered. TS 23.501 §5.15.11 makes NSAC a control on how many UEs may BE registered, so
     // the decision has to precede the Accept. The count is still taken here (the UE is admitted
     // the moment AMF decides to accept it), so a refusal consumes nothing.
-    if (!report_ue_to_nsacf(peers, nsacf_client, nsacf_oauth, auth_state.supi, /*increase=*/true)) {
+    //
+    // ADR-0871: first which slices the UE may have, then a place in each of them. One without a
+    // place is told to the UE as rejected; the registration fails only when none is left.
+    const auto reject = [&](std::uint8_t cause, const Nssai& rejected) {
+        send_downlink_nas_transport(assoc,
+                                    auth_state.amf_ue_id,
+                                    auth_state.ran_ue_id,
+                                    amf::nas::encode_registration_reject(*auth_state.knas_int,
+                                                                         *auth_state.knas_enc,
+                                                                         /*downlink_count=*/1,
+                                                                         cause,
+                                                                         rejected));
+        spdlog::warn(
+            "amf-ngap: REGISTRATION REJECTED for SUPI {}, 5GMM cause #{}", auth_state.supi, cause);
+    };
+    auto slices = decide_slices_for(peers, auth_state.supi, outcome->requested_nssai);
+    if (!slices.has_value()) {
+        reject(kMmCauseProtocolErrorUnspecified, {});
+        return;
+    }
+    if (slices->allowed.empty()) {
+        reject(kMmCauseNoNetworkSlicesAvailable, outcome->requested_nssai.value_or(Nssai{}));
+        return;
+    }
+    std::erase_if(slices->allowed, [&](const SNssaiBytes& slice) {
+        if (report_ue_to_nsacf(
+                peers, nsacf_client, nsacf_oauth, auth_state.supi, slice, /*increase=*/true)) {
+            return false;
+        }
+        if (outcome->requested_nssai.has_value() && slices->rejected.size() < kMaxAllowedNssai) {
+            slices->rejected.push_back(slice);
+        }
+        return true;
+    });
+    if (slices->allowed.empty()) {
         // TS 24.501 §8.2.8 RegistrationReject with 5GMM cause 0x45
         // (INSUFFICIENT_RESOURCES_FOR_SLICE). Secured, because SecurityModeComplete just
         // succeeded and a NAS context exists -- see encode_registration_reject.
         constexpr std::uint8_t kMmCauseInsufficientResourcesForSlice = 0x45;
-        const auto reject_nas =
-            amf::nas::encode_registration_reject(*auth_state.knas_int,
-                                                 *auth_state.knas_enc,
-                                                 /*downlink_count=*/1,
-                                                 kMmCauseInsufficientResourcesForSlice);
-        send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, reject_nas);
-        spdlog::warn("amf-ngap: REGISTRATION REJECTED for SUPI {} -- NSACF refused its slice "
-                     "(5GMM cause 0x45, insufficient resources for slice)",
-                     auth_state.supi);
+        reject(kMmCauseInsufficientResourcesForSlice, {});
         // No security context is persisted and no PCF association is created: this UE is not
         // registered, so leaving either behind would make it look like it was.
         //
@@ -2493,6 +2534,8 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
         // association is simply finished.
         return;
     }
+
+    auth_state.allowed_nssai = slices->allowed;
 
     // ADR-0486: TS 23.502 §4.13.3.1 steps 5-9 -- activate at the SMSF before the Accept, and set
     // "SMS over NAS allowed" only on its positive answer.
@@ -2510,6 +2553,9 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
         accept_extras.tai = amf::nas::TrackingAreaIdentity{tai->plmn, tai->tac};
     }
     accept_extras.ims_vops_3gpp = peers.ims_voice_over_ps_3gpp;
+    accept_extras.allowed_nssai = slices->allowed;
+    accept_extras.rejected_nssai = slices->rejected;
+    accept_extras.configured_nssai = slices->configured;
     const auto reg_accept_nas = amf::nas::encode_registration_accept(*auth_state.knas_int,
                                                                      *auth_state.knas_enc,
                                                                      /*downlink_count=*/1,
@@ -2535,10 +2581,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
         ics.amf_region_id = amf_region_id;
         ics.amf_set_id = amf_set_id;
         ics.amf_pointer = amf_pointer;
-        ics.allowed_s_nssai.sst = kSst;
-        ics.allowed_s_nssai.sd = std::array<std::uint8_t, 3>{static_cast<std::uint8_t>(kSd >> 16),
-                                                             static_cast<std::uint8_t>(kSd >> 8),
-                                                             static_cast<std::uint8_t>(kSd)};
+        ics.allowed_nssai = auth_state.allowed_nssai;
         ics.security_capabilities = *security_caps;
         ics.kgnb = aka_crypto::derive_kgnb(
             *auth_state.kamf, /*uplink_nas_count=*/0, aka_crypto::kAccessType3gpp);
@@ -2639,6 +2682,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     ctx.downlink_count = 2;
     ctx.ue_security_capability = auth_state.ue_security_capability;
     ctx.nas_algorithms = auth_state.nas_algorithms;
+    ctx.allowed_nssai = auth_state.allowed_nssai;
     ue_security_contexts.put(tmsi, ctx);
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0090): real cross-association
@@ -3120,9 +3164,9 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     // secured uplink message (a Deregistration or, ADR-0486, an SMS) verifies against the next one.
     auth_state.next_uplink_count = outcome->uplink_count + 1; // ADR-0749: the estimated COUNT
 
-    if (!outcome->dnn.has_value() || !outcome->snssai_sst.has_value()) {
-        spdlog::error("amf-ngap: UlNasTransport for SUPI {} is missing DNN and/or S-NSSAI -- this "
-                      "build requires both to call SMF (matches SMF's own CreateSMContext "
+    if (!outcome->dnn.has_value()) {
+        spdlog::error("amf-ngap: UlNasTransport for SUPI {} is missing the DNN -- this "
+                      "build requires it to call SMF (matches SMF's own CreateSMContext "
                       "requirement, see docs/DECISIONS.md ADR-0029), ignoring",
                       auth_state.supi);
         return;
@@ -3150,6 +3194,20 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
             spdlog::warn("amf-ngap: no live association for SUPI {}", auth_state.supi);
         }
     };
+
+    // TS 24.501 5.4.5.2.4: a session without an S-NSSAI gets one of the allowed ones.
+    std::optional<SNssaiBytes> asked;
+    if (outcome->snssai_sst.has_value()) {
+        asked = SNssaiBytes{.sst = *outcome->snssai_sst, .sd = outcome->snssai_sd};
+    }
+    const auto slice = session_slice(asked, auth_state.allowed_nssai);
+    if (!slice.has_value()) {
+        spdlog::warn("amf-ngap: SUPI {} asks for a session on a slice it may not use, allowed: {}",
+                     auth_state.supi,
+                     to_string(auth_state.allowed_nssai));
+        send_back(amf::SmfSelector::Refusal::PayloadNotForwarded);
+        return;
+    }
 
     auto token = smf_oauth.get_bearer_token();
     if (!token.has_value()) {
@@ -3188,19 +3246,8 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     create_data.supi = auth_state.supi;
     create_data.pduSessionId = outcome->pdu_session_id;
     create_data.dnn = *outcome->dnn;
-    sbi_gen::Snssai snssai{};
-    snssai.sst = *outcome->snssai_sst;
-    if (outcome->snssai_sd.has_value()) {
-        char sd_hex[7];
-        std::snprintf(sd_hex,
-                      sizeof(sd_hex),
-                      "%02x%02x%02x",
-                      (*outcome->snssai_sd)[0],
-                      (*outcome->snssai_sd)[1],
-                      (*outcome->snssai_sd)[2]);
-        snssai.sd = std::string(sd_hex);
-    }
-    create_data.sNssai = snssai;
+    const auto snssai = to_json(*slice);
+    create_data.sNssai = snssai.get<sbi_gen::Snssai>();
     // Real N1 SM content (ADR-0038), not the opaque-and-dropped gap ADR-0036 disclosed: the
     // payload container bytes decode_ul_nas_transport captured verbatim, forwarded to SMF as the
     // real TS 29.502 mechanism intends -- AMF stays opaque to the content (contentId is an
@@ -3220,7 +3267,7 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
 
     std::vector<std::string> smfs{peers.smf_base};
     if (peers.smf_selector != nullptr) {
-        auto selected = peers.smf_selector->select(nlohmann::json(snssai), *outcome->dnn, tai);
+        auto selected = peers.smf_selector->select(snssai, *outcome->dnn, tai);
         if (!selected.has_value()) {
             send_back(selected.error());
             return;
@@ -3346,7 +3393,7 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                                           : smf + amf::ngap::kSmContextsPath + "/" + sm_context_ref;
         // ADR-0755: the session's S-NSSAI, for the INITIAL CONTEXT SETUP REQUEST that re-activates
         // its user plane (session_s_nssai).
-        ctx["smContextSnssais"][std::to_string(outcome->pdu_session_id)] = nlohmann::json(snssai);
+        ctx["smContextSnssais"][std::to_string(outcome->pdu_session_id)] = snssai;
         ue_contexts.put(auth_state.supi, ctx);
     }
 
@@ -3960,7 +4007,8 @@ void handle_association(const PeerEndpoints& peers,
         try {
             if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                 pdu->choice.initiatingMessage->procedureCode == 21 /* id-NGSetup */) {
-                this_gnb_id = handle_ng_setup_request(assoc, *pdu->choice.initiatingMessage);
+                this_gnb_id = handle_ng_setup_request(
+                    assoc, peers.supported_slices, *pdu->choice.initiatingMessage);
                 if (this_gnb_id.has_value()) {
                     gnb_associations.register_gnb(*this_gnb_id, &assoc);
                 }
@@ -4200,7 +4248,8 @@ void handle_association(const PeerEndpoints& peers,
                            25 /* id-PathSwitchRequest */) {
                 // Arrives on a brand new association (the target gNB), not this association's own
                 // auth_state -- see handle_path_switch_request's own header comment.
-                handle_path_switch_request(assoc,
+                handle_path_switch_request(peers,
+                                           assoc,
                                            ue_security_contexts,
                                            amf_ue_id_index,
                                            ue_ngap_registry,
