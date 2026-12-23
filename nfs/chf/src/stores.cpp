@@ -174,9 +174,22 @@ std::optional<std::string> ChargingDataStore::get_supi(const std::string& ref) {
     return *value;
 }
 
-double ChargingDataStore::add_reserved(const std::string& ref, double amount) {
+double ChargingDataStore::add_reserved(const std::string& ref,
+                                       double amount,
+                                       const std::optional<std::string>& currency) {
     const auto key = charging_data_content_key(redis_, ref);
-    return redis_.with([&](auto& r) { return r.hincrbyfloat(key, "reserved_total", amount); });
+    return redis_.with([&](auto& r) {
+        if (currency.has_value()) {
+            r.hset(key, "reserved_currency", *currency);
+        }
+        return r.hincrbyfloat(key, "reserved_total", amount);
+    });
+}
+
+std::optional<std::string> ChargingDataStore::get_reserved_currency(const std::string& ref) {
+    const auto key = charging_data_content_key(redis_, ref);
+    const auto value = redis_.with([&](auto& r) { return r.hget(key, "reserved_currency"); });
+    return value ? std::make_optional(*value) : std::nullopt;
 }
 
 double ChargingDataStore::get_reserved_total(const std::string& ref) {

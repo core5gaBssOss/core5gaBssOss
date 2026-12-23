@@ -135,6 +135,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **CHF: a postpaid bill asks for what was used, not for what was reserved** ([ADR-0849](docs/decisions/ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md)). The final CDR of a data or voice session carried the whole reservation and no currency; it now carries the amount settled against the balance and its currency, on Nchf and on Diameter Gy/Ro. A session that cost nothing makes no bill line. Records written before this are not corrected.
 - **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
   TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload
   control. Every NF answered a handler's `PoolExhaustedError` with 503 SYSTEM_FAILURE.

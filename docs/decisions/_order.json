@@ -737,7 +737,8 @@
   "ADR-0845-the-smsf-registers-at-the-udm-and-checks-the-sms.md",
   "ADR-0846-the-upf-holds-a-session-to-its-uplink-and-downlink-session.md",
   "ADR-0847-every-reference-point-is-configured-on-the-operator-screens.md",
-  "ADR-0848-sms-is-charged-on-n46-reserved-first-and-paid-when-delivered.md"
+  "ADR-0848-sms-is-charged-on-n46-reserved-first-and-paid-when-delivered.md",
+  "ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -12,6 +12,7 @@
 //     what lets the IMS node end the call (TS 32.299 7.1.9, 7.1.11).
 
 #include "sbi_core/http2_client.hpp"
+#include "sbi_core/oauth2_client.hpp"
 
 #include <boost/asio/connect.hpp>
 #include <boost/asio/io_context.hpp>
@@ -36,6 +37,7 @@
 #include "diameter_core/header.hpp"
 #include "ro_client.hpp"
 #include "spawn_guard.hpp"
+#include "test_tokens.hpp"
 
 #include <gtest/gtest.h>
 
@@ -300,6 +302,35 @@ Answer transact(boost::asio::ip::tcp::socket& sock, const std::vector<std::uint8
     return avps.has_value() ? summarise(*avps) : Answer{};
 }
 
+// The line items the CHF's bill run makes for one subscriber, oldest first.
+json billed_items(const std::string& supi) {
+    sbi_core::http2::Client client(sbi_core::http2::TlsConfig{
+        .cert_path = CERTS_DIR "/hello-nf/cert.pem",
+        .key_path = CERTS_DIR "/hello-nf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    });
+    nf_test::register_test_af();
+    sbi_core::OAuth2Client tokens(nf_test::test_af_client(),
+                                  std::string(nf_test::kTestNrfBase) + "/oauth2/token",
+                                  nf_test::kTestAfInstanceId,
+                                  "internal-billing",
+                                  "CHF");
+    sbi_core::http2::ClientRequest req;
+    req.method = "POST";
+    req.url = "https://127.0.0.1:7784/internal-billing/v1/runs";
+    req.headers.emplace("authorization", "Bearer " + tokens.get_bearer_token().value_or(""));
+    req.headers.emplace("content-type", "application/json");
+    req.body = json{{"billingAccountId", "acc-ro"},
+                    {"billNo", "bill-ro"},
+                    {"subscriberIdentifier", supi},
+                    {"periodStart", "2020-01-01 00:00:00"},
+                    {"periodEnd", "2100-01-01 00:00:00"}}
+                   .dump();
+    const auto resp = client.send(req);
+    return resp && resp->status == 201 ? json::parse(resp->body).at("appliedCustomerBillingRate")
+                                       : json::array();
+}
+
 } // namespace
 
 TEST(ChfRoCharging, AVoiceCallIsGrantedMinutesAndSettledOnEverySecondItReported) {
@@ -378,6 +409,19 @@ TEST(ChfRoCharging, AVoiceCallIsGrantedMinutesAndSettledOnEverySecondItReported)
     const double after = remaining(std::string("imsi-") + kPayingImsi);
     EXPECT_NEAR(before - after, 330.0 / 600.0 * 2.0, 0.01)
         << "two 1 EUR reservations, debited for 330 of the 600 granted seconds";
+
+    // ADR-0849: the bill made from the call's final CDR asks for the same amount.
+    json items;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            items = billed_items(std::string("imsi-") + kPayingImsi);
+            return !items.empty();
+        },
+        30s))
+        << "the call never reached the bill";
+    const auto amount = items.back().at("taxExcludedAmount");
+    EXPECT_NEAR(amount.at("value").get<double>(), 330.0 / 600.0 * 2.0, 0.01);
+    EXPECT_EQ(amount.at("unit"), "EUR");
 }
 
 TEST(ChfRoCharging, ASubscriberWithoutBalanceGetsCreditLimitReached) {

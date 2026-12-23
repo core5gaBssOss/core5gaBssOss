@@ -1783,14 +1783,13 @@ int main() {
                     body->nfConsumerIdentification.nodeFunctionality.value;
                 cdr.recording_network_function_id = chf_instance_id;
                 if (single_sms) {
-                    // ADR-0848: what the SMS cost, not what was held for it: a bill is made from
-                    // this row, and an undelivered SMS costs nothing.
-                    cdr.rating_group = sms_rating_group;
-                    if (amount_to_debit > 0.0) {
-                        cdr.reserved_cost = amount_to_debit;
-                    }
-                } else if (reserved_total > 0.0) {
-                    cdr.reserved_cost = reserved_total;
+                    cdr.rating_group = sms_rating_group; // ADR-0848
+                }
+                // ADR-0849: what the session cost, not what was held for it: a bill is made from
+                // this row. Nothing used (or an undelivered SMS) costs nothing.
+                if (amount_to_debit > 0.0) {
+                    cdr.reserved_cost = amount_to_debit;
+                    cdr.reserved_cost_currency = charging_data_store.get_reserved_currency(ref);
                 }
                 // Real TS 32.291 `invocationTimeStamp` from the Release request itself, falling
                 // back to write time only if the peer sent something unparseable (see

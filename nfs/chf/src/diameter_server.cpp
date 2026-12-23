@@ -1721,8 +1721,9 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                     cdr.service_charging_information = p->dump();
                 }
             }
-            if (reserved_total > 0.0) {
-                cdr.reserved_cost = reserved_total;
+            if (amount_to_debit > 0.0) { // ADR-0849: the settled cost, as on Nchf
+                cdr.reserved_cost = amount_to_debit;
+                cdr.reserved_cost_currency = charging_data_store_.get_reserved_currency(ref);
             }
             // Real, disclosed fallback (not the HTTP path's behavior): RFC 4006 carries an
             // Event-Timestamp AVP, but this build's CCR decoding does not extract one, so there

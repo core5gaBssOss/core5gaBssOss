@@ -543,6 +543,16 @@ target_compile_definitions(sms_charging_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sms_charging_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0849: the bill made from a data session's Release CDR, through the real nrf and chf.
+add_executable(release_cdr_amount_tests test_release_cdr_amount.cpp)
+target_link_libraries(release_cdr_amount_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(release_cdr_amount_tests nrf chf)
+target_compile_definitions(release_cdr_amount_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(release_cdr_amount_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0844: SMS phone to phone through the real nrf, udr, udm, smsf and smsc, with an AMF stand-in;
 # the SMSC's own PostgreSQL (SMSC_DATABASE_URL, CI's postgres-smsc) or the suite skips.
 add_executable(smsc_e2e_integration_tests test_smsc_e2e.cpp)

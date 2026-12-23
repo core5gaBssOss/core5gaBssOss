@@ -839,7 +839,8 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
         result.reserved = outcome == ReserveOutcome::Reserved;
         result.balance_refused = outcome == ReserveOutcome::Refused;
         if (result.reserved) {
-            charging_data_store.add_reserved(ref, *result.rating.cost->value);
+            charging_data_store.add_reserved(
+                ref, *result.rating.cost->value, result.rating.cost->unit);
             report_spending(supi, *result.rating.cost->value);
             // ADR-0297: record what those units WERE, in the same place and at the same moment as
             // the money. Release cannot compute a consumed fraction from a monetary total alone,

@@ -489,3 +489,5 @@ Update 2026-12-22: ADR-0846: the UPF enforces the uplink and downlink Session-AM
 Update 2026-12-22: ADR-0847: every reference point is configured on the operator screens at each of its nodes (user, 2026-12-22, mandatory for each further point); 29 of 31 built points are ready.
 
 Update 2026-12-22: ADR-0848 (SMS, step 5, N46): the SMSF charges each SMS at the CHF, reserved first and paid when delivered; the CHF handles one-time events. Next for SMS: SMS over IMS, onboarding of the SMS subscription, SMS traffic for the qualification run (ADR-0836). Not in the v0.3.3 TESTMASTER run.
+
+Update 2026-12-23: ADR-0849: the final CDR and the postpaid bill carry what a session cost, not what was reserved for it. The records of the v0.3.3 TESTMASTER run predate this. The user asked on 2026-12-23 for the next release as soon as possible.
