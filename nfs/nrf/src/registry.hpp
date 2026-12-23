@@ -6,12 +6,14 @@
 
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <tl/expected.hpp>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 // Private to nfs/nrf -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
@@ -24,9 +26,8 @@ namespace nrf {
 // SearchNFInstances (TS29510_Nnrf_NFManagement.yaml, TS29510_Nnrf_NFDiscovery.yaml).
 class NfRegistry {
 public:
-    // Returns true if this was a new registration (201), false if it replaced an existing
-    // profile (200).
-    bool put(const std::string& nf_instance_id, nlohmann::json profile);
+    // Returns the profile this one replaced (200), nullopt for a new registration (201).
+    std::optional<nlohmann::json> put(const std::string& nf_instance_id, nlohmann::json profile);
 
     std::optional<nlohmann::json> get(const std::string& nf_instance_id);
 
@@ -41,7 +42,8 @@ public:
     std::optional<tl::expected<nlohmann::json, sbi_core::http2::Response>>
     update(const std::string& nf_instance_id, const ProfileEdit& edit);
 
-    bool remove(const std::string& nf_instance_id);
+    // Returns the removed profile, nullopt when there was none.
+    std::optional<nlohmann::json> remove(const std::string& nf_instance_id);
 
     std::vector<nlohmann::json> list_all();
 
@@ -59,11 +61,11 @@ public:
 
     // Real heartbeat-expiry sweep (open5GS's own real per-NF `t_no_heartbeat` mechanism,
     // src/nrf/nf-sm.c -- this project's own equivalent, not a byte-for-byte port). Removes and
-    // returns the nfInstanceIds of every NF whose OWN profile declares a heartBeatTimer and whose
-    // last heartbeat is older than heartBeatTimer + margin -- an NF that never specified
+    // returns the profile, by nfInstanceId, of every NF whose OWN profile declares a heartBeatTimer
+    // and whose last heartbeat is older than heartBeatTimer + margin -- an NF that never specified
     // heartBeatTimer is never swept (nothing in the spec to expire it against, not invented).
     // Atomic with the check (single lock), so a heartbeat racing the sweep can't be lost.
-    std::vector<std::string> sweep_expired(std::chrono::seconds margin);
+    std::vector<std::pair<std::string, nlohmann::json>> sweep_expired(std::chrono::seconds margin);
 
 private:
     std::mutex mutex_;
@@ -76,24 +78,29 @@ private:
 class SubscriptionRegistry {
 public:
     // Assigns and returns a subscriptionId, stores subscription_data with that id filled in.
-    nlohmann::json create(nlohmann::json subscription_data);
+    // `api_root` is the one the subscriber reached this NRF at: nfInstanceUri in its notifications
+    // starts with it.
+    nlohmann::json create(nlohmann::json subscription_data, std::string api_root = {});
 
     // UpdateSubscription (TS 29.510 5.2.2.5.6): the one attribute it may change. False: no such
-    // subscription. The suggested value is kept as sent (ADR-0574 disclosed: the NRF assigns no
-    // validity time of its own and expires no subscription yet).
+    // subscription. The suggested value is kept as sent; the NRF assigns none of its own
+    // (ADR-0574).
     bool set_validity_time(const std::string& subscription_id, const std::string& validity_time);
 
     bool remove(const std::string& subscription_id);
 
-    // All currently active subscriptions' nfStatusNotificationUri, for notification fan-out.
-    // Simplification: does not filter by SubscriptionData.subscrCond (a real, conditionally-typed
-    // filter in the schema) -- every subscriber gets every NF_REGISTERED/NF_DEREGISTERED event.
-    // Disclosed in docs/DECISIONS.md, not silently dropped.
-    std::vector<std::string> all_notification_uris();
+    struct Subscriber {
+        nlohmann::json data; // SubscriptionData
+        std::string api_root;
+    };
+
+    // Every subscription still valid at `now`. One whose validityTime has passed is removed
+    // (TS 29.510 6.1.6.2.16). Who gets which event: subscription_filter.hpp.
+    std::vector<Subscriber> active(std::time_t now);
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> subscriptions_;
+    std::unordered_map<std::string, Subscriber> subscriptions_;
     std::uint64_t next_id_ = 1;
 };
 

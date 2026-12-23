@@ -28,8 +28,8 @@
 // Disclosed simplifications (see docs/DECISIONS.md for the full ADRs):
 //   - In-memory storage only, no persistence across restarts.
 //   - SearchNFInstances filters on target-nf-type only, not the full query parameter set.
-//   - Subscription notification fan-out ignores subscrCond (delivers to every active subscriber
-//     on NF_REGISTERED/NF_DEREGISTERED, not just matching ones).
+//   - Notifications follow the subscription (subscription_filter.hpp, ADR-0868); shared data
+//     (sharedDataIds) and profileChanges are not implemented.
 //   - Notification delivery is synchronous best-effort (log on failure, do not retry) --
 //     consistent with ADR-0006's synchronous HTTP/2 client.
 //   - Stored search results (searchId cache) have no TTL eviction, same class of simplification
@@ -73,6 +73,7 @@
 #include "discovery_authz.hpp"
 #include "nf_update.hpp"
 #include "registry.hpp"
+#include "subscription_filter.hpp"
 #include "token_authz.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
@@ -426,30 +427,29 @@ int main() {
         },
         nf_registry.get());
 
-    auto notify =
-        [notify_client, sub_registry, nrf_instance_id](const std::string& event,
-                                                       const std::string& nf_instance_id,
-                                                       const std::optional<json>& profile) {
-            json body{
-                {"event", event},
-                {"nfInstanceUri", "/nnrf-nfm/v1/nf-instances/" + nf_instance_id},
-            };
-            if (profile.has_value()) {
-                body["nfProfile"] = *profile;
+    auto notify = [notify_client, sub_registry](const std::string& nf_instance_id,
+                                                const std::optional<json>& before,
+                                                const std::optional<json>& after) {
+        for (const auto& subscriber : sub_registry->active(std::time(nullptr))) {
+            const auto body = nrf::notification_for(
+                subscriber.data,
+                subscriber.api_root + "/nnrf-nfm/v1/nf-instances/" + nf_instance_id,
+                before,
+                after);
+            if (!body) {
+                continue;
             }
-            const std::string body_str = body.dump();
-            for (const auto& uri : sub_registry->all_notification_uris()) {
-                sbi_core::http2::ClientRequest req;
-                req.method = "POST";
-                req.url = uri;
-                req.headers.emplace("content-type", "application/json");
-                req.body = body_str;
-                auto resp = notify_client->send(req);
-                if (!resp.has_value()) {
-                    spdlog::warn("nrf: notification delivery to {} failed: {}", uri, resp.error());
-                }
+            sbi_core::http2::ClientRequest req;
+            req.method = "POST";
+            req.url = subscriber.data.at("nfStatusNotificationUri").get<std::string>();
+            req.headers.emplace("content-type", "application/json");
+            req.body = body->dump();
+            auto resp = notify_client->send(req);
+            if (!resp.has_value()) {
+                spdlog::warn("nrf: notification delivery to {} failed: {}", req.url, resp.error());
             }
-        };
+        }
+    };
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #102, ADR-0079): real heartbeat-expiry
     // sweep, open5GS's own real per-NF `t_no_heartbeat` mechanism as the model (not a byte-for-
@@ -476,12 +476,12 @@ int main() {
                                     heartbeat_sweep_interval,
                                     kHeartbeatExpiryMargin](const std::stop_token& stop) {
         while (sbi_core::nrf::sleep_unless_stopped(stop, heartbeat_sweep_interval)) {
-            for (const auto& id : nf_registry->sweep_expired(kHeartbeatExpiryMargin)) {
+            for (const auto& [id, profile] : nf_registry->sweep_expired(kHeartbeatExpiryMargin)) {
                 if (stop.stop_requested()) {
                     return;
                 }
                 spdlog::warn("nrf: NF instance {} missed its heartBeatTimer -- deregistering", id);
-                notify("NF_DEREGISTERED", id, std::nullopt);
+                notify(id, std::make_optional<json>(profile), std::nullopt);
             }
         }
     });
@@ -718,7 +718,8 @@ int main() {
                 nfs_reg_fail_encode_counter->Add(1);
                 return problem_response(400, "Invalid NFProfile", *err, "UNSPECIFIED_MSG_FAILURE");
             }
-            const bool is_new = nf_registry->put(path_id, profile);
+            const auto replaced = nf_registry->put(path_id, profile);
+            const bool is_new = !replaced.has_value();
             spdlog::info("nrf: {} NF instance {} (type={}, status={})",
                          is_new ? "registered new" : "replaced",
                          path_id,
@@ -728,9 +729,7 @@ int main() {
             // 5.10.1.2(c): on transmission of a response indicating SUCCESS. Both 201 (new) and
             // 200 (profile replaced) are successful registrations.
             nfs_reg_succ_counter->Add(1);
-            notify(is_new ? "NF_REGISTERED" : "NF_PROFILE_CHANGED",
-                   path_id,
-                   std::make_optional(profile));
+            notify(path_id, replaced, std::make_optional<json>(profile));
 
             sbi_core::http2::Response resp;
             resp.status = is_new ? 201 : 200;
@@ -803,7 +802,7 @@ int main() {
             const json& after = **outcome;
             if (after != before) {
                 spdlog::info("nrf: NF profile of {} updated", path_id);
-                notify("NF_PROFILE_CHANGED", path_id, std::make_optional(after));
+                notify(path_id, std::make_optional<json>(before), std::make_optional<json>(after));
             }
             // Step 2a: "204 No Content" should be returned, for an update and a heart-beat alike.
             sbi_core::http2::Response resp;
@@ -817,14 +816,15 @@ int main() {
         "/nnrf-nfm/v1/nf-instances/{nfInstanceID}",
         [nf_registry, &notify, &deregistrations_counter](const sbi_core::http2::Request& req) {
             const auto path_id = req.path_params.at("nfInstanceID");
-            if (!nf_registry->remove(path_id)) {
+            const auto removed = nf_registry->remove(path_id);
+            if (!removed) {
                 spdlog::info("nrf: deregister {}: not registered", path_id);
                 return problem_response(
                     404, "Not Found", "No NF instance with id " + path_id, std::nullopt);
             }
             spdlog::info("nrf: deregistered {}", path_id);
             deregistrations_counter->Add(1);
-            notify("NF_DEREGISTERED", path_id, std::nullopt);
+            notify(path_id, removed, std::nullopt);
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
@@ -985,7 +985,9 @@ int main() {
         });
 
     server.add_route(
-        "POST", "/nnrf-nfm/v1/subscriptions", [sub_registry](const sbi_core::http2::Request& req) {
+        "POST",
+        "/nnrf-nfm/v1/subscriptions",
+        [sub_registry, nf_registry](const sbi_core::http2::Request& req) {
             json sub_data;
             try {
                 sub_data = json::parse(req.body);
@@ -1001,7 +1003,25 @@ int main() {
                     "MANDATORY_IE_MISSING",
                     {sbi_core::invalid_body_ie(json::json_pointer("/nfStatusNotificationUri"))});
             }
-            auto created = sub_registry->create(sub_data);
+            if (const auto problem = nrf::subscription_problem(sub_data)) {
+                return problem_response(
+                    problem->status,
+                    problem->status == 501 ? "Not Implemented" : "Invalid SubscriptionData",
+                    problem->detail,
+                    problem->status == 501 ? std::nullopt
+                                           : std::optional<std::string>("OPTIONAL_IE_INCORRECT"),
+                    {sbi_core::invalid_body_ie(json::json_pointer(problem->pointer))});
+            }
+            // TS 29.510 6.1.6.2.16 NOTE 2: the requester is checked against the profiles' allowed*
+            // attributes. A registered NF that names itself without its type (the DCCF) has one.
+            if (!sub_data.contains("reqNfType") && sub_data.contains("reqNfInstanceId") &&
+                sub_data.at("reqNfInstanceId").is_string()) {
+                if (const auto own =
+                        nf_registry->get(sub_data.at("reqNfInstanceId").get<std::string>())) {
+                    sub_data["reqNfType"] = own->value("nfType", "");
+                }
+            }
+            auto created = sub_registry->create(sub_data, "https://" + req.authority);
             sbi_core::http2::Response resp;
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");

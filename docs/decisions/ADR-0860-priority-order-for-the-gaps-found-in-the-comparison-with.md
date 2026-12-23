@@ -29,7 +29,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 16 | QOS-01 | P1 | MBR and GBR per flow | Session-AMBR only (ADR-0846) | two flows held to their limits, before and after a change |
 | 17 | IPV-01 | P1 | IPv6 and IPv4v6 traffic | the control plane only | one session carries both |
 | 18 | MOB-01 | P1 | Handover with traffic | N2 signalling tested | N2 and Xn with measured loss and interruption |
-| 19 | SBI-01 | P1 | NRF notifications follow the subscription | open, confirmed (`subscrCond` ignored) | each subscriber gets only its events |
+| 19 | SBI-01 | P1 | NRF notifications follow the subscription | CLOSED 2026-12-23: ADR-0868 | each subscriber gets only its events |
 | 20 | SBI-02 | P1 | SCP, BSF and NEF with real callers | the NFs exist | a real BSF lookup, and a path changed by the NEF |
 | 21 | NWA-01 | P1 | N3IWF (untrusted access) | planned (ADR-0550) | another vendor's phone registers and has traffic |
 | 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | planned (ADR-0550) | the same through a trusted gateway |

@@ -1,4 +1,4 @@
-add_executable(nrf src/main.cpp src/registry.cpp src/nf_update.cpp src/discovery_authz.cpp src/token_authz.cpp
+add_executable(nrf src/main.cpp src/registry.cpp src/nf_update.cpp src/discovery_authz.cpp src/token_authz.cpp src/subscription_filter.cpp
     src/aiot_discovery.cpp)
 target_link_libraries(nrf PRIVATE sbi_core sbi_generated nf_config)
 # See nfs/hello-nf/CMakeLists.txt for why this is a compile-time absolute path.

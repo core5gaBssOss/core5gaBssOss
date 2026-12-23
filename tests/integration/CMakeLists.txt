@@ -694,7 +694,8 @@ gtest_discover_tests(li_cc_chain_integration_tests)
 # ADR-0477: NRF discovery authorization filter (allowedNfTypes/Plmns/Nssais); ADR-0574: NFUpdate /
 # UpdateSubscription checks and the registry's atomic update. Pure logic, no ports.
 add_executable(nrf_discovery_authz_tests test_nrf_discovery_authz.cpp test_nrf_token_authz.cpp
-    test_nrf_nf_update.cpp test_nrf_aiot_discovery.cpp
+    test_nrf_nf_update.cpp test_nrf_aiot_discovery.cpp test_nrf_subscription_filter.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/subscription_filter.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/aiot_discovery.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/discovery_authz.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/token_authz.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/nf_update.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp)

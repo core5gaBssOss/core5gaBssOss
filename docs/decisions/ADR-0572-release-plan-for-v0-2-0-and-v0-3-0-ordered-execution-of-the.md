@@ -504,4 +504,4 @@ Update 2026-12-23: ADR-0858: ending a charging session no longer waits for Doris
 
 Update 2026-12-23: ADR-0859 (SMF N4 settings) and ADR-0860 (priority order of 26 gaps); after v0.4.0.
 
-Update 2026-12-23 (user decision): v0.4.0 waits until all gaps of ADR-0860 are closed. ADR-0861 (CDR journal) goes into it. ADR-0862 (SMS charging without stranded money) too. ADR-0863 (UPF buffering for idle phones) too. ADR-0864 (SNOW 3G, gap SEC-01) too, on the user's later request. ADR-0865 (paging for downlink data, closes NET-03) and ADR-0866 (N3 receive buffer) too. ADR-0867 (one amount per session, closes BSS-02 and BSS-01) too.
+Update 2026-12-23 (user decision): v0.4.0 waits until all gaps of ADR-0860 are closed. ADR-0861 (CDR journal) goes into it. ADR-0862 (SMS charging without stranded money) too. ADR-0863 (UPF buffering for idle phones) too. ADR-0864 (SNOW 3G, gap SEC-01) too, on the user's later request. ADR-0865 (paging for downlink data, closes NET-03) and ADR-0866 (N3 receive buffer) too. ADR-0867 (one amount per session, closes BSS-02 and BSS-01) too. ADR-0868 (NRF notifications follow the subscription, closes SBI-01) too.
