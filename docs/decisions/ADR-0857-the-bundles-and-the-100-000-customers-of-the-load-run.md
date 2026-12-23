@@ -35,5 +35,14 @@ A random bundle per customer: the expected totals would then need the list of cu
 **Verified.** `SeedBundles` (1 test) with the real nrf, udr, product-catalog, subscriber-management and provisioning: 200
 customers are onboarded by order, each bundle has its exact number of customers with the right charging mode, only the
 speed-step bundle checked has the spending counter, and six families of four share a balance, also after applying the SQL
-twice. `test_seed_bundles.py` (5 tests) checks the plan without services. Not measured: 100,000 orders in one go, and
-rating of traffic from these customers.
+twice. `test_seed_bundles.py` (5 tests) checks the plan without services.
+
+A local trial (by hand, not in CI) with 1,000 customers and 600 VoNR, VoLTE, 3G and 2G calls at 20 calls per second, against
+the real CHF and balance service: no call failed, every charge is a whole number of seconds at the price of the customer's
+own bundle, the seconds per service equal the generator's, and all balances, shared ones included, equal the CDRs. Not
+measured: 100,000 orders in one go, SMS and data from these customers, and higher rates.
+
+**Settings a load run needs.** `CHF_CDR_BATCH_SIZE` above 1 (500 in the trial): with the default the CHF writes each CDR to
+Doris before it answers, and in the trial every Ro call then passed the 5 s answer timeout. A batch not yet written is lost
+if the CHF is killed (ADR-0672). PostgreSQL `max_connections` above 100, or smaller `db_pool_size` values: the default
+pools of the BSS services and the CHF ran into that limit.
