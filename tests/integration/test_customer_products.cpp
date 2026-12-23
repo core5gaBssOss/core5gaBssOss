@@ -229,7 +229,7 @@ protected:
             return false;
         }
         ref = location->second.substr(location->second.rfind('/') + 1);
-        const auto& info = json::parse(created->body).at("multipleUnitInformation").at(0);
+        const json info = json::parse(created->body).at("multipleUnitInformation").at(0);
         return info.contains("grantedUnit") && info.at("grantedUnit").contains("totalVolume");
     }
 

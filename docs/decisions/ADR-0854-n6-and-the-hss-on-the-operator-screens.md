@@ -17,6 +17,9 @@ a full data model.
    configuration would have replaced every key with the mask. It now finds the entry by its identity (the
    IMSI), wherever it moved. A masked value without a stored one is refused.
 
+4. The HSS announced its IMS identity ranges to the NRF with letters in `start` and `end`. TS 29.510
+   `IdentityRange` allows digits only there, so `config/hss.json` now gives them as `pattern`.
+
 **Not done (disclosed).** N6 has one device and one network for all DNNs; IPv6 pools, the device name and
 source NAT are not settings (NAT stays in the container's entrypoint). The HSS reads its subscribers at start
 only and keeps SQN changes in memory: a restart after an edit goes back to the SQN in the file.
