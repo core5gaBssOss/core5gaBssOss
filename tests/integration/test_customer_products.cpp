@@ -1,0 +1,354 @@
+// ADR-0850: each customer is rated from the products they bought, and a postpaid customer is billed
+// without a balance. Real nrf and chf with their CDR store; the product catalogue, the subscriber
+// management and the balance management are scripted here. Every price is for 1 MB in rating
+// group 10.
+
+#include "sbi_core/datetime.hpp"
+#include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
+#include "sbi_core/oauth2_client.hpp"
+
+#include <boost/asio/io_context.hpp>
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+#include "spawn_guard.hpp"
+#include "test_tokens.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace std::chrono_literals;
+using nlohmann::json;
+namespace http2 = sbi_core::http2;
+
+const std::string kChf = "https://127.0.0.1:7784";
+const std::string kCharging = kChf + "/nchf-convergedcharging/v3/chargingdata";
+
+http2::TlsConfig test_tls() {
+    return {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+            .key_path = CERTS_DIR "/hello-nf/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+            .verify = {}};
+}
+
+// The catalogue lists "catalogue-first" (9 USD) before every other offering, so a CHF that takes
+// the first match charges 9.
+class Bss {
+public:
+    Bss() : server_(ioc_, "127.0.0.1", 0, test_tls()) {
+        const std::string catalog = "/tmf-api/productCatalogManagement/v4";
+        const std::string prepay = "/tmf-api/prepayBalanceManagement/v4";
+        json offerings = json::array();
+        json prices = json::array();
+        const auto add = [&](const std::string& name, double usd, bool sellable) {
+            prices.push_back({{"id", "price-" + name},
+                              {"name", name},
+                              {"price", {{"value", usd}, {"unit", "USD"}}},
+                              {"unitOfMeasure", {{"amount", 1.0}, {"units", "MB"}}},
+                              {"prodSpecCharValueUse",
+                               json::array({{{"name", "ratingGroup"},
+                                             {"productSpecCharacteristicValue",
+                                              json::array({{{"value", 10}}})}}})}});
+            offerings.push_back(
+                {{"id", name},
+                 {"name", name},
+                 {"isSellable", sellable},
+                 {"lifecycleStatus", "Active"},
+                 {"productOfferingPrice", json::array({{{"id", "price-" + name}}})}});
+        };
+        add("catalogue-first", 9.0, true);
+        add("consumer", 1.0, true);
+        add("enterprise", 2.0, true);
+        add("withdrawn", 3.0, false);
+        add("standard", 4.0, true);
+        const auto answer = [](const json& body) {
+            return
+                [body](const http2::Request&) { return http2::Response::json(200, body.dump()); };
+        };
+        server_.add_route("GET", catalog + "/productOffering", answer(offerings));
+        server_.add_route("GET", catalog + "/productOfferingPrice", answer(prices));
+        server_.add_route(
+            "GET", catalog + "/productOfferingPrice/{id}", [prices](const http2::Request& req) {
+                for (const auto& price : prices) {
+                    if (price.at("id") == req.path_params.at("id")) {
+                        return http2::Response::json(200, price.dump());
+                    }
+                }
+                return http2::Response::json(404, "{}");
+            });
+        server_.add_route("GET",
+                          "/bss-api/subscriberManagement/v1/subscriber/by-supi/{supi}",
+                          [this](const http2::Request& req) {
+                              const std::lock_guard lock(mutex_);
+                              if (down_) {
+                                  return http2::Response::json(503, "{}");
+                              }
+                              const auto it = customers_.find(req.path_params.at("supi"));
+                              return it == customers_.end()
+                                         ? http2::Response::json(404, "{}")
+                                         : http2::Response::json(200, it->second.dump());
+                          });
+        server_.add_route("GET", prepay + "/bucket", answer(json::array()));
+        for (const char* action : {"/reserveBalance", "/adjustBalance"}) {
+            server_.add_route("POST", prepay + action, [this](const http2::Request& req) {
+                {
+                    const std::lock_guard lock(mutex_);
+                    ++balance_calls_;
+                }
+                auto body = json::parse(req.body);
+                body["id"] = "action-1";
+                body["status"] = "completed";
+                return http2::Response::json(201, body.dump());
+            });
+        }
+        server_.start();
+        thread_ = std::thread([this] { ioc_.run(); });
+    }
+    ~Bss() {
+        ioc_.stop();
+        thread_.join();
+    }
+    Bss(const Bss&) = delete;
+    Bss& operator=(const Bss&) = delete;
+    std::string base() const { return "https://127.0.0.1:" + std::to_string(server_.local_port()); }
+
+    void customer(const std::string& supi,
+                  const std::string& mode,
+                  const std::vector<std::string>& offerings) {
+        json products = json::array();
+        for (const auto& id : offerings) {
+            products.push_back({{"productOfferingId", id}});
+        }
+        const std::lock_guard lock(mutex_);
+        customers_[supi] = {
+            {"supi", supi}, {"chargingMode", mode}, {"productSubscriptions", products}};
+    }
+    void subscriber_management_down(bool down) {
+        const std::lock_guard lock(mutex_);
+        down_ = down;
+    }
+    int balance_calls() {
+        const std::lock_guard lock(mutex_);
+        return balance_calls_;
+    }
+
+private:
+    boost::asio::io_context ioc_;
+    http2::Server server_;
+    std::thread thread_;
+    std::mutex mutex_;
+    std::map<std::string, json> customers_;
+    bool down_ = false;
+    int balance_calls_ = 0;
+};
+
+class CustomerProducts : public ::testing::Test {
+protected:
+    void SetUp() override { start({"standard"}); }
+
+    void start(const std::vector<std::string>& default_offerings) {
+        chf_.reset();
+        nrf_.reset();
+        nrf_.emplace(NRF_PATH);
+        nf_test::wait_tcp_listening(7777);
+        nf_test::register_test_af(); // each test has a new NRF
+        ::setenv("CHF_PRODUCT_CATALOG_BASE", bss_.base().c_str(), 1);
+        ::setenv("CHF_BALANCE_MANAGEMENT_BASE", bss_.base().c_str(), 1);
+        ::setenv("CHF_SUBSCRIBER_MANAGEMENT_BASE", bss_.base().c_str(), 1);
+        std::ifstream in(CHF_CONFIG_TEMPLATE);
+        auto cfg = json::parse(in);
+        cfg["customer_products"] = {
+            {"enabled", true}, {"default_offering_ids", default_offerings}, {"cache_seconds", 0}};
+        const auto path = std::string(::testing::TempDir()) + "customer_products_chf.json";
+        std::ofstream(path) << cfg.dump(2);
+        ::setenv("CHF_CONFIG_FILE", path.c_str(), 1);
+        chf_.emplace(CHF_PATH);
+        ::unsetenv("CHF_CONFIG_FILE");
+        ::unsetenv("CHF_SUBSCRIBER_MANAGEMENT_BASE");
+        ::unsetenv("CHF_PRODUCT_CATALOG_BASE");
+        ::unsetenv("CHF_BALANCE_MANAGEMENT_BASE");
+        nf_test::attach_test_tokens(client_);
+        ASSERT_TRUE(nf_test::wait_until_ready(
+            [this] {
+                const auto r = post(kCharging, json::object());
+                return r && r->status == 400;
+            },
+            20s))
+            << "chf never became reachable";
+    }
+
+    std::optional<http2::ClientResponse>
+    post(const std::string& url, const json& body, const std::string& token = {}) {
+        http2::ClientRequest req;
+        req.method = "POST";
+        req.url = url;
+        req.headers.emplace("content-type", "application/json");
+        if (!token.empty()) {
+            req.headers.emplace("authorization", "Bearer " + token);
+        }
+        req.body = body.dump();
+        const auto resp = client_.send(req);
+        return resp ? std::optional(*resp) : std::nullopt;
+    }
+
+    json charging_request(const std::string& supi, int sequence, std::optional<int> used) const {
+        json usage{{"ratingGroup", 10}};
+        if (used) {
+            usage["usedUnitContainer"] =
+                json::array({{{"localSequenceNumber", sequence}, {"totalVolume", *used}}});
+        }
+        return {{"nfConsumerIdentification", {{"nodeFunctionality", "SMF"}}},
+                {"invocationTimeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
+                {"invocationSequenceNumber", sequence},
+                {"subscriberIdentifier", supi},
+                {"multipleUnitUsage", json::array({usage})}};
+    }
+
+    // Starts a session; false when no units were granted.
+    bool open(const std::string& supi, std::string& ref) {
+        const auto created = post(kCharging, charging_request(supi, 1, std::nullopt));
+        if (!created || created->status != 201) {
+            ADD_FAILURE() << "Create: " << (created ? created->body : "no answer");
+            return false;
+        }
+        const auto location = created->headers.find("location");
+        if (location == created->headers.end()) {
+            ADD_FAILURE() << "Create without a Location";
+            return false;
+        }
+        ref = location->second.substr(location->second.rfind('/') + 1);
+        const auto& info = json::parse(created->body).at("multipleUnitInformation").at(0);
+        return info.contains("grantedUnit") && info.at("grantedUnit").contains("totalVolume");
+    }
+
+    void close(const std::string& supi, const std::string& ref) {
+        const auto released =
+            post(kCharging + "/" + ref + "/release", charging_request(supi, 2, 1'000'000));
+        ASSERT_TRUE(released.has_value());
+        ASSERT_EQ(released->status, 204) << released->body;
+    }
+
+    // What a session of 1 MB costs this customer.
+    double cost_of_1_mb(const std::string& supi) {
+        std::string ref;
+        EXPECT_TRUE(open(supi, ref)) << "nothing granted to " << supi;
+        close(supi, ref);
+        const auto items = bill(supi, 1).at("appliedCustomerBillingRate");
+        EXPECT_EQ(items.size(), 1U);
+        return items.empty() ? 0.0 : items.at(0).at("taxExcludedAmount").at("value").get<double>();
+    }
+
+    // The subscriber's bill, once the CDR store holds `cdrs` of their final records.
+    json bill(const std::string& supi, std::size_t cdrs) {
+        json out;
+        EXPECT_TRUE(nf_test::wait_until_ready(
+            [&] {
+                const auto r = post(kChf + "/internal-billing/v1/runs",
+                                    {{"billingAccountId", "acc-0850"},
+                                     {"billNo", "bill-0850"},
+                                     {"subscriberIdentifier", supi},
+                                     {"periodStart", "2020-01-01 00:00:00"},
+                                     {"periodEnd", "2100-01-01 00:00:00"}},
+                                    billing_tokens_.get_bearer_token().value_or(""));
+                if (!r || r->status != 201) {
+                    return false;
+                }
+                out = json::parse(r->body);
+                return out.at("cdrsExamined") >= cdrs;
+            },
+            30s))
+            << "the CDR never reached the bill: " << out.dump();
+        return out;
+    }
+
+    Bss bss_;
+
+private:
+    http2::Client client_{test_tls()};
+    sbi_core::OAuth2Client billing_tokens_{nf_test::test_af_client(),
+                                           std::string(nf_test::kTestNrfBase) + "/oauth2/token",
+                                           nf_test::kTestAfInstanceId,
+                                           "internal-billing",
+                                           "CHF"};
+    std::optional<nf_test::SpawnedProcess> nrf_, chf_;
+};
+
+std::string subscriber(const char* prefix) {
+    const auto run = std::to_string(::getpid());
+    return std::string("imsi-") + prefix + std::string(10 - run.size(), '0') + run;
+}
+
+} // namespace
+
+TEST_F(CustomerProducts, EachCustomerPaysThePriceOfTheirOwnProduct) {
+    const auto consumer = subscriber("99981");
+    const auto enterprise = subscriber("99982");
+    bss_.customer(consumer, "PREPAID", {"consumer"});
+    bss_.customer(enterprise, "PREPAID", {"enterprise"});
+    EXPECT_NEAR(cost_of_1_mb(consumer), 1.0, 1e-6);
+    EXPECT_NEAR(cost_of_1_mb(enterprise), 2.0, 1e-6);
+}
+
+TEST_F(CustomerProducts, AProductNoLongerSoldStillRatesItsCustomers) {
+    const auto supi = subscriber("99983");
+    bss_.customer(supi, "PREPAID", {"withdrawn"});
+    EXPECT_NEAR(cost_of_1_mb(supi), 3.0, 1e-6);
+}
+
+TEST_F(CustomerProducts, WithoutAProductTheDefaultOfferingAppliesNotTheFirstInTheCatalogue) {
+    const auto without = subscriber("99984");
+    bss_.customer(without, "PREPAID", {});
+    EXPECT_NEAR(cost_of_1_mb(without), 4.0, 1e-6);
+    EXPECT_NEAR(cost_of_1_mb(subscriber("99985")), 4.0, 1e-6) << "a customer nobody knows";
+}
+
+TEST_F(CustomerProducts, WithoutAProductAndADefaultNothingIsGranted) {
+    start({});
+    const auto supi = subscriber("99986");
+    bss_.customer(supi, "PREPAID", {});
+    std::string ref;
+    EXPECT_FALSE(open(supi, ref));
+}
+
+TEST_F(CustomerProducts, APostpaidCustomerIsBilledAndNoBalanceIsTouched) {
+    const auto supi = subscriber("99987");
+    bss_.customer(supi, "POSTPAID", {"enterprise"});
+    EXPECT_NEAR(cost_of_1_mb(supi), 2.0, 1e-6);
+    EXPECT_EQ(bss_.balance_calls(), 0);
+}
+
+TEST_F(CustomerProducts, ASessionIsSettledInThePaymentModeItStartedIn) {
+    const auto supi = subscriber("99988");
+    bss_.customer(supi, "PREPAID", {"consumer"});
+    std::string ref;
+    ASSERT_TRUE(open(supi, ref));
+    ASSERT_EQ(bss_.balance_calls(), 1);
+    bss_.customer(supi, "POSTPAID", {"consumer"});
+    close(supi, ref);
+    EXPECT_EQ(bss_.balance_calls(), 3) << "the reservation was not returned and debited";
+}
+
+TEST_F(CustomerProducts, WhenTheLookupFailsKnownCustomersKeepTheirPriceAndOthersGetNothing) {
+    const auto known = subscriber("99989");
+    const auto unseen = subscriber("99990");
+    bss_.customer(known, "PREPAID", {"consumer"});
+    bss_.customer(unseen, "PREPAID", {"consumer"});
+    std::string ref;
+    ASSERT_TRUE(open(known, ref));
+    close(known, ref);
+    bss_.subscriber_management_down(true);
+    EXPECT_TRUE(open(known, ref));
+    EXPECT_FALSE(open(unseen, ref));
+}

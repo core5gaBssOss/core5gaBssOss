@@ -35,6 +35,17 @@ void set_spending_observer(SpendingObserver observer) {
 }
 
 namespace {
+CustomerProducts*& customer_products() {
+    static CustomerProducts* products = nullptr;
+    return products;
+}
+} // namespace
+
+void set_customer_products(CustomerProducts* products) {
+    customer_products() = products;
+}
+
+namespace {
 
 using nlohmann::json;
 
@@ -222,8 +233,11 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
                               const std::string& supi,
                               AiQuotaSizer* ai_quota_sizer,
                               QuotaFeatureStore* quota_feature_store,
-                              const nlohmann::json& attributes) {
-    if (!offering.isSellable.value_or(false) || offering.lifecycleStatus.value_or("") != "Active") {
+                              const nlohmann::json& attributes,
+                              bool owned) {
+    // ADR-0850: isSellable is about new sales. A customer keeps the product they bought.
+    if ((!owned && !offering.isSellable.value_or(false)) ||
+        offering.lifecycleStatus.value_or("") != "Active") {
         return {false, std::nullopt};
     }
 
@@ -417,6 +431,25 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
     return {true, result};
 }
 
+// ADR-0850: the pairs to try, in order. With no customer it is the whole catalogue in its own
+// order; otherwise the customer's offerings only, in the customer's order.
+template <typename Item, typename IdOf>
+std::vector<Item>
+in_customer_order(std::vector<Item> items, const CustomerProfile* customer, const IdOf& id_of) {
+    if (customer == nullptr) {
+        return items;
+    }
+    std::vector<Item> out;
+    for (const auto& id : customer->offering_ids) {
+        for (const auto& item : items) {
+            if (id_of(item) == id) {
+                out.push_back(item);
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
@@ -425,20 +458,26 @@ RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
                                 AiQuotaSizer* ai_quota_sizer,
                                 QuotaFeatureStore* quota_feature_store,
                                 const nlohmann::json& attributes,
-                                CatalogSnapshot* catalog_snapshot) {
+                                CatalogSnapshot* catalog_snapshot,
+                                const CustomerProfile* customer) {
     // ADR-0446: the snapshot path. Real match semantics identical to the live-fetch path below --
     // same try_rate_against, same "first candidate in collection order that matches" rule -- the
     // only difference is the (offering, price) pairs come from an in-memory copy instead of one SBI
     // call per offering.
     if (catalog_snapshot != nullptr && catalog_snapshot->ready()) {
-        for (const auto& candidate : catalog_snapshot->candidates()) {
+        const auto candidates =
+            in_customer_order(catalog_snapshot->candidates(),
+                              customer,
+                              [](const CatalogCandidate& c) { return c.offering.id.value_or(""); });
+        for (const auto& candidate : candidates) {
             const auto attempt = try_rate_against(candidate.offering,
                                                   candidate.price,
                                                   rating_group,
                                                   supi,
                                                   ai_quota_sizer,
                                                   quota_feature_store,
-                                                  attributes);
+                                                  attributes,
+                                                  customer != nullptr);
             if (attempt.matched) {
                 return attempt.result.value_or(RatingResult{});
             }
@@ -471,6 +510,10 @@ RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
         return {};
     }
 
+    offerings =
+        in_customer_order(std::move(offerings), customer, [](const bss_sid::ProductOffering& o) {
+            return o.id.value_or("");
+        });
     for (const auto& offering : offerings) {
         // ADR-0752: every price ref of the offering, in its own ref order (same candidate order
         // as CatalogSnapshot), not only the first.
@@ -496,7 +539,8 @@ RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
                                                   supi,
                                                   ai_quota_sizer,
                                                   quota_feature_store,
-                                                  attributes);
+                                                  attributes,
+                                                  customer != nullptr);
             if (attempt.matched) {
                 return attempt.result.value_or(RatingResult{});
             }
@@ -602,11 +646,16 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  double total_reserved,
                                  double amount_to_debit,
                                  const std::string& description,
-                                 const std::string& charging_data_ref) {
+                                 const std::string& charging_data_ref,
+                                 bool postpaid) {
     if (total_reserved <= 0.0) {
         return;
     }
     amount_to_debit = std::clamp(amount_to_debit, 0.0, total_reserved);
+    if (postpaid) { // ADR-0850: nothing was held; the Release CDR puts the cost on the bill
+        report_spending(supi, amount_to_debit - total_reserved);
+        return;
+    }
 
     bss_sid::BucketRef bucket{};
     // ADR-0307: the SHARED bucket when the subscriber belongs to one, else their own.
@@ -818,24 +867,36 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  chf::CatalogSnapshot* catalog_snapshot,
                  std::optional<std::uint64_t> exact_service_units) {
     ChargeUsageResult result;
-    result.rating = build_rating_grant(catalog_client,
-                                       static_cast<std::int64_t>(usage.ratingGroup),
-                                       supi,
-                                       ai_quota_sizer,
-                                       quota_feature_store,
-                                       attributes,
-                                       catalog_snapshot);
+    // ADR-0850: rate from what this customer bought.
+    const bool by_customer = customer_products() != nullptr && !supi.empty();
+    const auto customer =
+        by_customer ? customer_products()->find(catalog_client, supi) : std::nullopt;
+    if (!by_customer || customer.has_value()) {
+        result.rating = build_rating_grant(catalog_client,
+                                           static_cast<std::int64_t>(usage.ratingGroup),
+                                           supi,
+                                           ai_quota_sizer,
+                                           quota_feature_store,
+                                           attributes,
+                                           catalog_snapshot,
+                                           customer.has_value() ? &*customer : nullptr);
+    }
     if (exact_service_units.has_value()) {
         rate_exact_service_units(result.rating, *exact_service_units);
     }
 
     if (result.rating.cost.has_value() && !supi.empty()) {
+        // The payment mode of the session's first charge holds until it ends: what was reserved on
+        // a balance must be settled on it.
+        const bool postpaid =
+            charging_data_store.pin_postpaid(ref, customer.has_value() && customer->postpaid);
         const auto outcome =
-            reserve_subscriber_balance(balance_client,
-                                       supi,
-                                       *result.rating.cost,
-                                       "Nchf_ConvergedCharging_" + operation + " " + ref,
-                                       ref);
+            postpaid ? ReserveOutcome::Reserved
+                     : reserve_subscriber_balance(balance_client,
+                                                  supi,
+                                                  *result.rating.cost,
+                                                  "Nchf_ConvergedCharging_" + operation + " " + ref,
+                                                  ref);
         result.reserved = outcome == ReserveOutcome::Reserved;
         result.balance_refused = outcome == ReserveOutcome::Refused;
         if (result.reserved) {

@@ -553,6 +553,17 @@ target_compile_definitions(release_cdr_amount_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(release_cdr_amount_tests PROPERTIES TIMEOUT 120)
 
+# ADR-0850: every customer is rated from the products they bought, through the real nrf and chf.
+add_executable(customer_products_tests test_customer_products.cpp)
+target_link_libraries(customer_products_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(customer_products_tests nrf chf)
+target_compile_definitions(customer_products_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(customer_products_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0844: SMS phone to phone through the real nrf, udr, udm, smsf and smsc, with an AMF stand-in;
 # the SMSC's own PostgreSQL (SMSC_DATABASE_URL, CI's postgres-smsc) or the suite skips.
 add_executable(smsc_e2e_integration_tests test_smsc_e2e.cpp)

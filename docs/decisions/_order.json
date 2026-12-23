@@ -738,7 +738,8 @@
   "ADR-0846-the-upf-holds-a-session-to-its-uplink-and-downlink-session.md",
   "ADR-0847-every-reference-point-is-configured-on-the-operator-screens.md",
   "ADR-0848-sms-is-charged-on-n46-reserved-first-and-paid-when-delivered.md",
-  "ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md"
+  "ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md",
+  "ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md"
  ],
  "split_commit": "0530e4f"
 }

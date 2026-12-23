@@ -36,6 +36,41 @@
     "balance_management_base_url": {
       "type": "string"
     },
+    "subscriber_management_base_url": {
+      "type": "string",
+      "x-env-override": "CHF_SUBSCRIBER_MANAGEMENT_BASE",
+      "x-cpp-type": "std::string"
+    },
+    "customer_products": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "default_offering_ids",
+        "cache_seconds"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Rate each customer from the products they bought"
+        },
+        "default_offering_ids": {
+          "type": "array",
+          "title": "Standard tariff: offerings for customers without a matching product",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "cache_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400,
+          "title": "Remember a customer's products for (seconds)"
+        }
+      },
+      "x-parsed-by": "nfs/chf/src/customer_products.cpp"
+    },
     "rating_database_url": {
       "type": "string",
       "x-env-override": "CHF_RATING_DATABASE_URL",
@@ -317,7 +352,8 @@
     "rating_db_pool_size",
     "redis_url",
     "sbi_bind_address",
-    "sms_rating_group"
+    "sms_rating_group",
+    "subscriber_management_base_url"
   ],
   "x-config-file": "config/chf.json",
   "x-source": [

@@ -438,13 +438,14 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                  amount_to_debit,
                                  elapsed_seconds,
                                  granted_time);
-                    chf::finalize_subscriber_balance(balance_client,
-                                                     *current_supi,
-                                                     reserved_total,
-                                                     amount_to_debit,
-                                                     "CAP-gsmSSF ApplyChargingReport " +
-                                                         *current_ref,
-                                                     *current_ref);
+                    chf::finalize_subscriber_balance(
+                        balance_client,
+                        *current_supi,
+                        reserved_total,
+                        amount_to_debit,
+                        "CAP-gsmSSF ApplyChargingReport " + *current_ref,
+                        *current_ref,
+                        charging_data_store_.is_postpaid(*current_ref));
 
                     // Real Q.773/TS 29.078 fact: applyChargingReport's real operation definition
                     // is "RESULT FALSE" (Class 2, only ERROR is defined) -- there is no real

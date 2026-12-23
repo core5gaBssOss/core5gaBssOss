@@ -216,6 +216,19 @@ double ChargingDataStore::get_granted_time(const std::string& ref) {
 // ADR-0330: set, not increment. The pooling rate is a property of the product this session was
 // sold under, so a second Update carrying the same rate must not double it -- unlike the granted_*
 // fields above, which genuinely accumulate across quota re-authorisations.
+bool ChargingDataStore::pin_postpaid(const std::string& ref, bool postpaid) {
+    const auto key = charging_data_content_key(redis_, ref);
+    const bool first =
+        redis_.with([&](auto& r) { return r.hsetnx(key, "postpaid", postpaid ? "1" : "0"); });
+    return first ? postpaid : is_postpaid(ref);
+}
+
+bool ChargingDataStore::is_postpaid(const std::string& ref) {
+    const auto key = charging_data_content_key(redis_, ref);
+    const auto value = redis_.with([&](auto& r) { return r.hget(key, "postpaid"); });
+    return value && *value == "1";
+}
+
 void ChargingDataStore::set_unit_pooling(const std::string& ref,
                                          double octets_per_second,
                                          double octets_per_service_unit) {

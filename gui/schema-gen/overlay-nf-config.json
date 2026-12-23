@@ -63,6 +63,38 @@
      }
     }
    }
+  },
+  "customer_products": {
+   "source": "nfs/chf/src/customer_products.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "enabled",
+     "default_offering_ids",
+     "cache_seconds"
+    ],
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Rate each customer from the products they bought"
+     },
+     "default_offering_ids": {
+      "type": "array",
+      "title": "Standard tariff: offerings for customers without a matching product",
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "cache_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400,
+      "title": "Remember a customer's products for (seconds)"
+     }
+    }
+   }
   }
  },
  "pcf": {

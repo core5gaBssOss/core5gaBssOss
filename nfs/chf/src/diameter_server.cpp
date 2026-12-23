@@ -1702,7 +1702,8 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                                  reserved_total,
                                                  amount_to_debit,
                                                  node_name + " CCR-Termination " + ref,
-                                                 ref);
+                                                 ref,
+                                                 charging_data_store_.is_postpaid(ref));
             }
             // ADR-0192: CdrWriter::write() catches every real Doris error surface internally and
             // logs a warning -- it never throws, so no try/catch is needed here (unlike the

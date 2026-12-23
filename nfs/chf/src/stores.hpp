@@ -165,6 +165,10 @@ public:
     // Returns {octets_per_second, octets_per_service_unit}; zero for either means "not pooled in
     // that dimension", matching UnitPooling's own absent-factor convention.
     std::pair<double, double> get_unit_pooling(const std::string& ref);
+    // ADR-0850: records whether this session is postpaid, unless that is recorded already, and
+    // returns what is recorded.
+    bool pin_postpaid(const std::string& ref, bool postpaid);
+    bool is_postpaid(const std::string& ref);
     void add_granted_volume(const std::string& ref, double octets);
     void add_granted_service_units(const std::string& ref, double units);
     double get_granted_volume(const std::string& ref);

@@ -69,12 +69,10 @@
 // is drafted but not started). See docs/DECISIONS.md ADR-0044/ADR-0046/ADR-0048/ADR-0050/ADR-0055.
 //
 // Disclosed simplifications, stated up front:
-// - No real subscriber-to-product assignment: the rating engine grants from whichever
-//   ProductOffering happens to be first (Active+isSellable) in the catalog, not a real per-
-//   subscriber rate plan lookup (no customer/subscription store exists) -- same category of
-//   simplification as PCF's fixed-default policy, ADR-0028. If the catalog has no matching
-//   offering (e.g. nothing seeded yet), Create still succeeds with an empty grant, same as before
-//   this turn -- schema-valid, not a real charging decision, disclosed not hidden.
+// - Rating from the products a customer bought is ADR-0850 (`customer_products`, off by default).
+// Off,
+//   the rating engine grants from the first Active and sellable ProductOffering that matches. With
+//   no match, Create still succeeds with an empty grant.
 // - ChargingDataResponse's invocationSequenceNumber is set by echoing the request's own value.
 //   TS32291_Nchf_ConvergedCharging.yaml carries no per-field description text distinguishing
 //   "echo the request's sequence" from "CHF assigns its own independent sequence" for this field,
@@ -759,6 +757,27 @@ int main() {
         });
     }
 
+    // ADR-0850: rate each customer from the products they bought.
+    std::string customer_products_error;
+    auto customer_products_config = chf::parse_customer_products(config, customer_products_error);
+    if (!customer_products_config.has_value()) {
+        nf_config::fatal("chf: " + customer_products_error);
+    }
+    std::optional<chf::CustomerProducts> customer_products;
+    if (customer_products_config->enabled) {
+        const auto bases = chf::parse_peer_bases(nf_config::require<std::string>(
+            config, "subscriber_management_base_url", "CHF_SUBSCRIBER_MANAGEMENT_BASE"));
+        if (bases.empty()) {
+            nf_config::fatal("chf: customer_products needs subscriber_management_base_url");
+        }
+        customer_products.emplace(std::move(*customer_products_config), bases);
+        chf::set_customer_products(&*customer_products);
+        spdlog::info("chf: customers are rated from the products they bought");
+    } else {
+        spdlog::info("chf: customer_products is off: every customer is rated from the first "
+                     "matching price of the catalogue");
+    }
+
     auto meter = sbi_core::get_meter("chf");
 
     // ADR-0446: observability for the catalog snapshot -- generation proves the background refresh
@@ -1410,7 +1429,8 @@ int main() {
                                                  reserved_total,
                                                  deny ? 0.0 : reserved_total,
                                                  "Nchf_ConvergedCharging_Event " + ref,
-                                                 ref);
+                                                 ref,
+                                                 charging_data_store.is_postpaid(ref));
                 charging_data_store.release(ref);
             }
             if (deny) {
@@ -1763,7 +1783,8 @@ int main() {
                                                  reserved_total,
                                                  amount_to_debit,
                                                  "Nchf_ConvergedCharging_Release " + ref,
-                                                 ref);
+                                                 ref,
+                                                 charging_data_store.is_postpaid(ref));
             }
             if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
                 usage_ledger.erase(ref); // settled: the sum is not needed again (ADR-0804)

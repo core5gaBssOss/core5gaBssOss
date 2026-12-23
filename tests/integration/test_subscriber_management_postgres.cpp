@@ -10,6 +10,9 @@
 
 #include <cstdlib>
 #include <ctime>
+#include <pqxx/pqxx>
+#include <string>
+#include <vector>
 
 // Explicit relative path, NOT a bare "store.hpp" -- integration_tests links against three bss/*
 // store libraries that each name their own header src/store.hpp identically; a bare quote-include
@@ -126,6 +129,34 @@ TEST_F(SubscriberManagementPostgresTest, SubscriberIsFindableBySupi) {
     EXPECT_EQ(by_supi->chargingMode, "PREPAID");
 
     EXPECT_FALSE(store.get_by_supi("imsi-000000000000000").has_value());
+
+    // ADR-0850: the products active now, oldest first; not the ended, future or cancelled ones.
+    pqxx::connection conn(test_conninfo());
+    pqxx::work txn(conn);
+    const auto product = [&](const std::string& name,
+                             const std::string& status,
+                             const std::string& start,
+                             const std::string& end) {
+        const auto offering = name + "-" + id;
+        txn.exec("INSERT INTO product_catalog.product_offering (id, name) VALUES ($1, $1)",
+                 pqxx::params{offering});
+        txn.exec("INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
+                 "product_offering_id, status, start_date, end_date) VALUES ($1, $2, $3, $1, $4, "
+                 "now() + $5::interval, now() + $6::interval)",
+                 pqxx::params{offering, id, account_id, status, start, end});
+    };
+    product("newer", "active", "-1 day", "1 day");
+    product("older", "active", "-2 days", "1 day");
+    product("ended", "active", "-3 days", "-1 day");
+    product("future", "active", "1 day", "2 days");
+    product("cancelled", "cancelled", "-3 days", "1 day");
+    txn.commit();
+    const auto with_products = store.get_by_supi(supi);
+    ASSERT_TRUE(with_products.has_value());
+    EXPECT_EQ(with_products->productOfferingIds,
+              (std::vector<std::string>{"older-" + id, "newer-" + id}));
+    EXPECT_EQ(nlohmann::json(*with_products).at("productSubscriptions").at(0),
+              (nlohmann::json{{"productOfferingId", "older-" + id}}));
 }
 
 TEST_F(SubscriberManagementPostgresTest, AccountEnterpriseFieldsSurviveRealPostgres) {
