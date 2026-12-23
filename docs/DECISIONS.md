@@ -746,6 +746,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0853](decisions/ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md) The final charging record names the rating group, the volume and the network
 - [0854](decisions/ADR-0854-n6-and-the-hss-on-the-operator-screens.md) N6 and the HSS on the operator screens
 - [0855](decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md) Speed levels of 100, 10 and 1 Mbps for throttled bundles
+- [0856](decisions/ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md) Charged VoNR, VoLTE, 2G, 3G and SMS traffic for the load runs
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

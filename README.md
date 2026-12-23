@@ -460,6 +460,10 @@ as their monthly spending rises. A customer gets it through a network profile wi
 their speed. **Roaming-, radio- and UPF-specific prices** ([ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)): the SMF tells the CHF the networks,
 the radio type and the UPF of each session.
 
+**Load traffic for voice and SMS** ([ADR-0856](docs/decisions/ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md)): `tools/service-traffic-gen` charges VoNR, VoLTE,
+3G and 2G calls at the CHF and sends SMS from phone to phone, at a fixed rate. The calls exist at the charging
+interfaces only: no SIP, radio or voice packets.
+
 **Every `Partial` row above is committed work, not a permanent state** (ADR-0300, user-directed): a
 standard telco has to be able to sell all of them. The attribute-based mechanism that paragraph
 planned is built (ADR-0303): any attribute arriving at CHF on N40 or N28 -- `sNssai`, `uPFID`, `dnn`,

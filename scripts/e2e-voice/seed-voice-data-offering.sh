@@ -10,6 +10,8 @@
 #   - RG 12, IMS voice: per minute, scoped {"protocol":"Ro"} (the IMS-GWF's Diameter Ro charging of
 #                               each call, config/imsgwf.json rating_group; ADR-0841, user decision
 #                               2026-12-21: its own rating group). RG 2 still prices the bearer.
+#   - RG 13 VoLTE per minute (protocol Ro), RG 21 and 20: 3G and 2G calls per minute (CAMEL service key),
+#     RG 5: SMS, per 100 (config/chf.json sms_rating_group); for tools/service-traffic-gen (ADR-0856).
 # The CHF matches a price by its `ratingGroup` characteristic and takes the FIRST Active/isSellable
 # offering that configures it (nfs/chf/src/charging_engine.hpp, ADR-0072). An older price for RG 1
 # or RG 2 (e.g. scripts/pipeline-seed.sh's "RG2 Voice (time)" per MIN) would therefore win. This
@@ -38,12 +40,12 @@ CURL=(curl -sf --cacert certs/ca/ca.crt --cert certs/hello-nf/cert.pem --key cer
       -H "content-type: application/json")
 
 if [[ "${SKIP_CATALOG:-0}" != 1 ]]; then
-  echo "== 1. existing prices for rating groups 1, 2 and 12 =="
-  existing=$("${CURL[@]}" "$CATALOG/productOfferingPrice" | python3 scripts/e2e-voice/priced_rating_groups.py 1 2 12)
+  echo "== 1. existing prices for rating groups 1, 2, 5, 12, 13, 20 and 21 =="
+  existing=$("${CURL[@]}" "$CATALOG/productOfferingPrice" | python3 scripts/e2e-voice/priced_rating_groups.py 1 2 5 12 13 20 21)
   if [[ -n "$existing" ]]; then
     echo "$existing"
     if [[ "${FORCE:-0}" != 1 ]]; then
-      echo "RG 1, 2 or 12 is already priced; the CHF takes the first match, so the new prices might" >&2
+      echo "One of these rating groups is already priced; the CHF takes the first match, so the new prices might" >&2
       echo "not be used. Retire those prices or re-run with FORCE=1." >&2
       exit 3
     fi
@@ -67,12 +69,20 @@ if [[ "${SKIP_CATALOG:-0}" != 1 ]]; then
   # The CHF rates a Ro CCR only against a price scoped to protocol Ro (ADR-0839).
   ims_price=$(price 12 "IMS voice (Ro, time)" 1 MIN 0.02 \
     "{\"id\": \"sc-e2e-12\", \"name\": \"chargingScope\", \"productSpecCharacteristicValue\": [{\"value\": {\"protocol\": \"Ro\"}}]}")
+  volte_price=$(price 13 "VoLTE (Ro, time)" 1 MIN 0.02 \
+    "{\"id\": \"sc-e2e-13\", \"name\": \"chargingScope\", \"productSpecCharacteristicValue\": [{\"value\": {\"protocol\": \"Ro\"}}]}")
+  call3g_price=$(price 21 "3G call (CAP, time)" 1 MIN 0.03)
+  call2g_price=$(price 20 "2G call (CAP, time)" 1 MIN 0.04)
+  sms_price=$(price 5 "SMS" 100 unit 5.00)
   offering=$("${CURL[@]}" -X POST "$CATALOG/productOffering" -d "{
       \"name\": \"LAB E2E voice+data (ADR-0745)\",
       \"lifecycleStatus\": \"Active\", \"isSellable\": true,
-      \"productOfferingPrice\": [{\"id\": \"$data_price\"}, {\"id\": \"$voice_price\"}, {\"id\": \"$ims_price\"}]
+      \"productOfferingPrice\": [{\"id\": \"$data_price\"}, {\"id\": \"$voice_price\"}, {\"id\": \"$ims_price\"},
+                                 {\"id\": \"$volte_price\"}, {\"id\": \"$call3g_price\"}, {\"id\": \"$call2g_price\"},
+                                 {\"id\": \"$sms_price\"}]
     }" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
   echo "  offering $offering: RG1 data price $data_price, RG2 voice price $voice_price, RG12 IMS voice price $ims_price"
+  echo "  RG13 VoLTE $volte_price, RG21 3G $call3g_price, RG20 2G $call2g_price, RG5 SMS $sms_price"
 fi
 
 if [[ "${SKIP_FUNDING:-0}" != 1 ]]; then

@@ -30,7 +30,7 @@
       "name": "volte",
       "protocol": "ro",
       "share": 4,
-      "rating_group": 12,
+      "rating_group": 13,
       "first_imsi": "999700000000001",
       "subscribers": 100000,
       "mean_seconds": 90,
