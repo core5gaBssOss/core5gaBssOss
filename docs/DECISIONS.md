@@ -755,6 +755,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0864](decisions/ADR-0864-128-nea1-and-128-nia1-snow-3g-in-c-and-nas-algorithms.md) 128-NEA1 and 128-NIA1 (SNOW 3G) in C++, and NAS algorithms chosen per UE
 - [0865](decisions/ADR-0865-the-amf-pages-an-idle-phone-for-downlink-data-without-a-nas.md) The AMF pages an idle phone for downlink data without a NAS message
 - [0866](decisions/ADR-0866-the-upf-receive-buffer-on-n3-is-a-setting-and-its-losses.md) The UPF receive buffer on N3 is a setting and its losses are counted
+- [0867](decisions/ADR-0867-one-amount-for-a-session-on-the-balance-the-record-and-the.md) One amount for a session on the balance the record and the bill and it can be calculated again
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

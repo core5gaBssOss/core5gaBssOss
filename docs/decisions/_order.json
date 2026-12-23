@@ -753,7 +753,8 @@
   "ADR-0863-the-upf-buffers-downlink-packets-for-an-idle-phone-and.md",
   "ADR-0864-128-nea1-and-128-nia1-snow-3g-in-c-and-nas-algorithms.md",
   "ADR-0865-the-amf-pages-an-idle-phone-for-downlink-data-without-a-nas.md",
-  "ADR-0866-the-upf-receive-buffer-on-n3-is-a-setting-and-its-losses.md"
+  "ADR-0866-the-upf-receive-buffer-on-n3-is-a-setting-and-its-losses.md",
+  "ADR-0867-one-amount-for-a-session-on-the-balance-the-record-and-the.md"
  ],
  "split_commit": "0530e4f"
 }

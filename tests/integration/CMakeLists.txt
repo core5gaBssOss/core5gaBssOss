@@ -138,7 +138,7 @@ add_executable(integration_tests
     test_nwdaf_phase_c.cpp
     test_nwdaf_ue_mobility_collection.cpp
     test_nwdaf_ue_communication_collection.cpp
-    test_proportional_debit.cpp
+    test_proportional_debit.cpp test_rating_evidence.cpp
     test_chf_usage_settlement.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/usage_settlement.cpp
     test_charging_scope.cpp
@@ -163,6 +163,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/proportional_debit.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/rating_evidence.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_scope.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/unit_pooling.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/protocol_attributes.cpp

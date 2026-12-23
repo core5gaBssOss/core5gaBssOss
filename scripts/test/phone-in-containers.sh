@@ -3,6 +3,8 @@
 # in one container, UERANSIM's gNB and phone in a second and a data-network host in a third, on a
 # Docker network of their own. With charging=1 also the CHF, the product catalogue, the balances and
 # their database, with the prices and the balance of scripts/e2e-voice/seed-voice-data-offering.sh.
+# bss=1 adds customers: subscriber management and provisioning, and the CHF rates each customer from
+# their own products (customer_products); no prices are created. phone=0 stops before the gNB.
 # No program on the host gets a capability. Everything is removed when the caller exits.
 #
 # Arguments: <build directory> <UERANSIM build directory> [output directory]. UERANSIM is not part
@@ -15,7 +17,7 @@ ransim="$(cd "$2" && pwd)"
 for p in nr-gnb nr-ue nr-cli; do [ -x "$ransim/$p" ] || { echo "no $p in $ransim"; exit 2; }; done
 out="${3:-$(mktemp -d)}"
 mkdir -p "$out"
-charging="${charging:-0}"
+charging="${charging:-0}" bss="${bss:-0}" phone="${phone:-1}"
 out="$(cd "$out" && pwd)"
 home="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")" # paths compiled in
 id="phone-$$"
@@ -63,7 +65,8 @@ if [ "$charging" = 1 ]; then
     if [ -n "${DORIS_CONTAINER:-}" ]; then docker network connect "$id" "$doris"
     else docker run -d --name "$doris" --network "$id" apache/doris:all-in-one-4.1.3 >/dev/null; fi
     docker run -d --name "$id-pg-chf" --network "container:$id-core" -e PGPORT=5434 \
-        -e POSTGRES_HOST_AUTH_METHOD=trust -v "$src/deploy/db:/domain-ddl:ro" "$chf_db_image" >/dev/null
+        -e POSTGRES_HOST_AUTH_METHOD=trust -v "$src/deploy/db:/domain-ddl:ro" "$chf_db_image" \
+        postgres -c max_connections=300 >/dev/null
 fi
 # No IPv6 at the phone: its own router solicitations would wake it, and the test would prove nothing.
 docker run -d --init --name "$id-ran" --network "$id" --cap-add NET_ADMIN --device /dev/net/tun \
@@ -79,6 +82,14 @@ sed "s/\"ngap_bind_address\": *\"[^\"]*\"/\"ngap_bind_address\": \"$core\"/" "$h
 sed "s/\"advertised_ipv4\": *\"auto\"/\"advertised_ipv4\": \"$core\"/" "$home/config/upf.json" > "$out/upf.json"
 sed "s/\"pfcp_advertised_ipv4\": *\"auto\"/\"pfcp_advertised_ipv4\": \"$core\"/" "$home/config/smf.json" \
     > "$out/smf.json"
+python3 - "$home/config/chf.json" "$out/chf.json" "$bss" <<'EOF'
+import json, sys
+c = json.load(open(sys.argv[1]))
+if sys.argv[3] == "1":
+    c["customer_products"] = {"enabled": True, "default_offering_ids": [], "cache_seconds": 0}
+c["catalog_snapshot_refresh_interval_seconds"] = 1  # prices are created while the CHF runs
+json.dump(c, open(sys.argv[2], "w"), indent=1)
+EOF
 sed -E "s/^(linkIp|ngapIp|gtpIp): *[0-9.]+/\1: $ran/; s/address: 127\.0\.0\.5/address: $core/" \
     "$src/simulators/ransim/config/gnb.yaml" > "$out/gnb.yaml"
 sed "s/^  - 127\.0\.0\.1/  - $ran/" "$src/simulators/ransim/config/ue.yaml" > "$out/ue.yaml"
@@ -89,7 +100,7 @@ for _ in $(seq 100); do
 done
 start_nf() { # name, directory
     docker exec -d -e AMF_CONFIG_FILE=/out/amf.json -e UPF_CONFIG_FILE=/out/upf.json \
-        -e SMF_CONFIG_FILE=/out/smf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" "$id-core" \
+        -e SMF_CONFIG_FILE=/out/smf.json -e CHF_CONFIG_FILE=/out/chf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" "$id-core" \
         sh -c "exec '$build/${2:-nfs}/$1/$1' > /out/$1.log 2>&1"
 }
 start_nf nrf; wait_for 20 "$out/nrf.log" 'starting'
@@ -97,15 +108,20 @@ if [ "$charging" = 1 ]; then
     cdrs() { docker exec "$doris" mysql -h 127.0.0.1 -P 9030 -u root -N -B -e "$1"; }
     db() { docker exec "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 "$@"; }
     for _ in $(seq 100); do db -c 'select 1' >/dev/null 2>&1 && break; sleep 0.2; done
-    db -c 'CREATE DATABASE charging'
+    db -c 'CREATE DATABASE charging'; db -c 'CREATE DATABASE orchestration'
     docker exec "$id-pg-chf" sh -c 'cat /domain-ddl/charging/*.sql' > "$out/charging.sql"
     docker exec -i "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 -d charging \
         < "$out/charging.sql" > "$out/charging-db.log" 2>&1 || fail "charging database"
+    docker exec -i "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 -d orchestration \
+        < "$src/deploy/db/orchestration/schema.sql" > "$out/orchestration-db.log" 2>&1 || fail "orchestration database"
     docker exec "$id-core" mkdir -p /tmp/cdr
     start_nf product-catalog bss; start_nf balance-management bss
     wait_for 20 "$out/product-catalog.log" 'listening'; wait_for 20 "$out/balance-management.log" 'listening'
-    docker exec -w "$home" "$id-core" scripts/e2e-voice/seed-voice-data-offering.sh > "$out/seed.log" 2>&1 ||
-        fail "prices and balance not created"
+    if [ "$bss" = 1 ]; then
+        start_nf subscriber-management bss; start_nf provisioning bss
+        wait_for 20 "$out/subscriber-management.log" 'listening'; wait_for 20 "$out/provisioning.log" 'listening'
+    else docker exec -w "$home" "$id-core" scripts/e2e-voice/seed-voice-data-offering.sh > "$out/seed.log" 2>&1 ||
+        fail "prices and balance not created"; fi
     for _ in $(seq 600); do cdrs 'select 1' >/dev/null 2>&1 && break; sleep 0.2; done
     if [ -z "${DORIS_CONTAINER:-}" ]; then
         docker exec "$doris" mysql -h 127.0.0.1 -P 9030 -u root -e 'CREATE DATABASE chf_cdr'
@@ -121,6 +137,7 @@ for nf in udr udm ausf pcf upf smf amf; do start_nf $nf; done
 for nf in udr udm ausf pcf upf smf amf; do wait_for 20 "$out/$nf.log" 'registered with NRF \(HTTP 20[01]\)'; done
 wait_for 30 "$out/smf.log" 'PFCP Sx Association established'
 
+[ "$phone" = 1 ] || return 0
 docker exec -d "$id-ran" sh -c 'exec /ransim/nr-gnb -c /out/gnb.yaml > /out/gnb.log 2>&1'
 wait_for 20 "$out/gnb.log" 'NG Setup procedure is successful'
 docker exec -d "$id-ran" sh -c 'exec /ransim/nr-ue -c /out/ue.yaml > /out/ue.log 2>&1'

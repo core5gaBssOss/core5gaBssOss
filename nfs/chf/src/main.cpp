@@ -157,6 +157,7 @@
 #include "li_poi.hpp"
 #include "one_time_event.hpp"
 #include "rating_decision_store.hpp"
+#include "rating_evidence.hpp"
 #include "spending_counters.hpp"
 #include "ss7_core/m3ua_dictionary.hpp"
 #include "stores.hpp"
@@ -1768,6 +1769,7 @@ int main() {
          &balance_client,
          &cdr_writer,
          &cdr_gap_checker,
+         &rating_decision_store,
          &usage_ledger,
          usage_settlement_mode,
          sms_rating_group,
@@ -1842,47 +1844,22 @@ int main() {
             // invocationSequenceNumber counted once.
             const auto settled =
                 chf::settlement_units(usage_settlement_mode, usage_ledger, ref, *body);
-            double used_volume = static_cast<double>(settled.volume);
-            double used_service_units = static_cast<double>(settled.service_units);
-            double used_time = static_cast<double>(settled.time); // ADR-0304, in seconds
-            // ADR-0330: unit pooling. When the operator declared an exchange rate on the price
-            // this session was sold under, voice seconds and service units are converted into
-            // their octet equivalent and drawn against the single volume allowance -- which is
-            // what makes "10 GB usable as data or as minutes" one allowance rather than three
-            // separate ones that happen to share a wallet. With no rate configured this is a
-            // no-op and every dimension proportions exactly as it did before.
+            const double used_volume = static_cast<double>(settled.volume);
+            const double used_service_units = static_cast<double>(settled.service_units);
+            const double used_time = static_cast<double>(settled.time); // ADR-0304, in seconds
+            // ADR-0330: with a unit pooling rate on the price, seconds and service units are drawn
+            // from the volume allowance (settlement_amount).
             const auto [pool_per_sec, pool_per_unit] = charging_data_store.get_unit_pooling(ref);
-            if (pool_per_sec > 0.0 || pool_per_unit > 0.0) {
-                chf::UnitPooling pooling;
-                if (pool_per_sec > 0.0) {
-                    pooling.octets_per_second = pool_per_sec;
-                }
-                if (pool_per_unit > 0.0) {
-                    pooling.octets_per_service_unit = pool_per_unit;
-                }
-                const double pooled =
-                    chf::pooled_used_volume(pooling, used_volume, used_service_units, used_time);
-                spdlog::info("chf: unit pooling for {} -- {} octets used directly plus {} s and {} "
-                             "service units converted at the operator's rate = {} octets against "
-                             "the pooled allowance",
-                             ref,
-                             used_volume,
-                             used_time,
-                             used_service_units,
-                             pooled);
-                used_volume = pooled;
-                // Consumed through the pooled dimension now, so they must not ALSO proportion on
-                // their own -- that would charge the same traffic twice.
-                used_service_units = 0.0;
-                used_time = 0.0;
-            }
-            const auto amount_to_debit = chf::proportional_debit(reserved_total,
-                                                                 granted_volume,
-                                                                 used_volume,
-                                                                 granted_service_units,
-                                                                 used_service_units,
-                                                                 granted_time,
-                                                                 used_time);
+            const chf::SettlementInputs settlement{.reserved = reserved_total,
+                                                   .granted_volume = granted_volume,
+                                                   .granted_service_units = granted_service_units,
+                                                   .granted_time = granted_time,
+                                                   .used_volume = used_volume,
+                                                   .used_service_units = used_service_units,
+                                                   .used_time = used_time,
+                                                   .pool_octets_per_second = pool_per_sec,
+                                                   .pool_octets_per_service_unit = pool_per_unit};
+            const auto amount_to_debit = chf::settlement_amount(settlement);
             if (supi.has_value() && !supi->empty()) {
                 spdlog::info("chf: Release finalize for {} -- reserved {}, debiting {} "
                              "(used {} of {} octets, {} of {} service units)",
@@ -1900,6 +1877,14 @@ int main() {
                                                  "Nchf_ConvergedCharging_Release " + ref,
                                                  ref,
                                                  charging_data_store.is_postpaid(ref));
+            }
+            if (reserved_total > 0.0) { // ADR-0867
+                rating_decision_store.record(
+                    chf::settlement_decision(ref,
+                                             supi.value_or(""),
+                                             settlement,
+                                             amount_to_debit,
+                                             charging_data_store.get_reserved_currency(ref)));
             }
             // P4.4/ADR-0058: a real, final CDR row for this session -- reserved_cost here is the
             // session's TOTAL committed cost (finalize_subscriber_balance's own real amount), not
@@ -2282,6 +2267,25 @@ int main() {
             resp.status = 204;
             return resp;
         });
+
+    // ADR-0867: how the charge of a session came about, and the same calculated again from what was
+    // stored then, whatever the catalogue says now. Not a 3GPP resource, as the route above.
+    server.add_route("GET",
+                     "/chf-admin/v1/charges/{chargingDataRef}",
+                     [&rating_decision_store](const sbi_core::http2::Request& req) {
+                         const auto& ref = req.path_params.at("chargingDataRef");
+                         const auto decisions =
+                             rating_decision_store.find_by_charging_data_ref(ref);
+                         if (decisions.empty()) {
+                             return sbi_core::http2::problem_response(
+                                 404, "Not Found", "No rating decision for " + ref, std::nullopt);
+                         }
+                         json out{{"chargingDataRef", ref}, {"decisions", decisions}};
+                         if (const auto again = chf::rate_again(decisions); again.has_value()) {
+                             out["calculatedAgain"] = *again;
+                         }
+                         return sbi_core::http2::Response::json(200, out.dump());
+                     });
 
     // ADR-0833: the operator removed a subscriber. Every subscription for them ends with
     // TS 29.594's subscriptionTermination, and their counters go. Not a 3GPP resource, as the route

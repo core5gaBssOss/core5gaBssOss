@@ -7,10 +7,22 @@
 // <algorithm>, compiled into both the chf binary and the test binary.
 
 #include <algorithm>
+#include <cmath>
 
 #include "charging_engine.hpp"
 
 namespace chf {
+
+namespace {
+
+// ADR-0867: money has 6 decimals (ADR-0445). Rounded here, once, so that the balance, the charging
+// record and the bill carry the same amount; never above what is held.
+double whole_micros(double amount, double limit) {
+    const double rounded = std::round(amount * 1e6) / 1e6;
+    return rounded <= limit ? rounded : std::floor(limit * 1e6) / 1e6;
+}
+
+} // namespace
 
 double proportional_debit(double total_reserved,
                           double granted_volume,
@@ -28,7 +40,7 @@ double proportional_debit(double total_reserved,
     const bool has_unit_grant = granted_service_units > 0.0;
     const bool has_time_grant = granted_time > 0.0;
     if (!has_volume_grant && !has_unit_grant && !has_time_grant) {
-        return total_reserved;
+        return whole_micros(total_reserved, total_reserved);
     }
 
     double granted_weight = 0.0;
@@ -48,10 +60,10 @@ double proportional_debit(double total_reserved,
         consumed_weight += std::min(used_time, granted_time);
     }
     if (granted_weight <= 0.0) {
-        return total_reserved;
+        return whole_micros(total_reserved, total_reserved);
     }
     const double fraction = consumed_weight / granted_weight;
-    return std::clamp(total_reserved * fraction, 0.0, total_reserved);
+    return whole_micros(std::max(total_reserved * fraction, 0.0), total_reserved);
 }
 
 AiScaledGrant ai_scaled_grant(std::uint64_t base_volume,

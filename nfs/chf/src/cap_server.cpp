@@ -5,6 +5,7 @@
 #include "cap_core/cap_dictionary.hpp"
 #include "cap_core/cap_operations.hpp"
 #include "protocol_attributes.hpp"
+#include "rating_evidence.hpp"
 #include "ss7_core/m3ua_asp.hpp"
 #include "ss7_core/m3ua_dictionary.hpp"
 #include "ss7_core/m3ua_header.hpp"
@@ -415,22 +416,12 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                     const auto reserved_total =
                         charging_data_store_.get_reserved_total(*current_ref);
                     const auto granted_time = charging_data_store_.get_granted_time(*current_ref);
-                    const auto granted_volume =
-                        charging_data_store_.get_granted_volume(*current_ref);
-                    const auto granted_units =
-                        charging_data_store_.get_granted_service_units(*current_ref);
-                    const auto amount_to_debit =
-                        granted_time > 0.0
-                            ? chf::proportional_debit(reserved_total,
-                                                      /*granted_volume=*/0.0,
-                                                      /*used_volume=*/0.0,
-                                                      /*granted_service_units=*/0.0,
-                                                      /*used_service_units=*/0.0,
-                                                      granted_time,
-                                                      static_cast<double>(elapsed_seconds))
-                            : reserved_total;
-                    (void)granted_volume;
-                    (void)granted_units;
+                    // Without a time grant nothing is proportioned: all that is held is charged.
+                    const chf::SettlementInputs settlement{
+                        .reserved = reserved_total,
+                        .granted_time = granted_time,
+                        .used_time = static_cast<double>(elapsed_seconds)};
+                    const auto amount_to_debit = chf::settlement_amount(settlement);
                     spdlog::info("chf: CAP finalize for {} -- reserved {}, debiting {} (used {}s "
                                  "of {}s granted)",
                                  *current_ref,
@@ -446,6 +437,14 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                         "CAP-gsmSSF ApplyChargingReport " + *current_ref,
                         *current_ref,
                         charging_data_store_.is_postpaid(*current_ref));
+                    if (reserved_total > 0.0) { // ADR-0867
+                        rating_decision_store_.record(chf::settlement_decision(
+                            *current_ref,
+                            *current_supi,
+                            settlement,
+                            amount_to_debit,
+                            charging_data_store_.get_reserved_currency(*current_ref)));
+                    }
                     charging_data_store_.release(*current_ref); // settlement safe (ADR-0862)
 
                     // ADR-0853: the final record, which the bill is made from. The call's seconds
