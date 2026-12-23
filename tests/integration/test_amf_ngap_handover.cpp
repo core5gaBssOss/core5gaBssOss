@@ -35,9 +35,11 @@
 #include <unistd.h>
 #include <vector>
 
+#include "../../nfs/amf/src/paging.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "location_path.hpp"
 #include "ngap_test_gnb.hpp"
+#include "oauth2_enforcement.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 #include "ue_nas_driver.hpp"
@@ -1584,4 +1586,138 @@ TEST(AmfNgapTestGnb, AServiceRequestAfterAnAnReleaseReactivatesTheUserPlane) {
           NgapTestGnb::encode_setup_response_transfer(0x00002002, {127, 0, 0, 22}, 1)}}));
     EXPECT_GE(wait_for_smf_updates(before_response + 1), before_response + 1)
         << "the INITIAL CONTEXT SETUP RESPONSE's PDU session was not relayed to the SMF";
+}
+
+// ADR-0865, TS 23.502 V19.9.0 4.2.3.3: for downlink data the SMF sends N1N2MessageTransfer with N2
+// SM information and no N1 message (step 3a). The AMF pages the idle UE (4b), and after its SERVICE
+// REQUEST the session is set up without a NAS-PDU. Before this the AMF answered 400 and never
+// paged.
+TEST(AmfNgapTestGnb, N2InformationAloneAnIdleUeIsPagedForSetsUpItsSession) {
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_GT(nrf.pid(), 0);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    ASSERT_GT(udr.pid(), 0);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    ASSERT_GT(udm.pid(), 0);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    ASSERT_GT(ausf.pid(), 0);
+    nf_test::SpawnedProcess pcf(PCF_PATH);
+    ASSERT_GT(pcf.pid(), 0);
+    // The UPF gives the SMF an N3 tunnel; without it the SMF cannot build the N2 SM information.
+    nf_test::SpawnedProcess upf(UPF_PATH);
+    ASSERT_GT(upf.pid(), 0);
+    nf_test::SpawnedProcess smf(SMF_PATH);
+    ASSERT_GT(smf.pid(), 0);
+    nf_test::SpawnedProcess amf(AMF_PATH);
+    ASSERT_GT(amf.pid(), 0);
+
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    ASSERT_NO_FATAL_FAILURE(wait_for_upf_sx_association());
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kSourceGnbId));
+
+    constexpr std::uint32_t kUeRanId = 1;
+    constexpr std::uint8_t kPduSessionId = 5;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kUeRanId, ue));
+    ASSERT_EQ(ue.guti_value.size(), 11u) << "the RegistrationAccept carried no 5G-GUTI";
+    std::vector<std::uint8_t> setup_pdu;
+    ASSERT_NO_FATAL_FAILURE(
+        establish_pdu_session(gnb, ue, kUeRanId, kPduSessionId, /*pti=*/1, &setup_pdu));
+    NgapTestGnb::PduSessionResourceSetupRequestInfo setup;
+    ASSERT_TRUE(NgapTestGnb::parse_pdu_session_resource_setup_request(setup_pdu, setup))
+        << "with a UPF the Accept comes in a PDUSessionResourceSetupRequest (ADR-0643)";
+    NgapTestGnb::SetupRequestTransferInfo established;
+    ASSERT_TRUE(
+        NgapTestGnb::parse_setup_request_transfer(setup.setup_request_transfer, established));
+
+    // The gNB sets the session up (TS 23.502 4.3.2.2.1 step 14).
+    const long before_setup = scrape_counter(kSmfMetricsPort, kSmfUpdateCounter);
+    ASSERT_GE(before_setup, 0) << "the SMF's metrics endpoint did not answer";
+    gnb.send_raw(gnb.build_pdu_session_resource_setup_response(
+        ue.amf_ue_id,
+        kUeRanId,
+        kPduSessionId,
+        NgapTestGnb::encode_setup_response_transfer(0x00001001, {127, 0, 0, 21}, 1)));
+    ASSERT_GE(wait_for_smf_updates(before_setup + 1), before_setup + 1);
+
+    // Radio link failure: UE CONTEXT RELEASE REQUEST, COMMAND, COMPLETE (4.2.6 steps 1-4).
+    gnb.send_raw(NgapTestGnb::build_ue_context_release_request(
+        ue.amf_ue_id, kUeRanId, NgapTestGnb::kCauseRadioConnectionWithUeLost));
+    const auto command = gnb.receive_raw();
+    ASSERT_FALSE(command.empty()) << "the AMF did not answer the UE CONTEXT RELEASE REQUEST";
+    ASSERT_EQ(NgapTestGnb::summarize(command).procedure_code, NgapTestGnb::kProcUeContextRelease);
+    const long before_release = scrape_counter(kSmfMetricsPort, kSmfUpdateCounter);
+    gnb.send_raw(gnb.build_ue_context_release_complete(ue.amf_ue_id, kUeRanId));
+    // Step 5: UpdateSMContext with upCnxState DEACTIVATED reaches the SMF.
+    EXPECT_GE(wait_for_smf_updates(before_release + 1), before_release + 1)
+        << "the AMF did not deactivate the user plane at the SMF on the AN release";
+
+    const std::string transfer(established.ul_ipv4.size() + 4, '\x5a');
+    auto client = nf_test::oauth2_test_client();
+    const auto token = nf_test::oauth2_test_token(client, "namf-comm", "AMF");
+    ASSERT_FALSE(token.empty());
+    const std::string kIdleUeSupi = "imsi-999700000000042"; // register_ue's UE
+    const auto transfer_n2_only = [&] {
+        sbi_core::multipart::Part root;
+        root.content_type = "application/json";
+        root.body = nlohmann::json{{"pduSessionId", kPduSessionId},
+                                   {"n2InfoContainer",
+                                    {{"n2InformationClass", "SM"},
+                                     {"smInfo",
+                                      {{"pduSessionId", kPduSessionId},
+                                       {"sNssai", {{"sst", 1}}},
+                                       {"n2InfoContent",
+                                        {{"ngapIeType", "PDU_RES_SETUP_REQ"},
+                                         {"ngapData", {{"contentId", "n2"}}}}}}}}}}
+                        .dump();
+        sbi_core::multipart::Part n2;
+        n2.content_type = "application/vnd.3gpp.ngap";
+        n2.content_id = "n2";
+        n2.body = transfer;
+        const auto encoded = sbi_core::multipart::encode({root, n2});
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = std::string("https://127.0.0.1:7778/namf-comm/v1/ue-contexts/") + kIdleUeSupi +
+                  "/n1-n2-messages";
+        req.headers.emplace("content-type", encoded.content_type_header);
+        req.headers.emplace("authorization", "Bearer " + token);
+        req.body = encoded.body;
+        return client.send(req);
+    };
+    const auto answer = transfer_n2_only();
+    ASSERT_TRUE(answer.has_value());
+    ASSERT_EQ(answer->status, 202) << answer->body;
+    EXPECT_EQ(nlohmann::json::parse(answer->body).value("cause", ""), "ATTEMPTING_TO_REACH_UE");
+    const auto paging = amf::paging::decode_paging(gnb.receive_raw());
+    ASSERT_TRUE(paging.has_value()) << "the AMF did not page the idle UE";
+
+    // Service type 2, "mobile terminated services" (TS 24.501 9.11.3.50), no Uplink data status.
+    constexpr std::uint32_t kNewRanUeId = 2;
+    const std::vector<std::uint8_t> container_ies{0x50, 0x02, 0x20, 0x00};
+    gnb.send_raw(gnb.build_initial_ue_message(
+        kNewRanUeId,
+        nf_test::build_service_request(
+            ue.keys, /*uplink_count=*/3, ue.guti_value, /*service_type=*/2, container_ies)));
+    NgapTestGnb::InitialContextSetupRequestInfo ics;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(gnb.receive_raw(), ics));
+    EXPECT_TRUE(ics.pdu_sessions.empty());
+    NgapTestGnb::PduSessionResourceSetupRequestInfo resumed;
+    ASSERT_TRUE(NgapTestGnb::parse_pdu_session_resource_setup_request(gnb.receive_raw(), resumed))
+        << "the stored N2 information did not follow the SERVICE ACCEPT";
+    EXPECT_EQ(resumed.pdu_session_id, kPduSessionId);
+    EXPECT_TRUE(resumed.pdu_session_nas_pdu.empty()) << "there was no NAS message to carry";
+    EXPECT_EQ(
+        std::string(resumed.setup_request_transfer.begin(), resumed.setup_request_transfer.end()),
+        transfer);
+
+    // Connected now: the same request goes straight out, still without a NAS-PDU.
+    const auto direct = transfer_n2_only();
+    ASSERT_TRUE(direct.has_value());
+    EXPECT_EQ(direct->status, 200) << direct->body;
+    ASSERT_TRUE(NgapTestGnb::parse_pdu_session_resource_setup_request(gnb.receive_raw(), resumed));
+    EXPECT_TRUE(resumed.pdu_session_nas_pdu.empty());
 }

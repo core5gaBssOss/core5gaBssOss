@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -197,13 +198,27 @@ paging::PagingStore* g_paging = nullptr;
 // ADR-0656, TS 23.502 4.2.3.3 step 6 / TS 29.518 5.2.2.3.1.2: the UE answered the paging with a
 // Service Request, so the AMF sends the N1/N2 information it stored, as it would have sent it to a
 // CM-CONNECTED UE: an NGAP PDU SESSION RESOURCE SETUP REQUEST when the SMF gave a PDU Session
-// Resource Setup Request Transfer, a DL NAS TRANSPORT otherwise.
-void deliver_paged_transfer(NgapUeRegistry& ue_ngap_registry, const std::string& supi) {
+// Resource Setup Request Transfer, a DL NAS TRANSPORT otherwise. `activated`: the PDU sessions the
+// UE asked for itself and that are being set up already; their stored N2 information is not needed.
+void deliver_paged_transfer(NgapUeRegistry& ue_ngap_registry,
+                            const std::string& supi,
+                            const std::vector<std::uint8_t>& activated) {
     if (g_paging == nullptr) {
         return;
     }
     auto pending = g_paging->take(supi);
     if (!pending.has_value()) {
+        return;
+    }
+    if (std::ranges::find(activated, pending->pdu_session_id) != activated.end()) {
+        pending->n2.reset();
+    }
+    if (!pending->n2.has_value() && pending->n1.empty()) {
+        spdlog::info(
+            "amf-paging: SUPI {} answered paging and has PDU session {} set up itself ({})",
+            supi,
+            pending->pdu_session_id,
+            pending->location);
         return;
     }
     const bool sent =
@@ -766,6 +781,14 @@ post_sm_context_update(const PeerEndpoints& peers,
 struct UserPlaneActivation {
     std::vector<amf::ngap::InitialContextSetupInput::PduSession> sessions;
     std::uint16_t not_reactivated = 0;
+
+    std::vector<std::uint8_t> session_ids() const {
+        std::vector<std::uint8_t> out;
+        for (const auto& s : sessions) {
+            out.push_back(s.pdu_session_id);
+        }
+        return out;
+    }
 };
 
 UserPlaneActivation activate_user_planes(const PeerEndpoints& peers,
@@ -1218,6 +1241,7 @@ void handle_service_request(const PeerEndpoints& peers,
         reactivation_result = activation.not_reactivated;
     }
     const auto session_count = activation.sessions.size();
+    auto activated = activation.session_ids();
     const auto accept_nas = amf::nas::encode_service_accept(knas_int,
                                                             knas_enc,
                                                             downlink_count,
@@ -1238,6 +1262,7 @@ void handle_service_request(const PeerEndpoints& peers,
     if (!ics_bytes.empty()) {
         assoc.send(ics_bytes);
     } else {
+        activated.clear();
         send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, accept_nas);
     }
     spdlog::info("amf-ngap: sent ServiceAccept ({} bytes) in {}, {} PDU session(s) to set up, "
@@ -1264,7 +1289,7 @@ void handle_service_request(const PeerEndpoints& peers,
     auth_state.phase = UeAuthState::Phase::Done;
     // ADR-0656: a Service Request ends any paging of this UE (T3513 stopped, TS 24.501 5.6.2.2.1)
     // and the stored N1/N2 information goes out on the new association.
-    deliver_paged_transfer(ue_ngap_registry, auth_state.supi);
+    deliver_paged_transfer(ue_ngap_registry, auth_state.supi, activated);
     // ADR-0393: tmsi, so a Deregistration on this reconnected association can still clean up the
     // persisted stores. next_uplink_count is this SAME store's pre-increment return -- the atomic
     // increment already happened, so the store's own current value is exactly uplink_count + 1,
@@ -1419,6 +1444,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     // (ADR-0665), so the gNB gets the UE context and KgNB, with the re-activated PDU sessions
     // (ADR-0755). KgNB from this message's uplink NAS COUNT and the current KAMF (TS 33.501
     // V19.7.0 6.8.1.2.2: no NAS SMC ran).
+    auto activated = activation.session_ids();
     const auto ics_bytes =
         encode_reconnect_initial_context_setup(static_cast<std::uint32_t>(fresh_amf_ue_id),
                                                static_cast<std::uint32_t>(ran_ue_id),
@@ -1433,6 +1459,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     if (!ics_bytes.empty()) {
         assoc.send(ics_bytes);
     } else {
+        activated.clear();
         send_downlink_nas_transport(assoc, fresh_amf_ue_id, ran_ue_id, accept_nas);
     }
     spdlog::info("amf-ngap: sent RegistrationAccept for the registration update of SUPI {} in {} "
@@ -1481,7 +1508,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     }
     // A UE being paged may answer with this registration update (5.5.1.3.4 stops T3513); the
     // stored N1/N2 information goes out on the new association, as after a SERVICE REQUEST.
-    deliver_paged_transfer(ue_ngap_registry, auth_state.supi);
+    deliver_paged_transfer(ue_ngap_registry, auth_state.supi, activated);
 }
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100/ADR-0075, part 2/ADR-0078): NGAP
@@ -4209,8 +4236,14 @@ bool NgapUeRegistry::send_pdu_session_resource_setup_request(
     in.pdu_session_id = pdu_session_id;
     in.s_nssai.sst = sst;
     in.s_nssai.sd = sd;
-    in.pdu_session_nas_pdu = amf::nas::encode_dl_nas_transport(
-        entry.knas_int, entry.knas_enc, entry.next_downlink_count, pdu_session_id, n1_sm_container);
+    // The NAS-PDU is optional (TS 38.413 9.2.1.1, 9.2.1.5): none for N2 information alone.
+    if (!n1_sm_container.empty()) {
+        in.pdu_session_nas_pdu = amf::nas::encode_dl_nas_transport(entry.knas_int,
+                                                                   entry.knas_enc,
+                                                                   entry.next_downlink_count,
+                                                                   pdu_session_id,
+                                                                   n1_sm_container);
+    }
     in.setup_request_transfer = n2_sm_transfer;
     const auto bytes = encode_setup_request(in);
     if (bytes.empty()) {
@@ -4221,7 +4254,7 @@ bool NgapUeRegistry::send_pdu_session_resource_setup_request(
         return false;
     }
     entry.socket->send(bytes);
-    entry.next_downlink_count += 1;
+    entry.next_downlink_count += n1_sm_container.empty() ? 0 : 1;
     spdlog::info("amf-ngap: sent PDUSessionResourceSetupRequest ({} bytes) for SUPI {} "
                  "pduSessionId={} (TS 23.502 4.3.2.2.1 step 12)",
                  bytes.size(),
@@ -4245,8 +4278,14 @@ bool NgapUeRegistry::send_pdu_session_resource_modify_request(
     in.amf_ue_id = entry.amf_ue_id;
     in.ran_ue_id = entry.ran_ue_id;
     in.pdu_session_id = pdu_session_id;
-    in.nas_pdu = amf::nas::encode_dl_nas_transport(
-        entry.knas_int, entry.knas_enc, entry.next_downlink_count, pdu_session_id, n1_sm_container);
+    // The NAS-PDU is optional (TS 38.413 9.2.1.1, 9.2.1.5): none for N2 information alone.
+    if (!n1_sm_container.empty()) {
+        in.nas_pdu = amf::nas::encode_dl_nas_transport(entry.knas_int,
+                                                       entry.knas_enc,
+                                                       entry.next_downlink_count,
+                                                       pdu_session_id,
+                                                       n1_sm_container);
+    }
     in.modify_request_transfer = n2_sm_transfer;
     const auto bytes = encode_modify_request(in);
     if (bytes.empty()) {
@@ -4257,7 +4296,7 @@ bool NgapUeRegistry::send_pdu_session_resource_modify_request(
         return false;
     }
     entry.socket->send(bytes);
-    entry.next_downlink_count += 1;
+    entry.next_downlink_count += n1_sm_container.empty() ? 0 : 1;
     spdlog::info("amf-ngap: sent PDUSessionResourceModifyRequest ({} bytes) for SUPI {} "
                  "pduSessionId={} (TS 23.502 4.3.3.2 step 4)",
                  bytes.size(),

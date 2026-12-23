@@ -111,6 +111,13 @@ TEST_F(AmfInvalidParams, SmTransferWithoutPduSessionIdNamesIt) {
     EXPECT_EQ(params_of(problem), std::vector<std::string>{"/pduSessionId"}) << resp.body;
 }
 
+// ADR-0865: N1 and N2 are each optional, but one of them must be there.
+TEST_F(AmfInvalidParams, ATransferWithNeitherN1NorN2IsRefused) {
+    const auto resp = send("POST", transfer_url(), json{{"pduSessionId", 5}}, std::nullopt);
+    ASSERT_EQ(resp.status, 400) << resp.body;
+    EXPECT_EQ(json::parse(resp.body, nullptr, false).value("cause", ""), "INVALID_MSG_FORMAT");
+}
+
 TEST_F(AmfInvalidParams, PduSessionIdPresentPassesTheCheck) {
     auto body = sm_transfer();
     body["pduSessionId"] = 5;

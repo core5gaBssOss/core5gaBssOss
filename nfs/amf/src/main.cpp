@@ -781,11 +781,9 @@ int main() {
                                         "CONTEXT_NOT_FOUND");
             }
 
-            // Real delivery (ADR-0038) requires a binary N1 message, i.e. multipart/related --
-            // the plain application/json alternative the schema also allows (e.g. an N2-only
-            // transfer, or a notification with no NAS content) isn't handled by this build, which
-            // has no N2 SM info source without a real UPF/N4 (Phase 3) anyway. Disclosed scope
-            // narrowing, not silently dropped: rejected with 400, not misinterpreted as JSON.
+            // The N1 message and the N2 information are both optional (TS29518
+            // N1N2MessageTransferReqData), and each comes as a binary part of a multipart/related
+            // body. A request with neither that this AMF can relay is refused below.
             sbi_core::http2::Response err;
             auto body = parse_multipart_json_body<sbi_gen::N1N2MessageTransferReqData>(req, err);
             if (!body.has_value()) {
@@ -809,7 +807,7 @@ int main() {
                     }
                 }
             }
-            if (!n1_bytes.has_value()) {
+            if (body->n1MessageContainer.has_value() && !n1_bytes.has_value()) {
                 return problem_response(400,
                                         "Missing binary part",
                                         "n1MessageContainer referenced but its binary part was "
@@ -896,13 +894,21 @@ int main() {
                 }
             }
 
+            // ADR-0865: N2 SM information alone is what an SMF sends to have an idle UE paged for
+            // downlink data (TS 23.502 4.2.3.3 step 3a): there is no NAS message for the UE.
+            if (!n1_bytes.has_value() && !n2_bytes.has_value()) {
+                return problem_response(400,
+                                        "Nothing to transfer",
+                                        "The request has neither an N1 message nor N2 SM "
+                                        "information of a type this AMF relays",
+                                        "INVALID_MSG_FORMAT");
+            }
+            const std::vector<std::uint8_t> n1 = n1_bytes.value_or(std::vector<std::uint8_t>{});
+
             bool delivered = false;
             if (n2_bytes.has_value() && n2_is_modify) {
                 delivered = ue_ngap_registry.send_pdu_session_resource_modify_request(
-                    ue_context_id,
-                    static_cast<std::uint8_t>(*body->pduSessionId),
-                    *n1_bytes,
-                    *n2_bytes);
+                    ue_context_id, static_cast<std::uint8_t>(*body->pduSessionId), n1, *n2_bytes);
             } else if (n2_bytes.has_value()) {
                 // TS 38.413 9.2.1.1: S-NSSAI is mandatory in the list item. TS29518 N2SmInformation
                 // makes sNssai optional; without it (or with an unparsable sd) the request is
@@ -926,11 +932,11 @@ int main() {
                     static_cast<std::uint8_t>(*body->pduSessionId),
                     static_cast<std::uint8_t>(n2_snssai->sst),
                     sd,
-                    *n1_bytes,
+                    n1,
                     *n2_bytes);
             } else {
                 delivered = ue_ngap_registry.send_dl_nas_transport(
-                    ue_context_id, static_cast<std::uint8_t>(*body->pduSessionId), *n1_bytes);
+                    ue_context_id, static_cast<std::uint8_t>(*body->pduSessionId), n1);
             }
             // ADR-0523, TS 29.518 5.2.2.3.1.2 Case A a): a UE with no NGAP association is the
             // CM-IDLE case; with skipInd the AMF answers 200 N1_MSG_NOT_TRANSFERRED.
@@ -967,8 +973,10 @@ int main() {
                                    paging_store.next_message_id();
                 pending.failure_notify_uri = body->n1n2FailureTxfNotifURI;
                 pending.pdu_session_id = static_cast<std::uint8_t>(*body->pduSessionId);
-                pending.n1 = *n1_bytes;
-                if (n2_bytes.has_value()) {
+                pending.n1 = n1;
+                // A PDU_RES_MOD_REQ changes radio resources an idle UE does not have; the SMF's
+                // next setup request carries the changed QoS. Only its NAS message is kept.
+                if (n2_bytes.has_value() && !n2_is_modify) {
                     pending.n2 = *n2_bytes;
                     pending.sst = static_cast<std::uint8_t>(n2_snssai->sst);
                     if (n2_snssai->sd.has_value()) {

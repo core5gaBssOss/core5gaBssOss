@@ -27,8 +27,7 @@ SMF's.
 
 **Not done (disclosed).**
 
-- The whole chain with a phone is not run yet: the packet that wakes it, the paging, the Service Request and the
-  delivery through the real AMF, SMF and UPF together. NET-03 closes with that run.
+- The whole chain with a phone was run later the same day and closed NET-03, after a fix in the AMF: ADR-0865.
 - The UPF does not repeat a report the SMF has not answered (TS 29.244 6.4); point 2 covers a lost one only when more
   packets come.
 - No BAR, so the SMF cannot set the limits; no buffering in the SMF; no paging policy by DSCP; no End Marker. IPv4 only.
