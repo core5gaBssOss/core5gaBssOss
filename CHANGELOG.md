@@ -8,6 +8,30 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+A minor release on v0.3.3, targeting 3GPP Release 19 (5G-Advanced). Phones register with the IMS
+and call each other through the P-CSCF, I-CSCF and S-CSCF with a voice QoS flow per call, and calls
+are charged per minute, on Nchf and on Diameter Ro. SMS goes from phone to phone through the new
+SMSC and is charged on N46. The UPF holds a session to its speed in both directions, so spending
+limits (N28) throttle downloads too, in steps of 100, 10 and 1 Mbps. Each customer can be charged for
+the product they bought, and 2G/3G calls reach the bill. 32 of the 84 reference points from N0 to N100 are built on both
+sides, and all of those can be configured at each node from the operator screens. Postpaid bills now
+ask for what was used, not for what was reserved.
+
+**Before upgrading:** use this release's configuration files; the CHF and the SMSF need new
+settings. Prices per customer are off until `customer_products` is enabled in the CHF's configuration.
+Customers onboarded before this version can use SMS once their network data is written again.
+SMS charging is on by default: without a reachable CHF, SMS are refused unless
+`sms_charging.enabled` is false in the SMSF's configuration. CDRs written by earlier versions keep
+the reserved amount.
+
+**Not qualified yet.** This version is published before its end-to-end run (100,000 subscribers,
+30 million CDRs) has started; the v0.3.3 run is still going. IMS calls and SMS are tested with
+simulated phones, not with real ones, and neither they nor throttling have been tested at load. The run is to
+test 4G, 3G and 2G at the charging and signalling interfaces only, not with radio. SMS over IMS and roaming SMS charging are
+not built. The results are added here and in the README when it ends.
+
 ### Added
 
 - **SMS charging on N46** ([ADR-0848](docs/decisions/ADR-0848-sms-is-charged-on-n46-reserved-first-and-paid-when-delivered.md)). The SMSF asks the CHF before it accepts an SMS and reports the outcome: reserved first and paid when delivered (ECUR, the default), at once (IEC) or afterwards (PEC). A subscriber without credit gets an error and the SMS goes nowhere. The CHF now handles one-time events (`oneTimeEvent`), rates a single SMS on its own rating group, and billing reads event records. New keys: `sms_charging` in `config/smsf.json` (on by default: without a CHF set `enabled` to false), `sms_rating_group` in `config/chf.json`.
@@ -18,7 +42,6 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **The SMSF sends MO SMS to the SMS-IWMSC and returns the Service Centre's report to the phone** ([ADR-0843](docs/decisions/ADR-0843-the-smsf-sends-mo-sms-to-the-sms-iwmsc-over-niwmsc.md)). An SMS-SUBMIT gets its CP-ACK at once; the SMSF finds the SMS-IWMSC at the NRF (SMS_IWMSC, niwmsc-smservice), sends `Niwmsc_SMService_MoForwardSm` with the phone's CP-DATA (TS 23.540 5.2.2, TS 29.579), and gives the phone the SC's RP-ACK or RP-ERROR; an SMS-IWMSC error becomes the RP-Cause of TS 23.540 table 5.3.2-2. With no SMS-IWMSC the phone gets the RP-ERROR of before. `TS29579_Niwmsc_SMService.yaml` is now generated; its `SmsData`/`SmsDeliveryData` and the IP-SM-GW's carry their file tag (ADR-0017). Second of three SMS PRs; the SMSC follows. Not yet: SMS-IWMSC selection by SUPI/GPSI/SC address, RP-SMMA to the UDM.
 - **The UDM routes SMS by GPSI and tells the SMS-GMSC when a phone can take SMS again** ([ADR-0842](docs/decisions/ADR-0842-the-udm-resolves-a-gpsi-in-sendroutinginfoforsm-and.md)). `Nudm_UECM_SendRoutingInfoForSM` resolves the GPSI an SMS-GMSC sends (TS 23.540 5.1.2) to the SUPI through the UDR's Identity Data and names the registered SMSF. `Nudm_EE` now sends notifications: an SMSF registration raises `UE_REACHABILITY_FOR_SMS` and an SMSF update with `ueMemoryAvailableInd` raises `UE_MEMORY_AVAILABLE_FOR_SMS` (TS 23.540 5.1.8), to subscriptions made by GPSI or SUPI, which the UDM then deletes. First of three SMS PRs (UDM, SMSF, then the SMSC). Not yet: reachability through the AMF, reachability flags, notification retry.
 - **The IMS-GWF: online charging of IMS calls over Diameter Ro** ([ADR-0841](docs/decisions/ADR-0841-the-ims-gwf-charges-ims-calls-online-over-diameter-ro-as-a.md)). A new NF, a SIP AS the S-CSCF reaches over ISC. An originating INVITE waits at 100 Trying while the HSS gives the served user's IMSI and a CCR-I (Service-Context-Id `32260@3gpp.org`, Node-Functionality AS) reserves CC-Time from the CHF; a CCR-U goes before the grant runs out and a CCR-T on BYE or a failed set-up. No units means 403 Forbidden; when a refused update's last units are used, both parties get a BYE with Reason 403 (TS 32.260 5.3.2.3.2). The HSS now lists the IMSI in private-identities; the NRF matches the NF type IMS_AS to a certificate named ims-as. Docker, Compose and Helm included. It charges on rating group 12 of its own (user decision), apart from the bearer's rating group 2 at the SMF; the lab's shared iFC set 1 now sends every originating call through it, and the voice seed script prices RG 12 per minute (Ro).
-- **The S-CSCF routes calls to application servers over ISC** ([ADR-0840](docs/decisions/ADR-0840-the-s-cscf-runs-the-served-user-s-initial-filter-criteria.md)). The served user's initial filter criteria from the HSS (own and shared sets) are ordered and matched per TS 29.228 (CNF/DNF, Request-URI, method, headers, session case, SDP); a matching request goes to the AS with an original dialog identifier and P-Served-User, and on to the next one when it comes back. An AS that stays silent or fails before ringing is passed by unless its default handling ends the session. Groundwork for the IMS-GWF that sends Diameter Ro (voice step 4b).
 - **The S-CSCF routes calls to application servers over ISC** ([ADR-0840](docs/decisions/ADR-0840-the-s-cscf-runs-the-served-user-s-initial-filter-criteria.md)). The served user's initial filter criteria from the HSS (own and shared sets) are ordered and matched per TS 29.228 (CNF/DNF, Request-URI, method, headers, session case, SDP); a matching request goes to the AS with an original dialog identifier and P-Served-User, and on to the next one when it comes back. An AS that stays silent or fails before ringing is passed by unless its default handling ends the session. Groundwork for the IMS-GWF that sends Diameter Ro (voice step 4b).
 - **README badges aligned, with N28, Diameter Ro, reference points and network functions** ([ADR-0820](docs/decisions/ADR-0820-readme-maturity-badges-with-counts-ci-keeps-from-overstating.md)). One centered table with a labelled row per group. The charging badge names N28 and Diameter Ro. New counted badges show the reference points N0-N100 (built and one side, of 84) and the network functions. The counts are refreshed.
 - **Diameter Ro at the CHF for IMS voice** ([ADR-0839](docs/decisions/ADR-0839-the-chf-answers-diameter-ro-for-ims-voice-cc-time-units-ims.md)). A CCR with Service-Context-Id `32260@3gpp.org` is rated as protocol Ro in seconds (CC-Time), its IMS-Information goes into the CDR as IMSChargingInformation, the CCR-T settles on every second and octet the session reported (fixing Gy as well), and a rating group the balance cannot cover gets Result-Code 4012. Fixed: the CHF aborted on every time grant (per-minute prices).
@@ -43,19 +66,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   `nfs/pcscf`, where phones enter the IMS. It passes registrations to the I-CSCF and protects the
   phone's signalling with the kernel's IPsec, keyed by IMS AKA. No calls yet. Docker image, compose
   entry, Helm chart; the container needs `NET_ADMIN`.
-- **UPF: a single service data flow can be removed** ([ADR-0837](docs/decisions/ADR-0837-a-voice-qos-flow-ends-with-its-call-the-upf-removes-the.md)). Remove PDR, URR and QER take
-  the rules of one call's voice flow away, and the response reports its final usage. A Remove QER no longer deletes
-  the session's own QER when it names another one.
-- **SMF: a voice flow can end before the PDU session** (ADR-0837). When the PCF removes a PCC rule, the SMF takes
-  the flow off the UPF, the phone and the radio, and charges its last usage. Usage reports of a flow added
-  to a running session are no longer discarded.
 - **P-CSCF: calls get their own voice QoS flow** ([ADR-0838](docs/decisions/ADR-0838-the-p-cscf-asks-the-pcf-for-the-qos-of-each-call-over-n5.md)).
   The P-CSCF reads the media both ends agreed on, finds the phone's PCF through the BSF and asks it for
   the call's QoS (N5); a call whose QoS is refused or lost is released. The call does not wait for its
   flow. New settings `port`, `self_base_url`, `bsf_base_url`, `ims_dnn`, `policy_worker_threads`,
   `call_without_qos`; the P-CSCF now listens on 7831 for the PCF.
-- **PCF: the rules of an AF session follow it** (ADR-0837). Changing or deleting the AF session of a call now
-  changes or removes its PCC rules at the SMF, and two calls never share a precedence.
 - **Register of every reference point from N0 to N100** ([ADR-0834](docs/decisions/ADR-0834-a-register-of-every-reference-point-from-n0-to-n100-checked.md)):
   `docs/REFERENCE_POINTS.md` and a README table say which points are built, built on one side only or
   still in the pipeline. CI checks them against the code.
@@ -135,8 +150,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **CHF: ending a charging session no longer waits for Doris** ([ADR-0858](docs/decisions/ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md)). Under load SMS charges were settled too slowly and could be lost. The check for missing CDRs now runs in the background, also after a Doris outage.
 - **Throttled bundles with three speeds** ([ADR-0855](docs/decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md)). Customers of such a bundle go to 100, 10 and 1 Mbps as their monthly spending rises.
-- **SMS for customers created through an order** ([ADR-0852](docs/decisions/ADR-0852-customer-onboarding-stores-the-sms-subscription.md)). Onboarding now stores the SMS subscription; before, only the test subscribers had one.
+- **SMS for customers created through an order** ([ADR-0852](docs/decisions/ADR-0852-customer-onboarding-stores-the-sms-subscription.md)). Onboarding now stores the SMS subscription; before, only the test subscribers had one. Their number now leads to them, so they can also receive SMS.
 - **2G/3G calls charged over CAP reach the bill**, and bill lines show the rating group, the volume and roaming ([ADR-0853](docs/decisions/ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md)).
 - **N6 and the HSS on the operator screens** ([ADR-0854](docs/decisions/ADR-0854-n6-and-the-hss-on-the-operator-screens.md)). SIM keys stay masked, and saving keeps each subscriber's own key.
 - **SMF: roaming-, radio- and UPF-specific prices work with real sessions** ([ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)). The SMF now tells the CHF the serving and home network, the radio type and the UPF of a session. The new `home_plmns` setting lists the operator's own network and its roaming partners.
@@ -156,9 +172,6 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   SMF stopped asking for usage reports after an Update answered without a grant, so the session was
   never reported to the CHF again, even after the CHF recovered. New `config/smf.json` key `no_grant_report_octets` (default 1,000,000).
 - **GUI: Vite 8.3.5 -> 8.3.7** (dev dependency, `gui/web`), for GHSA-p4f5-76q4-ffq7 / CVE-2026-140097 (critical: a network-exposed Vite dev server permits remote code execution; fixed in 8.3.7). Only `npm run dev` with the server exposed was affected; the shipped GUI bundle is static. Vite's own dependencies move with it (rolldown 1.2.14 -> 1.2.19, postcss 8.5.31 -> 8.5.35, an optional wasm32 binding).
-- **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).
-  TS 29.500 table 5.2.7.2-1 gives SYSTEM_FAILURE the status 500; its 503 causes are for overload
-  control. Every NF answered a handler's `PoolExhaustedError` with 503 SYSTEM_FAILURE.
 - **NFs stop at once on SIGTERM** ([ADR-0822](docs/decisions/ADR-0822-nfs-exit-at-once-instead-of-waiting-for-the-metrics-endpoint.md)): the metrics endpoint held every process for up
   to 2 s at exit. The 18 HSS tests went from 36.4 s to 1.5 s.
 - **SEPP: an n32f-terminate for an unknown N32-f context is 404 with no cause** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 1).
@@ -1181,7 +1194,8 @@ and is **not deployable in production yet** (see
 - GitHub private vulnerability reporting, code scanning (CodeQL), Dependabot alerts and secret
   scanning with push protection are enabled ([`.github/SECURITY.md`](.github/SECURITY.md)).
 
-[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.3...v0.4.0
 [0.3.3]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/core5gaBssOss/core5gaBssOss/compare/v0.3.0...v0.3.1

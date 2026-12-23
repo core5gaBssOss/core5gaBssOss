@@ -2,7 +2,9 @@
 
 #include "sbi_core/datetime.hpp"
 
+#include <algorithm>
 #include <array>
+#include <iterator>
 #include <utility>
 
 namespace udr {
@@ -3841,6 +3843,39 @@ void DataRestorationSubscriptionStore::add(const std::string& subscription_id,
 
 SubscriberProvisioningStore::SubscriberProvisioningStore(nf_config::PgPool& pool) : pool_(pool) {}
 
+namespace {
+
+// ADR-0852: the Identity Data (TS29505_Subscription_Data.yaml) of a subscriber and of each of their
+// numbers, from the gpsis of their am-data: how an SMS to a number finds its subscriber. A number
+// they no longer have stops leading to them; one another subscriber had leads to them from now on.
+void write_identities(pqxx::work& txn, const std::string& supi, const nlohmann::json& am_data) {
+    auto gpsis = nlohmann::json::array();
+    if (const auto it = am_data.find("gpsis"); it != am_data.end() && it->is_array()) {
+        std::ranges::copy_if(
+            *it, std::back_inserter(gpsis), [](const auto& g) { return g.is_string(); });
+    }
+    const auto own = nlohmann::json{{"supiList", nlohmann::json::array({supi})}}.dump();
+    txn.exec("UPDATE udr_identity_data SET data = data - 'supiList' WHERE data->'supiList' = "
+             "$1::jsonb->'supiList' AND ue_id IN (SELECT jsonb_array_elements_text("
+             "data->'gpsiList') FROM udr_identity_data WHERE ue_id = $2) "
+             "AND NOT ($3::jsonb ? ue_id)",
+             pqxx::params{own, supi, gpsis.dump()});
+    const auto merge = "INSERT INTO udr_identity_data (ue_id, data) VALUES ($1, $2::jsonb) "
+                       "ON CONFLICT (ue_id) DO UPDATE SET data = udr_identity_data.data || "
+                       "EXCLUDED.data";
+    for (const auto& gpsi : gpsis) {
+        txn.exec(merge, pqxx::params{gpsi.get<std::string>(), own});
+    }
+    if (gpsis.empty()) {
+        txn.exec("UPDATE udr_identity_data SET data = data - 'gpsiList' WHERE ue_id = $1",
+                 pqxx::params{supi});
+    } else {
+        txn.exec(merge, pqxx::params{supi, nlohmann::json{{"gpsiList", gpsis}}.dump()});
+    }
+}
+
+} // namespace
+
 ProvisionWrite SubscriberProvisioningStore::replace(const std::string& ue_id,
                                                     const SubscriberDocuments& docs) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -3885,6 +3920,7 @@ ProvisionWrite SubscriberProvisioningStore::replace(const std::string& ue_id,
     txn.exec("INSERT INTO udr_sm_policy_data (ue_id, policy_data) VALUES ($1, $2::jsonb) "
              "ON CONFLICT (ue_id) DO UPDATE SET policy_data = EXCLUDED.policy_data",
              pqxx::params{ue_id, docs.sm_policy_data.dump()});
+    write_identities(txn, ue_id, docs.am_data);
     txn.commit();
     return created ? ProvisionWrite::Created : ProvisionWrite::Replaced;
 }
