@@ -736,6 +736,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0843](decisions/ADR-0843-the-smsf-sends-mo-sms-to-the-sms-iwmsc-over-niwmsc.md) The SMSF sends MO SMS to the SMS-IWMSC over Niwmsc_SMService and returns the SC's report to the UE
 - [0844](decisions/ADR-0844-the-smsc-takes-stores-and-forwards-sms-over-sbi-sms-iwmsc.md) The SMSC takes, stores and forwards SMS over SBI: SMS-IWMSC, SC and SMS-GMSC
 - [0845](decisions/ADR-0845-the-smsf-registers-at-the-udm-and-checks-the-sms.md) The SMSF registers at the UDM and checks the SMS subscription (N21)
+- [0846](decisions/ADR-0846-the-upf-holds-a-session-to-its-uplink-and-downlink-session.md) The UPF holds a session to its uplink and downlink Session-AMBR
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

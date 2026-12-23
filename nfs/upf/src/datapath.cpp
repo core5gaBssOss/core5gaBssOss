@@ -18,6 +18,7 @@
 #include "datapath_internal.hpp"
 #include "downlink.hpp"
 #include "measurements.hpp"
+#include "rate_limiter.hpp"
 #include "uplink.hpp"
 #include "usage_meter.hpp"
 
@@ -34,6 +35,7 @@ extern "C" unsigned int if_nametoindex(const char* ifname);
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <span>
@@ -286,6 +288,7 @@ struct Datapath::Impl {
     std::atomic<bool> stop_downlink{false};
     // ADR-0647: userspace N3 uplink, UDP 2152 on the advertised address to the TUN device.
     uplink::SessionTable uplink_sessions;
+    RateLimiter session_ambr; // ADR-0846: both userspace paths
     // ADR-0654: TS 28.552 5.4.1.1-5.4.1.4 and 5.4.2.1-5.4.2.2, counted on these threads.
     meas::Counters measurements;
     int n3_rx_fd = -1;
@@ -339,6 +342,10 @@ struct Datapath::Impl {
             if (sdf_match.has_value() && sdf_match->gate_closed) {
                 continue;
             }
+            if (over_session_ambr(
+                    msg.teid, RateLimiter::Direction::Uplink, sdf_match, tpdu.size())) {
+                continue; // ADR-0846: over the UL Session-AMBR; dropped, not counted
+            }
             const ssize_t written = write(tun_fd, tpdu.data(), tpdu.size());
             // The CC-POI gets the G-PDU as received, header and extension headers included
             // (X3 payload format "GTP-U message", ADR-0484), whether or not N6 delivery worked.
@@ -364,6 +371,24 @@ struct Datapath::Impl {
                 report_if_crossed(msg.teid);
             }
         }
+    }
+
+    // ADR-0846: whether the session QER's Maximum Bitrate drops this packet. A packet of a service
+    // data flow with a QER of its own (IMS voice media) is outside it (TS 23.501 5.7.2.6).
+    bool over_session_ambr(std::uint32_t teid,
+                           RateLimiter::Direction direction,
+                           const std::optional<sdf::Match>& sdf_match,
+                           std::uint64_t octets) {
+        if (sdf_match.has_value() && sdf_match->own_qer) {
+            return false;
+        }
+        const auto now = std::chrono::steady_clock::now().time_since_epoch();
+        return !session_ambr.allow(
+            teid,
+            direction,
+            octets,
+            static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()));
     }
 
     // Reads the TUN device until stop_downlink is set. poll() with a bounded timeout so the
@@ -396,6 +421,12 @@ struct Datapath::Impl {
             const auto sdf_match = sdf.classify(fwd->session_teid, packet, /*uplink=*/false);
             if (sdf_match.has_value() && sdf_match->gate_closed) {
                 continue; // TS 29.244 8.2.7: the SDF QER's downlink gate is closed; not counted
+            }
+            if (over_session_ambr(fwd->session_teid,
+                                  RateLimiter::Direction::Downlink,
+                                  sdf_match,
+                                  static_cast<std::uint64_t>(n))) {
+                continue; // ADR-0846: over the DL Session-AMBR; dropped, not counted
             }
             if (sdf_match.has_value() && sdf_match->qfi.has_value() &&
                 *sdf_match->qfi != fwd->qfi) {
@@ -775,7 +806,8 @@ bool Datapath::update_urr_thresholds(std::uint32_t teid,
 bool Datapath::register_qer(std::uint32_t teid,
                             bool ul_gate_closed,
                             bool dl_gate_closed,
-                            std::uint32_t mbr_ul_kbps) {
+                            std::uint32_t mbr_ul_kbps,
+                            std::uint64_t mbr_dl_kbps) {
     QerState state{};
     state.ul_gate_closed = ul_gate_closed ? 1 : 0;
     state.dl_gate_closed = dl_gate_closed ? 1 : 0;
@@ -784,6 +816,7 @@ bool Datapath::register_qer(std::uint32_t teid,
     state.last_refill_ns = 0;
     impl_->downlink_rules.set_gate_closed(teid, dl_gate_closed);  // ADR-0645
     impl_->uplink_sessions.set_gate_closed(teid, ul_gate_closed); // ADR-0647
+    impl_->session_ambr.set(teid, mbr_ul_kbps, mbr_dl_kbps);      // ADR-0846
     if (bpf_map_update_elem(impl_->qer_map_fd, &teid, &state, BPF_ANY) != 0) {
         spdlog::warn("upf-datapath: failed to register QER for TEID {:#x} with the XDP program",
                      teid);
@@ -795,7 +828,8 @@ bool Datapath::register_qer(std::uint32_t teid,
 bool Datapath::update_qer(std::uint32_t teid,
                           std::optional<bool> ul_gate_closed,
                           std::optional<bool> dl_gate_closed,
-                          std::optional<std::uint32_t> mbr_ul_kbps) {
+                          std::optional<std::uint32_t> mbr_ul_kbps,
+                          std::optional<std::uint64_t> mbr_dl_kbps) {
     QerState state{};
     if (bpf_map_lookup_elem(impl_->qer_map_fd, &teid, &state) != 0) {
         spdlog::warn("upf-datapath: no QER registered for TEID {:#x}, cannot update", teid);
@@ -811,6 +845,8 @@ bool Datapath::update_qer(std::uint32_t teid,
     }
     if (mbr_ul_kbps.has_value()) {
         state.mbr_ul_kbps = *mbr_ul_kbps;
+        // ADR-0846: one Maximum Bitrate IE carries both directions (TS 29.244 8.2.8).
+        impl_->session_ambr.update(teid, *mbr_ul_kbps, mbr_dl_kbps.value_or(0));
     }
     // bucket_bytes/last_refill_ns deliberately left as read -- see this method's own header
     // comment on why an Update preserves the running token bucket rather than resetting it.
@@ -824,6 +860,7 @@ bool Datapath::update_qer(std::uint32_t teid,
 bool Datapath::remove_qer(std::uint32_t teid) {
     impl_->downlink_rules.set_gate_closed(teid, false);  // ADR-0645: no QER, no gate
     impl_->uplink_sessions.set_gate_closed(teid, false); // ADR-0647
+    impl_->session_ambr.remove(teid);                    // ADR-0846
     if (bpf_map_delete_elem(impl_->qer_map_fd, &teid) != 0) {
         spdlog::warn("upf-datapath: no QER registered for TEID {:#x}, cannot remove", teid);
         return false;
@@ -838,6 +875,7 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     // first, so a T-PDU the downlink thread forwards after this point is not counted.
     impl_->downlink_rules.remove(teid);
     impl_->uplink_sessions.remove(teid); // ADR-0647
+    impl_->session_ambr.remove(teid);    // ADR-0846
     // ADR-0803: the meter reports the session URR's final usage in the configured mode -- the
     // whole session's usage, or the usage since the last Usage Report (TS 29.244 5.2.2.3.1).
     if (bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) == 0) {

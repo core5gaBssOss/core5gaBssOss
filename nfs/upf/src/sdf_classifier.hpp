@@ -123,6 +123,9 @@ struct Match {
     std::optional<std::uint32_t> urr_id;
     std::optional<std::uint8_t> qfi; // the PDR's QER QFI, when the QER carried one
     bool gate_closed = false;        // the PDR's QER closes this direction: drop, do not count
+    // ADR-0846: the PDR names a QER of its own, so the session QER's Maximum Bitrate (the
+    // Session-AMBR) does not apply to the packet.
+    bool own_qer = false;
 };
 
 struct Crossing {

@@ -1234,6 +1234,7 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
         *ies, pfcp_core::IeType::CreateQer, pfcp_core::IeType::QerId, sdf_plan.qer_ids);
     std::optional<pfcp_core::GateStatus> qer_gate_status;
     std::uint32_t qer_mbr_ul_kbps = 0;
+    std::uint64_t qer_mbr_dl_kbps = 0;   // ADR-0846
     std::optional<std::uint8_t> qer_qfi; // ADR-0645: the downlink PDU Session Container's QFI
     if (create_qer_ie != nullptr) {
         const auto qer_ies = pfcp_core::decode_ies(create_qer_ie->value);
@@ -1254,6 +1255,7 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                 if (const auto mbr = pfcp_core::decode_mbr(mbr_ie->value); mbr.has_value()) {
                     qer_mbr_ul_kbps = static_cast<std::uint32_t>(
                         std::min<std::uint64_t>(mbr->ul_kbps, 0xFFFFFFFFULL));
+                    qer_mbr_dl_kbps = mbr->dl_kbps;
                 }
             }
         }
@@ -1360,13 +1362,15 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                     datapath->register_qer(allocated_teid,
                                            qer_gate_status->ul_closed,
                                            qer_gate_status->dl_closed,
-                                           qer_mbr_ul_kbps);
+                                           qer_mbr_ul_kbps,
+                                           qer_mbr_dl_kbps);
                     spdlog::info("upf: registered QER for TEID {:#x}: ul_gate={} dl_gate={} "
-                                 "mbr_ul_kbps={}",
+                                 "mbr_ul_kbps={} mbr_dl_kbps={}",
                                  allocated_teid,
                                  qer_gate_status->ul_closed ? "CLOSED" : "OPEN",
                                  qer_gate_status->dl_closed ? "CLOSED" : "OPEN",
-                                 qer_mbr_ul_kbps);
+                                 qer_mbr_ul_kbps,
+                                 qer_mbr_dl_kbps);
                 }
             }
             // ADR-0745: the SDF PDRs ride on this session's F-TEID (same CHOOSE ID).
@@ -1816,10 +1820,12 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
             }
         }
         std::optional<std::uint32_t> new_mbr_ul_kbps;
+        std::optional<std::uint64_t> new_mbr_dl_kbps; // ADR-0846
         if (mbr_ie != nullptr) {
             if (const auto mbr = pfcp_core::decode_mbr(mbr_ie->value); mbr.has_value()) {
                 new_mbr_ul_kbps = static_cast<std::uint32_t>(
                     std::min<std::uint64_t>(mbr->ul_kbps, 0xFFFFFFFFULL));
+                new_mbr_dl_kbps = mbr->dl_kbps;
             }
         }
         if (qer_id_ie == nullptr) {
@@ -1839,8 +1845,11 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
             spdlog::warn("upf: accepted Update QER for TEID {:#x} but NO datapath exists to "
                          "enforce it -- control plane only, traffic is NOT rate-limited",
                          *teid);
-        } else if (!datapath->update_qer(
-                       *teid, new_ul_gate_closed, new_dl_gate_closed, new_mbr_ul_kbps)) {
+        } else if (!datapath->update_qer(*teid,
+                                         new_ul_gate_closed,
+                                         new_dl_gate_closed,
+                                         new_mbr_ul_kbps,
+                                         new_mbr_dl_kbps)) {
             spdlog::warn("upf: failed to apply Update QER for TEID {:#x} -- no QER registered for "
                          "it, or the BPF map update failed",
                          *teid);
@@ -1888,10 +1897,12 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                               ? pfcp_core::decode_gate_status(gate_status_ie->value)
                               : std::nullopt;
         std::uint32_t new_mbr_ul_kbps = 0;
+        std::uint64_t new_mbr_dl_kbps = 0; // ADR-0846
         if (mbr_ie != nullptr) {
             if (const auto mbr = pfcp_core::decode_mbr(mbr_ie->value); mbr.has_value()) {
                 new_mbr_ul_kbps = static_cast<std::uint32_t>(
                     std::min<std::uint64_t>(mbr->ul_kbps, 0xFFFFFFFFULL));
+                new_mbr_dl_kbps = mbr->dl_kbps;
             }
         }
         if (qer_id_ie == nullptr || !gate.has_value()) {
@@ -1912,13 +1923,15 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                     datapath->set_downlink_qfi(*teid, *qfi); // ADR-0645
                 }
             }
-            datapath->register_qer(*teid, gate->ul_closed, gate->dl_closed, new_mbr_ul_kbps);
+            datapath->register_qer(
+                *teid, gate->ul_closed, gate->dl_closed, new_mbr_ul_kbps, new_mbr_dl_kbps);
             spdlog::info("upf: applied Create QER for TEID {:#x}: ul_gate={} dl_gate={} "
-                         "mbr_ul_kbps={}",
+                         "mbr_ul_kbps={} mbr_dl_kbps={}",
                          *teid,
                          gate->ul_closed ? "CLOSED" : "OPEN",
                          gate->dl_closed ? "CLOSED" : "OPEN",
-                         new_mbr_ul_kbps);
+                         new_mbr_ul_kbps,
+                         new_mbr_dl_kbps);
         }
     }
 

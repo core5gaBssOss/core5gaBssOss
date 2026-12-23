@@ -387,6 +387,7 @@ Classifier::classify(std::uint32_t teid, std::span<const std::uint8_t> packet, b
         }
         if (rule.qer_id.has_value()) {
             if (const auto q = session.qers.find(*rule.qer_id); q != session.qers.end()) {
+                m.own_qer = true;
                 m.qfi = q->second.qfi;
                 if (q->second.gate.has_value()) {
                     m.gate_closed = uplink ? q->second.gate->ul_closed : q->second.gate->dl_closed;

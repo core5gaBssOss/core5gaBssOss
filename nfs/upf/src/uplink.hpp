@@ -20,7 +20,7 @@
 // V19.1.0 5.5.2.2).
 //
 // Scope (disclosed in ADR-0647): one uplink PDR per session (no SDF filters, no QFI match, the
-// QFI is only read); the UL MBR is not enforced on this path; no Error Indication for an unknown
+// QFI is only read); no Error Indication for an unknown
 // TEID (7.3.1) and no Supported Extension Headers Notification (7.2.3).
 namespace upf::uplink {
 
