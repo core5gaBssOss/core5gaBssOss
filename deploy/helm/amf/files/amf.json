@@ -10,6 +10,9 @@
   "nssf_base_url": "https://nssf:7801",
   "udm_base_url": "https://udm:7780",
   "slice_admission": "subscription",
+  "default_dnn": "internet",
+  "keep_ue_contexts": true,
+  "state_name": "amf",
   "supported_slices": [
     {
       "sst": 1,

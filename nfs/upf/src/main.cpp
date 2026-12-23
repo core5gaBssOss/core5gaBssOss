@@ -109,6 +109,7 @@
 #include "pfcp_core/pfd_ies.hpp"
 #include "pfcp_core/session_ies.hpp"
 #include "pfcp_sequence.hpp"
+#include "report_sender.hpp"
 #include "sdf_classifier.hpp"
 #include "usage_exposure.hpp"
 
@@ -289,33 +290,6 @@ public:
 private:
     std::mutex mutex_;
     std::unordered_map<std::string, std::vector<pfcp_core::PfdContents>> pfds_by_app_id_;
-};
-
-// ADR-0050 Stage 2: a small, dedicated UDP socket the usage report handler uses (from Datapath's
-// own polling thread) to fire-and-forget a Session Report Request to SMF. Deliberately separate
-// from run_pfcp_lifecycle's own receive socket -- that one is only ever touched by the main
-// thread; giving the datapath thread its own socket avoids needing to reason about concurrent
-// send/receive on one boost::asio::ip::udp::socket from two threads at once.
-class ReportSender {
-public:
-    ReportSender() : socket_(ioc_, boost::asio::ip::udp::endpoint(boost::asio::ip::udp::v4(), 0)) {}
-
-    void send(const boost::asio::ip::udp::endpoint& target,
-              const std::vector<std::uint8_t>& bytes) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        boost::system::error_code ec;
-        socket_.send_to(boost::asio::buffer(bytes), target, 0, ec);
-        if (ec) {
-            spdlog::warn("upf: failed to send unsolicited PFCP message to {}: {}",
-                         target.address().to_string(),
-                         ec.message());
-        }
-    }
-
-private:
-    boost::asio::io_context ioc_;
-    boost::asio::ip::udp::socket socket_;
-    std::mutex mutex_;
 };
 
 // Same pattern as every other NF's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019), with
@@ -735,9 +709,8 @@ std::vector<std::uint8_t> encode_up_function_features_ftup_only() {
     return {kFtupBit, 0x00};
 }
 
-std::vector<std::uint8_t>
-build_association_setup_response_ies(std::time_t start_time,
-                                     std::array<std::uint8_t, 4> node_ipv4) {
+std::vector<std::uint8_t> build_association_setup_response_ies(
+    std::time_t start_time, std::array<std::uint8_t, 4> node_ipv4, bool sessions_retained) {
     std::vector<std::uint8_t> ies;
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
@@ -751,6 +724,11 @@ build_association_setup_response_ies(std::time_t start_time,
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures),
                          encode_up_function_features_ftup_only());
+    if (sessions_retained) {
+        pfcp_core::encode_ie(ies,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::PfcpAsRspFlags),
+                             pfcp_core::encode_sessions_retained());
+    }
     return ies;
 }
 
@@ -2218,6 +2196,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
                         SeidToTeidStore& seid_to_teid_store,
                         upf::UpfLiPoi* li_poi,
                         upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip,
+                        upf::ReportSender& report_sender,
                         std::uint16_t pfcp_bind_port,
                         const std::string& pfcp_bind_address,
                         const sbi_core::Ipv4& node_ipv4) {
@@ -2274,6 +2253,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
     std::uint64_t next_seid = 1;
     std::uint32_t next_teid = 1;
     PfdStore pfd_store;
+    std::set<boost::asio::ip::udp::endpoint> associations; // the CP functions (ADR-0873)
 
     std::vector<std::uint8_t> recv_buf(2048);
     while (!stop_requested.load()) {
@@ -2318,13 +2298,29 @@ void run_pfcp_lifecycle(std::time_t start_time,
                           sender.address().to_string());
         } else if (header->message_type == pfcp_core::MessageType::AssociationSetupRequest) {
             resp_header.message_type = pfcp_core::MessageType::AssociationSetupResponse;
-            resp_ies = build_association_setup_response_ies(start_time, kNodeIpv4);
-            // ADR-0872, TS 29.244 6.2.6.2.2: a new association of a CP function that had one ends
-            // the sessions of the old one. It is known here by the address and port it sends from.
+            // TS 29.244 6.2.6.2.2: a new association of a CP function that had one ends the
+            // sessions of the old one (ADR-0872), unless the request asks to keep them (ADR-0873).
+            // The CP function is known here by the address and port it sends from. Which of its
+            // addresses to keep (CP PFCP Entity IP Address) is not looked at: it has one here.
+            const auto request_ies = pfcp_core::decode_ies(ie_bytes);
+            const bool known = !associations.insert(sender).second;
+            const bool retain =
+                known && request_ies.has_value() &&
+                pfcp_core::find_ie(*request_ies,
+                                   static_cast<std::uint16_t>(
+                                       pfcp_core::IeType::SessionRetentionInformation)) != nullptr;
+            resp_ies = build_association_setup_response_ies(start_time, kNodeIpv4, retain);
+            if (retain) {
+                spdlog::info("upf: Sx Association Setup accepted from {}, its sessions are kept",
+                             sender.address().to_string());
+                report_sender.repeat_for(sender);
+            } else {
+                report_sender.forget(sender);
+            }
             std::size_t ended = 0;
             for (const auto& [seid, teid] : seid_to_teid_store.all()) {
                 const auto peer = teid_session_store.peer(teid);
-                if (!peer.has_value() || peer->first != sender) {
+                if (retain || !peer.has_value() || peer->first != sender) {
                     continue;
                 }
                 build_session_deletion_response_ies(
@@ -2570,7 +2566,18 @@ int main() {
     // "outlives everything that could touch it" reasoning, not because it's actually shared with
     // the datapath thread the way teid_session_store is.
     SeidToTeidStore seid_to_teid_store;
-    ReportSender report_sender;
+    // ADR-0873, TS 29.244 6.4: T1 and N1 of the Session Reports. The default covers 60 seconds
+    // without the SMF.
+    const auto report_retry_seconds =
+        nf_config::optional<int>(config, "report_retry_seconds", "UPF_REPORT_RETRY_SECONDS")
+            .value_or(3);
+    const auto report_retries =
+        nf_config::optional<int>(config, "report_retries", "UPF_REPORT_RETRIES").value_or(20);
+    if (report_retry_seconds < 1 || report_retries < 0) {
+        nf_config::fatal("upf: report_retry_seconds must be above 0 and report_retries not below");
+    }
+    upf::ReportSender report_sender(std::chrono::seconds(report_retry_seconds),
+                                    static_cast<unsigned>(report_retries));
     // Real PFCP header Sequence Number (TS 29.244 §7.2.2.1) for messages UPF itself originates --
     // a real, node-level counter, deliberately NOT the same value as UR-SEQN (TeidSessionStore's
     // per-URR counter): the two are different real fields with different scopes/lifetimes in the
@@ -2646,7 +2653,7 @@ int main() {
 
         auto bytes = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
         bytes.insert(bytes.end(), ies.begin(), ies.end());
-        report_sender.send(session.smf_endpoint, bytes);
+        report_sender.send(session.smf_endpoint, header.sequence_number, std::move(bytes));
         spdlog::info("upf: sent Sx Session Report Request to {} for TEID {:#x}: total={} octets "
                      "(uplink={}, downlink={}), duration={}, trigger={}{}{}{}",
                      session.smf_endpoint.address().to_string(),
@@ -2691,7 +2698,7 @@ int main() {
             header.sequence_number = upf::allocate_pfcp_sequence_number(next_pfcp_sequence_number);
             auto bytes = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
             bytes.insert(bytes.end(), ies.begin(), ies.end());
-            report_sender.send(peer->first, bytes);
+            report_sender.send(peer->first, header.sequence_number, std::move(bytes));
             spdlog::info("upf: downlink data for idle TEID {:#x} (PDR {}), reported to {}",
                          teid,
                          pdr_id,
@@ -2883,6 +2890,7 @@ int main() {
         seid_to_teid_store,
         li_poi.get(),
         sessions_by_ue_ip,
+        report_sender,
         nf_config::require<std::uint16_t>(config, "pfcp_bind_port", "UPF_PFCP_BIND_PORT"),
         nf_config::require<std::string>(config, "pfcp_bind_address", "UPF_PFCP_BIND_ADDRESS"),
         *advertised_ipv4); // blocks forever

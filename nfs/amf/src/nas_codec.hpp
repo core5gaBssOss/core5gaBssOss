@@ -435,6 +435,9 @@ std::vector<std::uint8_t> encode_dl_nas_transport_sms(const aka_crypto::NasIntKe
 // yet, so this alone must never be treated as authenticating the UE.
 std::optional<std::uint32_t> peek_service_request_tmsi(const std::vector<std::uint8_t>& nas_pdu);
 
+// A SERVICE REQUEST without security protection: there is nothing to verify.
+bool is_plain_service_request(const std::vector<std::uint8_t>& nas_pdu);
+
 struct ServiceRequestInfo {
     // False means the MAC genuinely didn't verify against the security context the caller looked
     // up using peek_service_request_tmsi's own result -- same real, caller-visible-outcome split
@@ -484,14 +487,15 @@ std::optional<ServiceRequestInfo> decode_service_request(const aka_crypto::NasIn
 // context is already confirmed valid, the same "normal secured message" case RegistrationAccept
 // uses). Encoded optional IEs: PDU session status (0x50) and, ADR-0755, PDU session reactivation
 // result (0x26); the reactivation result error cause, EAP message and the rest of table
-// 8.2.17.1.1 are not, disclosed. pdu_session_status: the bitmap the UE sent, echoed.
+// 8.2.17.1.1 are not, disclosed. pdu_session_status: the sessions this AMF has, when the
+// SERVICE REQUEST carried the IE.
 // ADR-0755: pdu_session_reactivation_result (9.11.3.42, IEI 0x26) is sent when set -- TS 24.501
 // V19.8.0 8.2.17.3 requires it whenever the SERVICE REQUEST carried an Uplink data status.
 std::vector<std::uint8_t>
 encode_service_accept(const aka_crypto::NasIntKey& knas_int,
                       const aka_crypto::NasEncKey& knas_enc,
                       std::uint32_t downlink_count,
-                      std::uint16_t pdu_session_status,
+                      std::optional<std::uint16_t> pdu_session_status,
                       std::optional<std::uint16_t> pdu_session_reactivation_result = std::nullopt);
 
 // Encodes a PLAIN (unprotected) ServiceReject (TS 24.501 §8.2.21, network->UE) -- real, disclosed

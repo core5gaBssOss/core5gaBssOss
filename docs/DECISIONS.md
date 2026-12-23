@@ -761,6 +761,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0870](decisions/ADR-0870-the-amf-chooses-the-smf-by-slice-and-data-network.md) The AMF chooses the SMF by slice and data network
 - [0871](decisions/ADR-0871-a-phone-registers-only-on-the-slices-of-its-subscription.md) A phone registers only on the slices of its subscription
 - [0872](decisions/ADR-0872-the-smf-chooses-the-upf-by-data-network-slice-and-area.md) The SMF chooses the UPF by data network, slice and area
+- [0873](decisions/ADR-0873-the-session-management-repository-and-access-functions-keep.md) The session management, repository and access functions keep their state over a restart
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

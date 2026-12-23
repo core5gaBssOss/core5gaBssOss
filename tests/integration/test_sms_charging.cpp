@@ -165,7 +165,11 @@ public:
     std::atomic<bool> balance_up{true};
     std::atomic<int> balance_answers_to_lose{0}; // done, but answered with a 500
     std::atomic<std::chrono::milliseconds> balance_delay{0ms};
-    std::function<void()> while_at_the_centre; // the SMS is accepted and not acknowledged
+    // `event` happens when an SMS is accepted and not acknowledged. Waits for a running one to end.
+    void at_the_centre(std::function<void()> event) {
+        const std::lock_guard lock(event_mutex_);
+        while_at_the_centre_ = std::move(event);
+    }
     std::atomic<double> credit{1.0};
     std::atomic<int> centre_messages{0};
     std::atomic<int> reservations{0};
@@ -253,10 +257,13 @@ private:
     }
 
     http2::Response service_centre(const http2::Request& req) {
-        ++centre_messages;
-        if (while_at_the_centre) {
-            while_at_the_centre();
+        {
+            const std::lock_guard lock(event_mutex_);
+            if (while_at_the_centre_) {
+                while_at_the_centre_();
+            }
         }
+        ++centre_messages; // after the event, so that who sees the message sees the event done
         const auto cp = sms_core::decode_cp(binary_part(req).value_or(Bytes{}));
         if (!centre_accepts || !cp) {
             return http2::problem_response(403, "Forbidden", "test", "SERVICE_CENTRE_CONGESTION");
@@ -277,6 +284,8 @@ private:
         return resp;
     }
 
+    std::mutex event_mutex_;
+    std::function<void()> while_at_the_centre_;
     std::mutex mutex_;
     std::vector<Bytes> downlink_;
     std::map<std::string, http2::Response> answered_;
@@ -370,7 +379,7 @@ protected:
     }
     // An SMS that is under way when `event` happens; nobody waits for its RP reply.
     void submit_and(std::function<void()> event) {
-        peers.while_at_the_centre = std::move(event);
+        peers.at_the_centre(std::move(event));
         std::string type;
         auto body = multipart_sms(
             json{{"smsRecordId", "r"}}, sms_data(sms_core::RpMti::DataMsToNetwork), type);
@@ -650,7 +659,7 @@ TEST_F(SmsCharging, AnOutcomeSurvivesTheDeathOfTheChfAndTheSmsf) {
     EXPECT_NEAR(peers.held(), kOneSms, 1e-6);
     EXPECT_EQ(spooled(), 1u);
     crash(smsf_);
-    peers.while_at_the_centre = nullptr;
+    peers.at_the_centre(nullptr);
     start_chf();
     start_smsf();
     EXPECT_TRUE(nf_test::wait_until_ready(
@@ -665,7 +674,7 @@ TEST_F(SmsCharging, AnSmsfThatDiesBeforeTheOutcomeGivesTheMoneyBack) {
     ASSERT_NO_FATAL_FAILURE(start("ECUR"));
     ASSERT_NO_FATAL_FAILURE(submit_and([this] { crash(smsf_); }));
     EXPECT_NEAR(peers.held(), kOneSms, 1e-6);
-    peers.while_at_the_centre = nullptr;
+    peers.at_the_centre(nullptr);
     start_smsf();
     EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
     EXPECT_TRUE(stays(0.0));
@@ -699,7 +708,7 @@ TEST_F(SmsCharging, ASettlementSurvivesABalanceOutageAndTheDeathOfTheChf) {
 TEST_F(SmsCharging, LostAnswersOfTheBalanceDoNotChargeTwice) {
     ASSERT_NO_FATAL_FAILURE(start("ECUR"));
     // Of the unreserve, then of the debit; the reservation is through by then.
-    peers.while_at_the_centre = [this] { peers.balance_answers_to_lose = 2; };
+    peers.at_the_centre([this] { peers.balance_answers_to_lose = 2; });
     ASSERT_TRUE(submit());
     EXPECT_TRUE(
         nf_test::wait_until_ready([this] { return peers.balance_answers_to_lose == 0; }, 10s));

@@ -95,7 +95,8 @@
      "usage_reporting_mode",
      "usage_inactivity_detection_time_s",
      "upf_heartbeat_seconds",
-     "require_upf"
+     "require_upf",
+     "state_name"
     ],
     "upf": [
      "pfcp_bind_address",
@@ -104,7 +105,9 @@
      "dl_buffering",
      "served_slices",
      "served_tais",
-     "priority"
+     "priority",
+     "report_retry_seconds",
+     "report_retries"
     ]
    }
   },

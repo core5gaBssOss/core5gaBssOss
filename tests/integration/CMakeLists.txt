@@ -709,7 +709,7 @@ add_executable(nrf_discovery_authz_tests test_nrf_discovery_authz.cpp test_nrf_t
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/discovery_authz.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/token_authz.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/nf_update.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp)
 target_include_directories(nrf_discovery_authz_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nrf/src)
-target_link_libraries(nrf_discovery_authz_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_link_libraries(nrf_discovery_authz_tests PRIVATE sbi_core nf_config GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nrf_discovery_authz_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0506: the NF's NRF heart-beat re-registers after an NRF restart. In-process NRF stand-in on
@@ -921,7 +921,7 @@ gtest_discover_tests(capif_integration_tests PROPERTIES TIMEOUT 120)
 # Its own small target: pure logic, no ports, no generated code.
 add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
 target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
-target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
+target_link_libraries(smf_usage_reporting_tests PRIVATE nf_config GTest::gtest GTest::gtest_main)
 gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
 # ADR-0829: the CHF's CdrWriter through a Doris outage. Its own binary, so it builds without
 # integration_tests.
@@ -1064,3 +1064,16 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
 gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0873: what the NFs keep for their next start, and the UPF's repeated Session Reports. The two
+# ValkeyState tests need the Valkey of the AMF tests.
+add_executable(state_recovery_tests test_state_recovery.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/charging_sessions.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/ue_context_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/report_sender.cpp)
+target_include_directories(state_recovery_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src ${CMAKE_SOURCE_DIR}/nfs/amf/src ${CMAKE_SOURCE_DIR}/nfs/upf/src)
+target_link_libraries(state_recovery_tests PRIVATE sbi_core pfcp_core nf_config
+    redis++::redis++_static GTest::gtest GTest::gtest_main)
+gtest_discover_tests(state_recovery_tests PROPERTIES TIMEOUT 60)

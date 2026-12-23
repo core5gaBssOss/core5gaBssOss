@@ -17,7 +17,8 @@ ransim="$(cd "$2" && pwd)"
 for p in nr-gnb nr-ue nr-cli; do [ -x "$ransim/$p" ] || { echo "no $p in $ransim"; exit 2; }; done
 out="${3:-$(mktemp -d)}"
 mkdir -p "$out"
-charging="${charging:-0}" bss="${bss:-0}" phone="${phone:-1}"
+# keep_state=1: the NRF and the SMF keep their state in the Valkey, as the AMF does (ADR-0873).
+charging="${charging:-0}" bss="${bss:-0}" phone="${phone:-1}" keep_state="${keep_state:-0}"
 out="$(cd "$out" && pwd)"
 home="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")" # paths compiled in
 id="phone-$$"
@@ -58,7 +59,8 @@ docker run -d --name "$id-pg" --network "container:$id-core" -e PGPORT=5437 \
     -e POSTGRES_USER=udr -e POSTGRES_PASSWORD=udr -e POSTGRES_DB=udr \
     -v "$src/nfs/udr/schema.postgres.sql:/docker-entrypoint-initdb.d/schema.sql:ro" \
     postgres:16-alpine >/dev/null
-docker run -d --name "$id-valkey" --network "container:$id-core" valkey/valkey:8-alpine >/dev/null
+docker run -d --name "$id-valkey" --network "container:$id-core" valkey/valkey:8-alpine \
+    valkey-server --appendonly yes --appendfsync everysec >/dev/null
 if [ "$charging" = 1 ]; then
     docker image inspect "$chf_db_image" >/dev/null 2>&1 ||
         docker build -q -t "$chf_db_image" -f "$src/deploy/docker/postgres-chf.Dockerfile" "$src" >/dev/null
@@ -99,7 +101,9 @@ for _ in $(seq 100); do
     sleep 0.2
 done
 start_nf() { # name, directory
-    docker exec -d -e AMF_CONFIG_FILE=/out/amf.json -e UPF_CONFIG_FILE=/out/upf.json \
+    local state=""
+    [ "$keep_state" = 1 ] && state="tcp://127.0.0.1:6379"
+    docker exec -d -e SMF_REDIS_URL="$state" -e NRF_REDIS_URL="$state" -e AMF_CONFIG_FILE=/out/amf.json -e UPF_CONFIG_FILE=/out/upf.json \
         -e SMF_CONFIG_FILE=/out/smf.json -e CHF_CONFIG_FILE=/out/chf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" "$id-core" \
         sh -c "exec '$build/${2:-nfs}/$1/$1' > /out/$1.log 2>&1"
 }
@@ -121,7 +125,7 @@ if [ "$charging" = 1 ]; then
     if [ "$bss" = 1 ]; then
         start_nf subscriber-management bss; start_nf provisioning bss
         wait_for 20 "$out/subscriber-management.log" 'listening'; wait_for 20 "$out/provisioning.log" 'listening'
-    else docker exec -w "$home" "$id-core" scripts/e2e-voice/seed-voice-data-offering.sh > "$out/seed.log" 2>&1 ||
+    else docker exec -e DATA_MB="${DATA_MB:-100}" -w "$home" "$id-core" scripts/e2e-voice/seed-voice-data-offering.sh > "$out/seed.log" 2>&1 ||
         fail "prices and balance not created"; fi
     for _ in $(seq 600); do cdrs 'select 1' >/dev/null 2>&1 && break; sleep 0.2; done
     if [ -z "${DORIS_CONTAINER:-}" ]; then

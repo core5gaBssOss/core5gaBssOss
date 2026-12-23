@@ -97,6 +97,8 @@ public:
     // REQUEST or registration update) reuses a COUNT the UE has already seen, its estimate
     // (TS 24.501 V19.8.0 4.4.3.1) lands one overflow higher and the MAC check fails.
     void advance_downlink_count(std::uint32_t tmsi, std::uint32_t next);
+    // ADR-0873: the exact next value, known from the registry, in place of the reserved one.
+    void settle_downlink_count(std::uint32_t tmsi, std::uint32_t next);
 
     void remove(std::uint32_t tmsi);
 

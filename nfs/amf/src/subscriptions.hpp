@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nlohmann/json.hpp>
+
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -10,6 +12,7 @@
 
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29518_Namf_MBSBroadcast.hpp"
+#include "nf_config/state_map.hpp"
 
 // Private to nfs/amf. Five id-keyed subscription stores, plus one id-keyed non-subscription
 // resource store reusing the same IdKeyedStore template, backing:
@@ -48,11 +51,25 @@ namespace amf {
 
 template <typename T> class IdKeyedStore {
 public:
-    explicit IdKeyedStore(std::string id_prefix) : id_prefix_(std::move(id_prefix)) {}
+    // With a StateMap the items survive a restart, for a T that converts to and from JSON
+    // (ADR-0873). `first_id` is then above every earlier one.
+    explicit IdKeyedStore(std::string id_prefix,
+                          nf_config::StateMap* state = nullptr,
+                          std::uint64_t first_id = 1)
+        : id_prefix_(std::move(id_prefix)), next_id_(first_id), state_(state) {
+        if constexpr (kHasJson) {
+            if (state_ != nullptr) {
+                for (const auto& [id, text] : state_->load()) {
+                    items_.emplace(id, nlohmann::json::parse(text).template get<T>());
+                }
+            }
+        }
+    }
 
     std::string create(T value) {
         std::lock_guard<std::mutex> lock(mutex_);
         std::string id = id_prefix_ + std::to_string(next_id_++);
+        save(id, value);
         items_.emplace(id, std::move(value));
         return id;
     }
@@ -73,6 +90,7 @@ public:
         if (it == items_.end()) {
             return false;
         }
+        save(id, value);
         it->second = std::move(value);
         return true;
     }
@@ -86,14 +104,32 @@ public:
 
     bool remove(const std::string& id) {
         std::lock_guard<std::mutex> lock(mutex_);
-        return items_.erase(id) > 0;
+        const bool known = items_.erase(id) > 0;
+        if (known && state_ != nullptr) {
+            state_->remove(id);
+        }
+        return known;
     }
 
 private:
+    static constexpr bool kHasJson = requires(const T& t, const nlohmann::json& j) {
+        nlohmann::json(t);
+        j.get<T>();
+    };
+
+    void save(const std::string& id, const T& value) {
+        if constexpr (kHasJson) {
+            if (state_ != nullptr) {
+                state_->put(id, nlohmann::json(value).dump());
+            }
+        }
+    }
+
     std::string id_prefix_;
     std::mutex mutex_;
     std::unordered_map<std::string, T> items_;
-    std::uint64_t next_id_ = 1;
+    std::uint64_t next_id_;
+    nf_config::StateMap* state_;
 };
 
 // N1N2MessageSubscribe's resource is scoped by BOTH ueContextId (path) and subscriptionId

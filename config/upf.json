@@ -18,6 +18,8 @@
     ]
   },
   "n3_receive_buffer_kilobytes": 8192,
+  "report_retry_seconds": 3,
+  "report_retries": 20,
   "dl_buffering": {
     "packets_per_session": 100,
     "total_megabytes": 64,

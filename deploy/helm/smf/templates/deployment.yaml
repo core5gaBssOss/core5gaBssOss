@@ -10,6 +10,9 @@ spec:
   # nfs/smf/src/main.cpp's file header) has no shared state across pods -- scaling this deployment
   # would give each replica a different, inconsistent view. Same rationale as nrf's/amf's charts.
   replicas: 1
+  # ADR-0873: the old pod ends before the new one reads its state from the Valkey.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: smf
@@ -65,5 +68,8 @@ spec:
                 path: smf/cert.pem
               - key: key.pem
                 path: smf/key.pem
+              # ADR-0514: this NF's own Valkey ACL password (redis_password_file).
+              - key: valkey.password
+                path: smf/valkey.password
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem

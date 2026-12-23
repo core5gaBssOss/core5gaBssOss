@@ -140,8 +140,10 @@ void UpfPool::discovered(const std::vector<UpfProfile>& upfs) {
         }
         entry.offered = true;
     }
-    std::erase_if(upfs_,
-                  [](const auto& item) { return !item.second.offered && !item.second.associated; });
+    std::erase_if(upfs_, [](const auto& item) {
+        const auto& entry = item.second;
+        return !entry.offered && !entry.associated && !entry.restored;
+    });
 }
 
 std::vector<UpfPool::Upf> UpfPool::without_association() {
@@ -178,6 +180,28 @@ void UpfPool::lost(const std::string& ipv4) {
     const std::lock_guard lock(mutex_);
     if (const auto it = upfs_.find(ipv4); it != upfs_.end()) {
         it->second.associated = false;
+    }
+}
+
+void UpfPool::restored(const Upf& upf) {
+    const std::lock_guard lock(mutex_);
+    auto& entry = upfs_[upf.ipv4];
+    entry.profile.id = upf.id;
+    entry.profile.ipv4 = upf.ipv4;
+    entry.offered = false; // no new sessions before the NRF names it
+    entry.restored = true;
+}
+
+bool UpfPool::has_restored(const std::string& ipv4) {
+    const std::lock_guard lock(mutex_);
+    const auto it = upfs_.find(ipv4);
+    return it != upfs_.end() && it->second.restored;
+}
+
+void UpfPool::restored_settled(const std::string& ipv4) {
+    const std::lock_guard lock(mutex_);
+    if (const auto it = upfs_.find(ipv4); it != upfs_.end()) {
+        it->second.restored = false;
     }
 }
 

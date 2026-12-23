@@ -47,6 +47,11 @@ public:
     std::vector<Upf> with_association();
     void associated(const std::string& ipv4, std::optional<std::time_t> recovery);
     void lost(const std::string& ipv4);
+    // ADR-0873: a UPF with sessions of this SMF's earlier run. It is in the pool until the SMF
+    // knows whether it still has them, also when the NRF does not name it.
+    void restored(const Upf& upf);
+    bool has_restored(const std::string& ipv4);
+    void restored_settled(const std::string& ipv4);
     // False when the Recovery Time Stamp says that the UPF started again, so it has no sessions.
     bool same_run(const std::string& ipv4, std::time_t recovery);
 
@@ -62,6 +67,7 @@ private:
         UpfProfile profile;
         bool offered = true;
         bool associated = false;
+        bool restored = false;
         std::optional<std::time_t> recovery;
         std::uint64_t chosen = 0;
     };

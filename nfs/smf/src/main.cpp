@@ -145,6 +145,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29542_Nsmf_NIDD.hpp"
 #include "ambr.hpp"
+#include "charging_sessions.hpp"
 #include "charging_update_queue.hpp"
 #include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
@@ -174,6 +175,7 @@
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #101, ADR-0092): real NGAP PER codec for the
 // PathSwitchRequestTransfer/PathSwitchRequestAcknowledgeTransfer transparent containers AMF
@@ -417,6 +419,8 @@ sbi_core::Ipv4 g_pfcp_node_ipv4{};
 // message.
 const std::time_t g_started_at = std::time(nullptr);
 
+std::atomic<std::uint64_t> g_next_cp_seid{1};
+
 // The SMF's own address as it appears in the CP F-SEID IE (dotted quad).
 std::string smf_node_address() {
     return sbi_core::ipv4_to_string(g_pfcp_node_ipv4);
@@ -449,11 +453,51 @@ struct CpSeidSessionInfo {
     std::set<std::uint32_t> time_only_urrs;
 };
 
+json to_json(const CpSeidSessionInfo& info) {
+    json out{{"supi", info.supi},
+             {"ref", info.charging_data_ref},
+             {"upSeid", info.up_seid},
+             {"upfIp", info.upf_ip},
+             {"ratingGroups", info.urr_rating_groups},
+             {"qers", info.urr_qers},
+             {"timeOnly", info.time_only_urrs}};
+    if (info.pdu_charging.has_value()) {
+        out["pduCharging"] = json(*info.pdu_charging);
+    }
+    return out;
+}
+
+CpSeidSessionInfo cp_seid_session_from(const json& saved) {
+    CpSeidSessionInfo info;
+    saved.at("supi").get_to(info.supi);
+    saved.at("ref").get_to(info.charging_data_ref);
+    saved.at("upSeid").get_to(info.up_seid);
+    saved.at("upfIp").get_to(info.upf_ip);
+    saved.at("ratingGroups").get_to(info.urr_rating_groups);
+    saved.at("qers").get_to(info.urr_qers);
+    saved.at("timeOnly").get_to(info.time_only_urrs);
+    if (const auto it = saved.find("pduCharging"); it != saved.end()) {
+        info.pdu_charging =
+            it->get<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging>();
+    }
+    return info;
+}
+
+// With a StateMap it survives a restart (ADR-0873).
 class CpSeidSessionStore {
 public:
+    explicit CpSeidSessionStore(nf_config::StateMap* state) : state_(state) {
+        if (state_ != nullptr) {
+            for (const auto& [seid, text] : state_->load()) {
+                sessions_.emplace(std::stoull(seid), cp_seid_session_from(json::parse(text)));
+            }
+        }
+    }
+
     void put(std::uint64_t cp_seid, CpSeidSessionInfo info) {
         std::lock_guard<std::mutex> lock(mutex_);
-        sessions_[cp_seid] = std::move(info);
+        const auto it = sessions_.insert_or_assign(cp_seid, std::move(info)).first;
+        save(*it);
     }
 
     // std::nullopt if no session was ever registered for this cp_seid. Pure read -- the real
@@ -480,6 +524,7 @@ public:
         if (const auto it = sessions_.find(cp_seid); it != sessions_.end()) {
             it->second.urr_rating_groups[urr_id] = rating_group;
             it->second.urr_qers[urr_id] = qer_id;
+            save(*it);
         }
     }
     void remove_flow_urr(std::uint64_t cp_seid, std::uint32_t urr_id) {
@@ -487,59 +532,28 @@ public:
         if (const auto it = sessions_.find(cp_seid); it != sessions_.end()) {
             it->second.urr_rating_groups.erase(urr_id);
             it->second.urr_qers.erase(urr_id);
+            save(*it);
         }
     }
 
     // ADR-0522: the N4 session is gone at release, so its entry goes too.
     void remove(std::uint64_t cp_seid) {
         std::lock_guard<std::mutex> lock(mutex_);
-        sessions_.erase(cp_seid);
+        if (sessions_.erase(cp_seid) > 0 && state_ != nullptr) {
+            state_->remove(std::to_string(cp_seid));
+        }
     }
 
 private:
+    void save(const std::pair<const std::uint64_t, CpSeidSessionInfo>& entry) {
+        if (state_ != nullptr) {
+            state_->put(std::to_string(entry.first), to_json(entry.second).dump());
+        }
+    }
+
     std::mutex mutex_;
     std::unordered_map<std::uint64_t, CpSeidSessionInfo> sessions_;
-};
-
-// Pending-items cleanup turn (2026-08-10): the real, single per-ChargingDataRef invocation-
-// sequence counter TS 32.291 requires ("strictly increasing" across Create/Update/Release for one
-// charging data resource). Replaces two separate, inconsistent counters this codebase used to
-// have -- CpSeidSessionStore's own per-cp_seid counter (ADR-0050 Stage 3, used only by Update) and
-// Release's hardcoded literal `2` (ADR-0046) -- which could collide if both an Update and a
-// Release landed on the same ChargingDataRef, a real TS 32.291 violation ADR-0050's own Stage 3/6
-// text disclosed but didn't fix. Keyed by charging_data_ref (a string), not cp_seid: a session
-// with no granted quota never gets a CpSeidSessionStore entry at all (Stage 3's own registration
-// guard, since only URR'd sessions can ever produce a Usage Report), but its ChargingDataRef can
-// still be Released -- cp_seid was never the right key for this.
-class ChargingDataInvocationSeqStore {
-public:
-    // Seeds the counter for a freshly-created ChargingDataRef -- 1 was Create's own
-    // invocationSequenceNumber, so the next real call (Update or Release, whichever happens first)
-    // gets 2.
-    void put(const std::string& charging_data_ref) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        next_seq_[charging_data_ref] = 2;
-    }
-
-    // Returns the invocationSequenceNumber to use for this call, advancing the counter for next
-    // time. Falls back to 2 (logged) for a ref this store never learned about, rather than
-    // fabricating a plausible-looking value that might collide -- shouldn't happen given every
-    // real Create call site registers its ref here, but checked rather than assumed.
-    std::int64_t get_and_advance(const std::string& charging_data_ref) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = next_seq_.find(charging_data_ref);
-        if (it == next_seq_.end()) {
-            spdlog::warn("smf: no invocation-sequence counter registered for ChargingDataRef={}, "
-                         "using an untracked value",
-                         charging_data_ref);
-            return 2;
-        }
-        return it->second++;
-    }
-
-private:
-    std::mutex mutex_;
-    std::unordered_map<std::string, std::int64_t> next_seq_;
+    nf_config::StateMap* state_;
 };
 
 std::vector<std::uint8_t> pfcp_node_request(pfcp_core::MessageType type,
@@ -561,7 +575,12 @@ std::optional<std::time_t> recovery_in(const std::vector<pfcp_core::Ie>& ies) {
 }
 
 // TS 29.244 6.2.6.2 / 7.4.4.1. False when the UPF did not accept.
-bool associate_upf(smf::PfcpPeer& pfcp_peer, smf::UpfPool& pool, const smf::UpfPool::Upf& upf) {
+// ADR-0873, 6.2.6.2.1: when it has sessions of this SMF's earlier run, it is asked to keep them.
+// `on_lost` is told when it has not.
+bool associate_upf(smf::PfcpPeer& pfcp_peer,
+                   smf::UpfPool& pool,
+                   const smf::UpfPool::Upf& upf,
+                   const std::function<void(const std::string&)>& on_lost) {
     if (g_pfcp_node_ipv4[0] == 127 && !boost::asio::ip::make_address(upf.ipv4).is_loopback()) {
         spdlog::error(
             "smf: pfcp_advertised_ipv4 is {}, which the UPF at {} cannot reach; set it to "
@@ -579,6 +598,11 @@ bool associate_upf(smf::PfcpPeer& pfcp_peer, smf::UpfPool& pool, const smf::UpfP
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::CpFunctionFeatures),
                          pfcp_core::encode_cp_function_features_none());
+    const bool retain = pool.has_restored(upf.ipv4);
+    if (retain) { // Table 7.4.4.1-2: without an address in it, all sessions
+        pfcp_core::encode_ie(
+            ies, static_cast<std::uint16_t>(pfcp_core::IeType::SessionRetentionInformation), {});
+    }
     const auto sequence_number = pfcp_peer.allocate_sequence_number();
     const auto answer = pfcp_peer.send_request_and_await_response(
         {boost::asio::ip::make_address(upf.ipv4), g_upf_pfcp_port},
@@ -602,6 +626,16 @@ bool associate_upf(smf::PfcpPeer& pfcp_peer, smf::UpfPool& pool, const smf::UpfP
     }
     pool.associated(upf.ipv4, recovery_in(*answer_ies));
     spdlog::info("smf: PFCP Sx Association established with UPF at {} ({})", upf.ipv4, upf.id);
+    if (retain) {
+        pool.restored_settled(upf.ipv4);
+        const auto* flags = pfcp_core::find_ie(
+            *answer_ies, static_cast<std::uint16_t>(pfcp_core::IeType::PfcpAsRspFlags));
+        if (flags != nullptr && pfcp_core::decode_sessions_retained(flags->value)) {
+            spdlog::info("smf: the UPF at {} still has the sessions", upf.ipv4);
+        } else {
+            on_lost(upf.ipv4);
+        }
+    }
     return true;
 }
 
@@ -651,6 +685,8 @@ void run_pfcp_lifecycle(const std::string& smf_instance_id,
     using Clock = std::chrono::steady_clock;
     auto next_discovery = Clock::now();
     auto next_heartbeat = Clock::now() + heartbeat_interval;
+    // ADR-0873: how long a UPF with sessions of the run before may take to come back.
+    const auto wait_until = Clock::now() + 3 * heartbeat_interval;
     while (!stop_requested.load()) {
         if (Clock::now() >= next_discovery) {
             if (const auto upfs = discover_upfs(http_client, oauth, nrf_base); upfs.has_value()) {
@@ -660,7 +696,11 @@ void run_pfcp_lifecycle(const std::string& smf_instance_id,
                 if (stop_requested.load()) {
                     return;
                 }
-                associate_upf(pfcp_peer, pool, upf);
+                if (!associate_upf(pfcp_peer, pool, upf, on_lost) && Clock::now() >= wait_until &&
+                    pool.has_restored(upf.ipv4)) {
+                    pool.restored_settled(upf.ipv4);
+                    on_lost(upf.ipv4);
+                }
             }
             const bool none = pool.with_association().empty();
             if (none) {
@@ -929,77 +969,10 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
 // Report IE 79), carried in Charging Data Request [Termination] (TS 32.255 5.2.2.2.4 step 2ch-a).
 // ADR-0837: also the one a Session Modification Response carries for a removed URR (7.5.5.2, IE
 // 78).
-struct FinalUsage {
-    std::uint32_t ur_seqn = 0;
-    std::uint64_t total_volume_octets = 0;
-    std::uint32_t urr_id = kUrrId; // ADR-0745: maps to the report's rating group
-    // ADR-0837: set for a flow that ended before the session, whose URR is gone.
-    std::optional<std::int64_t> rating_group;
-    std::optional<std::uint32_t> duration_s; // ADR-0806: Duration Measurement, when measured
-};
+using FinalUsage = smf::UsageFigure;
 
-// What the SMF remembers of each charged session's UPF, by ChargingDataRef. Thread-safe.
-class ChargedUpfs {
-public:
-    // ADR-0851: the NF instance ID, the uPFID of TS 32.291's MultipleUnitUsage.
-    void put(const std::string& charging_data_ref, std::string upf_id) {
-        const std::lock_guard lock(mutex_);
-        sessions_[charging_data_ref].upf_id = std::move(upf_id);
-    }
-    std::optional<std::string> get(const std::string& charging_data_ref) {
-        const std::lock_guard lock(mutex_);
-        const auto it = sessions_.find(charging_data_ref);
-        return it == sessions_.end() || it->second.upf_id.empty()
-                   ? std::nullopt
-                   : std::optional(it->second.upf_id);
-    }
-    // ADR-0872: the last cumulative figure of each URR. The CHF settles on the Release, and a UPF
-    // that is gone gives no final one.
-    void reported(const std::string& charging_data_ref, const FinalUsage& usage) {
-        const std::lock_guard lock(mutex_);
-        const auto it = sessions_.find(charging_data_ref);
-        if (it == sessions_.end()) {
-            return; // the session has ended
-        }
-        auto& last = it->second.usage.try_emplace(usage.urr_id, usage).first->second;
-        if (usage.total_volume_octets >= last.total_volume_octets) {
-            last = usage;
-        }
-    }
-    void urr_ended(const std::string& charging_data_ref, std::uint32_t urr_id) {
-        const std::lock_guard lock(mutex_);
-        if (const auto it = sessions_.find(charging_data_ref); it != sessions_.end()) {
-            it->second.usage.erase(urr_id);
-        }
-    }
-    std::vector<FinalUsage> last_usage(const std::string& charging_data_ref) {
-        const std::lock_guard lock(mutex_);
-        std::vector<FinalUsage> out;
-        if (const auto it = sessions_.find(charging_data_ref); it != sessions_.end()) {
-            for (const auto& [urr_id, usage] : it->second.usage) {
-                out.push_back(usage);
-            }
-        }
-        return out;
-    }
-    void remove(const std::string& charging_data_ref) {
-        const std::lock_guard lock(mutex_);
-        sessions_.erase(charging_data_ref);
-    }
-
-private:
-    struct Session {
-        std::string upf_id;
-        std::map<std::uint32_t, FinalUsage> usage; // by URR ID
-    };
-    std::mutex mutex_;
-    std::unordered_map<std::string, Session> sessions_;
-};
-
-ChargedUpfs& charged_upfs() {
-    static ChargedUpfs upfs;
-    return upfs;
-}
+// The one of main(), for the N40 requests below.
+smf::ChargingSessions* g_charging_sessions = nullptr;
 
 // ADR-0745: one Usage Report per URR (TS 29.244 Table 7.5.7.1-1, the IE may repeat).
 std::vector<FinalUsage> final_usages_from(const std::vector<pfcp_core::Ie>& ies,
@@ -1265,8 +1238,7 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(upf_ip),
                                                       g_upf_pfcp_port);
 
-    static std::atomic<std::uint64_t> next_cp_seid{1};
-    const std::uint64_t cp_seid = next_cp_seid++;
+    const std::uint64_t cp_seid = g_next_cp_seid++;
 
     std::vector<std::uint8_t> pdi;
     pfcp_core::encode_ie(pdi,
@@ -1724,7 +1696,7 @@ bool perform_n40_charging_data_release(
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
         unit_usage.ratingGroup = final_usage.rating_group.value_or(
             rg != urr_rating_groups.end() ? rg->second : kDefaultRatingGroup);
-        unit_usage.uPFID = charged_upfs().get(charging_data_ref);
+        unit_usage.uPFID = g_charging_sessions->upf(charging_data_ref);
         unit_usage.usedUnitContainer =
             std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used_unit};
         if (!chf_req.multipleUnitUsage.has_value()) {
@@ -1821,7 +1793,7 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
 
     sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
     unit_usage.ratingGroup = rating_group;
-    unit_usage.uPFID = charged_upfs().get(charging_data_ref);
+    unit_usage.uPFID = g_charging_sessions->upf(charging_data_ref);
     if (used_total_volume_octets.has_value()) {
         sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used_unit{};
         used_unit.localSequenceNumber = local_sequence_number;
@@ -2730,7 +2702,7 @@ struct ReleaseDeps {
     const std::string& amf_base_url;
     sbi_core::http2::Client& notify_client;
     const std::string& smf_instance_id;
-    ChargingDataInvocationSeqStore& charging_data_invocation_seq;
+    smf::ChargingSessions& charging_sessions;        // ADR-0873
     smf::ChargingUpdateQueue& charging_update_queue; // ADR-0668
     std::unique_ptr<smf::SmfLiPoi>& li_poi;
     opentelemetry::metrics::Counter<std::uint64_t>& n4_session_deletion_counter;
@@ -2741,7 +2713,6 @@ struct ReleaseDeps {
     EeDeps& ee;                                     // ADR-0662
     smf::dl_paging::SessionRefBySeid& dl_refs;      // ADR-0660
     smf::usage::ReportingMode usage_reporting_mode; // ADR-0803
-    smf::usage::CarryForward& usage_carry;          // ADR-0803
     smf::no_quota::BlockedFlows& blocked_flows;     // ADR-0830
     int charging_update_retries;                    // ADR-0668, ADR-0837
 };
@@ -2806,7 +2777,7 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
         }
         if (!upf_answered && !charging_data_ref.empty() &&
             d.usage_reporting_mode == smf::usage::ReportingMode::Cumulative) {
-            final_usages = charged_upfs().last_usage(charging_data_ref);
+            final_usages = d.charging_sessions.last_usage(charging_data_ref);
             spdlog::warn("smf: no final usage from the UPF for ChargingDataRef={}, releasing with "
                          "the last {} figure(s) it reported",
                          charging_data_ref,
@@ -2830,9 +2801,9 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
         // on the session URR's final usage.
         if (!charging_data_ref.empty() &&
             d.usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport) {
-            const std::uint64_t carried = d.usage_carry.take(charging_data_ref);
             // ADR-0806: and the seconds, for a session URR that measures duration.
-            const std::uint64_t carried_seconds = d.usage_carry.take_seconds(charging_data_ref);
+            const auto [carried, carried_seconds] =
+                d.charging_sessions.take_carried(charging_data_ref);
             if (carried > 0 || carried_seconds > 0) {
                 auto session_urr =
                     std::find_if(final_usages.begin(), final_usages.end(), [](const FinalUsage& f) {
@@ -2862,7 +2833,7 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
                 d.smf_instance_id,
                 stored.at("supi").get<std::string>(),
                 charging_data_ref,
-                d.charging_data_invocation_seq.get_and_advance(charging_data_ref),
+                d.charging_sessions.next_invocation(charging_data_ref),
                 final_usages,
                 urr_rating_groups_from(stored),
                 smf::pdu_session_charging_information_from(stored))) {
@@ -2870,7 +2841,7 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
         }
     }
     if (const auto charged = stored.value("chargingDataRef", std::string{}); !charged.empty()) {
-        charged_upfs().remove(charged);
+        d.charging_sessions.remove(charged);
     }
     for (const char* key : {"upSeid", "upfIp", "cpSeid", "chargingDataRef", "endedFlowUsage"}) {
         stored.erase(key);
@@ -3061,6 +3032,12 @@ public:
         lost_.push_back(upf_ip);
     }
 
+    // ADR-0873: a session that a restart found half set up or half released.
+    void finish(std::string ref) {
+        const std::lock_guard lock(mutex_);
+        half_done_.push_back(std::move(ref));
+    }
+
 private:
     static constexpr std::chrono::seconds kAnswerWithin{40};
     static constexpr std::size_t kThreads = 8;
@@ -3070,9 +3047,25 @@ private:
         while (!stop.stop_requested()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             std::vector<std::string> lost;
+            std::vector<std::string> half_done;
             {
                 const std::lock_guard lock(mutex_);
                 lost.swap(lost_);
+                half_done.swap(half_done_);
+            }
+            for (auto& ref : half_done) {
+                auto stored = deps_.sm_contexts.get(ref);
+                if (!stored.has_value()) {
+                    continue;
+                }
+                if (stored->value("releasePending", false)) {
+                    waiting.emplace_back(std::move(ref),
+                                         std::chrono::steady_clock::now() + kAnswerWithin);
+                    continue;
+                }
+                spdlog::warn("smf: smContextRef {} was not set up completely, it is removed", ref);
+                release_user_plane_and_charging(deps_, ref, *stored);
+                complete_release(deps_, ref, *stored);
             }
             for (const auto& upf_ip : lost) {
                 for (auto& ref : release_all(upf_ip, stop)) {
@@ -3150,6 +3143,7 @@ private:
     ReleaseDeps& deps_;
     std::mutex mutex_;
     std::vector<std::string> lost_;
+    std::vector<std::string> half_done_;
     std::jthread worker_; // last: ends before what it uses
 };
 
@@ -3270,7 +3264,7 @@ void charge_ended_flows(ReleaseDeps& d,
                 figure["seconds"] = *usage.duration_s; // ADR-0806
             }
             stored["endedFlowUsage"].push_back(figure);
-            charged_upfs().urr_ended(charging_data_ref, usage.urr_id);
+            d.charging_sessions.urr_ended(charging_data_ref, usage.urr_id);
         }
         spdlog::info("smf: the flow of PCC rule {} on smContextRef {} ended with {} octets on "
                      "rating group {}",
@@ -3288,8 +3282,7 @@ void charge_ended_flows(ReleaseDeps& d,
              last_flow,
              cumulative,
              pdu_charging = smf::pdu_session_charging_information_from(stored)]() {
-                const auto invocation_seq =
-                    d.charging_data_invocation_seq.get_and_advance(charging_data_ref);
+                const auto invocation_seq = d.charging_sessions.next_invocation(charging_data_ref);
                 for (int attempt = 0; attempt <= d.charging_update_retries; ++attempt) {
                     if (attempt > 0) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(500) *
@@ -3318,7 +3311,7 @@ void charge_ended_flows(ReleaseDeps& d,
                               rating_group,
                               charging_data_ref);
                 if (!cumulative) {
-                    d.usage_carry.add(charging_data_ref, usage.total_volume_octets);
+                    d.charging_sessions.carry(charging_data_ref, usage.total_volume_octets);
                 }
             });
         if (!queued) {
@@ -3327,7 +3320,7 @@ void charge_ended_flows(ReleaseDeps& d,
                           rating_group,
                           charging_data_ref);
             if (!cumulative) {
-                d.usage_carry.add(charging_data_ref, usage.total_volume_octets);
+                d.charging_sessions.carry(charging_data_ref, usage.total_volume_octets);
             }
         }
     }
@@ -3616,7 +3609,12 @@ int main() {
     sbi_core::init_tracing("smf");
     sbi_core::init_metrics(metrics_bind_address);
 
-    const std::string smf_instance_id = sbi_core::generate_uuid_v4();
+    // ADR-0873: what the SMF needs after a restart. Declared first: the stores below use it.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "SMF", "smf"),
+        nf_config::optional<std::string>(config, "state_name", "SMF_STATE_NAME").value_or("smf"));
+    g_next_cp_seid = state.first_id();
+    const std::string smf_instance_id = state.instance_id(sbi_core::generate_uuid_v4());
     spdlog::info("smf: starting, nfInstanceId={}", smf_instance_id);
 
     sbi_core::http2::TlsConfig server_tls{
@@ -3712,13 +3710,20 @@ int main() {
 
     // ADR-0050 Stage 3: resolves a real Session Report Request's header SEID back to the session
     // it belongs to -- populated by CreateSMContext's handler, read here.
-    CpSeidSessionStore cp_seid_sessions;
+    CpSeidSessionStore cp_seid_sessions(state.map("n4"));
     // ADR-0660: cp_seid -> smContextRef for every N4 session (cp_seid_sessions above holds only
     // the charged ones), so a Downlink Data Report finds its SM context.
     smf::dl_paging::SessionRefBySeid dl_refs;
     // Declared here, ahead of the Session Report handler, because ADR-0660's Downlink Data Report
     // branch reads it.
-    smf::SmContextStore sm_contexts;
+    smf::SmContextStore sm_contexts(state.map("contexts"), state.first_id());
+    // ADR-0873: the sessions of the run before.
+    const auto restored_sessions = sm_contexts.snapshot_with_refs();
+    for (const auto& [ref, stored] : restored_sessions) {
+        if (stored.contains("cpSeid")) {
+            dl_refs.put(stored.at("cpSeid").get<std::uint64_t>(), ref);
+        }
+    }
     // ADR-0660: the Downlink Data Report's N1N2MessageTransfer runs on its own thread off
     // PfcpPeer's receive thread, so it gets its own AMF client (the same one-client-per-thread rule
     // as chf_report_client above).
@@ -3732,7 +3737,8 @@ int main() {
         amf_report_client, nrf_base_url + "/oauth2/token", smf_instance_id, "namf-comm", "AMF");
     // Pending-items cleanup turn: the real, single per-ChargingDataRef invocation-sequence
     // counter, shared by Create/Update/Release -- see its own class comment.
-    ChargingDataInvocationSeqStore charging_data_invocation_seq;
+    smf::ChargingSessions charging_sessions(state.map("charging"));
+    g_charging_sessions = &charging_sessions;
     // ADR-0668: N40 work for usage reports, in order per ChargingDataRef, parallel across them.
     // Each worker waits for the CHF's answer before its next Update, so throughput is at most
     // workers / CHF latency: the 10M-CDR run measured ~6 Updates/s with 8 workers. Configuration
@@ -3775,7 +3781,7 @@ int main() {
         return 1;
     }
     const smf::no_quota::Action no_quota_action = *parsed_no_quota_action;
-    smf::no_quota::BlockedFlows blocked_flows;
+    smf::no_quota::BlockedFlows blocked_flows(state.map("blocked"));
     spdlog::info("smf: packets without quota: {}", no_quota_action_text);
     // ADR-0803 (ADR-0793 option B, stage 1): what the UPF's Usage Reports carry, and so what the
     // SMF forwards and how it re-arms the URR. Must match the UPF's usage_reporting_mode, and may
@@ -3792,7 +3798,6 @@ int main() {
         return 1;
     }
     const smf::usage::ReportingMode usage_reporting_mode = *parsed_usage_reporting_mode;
-    smf::usage::CarryForward usage_carry;
     spdlog::info("smf: usage reporting mode {}", usage_reporting_mode_text);
     // ADR-0806: the Inactivity Detection Time (TS 29.244 8.2.18, seconds) of a URR that measures
     // duration. 0 sends none, and the UPF then measures the time continuously from the first
@@ -3838,6 +3843,186 @@ int main() {
                  dl_report_workers,
                  dl_report_queue_bound);
 
+    // One Usage Report: the Update at the CHF, and the URR armed again. Runs on
+    // charging_update_queue, also for the reports that a restart interrupted (ADR-0873).
+    const auto charge_report = [&pfcp_peer,
+                                &chf_report_client,
+                                &chf_report_oauth,
+                                &chf_base_url,
+                                &smf_instance_id,
+                                &charging_sessions,
+                                usage_reporting_mode,
+                                charging_update_retries,
+                                no_grant_report_octets,
+                                no_grant_report_seconds,
+                                no_quota_action,
+                                no_quota_retry,
+                                &blocked_flows](std::uint64_t cp_seid,
+                                                const CpSeidSessionInfo& info,
+                                                std::int64_t report_rating_group,
+                                                const smf::UsageFigure& report) {
+        const std::uint32_t report_urr = report.urr_id;
+        const std::uint32_t ur_seqn_value = report.ur_seqn;
+        const std::uint64_t used_volume_value = report.total_volume_octets;
+        const std::optional<std::uint32_t> used_time = report.duration_s;
+        // ADR-0803: since-last-report, an earlier interval no CHF request carried rides on this
+        // Update (the session URR only; an SDF URR's interval stays with its own rating group's
+        // next report). ADR-0806: the same for the seconds.
+        const bool carries = usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport &&
+                             report_urr == kUrrId;
+        const auto update = charging_sessions.begin_update(info.charging_data_ref, report, carries);
+        if (!update.has_value()) {
+            spdlog::warn("smf: usage report UR-SEQN {} for ChargingDataRef={} came after its "
+                         "Release",
+                         ur_seqn_value,
+                         info.charging_data_ref);
+            return;
+        }
+        const bool time_only = info.time_only_urrs.contains(report_urr);
+        std::optional<ChargingDataUpdateResult> update_result;
+        for (int attempt = 0; attempt <= charging_update_retries; ++attempt) {
+            if (attempt > 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(500) * (1 << (attempt - 1)));
+            }
+            update_result =
+                perform_n40_charging_data_update(chf_report_client,
+                                                 chf_report_oauth,
+                                                 chf_base_url,
+                                                 smf_instance_id,
+                                                 info.supi,
+                                                 info.charging_data_ref,
+                                                 update->invocation,
+                                                 report_rating_group,
+                                                 static_cast<std::int64_t>(ur_seqn_value),
+                                                 update->octets,
+                                                 info.pdu_charging,
+                                                 /*retransmission=*/update->repeated || attempt > 0,
+                                                 /*rating_group_ended=*/false,
+                                                 update->seconds);
+            if (update_result.has_value()) {
+                break;
+            }
+        }
+        if (!update_result.has_value()) {
+            // ADR-0668: the UPF has latched this crossing and will not report again until
+            // the URR is re-armed, so giving up here stopped the session's charging for
+            // good (238 of 448 sessions on the mastermind-007 run, after one timeout
+            // each). Re-arm one octet above the reported usage instead: the next packet
+            // triggers a new report, and the Update it causes carries the usage since.
+            // No volume is granted on the CHF's behalf.
+            spdlog::error("smf: Nchf_ConvergedCharging_Update for ChargingDataRef={} "
+                          "failed after {} attempt(s); re-arming the URR at the next "
+                          "packet so the usage is reported again",
+                          info.charging_data_ref,
+                          charging_update_retries + 1);
+            charging_sessions.not_charged(info.charging_data_ref, report, carries);
+            // ADR-0806: a URR with a volume grant is re-armed on volume as before; one that
+            // measures duration on time too (one second on); a time-only URR on time only,
+            // so it gets no volume threshold it never had.
+            const auto rearm =
+                smf::usage::rearm_after_failed_update(usage_reporting_mode, used_volume_value);
+            std::optional<smf::usage::TimeRearm> time_rearm;
+            if (used_time.has_value()) {
+                time_rearm =
+                    smf::usage::rearm_time_after_failed_update(usage_reporting_mode, *used_time);
+            }
+            perform_n4_session_modification_update_urr(pfcp_peer,
+                                                       info.upf_ip,
+                                                       info.up_seid,
+                                                       report_urr,
+                                                       rearm.volume_threshold,
+                                                       rearm.volume_quota,
+                                                       time_rearm,
+                                                       /*include_volume=*/!time_only);
+            return;
+        }
+        if (!update_result->granted_total_volume_octets.has_value() &&
+            !update_result->granted_time_s.has_value()) {
+            // ADR-0826: the UPF has latched this crossing here too.
+            spdlog::warn("smf: the CHF granted nothing for ChargingDataRef={} (resultCode "
+                         "{})",
+                         info.charging_data_ref,
+                         update_result->result_code.empty() ? "absent"
+                                                            : update_result->result_code);
+            const auto rearm = smf::usage::rearm_without_grant(
+                usage_reporting_mode, used_volume_value, no_grant_report_octets);
+            // ADR-0806: a URR that measures duration reports again
+            // no_grant_report_seconds later; a time-only URR gets no volume limits.
+            std::optional<smf::usage::TimeRearm> time_rearm;
+            if (used_time.has_value()) {
+                time_rearm = smf::usage::rearm_time_without_grant(
+                    usage_reporting_mode, *used_time, no_grant_report_seconds);
+            }
+            perform_n4_session_modification_update_urr(pfcp_peer,
+                                                       info.upf_ip,
+                                                       info.up_seid,
+                                                       report_urr,
+                                                       rearm.volume_threshold,
+                                                       rearm.volume_quota,
+                                                       time_rearm,
+                                                       /*include_volume=*/!time_only);
+            if (no_quota_action == smf::no_quota::Action::Drop &&
+                smf::no_quota::is_refusal(update_result->result_code)) {
+                set_flow_gate(pfcp_peer, info, report_urr, /*closed=*/true);
+                blocked_flows.block({cp_seid, report_urr, used_volume_value},
+                                    std::chrono::steady_clock::now() + no_quota_retry);
+            }
+            charging_sessions.charged(info.charging_data_ref, report);
+            return;
+        }
+        // ADR-0050 Stage 5: the new Volume Threshold/Volume Quota are computed relative to
+        // this report's own real cumulative Volume Measurement -- the same technique TS
+        // 29.244 §5.2.2.2.1 NOTE 3 itself describes for online charging -- rather than
+        // resetting to a fresh small window, and the same 90%/100% ratio Stage 1's Create
+        // URR already uses. The next crossing is where the newly re-authorized budget
+        // itself runs out, not an arbitrary new baseline.
+        // ADR-0803: since-last-report, the values are relative to the UP function's reset
+        // count (TS 29.244 5.2.2.3.1), not above a running total.
+        // ADR-0806: the time grant re-arms the Time Threshold/Quota the same way, relative
+        // to the report's Duration Measurement. A time grant for a URR that does not
+        // measure duration (no Duration Measurement in its report) cannot be armed here
+        // and is logged.
+        const auto rearm =
+            smf::usage::rearm_after_grant(usage_reporting_mode,
+                                          used_volume_value,
+                                          update_result->granted_total_volume_octets.value_or(0));
+        std::optional<smf::usage::TimeRearm> time_rearm;
+        if (update_result->granted_time_s.has_value()) {
+            if (used_time.has_value()) {
+                time_rearm = smf::usage::rearm_time_after_grant(
+                    usage_reporting_mode, *used_time, *update_result->granted_time_s);
+            } else {
+                spdlog::warn("smf: CHF granted {} s for URR {} (ChargingDataRef={}), "
+                             "which does not measure duration; the time grant is not "
+                             "installed on the UPF",
+                             *update_result->granted_time_s,
+                             report_urr,
+                             info.charging_data_ref);
+            }
+        }
+        const bool volume_granted = update_result->granted_total_volume_octets.has_value();
+        if (!volume_granted && !time_rearm.has_value()) {
+            charging_sessions.charged(info.charging_data_ref, report);
+            return;
+        }
+        perform_n4_session_modification_update_urr(pfcp_peer,
+                                                   info.upf_ip,
+                                                   info.up_seid,
+                                                   report_urr,
+                                                   rearm.volume_threshold,
+                                                   rearm.volume_quota,
+                                                   time_rearm,
+                                                   /*include_volume=*/volume_granted);
+        // Not before the URR is armed again: without this a restart here would leave the session
+        // unmeasured (ADR-0873).
+        charging_sessions.charged(info.charging_data_ref, report);
+        // A report that was under way when the gate closed.
+        if (blocked_flows.contains(cp_seid, report_urr) &&
+            set_flow_gate(pfcp_peer, info, report_urr, /*closed=*/false)) {
+            blocked_flows.unblock(cp_seid, report_urr);
+        }
+    };
+
     // ADR-0050 Stage 3/5: the real handler. Decodes the real Usage Report content, looks the
     // session up, calls a real Nchf_ConvergedCharging_Update, and (Stage 5) if CHF re-authorized a
     // fresh grant, pushes it to UPF via a real Session Modification Request. Acks the Sx Session
@@ -3861,23 +4046,13 @@ int main() {
                                           &amf_report_oauth,
                                           &amf_base_url,
                                           &self_base_url,
-                                          &charging_data_invocation_seq,
                                           &charging_update_queue,
                                           &dl_report_queue,
                                           &dl_reports_stopping,
                                           &dl_reports_dropped_counter,
-                                          charging_update_retries,
-                                          no_grant_report_octets,
-                                          no_grant_report_seconds,
-                                          no_quota_action,
-                                          no_quota_retry,
-                                          &blocked_flows,
-                                          &usage_carry,
-                                          usage_reporting_mode,
-                                          &chf_report_client,
-                                          &chf_report_oauth,
-                                          &chf_base_url,
-                                          &smf_instance_id](
+                                          &charging_sessions,
+                                          charge_report,
+                                          usage_reporting_mode](
                                              const pfcp_core::Header& header,
                                              const std::vector<std::uint8_t>& ie_bytes,
                                              const boost::asio::ip::udp::endpoint& sender) {
@@ -3885,19 +4060,22 @@ int main() {
                      sender.address().to_string(),
                      header.sequence_number);
 
-        std::vector<std::uint8_t> ack_ies;
-        pfcp_core::encode_ie(ack_ies,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
-                             pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
-        pfcp_core::Header ack_header;
-        ack_header.has_seid = true;
-        ack_header.seid = header.seid;
-        ack_header.message_type = pfcp_core::MessageType::SessionReportResponse;
-        ack_header.sequence_number = header.sequence_number;
-        auto ack_pdu =
-            pfcp_core::encode_header(ack_header, static_cast<std::uint16_t>(ack_ies.size()));
-        ack_pdu.insert(ack_pdu.end(), ack_ies.begin(), ack_ies.end());
-        pfcp_peer.send_fire_and_forget(sender, ack_pdu);
+        // The UPF repeats a report until it has this answer, so a usage report is kept first.
+        const auto acknowledge = [&] {
+            std::vector<std::uint8_t> ack_ies;
+            pfcp_core::encode_ie(ack_ies,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
+                                 pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
+            pfcp_core::Header ack_header;
+            ack_header.has_seid = true;
+            ack_header.seid = header.seid;
+            ack_header.message_type = pfcp_core::MessageType::SessionReportResponse;
+            ack_header.sequence_number = header.sequence_number;
+            auto ack_pdu =
+                pfcp_core::encode_header(ack_header, static_cast<std::uint16_t>(ack_ies.size()));
+            ack_pdu.insert(ack_pdu.end(), ack_ies.begin(), ack_ies.end());
+            pfcp_peer.send_fire_and_forget(sender, ack_pdu);
+        };
 
         // Decoding is fast/non-blocking -- safe to keep inline. Only the real network I/O
         // below is handed off.
@@ -3917,6 +4095,7 @@ int main() {
         const bool has_downlink_data_report =
             smf::dl_paging::downlink_data_report_pdr_ids(ie_bytes).has_value();
         if (has_downlink_data_report) {
+            acknowledge();
             const bool dl_queued = dl_report_queue.enqueue(
                 std::to_string(header.seid),
                 [&pfcp_peer,
@@ -4021,6 +4200,7 @@ int main() {
             if (has_downlink_data_report) {
                 return;
             }
+            acknowledge();
             spdlog::warn("smf: Sx Session Report Request from {} has no real Usage Report "
                          "content, no CHF Update call",
                          sender.address().to_string());
@@ -4060,6 +4240,7 @@ int main() {
         // (kDefaultRatingGroup, same simplification Create already carries), not a per-URR-ID
         // rating group lookup that doesn't exist in this codebase.
         if (urr_id_ie == nullptr || !ur_seqn.has_value() || !used_volume.has_value()) {
+            acknowledge();
             spdlog::warn("smf: Sx Session Report Request from {} has a malformed Usage Report, "
                          "no CHF Update call",
                          sender.address().to_string());
@@ -4067,6 +4248,7 @@ int main() {
         }
         const auto session = cp_seid_sessions.get(header.seid);
         if (!session.has_value()) {
+            acknowledge();
             spdlog::warn("smf: Sx Session Report Request references unknown SEID {:#x}, no CHF "
                          "Update call",
                          header.seid);
@@ -4081,20 +4263,30 @@ int main() {
         if (report_urr_id.has_value() && info.urr_rating_groups.contains(*report_urr_id)) {
             report_rating_group = info.urr_rating_groups.at(*report_urr_id);
         } else if (!report_urr_id.has_value() || *report_urr_id != kUrrId) {
+            acknowledge();
             spdlog::warn("smf: Usage Report for URR {} on SEID {:#x} matches no rating group of "
                          "the session, no CHF Update call",
                          report_urr_id.value_or(0),
                          header.seid);
             return;
         }
-        const std::uint32_t report_urr = report_urr_id.value_or(kUrrId);
-        if (usage_reporting_mode == smf::usage::ReportingMode::Cumulative) {
-            charged_upfs().reported(info.charging_data_ref,
-                                    {.ur_seqn = ur_seqn_value,
-                                     .total_volume_octets = used_volume_value,
-                                     .urr_id = report_urr,
-                                     .rating_group = std::nullopt,
-                                     .duration_s = used_time});
+        const smf::UsageFigure report{.ur_seqn = ur_seqn_value,
+                                      .total_volume_octets = used_volume_value,
+                                      .urr_id = report_urr_id.value_or(kUrrId),
+                                      .rating_group = std::nullopt,
+                                      .duration_s = used_time};
+        const bool is_new =
+            charging_sessions.accept(info.charging_data_ref,
+                                     header.seid,
+                                     report,
+                                     usage_reporting_mode == smf::usage::ReportingMode::Cumulative);
+        acknowledge();
+        if (!is_new) {
+            spdlog::info("smf: usage report UR-SEQN {} of SEID {:#x} is a repetition, or its "
+                         "session has ended",
+                         ur_seqn_value,
+                         header.seid);
+            return;
         }
 
         // ADR-0668: queued per ChargingDataRef instead of a detached thread per report, so this
@@ -4102,192 +4294,8 @@ int main() {
         // is allocated when the Update is actually sent.
         const bool queued = charging_update_queue.enqueue(
             info.charging_data_ref,
-            [&pfcp_peer,
-             &chf_report_client,
-             &chf_report_oauth,
-             &chf_base_url,
-             &smf_instance_id,
-             &charging_data_invocation_seq,
-             &usage_carry,
-             usage_reporting_mode,
-             charging_update_retries,
-             no_grant_report_octets,
-             no_grant_report_seconds,
-             no_quota_action,
-             no_quota_retry,
-             &blocked_flows,
-             cp_seid = header.seid,
-             info,
-             ur_seqn_value,
-             used_volume_value,
-             used_time,
-             report_rating_group,
-             report_urr]() {
-                const std::int64_t invocation_seq =
-                    charging_data_invocation_seq.get_and_advance(info.charging_data_ref);
-                // ADR-0803: since-last-report, an earlier interval no CHF request carried rides
-                // on this Update (the session URR only; an SDF URR's interval stays with its own
-                // rating group's next report).
-                const bool since_last_report =
-                    usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport;
-                const std::uint64_t carried = since_last_report && report_urr == kUrrId
-                                                  ? usage_carry.take(info.charging_data_ref)
-                                                  : 0;
-                const std::uint64_t charged_volume = used_volume_value + carried;
-                // ADR-0806: the same for the seconds of a duration-measuring session URR.
-                std::optional<std::uint32_t> charged_time = used_time;
-                if (since_last_report && report_urr == kUrrId) {
-                    if (const std::uint64_t carried_s =
-                            usage_carry.take_seconds(info.charging_data_ref);
-                        carried_s > 0) {
-                        charged_time = static_cast<std::uint32_t>(std::min<std::uint64_t>(
-                            charged_time.value_or(0) + carried_s, 0xFFFFFFFFULL));
-                    }
-                }
-                const bool time_only = info.time_only_urrs.contains(report_urr);
-                std::optional<ChargingDataUpdateResult> update_result;
-                for (int attempt = 0; attempt <= charging_update_retries; ++attempt) {
-                    if (attempt > 0) {
-                        std::this_thread::sleep_for(std::chrono::milliseconds(500) *
-                                                    (1 << (attempt - 1)));
-                    }
-                    update_result =
-                        perform_n40_charging_data_update(chf_report_client,
-                                                         chf_report_oauth,
-                                                         chf_base_url,
-                                                         smf_instance_id,
-                                                         info.supi,
-                                                         info.charging_data_ref,
-                                                         invocation_seq,
-                                                         report_rating_group,
-                                                         static_cast<std::int64_t>(ur_seqn_value),
-                                                         charged_volume,
-                                                         info.pdu_charging,
-                                                         /*retransmission=*/attempt > 0,
-                                                         /*rating_group_ended=*/false,
-                                                         charged_time);
-                    if (update_result.has_value()) {
-                        break;
-                    }
-                }
-                if (!update_result.has_value()) {
-                    // ADR-0668: the UPF has latched this crossing and will not report again until
-                    // the URR is re-armed, so giving up here stopped the session's charging for
-                    // good (238 of 448 sessions on the mastermind-007 run, after one timeout
-                    // each). Re-arm one octet above the reported usage instead: the next packet
-                    // triggers a new report, and the Update it causes carries the usage since.
-                    // No volume is granted on the CHF's behalf.
-                    spdlog::error("smf: Nchf_ConvergedCharging_Update for ChargingDataRef={} "
-                                  "failed after {} attempt(s); re-arming the URR at the next "
-                                  "packet so the usage is reported again",
-                                  info.charging_data_ref,
-                                  charging_update_retries + 1);
-                    if (since_last_report && report_urr == kUrrId) {
-                        usage_carry.add(info.charging_data_ref, charged_volume); // ADR-0803
-                        if (charged_time.has_value()) {
-                            usage_carry.add_seconds(info.charging_data_ref, *charged_time);
-                        }
-                    }
-                    // ADR-0806: a URR with a volume grant is re-armed on volume as before; one that
-                    // measures duration on time too (one second on); a time-only URR on time only,
-                    // so it gets no volume threshold it never had.
-                    const auto rearm = smf::usage::rearm_after_failed_update(usage_reporting_mode,
-                                                                             used_volume_value);
-                    std::optional<smf::usage::TimeRearm> time_rearm;
-                    if (used_time.has_value()) {
-                        time_rearm = smf::usage::rearm_time_after_failed_update(
-                            usage_reporting_mode, *used_time);
-                    }
-                    perform_n4_session_modification_update_urr(pfcp_peer,
-                                                               info.upf_ip,
-                                                               info.up_seid,
-                                                               report_urr,
-                                                               rearm.volume_threshold,
-                                                               rearm.volume_quota,
-                                                               time_rearm,
-                                                               /*include_volume=*/!time_only);
-                    return;
-                }
-                if (!update_result->granted_total_volume_octets.has_value() &&
-                    !update_result->granted_time_s.has_value()) {
-                    // ADR-0826: the UPF has latched this crossing here too.
-                    spdlog::warn("smf: the CHF granted nothing for ChargingDataRef={} (resultCode "
-                                 "{})",
-                                 info.charging_data_ref,
-                                 update_result->result_code.empty() ? "absent"
-                                                                    : update_result->result_code);
-                    const auto rearm = smf::usage::rearm_without_grant(
-                        usage_reporting_mode, used_volume_value, no_grant_report_octets);
-                    // ADR-0806: a URR that measures duration reports again
-                    // no_grant_report_seconds later; a time-only URR gets no volume limits.
-                    std::optional<smf::usage::TimeRearm> time_rearm;
-                    if (used_time.has_value()) {
-                        time_rearm = smf::usage::rearm_time_without_grant(
-                            usage_reporting_mode, *used_time, no_grant_report_seconds);
-                    }
-                    perform_n4_session_modification_update_urr(pfcp_peer,
-                                                               info.upf_ip,
-                                                               info.up_seid,
-                                                               report_urr,
-                                                               rearm.volume_threshold,
-                                                               rearm.volume_quota,
-                                                               time_rearm,
-                                                               /*include_volume=*/!time_only);
-                    if (no_quota_action == smf::no_quota::Action::Drop &&
-                        smf::no_quota::is_refusal(update_result->result_code)) {
-                        set_flow_gate(pfcp_peer, info, report_urr, /*closed=*/true);
-                        blocked_flows.block({cp_seid, report_urr, used_volume_value},
-                                            std::chrono::steady_clock::now() + no_quota_retry);
-                    }
-                    return;
-                }
-                // ADR-0050 Stage 5: the new Volume Threshold/Volume Quota are computed relative to
-                // this report's own real cumulative Volume Measurement -- the same technique TS
-                // 29.244 §5.2.2.2.1 NOTE 3 itself describes for online charging -- rather than
-                // resetting to a fresh small window, and the same 90%/100% ratio Stage 1's Create
-                // URR already uses. The next crossing is where the newly re-authorized budget
-                // itself runs out, not an arbitrary new baseline.
-                // ADR-0803: since-last-report, the values are relative to the UP function's reset
-                // count (TS 29.244 5.2.2.3.1), not above a running total.
-                // ADR-0806: the time grant re-arms the Time Threshold/Quota the same way, relative
-                // to the report's Duration Measurement. A time grant for a URR that does not
-                // measure duration (no Duration Measurement in its report) cannot be armed here
-                // and is logged.
-                const auto rearm = smf::usage::rearm_after_grant(
-                    usage_reporting_mode,
-                    used_volume_value,
-                    update_result->granted_total_volume_octets.value_or(0));
-                std::optional<smf::usage::TimeRearm> time_rearm;
-                if (update_result->granted_time_s.has_value()) {
-                    if (used_time.has_value()) {
-                        time_rearm = smf::usage::rearm_time_after_grant(
-                            usage_reporting_mode, *used_time, *update_result->granted_time_s);
-                    } else {
-                        spdlog::warn("smf: CHF granted {} s for URR {} (ChargingDataRef={}), "
-                                     "which does not measure duration; the time grant is not "
-                                     "installed on the UPF",
-                                     *update_result->granted_time_s,
-                                     report_urr,
-                                     info.charging_data_ref);
-                    }
-                }
-                const bool volume_granted = update_result->granted_total_volume_octets.has_value();
-                if (!volume_granted && !time_rearm.has_value()) {
-                    return;
-                }
-                perform_n4_session_modification_update_urr(pfcp_peer,
-                                                           info.upf_ip,
-                                                           info.up_seid,
-                                                           report_urr,
-                                                           rearm.volume_threshold,
-                                                           rearm.volume_quota,
-                                                           time_rearm,
-                                                           /*include_volume=*/volume_granted);
-                // A report that was under way when the gate closed.
-                if (blocked_flows.contains(cp_seid, report_urr) &&
-                    set_flow_gate(pfcp_peer, info, report_urr, /*closed=*/false)) {
-                    blocked_flows.unblock(cp_seid, report_urr);
-                }
+            [charge_report, cp_seid = header.seid, info, report_rating_group, report]() {
+                charge_report(cp_seid, info, report_rating_group, report);
             });
         if (!queued) {
             spdlog::error("smf: charging update queue full, usage report UR-SEQN {} for "
@@ -4296,13 +4304,11 @@ int main() {
                           info.charging_data_ref);
             // ADR-0803: since-last-report, the interval is kept for this session's next Update
             // or its Release instead of being lost (cumulative: the next report carries it).
-            if (usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport &&
-                report_urr == kUrrId) {
-                usage_carry.add(info.charging_data_ref, used_volume_value);
-                if (used_time.has_value()) {
-                    usage_carry.add_seconds(info.charging_data_ref, *used_time); // ADR-0806
-                }
-            }
+            charging_sessions.not_charged(info.charging_data_ref,
+                                          report,
+                                          usage_reporting_mode ==
+                                                  smf::usage::ReportingMode::SinceLastReport &&
+                                              report.urr_id == kUrrId);
         }
     });
 
@@ -4324,7 +4330,7 @@ int main() {
             smf_instance_id,
             info->supi,
             info->charging_data_ref,
-            charging_data_invocation_seq.get_and_advance(info->charging_data_ref),
+            charging_sessions.next_invocation(info->charging_data_ref),
             info->urr_rating_groups.at(flow.urr_id),
             /*local_sequence_number=*/0,
             std::nullopt,
@@ -4450,6 +4456,16 @@ int main() {
     smf::UeIpPool ue_ip_pool(
         config.value("ue_ipv4_pools", std::map<std::string, std::string>{}),
         config.value("ue_ipv6_prefix_pools", std::map<std::string, std::string>{}));
+    for (const auto& [ref, stored] : restored_sessions) {
+        const auto dnn = stored.value("dnn", std::string{});
+        if (const auto ip = smf::UeIpPool::parse(stored.value("ueIpv4", std::string{}))) {
+            ue_ip_pool.reserve(dnn, *ip);
+        }
+        if (const auto prefix =
+                smf::UeIpPool::parse_ipv6_prefix(stored.value("ueIpv6Prefix", std::string{}))) {
+            ue_ip_pool.reserve_ipv6(dnn, *prefix);
+        }
+    }
     // ADR-0818: the P-CSCF addresses a UE gets on the IMS DNN (TS 23.501 5.16.3.4).
     const auto pcscf = smf::epco::parse_config(config);
 
@@ -4505,7 +4521,7 @@ int main() {
         return 1;
     }
     // ADR-0201: Nsmf_EventExposure's subscription resource.
-    smf::EventSubscriptionStore event_subs;
+    smf::EventSubscriptionStore event_subs(state.map("subscriptions"), state.first_id());
     // ADR-0662: session events and the UPF_EVENT relay. The dispatcher is declared after
     // everything its tasks use, so it is stopped and joined first.
     sbi_core::http2::Client ee_client(sbi_core::http2::TlsConfig{
@@ -4684,7 +4700,7 @@ int main() {
          &nsacf_client,
          &nsacf_oauth,
          &nsacf_base_url,
-         &charging_data_invocation_seq,
+         &charging_sessions,
          &li_poi](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_multipart_json_body<
@@ -5050,7 +5066,7 @@ int main() {
                 granted_time_by_rg = charging_result->granted_time_by_rg; // ADR-0806
                 charging_data_ref = charging_result->charging_data_ref;
                 if (upf.has_value()) {
-                    charged_upfs().put(charging_data_ref, upf->id);
+                    charging_sessions.set_upf(charging_data_ref, upf->id);
                 }
                 // ADR-0826: a rating group the CHF granted nothing to is measured all the same,
                 // and its first report asks again.
@@ -5070,7 +5086,7 @@ int main() {
                 // ChargingDataRef unconditionally (not just when a grant/URR exists) -- Release can
                 // still be called on a no-grant session, and needs a real, non-colliding sequence
                 // number too.
-                charging_data_invocation_seq.put(charging_data_ref);
+                charging_sessions.created(charging_data_ref);
                 if (auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
                     (*stored)["chargingDataRef"] = charging_result->charging_data_ref;
                     sm_contexts.update(sm_context_ref, *stored);
@@ -5205,7 +5221,7 @@ int main() {
                               "The UPFs for DNN " + *body->dnn + " did not take the session");
             }
             if (!failed_upfs.empty() && upf.has_value() && !charging_data_ref.empty()) {
-                charged_upfs().put(charging_data_ref, upf->id);
+                charging_sessions.set_upf(charging_data_ref, upf->id);
             }
             if (upf.has_value()) {
                 const auto* const upf_ip = &upf->ipv4;
@@ -5581,7 +5597,7 @@ int main() {
                              amf_base_url,
                              amf_client,
                              smf_instance_id,
-                             charging_data_invocation_seq,
+                             charging_sessions,
                              charging_update_queue,
                              li_poi,
                              *n4_session_deletion_counter,
@@ -5592,11 +5608,42 @@ int main() {
                              ee_deps,
                              dl_refs,
                              usage_reporting_mode,
-                             usage_carry,
                              blocked_flows,
                              charging_update_retries};
     release_deps_of_create = &release_deps;
     LostUpfSessions lost_upf_sessions(release_deps);
+    // ADR-0873: the sessions of the run before. Those of a UPF go on once it has said that it has
+    // them; usage reports that were on their way to the CHF are sent again.
+    for (const auto& [ref, stored] : restored_sessions) {
+        const bool at_upf = stored.contains("upSeid") && stored.contains("upfIp");
+        if (at_upf) {
+            upf_pool.restored(
+                {stored.value("upfId", std::string{}), stored.at("upfIp").get<std::string>()});
+        }
+        if (stored.value("releasePending", false) || (!at_upf && require_upf)) {
+            lost_upf_sessions.finish(ref);
+        }
+    }
+    std::size_t repeated_reports = 0;
+    for (const auto& [ref, cp_seid, report] : charging_sessions.unfinished()) {
+        const auto info = cp_seid_sessions.get(cp_seid);
+        const auto rating_group = info.has_value() ? info->urr_rating_groups.find(report.urr_id)
+                                                   : decltype(info->urr_rating_groups.end()){};
+        if (!info.has_value() || rating_group == info->urr_rating_groups.end()) {
+            charging_sessions.not_charged(ref, report, /*carry=*/true);
+            continue;
+        }
+        charging_update_queue.enqueue(
+            ref, [charge_report, cp_seid, info = *info, rg = rating_group->second, report]() {
+                charge_report(cp_seid, info, rg, report);
+            });
+        ++repeated_reports;
+    }
+    if (state.kept()) {
+        spdlog::info("smf: {} PDU session(s) restored, {} usage report(s) sent to the CHF again",
+                     restored_sessions.size(),
+                     repeated_reports);
+    }
 
     // ADR-0262: TS 28.552 clause 5.3.1.3-5, taken around the real handler.
     //

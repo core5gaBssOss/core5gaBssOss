@@ -116,6 +116,7 @@
 #include "nf_config/nf_config.hpp"
 #include "nf_config/redis.hpp"
 #include "nf_config/redis_router.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "ngap_task.hpp"
 #include "paging.hpp"
 #include "pdu_session_resource_setup.hpp"
@@ -381,6 +382,8 @@ int main() {
     // ADR-0871: the slices this AMF serves, and who may use them (TS 23.501 5.15.5.2.1).
     peers.supported_slices = amf::nssai_from_json(
         config.value("supported_slices", json::array({json{{"sst", 1}, {"sd", "000001"}}})));
+    peers.default_dnn =
+        nf_config::optional<std::string>(config, "default_dnn", "AMF_DEFAULT_DNN").value_or("");
     if (peers.supported_slices.empty()) {
         spdlog::critical("amf: supported_slices names no valid S-NSSAI");
         return 1;
@@ -412,9 +415,6 @@ int main() {
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
-    amf::UeContextStore ue_contexts;
-    amf::ngap::NgapUeRegistry ue_ngap_registry;
-
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100/ADR-0075): real, persistent NAS
     // security context -- see ue_security_context_store.hpp's own header for why this was a
     // real, load-bearing prerequisite for ServiceRequest support. Same real, fail-fast PING
@@ -439,7 +439,26 @@ int main() {
             redis_url, "amf", nf_config::redis_auth(config, "AMF")));
     }
     nf_config::RedisRouter& redis_router = *redis_router_opt;
+    // ADR-0873: the UE contexts and the subscriptions stay in Valkey too, so an AMF that starts
+    // again knows its UEs, their PDU sessions and who wants to hear of them.
+    const bool keep_ue_contexts =
+        nf_config::optional<bool>(config, "keep_ue_contexts", "AMF_KEEP_UE_CONTEXTS")
+            .value_or(true);
+    nf_config::NfState state(
+        keep_ue_contexts ? redis_router_opt : std::nullopt,
+        nf_config::optional<std::string>(config, "state_name", "AMF_STATE_NAME").value_or("amf"));
+    amf::UeContextStore ue_contexts(state.map("ue-contexts"));
+    spdlog::info("amf: {} UE context(s) restored", ue_contexts.size());
     amf::UeSecurityContextStore ue_security_contexts(redis_router);
+    amf::ngap::NgapUeRegistry ue_ngap_registry(
+        [&ue_security_contexts](std::uint32_t tmsi, std::uint32_t next) {
+            try {
+                ue_security_contexts.advance_downlink_count(tmsi, next);
+            } catch (const std::exception& e) {
+                spdlog::error(
+                    "amf: downlink NAS COUNT of 5G-TMSI {:08x} not saved: {}", tmsi, e.what());
+            }
+        });
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0090): real cross-association
     // amf_ue_ngap_id -> tmsi index -- see amf_ue_id_index_store.hpp's own header for why
     // PathSwitchRequest needs it. Shares the same Redis connection(s) as ue_security_contexts
@@ -513,10 +532,13 @@ int main() {
     });
     amf::UeN1N2SubscriptionStore ue_n1n2_subs("n1n2sub-");
     amf::NonUeN2SubscriptionStore non_ue_n2_subs("nonuen2sub-");
-    amf::AmfStatusSubscriptionStore amf_status_subs("amfstatussub-");
+    amf::AmfStatusSubscriptionStore amf_status_subs(
+        "amfstatussub-", state.map("status-subscriptions"), state.first_id());
     // ADR-0199: Namf_EventExposure's two real, separate resource families -- see subscriptions.hpp.
-    amf::AmfEventSubscriptionStore amf_event_subs("evtsub-");
-    amf::AmfEventSubscriptionStore amf_set_event_subs("setsub-");
+    amf::AmfEventSubscriptionStore amf_event_subs(
+        "evtsub-", state.map("event-subscriptions"), state.first_id());
+    amf::AmfEventSubscriptionStore amf_set_event_subs(
+        "setsub-", state.map("event-set-subscriptions"), state.first_id());
     // ADR-0200: Namf_MBSBroadcast's broadcast MBS session contexts.
     amf::MbsBroadcastContextStore mbs_broadcast_contexts("mbsctx-");
 

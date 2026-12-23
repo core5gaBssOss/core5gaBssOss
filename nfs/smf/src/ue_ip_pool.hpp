@@ -3,7 +3,8 @@
 // ADR-0525: UE IPv4 address allocation (TS 23.501 5.8.2.2.1, "UE IP address allocation by the
 // SMF"), one operator-configured pool per DNN (config/smf.json `ue_ipv4_pools`, CIDR strings).
 // The lowest free host address is handed out; the network and broadcast addresses never are.
-// Released at PDU session release (TS 23.502 4.3.4.2 step 2). In memory, like the SM contexts.
+// Released at PDU session release (TS 23.502 4.3.4.2 step 2). In memory; after a restart the SM
+// contexts say which are in use (ADR-0873).
 //
 // ADR-0655: IPv6, TS 23.501 V19.8.0 5.8.2.2.1: "if IPv6 PDU Session type is selected, an IPv6
 // prefix is allocated", a /64 (item b). One optional operator-configured prefix per DNN
@@ -47,6 +48,10 @@ public:
     // A free address of the DNN's pool; std::nullopt when the DNN has no pool or it is exhausted.
     std::optional<std::array<std::uint8_t, 4>> allocate(const std::string& dnn);
     void release(const std::string& dnn, std::array<std::uint8_t, 4> address);
+
+    // ADR-0873: the address of a session that was there before this start.
+    void reserve(const std::string& dnn, std::array<std::uint8_t, 4> address);
+    void reserve_ipv6(const std::string& dnn, const std::array<std::uint8_t, 16>& prefix);
 
     static std::string to_string(std::array<std::uint8_t, 4> address);
     static std::optional<std::array<std::uint8_t, 4>> parse(const std::string& dotted);

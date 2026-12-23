@@ -197,4 +197,25 @@ void UeIpPool::release(const std::string& dnn, std::array<std::uint8_t, 4> addre
     }
 }
 
+void UeIpPool::reserve(const std::string& dnn, std::array<std::uint8_t, 4> address) {
+    const std::lock_guard lock(mutex_);
+    const auto value = to_u32(address);
+    if (const auto it = pools_.find(dnn);
+        it != pools_.end() && value >= it->second.first && value <= it->second.last) {
+        it->second.in_use.insert(value);
+    }
+}
+
+void UeIpPool::reserve_ipv6(const std::string& dnn, const std::array<std::uint8_t, 16>& prefix) {
+    std::uint64_t high = 0;
+    for (std::size_t i = 0; i < 8; ++i) {
+        high = (high << 8U) | prefix[i];
+    }
+    const std::lock_guard lock(mutex_);
+    if (const auto it = pools6_.find(dnn); it != pools6_.end() && high >= it->second.network &&
+                                           high - it->second.network < it->second.count) {
+        it->second.in_use.insert(high - it->second.network);
+    }
+}
+
 } // namespace smf

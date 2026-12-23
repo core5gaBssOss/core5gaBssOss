@@ -36,9 +36,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <array>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -49,6 +51,7 @@
 #include <string>
 #include <sw/redis++/redis++.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -1092,6 +1095,99 @@ TEST(AmfRegistrationUpdate, AnUnknownGutiOrAFailedIntegrityCheckIsRejectedWithCa
     NgapTestGnb::DownlinkNas dl2;
     ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(reject2_pdu, dl2));
     EXPECT_EQ(dl2.nas_pdu, kReject9);
+}
+
+// ADR-0873: a UE whose SERVICE REQUEST cannot be verified (a 5G-TMSI this AMF does not know, or
+// no integrity protection) gets a SERVICE REJECT with cause #9 (TS 24.501 4.4.4.3) and registers
+// on the same NAS connection, in an UPLINK NAS TRANSPORT. That request used to be ignored.
+TEST(AmfRegistrationUpdate, ARegistrationOnTheConnectionOfARejectedServiceRequestIsServed) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+
+    const std::vector<std::uint8_t> guti{
+        0xF2, 0x99, 0xF9, 0x07, 0x01, 0x00, 0x40, 0xFE, 0xDC, 0xBA, 0x98};
+    const auto protected_request = nf_test::build_service_request({}, 7, guti, /*data*/ 1);
+    ASSERT_GT(protected_request.size(), 7u);
+    const std::vector<std::vector<std::uint8_t>> requests{
+        protected_request, {protected_request.begin() + 7, protected_request.end()}};
+    std::uint32_t ran_ue_id = 1;
+    for (const auto& request : requests) {
+        SCOPED_TRACE(ran_ue_id);
+        gnb.send_raw(gnb.build_initial_ue_message(ran_ue_id, request));
+        const auto reject_pdu = gnb.receive_raw();
+        ASSERT_FALSE(reject_pdu.empty()) << "no answer to the SERVICE REQUEST";
+        NgapTestGnb::DownlinkNas reject;
+        ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(reject_pdu, reject));
+        EXPECT_EQ(reject.nas_pdu, (std::vector<std::uint8_t>{0x7e, 0x00, 0x4d, 0x09}));
+
+        gnb.send_raw(gnb.build_uplink_nas_transport(
+            reject.amf_ue_id, ran_ue_id, nf_test::build_registration_request(nf_test::kTestSupi)));
+        const auto answer = gnb.receive_raw();
+        ASSERT_FALSE(answer.empty()) << "no answer to the REGISTRATION REQUEST";
+        NgapTestGnb::DownlinkNas dl;
+        ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(answer, dl));
+        EXPECT_EQ(dl.amf_ue_id, reject.amf_ue_id);
+        EXPECT_TRUE(nf_test::parse_authentication_request(dl.nas_pdu).has_value());
+        ++ran_ue_id;
+    }
+}
+
+// ADR-0873: an AMF that is killed has not saved the downlink NAS COUNTs of its open connections.
+// It must go on above all it used (0 to 2 here), as the UE drops a lower one as a replay; and it
+// tells the UE that the PDU session of the old AMF is gone (this AMF keeps no UE contexts).
+TEST(AmfRestart, AKilledAmfGoesOnAboveTheDownlinkCountsItUsed) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    RegisteredUe ue;
+    {
+        NgapTestGnb gnb;
+        ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+        ASSERT_TRUE(gnb.ng_setup(kGnbId));
+        ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 1, ue));
+        gnb.send_raw(NgapTestGnb::build_initial_context_setup_response(ue.amf_ue_id, 1));
+        ASSERT_NO_FATAL_FAILURE(establish_pdu_session(gnb, ue, 1, /*pdu_session_id=*/5, 1));
+        ASSERT_EQ(::kill(lab.amf.pid(), SIGKILL), 0);
+        siginfo_t ended{}; // gone, before the next AMF takes its ports
+        ASSERT_EQ(::waitid(P_PID, lab.amf.pid(), &ended, WEXITED | WNOWAIT), 0);
+    }
+    const nf_test::SpawnedProcess amf{AMF_PATH};
+    std::optional<NgapTestGnb> again;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            again.emplace();
+            return again->connect(kAmfNgapAddress, kAmfNgapPort);
+        },
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(100)));
+    ASSERT_TRUE(again->ng_setup(kGnbId));
+    const std::vector<std::uint8_t> container_ies{0x50, 0x02, 0x20, 0x00}; // PDU session 5
+    again->send_raw(again->build_initial_ue_message(
+        2,
+        nf_test::build_registration_update_request(ue.keys,
+                                                   /*uplink_count=*/3,
+                                                   ue.guti_value,
+                                                   /*mobility updating*/ 0b010,
+                                                   container_ies)));
+    const auto accept_pdu = again->receive_raw();
+    ASSERT_FALSE(accept_pdu.empty());
+    NgapTestGnb::DownlinkNas dl;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(accept_pdu, dl));
+    ASSERT_GT(dl.nas_pdu.size(), 7u);
+    const std::uint32_t count = dl.nas_pdu[6]; // the sequence number; the overflow counter is 0
+    EXPECT_GT(count, 2u);
+    const auto plain = nf_test::open_secured_downlink(ue.keys, count, dl.nas_pdu);
+    ASSERT_TRUE(plain.has_value());
+    EXPECT_EQ((*plain)[2], 0x42) << "expected a RegistrationAccept";
+    const std::vector<std::uint8_t> no_sessions{0x50, 0x02, 0x00, 0x00};
+    EXPECT_NE(std::search(plain->begin(), plain->end(), no_sessions.begin(), no_sessions.end()),
+              plain->end());
 }
 
 // ADR-0827: Valkey restarts (here: it closes every client's connection) and then the gNB goes. The

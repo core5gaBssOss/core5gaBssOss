@@ -2,8 +2,24 @@
 
 namespace amf {
 
+UeContextStore::UeContextStore(nf_config::StateMap* state) : state_(state) {
+    if (state_ != nullptr) {
+        for (const auto& [id, text] : state_->load()) {
+            contexts_.emplace(id, nlohmann::json::parse(text));
+        }
+    }
+}
+
+std::size_t UeContextStore::size() {
+    const std::lock_guard lock(mutex_);
+    return contexts_.size();
+}
+
 void UeContextStore::put(const std::string& ue_context_id, nlohmann::json context) {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (state_ != nullptr) {
+        state_->put(ue_context_id, context.dump());
+    }
     contexts_[ue_context_id] = std::move(context);
 }
 
@@ -18,7 +34,11 @@ std::optional<nlohmann::json> UeContextStore::get(const std::string& ue_context_
 
 bool UeContextStore::remove(const std::string& ue_context_id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return contexts_.erase(ue_context_id) > 0;
+    const bool known = contexts_.erase(ue_context_id) > 0;
+    if (known && state_ != nullptr) {
+        state_->remove(ue_context_id);
+    }
+    return known;
 }
 
 } // namespace amf

@@ -70,6 +70,22 @@
       ],
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "default_dnn": {
+      "type": "string",
+      "title": "N1: data network for a session request that names none; empty: such a request is refused",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "keep_ue_contexts": {
+      "type": "boolean",
+      "title": "Keep registered UEs and their sessions over a restart of the AMF",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "state_name": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Name of the kept state; must begin with \"amf\", and two running AMFs must not share one",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "supported_slices": {
       "type": "array",
       "title": "Slices this AMF serves (told to every gNB)",

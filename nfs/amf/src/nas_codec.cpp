@@ -1172,6 +1172,10 @@ parse_service_request_inner(const std::vector<std::uint8_t>& plain_inner) {
 
 } // namespace
 
+bool is_plain_service_request(const std::vector<std::uint8_t>& nas_pdu) {
+    return parse_service_request_inner(nas_pdu).has_value();
+}
+
 std::optional<std::uint32_t> peek_service_request_tmsi(const std::vector<std::uint8_t>& p) {
     // Real, load-bearing property this function relies on (see this section's own header
     // comment): ServiceRequest's outer envelope is ALWAYS security-header-type 0x01
@@ -1287,7 +1291,7 @@ std::vector<std::uint8_t>
 encode_service_accept(const aka_crypto::NasIntKey& knas_int,
                       const aka_crypto::NasEncKey& knas_enc,
                       std::uint32_t downlink_count,
-                      std::uint16_t pdu_session_status,
+                      std::optional<std::uint16_t> pdu_session_status,
                       std::optional<std::uint16_t> pdu_session_reactivation_result) {
     // Inner plaintext message (TS 24.501 §8.2.19): own header, no mandatory IEs (ServiceAccept
     // has none -- confirmed against
@@ -1299,10 +1303,12 @@ encode_service_accept(const aka_crypto::NasIntKey& knas_int,
     inner.push_back(kEpdMobilityManagement);
     inner.push_back(kSecurityHeaderNotProtected);
     inner.push_back(kMessageTypeServiceAccept);
-    inner.push_back(kIeiServicePduSessionStatus);
-    inner.push_back(0x02); // length
-    inner.push_back(static_cast<std::uint8_t>(pdu_session_status & 0xFF));
-    inner.push_back(static_cast<std::uint8_t>((pdu_session_status >> 8) & 0xFF));
+    if (pdu_session_status.has_value()) {
+        inner.push_back(kIeiServicePduSessionStatus);
+        inner.push_back(0x02); // length
+        inner.push_back(static_cast<std::uint8_t>(*pdu_session_status & 0xFF));
+        inner.push_back(static_cast<std::uint8_t>((*pdu_session_status >> 8) & 0xFF));
+    }
     // ADR-0755, TS 24.501 V19.8.0 8.2.17.3: included when the SERVICE REQUEST carried an Uplink
     // data status (table 8.2.17.1.1, IEI 0x26). 9.11.3.42: a bit set to 1 means user-plane
     // resources of that PDU session were requested but could not be re-established.

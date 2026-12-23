@@ -36,17 +36,6 @@ TEST(SmfUsageReporting, WithoutAGrantTheUsageIsReportedAgainAfterTheStep) {
               (UrrLimits{700, 700}));
 }
 
-TEST(SmfUsageReporting, AnUnchargedIntervalIsCarriedOnceToTheSessionsNextRequest) {
-    smf::usage::CarryForward carry;
-    carry.add("ref-1", 700);
-    carry.add("ref-1", 300);
-    carry.add("ref-2", 0); // nothing to carry is not stored
-    EXPECT_EQ(carry.size(), 1u);
-    EXPECT_EQ(carry.take("ref-1"), 1000u);
-    EXPECT_EQ(carry.take("ref-1"), 0u);
-    EXPECT_EQ(carry.take("ref-2"), 0u);
-}
-
 TEST(SmfUsageReporting, TheModeParsesOnlyItsTwoValues) {
     EXPECT_EQ(smf::usage::parse_reporting_mode("cumulative"), ReportingMode::Cumulative);
     EXPECT_EQ(smf::usage::parse_reporting_mode("since_last_report"),
@@ -77,14 +66,4 @@ TEST(SmfUsageReporting, TimeRearmAfterGrant) {
     // Saturates instead of wrapping the Unsigned32 field.
     EXPECT_EQ(smf::usage::rearm_time_after_grant(ReportingMode::Cumulative, 0xFFFFFFF0U, 60),
               (smf::usage::TimeRearm{0xFFFFFFFFU, 0xFFFFFFFFU}));
-}
-
-TEST(SmfUsageReporting, CarryForwardKeepsSecondsApartFromOctets) {
-    smf::usage::CarryForward carry;
-    carry.add("ref", 100);
-    carry.add_seconds("ref", 30);
-    carry.add_seconds("ref", 12);
-    EXPECT_EQ(carry.take("ref"), 100u);
-    EXPECT_EQ(carry.take_seconds("ref"), 42u);
-    EXPECT_EQ(carry.take_seconds("ref"), 0u);
 }

@@ -1185,6 +1185,7 @@ void handle_handover_notify(ngap_core::SctpSocket& target_assoc,
     entry.knas_int = aka_crypto::derive_knas_int(ctx->kamf, ctx->nas_algorithms.integrity);
     entry.knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, ctx->nas_algorithms.ciphering);
     entry.next_downlink_count = ctx->downlink_count;
+    entry.tmsi = *tmsi_opt;
     ue_ngap_registry.register_ue(ctx->supi, entry);
     spdlog::info(
         "amf-ngap: re-pointed NGAP registry entry for SUPI {} to the new RAN-UE-NGAP-ID={} "

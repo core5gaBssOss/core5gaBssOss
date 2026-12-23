@@ -164,6 +164,18 @@
       "title": "N3: receive buffer for uplink packets, in kilobytes; what does not fit is lost",
       "x-parsed-by": "nfs/upf/src/n6_config.cpp"
     },
+    "report_retry_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "N4: seconds before a usage report without an answer is sent again",
+      "x-parsed-by": "nfs/upf/src/main.cpp"
+    },
+    "report_retries": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "N4: how often a usage report is sent again",
+      "x-parsed-by": "nfs/upf/src/main.cpp"
+    },
     "dl_buffering": {
       "type": "object",
       "additionalProperties": false,

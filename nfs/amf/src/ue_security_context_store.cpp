@@ -147,6 +147,15 @@ void UeSecurityContextStore::advance_downlink_count(std::uint32_t tmsi, std::uin
     });
 }
 
+void UeSecurityContextStore::settle_downlink_count(std::uint32_t tmsi, std::uint32_t next) {
+    const auto key = context_key(redis_, tmsi);
+    redis_.with_idempotent([&](auto& r) {
+        if (r.hexists(key, "downlink_count")) {
+            r.hset(key, "downlink_count", std::to_string(next));
+        }
+    });
+}
+
 void UeSecurityContextStore::remove(std::uint32_t tmsi) {
     const auto key = context_key(redis_, tmsi);
     redis_.with_idempotent([&](auto& r) { r.del(key); });

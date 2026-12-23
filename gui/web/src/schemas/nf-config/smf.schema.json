@@ -25,6 +25,33 @@
       "title": "Refuse a session when no UPF can carry it",
       "x-parsed-by": "nfs/smf/src/main.cpp"
     },
+    "redis_url": {
+      "type": "string",
+      "title": "Valkey that keeps this NF's state over a restart; empty: kept in memory only",
+      "pattern": "^$|^(tcp|rediss?)://.+",
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
+    "redis_mode": {
+      "type": "string",
+      "title": "Valkey: one server or a cluster",
+      "enum": [
+        "single",
+        "cluster"
+      ],
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
+    "redis_pool_size": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Valkey: connections kept open",
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
+    "state_name": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Name of the kept state; must begin with \"smf\", and two running SMFs must not share one",
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
     "pfcp_bind_address": {
       "type": "string",
       "x-env-override": "SMF_PFCP_BIND_ADDRESS",

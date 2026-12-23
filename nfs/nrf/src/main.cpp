@@ -79,6 +79,7 @@
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 
 namespace {
 
@@ -365,8 +366,17 @@ int main() {
     sbi_core::jwt::Issuer issuer(certs_dir + "/nrf-jwt/private.pem", nrf_instance_id);
     sbi_core::jwt::Verifier verifier(certs_dir + "/nrf-jwt/public.pem", nrf_instance_id);
 
-    auto nf_registry = std::make_shared<nrf::NfRegistry>();
-    auto sub_registry = std::make_shared<nrf::SubscriptionRegistry>();
+    // ADR-0873: with a Valkey the profiles and the subscriptions survive a restart; without one
+    // every NF registers again at its next heart-beat, and the subscriptions are lost.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "NRF", "nrf"),
+        nf_config::optional<std::string>(config, "state_name", "NRF_STATE_NAME").value_or("nrf"));
+    auto nf_registry = std::make_shared<nrf::NfRegistry>(state.map("profiles"));
+    auto sub_registry =
+        std::make_shared<nrf::SubscriptionRegistry>(state.map("subscriptions"), state.first_id());
+    if (state.kept()) {
+        spdlog::info("nrf: {} NF profile(s) restored", nf_registry->list_all().size());
+    }
     auto stored_searches = std::make_shared<nrf::StoredSearchStore>();
     auto notify_client = std::make_shared<sbi_core::http2::Client>(client_tls);
 

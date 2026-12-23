@@ -57,7 +57,17 @@ public:
         aka_crypto::NasIntKey knas_int{};
         aka_crypto::NasEncKey knas_enc{};
         std::uint32_t next_downlink_count = 0;
+        std::uint32_t tmsi = 0;                    // names the stored security context
+        std::uint32_t reserved_downlink_count = 0; // set by the registry
     };
+
+    // ADR-0873: how far ahead of the used NAS COUNTs the stored one is kept. An AMF that is killed
+    // then goes on above every COUNT it used; a lower one is a replay to the UE (TS 24.501
+    // 4.4.3.2). Below 256, so that the UE's estimate from the sequence number stays right.
+    static constexpr std::uint32_t kReservedCounts = 32;
+    using Reserve = std::function<void(std::uint32_t tmsi, std::uint32_t next)>;
+
+    explicit NgapUeRegistry(Reserve reserve = {}) : reserve_(std::move(reserve)) {}
 
     void register_ue(const std::string& supi, Entry entry);
     // ADR-0754: returns the removed entry's next downlink COUNT, so the caller can persist it.
@@ -137,6 +147,10 @@ public:
     bool send_raw(const std::string& supi, const std::vector<std::uint8_t>& pdu_bytes);
 
 private:
+    void used_downlink_count(Entry& entry);
+    void reserve_downlink_counts(Entry& entry);
+
+    Reserve reserve_;
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> entries_;
 };

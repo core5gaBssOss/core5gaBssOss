@@ -57,6 +57,7 @@ struct PeerEndpoints {
     // ADR-0871: the slices of this network that this AMF serves, told to every gNB at NG Setup.
     // Never empty.
     amf::Nssai supported_slices;
+    std::string default_dnn; // for a PDU session request without one (ADR-0873); may be empty
     // Set when `slice_admission` is "subscription"; null, every UE may use supported_slices.
     std::shared_ptr<amf::SliceSubscriptions> slice_subscriptions;
 };

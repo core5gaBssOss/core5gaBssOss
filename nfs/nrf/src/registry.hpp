@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "nf_config/state_map.hpp"
+
 // Private to nfs/nrf -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
 // private headers" rule. In-memory storage is a deliberate lab simplification (no persistence
 // across restarts); see docs/DECISIONS.md for the ADR this NF's implementation supports.
@@ -26,6 +28,10 @@ namespace nrf {
 // SearchNFInstances (TS29510_Nnrf_NFManagement.yaml, TS29510_Nnrf_NFDiscovery.yaml).
 class NfRegistry {
 public:
+    // With a StateMap the profiles survive a restart (ADR-0873). An NF that is gone meanwhile is
+    // found by its missing heart-beat, counted from the restart.
+    explicit NfRegistry(nf_config::StateMap* state = nullptr);
+
     // Returns the profile this one replaced (200), nullopt for a new registration (201).
     std::optional<nlohmann::json> put(const std::string& nf_instance_id, nlohmann::json profile);
 
@@ -71,12 +77,16 @@ private:
     std::mutex mutex_;
     std::unordered_map<std::string, nlohmann::json> profiles_;
     std::unordered_map<std::string, std::chrono::steady_clock::time_point> last_heartbeat_;
+    nf_config::StateMap* state_;
 };
 
 // Backs CreateSubscription/UpdateSubscription/RemoveSubscription
 // (TS29510_Nnrf_NFManagement.yaml's SubscriptionData).
 class SubscriptionRegistry {
 public:
+    // As NfRegistry. `first_id` is above every ID of an earlier start.
+    explicit SubscriptionRegistry(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1);
+
     // Assigns and returns a subscriptionId, stores subscription_data with that id filled in.
     // `api_root` is the one the subscriber reached this NRF at: nfInstanceUri in its notifications
     // starts with it.
@@ -101,7 +111,10 @@ public:
 private:
     std::mutex mutex_;
     std::unordered_map<std::string, Subscriber> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    std::uint64_t next_id_;
+    nf_config::StateMap* state_;
+
+    void save(const std::string& id, const Subscriber& subscriber);
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md's Tier-B NRF audit, ADR-0193's own follow-up).

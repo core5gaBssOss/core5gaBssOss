@@ -11,6 +11,9 @@ spec:
   # registered NFs. Fine for a lab, not for anything beyond it; a real multi-replica NRF needs the
   # shared-data federation this build explicitly deferred (see nfs/nrf/src/main.cpp's file header).
   replicas: 1
+  # ADR-0873: the old pod ends before the new one reads its state from the Valkey.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: nrf
@@ -70,6 +73,9 @@ spec:
                 path: nrf/cert.pem
               - key: key.pem
                 path: nrf/key.pem
+              # ADR-0514: this NF's own Valkey ACL password (redis_password_file).
+              - key: valkey.password
+                path: nrf/valkey.password
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem
               - key: nrf-jwt-private.pem

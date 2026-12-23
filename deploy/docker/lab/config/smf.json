@@ -3,6 +3,10 @@
   "upf_pfcp_port": 8805,
   "upf_heartbeat_seconds": 10,
   "require_upf": true,
+  "redis_url": "",
+  "redis_mode": "single",
+  "redis_pool_size": 8,
+  "state_name": "smf",
   "pfcp_bind_address": "0.0.0.0",
   "pfcp_bind_port": 8805,
   "pfcp_advertised_ipv4": "auto",
@@ -64,5 +68,7 @@
       "upf_x1_url": "https://upf:7810/X1/NE"
     }
   },
-  "oauth2_required": true
+  "oauth2_required": true,
+  "redis_user": "smf",
+  "redis_password_file": "/build/certs/smf/valkey.password"
 }
