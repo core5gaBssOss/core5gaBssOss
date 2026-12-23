@@ -298,16 +298,6 @@ TEST_F(ServiceTraffic, EverySmsIsDeliveredAndChargedAtBothPhones) {
         const auto supi = "imsi-" + std::to_string(std::stoull(first) + static_cast<unsigned>(i));
         const auto made = nf_test::provision_subscriber(supi, msisdn(i));
         ASSERT_TRUE(made.has_value()) << made.error();
-        http2::ClientRequest identity;
-        identity.method = "PATCH";
-        identity.url = "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/msisdn-" + msisdn(i) +
-                       "/identity-data";
-        identity.headers.emplace("content-type", "application/json-patch+json");
-        identity.body =
-            json::array({{{"op", "add"}, {"path", "/supiList"}, {"value", json::array({supi})}}})
-                .dump();
-        const auto r = client_.send(identity);
-        ASSERT_TRUE(r && (r->status == 200 || r->status == 204));
     }
 
     service_traffic::Generator generator(service_traffic::config_of(file));
