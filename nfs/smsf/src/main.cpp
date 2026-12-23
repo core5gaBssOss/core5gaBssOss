@@ -395,6 +395,15 @@ int main() {
         policy.timeout = std::chrono::milliseconds(ch.value("timeout_ms", 3000));
         policy.report_attempts = ch.value("report_attempts", policy.report_attempts);
         policy.retry_interval = std::chrono::milliseconds(ch.value("retry_interval_ms", 2000));
+        policy.retry_later = std::chrono::milliseconds(ch.value("retry_later_ms", 30000));
+        policy.spool_dir =
+            nf_config::optional<std::string>(ch, "spool_dir", "SMSF_SMS_CHARGING_SPOOL_DIR")
+                .value_or("");
+        if (policy.spool_dir.empty()) {
+            spdlog::warn(
+                "smsf: no sms_charging.spool_dir -- SMS outcomes the CHF has not taken are "
+                "lost at a restart");
+        }
         policy.workers = ch.value("workers", policy.workers);
         policy.max_queued = ch.value("max_queued", policy.max_queued);
         sms_charging =

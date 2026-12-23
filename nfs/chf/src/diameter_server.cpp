@@ -1660,7 +1660,6 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             const auto granted_volume = charging_data_store_.get_granted_volume(ref);
             const auto granted_service_units = charging_data_store_.get_granted_service_units(ref);
             const auto granted_time = charging_data_store_.get_granted_time(ref); // ADR-0839
-            charging_data_store_.release(ref);
             // ADR-0297: RFC 4006's CCR-Termination reports final usage in Used-Service-Unit's
             // CC-Total-Octets, which this handler has always decoded (DecodedMscc) and, until now,
             // used only for the CDR. It is the Gy equivalent of TS 32.291's usedUnitContainer
@@ -1705,6 +1704,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                                  ref,
                                                  charging_data_store_.is_postpaid(ref));
             }
+            charging_data_store_.release(ref); // after the settlement is safe (ADR-0862)
             // ADR-0192: CdrWriter::write() catches every real Doris error surface internally and
             // logs a warning -- it never throws, so no try/catch is needed here (unlike the
             // pre-migration version; see ADR-0192).

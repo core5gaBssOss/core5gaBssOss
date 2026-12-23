@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <pqxx/pqxx>
 #include <string>
@@ -273,4 +274,42 @@ TEST_F(BalanceLossless, MalformedDateTimeIsRejectedWithoutMovingBalance) {
     EXPECT_THROW(store.reserve(r), balance_management::InvalidRequest);
     EXPECT_DOUBLE_EQ(*store.get_bucket("test-bal-date")->remainingValue->value, 5.0)
         << "a rejected request must roll back the balance movement";
+}
+
+// ADR-0862: the CHF repeats a settlement whose answer was lost. Money moves once, also when both
+// arrive together.
+TEST_F(BalanceLossless, ARequestWithTheSameIdempotencyKeyMovesMoneyOnce) {
+    provisioned_bucket("test-bal-idem", 10.0);
+    const auto amount_of = [&](bool reserved) {
+        const auto bucket = store.get_bucket("test-bal-idem");
+        return reserved ? bucket->reservedValue->value : bucket->remainingValue->value;
+    };
+    const std::string run =
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    bss_sid::ReserveBalance hold;
+    hold.bucket = bss_sid::BucketRef{"test-bal-idem", std::nullopt, std::nullopt};
+    hold.amount = bss_sid::Quantity{4.0, "USD"};
+    ASSERT_TRUE(store.reserve(hold).succeeded);
+
+    hold.amount = bss_sid::Quantity{-4.0, "USD"};
+    const auto first = store.reserve(hold, "chg-1", run + ":unreserve");
+    const auto again = store.reserve(hold, "chg-1", run + ":unreserve");
+    EXPECT_FALSE(first.replayed);
+    EXPECT_TRUE(again.replayed);
+    EXPECT_TRUE(again.succeeded);
+    EXPECT_EQ(again.record.id, first.record.id);
+    EXPECT_DOUBLE_EQ(*amount_of(true), 0.0);
+
+    bss_sid::AdjustBalance debit;
+    debit.bucket = hold.bucket;
+    debit.amount = bss_sid::Quantity{-1.0, "USD"};
+    std::atomic<int> moved{0};
+    std::vector<std::jthread> requests;
+    for (int i = 0; i < 8; ++i) {
+        requests.emplace_back(
+            [&] { moved += store.adjust(debit, run + ":debit").replayed ? 0 : 1; });
+    }
+    requests.clear();
+    EXPECT_EQ(moved, 1);
+    EXPECT_DOUBLE_EQ(*amount_of(false), 9.0);
 }

@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <map>
 
 // ADR-0385: TMF654 balance management persisted in schema balance_mgmt of the consolidated charging
@@ -436,9 +437,51 @@ std::optional<bss_sid::TopupBalance> BalanceStore::get_topup(const std::string& 
     return v;
 }
 
-MutationResult<bss_sid::AdjustBalance> BalanceStore::adjust(bss_sid::AdjustBalance request) {
+namespace {
+
+// ADR-0862. The answer of the first request with this key, or nullopt when this is the first. A
+// concurrent one waits here for the first's transaction (the primary key).
+std::optional<json> first_answer(pqxx::work& txn, const std::optional<std::string>& key) {
+    if (!key.has_value() || key->empty()) {
+        return std::nullopt;
+    }
+    if (txn.exec("INSERT INTO balance_mgmt.idempotent_request (idempotency_key) VALUES ($1) "
+                 "ON CONFLICT DO NOTHING",
+                 pqxx::params{*key})
+            .affected_rows() > 0) {
+        static std::atomic<std::uint64_t> kept{0};
+        if (++kept % 10000 == 0) {
+            txn.exec("DELETE FROM balance_mgmt.idempotent_request WHERE created_at < now() - "
+                     "interval '7 days'");
+        }
+        return std::nullopt;
+    }
+    return json::parse(txn.exec("SELECT response::text FROM balance_mgmt.idempotent_request "
+                                "WHERE idempotency_key = $1",
+                                pqxx::params{*key})
+                           .one_field()
+                           .as<std::string>());
+}
+
+void keep_answer(pqxx::work& txn, const std::optional<std::string>& key, const json& answer) {
+    if (key.has_value() && !key->empty()) {
+        txn.exec("UPDATE balance_mgmt.idempotent_request SET response = $2::jsonb "
+                 "WHERE idempotency_key = $1",
+                 pqxx::params{*key, answer.dump()});
+    }
+}
+
+} // namespace
+
+MutationResult<bss_sid::AdjustBalance>
+BalanceStore::adjust(bss_sid::AdjustBalance request,
+                     const std::optional<std::string>& idempotency_key) {
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());
+    if (const auto first = first_answer(txn, idempotency_key)) {
+        const auto record = first->get<bss_sid::AdjustBalance>();
+        return {record, record.status == "completed", true};
+    }
 
     const std::string bucket_id = request.bucket->id;
     const double amount = amount_value_of(request.amount);
@@ -484,6 +527,7 @@ MutationResult<bss_sid::AdjustBalance> BalanceStore::adjust(bss_sid::AdjustBalan
                           vf_start(request.validFor),
                           vf_end(request.validFor)});
     write_audit(txn, "ADJUST_BALANCE", adjust_id, "balance.adjust", json(request).dump());
+    keep_answer(txn, idempotency_key, json(request));
     txn.commit();
     return {request, succeeded};
 }
@@ -508,9 +552,14 @@ std::optional<bss_sid::AdjustBalance> BalanceStore::get_adjust(const std::string
 
 MutationResult<bss_sid::ReserveBalance>
 BalanceStore::reserve(bss_sid::ReserveBalance request,
-                      std::optional<std::string> charging_data_ref) {
+                      std::optional<std::string> charging_data_ref,
+                      const std::optional<std::string>& idempotency_key) {
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());
+    if (const auto first = first_answer(txn, idempotency_key)) {
+        const auto record = first->get<bss_sid::ReserveBalance>();
+        return {record, record.status == "completed", true};
+    }
 
     const std::string bucket_id = request.bucket->id;
     const double amount = amount_value_of(request.amount);
@@ -567,6 +616,7 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
                           vf_end(request.validFor),
                           charging_data_ref});
     write_audit(txn, "RESERVE_BALANCE", reserve_id, "balance.reserve", json(request).dump());
+    keep_answer(txn, idempotency_key, json(request));
     txn.commit();
     return {request, succeeded};
 }

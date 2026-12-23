@@ -34,6 +34,7 @@
 #include "cdr.hpp"
 #include "customer_products.hpp"
 #include "rating_decision_store.hpp"
+#include "settlement.hpp"
 #include "stores.hpp"
 #include "unit_pooling.hpp"
 
@@ -267,6 +268,11 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  const std::string& description,
                                  const std::string& charging_data_ref,
                                  bool postpaid);
+// ADR-0862: with an outbox, finalize_subscriber_balance throws when Valkey does not take the
+// settlement, and what the balance does not answer is repeated. Set before the NF starts serving.
+void set_settlement_outbox(SettlementOutbox* outbox);
+// One attempt; false when the balance system did not answer all of it. Safe to repeat with a key.
+bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& settlement);
 
 // ADR-0297: what fraction of a session's grant was actually consumed, and therefore what part of
 // its reservation may be debited.

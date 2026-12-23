@@ -1,0 +1,65 @@
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include "nf_config/redis_router.hpp"
+
+namespace chf {
+
+// What a finished session does to the balance: everything held goes back, what was used is debited.
+struct Settlement {
+    std::string charging_data_ref;
+    std::string supi;
+    double reserved = 0.0;
+    double debit = 0.0;
+    std::string description;
+    // The same for every attempt of one session, so the balance moves money once. Not derived from
+    // the ChargingDataRef: those start again at 1 with an empty Valkey.
+    std::string key;
+    // Set: not a session's end but the undoing of one reservation (`reserved`, in this bucket)
+    // whose answer was lost, so nobody knows whether the balance holds it.
+    std::string undo_in_bucket;
+    std::string unit;
+};
+
+// ADR-0862: a settlement is written to Valkey before it is tried and removed once the balance has
+// it, so a balance system that does not answer, or a CHF that dies, leaves no money held. Every CHF
+// on the same Valkey repeats what is left; the balance recognises a repetition by the key.
+class SettlementOutbox {
+public:
+    // False: not answered, try again. Called from settle() and from the outbox's thread.
+    using Send = std::function<bool(const Settlement&)>;
+    SettlementOutbox(nf_config::RedisRouter redis,
+                     Send send,
+                     std::chrono::milliseconds retry_interval);
+    ~SettlementOutbox();
+    SettlementOutbox(const SettlementOutbox&) = delete;
+    SettlementOutbox& operator=(const SettlementOutbox&) = delete;
+
+    // `send`: how to try it now, with the caller's own connection. Throws when Valkey does not take
+    // the settlement: then nothing is settled and the caller must not end the session.
+    void settle(Settlement settlement, const Send& send);
+    // Keeps the undoing of a reservation for the outbox's thread; `key` is the reservation's.
+    void undo(const Settlement& settlement);
+
+private:
+    void write(const std::string& field, const Settlement& settlement);
+    std::string key_of(const std::string& charging_data_ref);
+    void run();
+    void retry_open();
+
+    nf_config::RedisRouter redis_;
+    Send send_;
+    std::chrono::milliseconds interval_;
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    bool stopping_ = false;
+    std::thread thread_;
+};
+
+} // namespace chf

@@ -82,6 +82,16 @@
       "x-env-override": "CHF_IDEMPOTENCY_KEY_TTL_SECONDS",
       "x-cpp-type": "int"
     },
+    "settlement_retry_seconds": {
+      "type": "integer",
+      "x-env-override": "CHF_SETTLEMENT_RETRY_SECONDS",
+      "x-cpp-type": "int"
+    },
+    "sms_session_timeout_seconds": {
+      "type": "integer",
+      "x-env-override": "CHF_SMS_SESSION_TIMEOUT_SECONDS",
+      "x-cpp-type": "int"
+    },
     "idempotency_wait_poll_ms": {
       "type": "integer",
       "x-env-override": "CHF_IDEMPOTENCY_WAIT_POLL_MS",

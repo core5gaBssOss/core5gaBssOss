@@ -431,7 +431,6 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                             : reserved_total;
                     (void)granted_volume;
                     (void)granted_units;
-                    charging_data_store_.release(*current_ref);
                     spdlog::info("chf: CAP finalize for {} -- reserved {}, debiting {} (used {}s "
                                  "of {}s granted)",
                                  *current_ref,
@@ -447,6 +446,7 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                         "CAP-gsmSSF ApplyChargingReport " + *current_ref,
                         *current_ref,
                         charging_data_store_.is_postpaid(*current_ref));
+                    charging_data_store_.release(*current_ref); // settlement safe (ADR-0862)
 
                     // ADR-0853: the final record, which the bill is made from. The call's seconds
                     // have no column of their own.

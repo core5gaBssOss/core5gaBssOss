@@ -13,7 +13,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 |---|---|---|---|---|---|
 | 1 | NET-02 | P0 | Routable PFCP identity of the SMF | built, ADR-0859 | another vendor's PFCP peer works across hosts |
 | 2 | BSS-03 | P0 | Charging records survive a CHF crash while Doris is down | built, ADR-0861 | Doris and CHF stopped and restarted: nothing missing or double |
-| 3 | BSS-04 | P0 | SMS charging outcomes survive failures | open, confirmed (ADR-0848: lost after the retries) | a lost answer leaves no money held; duplicates are charged once |
+| 3 | BSS-04 | P0 | SMS charging outcomes survive failures | built, ADR-0862 | a lost answer leaves no money held; duplicates are charged once |
 | 4 | BSS-02 | P0 | Bill what was used, with its currency | built, ADR-0849 and ADR-0853 | reserve 5, use 1: ledger, CDR and invoice agree, also after a repeated release |
 | 5 | BSS-01 | P0 | Rate each customer from their own products | built, ADR-0850, off by default | two customers, same DNN, own prices; an old charge can be rated again as it was |
 | 6 | NET-01 | P0 | IPv4 both ways to a real network | both directions coded; echo replies missing in the first run (ADR-0744) | ICMP, TCP and UDP both ways on two hosts, octets equal the usage reports |

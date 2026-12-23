@@ -945,7 +945,9 @@
      "sms_charging"
     ],
     "chf": [
-     "sms_rating_group"
+     "sms_rating_group",
+     "sms_session_timeout_seconds",
+     "settlement_retry_seconds"
     ]
    }
   },

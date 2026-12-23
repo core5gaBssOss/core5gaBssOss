@@ -3,6 +3,8 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <ctime>
+#include <iterator>
 #include <thread>
 
 #include "spending_counters.hpp"
@@ -163,6 +165,45 @@ bool ChargingDataStore::release(const std::string& ref) {
 
 bool ChargingDataStore::is_active(const std::string& ref) {
     return redis_.with([&](auto& r) { return r.sismember(kChargingDataActiveSet, ref); });
+}
+
+bool ChargingDataStore::lock_for_release(const std::string& ref) {
+    return redis_.with([&](auto& r) {
+        return r.set("chf:cdr:releasing:" + redis_.tag(ref),
+                     "1",
+                     std::chrono::seconds(30),
+                     sw::redis::UpdateType::NOT_EXIST);
+    });
+}
+
+namespace {
+constexpr const char* kOpenSms = "chf:sms:open";
+double unix_seconds() {
+    return static_cast<double>(std::time(nullptr));
+}
+} // namespace
+
+void ChargingDataStore::add_open_sms(const std::string& ref) {
+    redis_.with([&](auto& r) { r.zadd(kOpenSms, ref, unix_seconds()); });
+}
+
+void ChargingDataStore::remove_open_sms(const std::string& ref) {
+    redis_.with([&](auto& r) { r.zrem(kOpenSms, ref); });
+}
+
+std::vector<std::string> ChargingDataStore::open_sms_older_than(std::chrono::seconds age) {
+    std::vector<std::string> refs;
+    sw::redis::LimitOptions first;
+    first.count = 500;
+    redis_.with([&](auto& r) {
+        r.zrangebyscore(
+            kOpenSms,
+            sw::redis::RightBoundedInterval<double>(
+                unix_seconds() - static_cast<double>(age.count()), sw::redis::BoundType::LEFT_OPEN),
+            first,
+            std::back_inserter(refs));
+    });
+    return refs;
 }
 
 std::optional<std::string> ChargingDataStore::get_supi(const std::string& ref) {

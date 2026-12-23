@@ -25,6 +25,8 @@
     "timeout_ms": 3000,
     "report_attempts": 5,
     "retry_interval_ms": 2000,
+    "retry_later_ms": 30000,
+    "spool_dir": "/build/state/sms-charging",
     "workers": 2,
     "max_queued": 1000
   },

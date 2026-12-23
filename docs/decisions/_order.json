@@ -748,7 +748,8 @@
   "ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md",
   "ADR-0859-the-smf-s-n4-address-port-and-pfcp-identity-are-settings.md",
   "ADR-0860-priority-order-for-the-gaps-found-in-the-comparison-with.md",
-  "ADR-0861-charging-records-are-kept-on-disk-until-doris-has-them.md"
+  "ADR-0861-charging-records-are-kept-on-disk-until-doris-has-them.md",
+  "ADR-0862-sms-charging-leaves-no-money-held-when-a-message-is-lost-or.md"
  ],
  "split_commit": "0530e4f"
 }

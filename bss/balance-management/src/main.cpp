@@ -59,6 +59,8 @@
 #include <spdlog/spdlog.h>
 
 #include <cstdlib>
+#include <optional>
+#include <string>
 
 #include "balance_errors.hpp"
 #include "bss_sid/balance.hpp"
@@ -83,6 +85,11 @@ using nlohmann::json;
 
 constexpr const char* kApiRoot = "/tmf-api/prepayBalanceManagement/v4";
 
+// ADR-0862: not a TMF654 field; the CHF sends it when it settles a session.
+std::optional<std::string> idempotency_key_of(const sbi_core::http2::Request& req) {
+    const auto it = req.headers.find("idempotency-key");
+    return it == req.headers.end() ? std::nullopt : std::make_optional(it->second);
+}
 } // namespace
 
 int main() {
@@ -262,7 +269,7 @@ int main() {
                          if (!body->bucket.has_value() || body->bucket->id.empty()) {
                              return balance_management::bucket_id_required();
                          }
-                         const auto result = store.adjust(*body);
+                         const auto result = store.adjust(*body, idempotency_key_of(req));
                          adjust_counter->Add(1);
                          if (!result.succeeded) {
                              adjust_rejected_counter->Add(1);
@@ -274,6 +281,9 @@ int main() {
                          // declined real-world charge.
                          sbi_core::http2::Response resp;
                          resp.status = 201;
+                         if (result.replayed) {
+                             resp.headers.emplace("x-idempotent-replay", "true");
+                         }
                          resp.headers.emplace("content-type", "application/json");
                          resp.headers.emplace("location", *result.record.href);
                          resp.body = json(result.record).dump();
@@ -313,7 +323,8 @@ int main() {
                              it != req.headers.end()) {
                              charging_data_ref = it->second;
                          }
-                         const auto result = store.reserve(*body, charging_data_ref);
+                         const auto result =
+                             store.reserve(*body, charging_data_ref, idempotency_key_of(req));
                          reserve_counter->Add(1);
                          if (!result.succeeded) {
                              reserve_rejected_counter->Add(1);
@@ -321,6 +332,9 @@ int main() {
 
                          sbi_core::http2::Response resp;
                          resp.status = 201;
+                         if (result.replayed) {
+                             resp.headers.emplace("x-idempotent-replay", "true");
+                         }
                          resp.headers.emplace("content-type", "application/json");
                          resp.headers.emplace("location", *result.record.href);
                          resp.body = json(result.record).dump();

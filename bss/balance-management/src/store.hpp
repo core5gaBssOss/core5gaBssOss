@@ -36,6 +36,7 @@ public:
 template <typename T> struct MutationResult {
     T record;
     bool succeeded;
+    bool replayed = false; // ADR-0862: a repeated request; no money moved this time
 };
 
 class BalanceStore {
@@ -78,7 +79,11 @@ public:
     // Real TMF654 AdjustBalance (signed debit/credit). Positive amount credits; negative amount
     // debits and atomically fails (succeeded=false, status="failed") if it would take
     // remainingValue below zero -- the real strong-consistency guarantee.
-    MutationResult<bss_sid::AdjustBalance> adjust(bss_sid::AdjustBalance request);
+    // ADR-0862: with an idempotency_key a repeated request gets the first answer, here and in
+    // reserve().
+    MutationResult<bss_sid::AdjustBalance>
+    adjust(bss_sid::AdjustBalance request,
+           const std::optional<std::string>& idempotency_key = std::nullopt);
     std::optional<bss_sid::AdjustBalance> get_adjust(const std::string& id);
 
     // Real TMF654 ReserveBalance. Positive amount reserves (moves remainingValue ->
@@ -98,7 +103,8 @@ public:
     // tie to, and that is a real, valid state, not an error.
     MutationResult<bss_sid::ReserveBalance>
     reserve(bss_sid::ReserveBalance request,
-            std::optional<std::string> charging_data_ref = std::nullopt);
+            std::optional<std::string> charging_data_ref = std::nullopt,
+            const std::optional<std::string>& idempotency_key = std::nullopt);
     std::optional<bss_sid::ReserveBalance> get_reserve(const std::string& id);
 
     // ADR-0450: real observability for ADR-0449's pool hardening.
