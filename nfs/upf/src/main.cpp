@@ -88,6 +88,7 @@
 #include <ctime>
 #include <memory>
 #include <mutex>
+#include <regex>
 #include <set>
 #include <span>
 #include <stop_token>

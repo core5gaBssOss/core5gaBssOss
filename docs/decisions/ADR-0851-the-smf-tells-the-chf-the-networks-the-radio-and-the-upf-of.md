@@ -20,10 +20,15 @@ A value the SMF does not know is left out, so a price scoped on it does not matc
 operator's own network and its roaming partners: a SUPI does not say whether its MNC has two or three
 digits.
 
+The UPF took a new instance ID at every start, so a price for one UPF would have ended with a restart.
+`nf_instance_id` in `config/upf.json` fixes it. Empty, the default, keeps the old behaviour: two UPFs must not
+share one ID.
+
 **Not done (disclosed).**
 
 - `ratType` is the one at session start. A handover to another radio is not reported (the "RAT type
   change" trigger of TS 32.255).
+- The SMF learns the UPF's ID when it starts. After a restart of a UPF without a fixed ID it sends the old one.
 - This SMF uses one UPF, so `uPFID` is the same for all its sessions.
 - The AMF serves one configured-in-code PLMN; home-routed roaming (a visited and a home SMF) is not built.
 

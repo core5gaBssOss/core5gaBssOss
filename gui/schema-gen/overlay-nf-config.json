@@ -980,6 +980,14 @@
     },
     "title": "N6: towards the data network (MTU, UE address pools routed to it)"
    }
+  },
+  "nf_instance_id": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "Fixed NF instance ID (UUID) that prices per UPF name; empty: a new one at each start",
+    "pattern": "^([0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})?$"
+   }
   }
  },
  "provisioning": {
