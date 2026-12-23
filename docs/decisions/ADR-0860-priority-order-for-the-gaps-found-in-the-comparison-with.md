@@ -43,9 +43,13 @@ later. Priorities are those of the review.
 
 **Release (user, 2026-12-23).** v0.4.0 waits for the whole list. It is not tagged before.
 
-**Needs from outside.** SEC-01 needs the SAGE package under its licence. NET-01, NET-02, MOB-01, NWA-01 and
-ADV-02 need equipment or software of another vendor (open-source peers can serve for most), and NET-01 a second host. OPS-02 and SEC-02 need agreed
-recovery limits.
+**Settled by the user (2026-12-23).** Open-source software (Open5GS, free5GC, UERANSIM) counts as the other
+vendor's peer. After a restart or failure the service is back within 60 seconds (OPS-02, SEC-02).
+
+**Needs from outside.** NET-01 needs a second host. SEC-01 needs a licence for the algorithm: the ETSI
+algorithms page asks for a signed Restricted Usage Undertaking and an administrative fee, through the GSMA.
+free5GC's `nas` module (Apache-2.0) contains an implementation, but its copyright licence is not that
+undertaking, so it is not taken over (ADR-0479).
 
 **Rejected alternatives.** Closing a gap when its code is merged: the review found several that were coded but
 never shown to work. Building all at once: one subsystem at a time (CLAUDE.md).
