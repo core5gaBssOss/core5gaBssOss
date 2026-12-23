@@ -33,6 +33,7 @@ struct Snapshot {
     std::uint64_t n6_out_octets = 0;
     std::uint64_t dl_buffered_pkts = 0; // ADR-0863, from downlink::RuleTable
     std::uint64_t dl_buffer_discarded_pkts = 0;
+    std::uint64_t n3_rx_dropped_pkts = 0; // ADR-0866: lost in the N3 socket's receive buffer
 };
 
 // TS 28.552 5.4.1.1 a): GTP data PDUs "accepted and processed by the GTP-U protocol entity". A

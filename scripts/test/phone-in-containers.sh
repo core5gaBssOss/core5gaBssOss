@@ -1,0 +1,135 @@
+# shellcheck shell=bash
+# Sourced by the tests that need a phone: starts the real NRF, UDR, UDM, AUSF, PCF, AMF, SMF and UPF
+# in one container, UERANSIM's gNB and phone in a second and a data-network host in a third, on a
+# Docker network of their own. With charging=1 also the CHF, the product catalogue, the balances and
+# their database, with the prices and the balance of scripts/e2e-voice/seed-voice-data-offering.sh.
+# No program on the host gets a capability. Everything is removed when the caller exits.
+#
+# Arguments: <build directory> <UERANSIM build directory> [output directory]. UERANSIM is not part
+# of this repository: build it apart and name its directory.
+# After it: $id-core, $id-ran and $id-dn are the containers; $core, $ran, $dn their addresses;
+# $ue_ip is the phone's address on interface uesimtun0; $out has the logs.
+src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+build="$(cd "$1" && pwd)"
+ransim="$(cd "$2" && pwd)"
+for p in nr-gnb nr-ue nr-cli; do [ -x "$ransim/$p" ] || { echo "no $p in $ransim"; exit 2; }; done
+out="${3:-$(mktemp -d)}"
+mkdir -p "$out"
+charging="${charging:-0}"
+out="$(cd "$out" && pwd)"
+home="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")" # paths compiled in
+id="phone-$$"
+image=5gc-idle-phone-test:26.04
+chf_db_image="${POSTGRES_CHF_IMAGE:-5gc-postgres-chf:test}" # deploy/docker/postgres-chf.Dockerfile
+
+doris="${DORIS_CONTAINER:-$id-doris}" # an own one takes about a minute to start; name a running one to reuse it
+
+cleanup() {
+    if [ -n "${DORIS_CONTAINER:-}" ]; then docker network disconnect "$id" "$doris" >/dev/null 2>&1 || true
+    else docker rm -f "$id-doris" >/dev/null 2>&1 || true; fi
+    docker rm -f "$id-dn" "$id-ran" "$id-valkey" "$id-pg" "$id-pg-chf" "$id-core" >/dev/null 2>&1 || true
+    docker network rm "$id" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+fail() { echo "FAIL: $*"; echo "logs: $out"; exit 1; }
+wait_for() { # seconds, file, pattern
+    for _ in $(seq $(($1 * 5))); do grep -qE "$3" "$2" 2>/dev/null && return 0; sleep 0.2; done
+    fail "no '$3' in $(basename "$2") after $1 s"
+}
+count() { grep -cE "$2" "$1" || true; }
+
+docker build -q -t "$image" - >/dev/null <<'EOD'
+FROM ubuntu:26.04
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libbpf1 libelf1t64 libcap2 libsctp1 libxml2-16 iproute2 iptables iputils-ping iperf3 tcpdump curl python3-minimal \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /etc/iproute2 && { cp -n /usr/share/iproute2/rt_tables /etc/iproute2/ || true; }
+EOD
+
+docker network create "$id" >/dev/null
+docker run -d --init --name "$id-core" --network "$id" \
+    --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add BPF --cap-add PERFMON \
+    --security-opt apparmor=unconfined --device /dev/net/tun \
+    -v "$home:$home:ro" -v "$build/nfs:$build/nfs:ro" -v "$build/libs:$build/libs:ro" -v "$build/bss:$build/bss:ro" -v "$out:/out" \
+    "$image" sleep infinity >/dev/null
+docker run -d --name "$id-pg" --network "container:$id-core" -e PGPORT=5437 \
+    -e POSTGRES_USER=udr -e POSTGRES_PASSWORD=udr -e POSTGRES_DB=udr \
+    -v "$src/nfs/udr/schema.postgres.sql:/docker-entrypoint-initdb.d/schema.sql:ro" \
+    postgres:16-alpine >/dev/null
+docker run -d --name "$id-valkey" --network "container:$id-core" valkey/valkey:8-alpine >/dev/null
+if [ "$charging" = 1 ]; then
+    docker image inspect "$chf_db_image" >/dev/null 2>&1 ||
+        docker build -q -t "$chf_db_image" -f "$src/deploy/docker/postgres-chf.Dockerfile" "$src" >/dev/null
+    if [ -n "${DORIS_CONTAINER:-}" ]; then docker network connect "$id" "$doris"
+    else docker run -d --name "$doris" --network "$id" apache/doris:all-in-one-4.1.3 >/dev/null; fi
+    docker run -d --name "$id-pg-chf" --network "container:$id-core" -e PGPORT=5434 \
+        -e POSTGRES_HOST_AUTH_METHOD=trust -v "$src/deploy/db:/domain-ddl:ro" "$chf_db_image" >/dev/null
+fi
+# No IPv6 at the phone: its own router solicitations would wake it, and the test would prove nothing.
+docker run -d --init --name "$id-ran" --network "$id" --cap-add NET_ADMIN --device /dev/net/tun \
+    --sysctl net.ipv6.conf.default.disable_ipv6=1 --sysctl net.ipv6.conf.all.disable_ipv6=1 \
+    -v "$ransim:/ransim:ro" -v "$out:/out" "$image" sleep infinity >/dev/null
+docker run -d --init --name "$id-dn" --network "$id" --cap-add NET_ADMIN -v "$out:/out" \
+    "$image" sleep infinity >/dev/null
+ip_of() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id-$1"; }
+core=$(ip_of core); ran=$(ip_of ran); dn=$(ip_of dn)
+
+sed "s/\"ngap_bind_address\": *\"[^\"]*\"/\"ngap_bind_address\": \"$core\"/" "$home/config/amf.json" \
+    > "$out/amf.json"
+sed "s/\"advertised_ipv4\": *\"auto\"/\"advertised_ipv4\": \"$core\"/" "$home/config/upf.json" > "$out/upf.json"
+sed "s/\"pfcp_advertised_ipv4\": *\"auto\"/\"pfcp_advertised_ipv4\": \"$core\"/" "$home/config/smf.json" \
+    > "$out/smf.json"
+sed -E "s/^(linkIp|ngapIp|gtpIp): *[0-9.]+/\1: $ran/; s/address: 127\.0\.0\.5/address: $core/" \
+    "$src/simulators/ransim/config/gnb.yaml" > "$out/gnb.yaml"
+sed "s/^  - 127\.0\.0\.1/  - $ran/" "$src/simulators/ransim/config/ue.yaml" > "$out/ue.yaml"
+
+for _ in $(seq 100); do
+    docker exec "$id-pg" psql -U udr -h 127.0.0.1 -p 5437 -c 'select 1' >/dev/null 2>&1 && break
+    sleep 0.2
+done
+start_nf() { # name, directory
+    docker exec -d -e AMF_CONFIG_FILE=/out/amf.json -e UPF_CONFIG_FILE=/out/upf.json \
+        -e SMF_CONFIG_FILE=/out/smf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" "$id-core" \
+        sh -c "exec '$build/${2:-nfs}/$1/$1' > /out/$1.log 2>&1"
+}
+start_nf nrf; wait_for 20 "$out/nrf.log" 'starting'
+if [ "$charging" = 1 ]; then
+    cdrs() { docker exec "$doris" mysql -h 127.0.0.1 -P 9030 -u root -N -B -e "$1"; }
+    db() { docker exec "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 "$@"; }
+    for _ in $(seq 100); do db -c 'select 1' >/dev/null 2>&1 && break; sleep 0.2; done
+    db -c 'CREATE DATABASE charging'
+    docker exec "$id-pg-chf" sh -c 'cat /domain-ddl/charging/*.sql' > "$out/charging.sql"
+    docker exec -i "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 -d charging \
+        < "$out/charging.sql" > "$out/charging-db.log" 2>&1 || fail "charging database"
+    docker exec "$id-core" mkdir -p /tmp/cdr
+    start_nf product-catalog bss; start_nf balance-management bss
+    wait_for 20 "$out/product-catalog.log" 'listening'; wait_for 20 "$out/balance-management.log" 'listening'
+    docker exec -w "$home" "$id-core" scripts/e2e-voice/seed-voice-data-offering.sh > "$out/seed.log" 2>&1 ||
+        fail "prices and balance not created"
+    for _ in $(seq 600); do cdrs 'select 1' >/dev/null 2>&1 && break; sleep 0.2; done
+    if [ -z "${DORIS_CONTAINER:-}" ]; then
+        docker exec "$doris" mysql -h 127.0.0.1 -P 9030 -u root -e 'CREATE DATABASE chf_cdr'
+        for _ in $(seq 60); do # the storage node registers a little after the query port opens
+            docker exec -i "$doris" mysql -h 127.0.0.1 -P 9030 -u root chf_cdr < "$src/nfs/chf/schema.doris.sql" \
+                > "$out/doris.log" 2>&1 && break
+            sleep 1
+        done
+    fi
+    start_nf chf; wait_for 20 "$out/chf.log" 'registered with NRF \(HTTP 20[01]\)'
+fi
+for nf in udr udm ausf pcf upf smf amf; do start_nf $nf; done
+for nf in udr udm ausf pcf upf smf amf; do wait_for 20 "$out/$nf.log" 'registered with NRF \(HTTP 20[01]\)'; done
+wait_for 30 "$out/smf.log" 'PFCP Sx Association established'
+
+docker exec -d "$id-ran" sh -c 'exec /ransim/nr-gnb -c /out/gnb.yaml > /out/gnb.log 2>&1'
+wait_for 20 "$out/gnb.log" 'NG Setup procedure is successful'
+docker exec -d "$id-ran" sh -c 'exec /ransim/nr-ue -c /out/ue.yaml > /out/ue.log 2>&1'
+wait_for 30 "$out/ue.log" 'TUN interface\[uesimtun0.*is up'
+ue_ip=$(grep -oE 'uesimtun0, [0-9.]+' "$out/ue.log" | head -1 | grep -oE '[0-9.]+$')
+docker exec "$id-dn" ip route add 10.45.0.0/16 via "$core"
+echo "phone $ue_ip, core $core, gNB $ran, data network $dn"
+
+docker exec "$id-ran" ping -c 3 -W 2 -I uesimtun0 "$dn" > "$out/ping-up.txt" || fail "the phone cannot reach the data network"
+docker exec "$id-dn" ping -c 3 -W 2 "$ue_ip" > "$out/ping-down.txt" || fail "the data network cannot reach the connected phone"
+echo "connected: both directions answer"
+

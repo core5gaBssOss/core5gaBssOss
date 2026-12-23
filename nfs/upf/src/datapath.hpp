@@ -162,7 +162,7 @@ public:
     // writes the T-PDU to the TUN device (N6), feeds the CC-POI the G-PDU and counts it in the
     // URR. The XDP program on the lab veth stays as it is. Returns false if the socket cannot be
     // opened or bound (for example when the address is not on this host). Call once.
-    bool enable_uplink(std::array<std::uint8_t, 4> n3_ipv4);
+    bool enable_uplink(std::array<std::uint8_t, 4> n3_ipv4, int receive_buffer_kilobytes);
 
     // The downlink Create PDR's UE IP (PDI, S/D = 1) and its FAR's Outer Header Creation (gNB TEID
     // and IPv4) for the session whose uplink TEID is `teid`. A later call replaces both.

@@ -63,7 +63,8 @@
    ],
    "settings": {
     "upf": [
-     "advertised_ipv4"
+     "advertised_ipv4",
+     "n3_receive_buffer_kilobytes"
     ]
    }
   },

@@ -2477,6 +2477,10 @@ int main() {
     if (!n6.has_value()) {
         nf_config::fatal("upf: " + n6.error());
     }
+    const auto n3_receive_buffer = upf::parse_n3_receive_buffer(config); // ADR-0866
+    if (!n3_receive_buffer.has_value()) {
+        nf_config::fatal("upf: " + n3_receive_buffer.error());
+    }
     const auto dl_buffering = upf::parse_buffer_limits(config); // ADR-0863
     if (!dl_buffering.has_value()) {
         nf_config::fatal("upf: " + dl_buffering.error());
@@ -2733,7 +2737,7 @@ int main() {
         spdlog::warn("upf: userspace downlink not started (see preceding error) -- no downlink "
                      "packet will be sent to a gNB");
     }
-    if (datapath.has_value() && !datapath->enable_uplink(*advertised_ipv4)) {
+    if (datapath.has_value() && !datapath->enable_uplink(*advertised_ipv4, *n3_receive_buffer)) {
         // ADR-0647: the gNB sends its G-PDUs to the address in the UPF's F-TEIDs, UDP 2152.
         spdlog::warn("upf: userspace N3 uplink not started (see preceding error) -- only the "
                      "XDP uplink on the lab veth decapsulates");
@@ -2766,6 +2770,12 @@ int main() {
             "upf_dl_buffer_discarded_packets_total",
             "Downlink packets for a UE in CM-IDLE that were discarded: too old, no room, or the UE "
             "did not answer (ADR-0863; not a TS 28.552 measurement)",
+            dp));
+        measurement_instruments.push_back(observe_measurement<&Snapshot::n3_rx_dropped_pkts>(
+            *meter,
+            "upf_n3_receive_dropped_packets_total",
+            "Datagrams lost because the N3 receive buffer was full, before any count or usage "
+            "report (ADR-0866; not a TS 28.552 measurement)",
             dp));
         measurement_instruments.push_back(observe_measurement<&Snapshot::n3_in_octets>(
             *meter,

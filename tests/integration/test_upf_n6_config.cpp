@@ -57,4 +57,13 @@ TEST(UpfN6Config, BufferLimitsAreCheckedAndConverted) {
     EXPECT_FALSE(upf::parse_buffer_limits({{"dl_buffering", {{"max_age_seconds", "x"}}}}));
 }
 
+TEST(UpfN6Config, TheN3ReceiveBufferIsCheckedAndHasADefault) {
+    EXPECT_EQ(upf::parse_n3_receive_buffer(json::object()).value_or(0), 8192);
+    EXPECT_EQ(upf::parse_n3_receive_buffer({{"n3_receive_buffer_kilobytes", 512}}).value_or(0),
+              512);
+    EXPECT_FALSE(upf::parse_n3_receive_buffer({{"n3_receive_buffer_kilobytes", 0}}));
+    EXPECT_FALSE(upf::parse_n3_receive_buffer({{"n3_receive_buffer_kilobytes", 1048577}}));
+    EXPECT_FALSE(upf::parse_n3_receive_buffer({{"n3_receive_buffer_kilobytes", "big"}}));
+}
+
 } // namespace

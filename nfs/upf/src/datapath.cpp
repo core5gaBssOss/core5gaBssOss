@@ -4,10 +4,11 @@
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <fcntl.h>
-#include <linux/if.h>      // struct ifreq, IFNAMSIZ
-#include <linux/if_link.h> // XDP_FLAGS_SKB_MODE
-#include <linux/if_tun.h>  // IFF_TUN/IFF_NO_PI, TUNSETIFF
-#include <netinet/in.h>    // sockaddr_in
+#include <linux/if.h>        // struct ifreq, IFNAMSIZ
+#include <linux/if_link.h>   // XDP_FLAGS_SKB_MODE
+#include <linux/if_tun.h>    // IFF_TUN/IFF_NO_PI, TUNSETIFF
+#include <linux/sock_diag.h> // SK_MEMINFO_DROPS
+#include <netinet/in.h>      // sockaddr_in
 #include <poll.h>
 #include <sys/capability.h> // libcap -- CAP_NET_ADMIN and cap_set_flag/cap_set_proc
 #include <sys/eventfd.h>
@@ -684,6 +685,13 @@ meas::Snapshot Datapath::measurements() const {
     const auto buffer = impl_->downlink_rules.buffer_stats();
     snapshot.dl_buffered_pkts = buffer.buffered;
     snapshot.dl_buffer_discarded_pkts = buffer.discarded;
+    if (impl_->n3_rx_fd >= 0) {
+        std::array<std::uint32_t, SK_MEMINFO_VARS> info{};
+        socklen_t len = sizeof(info);
+        if (getsockopt(impl_->n3_rx_fd, SOL_SOCKET, SO_MEMINFO, info.data(), &len) == 0) {
+            snapshot.n3_rx_dropped_pkts = info[SK_MEMINFO_DROPS];
+        }
+    }
     return snapshot;
 }
 
@@ -1043,7 +1051,7 @@ bool Datapath::enable_downlink(std::array<std::uint8_t, 4> n3_ipv4) {
     return true;
 }
 
-bool Datapath::enable_uplink(std::array<std::uint8_t, 4> n3_ipv4) {
+bool Datapath::enable_uplink(std::array<std::uint8_t, 4> n3_ipv4, int receive_buffer_kilobytes) {
     if (impl_->n3_rx_fd >= 0) {
         return true;
     }
@@ -1051,6 +1059,22 @@ bool Datapath::enable_uplink(std::array<std::uint8_t, 4> n3_ipv4) {
     if (fd < 0) {
         spdlog::error("upf-datapath: N3 uplink socket() failed: {}", std::strerror(errno));
         return false;
+    }
+    // ADR-0866. SO_RCVBUFFORCE (CAP_NET_ADMIN, which the TUN device needs too) is not limited by
+    // net.core.rmem_max; SO_RCVBUF is, silently. socket(7): the kernel doubles the value, and
+    // reads back the doubled one.
+    const int wanted = receive_buffer_kilobytes * 1024 / 2;
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVBUFFORCE, &wanted, sizeof(wanted)) != 0) {
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &wanted, sizeof(wanted));
+    }
+    int granted = 0;
+    socklen_t granted_len = sizeof(granted);
+    getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &granted, &granted_len);
+    if (granted / 1024 < receive_buffer_kilobytes) {
+        spdlog::warn("upf-datapath: N3 receive buffer is {} KB, not the {} KB asked for: raise "
+                     "net.core.rmem_max or give CAP_NET_ADMIN",
+                     granted / 1024,
+                     receive_buffer_kilobytes);
     }
     sockaddr_in local{};
     local.sin_family = AF_INET;

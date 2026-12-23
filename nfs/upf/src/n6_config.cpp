@@ -88,4 +88,19 @@ parse_buffer_limits(const nlohmann::json& config) {
     return out;
 }
 
+tl::expected<int, std::string> parse_n3_receive_buffer(const nlohmann::json& config) {
+    constexpr std::int64_t kLow = 208;
+    constexpr std::int64_t kHigh = 1048576;
+    try {
+        const auto kilobytes = config.value("n3_receive_buffer_kilobytes", std::int64_t{8192});
+        if (kilobytes < kLow || kilobytes > kHigh) {
+            return tl::unexpected("n3_receive_buffer_kilobytes must be " + std::to_string(kLow) +
+                                  " to " + std::to_string(kHigh));
+        }
+        return static_cast<int>(kilobytes);
+    } catch (const nlohmann::json::exception& e) {
+        return tl::unexpected(std::string("n3_receive_buffer_kilobytes: ") + e.what());
+    }
+}
+
 } // namespace upf

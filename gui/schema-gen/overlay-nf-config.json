@@ -1013,6 +1013,15 @@
     "title": "N6: towards the data network (MTU, UE address pools routed to it)"
    }
   },
+  "n3_receive_buffer_kilobytes": {
+   "source": "nfs/upf/src/n6_config.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 208,
+    "maximum": 1048576,
+    "title": "N3: receive buffer for uplink packets, in kilobytes; what does not fit is lost"
+   }
+  },
   "dl_buffering": {
    "source": "nfs/upf/src/n6_config.cpp",
    "schema": {
