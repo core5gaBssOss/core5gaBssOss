@@ -42,7 +42,12 @@ the real CHF and balance service: no call failed, every charge is a whole number
 own bundle, the seconds per service equal the generator's, and all balances, shared ones included, equal the CDRs. With SMS in
 the mix (169 SMS and 431 calls, 769 charges) all SMS arrived and the same comparison was exact. That trial showed that the
 CHF settled SMS too slowly; ADR-0858 fixes it. With
-the fix, 60 calls and SMS per second for 33 s (2,000 in all, about 190 CDRs per second) were also exact. Not measured: 100,000 orders in one go and data from these customers.
+the fix, 60 calls and SMS per second for 33 s (2,000 in all, about 190 CDRs per second) were also exact. 600 data
+sessions over Nchf from 600 customers, at home, on another slice and roaming, were charged at the right price too. Not
+measured: 100,000 orders in one go, and data through the SMF and the UPF from these customers.
+
+`check_charges.py` makes this comparison for a whole run from the CDRs and the balances (`test_check_charges.py`, 4 tests,
+in CI). It takes the slice of the sessions as a setting, because a CDR does not name it.
 
 **Settings a load run needs.** `CHF_CDR_BATCH_SIZE` above 1 (500 in the trial): with the default the CHF writes each CDR to
 Doris before it answers, and in the trial every Ro call then passed the 5 s answer timeout. A batch not yet written is lost
