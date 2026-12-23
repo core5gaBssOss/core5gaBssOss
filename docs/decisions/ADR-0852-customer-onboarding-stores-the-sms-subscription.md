@@ -13,6 +13,11 @@ TS29503_Nudm_SDM.yaml: `SmsSubscriptionData.smsSubscribed` and
 `smsData` and `smsMngData`. Both are optional there, and a request without them leaves what is stored.
 The operator can now edit the network profiles on the screens.
 
+The UDR also stores, in the same transaction, the Identity Data (TS29505_Subscription_Data.yaml `IdentityData`)
+of the subscriber and of their number, taken from `gpsis`. The SMSC finds the recipient of an SMS through it (TS 23.540
+5.1.2); without it an onboarded customer could send SMS but not receive any. When a number changes or moves to
+another subscriber, it leads to the new one only.
+
 **Not done (disclosed).** The barring and roaming flags of TS 29.503 have no profile setting. Customers
 onboarded before this version get SMS when their network data is written again.
 
