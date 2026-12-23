@@ -35,6 +35,33 @@
       "x-env-override": "SMSF_AMF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "udm_base_url": {
+      "type": "string",
+      "x-env-override": "SMSF_UDM_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
+    "plmn_id": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mcc": {
+          "type": "string"
+        },
+        "mnc": {
+          "type": "string"
+        }
+      }
+    },
+    "udm_registration_enabled": {
+      "type": "boolean",
+      "x-env-override": "SMSF_UDM_REGISTRATION_ENABLED",
+      "x-cpp-type": "bool"
+    },
+    "allow_without_sms_subscription_data": {
+      "type": "boolean",
+      "x-env-override": "SMSF_ALLOW_WITHOUT_SMS_SUBSCRIPTION_DATA",
+      "x-cpp-type": "bool"
+    },
     "mo_sms": {
       "type": "object",
       "additionalProperties": false,
@@ -116,7 +143,8 @@
     "metrics_bind_address",
     "nrf_base_url",
     "port",
-    "sbi_bind_address"
+    "sbi_bind_address",
+    "udm_base_url"
   ],
   "x-config-file": "config/smsf.json",
   "x-source": [
@@ -125,6 +153,7 @@
   "x-apply": "restart",
   "x-review": [
     "self_base_url: present in the file but no source line visibly reads it",
+    "plmn_id: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "mo_sms: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "mt_sms: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"

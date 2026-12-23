@@ -209,6 +209,7 @@ TEST(SmscGmsc, RoutingAndMtErrorsDecideWhatHappensNext) {
     EXPECT_EQ(smsc::classify_routing_error(503, "").verdict, Verdict::TryAgainLater);
     EXPECT_EQ(smsc::classify_mt_error(404, "CONTEXT_NOT_FOUND").verdict, Verdict::Absent);
     EXPECT_EQ(smsc::classify_mt_error(504, "").verdict, Verdict::Absent);
+    EXPECT_EQ(smsc::classify_mt_error(403, "SERVICE_NOT_ALLOWED").verdict, Verdict::Rejected);
     EXPECT_EQ(smsc::classify_mt_error(503, "NF_CONGESTION").verdict, Verdict::TryAgainLater);
 }
 

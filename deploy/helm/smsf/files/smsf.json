@@ -6,6 +6,13 @@
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://smsf:7793",
   "amf_base_url": "https://amf:7778",
+  "udm_base_url": "https://udm:7780",
+  "plmn_id": {
+    "mcc": "999",
+    "mnc": "70"
+  },
+  "udm_registration_enabled": true,
+  "allow_without_sms_subscription_data": true,
   "mo_sms": {
     "no_iwmsc_rp_cause": 38,
     "no_iwmsc_tp_failure_cause": 194,

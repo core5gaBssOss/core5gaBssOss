@@ -37,10 +37,14 @@
 // answered with an RP-ERROR + SMS-SUBMIT-REPORT (configurable causes, config/smsf.json `mo_sms`),
 // never an RP-ACK that would claim a Service Centre took it. `SendSMS` answers
 // SMS_DELIVERY_SMSF_ACCEPTED either way ("accepted for further processing", not "delivered").
-// Nothing in this project calls `SendMtSMS` except tests: there is no SMS-GMSC yet (the SMSC NF
-// that will call it follows ADR-0843). The AMF address is configuration (`amf_base_url`), not
-// UeSmsContextData.amfId. The SMS management subscription data check of TS 23.502 clause 4.13.3.6
-// step 4 is not made.
+// The SMSC (ADR-0844) calls `SendMtSMS`. The AMF address is configuration (`amf_base_url`), not
+// UeSmsContextData.amfId.
+//
+// ADR-0845 (N21): SMServiceActivation registers the SMSF at the UDM for each new access type, reads
+// the SMS Management Subscription data and authorizes the user (TS 23.502 4.13.3.1 steps 7a-7c,
+// TS 29.540 5.2.2.2.2); SMServiceDeactivation deregisters it (4.13.3.2). The subscription also
+// decides each MO SMS (RP-ERROR) and MT SMS (403 SERVICE_NOT_ALLOWED). udm_client.hpp and
+// sms_subscription.hpp list what is not done.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -79,7 +83,9 @@
 #include "n1n2_sender.hpp"
 #include "nf_config/nf_config.hpp"
 #include "sms_procedures.hpp"
+#include "sms_subscription.hpp"
 #include "stores.hpp"
+#include "udm_client.hpp"
 
 namespace {
 
@@ -94,6 +100,8 @@ using nlohmann::json;
 
 constexpr const char* kNfType = "SMSF";
 constexpr const char* kApiRoot = "/nsmsf-sms/v2";
+// ADR-0845: the longest an MT SMS waits for the user's Activate / Deactivate in progress.
+constexpr std::chrono::seconds kActivationWait{5};
 
 // Must match nfs/nrf/src/main.cpp's kNrfInstanceId exactly -- see docs/DECISIONS.md ADR-0018.
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
@@ -241,6 +249,35 @@ int main() {
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
     smsf::UeSmsContextStore contexts;
+    smsf::ActivationGate activation_gate;
+
+    // ADR-0845: the UDM on N21. Off only where there is no UDM (tests of the SMSF alone): then
+    // nobody can route an MT SMS to this SMSF and no subscription is checked.
+    std::unique_ptr<smsf::UdmClient> udm;
+    if (nf_config::optional<bool>(
+            config, "udm_registration_enabled", "SMSF_UDM_REGISTRATION_ENABLED")
+            .value_or(true)) {
+        udm = std::make_unique<smsf::UdmClient>(
+            smsf::UdmClientConfig{
+                .base_url =
+                    nf_config::require<std::string>(config, "udm_base_url", "SMSF_UDM_BASE_URL"),
+                .smsf_instance_id = smsf_instance_id,
+                .plmn_id = config.at("plmn_id"),
+            },
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/smsf/cert.pem",
+                .key_path = CERTS_DIR "/smsf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
+    } else {
+        spdlog::warn("smsf: udm_registration_enabled is false: not registering at the UDM and not "
+                     "checking SMS subscriptions");
+    }
+    const bool allow_without_subscription =
+        nf_config::optional<bool>(config,
+                                  "allow_without_sms_subscription_data",
+                                  "SMSF_ALLOW_WITHOUT_SMS_SUBSCRIPTION_DATA")
+            .value_or(false);
 
     // ADR-0486: MO SMS over NAS. RP-Cause / TP-FCS for the "no SMS-IWMSC" reply are configuration
     // (sms_procedures.hpp explains why the reply is an RP-ERROR, never an RP-ACK).
@@ -366,7 +403,8 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kApiRoot) + "/ue-contexts/{supi}",
-        [&contexts, &activation_counter](const sbi_core::http2::Request& req) {
+        [&contexts, &activation_gate, &udm, allow_without_subscription, &activation_counter](
+            const sbi_core::http2::Request& req) {
             const auto supi = req.path_params.at("supi");
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::UeSmsContextData>(req, err);
@@ -375,8 +413,76 @@ int main() {
             }
 
             activation_counter->Add(1);
+            const json requested = *body;
+            const auto turn = activation_gate.enter(supi);
+            const auto current = contexts.get(supi);
+            const auto plan = smsf::plan_access(current, requested);
+            std::optional<smsf::SmsAuthorization> authorization;
+            if (udm && !plan.to_register.empty()) {
+                // Step 7a: register for each access type new to this context. On any failure
+                // below, what this request registered is taken back.
+                std::vector<std::string> registered;
+                const auto refuse = [&](const smsf::UdmRefusal& r) {
+                    spdlog::warn("smsf: SMS not activated for {}: {} {}", supi, r.cause, r.detail);
+                    for (const auto& access : registered) {
+                        udm->deregister_smsf(supi, access);
+                    }
+                    return problem_with_cause(
+                        r.status, "SMS service not activated", r.detail, r.cause);
+                };
+                for (const auto& access : plan.to_register) {
+                    if (const auto done = udm->register_smsf(supi, access); !done) {
+                        return refuse(done.error());
+                    }
+                    registered.push_back(access);
+                }
+                // Steps 7b-7c and the service authorization of TS 29.540 5.2.2.2.2.
+                const auto data = udm->sms_management_data(supi);
+                if (!data) {
+                    return refuse(data.error());
+                }
+                if (!data->has_value() && !allow_without_subscription) {
+                    return refuse({403,
+                                   "SERVICE_NOT_ALLOWED",
+                                   "the UDM has no SMS Management Subscription data for " + supi});
+                }
+                authorization =
+                    data->has_value() ? smsf::authorize_sms(**data) : smsf::SmsAuthorization{};
+                if (!authorization->service_allowed()) {
+                    return refuse({403,
+                                   "SERVICE_NOT_ALLOWED",
+                                   "the subscription of " + supi + " allows no SMS"});
+                }
+            }
+
             std::string etag;
-            const bool created = contexts.put(supi, json(*body), etag);
+            const bool created = contexts.put(supi, requested, etag);
+            if (authorization) {
+                contexts.set_authorization(supi, *authorization);
+            }
+            if (udm) {
+                // TS 29.540 5.2.2.3.3 step 2a: an access type the AMF no longer lists.
+                for (const auto& access : plan.to_deregister) {
+                    udm->deregister_smsf(supi, access);
+                }
+                if (!plan.to_register.empty()) {
+                    contexts.set_mt_missed(supi, false);
+                } else if (contexts.mt_missed(supi)) {
+                    // The UE is back and an MT SMS missed it. Registering again is how the UDM
+                    // learns it is reachable for SMS (TS 23.540 5.1.8 step 2); the context
+                    // already exists, so a failure here only leaves the SC its retry timer.
+                    bool told = true;
+                    for (const auto& access : smsf::access_types(requested)) {
+                        if (const auto done = udm->register_smsf(supi, access); !done) {
+                            spdlog::warn("smsf: UDM not told that {} is reachable for SMS: {}",
+                                         supi,
+                                         done.error().detail);
+                            told = false;
+                        }
+                    }
+                    contexts.set_mt_missed(supi, !told);
+                }
+            }
 
             if (created) {
                 sbi_core::http2::Response resp;
@@ -419,15 +525,25 @@ int main() {
     server.add_route(
         "DELETE",
         std::string(kApiRoot) + "/ue-contexts/{supi}",
-        [&contexts, &deactivation_counter](const sbi_core::http2::Request& req) {
+        [&contexts, &activation_gate, &udm, &deactivation_counter](
+            const sbi_core::http2::Request& req) {
             const auto supi = req.path_params.at("supi");
             // Real, disclosed: the YAML documents an optional `If-Match` precondition
             // header on this operation but declares no `412` response for a mismatch
             // -- accepted but not enforced, a real spec gap, not a shortcut (same
             // class as 5G-EIR's own disclosed structural gaps, ADR-0187).
+            const auto turn = activation_gate.enter(supi);
+            const auto context = contexts.get(supi);
             if (!contexts.remove(supi)) {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "No UE SMS context for supi " + supi, "CONTEXT_NOT_FOUND");
+            }
+            if (udm && context) {
+                // TS 23.502 4.13.3.2: Nudm_UECM_Deregistration for the impacted access types. The
+                // context is gone either way, so a UDM failure is logged, not returned.
+                for (const auto& access : smsf::access_types(*context)) {
+                    udm->deregister_smsf(supi, access);
+                }
             }
             deactivation_counter->Add(1);
             sbi_core::http2::Response resp;
@@ -493,8 +609,11 @@ int main() {
             // ADR-0486: TS 24.011 CP/RP and TS 23.040 TPDU handling (sms_procedures.hpp).
             const std::vector<std::uint8_t> payload(payload_part->body.begin(),
                                                     payload_part->body.end());
+            // ADR-0845, TS 23.502 4.13.3.3 steps 3-5: the subscription decides an MO SMS.
+            auto policy = mo_sms_policy;
+            policy.refuse_mo_rp_cause = contexts.authorization(supi).mo_refusal_rp_cause;
             auto outcome =
-                smsf::process_uplink_sms(payload, mo_sms_policy, std::chrono::system_clock::now());
+                smsf::process_uplink_sms(payload, policy, std::chrono::system_clock::now());
             if (!outcome) {
                 return sbi_core::http2::problem_response(400,
                                                          "Invalid Service Request",
@@ -604,9 +723,15 @@ int main() {
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/ue-contexts/{supi}/send-mt-sms",
-        [&contexts, &send_mt_sms_counter, &mt_transactions, &n1n2_sender, &li_poi](
-            const sbi_core::http2::Request& req) {
+        [&contexts,
+         &activation_gate,
+         &send_mt_sms_counter,
+         &mt_transactions,
+         &n1n2_sender,
+         &li_poi](const sbi_core::http2::Request& req) {
             const auto supi = req.path_params.at("supi");
+            // ADR-0845: the UDM's alert can bring this request before the activation is complete.
+            activation_gate.wait_idle(supi, kActivationWait);
             const auto ue_context = contexts.get(supi);
             if (!ue_context.has_value()) {
                 return problem_with_cause(
@@ -658,6 +783,13 @@ int main() {
                     400, "Invalid Service Request", request.error(), "SMS_PAYLOAD_ERROR");
             }
             send_mt_sms_counter->Add(1);
+            // ADR-0845, TS 23.502 4.13.3.6: the SMS management subscription data check.
+            if (!contexts.authorization(supi).mt_allowed) {
+                return problem_with_cause(403,
+                                          "Forbidden",
+                                          "the subscription of " + supi + " allows no MT SMS",
+                                          "SERVICE_NOT_ALLOWED");
+            }
 
             const auto ids = li_identities(supi, *ue_context, std::nullopt, std::nullopt);
             // TS 33.128 6.2.5.3: an SMSMessage whenever delivery to a target UE was attempted,
@@ -672,6 +804,7 @@ int main() {
             // a 504 ProblemDetails WITHOUT a cause -- disclosed, never an invented cause value.
             const auto not_delivered = [&](const std::string& why) {
                 spdlog::warn("smsf: MT SMS for {} not delivered: {}", supi, why);
+                contexts.set_mt_missed(supi, true);
                 report_failed_attempt();
                 return sbi_core::http2::problem_response(504,
                                                          "MT SMS not delivered",

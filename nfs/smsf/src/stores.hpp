@@ -2,11 +2,16 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+
+#include "sms_subscription.hpp"
 
 // Private to nfs/smsf -- not shared with any other NF, per CLAUDE.md's "no NF includes another
 // NF's private headers" rule. In-memory only, no persistence across restarts -- same disclosed
@@ -32,13 +37,52 @@ public:
     std::optional<nlohmann::json> patch(const std::string& supi, const nlohmann::json& patch_ops);
     bool remove(const std::string& supi);
 
+    // ADR-0845: what the user's SMS Management Subscription data allows, kept with the context
+    // (TS 23.502 4.13.3.1 step 7c). A context without one allows everything.
+    void set_authorization(const std::string& supi, SmsAuthorization authorization);
+    SmsAuthorization authorization(const std::string& supi);
+    // ADR-0845: an MT SMS for this UE failed since its last registration at the UDM.
+    void set_mt_missed(const std::string& supi, bool missed);
+    bool mt_missed(const std::string& supi);
+
 private:
     struct Entry {
         nlohmann::json context;
         std::uint64_t version = 1;
+        SmsAuthorization authorization;
+        bool mt_missed = false;
     };
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> contexts_;
+};
+
+// ADR-0845: one Activate / Deactivate at a time per user, since each spans several UDM calls. An
+// MT SMS waits for the one in progress: the UDM alerts the SMS-GMSC as soon as the SMSF registers
+// (TS 23.540 5.1.8), which is before the UE SMS context exists.
+class ActivationGate {
+public:
+    class Pass {
+    public:
+        Pass(ActivationGate& gate, std::string supi) : gate_(gate), supi_(std::move(supi)) {}
+        ~Pass() { gate_.leave(supi_); }
+        Pass(const Pass&) = delete;
+        Pass& operator=(const Pass&) = delete;
+
+    private:
+        ActivationGate& gate_;
+        std::string supi_;
+    };
+
+    // Waits for the user's turn; the turn ends with the Pass.
+    [[nodiscard]] Pass enter(const std::string& supi);
+    // Waits until no Activate / Deactivate is in progress for the user, at most `limit`.
+    void wait_idle(const std::string& supi, std::chrono::milliseconds limit);
+
+private:
+    void leave(const std::string& supi);
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::unordered_set<std::string> busy_;
 };
 
 } // namespace smsf

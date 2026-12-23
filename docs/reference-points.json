@@ -371,19 +371,16 @@
    "between": "SMSF ↔ UDM",
    "protocol": "Nudm_UECM / SDM",
    "spec": "TS 29.503",
-   "state": "one side",
-   "note": "the UDM serves it; the SMSF never calls it",
-   "planned_step": "5 (SMS)",
+   "state": "built",
+   "note": "no Nudm_SDM_Subscribe: the UDM sends no notification when subscription data changes",
    "evidence": [
     {
      "in": "nfs/udm/src",
      "pattern": "/nudm-uecm/v1"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/smsf/src",
-     "pattern": "\"/?nudm-"
+     "pattern": "/nudm-uecm/v1/"
     }
    ]
   },

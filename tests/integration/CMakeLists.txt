@@ -513,6 +513,19 @@ target_compile_definitions(smsf_mo_iwmsc_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(smsf_mo_iwmsc_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0845: the real smsf's registration at the UDM and its SMS subscription check, against an
+# in-process stand-in UDM (and a real nrf for the tokens).
+add_executable(smsf_udm_registration_integration_tests test_smsf_udm_registration.cpp)
+target_link_libraries(smsf_udm_registration_integration_tests PRIVATE
+    sms_core sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+add_dependencies(smsf_udm_registration_integration_tests nrf smsf)
+target_compile_definitions(smsf_udm_registration_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMSF_PATH="$<TARGET_FILE:smsf>"
+    SMSF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsf.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(smsf_udm_registration_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0844: SMS phone to phone through the real nrf, udr, udm, smsf and smsc, with an AMF stand-in;
 # the SMSC's own PostgreSQL (SMSC_DATABASE_URL, CI's postgres-smsc) or the suite skips.
 add_executable(smsc_e2e_integration_tests test_smsc_e2e.cpp)

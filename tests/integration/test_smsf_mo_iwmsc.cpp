@@ -244,6 +244,7 @@ std::string write_config(unsigned short amf_port) {
     std::ifstream in(SMSF_CONFIG_TEMPLATE);
     json cfg = json::parse(in);
     cfg["amf_base_url"] = "https://127.0.0.1:" + std::to_string(amf_port);
+    cfg["udm_registration_enabled"] = false; // no UDM here (ADR-0845)
     cfg["li_poi"]["enabled"] = false;
     const std::string path = std::string(::testing::TempDir()) + "smsf_mo_iwmsc.json";
     std::ofstream(path) << cfg.dump(2);
