@@ -185,6 +185,12 @@ std::string valkey_url() {
     return url != nullptr ? url : "tcp://127.0.0.1:6379";
 }
 
+// Its port: CI's Valkey is not on 6379.
+unsigned short valkey_port() {
+    const auto url = valkey_url(); // tcp://host:port
+    return static_cast<unsigned short>(std::stoi(url.substr(url.rfind(':') + 1)));
+}
+
 nf_config::RedisRouter router(const std::string& url) {
     return nf_config::RedisRouter(std::make_shared<sw::redis::Redis>(url));
 }
@@ -243,7 +249,12 @@ TEST(ValkeyState, WhatValkeyMissedIsWrittenWhenItIsBack) {
                 }
                 auto a = std::make_shared<tcp::socket>(std::move(in));
                 auto b = std::make_shared<tcp::socket>(ioc);
-                b->connect({asio::ip::address_v4::loopback(), 6379});
+                boost::system::error_code refused;
+                b->connect({asio::ip::address_v4::loopback(), valkey_port()}, refused);
+                if (refused) { // the caller sees a closed connection
+                    accept();
+                    return;
+                }
                 pump(a, b);
                 pump(b, a);
                 accept();
