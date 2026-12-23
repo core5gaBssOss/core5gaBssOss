@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 32 |
-| ⚠️ One side only | 17 |
+| ✅ Both sides built | 33 |
+| ⚠️ One side only | 16 |
 | 🕒 Already in Pipeline | 35 |
 | Total | 84 |
 
@@ -35,7 +35,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | 🕒 Already in Pipeline | 5G LAN | 8 (the remaining reference points) |
 | N20 | AMF ↔ SMSF | Nsmsf_SMService / Namf_MT | TS 29.540 / 29.518 | ✅ Both sides built |  |  |
 | N21 | SMSF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | no Nudm_SDM_Subscribe: the UDM sends no notification when subscription data changes |  |
-| N22 | AMF ↔ NSSF | Nnssf_NSSelection | TS 29.531 | ⚠️ One side only | the NSSF serves it; the AMF uses a configured slice | 7 (missing callers) |
+| N22 | AMF ↔ NSSF | Nnssf_NSSelection | TS 29.531 | ✅ Both sides built | the AMF asks for the NRF of a session's slice when smf_selection is nrf; not yet at registration |  |
 | N23 | PCF ↔ NWDAF | Nnwdaf_AnalyticsInfo | TS 29.520 | ⚠️ One side only | the NWDAF serves it; the PCF never calls it | 8 (the remaining reference points) |
 | N24 | V-PCF ↔ H-PCF | Npcf_UEPolicyControl | TS 29.525 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
 | N26 | AMF ↔ MME | GTPv2-C · EPS interworking | TS 29.274 | 🕒 Already in Pipeline | EPC interworking, ADR-0550 | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-32 of the 32 built points are ready.
+33 of the 33 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -113,12 +113,13 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N5 | PCF: `media_component_policies`; NEF: `pcf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
 | N6 | UPF: `n6` | ✅ Ready |  |
 | N7 | SMF: `pcf_base_url`; PCF: `dnn_policy_decisions` | ✅ Ready |  |
-| N11 | AMF: `smf_base_url`; SMF: `amf_base_url`, `served_slices`, `ue_ipv4_pools`, `pcscf` | ✅ Ready |  |
+| N11 | AMF: `smf_base_url`, `smf_selection`; SMF: `amf_base_url`, `served_slices`, `ue_ipv4_pools`, `pcscf` | ✅ Ready |  |
 | N12 | AMF: `ausf_base_url`; AUSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N13 | AUSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N15 | AMF: `pcf_base_url`; PCF: `ue_policy_plmn` | ✅ Ready |  |
 | N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |
 | N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N22 | AMF: `nssf_base_url`, `smf_selection`; NSSF: `network_slices` | ✅ Ready |  |
 | N28 | CHF: `policy_counters`; PCF: `chf_base_url`, `policy_counter_actions` | ✅ Ready |  |
 | N30 | NEF: `pcf_base_url`; PCF: `media_component_policies` | ✅ Ready |  |
 | N32 | SEPP: `n32_port`, `peers`, `trust_anchors`, `security_capabilities`, `protection_policy`, `allowed_purposes`, `handshake_retry_seconds` | ✅ Ready |  |

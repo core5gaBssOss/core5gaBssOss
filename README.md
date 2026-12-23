@@ -279,8 +279,8 @@ sides built" means that both ends have code, not that every procedure is covered
 <!-- reference-points:begin -->
 | State | Count | Reference points |
 |---|---|---|
-| ✅ Both sides built | 32 of 84 | N1, N2, N3, N4, N5, N6, N7, N11, N12, N13, N15, N20, N21, N28, N30, N32, N33, N35, N36, N37, N40, N46, N52, N61, N63, N70, N80, N81, N84, N85, N86, N87 |
-| ⚠️ One side only | 17 of 84 | N8, N10, N14, N17, N18, N22, N23, N29, N34, N41, N42, N44, N45, N51, N62, N82, N96 |
+| ✅ Both sides built | 33 of 84 | N1, N2, N3, N4, N5, N6, N7, N11, N12, N13, N15, N20, N21, N22, N28, N30, N32, N33, N35, N36, N37, N40, N46, N52, N61, N63, N70, N80, N81, N84, N85, N86, N87 |
+| ⚠️ One side only | 16 of 84 | N8, N10, N14, N17, N18, N23, N29, N34, N41, N42, N44, N45, N51, N62, N82, N96 |
 | 🕒 Already in Pipeline | 35 of 84 | N9, N16, N16a, N19, N24, N26, N27, N31, N38, N43, N47, N48, N49, N50, N55, N56, N57, N58, N59, N60, N65, N66, N67, N68, N71, N72, N83, N88, N88a, N89, N91, N92, N97, N99, N100 |
 <!-- reference-points:end -->
 
