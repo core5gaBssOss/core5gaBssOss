@@ -310,6 +310,29 @@ TEST(UdrOamProvisioningIntegration, OnlyProvisioningIdentityWritesAndNudrReadsIt
     const json sms_data = get_json(other_nf, ue + "/99970/provisioned-data/sms-data", token);
     EXPECT_EQ(sms_data["smsSubscribed"], true);
 
+    // ADR-0852: an SMS to the number finds the subscriber, also after the number changes or moves.
+    const auto leads_to = [&](const std::string& number) {
+        const auto r =
+            get_json(other_nf, "/subscription-data/msisdn-" + number + "/identity-data", token);
+        return r.is_object() && r.contains("supiList") ? r.at("supiList") : json();
+    };
+    EXPECT_EQ(leads_to("9997000099"), json::array({kSupi}));
+    EXPECT_EQ(get_json(other_nf, ue + "/identity-data", token).at("gpsiList"),
+              json::array({"msisdn-9997000099"}));
+    auto changed = spec();
+    changed.msisdn = "9997000097";
+    ASSERT_TRUE(adapter.provision(changed).has_value());
+    EXPECT_EQ(leads_to("9997000097"), json::array({kSupi}));
+    EXPECT_TRUE(leads_to("9997000099").is_null()) << "the old number still finds the subscriber";
+    auto other = spec();
+    other.supi = "imsi-999700000009996";
+    other.msisdn = "9997000097";
+    ASSERT_TRUE(adapter.provision(other).has_value());
+    EXPECT_EQ(leads_to("9997000097"), json::array({other.supi}));
+    ASSERT_TRUE(adapter.provision(spec()).has_value());
+    EXPECT_EQ(leads_to("9997000097"), json::array({other.supi}))
+        << "giving up a number took it from its new subscriber";
+
     const json auth =
         get_json(other_nf, ue + "/authentication-data/authentication-subscription", token);
     EXPECT_EQ(auth["authenticationMethod"], "5G_AKA");
