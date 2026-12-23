@@ -121,7 +121,7 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls,
             std::chrono::milliseconds(50));
         ASSERT_TRUE(reachable) << "NF never became reachable: " << url;
     }
-    ASSERT_TRUE(nf_test::wait_nf_registered("AMF")) << "the AMF never registered at the NRF";
+    ASSERT_TRUE(nf_test::wait_amf_registered()) << "the AMF never registered at the NRF";
 }
 
 struct RegisteredUe {

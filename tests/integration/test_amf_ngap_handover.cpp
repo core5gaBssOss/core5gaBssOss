@@ -130,7 +130,7 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls,
                                   "would stall with no reply rather than fail: "
                                << url;
     }
-    ASSERT_TRUE(nf_test::wait_nf_registered("AMF")) << "the AMF never registered at the NRF";
+    ASSERT_TRUE(nf_test::wait_amf_registered()) << "the AMF never registered at the NRF";
 }
 
 // The whole registration procedure, from RegistrationRequest to the RegistrationAccept AMF sends

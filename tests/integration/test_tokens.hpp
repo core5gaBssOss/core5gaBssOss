@@ -18,8 +18,6 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/oauth2_client.hpp"
 
-#include <nlohmann/json.hpp>
-
 #include <chrono>
 #include <map>
 #include <memory>
@@ -85,21 +83,19 @@ send_token_request(const sbi_core::http2::ClientRequest& req) {
 }
 
 // ADR-0499: until an NF's own NFRegister lands the NRF refuses its token requests, so a UE driven
-// through an AMF that already listens on N2 can still fail at the first SBI call. True once the NRF
-// has a registered instance of `nf_type`.
-inline bool wait_nf_registered(const std::string& nf_type) {
-    register_test_af();
+// through an AMF that already listens on N2 can still fail at the first SBI call. True once an AMF
+// is registered: only then does the NRF issue a token for the AMF's service.
+inline bool wait_amf_registered() {
     sbi_core::http2::ClientRequest req;
-    req.method = "GET";
-    req.url = std::string(kTestNrfBase) + "/nnrf-disc/v1/nf-instances?target-nf-type=" + nf_type +
-              "&requester-nf-type=AF";
+    req.method = "POST";
+    req.url = std::string(kTestNrfBase) + "/oauth2/token";
+    req.headers.emplace("content-type", "application/x-www-form-urlencoded");
+    req.body = "grant_type=client_credentials&nfInstanceId=" + std::string(kTestAfInstanceId) +
+               "&scope=namf-comm&targetNfType=AMF";
     return wait_until_ready(
         [&] {
-            const auto resp = test_af_client().send(req);
-            return resp.has_value() && resp->status == 200 &&
-                   !nlohmann::json::parse(resp->body)
-                        .value("nfInstances", nlohmann::json::array())
-                        .empty();
+            const auto resp = send_token_request(req);
+            return resp.has_value() && resp->status == 200;
         },
         std::chrono::seconds(15));
 }

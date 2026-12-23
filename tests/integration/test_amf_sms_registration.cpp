@@ -94,7 +94,7 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls, int max_attempts =
         }
         ASSERT_TRUE(reachable) << "NF never became reachable: " << url;
     }
-    ASSERT_TRUE(nf_test::wait_nf_registered("AMF")) << "the AMF never registered at the NRF";
+    ASSERT_TRUE(nf_test::wait_amf_registered()) << "the AMF never registered at the NRF";
 }
 
 // Registers kTestSupi and returns the deciphered RegistrationAccept (and the UE's keys / AMF id).

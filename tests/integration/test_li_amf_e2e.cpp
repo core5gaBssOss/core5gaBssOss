@@ -231,7 +231,7 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls) {
         ASSERT_TRUE(reachable) << "NF never became reachable: " << url;
     }
     if (std::ranges::find(urls, kAusfProbe) != urls.end()) { // a UE registers through the AMF
-        ASSERT_TRUE(nf_test::wait_nf_registered("AMF")) << "the AMF never registered at the NRF";
+        ASSERT_TRUE(nf_test::wait_amf_registered()) << "the AMF never registered at the NRF";
     }
 }
 
