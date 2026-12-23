@@ -156,6 +156,7 @@ NasEncKey derive_knas_enc(const Kamf& kamf, uint8_t algorithm_identity) {
     const auto out =
         generic_kdf(to_bytes(kamf), 0x69, {{kNasEncAlgorithmDistinguisher}, {algorithm_identity}});
     NasEncKey key{};
+    key.algorithm = algorithm_identity;
     std::copy(out.begin() + 16, out.end(), key.begin()); // rightmost 128 bits
     return key;
 }
@@ -164,6 +165,7 @@ NasIntKey derive_knas_int(const Kamf& kamf, uint8_t algorithm_identity) {
     const auto out =
         generic_kdf(to_bytes(kamf), 0x69, {{kNasIntAlgorithmDistinguisher}, {algorithm_identity}});
     NasIntKey key{};
+    key.algorithm = algorithm_identity;
     std::copy(out.begin() + 16, out.end(), key.begin()); // rightmost 128 bits
     return key;
 }

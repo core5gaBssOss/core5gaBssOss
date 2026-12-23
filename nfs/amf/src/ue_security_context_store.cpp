@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <iterator>
 
+#include "aka_crypto/nas_security.hpp"
+
 namespace amf {
 
 namespace {
@@ -51,6 +53,8 @@ void UeSecurityContextStore::put(std::uint32_t tmsi, const UeSecurityContext& co
         r.hset(key, "uplink_count", std::to_string(context.uplink_count));
         r.hset(key, "downlink_count", std::to_string(context.downlink_count));
         r.hset(key, "ue_sec_cap", to_hex(context.ue_security_capability));
+        r.hset(key, "nea", std::to_string(context.nas_algorithms.ciphering));
+        r.hset(key, "nia", std::to_string(context.nas_algorithms.integrity));
     });
 }
 
@@ -59,9 +63,10 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
     std::vector<sw::redis::OptionalString> values;
     redis_.with_idempotent([&](auto& r) {
         values.clear();
-        r.hmget(key,
-                {"supi", "kamf", "ngksi", "uplink_count", "downlink_count", "ue_sec_cap"},
-                std::back_inserter(values));
+        r.hmget(
+            key,
+            {"supi", "kamf", "ngksi", "uplink_count", "downlink_count", "ue_sec_cap", "nea", "nia"},
+            std::back_inserter(values));
     });
     // sw::redis::Optional<T> is redis-plus-plus's own pre-C++17 Optional (`explicit operator
     // bool()`), not std::optional -- same real API confirmed via compilation this project's own
@@ -81,6 +86,18 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
     context.uplink_count = values[3] ? static_cast<std::uint32_t>(std::stoul(*values[3])) : 0;
     context.downlink_count = values[4] ? static_cast<std::uint32_t>(std::stoul(*values[4])) : 0;
     context.ue_security_capability = values[5] ? from_hex(*values[5]) : std::vector<std::uint8_t>{};
+    const auto nea = values[6] ? std::stoul(*values[6]) : 2;
+    const auto nia = values[7] ? std::stoul(*values[7]) : 2;
+    if (nea > 7 || nia > 7 || !aka_crypto::nas_ciphering_implemented(static_cast<uint8_t>(nea)) ||
+        !aka_crypto::nas_integrity_implemented(static_cast<uint8_t>(nia))) {
+        spdlog::warn("amf: UeSecurityContext for tmsi={:08x} names NAS algorithms this AMF does "
+                     "not have (NEA{}/NIA{}), dropping",
+                     tmsi,
+                     nea,
+                     nia);
+        return std::nullopt;
+    }
+    context.nas_algorithms = {static_cast<std::uint8_t>(nea), static_cast<std::uint8_t>(nia)};
     return context;
 }
 

@@ -20,7 +20,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 7 | NET-03 | P0 | The UPF buffers and starts paging | UPF built, ADR-0863; the run with a phone is open | the first downlink packet wakes an idle phone and arrives once |
 | 8 | OPS-01 | P0 | A clean installation anyone can repeat | Compose and Helm exist | a fresh machine carries traffic; a second person repeats it; upgrade and rollback |
 | 9 | OPS-02 | P0 | Recovery of one site | NRF, AMF and SMF state is in memory | restarts under traffic within agreed limits |
-| 10 | SEC-01 | P0 | 128-NEA1 and 128-NIA1 | 128-NEA2 and 128-NIA2 work; the provider needs the licensed SAGE package (ADR-0479) | known-answer tests and another vendor's phone |
+| 10 | SEC-01 | P0 | 128-NEA1 and 128-NIA1 | built, ADR-0864; checked with the published test sets and a UERANSIM phone | known-answer tests and another vendor's phone |
 | 11 | SEC-02 | P0 | Certificate and token life cycle | mTLS and OAuth2 exist | certificates change under load; a wrong peer is refused |
 | 12 | BSS-05 | P1 | Customer life cycle | activation exists | activate, change, suspend, end: right service and price, also when repeated |
 | 13 | SLI-01 | P1 | AMF and SMF use the NSSF | open, confirmed (no caller) | two slices reach their SMF; refusals carry the right cause |
@@ -42,15 +42,14 @@ The billing rows 2 to 5 come before traffic because they need no second host and
 later. Priorities are those of the review.
 
 **Release (user, 2026-12-23).** v0.4.0 waits for the whole list except SEC-01, which is
-exempt and goes into its release notes as a known gap: TS 33.501 requires 128-NEA1 and 128-NIA1. It is not tagged before.
+exempt. It is not tagged before. Later that day the user asked for SEC-01 too; it is built (ADR-0864).
 
 **Settled by the user (2026-12-23).** Open-source software (Open5GS, free5GC, UERANSIM) counts as the other
 vendor's peer. After a restart or failure the service is back within 60 seconds (OPS-02, SEC-02).
 
-**Needs from outside.** NET-01 needs a second host. SEC-01 needs a licence for the algorithm: the ETSI
+**Needs from outside.** NET-01 needs a second host. SEC-01 needs a decision on the licence of the algorithm by whoever uses it: the ETSI
 algorithms page asks for a signed Restricted Usage Undertaking and an administrative fee, through the GSMA.
-free5GC's `nas` module (Apache-2.0) contains an implementation, but its copyright licence is not that
-undertaking, so it is not taken over (ADR-0479).
+ADR-0864 follows free5GC's `nas` module (Apache-2.0); its copyright licence is not that undertaking.
 
 **Rejected alternatives.** Closing a gap when its code is merged: the review found several that were coded but
 never shown to work. Building all at once: one subsystem at a time (CLAUDE.md).

@@ -1,5 +1,8 @@
 # snow3g -- SAGE bring-your-own-package framework (ADR-0479)
 
+**Since ADR-0864 (2026-12-23) SNOW 3G is built in `libs/aka-crypto` and the AMF uses it; the framework below is not
+needed for it.**
+
 This directory holds **no SNOW 3G code and no SAGE material**. The licence-restricted ETSI SAGE
 package must be supplied by the operator; see `docs/sources.md` (why) and `docs/framework-design.md`
 (the plan).

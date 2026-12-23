@@ -13,7 +13,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
 |---|---|---|---|---|---|---|
-| N1 | UE ↔ AMF | NAS · 5GMM / 5GSM | TS 24.501 | ✅ Both sides built | SNOW 3G ciphering is missing |  |
+| N1 | UE ↔ AMF | NAS · 5GMM / 5GSM | TS 24.501 | ✅ Both sides built | 128-NEA1/NIA1 (SNOW 3G) and 128-NEA2/NIA2; ZUC (optional) is not built |  |
 | N2 | (R)AN ↔ AMF | NGAP / SCTP | TS 38.413 / 38.412 | ✅ Both sides built | the messages the AMF handles are listed in their ADRs |  |
 | N3 | (R)AN ↔ UPF | GTP-U / UDP | TS 29.281 | ✅ Both sides built | run with a simulated gNB (UERANSIM) |  |
 | N4 | SMF ↔ UPF | PFCP / UDP | TS 29.244 | ✅ Both sides built |  |  |

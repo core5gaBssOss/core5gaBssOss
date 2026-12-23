@@ -11,7 +11,7 @@
    "protocol": "NAS · 5GMM / 5GSM",
    "spec": "TS 24.501",
    "state": "built",
-   "note": "SNOW 3G ciphering is missing",
+   "note": "128-NEA1/NIA1 (SNOW 3G) and 128-NEA2/NIA2; ZUC (optional) is not built",
    "evidence": [
     {
      "in": "nfs/amf/src/nas_codec.cpp",

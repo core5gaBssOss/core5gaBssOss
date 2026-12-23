@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "aka_crypto/kdf.hpp"
+
 // ADR-0265: the UE side of NAS, for tests -- enough of TS 24.501 to get a real UE through
 // authentication against this project's real AMF/AUSF/UDM/UDR chain.
 //
@@ -38,8 +40,12 @@ struct AuthChallenge {
 // a UE Security Capability IE. TS 24.501 §8.2.6.
 // ADR-0486: sms_requested adds the 5GS update type IE (IEI 0x53, TS 24.501 §9.11.3.9A) with the
 // "SMS over NAS supported" bit set.
-std::vector<std::uint8_t> build_registration_request(const std::string& supi,
-                                                     bool sms_requested = false);
+// `ue_security_capability` (TS 24.501 §9.11.3.54): octet 3 the 5G-EA bitmap, octet 4 the 5G-IA one;
+// the default is algorithms 0, 1 and 2 of both.
+std::vector<std::uint8_t>
+build_registration_request(const std::string& supi,
+                           bool sms_requested = false,
+                           const std::vector<std::uint8_t>& ue_security_capability = {0xE0, 0xE0});
 
 // Pulls RAND and AUTN out of a plain AuthenticationRequest (TS 24.501 §8.2.1). std::nullopt if the
 // PDU is not one.
@@ -66,16 +72,26 @@ build_authentication_response(const std::array<std::uint8_t, 16>& res_star);
 // proof both sides derived the same key material -- which is what makes SecurityModeComplete a
 // real assertion rather than a formatting exercise.
 struct NasKeys {
-    std::array<std::uint8_t, 16> knas_int{};
-    std::array<std::uint8_t, 16> knas_enc{};
+    aka_crypto::NasIntKey knas_int{};
+    aka_crypto::NasEncKey knas_enc{};
     // ADR-0665: kept so a test can derive KgNB (TS 33.501 A.9) on the UE side and compare it with
     // the Security Key of the AMF's InitialContextSetupRequest.
     std::array<std::uint8_t, 32> kamf{};
 };
 
+// `ciphering`/`integrity`: the algorithm identities the SecurityModeCommand selected (ADR-0864).
 NasKeys derive_nas_keys(const AuthChallenge& challenge,
                         const std::string& supi,
-                        const std::string& serving_network_name);
+                        const std::string& serving_network_name,
+                        std::uint8_t ciphering = 2,
+                        std::uint8_t integrity = 2);
+
+// ADR-0864, TS 24.501 §5.4.2.3: what a UE checks before it accepts a SECURITY MODE COMMAND: the MAC
+// (NAS COUNT 0, with the new keys) and that the replayed UE security capabilities are the ones it
+// sent.
+bool security_mode_command_is_valid(const NasKeys& keys,
+                                    const std::vector<std::uint8_t>& nas_pdu,
+                                    const std::vector<std::uint8_t>& ue_security_capability);
 
 // SecurityModeComplete, integrity protected AND ciphered with the new security context
 // (TS 24.501 §8.2.26, security header type 0x04). `uplink_count` is 0 for this first secured

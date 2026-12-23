@@ -1,6 +1,6 @@
 ## ADR-0480: AMF NAS algorithm selection core (TS 33.501 6.7.1.1), pure function, not yet wired
 
-**Date:** 2026-10-10. **Status:** Proposed (core built and unit-tested; registration path NOT yet wired).
+**Date:** 2026-10-10. **Status:** Proposed (core built and unit-tested; registration path NOT yet wired; wired by ADR-0864, 2026-12-23).
 
 **Context.** The AMF hardcodes 128-NEA2/128-NIA2 in the Security Mode Command (`nas_codec.cpp`) and in key
 derivation (`kNea2AlgorithmIdentity`/`kNia2AlgorithmIdentity`). TS 33.501 6.7.1.1 requires operator-configured,

@@ -106,8 +106,15 @@ using Kausf = std::array<uint8_t, 32>;
 using Kseaf = std::array<uint8_t, 32>;
 using Kamf = std::array<uint8_t, 32>;
 using Abba = std::array<uint8_t, 2>;
-using NasEncKey = std::array<uint8_t, 16>;
-using NasIntKey = std::array<uint8_t, 16>;
+// TS 33.501 Annex A.8 derives a NAS key FOR one algorithm (its identity is an input), so the key
+// carries that identity: a key can then never be used with another algorithm (ADR-0864). The two
+// are separate types, so they cannot be swapped either.
+struct NasEncKey : std::array<uint8_t, 16> {
+    uint8_t algorithm = 2; // TS 33.501 5.11.1.1: 0 = NEA0, 1 = 128-NEA1, 2 = 128-NEA2
+};
+struct NasIntKey : std::array<uint8_t, 16> {
+    uint8_t algorithm = 2; // TS 33.501 5.11.1.2: 1 = 128-NIA1, 2 = 128-NIA2
+};
 using ResStar = std::array<uint8_t, 16>;
 using HxresStar = std::array<uint8_t, 16>;
 using CkPrime = std::array<uint8_t, 16>;
@@ -159,16 +166,15 @@ Kamf derive_kamf(const Kseaf& kseaf, const std::string& supi, const Abba& abba);
 constexpr uint8_t kNasEncAlgorithmDistinguisher = 0x01;
 constexpr uint8_t kNasIntAlgorithmDistinguisher = 0x02;
 
-// TS 33.401 Annex B (referenced by TS 33.501 for the 5G algorithm set) algorithm identity values
-// for 128-NEA2/128-NIA2 (AES-based) -- the only algorithm pair this project implements (see
-// aka_crypto/nas_security.hpp), matching this project's fixed algorithm selection.
+// Algorithm identity values, TS 33.501 5.11.1.1 and 5.11.1.2: 1 = SNOW 3G based, 2 = AES based.
+constexpr uint8_t kNea0AlgorithmIdentity = 0x00;
+constexpr uint8_t kNea1AlgorithmIdentity = 0x01;
+constexpr uint8_t kNia1AlgorithmIdentity = 0x01;
 constexpr uint8_t kNea2AlgorithmIdentity = 0x02;
 constexpr uint8_t kNia2AlgorithmIdentity = 0x02;
 
-// algorithm_identity: the P1 parameter -- this project always passes kNea2AlgorithmIdentity /
-// kNia2AlgorithmIdentity (its only implemented algorithm pair), but the parameter is kept
-// explicit rather than hardcoded inside the function so a future algorithm addition doesn't need
-// a second near-identical function.
+// algorithm_identity: the P1 parameter, the algorithm selected for this UE; also recorded in the
+// returned key.
 NasEncKey derive_knas_enc(const Kamf& kamf, uint8_t algorithm_identity);
 NasIntKey derive_knas_int(const Kamf& kamf, uint8_t algorithm_identity);
 

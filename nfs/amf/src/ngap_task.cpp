@@ -340,6 +340,8 @@ struct UeAuthState {
     // replayed verbatim in Stage 4's SecurityModeCommand -- see
     // amf::nas::RegistrationRequestInfo::ue_security_capability's own comment for why.
     std::vector<std::uint8_t> ue_security_capability;
+    // ADR-0864: chosen at initial registration from the operator's lists.
+    amf::NasAlgorithms nas_algorithms{.ciphering = 2, .integrity = 2};
     // ADR-0486: the RegistrationRequest's 5GS update type "SMS requested" bit, and whether the SMSF
     // confirmed Nsmsf_SMService_Activate (TS 23.502 §4.13.3.1 steps 5-9) so RegistrationAccept
     // may carry "SMS over NAS allowed".
@@ -1157,10 +1159,8 @@ void handle_service_request(const PeerEndpoints& peers,
         return;
     }
 
-    const auto knas_int =
-        aka_crypto::derive_knas_int(ctx->kamf, aka_crypto::kNia2AlgorithmIdentity);
-    const auto knas_enc =
-        aka_crypto::derive_knas_enc(ctx->kamf, aka_crypto::kNea2AlgorithmIdentity);
+    const auto knas_int = aka_crypto::derive_knas_int(ctx->kamf, ctx->nas_algorithms.integrity);
+    const auto knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, ctx->nas_algorithms.ciphering);
     const auto uplink_count = ue_security_contexts.next_uplink_count(*tmsi);
     const auto info =
         amf::nas::decode_service_request(knas_int, knas_enc, uplink_count, nas_pdu_bytes);
@@ -1197,6 +1197,7 @@ void handle_service_request(const PeerEndpoints& peers,
     auth_state.knas_int = knas_int;
     auth_state.knas_enc = knas_enc;
     auth_state.kamf = ctx->kamf;
+    auth_state.nas_algorithms = ctx->nas_algorithms;
     auth_state.ue_security_capability = ctx->ue_security_capability;
 
     // ADR-0754: a UE context the gNB has not released yet still counts its downlink messages in
@@ -1353,10 +1354,8 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         reject("no security context for this 5G-GUTI (unknown UE, or the AMF restarted)");
         return;
     }
-    const auto knas_int =
-        aka_crypto::derive_knas_int(ctx->kamf, aka_crypto::kNia2AlgorithmIdentity);
-    const auto knas_enc =
-        aka_crypto::derive_knas_enc(ctx->kamf, aka_crypto::kNea2AlgorithmIdentity);
+    const auto knas_int = aka_crypto::derive_knas_int(ctx->kamf, ctx->nas_algorithms.integrity);
+    const auto knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, ctx->nas_algorithms.ciphering);
     const auto uplink_count = ue_security_contexts.next_uplink_count(peek.tmsi);
     const auto info =
         amf::nas::decode_guti_registration_request(knas_int, knas_enc, uplink_count, nas_pdu_bytes);
@@ -1451,6 +1450,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     auth_state.knas_int = knas_int;
     auth_state.knas_enc = knas_enc;
     auth_state.kamf = ctx->kamf;
+    auth_state.nas_algorithms = ctx->nas_algorithms;
     auth_state.ue_security_capability = ctx->ue_security_capability;
     auth_state.previous_tmsi = peek.tmsi;
     auth_state.tmsi = new_tmsi;
@@ -1907,8 +1907,8 @@ void handle_path_switch_request(ngap_core::SctpSocket& assoc,
         entry.socket = &assoc;
         entry.amf_ue_id = static_cast<std::uint32_t>(source_amf_ue_id_value);
         entry.ran_ue_id = static_cast<std::uint32_t>(new_ran_ue_id_value);
-        entry.knas_int = aka_crypto::derive_knas_int(ctx->kamf, aka_crypto::kNia2AlgorithmIdentity);
-        entry.knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, aka_crypto::kNea2AlgorithmIdentity);
+        entry.knas_int = aka_crypto::derive_knas_int(ctx->kamf, ctx->nas_algorithms.integrity);
+        entry.knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, ctx->nas_algorithms.ciphering);
         entry.next_downlink_count = ctx->downlink_count;
         ue_ngap_registry.register_ue(ctx->supi, entry);
         spdlog::info(
@@ -2052,6 +2052,25 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
     auth_state.sms_requested = reg_info->sms_requested;
     auth_state.supi = reg_info->supi;
 
+    // ADR-0864, TS 33.501 6.7.1.1: the operator's highest-priority algorithms the UE supports too.
+    const auto algorithms =
+        amf::select_nas_algorithms(auth_state.ue_security_capability, peers.nas_algorithm_priority);
+    if (!algorithms.has_value()) {
+        // TS 24.501 5.5.1.2.8: invalid or unacceptable UE security capabilities -> REGISTRATION
+        // REJECT. The clause names no cause; #111 "Protocol error, unspecified" (9.11.3.2).
+        constexpr std::uint8_t kMmCauseProtocolErrorUnspecified = 0x6F;
+        spdlog::warn("amf-ngap: SUPI {} supports none of the allowed NAS algorithms, rejecting the "
+                     "registration",
+                     auth_state.supi);
+        send_downlink_nas_transport(
+            assoc,
+            auth_state.amf_ue_id,
+            auth_state.ran_ue_id,
+            amf::nas::encode_registration_reject_plain(kMmCauseProtocolErrorUnspecified));
+        return;
+    }
+    auth_state.nas_algorithms = *algorithms;
+
     initiate_5g_aka_authentication(peers, assoc, ausf_client, ausf_oauth, auth_state, std::nullopt);
 }
 
@@ -2182,19 +2201,22 @@ void handle_uplink_nas_transport(const PeerEndpoints& peers,
     spdlog::info("amf-ngap: authentication SUCCESSFUL for SUPI {}, KAMF derived", auth_state.supi);
     auth_state.kamf = kamf;
 
-    // Stage 4: activate NAS security. KNASenc/KNASint (TS 33.501 Annex A.8) for this project's
-    // only implemented algorithm pair, 128-NEA2/128-NIA2 -- see aka_crypto/nas_security.hpp.
-    auth_state.knas_int = aka_crypto::derive_knas_int(kamf, aka_crypto::kNia2AlgorithmIdentity);
-    auth_state.knas_enc = aka_crypto::derive_knas_enc(kamf, aka_crypto::kNea2AlgorithmIdentity);
+    // Stage 4: activate NAS security. KNASenc/KNASint (TS 33.501 Annex A.8) for the algorithms
+    // selected at registration (ADR-0864).
+    auth_state.knas_int = aka_crypto::derive_knas_int(kamf, auth_state.nas_algorithms.integrity);
+    auth_state.knas_enc = aka_crypto::derive_knas_enc(kamf, auth_state.nas_algorithms.ciphering);
 
     const auto smc_nas = amf::nas::encode_security_mode_command(*auth_state.knas_int,
+                                                                *auth_state.knas_enc,
                                                                 auth_state.ue_security_capability,
                                                                 /*downlink_count=*/0);
     send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, smc_nas);
     auth_state.phase = UeAuthState::Phase::AwaitingSecurityModeComplete;
-    spdlog::info("amf-ngap: sent DownlinkNASTransport with SecurityModeCommand ({} bytes), "
-                 "AMF-UE-NGAP-ID={}",
+    spdlog::info("amf-ngap: sent DownlinkNASTransport with SecurityModeCommand ({} bytes, "
+                 "NEA{}/NIA{}), AMF-UE-NGAP-ID={}",
                  smc_nas.size(),
+                 auth_state.nas_algorithms.ciphering,
+                 auth_state.nas_algorithms.integrity,
                  auth_state.amf_ue_id);
 }
 
@@ -2589,6 +2611,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     ctx.uplink_count = 1;
     ctx.downlink_count = 2;
     ctx.ue_security_capability = auth_state.ue_security_capability;
+    ctx.nas_algorithms = auth_state.nas_algorithms;
     ue_security_contexts.put(tmsi, ctx);
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0090): real cross-association

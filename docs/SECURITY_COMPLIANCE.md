@@ -90,6 +90,9 @@ always does.
 
 ### F2. Mandatory NAS algorithms missing -- TS 33.501 §5.5.1 / §5.5.2
 
+**Closed 2026-12-23 (ADR-0864):** NEA0, 128-NEA1/NIA1 and 128-NEA2/NIA2 are built and chosen per UE from the
+operator's lists. The ETSI/GSMA undertaking for the algorithm is not settled. What follows is the finding as it was.
+
 The AMF **shall** support NEA0, 128-NEA1, 128-NEA2 for ciphering and NIA0, 128-NIA1, 128-NIA2 for
 integrity. 128-NEA3/NIA3 (ZUC) are "may".
 

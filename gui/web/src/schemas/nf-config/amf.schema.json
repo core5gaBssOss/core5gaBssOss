@@ -143,6 +143,31 @@
       "additionalProperties": false,
       "required": [],
       "properties": {
+        "ciphering_priority": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "NEA0",
+              "128-NEA1",
+              "128-NEA2"
+            ]
+          }
+        },
+        "integrity_priority": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "128-NIA1",
+              "128-NIA2"
+            ]
+          }
+        },
         "alg_providers": {
           "type": "array",
           "items": {

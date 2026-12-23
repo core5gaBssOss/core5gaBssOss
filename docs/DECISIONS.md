@@ -752,6 +752,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0861](decisions/ADR-0861-charging-records-are-kept-on-disk-until-doris-has-them.md) Charging records are kept on disk until Doris has them
 - [0862](decisions/ADR-0862-sms-charging-leaves-no-money-held-when-a-message-is-lost-or.md) SMS charging leaves no money held when a message is lost or an NF dies
 - [0863](decisions/ADR-0863-the-upf-buffers-downlink-packets-for-an-idle-phone-and.md) The UPF buffers downlink packets for an idle phone and tells the SMF
+- [0864](decisions/ADR-0864-128-nea1-and-128-nia1-snow-3g-in-c-and-nas-algorithms.md) 128-NEA1 and 128-NIA1 (SNOW 3G) in C++, and NAS algorithms chosen per UE
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -247,9 +247,8 @@ void run_nrf_lifecycle(const std::stop_token& stop,
 
 // ADR-0479: operator-supplied NAS algorithm providers (e.g. a locally built 128-EEA1/EIA1 library).
 // Fail closed: a provider that fails any loader gate is logged and ignored, never partially used.
-// NOTE: loading is all this does today. NAS algorithm SELECTION in the AMF is still fixed to
-// 128-NEA2/128-NIA2 (nas_codec.cpp, ngap_task.cpp); wiring a loaded provider into selection from
-// the UE security capabilities is a separate, not-yet-approved increment.
+// NOTE: loading is all this does. Since ADR-0864 the AMF runs 128-NEA1/128-NIA1 from aka_crypto; a
+// loaded provider is NOT used for NAS messages.
 static std::vector<std::unique_ptr<nas_alg_provider::Provider>>
 load_nas_alg_providers(const nlohmann::json& config) {
     std::vector<std::unique_ptr<nas_alg_provider::Provider>> out;
@@ -330,6 +329,19 @@ int main() {
     const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die("amf", advertised_ipv4, nrf_base);
     peers.self_base = "https://" + advertised_ipv4 + ":" + std::to_string(port);
     // ADR-0818: off unless the operator has an IMS voice network behind the IMS DNN.
+    if (config.contains("nas_security")) {
+        const auto& nas_security = config.at("nas_security");
+        const auto parsed = amf::parse_nas_algorithm_priority(
+            nas_security.value("ciphering_priority",
+                               std::vector<std::string>{"128-NEA2", "128-NEA1"}),
+            nas_security.value("integrity_priority",
+                               std::vector<std::string>{"128-NIA2", "128-NIA1"}));
+        if (!parsed.has_value()) {
+            spdlog::critical("amf: nas_security.{}", parsed.error());
+            return 1;
+        }
+        peers.nas_algorithm_priority = *parsed;
+    }
     peers.ims_voice_over_ps_3gpp =
         nf_config::optional<bool>(config, "ims_voice_over_ps_3gpp", "AMF_IMS_VOICE_OVER_PS_3GPP")
             .value_or(false);

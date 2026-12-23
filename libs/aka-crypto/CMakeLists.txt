@@ -7,6 +7,7 @@ add_library(aka_crypto STATIC
     src/eap_aka_prime.cpp
     src/hex.cpp
     src/nas_security.cpp
+    src/snow3g.cpp
     src/suci.cpp
     src/aead.cpp
 )

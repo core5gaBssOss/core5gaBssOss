@@ -109,7 +109,7 @@ constexpr std::uint8_t kPayloadContainerTypeN1SmInformation = 0x01;
 constexpr std::uint8_t kPayloadContainerTypeSms = 0x02;
 
 // This project's only NAS access type in scope (single gNB, 3GPP access -- see ADR-0031), used as
-// the fixed BEARER input to 128-NEA2/128-NIA2 (aka_crypto::nea2_apply/nia2_mac). Confirmed against
+// the fixed BEARER input to the NAS algorithms (aka_crypto::nas_cipher/nas_mac). Confirmed against
 // simulators/ransim/vendor/UERANSIM/src/ue/nas/enc.cpp's own `is3gppAccess ? 1 : 2` convention.
 constexpr std::uint8_t kNasBearerId = 1;
 constexpr std::uint8_t kDirectionUplink = 0;
@@ -150,7 +150,7 @@ std::vector<std::uint8_t> encode_secured_downlink(const aka_crypto::NasIntKey& k
                                                   std::uint32_t downlink_count,
                                                   const std::vector<std::uint8_t>& inner_plain) {
     const std::vector<std::uint8_t> wire_inner =
-        ciphered ? aka_crypto::nea2_apply(
+        ciphered ? aka_crypto::nas_cipher(
                        knas_enc, downlink_count, kNasBearerId, kDirectionDownlink, inner_plain)
                  : inner_plain;
 
@@ -169,7 +169,7 @@ std::vector<std::uint8_t> encode_secured_downlink(const aka_crypto::NasIntKey& k
     mac_input.push_back(static_cast<std::uint8_t>(downlink_count & 0xff));
     mac_input.insert(mac_input.end(), wire_inner.begin(), wire_inner.end());
     const auto mac =
-        aka_crypto::nia2_mac(knas_int, downlink_count, kNasBearerId, kDirectionDownlink, mac_input);
+        aka_crypto::nas_mac(knas_int, downlink_count, kNasBearerId, kDirectionDownlink, mac_input);
 
     std::vector<std::uint8_t> out;
     out.push_back(kEpdMobilityManagement);
@@ -219,7 +219,7 @@ std::optional<SecuredUplinkResult> decode_secured_uplink(const aka_crypto::NasIn
     mac_input.push_back(received_sqn);
     mac_input.insert(mac_input.end(), wire_inner.begin(), wire_inner.end());
     const auto expected_mac =
-        aka_crypto::nia2_mac(knas_int, count, kNasBearerId, kDirectionUplink, mac_input);
+        aka_crypto::nas_mac(knas_int, count, kNasBearerId, kDirectionUplink, mac_input);
 
     SecuredUplinkResult result;
     result.uplink_count = count;
@@ -229,7 +229,7 @@ std::optional<SecuredUplinkResult> decode_secured_uplink(const aka_crypto::NasIn
 
     result.plain_inner =
         ciphered
-            ? aka_crypto::nea2_apply(knas_enc, count, kNasBearerId, kDirectionUplink, wire_inner)
+            ? aka_crypto::nas_cipher(knas_enc, count, kNasBearerId, kDirectionUplink, wire_inner)
             : wire_inner;
     return result;
 }
@@ -481,7 +481,7 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
         // TS 24.501 4.4.6: decipher the value part with the NAS COUNT of this message (4.4.3.4)
         // and treat the REGISTRATION REQUEST inside as the message that triggered the procedure.
         out.nas_message_container_present = true;
-        const auto inner = aka_crypto::nea2_apply(knas_enc,
+        const auto inner = aka_crypto::nas_cipher(knas_enc,
                                                   result->uplink_count,
                                                   kNasBearerId,
                                                   kDirectionUplink,
@@ -606,6 +606,7 @@ decode_authentication_outcome(const std::vector<std::uint8_t>& p) {
 
 std::vector<std::uint8_t>
 encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
+                             const aka_crypto::NasEncKey& knas_enc,
                              const std::vector<std::uint8_t>& ue_security_capability,
                              std::uint32_t downlink_count) {
     // Inner plaintext message (TS 24.501 §8.2.25): own header (EPD + SHT=NOT_PROTECTED) then
@@ -620,8 +621,7 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
     inner.push_back(kEpdMobilityManagement);
     inner.push_back(kSecurityHeaderNotProtected);
     inner.push_back(kMessageTypeSecurityModeCommand);
-    inner.push_back(static_cast<std::uint8_t>((aka_crypto::kNea2AlgorithmIdentity << 4) |
-                                              aka_crypto::kNia2AlgorithmIdentity));
+    inner.push_back(static_cast<std::uint8_t>((knas_enc.algorithm << 4) | knas_int.algorithm));
     inner.push_back(0x00); // ngKSI: TSC=native(0), KSI=0
     inner.push_back(static_cast<std::uint8_t>(ue_security_capability.size()));
     inner.insert(inner.end(), ue_security_capability.begin(), ue_security_capability.end());
@@ -629,7 +629,7 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
     // SecurityModeCommand is integrity-protected only, never ciphered (see this function's own
     // declaration comment).
     return encode_secured_downlink(knas_int,
-                                   /*knas_enc unused, not ciphered*/ aka_crypto::NasEncKey{},
+                                   knas_enc,
                                    kShtIntegrityProtectedWithNewSecurityContext,
                                    /*ciphered=*/false,
                                    downlink_count,
@@ -1167,7 +1167,7 @@ std::optional<ServiceRequestInfo> decode_service_request(const aka_crypto::NasIn
         // whose value part is ciphered with this message's NAS COUNT (4.4.3.4). The SERVICE
         // REQUEST inside it is the message that triggered the procedure.
         out.nas_message_container_present = true;
-        const auto inner = aka_crypto::nea2_apply(knas_enc,
+        const auto inner = aka_crypto::nas_cipher(knas_enc,
                                                   result->uplink_count,
                                                   kNasBearerId,
                                                   kDirectionUplink,

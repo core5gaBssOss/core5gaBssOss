@@ -137,7 +137,7 @@ Ordered by how hard each would bite:
    commercial core specifically needs) is still unbuilt, confirmed by grep against `nfs/chf` this
    pass, and so are SMF/UDM/NRF/NEF/NWDAF's. The same review found four further security
    non-conformances that bite less hard but are real (not re-verified in this pass): mandatory
-   SNOW 3G NAS algorithms missing (33.501 §5.5), duplicate JSON keys silently accepted (33.117
+   SNOW 3G NAS algorithms missing (33.501 §5.5; closed by ADR-0864), duplicate JSON keys silently accepted (33.117
    §4.3.6.3 -- an attack surface, verified by experiment), NRF discovery not authorized per producer
    (33.501 §13.3.1.3), and TLS 1.2 unsupported where 33.210 §6.2.1 requires it (an architect's call:
    the non-conformant choice is the more secure one).
