@@ -2410,7 +2410,19 @@ int main() {
     sbi_core::init_tracing("upf");
     sbi_core::init_metrics(metrics_bind_address);
 
-    const std::string upf_instance_id = sbi_core::generate_uuid_v4();
+    // ADR-0851: a fixed ID when the operator sets one: prices can name this UPF (uPFID), and a new
+    // ID at every start would end them.
+    static const std::regex kUuid(
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    const auto configured_id =
+        nf_config::optional<std::string>(config, "nf_instance_id", "UPF_NF_INSTANCE_ID")
+            .value_or("");
+    if (!configured_id.empty() && !std::regex_match(configured_id, kUuid)) {
+        nf_config::fatal(
+            "upf: nf_instance_id must be a UUID, or empty for a new one at each start");
+    }
+    const std::string upf_instance_id =
+        configured_id.empty() ? sbi_core::generate_uuid_v4() : configured_id;
     spdlog::info("upf: starting, nfInstanceId={}", upf_instance_id);
 
     // ADR-0466: what the SMF will send PFCP to. Failing here is deliberate -- a guessed address
