@@ -41,7 +41,8 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 The billing rows 2 to 5 come before traffic because they need no second host and money errors cannot be repaired
 later. Priorities are those of the review.
 
-**Release (user, 2026-12-23).** v0.4.0 waits for the whole list. It is not tagged before.
+**Release (user, 2026-12-23).** v0.4.0 waits for the whole list except SEC-01, which is
+exempt and goes into its release notes as a known gap: TS 33.501 requires 128-NEA1 and 128-NIA1. It is not tagged before.
 
 **Settled by the user (2026-12-23).** Open-source software (Open5GS, free5GC, UERANSIM) counts as the other
 vendor's peer. After a restart or failure the service is back within 60 seconds (OPS-02, SEC-02).
