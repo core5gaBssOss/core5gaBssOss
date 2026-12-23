@@ -630,7 +630,7 @@ load_subscribers(pqxx::work& txn, const std::string& where_sql, const pqxx::para
     std::vector<Subscriber> out;
     std::map<std::string, std::size_t> idx;
     for (auto r : txn.exec("SELECT s.id, s.individual_id, s.account_id, s.charging_mode, "
-                           "s.bill_cycle_day, s.service_preferences::text AS prefs FROM "
+                           "s.bill_cycle_day, s.service_preferences::text AS prefs, s.status FROM "
                            "subscriber_mgmt.subscriber s " +
                                where_sql,
                            params)) {
@@ -641,6 +641,7 @@ load_subscribers(pqxx::work& txn, const std::string& where_sql, const pqxx::para
         v.chargingMode = s(r, "charging_mode");
         v.billCycleDay = r["bill_cycle_day"].as<std::optional<int>>();
         v.servicePreferences = json::parse(r["prefs"].as<std::string>());
+        v.status = s(r, "status");
         idx[*v.id] = out.size();
         out.push_back(std::move(v));
     }
@@ -1062,14 +1063,16 @@ std::optional<Subscriber> SubscriberStore::get_by_supi(const std::string& supi) 
     std::lock_guard<std::mutex> lock(mutex_);
     pqxx::work txn(conn_.live());
     // idx_resource_lookup (resource_type, resource_value) serves this.
-    auto all = load_subscribers(txn,
-                                "WHERE s.id = (SELECT subscriber_id FROM subscriber_mgmt.resource "
-                                "WHERE resource_type = 'SUPI' AND resource_value = $1 AND status = "
-                                "'active')",
-                                pqxx::params{supi});
+    auto all =
+        load_subscribers(txn,
+                         "WHERE s.id = (SELECT subscriber_id FROM subscriber_mgmt.resource "
+                         "WHERE resource_type = 'SUPI' AND resource_value = $1 "
+                         "ORDER BY status = 'active' DESC, valid_to DESC NULLS LAST LIMIT 1)",
+                         pqxx::params{supi});
     if (all.empty()) {
         return std::nullopt;
     }
+    all.front().supi = supi; // only an active one was read
     return std::move(all.front());
 }
 
@@ -1149,6 +1152,7 @@ void to_json(nlohmann::json& j, const Subscriber& v) {
     for (const auto& id : v.productOfferingIds) {
         j["productSubscriptions"].push_back({{"productOfferingId", id}});
     }
+    put_optional(j, "status", v.status);
 }
 
 void from_json(const nlohmann::json& j, Subscriber& v) {

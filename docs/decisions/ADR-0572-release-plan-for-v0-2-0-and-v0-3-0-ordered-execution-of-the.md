@@ -509,3 +509,5 @@ Update 2026-12-23 (user decision): v0.4.0 waits until all gaps of ADR-0860 are c
 Update 2026-12-24: ADR-0874 (installation, upgrade and rollback of the lab, gap OPS-01) goes into v0.4.0; a second person still has to repeat it.
 
 Update 2026-12-24: ADR-0875 (certificates and token keys change without a restart, gap SEC-02) goes into v0.4.0.
+
+Update 2026-12-24: ADR-0876 (orders change, suspend and end a customer, gap BSS-05) goes into v0.4.0.

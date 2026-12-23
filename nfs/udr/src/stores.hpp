@@ -1918,6 +1918,10 @@ public:
     // the UE had no credentials before.
     bool replace_authentication(const std::string& ue_id, const nlohmann::json& auth);
 
+    // ADR-0876: removes what `replace` wrote, the credentials included. The serving PLMNs that had
+    // data; nullopt when nothing of the subscriber was there.
+    std::optional<std::vector<std::string>> remove(const std::string& ue_id);
+
 private:
     std::mutex mutex_;
     nf_config::PgPool& pool_;

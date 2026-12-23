@@ -1467,6 +1467,7 @@ int main() {
             // enforcement, closing this project's long-disclosed "no balance/wallet deduction"
             // gap.
             bool refused = false;
+            bool service_denied = false; // ADR-0876
             bool reserve_failed = false;
             if (body->multipleUnitUsage.has_value()) {
                 std::vector<sbi_gen::MultipleUnitInformation> granted;
@@ -1498,6 +1499,7 @@ int main() {
                         one_time ? chf::event_service_units(usage)
                                  : (single_sms ? std::optional<std::uint64_t>(1) : std::nullopt));
                     refused = refused || charged.balance_refused;
+                    service_denied = service_denied || charged.service_denied;
                     reserve_failed =
                         reserve_failed || (!charged.reserved && !charged.balance_refused);
                     if (charged.reserved && charged.rating.grant.has_value()) {
@@ -1510,6 +1512,9 @@ int main() {
                         info.volumeQuotaThreshold = charged.rating.volumeQuotaThreshold;
                         info.timeQuotaThreshold = charged.rating.timeQuotaThreshold;
                         info.unitQuotaThreshold = charged.rating.unitQuotaThreshold;
+                    } else if (charged.service_denied) { // ADR-0876
+                        info.resultCode.emplace().value =
+                            sbi_gen::ResultCode_Nchf_ConvergedCharging::END_USER_SERVICE_DENIED;
                     } else if (charged.balance_refused) { // ADR-0830
                         info.resultCode.emplace().value =
                             sbi_gen::ResultCode_Nchf_ConvergedCharging::QUOTA_LIMIT_REACHED;
@@ -1544,6 +1549,13 @@ int main() {
                 create_counter->Add(1);
                 // TS 32.291 table 6.1.7.3-1; an unanswered balance system is not an empty account
                 // (ADR-0830).
+                if (service_denied) {
+                    return sbi_core::http2::problem_response(403,
+                                                             "Forbidden",
+                                                             "the service of " + supi +
+                                                                 " is suspended or terminated",
+                                                             "END_USER_REQUEST_DENIED");
+                }
                 return refused ? sbi_core::http2::problem_response(
                                      403,
                                      "Forbidden",
@@ -1724,6 +1736,9 @@ int main() {
                         info.volumeQuotaThreshold = charged.rating.volumeQuotaThreshold;
                         info.timeQuotaThreshold = charged.rating.timeQuotaThreshold;
                         info.unitQuotaThreshold = charged.rating.unitQuotaThreshold;
+                    } else if (charged.service_denied) { // ADR-0876
+                        info.resultCode.emplace().value =
+                            sbi_gen::ResultCode_Nchf_ConvergedCharging::END_USER_SERVICE_DENIED;
                     } else if (charged.balance_refused) { // ADR-0830
                         info.resultCode.emplace().value =
                             sbi_gen::ResultCode_Nchf_ConvergedCharging::QUOTA_LIMIT_REACHED;

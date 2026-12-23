@@ -8,10 +8,12 @@ import { call, type ApiResult } from './api';
 import { prune, SchemaForm } from './forms/SchemaForm';
 import type { Schema } from './forms/uischema';
 import { validate } from './forms/validate';
+import changeSchemaJson from './schemas/provisioning-customer-change.schema.json';
 import orderSchemaJson from './schemas/provisioning-customer-order.schema.json';
 import tmf620 from './schemas/tmf620.derived.json';
 
 const orderSchema = orderSchemaJson as Schema;
+const changeSchema = changeSchemaJson as Schema;
 const nfSchemas = import.meta.glob('./schemas/nf-config/*.schema.json', { eager: true, import: 'default' }) as Record<
   string,
   Schema
@@ -38,6 +40,10 @@ export function OnboardingScreen() {
   const [lookup, setLookup] = useState('');
   const [orders, setOrders] = useState<string[]>([]); // this browser tab only, never persisted
   const [schema, setSchema] = useState<Schema>(orderSchema);
+  const [change, setChange] = useState<unknown>({});
+  const [changeForm, setChangeForm] = useState<Schema>(changeSchema);
+  const [changeErrors, setChangeErrors] = useState<string[]>([]);
+  const [changeResult, setChangeResult] = useState<ApiResult | null>(null);
 
   // Runtime augmentation, labelled as such: offer the catalog's existing offerings as choices
   // (the service's foreign key accepts nothing else). Falls back to free text if the list fails.
@@ -48,8 +54,24 @@ export function OnboardingScreen() {
       const s = structuredClone(orderSchema) as Schema & { properties: Record<string, Schema> };
       s.properties.productOfferingId = { ...s.properties.productOfferingId, oneOf };
       setSchema(s);
+      const c = structuredClone(changeSchema) as Schema & { properties: Record<string, Schema> };
+      c.properties.productOfferingId = { ...c.properties.productOfferingId, oneOf };
+      setChangeForm(c);
     });
   }, []);
+
+  const submitChange = async () => {
+    const body = (prune(change) ?? {}) as Record<string, unknown>;
+    const errs = valid(changeForm, body);
+    if ((body.action === 'modify') !== Boolean(body.productOfferingId)) errs.push('productOfferingId: needed for modify, and only then');
+    setChangeErrors(errs);
+    if (errs.length) return;
+    if (body.action === 'terminate' && !window.confirm(`End the service of ${String(body.supi)}? The SIM keys are deleted.`)) return;
+    const r = await call('POST', '/api/provisioning/customerChange', body);
+    setChangeResult(r);
+    const id = (r.body as { orderId?: string } | null)?.orderId;
+    if (id) setOrders((o) => (o.includes(id) ? o : [id, ...o]));
+  };
 
   const submit = useCallback(async () => {
     const body = prune(data) ?? {};
@@ -88,6 +110,20 @@ export function OnboardingScreen() {
       )}
       <button onClick={() => void submit()}>Submit order</button>
       <Result r={result} />
+      <h3>Change, suspend, resume or end a service</h3>
+      <p className="note">
+        Works at once: open sessions are closed. After a change of product they come back at the new price.
+      </p>
+      <SchemaForm schema={changeForm} data={change} onChange={(d) => setChange(d)} />
+      {changeErrors.length > 0 && (
+        <ul className="errors">
+          {changeErrors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+      <button onClick={() => void submitChange()}>Submit change</button>
+      <Result r={changeResult} />
       <h3>Look up an order</h3>
       <input value={lookup} onChange={(e) => setLookup(e.target.value)} placeholder="order id, e.g. ord-shop-a.123" />
       <button onClick={() => void call('GET', `/api/provisioning/customerOrder/${encodeURIComponent(lookup)}`).then(setResult)}>

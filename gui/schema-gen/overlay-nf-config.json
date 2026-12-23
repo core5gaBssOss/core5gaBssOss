@@ -358,6 +358,17 @@
     "minimum": 1
    }
   },
+  "session_admission": {
+   "source": "nfs/smf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "Who gets a data session: those with a subscription at the UDM that is not barred, or all",
+    "enum": [
+     "subscription",
+     "all"
+    ]
+   }
+  },
   "require_upf": {
    "source": "nfs/smf/src/main.cpp",
    "schema": {

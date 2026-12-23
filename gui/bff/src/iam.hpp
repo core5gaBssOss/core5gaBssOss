@@ -124,6 +124,7 @@ public:
     Claim
     claim_customer(const std::string& supi, const std::string& unit, const std::string& user_id);
     void release_customer(const std::string& supi, const std::string& unit);
+    std::optional<std::string> customer_owner(const std::string& supi); // org unit
     void record_order(const std::string& order_id,
                       const std::string& supi,
                       const std::string& unit,

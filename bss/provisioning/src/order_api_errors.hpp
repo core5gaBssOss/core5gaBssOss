@@ -18,6 +18,12 @@ sbi_core::http2::Response malformed_body();
 // POST order the store rejected; `detail` is ProvisionResult::error (never carries K/OPc).
 sbi_core::http2::Response order_rejected(const std::string& detail);
 
+// An order that is valid but not possible for this customer now (ADR-0876).
+sbi_core::http2::Response order_conflict(const std::string& detail);
+
+// POST /provisioning/v1/customerChange for a customer nobody has activated.
+sbi_core::http2::Response customer_not_found();
+
 // GET /provisioning/v1/customerOrder/{id} for an unknown id.
 sbi_core::http2::Response order_not_found();
 

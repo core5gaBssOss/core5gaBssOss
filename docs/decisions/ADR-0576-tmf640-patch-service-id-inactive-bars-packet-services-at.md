@@ -65,3 +65,5 @@ null, the 400 refusals, no value echoed). The adapter test
 `OdbBarringIsOnlyInTheBarredDocuments` and the end-to-end
 `Tmf640PatchBarsAndRestoresPacketServices` (UDR, NRF and orchestration DB) compile here but were
 **not run** here (no local UDR database); they run in CI.
+
+Update 2026-12-24: the SMF enforces `odbPacketServices: ALL_PACKET_SERVICES` since ADR-0876.

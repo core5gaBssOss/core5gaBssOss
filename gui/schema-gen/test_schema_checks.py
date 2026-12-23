@@ -19,6 +19,8 @@ PROV_SCHEMA = "gui/web/src/schemas/provisioning-customer-order.schema.json"
 TMF_SCHEMA = "gui/web/src/schemas/tmf620.derived.json"
 COPY = [
     "bss/provisioning/src/provisioning_store.cpp",
+    "bss/provisioning/src/customer_change.cpp",
+    "gui/web/src/schemas/provisioning-customer-change.schema.json",
     "deploy/db/charging/20-subscriber.sql",
     "libs/bss-sid/include/bss_sid/product.hpp",
     "gui/schema-gen/overlay-tmf620.json",
@@ -83,6 +85,17 @@ def main(argv: list[str]) -> int:
         t = tree(repo)
         mutate_json(t / PROV_SCHEMA, fn)
         expect(f"provisioning rejects: {name}", run("check_provisioning_schema.py", str(t)))
+        shutil.rmtree(t)
+
+    change_cases = {
+        "an action the service does not have": lambda s: s["properties"]["action"]["enum"].append("pause"),
+        "a key the service does not read": lambda s: s["properties"].__setitem__("msisdn", {"type": "string"}),
+        "supi not required": lambda s: s["required"].remove("supi"),
+    }
+    for name, fn in change_cases.items():
+        t = tree(repo)
+        mutate_json(t / "gui/web/src/schemas/provisioning-customer-change.schema.json", fn)
+        expect(f"customer change rejects: {name}", run("check_provisioning_schema.py", str(t)))
         shutil.rmtree(t)
 
     # Source drift: the service starts reading a new key -> the unchanged schema must fail.

@@ -4,6 +4,7 @@
 //
 //   PUT /oam-provisioning/v1/subscribers/{ueId}
 //   PUT /oam-provisioning/v1/subscribers/{ueId}/authentication-subscription   (ADR-0569)
+//   DELETE /oam-provisioning/v1/subscribers/{ueId}                            (ADR-0876)
 //
 // ADR-0569: the first PUT's authenticationSubscription is optional. The second writes the
 // credentials alone, so the network data (TMF640 activation) and the SIM keys (the order flow)
@@ -24,6 +25,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <functional>
 #include <sbi_core/http2_server.hpp>
 #include <string>
 #include <tl/expected.hpp>
@@ -47,8 +49,14 @@ parse_subscriber_documents(const std::string& ue_id, const nlohmann::json& body)
 tl::expected<nlohmann::json, std::string>
 parse_authentication_subscription(const std::string& ue_id, const nlohmann::json& auth);
 
+// ADR-0876: called after a write is stored. `documents` maps the provisioned-data resource
+// ("am-data", "sm-data") to its new content; null means that it is gone.
+using ChangeListener = std::function<void(
+    const std::string& ue_id, const std::string& serving_plmn_id, const nlohmann::json& documents)>;
+
 void register_routes(sbi_core::http2::Server& server,
                      SubscriberProvisioningStore& store,
-                     std::vector<std::string> allowed_clients);
+                     std::vector<std::string> allowed_clients,
+                     ChangeListener on_change = {});
 
 } // namespace udr::oam

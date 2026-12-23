@@ -105,6 +105,8 @@ public:
             }
             // ADR-0872: most tests of an SMF have no UPF. One that is about it sets this itself.
             setenv("SMF_REQUIRE_UPF", "false", /*overwrite=*/0);
+            // ADR-0876: nor a UDM that knows the subscriber.
+            setenv("SMF_SESSION_ADMISSION", "all", /*overwrite=*/0);
             // ADR-0873: a test must not find the state of the test before.
             setenv("SMF_REDIS_URL", "", /*overwrite=*/0);
             setenv("NRF_REDIS_URL", "", /*overwrite=*/0);

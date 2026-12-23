@@ -653,6 +653,8 @@
 #include "sbi_core/uuid.hpp"
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -660,6 +662,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -830,6 +833,80 @@ void notify_subscribers_ue_less(udr::SubsToNotifyStore& subs_to_notify,
                                 const json& changes) {
     deliver_onDataChange(
         notify_client, subs_to_notify.list_ue_less(), std::nullopt, resolved_path, changes);
+}
+
+// ADR-0876: one OAM write as one DataChangeNotify per subscriber of the change. A subscription for
+// this UE matches as above; one without a ueId matches when it monitors the changed resource or a
+// collection above it, which is how the UDM watches all subscribers at once. A callback URI is told
+// once, however many subscriptions name it (a UDM that restarted has left its earlier one behind).
+void notify_provisioning_change(udr::SubsToNotifyStore& subs_to_notify,
+                                sbi_core::http2::Client& notify_client,
+                                const std::string& ue_id,
+                                const json& items) {
+    const auto monitors = [](const json& uri, const std::string& resource, bool whole_tree) {
+        if (!uri.is_string()) {
+            return false;
+        }
+        const auto text = uri.get<std::string>();
+        if (!whole_tree) {
+            return text.find(resource) != std::string::npos;
+        }
+        const auto scheme = text.find("://");
+        const auto start = text.find('/', scheme == std::string::npos ? 0 : scheme + 3);
+        if (start == std::string::npos) {
+            return false;
+        }
+        const auto path = text.substr(start);
+        return resource == path || resource.starts_with(path + "/");
+    };
+    std::map<std::string, json> by_callback;
+    const auto collect = [&](const std::vector<json>& subs, bool whole_tree) {
+        for (const auto& sub : subs) {
+            const auto callback = sub.value("callbackReference", std::string());
+            json matched = json::array();
+            for (const auto& item : items) {
+                const auto resource = item.at("resourceId").get<std::string>();
+                const auto uris = sub.value("monitoredResourceUris", json::array());
+                if (std::any_of(uris.begin(), uris.end(), [&](const json& uri) {
+                        return monitors(uri, resource, whole_tree);
+                    })) {
+                    matched.push_back(item);
+                }
+            }
+            if (!callback.empty() && !matched.empty() &&
+                matched.size() > by_callback[callback].size()) {
+                by_callback[callback] = std::move(matched);
+            }
+        }
+    };
+    collect(subs_to_notify.list_by_ue_id(ue_id), false);
+    collect(subs_to_notify.list_ue_less(), true);
+    for (const auto& [callback, matched] : by_callback) {
+        if (matched.empty()) {
+            continue;
+        }
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = callback;
+        req.headers.emplace("content-type", "application/json");
+        req.body = json{{"ueId", ue_id}, {"notifyItems", matched}}.dump();
+        constexpr int kAttempts = 3;
+        for (int attempt = 1; attempt <= kAttempts; ++attempt) {
+            const auto resp = notify_client.send(req);
+            if (resp.has_value() && resp->status / 100 == 2) {
+                break;
+            }
+            spdlog::warn("udr: change of {} not delivered to {} (attempt {} of {}): {}",
+                         ue_id,
+                         callback,
+                         attempt,
+                         kAttempts,
+                         resp.has_value() ? std::to_string(resp->status) : resp.error());
+            if (attempt < kAttempts) {
+                std::this_thread::sleep_for(std::chrono::seconds(1));
+            }
+        }
+    }
 }
 
 // Real `ChangeItem` (`TS29571_CommonData.yaml`) constructors for the three real write shapes
@@ -9984,7 +10061,31 @@ int main() {
     // restorationNotification callback, so no route is served for it.
     (void)data_restoration_subscriptions;
 
-    udr::oam::register_routes(server, subscriber_provisioning, oam_provisioning_allowed_clients);
+    // ADR-0876: on a thread of its own, one after the other, so the writer does not wait and two
+    // changes of a subscriber arrive in their order.
+    boost::asio::thread_pool provisioning_changes(1);
+    udr::oam::register_routes(
+        server,
+        subscriber_provisioning,
+        oam_provisioning_allowed_clients,
+        [&](const std::string& ue_id, const std::string& plmn, const json& documents) {
+            json items = json::array();
+            for (const auto& [resource, content] : documents.items()) {
+                items.push_back(
+                    {{"resourceId",
+                      std::string(kApiRoot) + "/subscription-data/" + ue_id + "/" + plmn +
+                          "/provisioned-data/" + resource},
+                     {"changes", content.is_null() ? change_remove() : change_replace(content)}});
+            }
+            boost::asio::post(
+                provisioning_changes, [&subs_to_notify, &notify_client, ue_id, items] {
+                    try {
+                        notify_provisioning_change(subs_to_notify, notify_client, ue_id, items);
+                    } catch (const std::exception& e) {
+                        spdlog::error("udr: change of {} not delivered: {}", ue_id, e.what());
+                    }
+                });
+        });
 
     server.start();
     spdlog::info("udr: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

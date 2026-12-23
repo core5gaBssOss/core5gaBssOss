@@ -317,6 +317,15 @@ IamStore::Claim IamStore::claim_customer(const std::string& supi, const std::str
     return c;
 }
 
+std::optional<std::string> IamStore::customer_owner(const std::string& supi) {
+    auto l = pool_.acquire();
+    pqxx::nontransaction t(l.conn());
+    const auto rows = t.exec("SELECT org_unit_id FROM iam.customer_ownership WHERE supi = $1",
+                             pqxx::params{supi});
+    if (rows.empty()) return std::nullopt;
+    return rows[0][0].as<std::string>();
+}
+
 void IamStore::release_customer(const std::string& supi, const std::string& unit) {
     auto l = pool_.acquire();
     pqxx::work t(l.conn());

@@ -97,6 +97,7 @@ add_executable(integration_tests
     test_udr_exposure_data.cpp
     test_udr_aiot_data.cpp
     test_udr_oam_provisioning.cpp
+    test_customer_orders.cpp
     test_udm_ueau_from_udr.cpp
     test_udm_udr_overload.cpp
     test_udm_invalid_params.cpp

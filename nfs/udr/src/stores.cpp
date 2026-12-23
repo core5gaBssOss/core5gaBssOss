@@ -3940,4 +3940,27 @@ bool SubscriberProvisioningStore::replace_authentication(const std::string& ue_i
     return created;
 }
 
+std::optional<std::vector<std::string>>
+SubscriberProvisioningStore::remove(const std::string& ue_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto lease = pool_.acquire();
+    pqxx::work txn(lease.conn());
+    std::vector<std::string> plmns;
+    for (const auto& row :
+         txn.exec("DELETE FROM udr_provisioned_data WHERE ue_id = $1 RETURNING serving_plmn_id",
+                  pqxx::params{ue_id})) {
+        plmns.push_back(row[0].as<std::string>());
+    }
+    const auto keys = txn.exec("DELETE FROM udr_authentication_subscription WHERE ue_id = $1",
+                               pqxx::params{ue_id});
+    if (plmns.empty() && keys.affected_rows() == 0) {
+        return std::nullopt;
+    }
+    txn.exec("DELETE FROM udr_am_policy_data WHERE ue_id = $1", pqxx::params{ue_id});
+    txn.exec("DELETE FROM udr_sm_policy_data WHERE ue_id = $1", pqxx::params{ue_id});
+    write_identities(txn, ue_id, nlohmann::json::object()); // the number leads to nobody
+    txn.commit();
+    return plmns;
+}
+
 } // namespace udr

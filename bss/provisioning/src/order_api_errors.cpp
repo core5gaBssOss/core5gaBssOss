@@ -17,6 +17,14 @@ sbi_core::http2::Response order_rejected(const std::string& detail) {
     return sbi_core::http2::problem_response(400, "Bad Request", detail, std::nullopt);
 }
 
+sbi_core::http2::Response order_conflict(const std::string& detail) {
+    return sbi_core::http2::problem_response(409, "Conflict", detail, std::nullopt);
+}
+
+sbi_core::http2::Response customer_not_found() {
+    return sbi_core::http2::problem_response(404, "Not Found", "no such customer", std::nullopt);
+}
+
 sbi_core::http2::Response order_not_found() {
     return sbi_core::http2::problem_response(404, "Not Found", "order not found", std::nullopt);
 }

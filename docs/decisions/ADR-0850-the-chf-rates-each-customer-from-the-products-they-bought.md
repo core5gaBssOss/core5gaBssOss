@@ -31,7 +31,7 @@ the CHF rates as before.
 
 **Not done (disclosed).**
 
-- Suspended and terminated subscribers are not refused here.
+- Suspended and terminated subscribers are not refused here. (They are since ADR-0876.)
 - Products of an organisation's parent account do not reach its lines; each line needs its own.
 - No credit limit for postpaid customers, other than an N28 spending limit.
 - The memory is per CHF process, at most 500,000 customers; when full it starts again.

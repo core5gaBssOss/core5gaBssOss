@@ -27,7 +27,8 @@ ProvisioningStore::ProvisioningStore(const std::string& orchestration_conninfo,
                                      std::size_t pool_size,
                                      UdrAdapter& udr)
     : orch_(std::make_unique<nf_config::PgPool>(orchestration_conninfo, pool_size)),
-      charging_(std::make_unique<nf_config::PgPool>(charging_conninfo, pool_size)), udr_(udr) {}
+      charging_(std::make_unique<nf_config::PgPool>(charging_conninfo, pool_size)),
+      locks_(std::make_unique<nf_config::PgPool>(orchestration_conninfo, pool_size)), udr_(udr) {}
 
 void ProvisioningStore::provision_bss(const json& request, const ProvisionResult& r,
                                       const std::string& k) {
@@ -40,6 +41,14 @@ void ProvisioningStore::provision_bss(const json& request, const ProvisionResult
     // ---- BSS provisioning: the full SID chain, ONE atomic charging-DB transaction ----
     auto clease = charging_->acquire();
     pqxx::work c(clease.conn());
+    if (!c.exec_params("SELECT 1 FROM subscriber_mgmt.subscriber_lifecycle_event WHERE subscriber_id=$1 "
+                       "AND reason=$2", r.subscriber_id, "order " + r.order_id).empty()) {
+        return; // stored before, only the order did not hear of it
+    }
+    // ADR-0876: somebody who left comes back. Their records are used again.
+    const auto before = c.exec_params("SELECT status FROM subscriber_mgmt.subscriber WHERE id=$1 FOR UPDATE",
+                                      r.subscriber_id);
+    const bool returns = !before.empty();
     const std::string ind_id = "ind-" + k;
     c.exec_params("INSERT INTO party.individual(id,given_name,family_name,full_name,status) "
                   "VALUES($1,$2,$3,$4,'validated') ON CONFLICT (id) DO NOTHING",
@@ -54,20 +63,24 @@ void ProvisioningStore::provision_bss(const json& request, const ProvisionResult
     c.exec_params("INSERT INTO party.individual_identification(id,individual_id,identification_type,identification_id) "
                   "VALUES($1,$2,'SUPI',$3) ON CONFLICT (id) DO NOTHING", "iid-" + k, ind_id, supi);
     c.exec_params("INSERT INTO subscriber_mgmt.account(id,account_kind,individual_id,status) "
-                  "VALUES($1,$2,$3,'active') ON CONFLICT (id) DO NOTHING", r.customer_account_id, segment, ind_id);
+                  "VALUES($1,$2,$3,'active') ON CONFLICT (id) DO UPDATE SET account_kind=EXCLUDED.account_kind, "
+                  "status='active'", r.customer_account_id, segment, ind_id);
     c.exec_params("INSERT INTO subscriber_mgmt.subscriber(id,account_id,individual_id,charging_mode,status) "
-                  "VALUES($1,$2,$3,$4,'active') ON CONFLICT (id) DO NOTHING",
+                  "VALUES($1,$2,$3,$4,'active') ON CONFLICT (id) DO UPDATE SET status='active', "
+                  "charging_mode=EXCLUDED.charging_mode, updated_at=now()",
                   r.subscriber_id, r.customer_account_id, ind_id, charging_mode);
     c.exec_params("INSERT INTO subscriber_mgmt.resource(id,subscriber_id,resource_type,resource_value) "
-                  "VALUES($1,$2,'SUPI',$3) ON CONFLICT (id) DO NOTHING", "res-s-" + k, r.subscriber_id, supi);
+                  "VALUES($1,$2,'SUPI',$3) ON CONFLICT (id) DO UPDATE SET status='active', valid_from=now(), "
+                  "valid_to=NULL", "res-s-" + k, r.subscriber_id, supi);
     if (!msisdn.empty()) {
         c.exec_params("INSERT INTO subscriber_mgmt.resource(id,subscriber_id,resource_type,resource_value) "
-                      "VALUES($1,$2,'MSISDN',$3) ON CONFLICT (id) DO NOTHING", "res-m-" + k, r.subscriber_id, msisdn);
+                      "VALUES($1,$2,'MSISDN',$3) ON CONFLICT (id) DO UPDATE SET status='active', "
+                      "resource_value=EXCLUDED.resource_value, valid_from=now(), valid_to=NULL", "res-m-" + k, r.subscriber_id, msisdn);
     }
     if (!offering.empty()) {
         c.exec_params("INSERT INTO subscriber_mgmt.product_subscription(id,subscriber_id,account_id,product_offering_id,status) "
                       "VALUES($1,$2,$3,$4,'active') ON CONFLICT (id) DO NOTHING",
-                      "ps-" + k, r.subscriber_id, r.customer_account_id, offering);
+                      "ps-" + (returns ? r.order_id : k), r.subscriber_id, r.customer_account_id, offering);
     }
     // ADR-0385: the subscriber's own bucket is keyed by SUPI -- the CHF resolves a subscriber's
     // bucket as (shared bucket by relatedParty) else bucket.id == SUPI, on every reserve. The SID
@@ -77,6 +90,14 @@ void ProvisioningStore::provision_bss(const json& request, const ProvisionResult
                   "VALUES($1,$2,$3,$4,$5,'active') ON CONFLICT (id) DO NOTHING",
                   supi, r.customer_account_id, bal.value("usageType", "monetary"),
                   bal.value("unit", "USD"), bal.value("amount", 0.0));
+    if (returns) { // what was left is still theirs, the new amount is added to it
+        c.exec_params("UPDATE balance_mgmt.bucket SET remaining_value_amount=remaining_value_amount+$2 "
+                      "WHERE id=$1", supi, bal.value("amount", 0.0));
+    }
+    c.exec_params("INSERT INTO subscriber_mgmt.subscriber_lifecycle_event(subscriber_id,from_status,to_status,reason) "
+                  "VALUES($1,$2,'active',$3)", r.subscriber_id,
+                  returns ? std::optional<std::string>(before[0][0].as<std::string>()) : std::nullopt,
+                  "order " + r.order_id);
     c.exec_params("INSERT INTO balance_mgmt.bucket_logical_resource(bucket_id,resource_id) "
                   "VALUES($1,$2) ON CONFLICT DO NOTHING", supi, supi);
     c.commit();
@@ -90,6 +111,40 @@ void ProvisioningStore::record_task(const std::string& task_id, bool ok, const j
                   "response=$3::jsonb, last_error=NULLIF($4,''), updated_at=now() WHERE id=$1",
                   task_id, ok ? "done" : "failed", response.dump(), error);
     o.commit();
+}
+
+bool ProvisioningStore::task_done(const std::string& task_id) {
+    auto lease = orch_->acquire();
+    pqxx::nontransaction n(lease.conn());
+    auto res = n.exec_params("SELECT status FROM orchestration.provisioning_task WHERE id=$1", task_id);
+    return !res.empty() && res[0][0].as<std::string>() == "done";
+}
+
+void ProvisioningStore::finish_order(ProvisionResult& r) {
+    const bool all_done = task_done("task-bss-" + r.order_id) && task_done("task-udr-" + r.order_id);
+    const std::string state = all_done ? "completed" : "failed";
+    {
+        auto lease = orch_->acquire();
+        pqxx::work o(lease.conn());
+        o.exec_params("UPDATE orchestration.product_order SET state=$2, updated_at=now() WHERE id=$1",
+                      r.order_id, state);
+        o.exec_params("UPDATE orchestration.service_order SET state=$2 WHERE product_order_id=$1",
+                      r.order_id, state);
+        o.exec_params("UPDATE orchestration.resource_order SET state=$2 WHERE service_order_id IN "
+                      "(SELECT id FROM orchestration.service_order WHERE product_order_id=$1)",
+                      r.order_id, state);
+        o.exec_params("INSERT INTO orchestration.order_state_history(product_order_id,to_state,detail) "
+                      "VALUES($1,$2,$3)", r.order_id, state,
+                      all_done ? "all provisioning tasks done" : "one or more provisioning tasks not done");
+        o.commit();
+    }
+    r.status = state;
+    if (auto order = get_order(r.order_id)) {
+        r.tasks = (*order)["provisioningTasks"];
+    }
+    if (!all_done) {
+        r.error = "provisioning incomplete; resend the same order to resume unfinished tasks";
+    }
 }
 
 ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
@@ -131,6 +186,24 @@ ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
         return r;
     }
 
+    auto lock = locks_->acquire();
+    pqxx::work one_at_a_time(lock.conn());
+    one_at_a_time.exec_params("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", supi);
+    // ADR-0876: a second activation would leave the product, the balance and the payment mode as
+    // they are and still report success.
+    const auto known = customer(r.subscriber_id);
+    const bool stored = task_done("task-bss-" + r.order_id) || bss_applied(r.subscriber_id, r.order_id);
+    if (known.has_value() && stored == (known->status == "terminated")) {
+        r.status = "conflict";
+        r.error = stored ? "this order was completed and the customer has left since; a new activation "
+                           "needs a new idempotencyKey"
+                         : "this customer exists already; send a customerChange, or the order that is "
+                           "not finished";
+        return r;
+    }
+    // The first activation of a customer has always been numbered by the SUPI.
+    const std::string item = known.has_value() && !stored ? r.order_id : k;
+
     // ---- Record the order + one task per node. Idempotent: a resend finds them already there. ----
     const std::string bss_task = "task-bss-" + r.order_id;
     const std::string udr_task = "task-udr-" + r.order_id;
@@ -143,13 +216,13 @@ ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
                       r.order_id, r.customer_account_id, r.customer_account_id);
         o.exec_params("INSERT INTO orchestration.product_order_item(id,product_order_id,action,product_offering_id,segment,charging_mode) "
                       "VALUES($1,$2,'add',$3,$4,$5) ON CONFLICT (id) DO NOTHING",
-                      "oi-" + k, r.order_id, offering, segment, charging_mode);
+                      "oi-" + item, r.order_id, offering, segment, charging_mode);
         o.exec_params("INSERT INTO orchestration.service_order(id,product_order_id,order_item_id,state,service_spec,subscriber_id) "
                       "VALUES($1,$2,$3,'inProgress','mobile-line',$4) ON CONFLICT (id) DO NOTHING",
-                      "so-" + k, r.order_id, "oi-" + k, r.subscriber_id);
+                      "so-" + item, r.order_id, "oi-" + item, r.subscriber_id);
         o.exec_params("INSERT INTO orchestration.resource_order(id,service_order_id,state,resource_type,resource_value) "
                       "VALUES($1,$2,'inProgress','SUPI',$3) ON CONFLICT (id) DO NOTHING",
-                      "ro-s-" + k, "so-" + k, supi);
+                      "ro-s-" + item, "so-" + item, supi);
         // request_payload holds only non-secret routing facts; the SIM keys are never stored.
         const json payload{{"supi", supi}, {"offeringId", offering}};
         o.exec_params("INSERT INTO orchestration.provisioning_task(id,product_order_id,node,op,status,idempotency_key,request_payload) "
@@ -160,13 +233,6 @@ ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
                       udr_task, r.order_id, "udr-" + r.order_id, payload.dump());
         o.commit();
     }
-
-    const auto task_done = [this](const std::string& task_id) {
-        auto lease = orch_->acquire();
-        pqxx::nontransaction n(lease.conn());
-        auto res = n.exec_params("SELECT status FROM orchestration.provisioning_task WHERE id=$1", task_id);
-        return !res.empty() && res[0][0].as<std::string>() == "done";
-    };
 
     // ---- Task 1: BSS SID chain (one atomic charging-DB transaction). ----
     if (!task_done(bss_task)) {
@@ -189,30 +255,7 @@ ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
         }
     }
 
-    // ---- Order state is derived from the tasks. ----
-    const bool all_done = task_done(bss_task) && task_done(udr_task);
-    const std::string state = all_done ? "completed" : "failed";
-    {
-        auto lease = orch_->acquire();
-        pqxx::work o(lease.conn());
-        o.exec_params("UPDATE orchestration.product_order SET state=$2, updated_at=now() WHERE id=$1",
-                      r.order_id, state);
-        o.exec_params("UPDATE orchestration.service_order SET state=$2 WHERE product_order_id=$1",
-                      r.order_id, state);
-        o.exec_params("UPDATE orchestration.resource_order SET state=$2 WHERE service_order_id=$1",
-                      "so-" + k, state);
-        o.exec_params("INSERT INTO orchestration.order_state_history(product_order_id,to_state,detail) "
-                      "VALUES($1,$2,$3)", r.order_id, state,
-                      all_done ? "all provisioning tasks done" : "one or more provisioning tasks not done");
-        o.commit();
-    }
-    r.status = state;
-    if (auto order = get_order(r.order_id)) {
-        r.tasks = (*order)["provisioningTasks"];
-    }
-    if (!all_done) {
-        r.error = "provisioning incomplete; resend the same order to resume unfinished tasks";
-    }
+    finish_order(r);
     return r;
 }
 

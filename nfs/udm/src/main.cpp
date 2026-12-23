@@ -523,6 +523,62 @@ sbi_core::http2::Response suci_not_deconcealed(const std::string& raw_supi_or_su
         {sbi_core::invalid_path_variable("supiOrSuci", "could not be de-concealed")});
 }
 
+// ADR-0876: this UDM's own route for the UDR's onDataChange callback.
+constexpr const char* kDataChangeCallback = "/nudm-callback/v1/data-change";
+
+// ADR-0876: one Nudr subscription for the provisioned data of all subscribers (TS29505
+// SubscriptionDataSubscriptions without a ueId, on the collection). A new one replaces it at half
+// its lifetime; the earlier one is then deleted.
+void run_udr_subscription(const std::stop_token& stop,
+                          sbi_core::http2::Client& udr_client,
+                          sbi_core::OAuth2Client& udr_oauth,
+                          const std::string& udr_base_url,
+                          const std::string& self_base_url,
+                          std::chrono::seconds lifetime) {
+    const std::string collection = udr_base_url + kUdrApiRoot + "/subscription-data/subs-to-notify";
+    std::string current; // the resource, as the UDR named it
+    while (!stop.stop_requested()) {
+        const auto token = udr_oauth.get_bearer_token();
+        std::string problem = token.has_value() ? "" : token.error();
+        if (token.has_value()) {
+            sbi_core::http2::ClientRequest req;
+            req.method = "POST";
+            req.url = collection;
+            req.headers.emplace("content-type", "application/json");
+            req.headers.emplace("authorization", "Bearer " + *token);
+            req.body = json{{"callbackReference", self_base_url + kDataChangeCallback},
+                            {"monitoredResourceUris",
+                             json::array({udr_base_url + kUdrApiRoot + "/subscription-data"})},
+                            {"expiry",
+                             sbi_core::format_rfc3339(std::chrono::system_clock::now() + lifetime)}}
+                           .dump();
+            const auto resp = udr_client.send(req);
+            if (resp.has_value() && resp->status == 201) {
+                const auto location = resp->headers.find("location");
+                const auto path = location == resp->headers.end() ? "" : location->second;
+                if (!current.empty()) {
+                    sbi_core::http2::ClientRequest gone;
+                    gone.method = "DELETE";
+                    gone.url = collection + current.substr(current.rfind('/'));
+                    gone.headers.emplace("authorization", "Bearer " + *token);
+                    (void)udr_client.send(gone); // it also ends by itself, at its expiry
+                }
+                current = path;
+                spdlog::info("udm: the UDR tells this UDM about changed subscriber data");
+                if (!sbi_core::nrf::sleep_unless_stopped(stop, lifetime / 2)) {
+                    return;
+                }
+                continue;
+            }
+            problem = resp.has_value() ? "HTTP " + std::to_string(resp->status) : resp.error();
+        }
+        spdlog::warn("udm: no data change subscription at the UDR yet ({}), retrying", problem);
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(2))) {
+            return;
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -559,6 +615,9 @@ int main() {
         nrf_base_url);
     const auto udr_base_url =
         nf_config::require<std::string>(config, "udr_base_url", "UDM_UDR_BASE_URL");
+    // ADR-0876: where the UDR sends its data change notifications.
+    const auto self_base_url =
+        nf_config::require<std::string>(config, "self_base_url", "UDM_SELF_BASE_URL");
     // ADR-0535 (REVIEW-5ae0ef1 SUS-02): bounds on every in-memory store, and the longest
     // subscription lifetime this UDM confirms -- operator configuration, not code.
     const sbi_core::StoreLimits store_limits{
@@ -2126,7 +2185,13 @@ int main() {
                          if (auto* err = std::get_if<sbi_core::http2::Response>(&result)) {
                              return *err;
                          }
-                         return sbi_core::http2::Response::json(200, std::get<json>(result).dump());
+                         // SmSubsData (TS29503_Nudm_SDM.yaml) is an array, or an ExtendedSmSubsData
+                         // object; the UDR's store holds one SessionManagementSubscriptionData.
+                         auto& data = std::get<json>(result);
+                         if (data.is_object() && !data.contains("sharedSmSubsDataIds")) {
+                             data = json::array({data});
+                         }
+                         return sbi_core::http2::Response::json(200, data.dump());
                      });
 
     // Gap-closure (ADR-0228, Nudm_SDM group A): 4 more real individual-resource GET ops --
@@ -2710,6 +2775,70 @@ int main() {
                 return resp;
             });
     }
+
+    // --- ADR-0876: a change at the UDR reaches the NFs that subscribed to it ---
+
+    // TS 29.505 onDataChange -> TS 29.503 datachangeNotification (5.2.2.5.2). Answered at once; the
+    // subscribers are told on a thread of its own, in the order in which the changes came.
+    boost::asio::thread_pool sdm_notify_pool(1);
+    auto sdm_notify_counter = meter->CreateUInt64Counter(
+        "udm_sdm_notify_total", "Data change notifications the subscribers took");
+    server.add_route(
+        "POST",
+        kDataChangeCallback,
+        [&sdm_subscriptions, &notify_client, &sdm_notify_pool, &sdm_notify_counter](
+            const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body = sbi_core::http2::parse_json_body<sbi_gen::DataChangeNotify>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const json change = *body;
+            const auto ue_id = change.value("ueId", std::string());
+            for (const auto& [id, subscription] : sdm_subscriptions.of_ue(ue_id)) {
+                json items = json::array();
+                for (const auto& item : change.value("notifyItems", json::array())) {
+                    // The UDR's ".../provisioned-data/sm-data" is the UDM's ".../{supi}/sm-data".
+                    const auto resource = item.value("resourceId", std::string());
+                    const auto name = resource.substr(resource.rfind('/') + 1);
+                    for (const auto& uri : subscription.data.at("monitoredResourceUris")) {
+                        const auto monitored = uri.get<std::string>();
+                        const auto path = monitored.substr(0, monitored.find('?'));
+                        if (!name.empty() && path.ends_with("/" + name)) {
+                            items.push_back({{"resourceId", monitored},
+                                             {"changes", item.value("changes", json::array())}});
+                            break;
+                        }
+                    }
+                }
+                if (items.empty()) {
+                    continue;
+                }
+                sbi_core::http2::ClientRequest notify;
+                notify.method = "POST";
+                notify.url = subscription.data.at("callbackReference").get<std::string>();
+                notify.headers.emplace("content-type", "application/json");
+                notify.body = json{{"notifyItems", items}, {"subscriptionId", id}}.dump();
+                boost::asio::post(
+                    sdm_notify_pool, [&notify_client, &sdm_notify_counter, notify, id] {
+                        const auto resp = notify_client.send(notify);
+                        if (resp.has_value() && resp->status / 100 == 2) {
+                            sdm_notify_counter->Add(1);
+                            return;
+                        }
+                        spdlog::warn("udm: data change for {} not delivered to {}: {}",
+                                     id,
+                                     notify.url,
+                                     resp.has_value() ? std::to_string(resp->status)
+                                                      : resp.error());
+                    });
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        // A notification carries no access token (TS 33.501 13.4.1.0).
+        sbi_core::http2::RouteAuth::None);
 
     // --- Nudm_SDM: notification subscriptions ---
 
@@ -4121,6 +4250,12 @@ int main() {
     std::jthread nrf_lifecycle(run_nrf_lifecycle, udm_instance_id, nrf_base_url, profile_ipv4);
 
     server.start();
+    std::jthread udr_subscription(run_udr_subscription,
+                                  std::ref(udr_client),
+                                  std::ref(udr_oauth),
+                                  udr_base_url,
+                                  self_base_url,
+                                  subscription_max_lifetime);
     spdlog::info("udm: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("udm: Prometheus metrics at http://{}/metrics", metrics_bind_address);
     sbi_core::run_multi_threaded(ioc);
