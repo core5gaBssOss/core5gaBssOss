@@ -33,7 +33,8 @@
 // Real, disclosed limitation: ID generation uses Redis INCR (atomic, survives restart, safe
 // across multiple CHF instances sharing the same Redis) instead of the earlier process-local
 // counter -- a genuine improvement, not just a persistence bolt-on, since the old counter would
-// have collided across CHF replicas or reset to 1 on every restart.
+// have collided across CHF replicas or reset to 1 on every restart. A Valkey that lost its data
+// does not reset it either (reference_numbers.hpp, ADR-0874).
 
 namespace chf {
 

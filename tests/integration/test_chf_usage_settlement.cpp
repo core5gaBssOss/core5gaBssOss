@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "charging_engine.hpp"
+#include "reference_numbers.hpp"
 #include "usage_settlement.hpp"
 
 #include <gtest/gtest.h>
@@ -154,3 +155,18 @@ TEST(ChfUsageSettlement, TheRunningSumSurvivesANewLedgerInstance) {
 }
 
 } // namespace
+
+// ADR-0874: a Valkey that lost its data does not make the CHF give out old references again.
+TEST(ChfReferenceNumbers, AreNotUsedTwiceWhenTheCounterIsLost) {
+    auto redis = router();
+    const auto key = "chf:it:next_id:" + fresh_ref("numbers");
+    const auto first = chf::next_reference_number(redis, key);
+    EXPECT_EQ(chf::next_reference_number(redis, key), first + 1);
+    redis.with([&](auto& r) { return r.del(key); });
+    EXPECT_GT(chf::next_reference_number(redis, key), first + 1);
+
+    // A counter that is there goes on, also one of an earlier version.
+    redis.with([&](auto& r) { return r.set(key, "41"); });
+    EXPECT_EQ(chf::next_reference_number(redis, key), 42);
+    redis.with([&](auto& r) { return r.del(key); });
+}

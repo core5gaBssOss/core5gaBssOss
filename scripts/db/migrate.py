@@ -8,6 +8,8 @@ leaves no trace. Commands:
 
   status   [--store S]             applied, pending, and applied-but-changed migrations
   up       [--store S] [--to V]    apply pending migrations in order (stops at V)
+  up --adopt                       the same, but a database with tables and no records is first
+                                   baselined up to the store's `initdb_through` (ADR-0874)
   baseline --store S --to V        record 1..V as applied WITHOUT running them, for a database that
                                    was created from the same files before this tool existed
                                    (compose initdb, init-domain-dbs.sh)
@@ -102,6 +104,9 @@ class Executor:
     def applied(self) -> dict[str, tuple[str, str]]:  # version -> (file, sha256)
         raise NotImplementedError
 
+    def has_tables(self) -> bool:  # any table besides schema_migrations
+        raise NotImplementedError
+
     def apply(self, migration: Migration) -> None:
         raise NotImplementedError
 
@@ -137,6 +142,12 @@ class PsqlExecutor(Executor):
                 version, file, sha = line.split("\t")
                 rows[version] = (file, sha)
         return rows
+
+    def has_tables(self) -> bool:
+        return self._run(["-At", "-c",
+                          "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname NOT IN "
+                          "('pg_catalog', 'information_schema', 'partman') "
+                          "AND tablename <> 'schema_migrations')"]).strip() == "t"
 
     def apply(self, m: Migration) -> None:
         if m.transactional:
@@ -234,6 +245,8 @@ def main(argv: Optional[Sequence[str]] = None,
     ap.add_argument("command", choices=["status", "up", "baseline"])
     ap.add_argument("--store", help="one store from the manifest (default: every store; required for baseline)")
     ap.add_argument("--to", help="highest version to apply or baseline")
+    ap.add_argument("--adopt", action="store_true",
+                    help="up: baseline a database that was made without this tool first")
     ap.add_argument("--url", help="connection URL (only with --store)")
     args = ap.parse_args(argv)
     manifest = json.loads(Path(manifest_path).read_text())
@@ -241,6 +254,8 @@ def main(argv: Optional[Sequence[str]] = None,
     try:
         if args.command == "baseline" and (not args.store or not args.to):
             raise UsageError("baseline needs --store and --to")
+        if args.adopt and args.command != "up":
+            raise UsageError("--adopt goes with up")
         if args.url and not args.store:
             raise UsageError("--url needs --store")
         rc = 0
@@ -254,6 +269,11 @@ def main(argv: Optional[Sequence[str]] = None,
             if args.command == "status":
                 rc = max(rc, cmd_status(name, migrations, ex))
             elif args.command == "up":
+                if args.adopt and not ex.applied() and ex.has_tables():
+                    if "initdb_through" not in spec:
+                        raise UsageError(f"{name}: has tables but no records, and the manifest does "
+                                         f"not say which migrations they are (initdb_through)")
+                    cmd_baseline(name, migrations, ex, spec["initdb_through"])
                 rc = max(rc, cmd_up(name, migrations, ex, args.to))
                 if rc == 1:
                     return 1

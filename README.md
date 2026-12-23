@@ -687,7 +687,7 @@ with 28 GiB of RAM or more (the 24-core mastermindAI laptop); smaller runners ke
 and `sanitize` keeps 4. mastermindAI's runners 23 and 27 carry a `fast` label, not yet used by any
 workflow. The speed-up is not measured yet.
 
-Lab: `docker compose -f deploy/docker/docker-compose.yml up --build`. For the whole lab use `make lab-up`, which adds the generated `deploy/docker/docker-compose.lab.yml`: since ADR-0514 the Valkey NFs log in with their own ACL users, and only the overlay's configs carry them (ADR-0571).
+Lab: `docker compose -f deploy/docker/docker-compose.yml up --build`. For the whole lab use `make lab-up`, which adds the generated `deploy/docker/docker-compose.lab.yml`: since ADR-0514 the Valkey NFs log in with their own ACL users, and only the overlay's configs carry them (ADR-0571). Installation, a check with a simulated phone, upgrade and rollback, step by step: [`docs/operations/lab-installation.md`](docs/operations/lab-installation.md) (ADR-0874).
 
 <h2 align="center">Documentation</h2>
 

@@ -145,6 +145,7 @@ add_executable(integration_tests
     test_proportional_debit.cpp test_rating_evidence.cpp
     test_chf_usage_settlement.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/usage_settlement.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/reference_numbers.cpp
     test_charging_scope.cpp
     test_catalog_candidates.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/catalog_candidates.cpp

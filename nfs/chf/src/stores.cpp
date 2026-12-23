@@ -7,6 +7,7 @@
 #include <iterator>
 #include <thread>
 
+#include "reference_numbers.hpp"
 #include "spending_counters.hpp"
 
 namespace chf {
@@ -143,7 +144,7 @@ void IdempotencyStore::remember(const std::string& key, const IdempotentResponse
 }
 
 std::string ChargingDataStore::create(const std::string& supi) {
-    const auto id = redis_.with([&](auto& r) { return r.incr(kChargingDataNextIdKey); });
+    const auto id = next_reference_number(redis_, kChargingDataNextIdKey);
     auto ref = "chg-" + std::to_string(id);
     const auto content_key = charging_data_content_key(redis_, ref);
     redis_.with([&](auto& r) {
@@ -335,7 +336,7 @@ double ChargingDataStore::get_granted_service_units(const std::string& ref) {
 }
 
 std::string OfflineChargingDataStore::create() {
-    const auto id = redis_.with([&](auto& r) { return r.incr(kOfflineNextIdKey); });
+    const auto id = next_reference_number(redis_, kOfflineNextIdKey);
     auto ref = "offchg-" + std::to_string(id);
     redis_.with([&](auto& r) { r.sadd(kOfflineActiveSet, ref); });
     return ref;
@@ -350,7 +351,7 @@ bool OfflineChargingDataStore::is_active(const std::string& ref) {
 }
 
 std::string SpendingLimitSubscriptionStore::create(sbi_gen::SpendingLimitContext context) {
-    const auto id = redis_.with([&](auto& r) { return r.incr(kSpendingLimitNextIdKey); });
+    const auto id = next_reference_number(redis_, kSpendingLimitNextIdKey);
     auto sub_id = "sub-" + std::to_string(id);
     const json j = context;
     const auto key = spending_limit_key(redis_, sub_id);
