@@ -29,6 +29,12 @@ void require(bool ok, const std::string& what) {
     }
 }
 
+std::string imsi_digits(std::uint64_t imsi) {
+    char digits[21];
+    std::snprintf(digits, sizeof digits, "%015llu", static_cast<unsigned long long>(imsi));
+    return digits;
+}
+
 } // namespace
 
 Config config_of(const nlohmann::json& file) {
@@ -51,17 +57,28 @@ Config config_of(const nlohmann::json& file) {
         out.name = s.at("name").get<std::string>();
         out.protocol = s.at("protocol").get<std::string>();
         out.share = s.at("share").get<double>();
-        out.rating_group = s.at("rating_group").get<std::uint32_t>();
+        out.rating_group = s.value("rating_group", 0U); // the CHF's own setting for SMS
+        require(out.protocol == "sms" || out.rating_group > 0, out.name + ": no rating_group");
         out.access_network = s.value("access_network", "");
         const auto first = s.at("first_imsi").get<std::string>();
         require(first.size() == 15 && first.find_first_not_of("0123456789") == std::string::npos,
                 out.name + ": first_imsi needs 15 digits");
         out.first_imsi = std::stoull(first);
         out.subscribers = s.at("subscribers").get<std::uint32_t>();
-        out.mean_seconds = s.at("mean_seconds").get<double>();
-        out.max_seconds = s.at("max_seconds").get<std::uint32_t>();
-        require(out.protocol == "ro" || out.protocol == "cap",
-                out.name + ": protocol is \"ro\" or \"cap\"");
+        out.mean_seconds = s.value("mean_seconds", out.mean_seconds);
+        out.max_seconds = s.value("max_seconds", out.max_seconds);
+        require(out.protocol == "ro" || out.protocol == "cap" || out.protocol == "sms",
+                out.name + ": protocol is \"ro\", \"cap\" or \"sms\"");
+        if (out.protocol == "sms") {
+            require(out.subscribers > 1, out.name + ": SMS needs two subscribers");
+            if (!c.sms) {
+                c.sms = sms_config_of(file.at("sms"));
+                c.delivery_wait =
+                    std::chrono::seconds(file.at("sms").at("delivery_wait_seconds").get<int>());
+            }
+            require(out.first_imsi >= c.sms->first_imsi,
+                    out.name + ": its first_imsi is before the first_imsi of \"sms\"");
+        }
         require(out.share >= 0 && out.subscribers > 0 && out.mean_seconds > 0 &&
                     out.max_seconds > 0,
                 out.name + ": share, subscribers and lengths must be positive");
@@ -97,12 +114,16 @@ Call call_of(const Config& config, std::uint64_t n) {
     const auto& service = config.services[call.service];
     const auto imsi = service.first_imsi + std::uniform_int_distribution<std::uint32_t>(
                                                0, service.subscribers - 1)(random);
-    char digits[21];
-    std::snprintf(digits, sizeof digits, "%015llu", static_cast<unsigned long long>(imsi));
-    call.imsi = digits;
+    call.imsi = imsi_digits(imsi);
     const auto length = std::exponential_distribution<double>(1.0 / service.mean_seconds)(random);
     call.seconds = static_cast<std::uint32_t>(
         std::clamp(std::ceil(length), 1.0, static_cast<double>(service.max_seconds)));
+    if (service.protocol == "sms") { // anyone but the sender
+        const auto step =
+            std::uniform_int_distribution<std::uint32_t>(1, service.subscribers - 1)(random);
+        call.other_imsi = imsi_digits(service.first_imsi +
+                                      (imsi - service.first_imsi + step) % service.subscribers);
+    }
     return call;
 }
 
@@ -114,6 +135,16 @@ public:
         const auto& service = owner_.config_.services[call.service];
         if (service.protocol == "ro") {
             return ims_call(service, call, n, counters);
+        }
+        if (service.protocol == "sms") {
+            switch (owner_.sms_->send(call.imsi, call.other_imsi)) {
+                case SmsPhones::Result::Accepted:
+                    return Outcome::Completed;
+                case SmsPhones::Result::Refused:
+                    return Outcome::Refused;
+                case SmsPhones::Result::Failed:
+                    return Outcome::Failed;
+            }
         }
         try {
             return camel_call(service, call, counters);
@@ -249,6 +280,9 @@ Generator::Generator(Config config)
     for (std::size_t i = 0; i < config_.services.size(); ++i) {
         counters_.push_back(std::make_unique<Counters>());
     }
+    if (config_.sms) {
+        sms_ = std::make_unique<SmsPhones>(*config_.sms);
+    }
 }
 
 Generator::~Generator() = default;
@@ -275,53 +309,68 @@ void Generator::run(const std::atomic<bool>& stop) {
         }
     } none;
     const auto start = Clock::now();
-    std::vector<std::jthread> threads;
-    for (std::uint32_t w = 0; w < config_.workers; ++w) {
-        imsgwf::Ro& mine = ro.empty() ? static_cast<imsgwf::Ro&>(none) : *ro[w % ro.size()];
-        threads.emplace_back([this, &stop, &mine, start] {
-            Worker worker(*this, mine);
-            while (!stop) {
-                const auto n = next_++;
-                if (config_.max_calls != 0 && n >= config_.max_calls) {
-                    return;
+    {
+        std::vector<std::jthread> threads;
+        for (std::uint32_t w = 0; w < config_.workers; ++w) {
+            imsgwf::Ro& mine = ro.empty() ? static_cast<imsgwf::Ro&>(none) : *ro[w % ro.size()];
+            threads.emplace_back([this, &stop, &mine, start] {
+                Worker worker(*this, mine);
+                while (!stop) {
+                    const auto n = next_++;
+                    if (config_.max_calls != 0 && n >= config_.max_calls) {
+                        return;
+                    }
+                    const auto due =
+                        start +
+                        std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
+                            static_cast<double>(n) / config_.calls_per_second));
+                    while (!stop && Clock::now() < due) {
+                        std::this_thread::sleep_until(std::min(due, Clock::now() + 200ms));
+                    }
+                    if (stop) {
+                        return;
+                    }
+                    if (Clock::now() - due > 1s) {
+                        ++late_;
+                    }
+                    const auto call = call_of(config_, n);
+                    auto& count = *counters_[call.service];
+                    ++count.attempted;
+                    switch (worker.make(call, n, count)) {
+                        case Outcome::Completed:
+                            ++count.completed;
+                            break;
+                        case Outcome::CutShort:
+                            ++count.cut_short;
+                            break;
+                        case Outcome::Refused:
+                            ++count.refused;
+                            break;
+                        case Outcome::Failed:
+                            ++count.failed;
+                            break;
+                    }
                 }
-                const auto due =
-                    start +
-                    std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(
-                        static_cast<double>(n) / config_.calls_per_second));
-                while (!stop && Clock::now() < due) {
-                    std::this_thread::sleep_until(std::min(due, Clock::now() + 200ms));
-                }
-                if (stop) {
-                    return;
-                }
-                if (Clock::now() - due > 1s) {
-                    ++late_;
-                }
-                const auto call = call_of(config_, n);
-                auto& count = *counters_[call.service];
-                ++count.attempted;
-                switch (worker.make(call, n, count)) {
-                    case Outcome::Completed:
-                        ++count.completed;
-                        break;
-                    case Outcome::CutShort:
-                        ++count.cut_short;
-                        break;
-                    case Outcome::Refused:
-                        ++count.refused;
-                        break;
-                    case Outcome::Failed:
-                        ++count.failed;
-                        break;
-                }
-            }
-        });
+            });
+        }
+    }
+    if (sms_) {
+        std::uint64_t accepted = 0;
+        for (std::size_t i = 0; i < config_.services.size(); ++i) {
+            accepted += config_.services[i].protocol == "sms" ? counters_[i]->completed.load() : 0;
+        }
+        const auto until = Clock::now() + config_.delivery_wait;
+        while (sms_->delivered() < accepted && Clock::now() < until) {
+            std::this_thread::sleep_for(100ms);
+        }
     }
 }
 
 nlohmann::json Generator::report() const {
     nlohmann::json out{{"run_id", run_id_}, {"late_calls", late_.load()}};
+    if (sms_) {
+        out["sms_delivered"] = sms_->delivered();
+    }
     for (std::size_t i = 0; i < config_.services.size(); ++i) {
         const auto& c = *counters_[i];
         out["services"][config_.services[i].name] = {{"attempted", c.attempted.load()},

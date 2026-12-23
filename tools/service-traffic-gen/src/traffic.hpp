@@ -4,7 +4,8 @@
 //   * "ro"  -- VoNR and VoLTE: an IMS call over Diameter Ro (TS 32.260 5.3.2.2, SCUR), told apart
 //   by
 //              rating group and Access-Network-Information (TS 32.299 7.2.1);
-//   * "cap" -- 2G and 3G: a CAMEL call over CAP (TS 29.078), told apart by the service key.
+//   * "cap" -- 2G and 3G: a CAMEL call over CAP (TS 29.078), told apart by the service key;
+//   * "sms" -- an SMS from phone to phone through a real SMSF and SMSC (sms_phones.hpp).
 //
 // A call's length is reported, not waited for: a 90 s call takes as long as its messages. No SIP,
 // no radio and no voice packets are involved.
@@ -15,8 +16,11 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "sms_phones.hpp"
 
 namespace service_traffic {
 
@@ -46,6 +50,8 @@ struct Config {
     std::uint64_t seed = 1;
     std::uint64_t max_calls = 0; // 0: until stopped
     std::vector<Service> services;
+    std::optional<SmsConfig> sms;
+    std::chrono::seconds delivery_wait{0}; // for the last SMS, after the last call
 };
 // Throws std::exception for a setting that is missing or makes no sense.
 Config config_of(const nlohmann::json& file);
@@ -55,6 +61,7 @@ struct Call {
     std::size_t service = 0;
     std::string imsi;
     std::uint32_t seconds = 0;
+    std::string other_imsi; // "sms": the recipient
 };
 Call call_of(const Config& config, std::uint64_t n);
 
@@ -77,6 +84,7 @@ public:
 
     // Runs until `stop`, or until max_calls are done. Every started call is finished.
     void run(const std::atomic<bool>& stop);
+    std::uint16_t sms_port() const { return sms_ ? sms_->port() : 0; }
     nlohmann::json report() const;
 
 private:
@@ -86,6 +94,7 @@ private:
     std::atomic<std::uint64_t> next_{0};
     std::atomic<std::uint64_t> late_{0}; // started over 1 s after their time
     std::string run_id_;
+    std::unique_ptr<SmsPhones> sms_;
 };
 
 } // namespace service_traffic

@@ -56,6 +56,30 @@
       "subscribers": 100000,
       "mean_seconds": 90,
       "max_seconds": 1800
+    },
+    {
+      "name": "sms",
+      "protocol": "sms",
+      "share": 4,
+      "first_imsi": "999700000000001",
+      "subscribers": 100000
     }
-  ]
+  ],
+  "sms": {
+    "nrf_base_url": "https://127.0.0.1:7777",
+    "smsf_base_url": "https://127.0.0.1:7793",
+    "listen_address": "127.0.0.1",
+    "listen_port": 7899,
+    "nf_instance_id": "00000000-0000-4000-8000-000000000856",
+    "amf_id": "00000000-0000-4000-8000-000000000857",
+    "cert": "certs/hello-nf/cert.pem",
+    "key": "certs/hello-nf/key.pem",
+    "ca": "certs/ca/ca.crt",
+    "first_imsi": "999700000000001",
+    "first_msisdn": "99970000000001",
+    "service_centre": "99970000000",
+    "answer_timeout_ms": 30000,
+    "phone_workers": 8,
+    "delivery_wait_seconds": 120
+  }
 }
