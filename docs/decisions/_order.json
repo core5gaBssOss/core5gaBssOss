@@ -745,7 +745,9 @@
   "ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md",
   "ADR-0854-n6-and-the-hss-on-the-operator-screens.md",
   "ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md",
-  "ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md"
+  "ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md",
+  "ADR-0859-the-smf-s-n4-address-port-and-pfcp-identity-are-settings.md",
+  "ADR-0860-priority-order-for-the-gaps-found-in-the-comparison-with.md"
  ],
  "split_commit": "0530e4f"
 }

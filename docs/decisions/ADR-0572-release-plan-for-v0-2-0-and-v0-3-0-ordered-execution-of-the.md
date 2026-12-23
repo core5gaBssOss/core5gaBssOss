@@ -501,3 +501,5 @@ Update 2026-12-23: ADR-0851: the SMF tells the CHF the serving and home network,
 Update 2026-12-23: ADR-0852 to ADR-0855: onboarding stores the SMS subscription, the final CDR carries its details, N6 and the HSS are on the operator screens, and throttled bundles have three speeds.
 
 Update 2026-12-23: ADR-0858: ending a charging session no longer waits for Doris; goes into v0.4.0.
+
+Update 2026-12-23: ADR-0859 (SMF N4 settings) and ADR-0860 (priority order of 26 gaps); after v0.4.0.

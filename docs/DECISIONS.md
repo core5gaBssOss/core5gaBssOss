@@ -747,6 +747,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0854](decisions/ADR-0854-n6-and-the-hss-on-the-operator-screens.md) N6 and the HSS on the operator screens
 - [0855](decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md) Speed levels of 100, 10 and 1 Mbps for throttled bundles
 - [0858](decisions/ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md) The check for missing CDRs runs in the background, not inside a release
+- [0859](decisions/ADR-0859-the-smf-s-n4-address-port-and-pfcp-identity-are-settings.md) The SMF's N4 address, port and PFCP identity are settings
+- [0860](decisions/ADR-0860-priority-order-for-the-gaps-found-in-the-comparison-with.md) Priority order for the gaps found in the comparison with free5GC v4.3.0
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
