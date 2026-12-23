@@ -24,10 +24,10 @@ pdu_session_charging_information_from(const nlohmann::json& sm_context) {
         pdu.networkSlicingInfo = slicing;
     }
     if (const auto v = sm_context.find("servingNetwork"); v != sm_context.end()) {
-        pdu.servingCNPlmnId = v->get<sbi_gen::PlmnId>();
+        pdu.servingCNPlmnId = v->get<sbi_gen::PlmnId_CommonData>();
     }
     if (const auto v = sm_context.find("hPlmnId"); v != sm_context.end()) {
-        pdu.hPlmnId = v->get<sbi_gen::PlmnId>();
+        pdu.hPlmnId = v->get<sbi_gen::PlmnId_CommonData>();
     }
     if (const auto v = sm_context.find("ratType"); v != sm_context.end()) {
         pdu.ratType = v->get<sbi_gen::RatType>();

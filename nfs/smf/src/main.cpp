@@ -4380,6 +4380,7 @@ int main() {
     const auto create_sm_context_inner =
 
         [&sm_contexts,
+         &home_plmns,
          &ue_ip_pool,
          &pcscf,
          &create_counter,
