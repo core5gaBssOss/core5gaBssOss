@@ -491,3 +491,5 @@ Update 2026-12-22: ADR-0847: every reference point is configured on the operator
 Update 2026-12-22: ADR-0848 (SMS, step 5, N46): the SMSF charges each SMS at the CHF, reserved first and paid when delivered; the CHF handles one-time events. Next for SMS: SMS over IMS, onboarding of the SMS subscription, SMS traffic for the qualification run (ADR-0836). Not in the v0.3.3 TESTMASTER run.
 
 Update 2026-12-23: ADR-0849: the final CDR and the postpaid bill carry what a session cost, not what was reserved for it. The records of the v0.3.3 TESTMASTER run predate this. The user asked on 2026-12-23 for the next release as soon as possible.
+
+Update 2026-12-23: the user decided to release v0.4.0 now, with ADR-0849, and to publish it before its qualification run (100,000 subscribers, 30 million CDRs, ADR-0836) finishes. v0.4.0 therefore also carries the voice and SMS work; the operability items not done yet move to a later release.
