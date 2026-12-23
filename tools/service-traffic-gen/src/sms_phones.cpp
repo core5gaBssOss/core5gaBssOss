@@ -221,9 +221,10 @@ SmsPhones::Result SmsPhones::send(const std::string& from, const std::string& to
 http2::Response SmsPhones::downlink(const http2::Request& request) {
     const auto supi = request.path_params.at("ueContextId");
     const auto type = request.headers.find("content-type");
-    const auto parts = type != request.headers.end()
-                           ? sbi_core::multipart::parse(type->second, request.body)
-                           : std::nullopt;
+    if (type == request.headers.end()) {
+        return http2::Response::json(400, R"({"title":"Bad Request","status":400})");
+    }
+    const auto parts = sbi_core::multipart::parse(type->second, request.body);
     if (parts) {
         for (const auto& part : *parts) {
             if (part.content_id != "n1Message") {
