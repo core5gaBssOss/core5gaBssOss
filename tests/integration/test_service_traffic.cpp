@@ -11,17 +11,21 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <thread>
+#include <unistd.h>
 
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 #include "traffic.hpp"
+#include "udr_test_provisioning.hpp"
 
 #include <gtest/gtest.h>
 
@@ -53,6 +57,13 @@ json price(const std::string& id, int rating_group, double per_minute, json scop
             {"prodSpecCharValueUse", uses}};
 }
 
+// 5.00 for 100 SMS on the CHF's sms_rating_group.
+json sms_price() {
+    auto p = price("sms", 5, 5.0, json::object());
+    p["unitOfMeasure"] = {{"amount", 100.0}, {"units", "unit"}};
+    return p;
+}
+
 constexpr const char* kAccess = "Ro.Service-Information.IMS-Information.Access-Network-Information";
 
 class Bss {
@@ -64,7 +75,8 @@ public:
             price("vonr", 4312, 0.60, {{"protocol", "Ro"}, {kAccess, "3GPP-NR-FDD"}}),
             price("volte", 4312, 1.20, {{"protocol", "Ro"}, {kAccess, "3GPP-E-UTRAN-FDD"}}),
             price("3g", 4313, 1.80, json::object()),
-            price("2g", 4314, 2.40, json::object())};
+            price("2g", 4314, 2.40, json::object()),
+            sms_price()};
         json offerings = json::array();
         for (const auto& p : prices) {
             offerings.push_back({{"id", "o-" + p.at("id").get<std::string>()},
@@ -200,9 +212,9 @@ protected:
         return generator.report().at("services");
     }
     Bss bss;
+    http2::Client client_{test_tls()};
 
 private:
-    http2::Client client_{test_tls()};
     std::optional<nf_test::SpawnedProcess> nrf_, chf_;
 };
 
@@ -234,6 +246,80 @@ TEST_F(ServiceTraffic, WithoutCreditEveryCallIsRefusedAndNothingIsPaid) {
         EXPECT_EQ(s.at("seconds"), 0) << name;
     }
     EXPECT_NEAR(bss.spent(), 0.0, 1e-9);
+}
+
+// Phone to phone through the real smsf, smsc, udm and udr. The sender's and the recipient's SMS are
+// charged (config/smsf.json charge_mo, charge_mt), so each delivered SMS costs twice 0.05.
+TEST_F(ServiceTraffic, EverySmsIsDeliveredAndChargedAtBothPhones) {
+    const std::string first = "9997000008561" + std::to_string(10 + ::getpid() % 80);
+    const auto msisdn = [](int i) { return std::to_string(99970008561000 + i); };
+    auto file = settings();
+    file["max_calls"] = 12;
+    file["calls_per_second"] = 10;
+    file["services"] = json::array({{{"name", "sms"},
+                                     {"protocol", "sms"},
+                                     {"share", 1},
+                                     {"first_imsi", first},
+                                     {"subscribers", 4}}});
+    file["sms"] = {{"nrf_base_url", "https://127.0.0.1:7777"},
+                   {"smsf_base_url", "https://127.0.0.1:7793"},
+                   {"listen_address", "127.0.0.1"},
+                   {"listen_port", 7899},
+                   {"nf_instance_id", "00000000-0000-4000-8000-000000000856"},
+                   {"amf_id", "00000000-0000-4000-8000-000000000857"},
+                   {"cert", CERTS_DIR "/hello-nf/cert.pem"},
+                   {"key", CERTS_DIR "/hello-nf/key.pem"},
+                   {"ca", CERTS_DIR "/ca/ca.crt"},
+                   {"first_imsi", first},
+                   {"first_msisdn", msisdn(0)},
+                   {"service_centre", "99970000000"},
+                   {"answer_timeout_ms", 20000},
+                   {"phone_workers", 2},
+                   {"delivery_wait_seconds", 40}};
+
+    // The NRF issues namf-* tokens only while an AMF is registered.
+    nf_test::register_test_nf("00000000-0000-4000-8000-000000000857", "AMF");
+    std::ifstream in(SMSF_CONFIG_TEMPLATE);
+    auto smsf_config = json::parse(in);
+    smsf_config["amf_base_url"] = "https://127.0.0.1:7899";
+    const std::string path = std::string(::testing::TempDir()) + "service_traffic_smsf.json";
+    std::ofstream(path) << smsf_config.dump();
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    nf_test::wait_tcp_listening(7781);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::wait_tcp_listening(7780);
+    ::setenv("SMSF_CONFIG_FILE", path.c_str(), 1);
+    nf_test::SpawnedProcess smsf(SMSF_PATH);
+    ::unsetenv("SMSF_CONFIG_FILE");
+    nf_test::wait_tcp_listening(7793);
+    nf_test::SpawnedProcess smsc(SMSC_PATH);
+    nf_test::wait_tcp_listening(7832);
+    for (int i = 0; i < 4; ++i) {
+        const auto supi = "imsi-" + std::to_string(std::stoull(first) + static_cast<unsigned>(i));
+        const auto made = nf_test::provision_subscriber(supi, msisdn(i));
+        ASSERT_TRUE(made.has_value()) << made.error();
+        http2::ClientRequest identity;
+        identity.method = "PATCH";
+        identity.url = "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/msisdn-" + msisdn(i) +
+                       "/identity-data";
+        identity.headers.emplace("content-type", "application/json-patch+json");
+        identity.body =
+            json::array({{{"op", "add"}, {"path", "/supiList"}, {"value", json::array({supi})}}})
+                .dump();
+        const auto r = client_.send(identity);
+        ASSERT_TRUE(r && (r->status == 200 || r->status == 204));
+    }
+
+    service_traffic::Generator generator(service_traffic::config_of(file));
+    const std::atomic<bool> stop{false};
+    generator.run(stop);
+    const auto report = generator.report();
+    EXPECT_EQ(report.at("services").at("sms").at("completed"), 12) << report.dump();
+    EXPECT_EQ(report.at("sms_delivered"), 12) << report.dump();
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] { return std::abs(bss.spent() - 24 * 0.05) < 1e-6 && std::abs(bss.held()) < 1e-6; },
+        15s))
+        << "spent " << bss.spent() << ", held " << bss.held();
 }
 
 TEST(ServiceTrafficPlan, TheSameSeedGivesTheSameCallsWithinTheSettings) {
