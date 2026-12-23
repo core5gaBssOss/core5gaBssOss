@@ -50,31 +50,45 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "roots",
+          "plmns"
+        ],
         "properties": {
           "roots": {
             "type": "array",
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
           },
           "plmns": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
+              "required": [
+                "mcc",
+                "mnc"
+              ],
               "properties": {
                 "mcc": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^\\d{3}$"
                 },
                 "mnc": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^\\d{2,3}$"
                 }
               }
-            }
+            },
+            "minItems": 1
           }
         }
       },
-      "x-cpp-type": "nlohmann::json"
+      "minItems": 1,
+      "x-parsed-by": "nfs/sepp/src/trust_anchors.cpp"
     },
     "mcc": {
       "type": "string",
@@ -100,51 +114,158 @@
     },
     "protection_policy": {
       "type": "object",
-      "additionalProperties": false,
+      "required": [
+        "apiIeMappingList"
+      ],
       "properties": {
         "apiIeMappingList": {
           "type": "array",
           "items": {
             "type": "object",
-            "additionalProperties": false,
+            "required": [
+              "apiSignature",
+              "apiMethod",
+              "IeList"
+            ],
             "properties": {
               "apiSignature": {
-                "type": "string"
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "callbackType"
+                    ],
+                    "properties": {
+                      "callbackType": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
               },
               "apiMethod": {
-                "type": "string"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "GET",
+                      "PUT",
+                      "POST",
+                      "DELETE",
+                      "PATCH",
+                      "HEAD",
+                      "OPTIONS",
+                      "CONNECT",
+                      "TRACE"
+                    ]
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
               },
               "IeList": {
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "additionalProperties": false,
+                  "required": [
+                    "ieLoc",
+                    "ieType"
+                  ],
                   "properties": {
                     "ieLoc": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "URI_PARAM",
+                            "HEADER",
+                            "BODY",
+                            "MULTIPART_BINARY",
+                            "URI_PATH"
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
                     },
                     "ieType": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "UEID",
+                            "LOCATION",
+                            "KEY_MATERIAL",
+                            "AUTHENTICATION_MATERIAL",
+                            "AUTHORIZATION_TOKEN",
+                            "RECURSIVE_NON_LEAF",
+                            "OTHER",
+                            "NONSENSITIVE"
+                          ]
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
                     },
                     "reqIe": {
                       "type": "string"
                     },
                     "rspIe": {
                       "type": "string"
+                    },
+                    "isModifiable": {
+                      "type": "boolean"
+                    },
+                    "isModifiableByIpx": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "boolean"
+                      },
+                      "minProperties": 1
+                    },
+                    "ancestorIe": {
+                      "type": "string"
                     }
                   }
-                }
+                },
+                "minItems": 1
               }
             }
-          }
+          },
+          "minItems": 1
         },
         "dataTypeEncPolicy": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "UEID",
+                  "LOCATION",
+                  "KEY_MATERIAL",
+                  "AUTHENTICATION_MATERIAL",
+                  "AUTHORIZATION_TOKEN",
+                  "RECURSIVE_NON_LEAF",
+                  "OTHER",
+                  "NONSENSITIVE"
+                ]
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "minItems": 1
         }
-      }
+      },
+      "x-yaml": "TS29573_N32_Handshake.yaml#/components/schemas/ProtectionPolicy"
     },
     "handshake_retry_seconds": {
       "type": "integer"
@@ -157,33 +278,44 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "fqdn",
+          "mcc",
+          "mnc",
+          "n32_api_root"
+        ],
         "properties": {
           "fqdn": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "mcc": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^\\d{3}$"
           },
           "mnc": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^\\d{2,3}$"
           },
           "n32_api_root": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "initiate": {
             "type": "boolean"
           }
         }
-      }
+      },
+      "x-unique": "fqdn",
+      "x-parsed-by": "nfs/sepp/src/main.cpp"
     },
     "local_nf_routes": {
       "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "nrf.5gc.mnc001.mcc001.3gppnetwork.org:7777": {
-          "type": "string"
-        }
-      }
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/sepp/src/main.cpp"
     }
   },
   "required": [
@@ -203,13 +335,5 @@
     "nfs/sepp"
   ],
   "x-apply": "restart",
-  "x-review": [
-    "trust_anchors[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "trust_anchors[].plmns[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "protection_policy: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "protection_policy.apiIeMappingList[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "protection_policy.apiIeMappingList[].IeList[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "peers[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "local_nf_routes: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
-  ]
+  "x-review": []
 }

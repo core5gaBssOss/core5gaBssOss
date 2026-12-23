@@ -36,22 +36,32 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "sst",
+          "max_ues",
+          "max_pdus"
+        ],
         "properties": {
           "sst": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
           },
           "sd": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{6}$"
           },
           "max_ues": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           },
           "max_pdus": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
-      "x-cpp-type": "json"
+      "x-parsed-by": "nfs/nsacf/src/main.cpp"
     },
     "oauth2_required": {
       "type": "boolean",
@@ -73,7 +83,5 @@
     "nfs/nsacf"
   ],
   "x-apply": "restart",
-  "x-review": [
-    "slices[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
-  ]
+  "x-review": []
 }

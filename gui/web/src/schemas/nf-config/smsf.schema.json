@@ -43,14 +43,21 @@
     "plmn_id": {
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "mcc",
+        "mnc"
+      ],
       "properties": {
         "mcc": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^\\d{3}$"
         },
         "mnc": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^\\d{2,3}$"
         }
-      }
+      },
+      "x-parsed-by": "nfs/smsf/src/main.cpp"
     },
     "udm_registration_enabled": {
       "type": "boolean",
@@ -65,26 +72,61 @@
     "mo_sms": {
       "type": "object",
       "additionalProperties": false,
+      "required": [],
       "properties": {
         "no_iwmsc_rp_cause": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
         },
         "no_iwmsc_tp_failure_cause": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "iwmsc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "base_url": {
+              "type": "string"
+            },
+            "discovery_cache_seconds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "workers": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_queued": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
-      }
+      },
+      "x-parsed-by": "nfs/smsf/src/main.cpp"
     },
     "mt_sms": {
       "type": "object",
       "additionalProperties": false,
+      "required": [],
       "properties": {
         "tr1n_seconds": {
-          "type": "integer"
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "max_concurrent": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1
         }
-      }
+      },
+      "x-parsed-by": "nfs/smsf/src/main.cpp"
     },
     "li_poi": {
       "type": "object",
@@ -129,7 +171,8 @@
         "x1_allow_deactivate_all": {
           "type": "boolean"
         }
-      }
+      },
+      "x-locked": "lawful interception: changed by the LI administration only"
     },
     "oauth2_required": {
       "type": "boolean",
@@ -153,9 +196,6 @@
   "x-apply": "restart",
   "x-review": [
     "self_base_url: present in the file but no source line visibly reads it",
-    "plmn_id: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "mo_sms: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "mt_sms: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

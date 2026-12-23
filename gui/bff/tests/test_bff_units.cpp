@@ -1,14 +1,15 @@
 // Unit tests for oam-gui-bff's pure helpers (no DB, no network).
 
+#include <nlohmann/json.hpp>
+
+#include <fstream>
+
 #include "bff.hpp"
 #include "config_mgmt.hpp"
 #include "redact.hpp"
 #include "util.hpp"
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
-
-#include <fstream>
 
 #ifndef NF_CONFIG_SCHEMA_DIR
 #error "NF_CONFIG_SCHEMA_DIR must be defined by CMake"
@@ -28,9 +29,10 @@ const std::vector<FieldRule> kOrderRules = {
 
 TEST(Redact, StripSecretsRemovesKeysAndKeepsEverythingElse) {
     const json in = {{"supi", "imsi-999700000000001"},
-                     {"sim", {{"k", "0123456789ABCDEF0123456789ABCDEF"},
-                              {"opc", "FEDCBA9876543210FEDCBA9876543210"},
-                              {"sqn", "000000000001"}}}};
+                     {"sim",
+                      {{"k", "0123456789ABCDEF0123456789ABCDEF"},
+                       {"opc", "FEDCBA9876543210FEDCBA9876543210"},
+                       {"sqn", "000000000001"}}}};
     const auto out = strip_secrets(in, kOrderRules);
     EXPECT_EQ(out["sim"]["k"], "[secret: not retained]");
     EXPECT_EQ(out["sim"]["opc"], "[secret: not retained]");
@@ -44,10 +46,10 @@ TEST(Redact, MaskPiiMasksFieldsAndScrubsEmbeddedIdentifiersAndSecrets) {
                        {"accountId", "acc-999700000000001"},
                        {"individual", {{"email", "a@example.org"}}},
                        {"echo", "k=0123456789abcdef0123456789abcdef"}};
-    const auto secrets = secret_values(
-        json{{"sim", {{"k", "0123456789ABCDEF0123456789ABCDEF"}}}}, kOrderRules);
-    const auto out = mask_pii(resp, kOrderRules, {"imsi-999700000000001", "999700000000001"},
-                              secrets);
+    const auto secrets =
+        secret_values(json{{"sim", {{"k", "0123456789ABCDEF0123456789ABCDEF"}}}}, kOrderRules);
+    const auto out =
+        mask_pii(resp, kOrderRules, {"imsi-999700000000001", "999700000000001"}, secrets);
     EXPECT_EQ(out["supi"], "****************0001");
     EXPECT_EQ(out["accountId"], "acc-***********0001");
     EXPECT_EQ(out["individual"]["email"], "*********.org");
@@ -121,6 +123,107 @@ TEST(NfConfig, ValidatorAcceptsTheRealFileAndRejectsDrift) {
     EXPECT_EQ(e3[0], "database_url: required");
     // Error text names the path and the rule, never the value (it may be a credential).
     EXPECT_EQ(e1[0].find("postgres"), std::string::npos);
+}
+
+// N28: what an operator configures in the CHF (spending -> status) and in the PCF (status -> speed)
+// is checked against the schemas the console uses, rules between entries included, so an approved
+// change cannot stop the CHF from starting (chf::parse_policy_counters has the same rules).
+TEST(NfConfig, N28ThrottlingLevelsAreCheckedOnBothNodes) {
+    const std::string schemas = NF_CONFIG_SCHEMA_DIR;
+    const NfConfigManager mgr(schemas + "/../../../../../config", schemas, {"chf", "pcf"});
+    const auto chf_schema = mgr.schema("chf");
+    const auto pcf_schema = mgr.schema("pcf");
+    auto chf = mgr.current("chf");
+    auto pcf = mgr.current("pcf");
+    ASSERT_TRUE(chf_schema && pcf_schema && chf && pcf);
+    EXPECT_TRUE(NfConfigManager::validate(*chf_schema, *chf).empty());
+    EXPECT_TRUE(NfConfigManager::validate(*pcf_schema, *pcf).empty());
+
+    const auto level = [](double spend, const char* status) {
+        return nlohmann::json{{"spend", spend}, {"status", status}};
+    };
+    const auto with_limits = [&](nlohmann::json limits, const char* period = "month") {
+        auto doc = *chf;
+        doc["policy_counters"] = nlohmann::json::array({{{"policyCounterId", "speed"},
+                                                         {"baseStatus", "full"},
+                                                         {"period", period},
+                                                         {"limits", std::move(limits)}}});
+        return doc;
+    };
+    const auto good =
+        with_limits({level(10, "speed-100"), level(20, "speed-10"), level(30, "speed-1")});
+    EXPECT_TRUE(NfConfigManager::validate(*chf_schema, good).empty());
+    EXPECT_EQ(NfConfigManager::validate(
+                  *chf_schema, with_limits({level(20, "speed-10"), level(10, "speed-100")}))
+                  .size(),
+              1u);
+    EXPECT_EQ(NfConfigManager::validate(*chf_schema, with_limits({level(0, "speed-10")})).size(),
+              1u);
+    EXPECT_EQ(NfConfigManager::validate(*chf_schema, with_limits(nlohmann::json::array())).size(),
+              1u);
+    EXPECT_EQ(
+        NfConfigManager::validate(*chf_schema, with_limits({level(1, "speed-1")}, "week")).size(),
+        1u);
+    auto twice = good;
+    twice["policy_counters"].push_back(twice["policy_counters"][0]);
+    EXPECT_EQ(NfConfigManager::validate(*chf_schema, twice).size(), 1u);
+
+    const auto with_speed = [&](const char* speed) {
+        auto doc = *pcf;
+        nlohmann::json rule{{"sessRuleId", "any-rule-id"},
+                            {"authSessAmbr", {{"uplink", speed}, {"downlink", speed}}}};
+        doc["policy_counter_actions"] = nlohmann::json::array(
+            {{{"policyCounterId", "speed"},
+              {"currentStatus", "speed-10"},
+              {"smPolicyDecision", {{"sessRules", {{"any-rule-id", std::move(rule)}}}}}}});
+        return doc;
+    };
+    EXPECT_TRUE(NfConfigManager::validate(*pcf_schema, with_speed("10 Mbps")).empty());
+    // A speed inside a map entry is checked too: both directions are wrong here.
+    EXPECT_EQ(NfConfigManager::validate(*pcf_schema, with_speed("10 MB")).size(), 2u);
+}
+
+// Every component the console can change: its real file fits its schema, so an operator's first
+// change is not refused for something else in the file.
+TEST(NfConfig, EveryEditableComponentsFileFitsItsSchema) {
+    const std::string schemas = NF_CONFIG_SCHEMA_DIR;
+    const NfConfigManager mgr(schemas + "/../../../../../config", schemas, {});
+    const auto gui = mgr.current("oam-gui-bff");
+    ASSERT_TRUE(gui.has_value());
+    const auto editable = gui->at("nf_config").at("editable").get<std::vector<std::string>>();
+    EXPECT_GE(editable.size(), 20u);
+    for (const auto& nf : editable) {
+        const auto schema = mgr.schema(nf);
+        const auto file = mgr.current(nf);
+        ASSERT_TRUE(schema && file) << nf;
+        const auto errs = NfConfigManager::validate(*schema, *file);
+        EXPECT_TRUE(errs.empty()) << nf << ": " << (errs.empty() ? "" : errs.front());
+    }
+}
+
+TEST(NfConfig, KeysInsideListsAreMaskedAndLiSettingsAreLocked) {
+    const std::string schemas = NF_CONFIG_SCHEMA_DIR;
+    const NfConfigManager mgr(schemas + "/../../../../../config", schemas, {});
+    // The SIM keys of the HSS's subscriber list.
+    const auto hss_schema = mgr.schema("hss");
+    const auto hss = mgr.current("hss");
+    ASSERT_TRUE(hss_schema && hss);
+    ASSERT_FALSE(hss->at("subscribers").empty());
+    const auto masked = NfConfigManager::mask(*hss_schema, *hss);
+    for (const auto& subscriber : masked.at("subscribers")) {
+        EXPECT_EQ(subscriber.at("k").get<std::string>(), oam_gui_bff::kCredentialMask);
+        EXPECT_EQ(subscriber.at("op").get<std::string>(), oam_gui_bff::kCredentialMask);
+    }
+    const auto smf_schema = mgr.schema("smf");
+    const auto smf = mgr.current("smf");
+    ASSERT_TRUE(smf_schema && smf);
+    auto changed = *smf;
+    changed["no_quota_retry_seconds"] = 7;
+    EXPECT_TRUE(NfConfigManager::locked_changes(*smf_schema, changed, *smf).empty());
+    changed["li_poi"]["enabled"] = !changed["li_poi"].value("enabled", false);
+    EXPECT_EQ(NfConfigManager::locked_changes(*smf_schema, changed, *smf).size(), 1u);
+    changed.erase("li_poi"); // leaving it out is a change too
+    EXPECT_EQ(NfConfigManager::locked_changes(*smf_schema, changed, *smf).size(), 1u);
 }
 
 TEST(NfConfig, CredentialsAreMaskedAndMaskMeansUnchanged) {

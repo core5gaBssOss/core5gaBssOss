@@ -244,6 +244,11 @@ std::pair<bool, json> execute(Ctx& c, const ApprovalRequest& a) {
         if (!c.d.configs.editable(nf) || !schema) return {false, json{{"error", "not editable"}}};
         const auto errs = NfConfigManager::validate(*schema, content);
         if (!errs.empty()) return {false, json{{"validationErrors", errs}}};
+        // Compared with the file as it is now: it can have changed since the request was made.
+        const auto on_disk = c.d.configs.current(nf);
+        if (!on_disk) return {false, json{{"error", "configuration not readable"}}};
+        const auto locked = NfConfigManager::locked_changes(*schema, content, *on_disk);
+        if (!locked.empty()) return {false, json{{"validationErrors", locked}}};
         const int v = c.d.iam.add_config_version(nf, content, a.requested_by, a.id,
                                                  a.payload.value("comment", ""));
         c.d.configs.apply(nf, content);
@@ -643,6 +648,10 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
         if (!schema || !current) return c.deny(kPerm, 404, "unknown component", "config/" + nf);
         if (reason.empty()) return c.deny(kPerm, 400, "a change reason is required", "config/" + nf);
         proposed = NfConfigManager::unmask_unchanged(*schema, std::move(proposed), *current);
+        if (const auto locked = NfConfigManager::locked_changes(*schema, proposed, *current);
+            !locked.empty()) {
+            return c.deny(kPerm, 403, "locked setting: " + locked.front(), "config/" + nf);
+        }
         const auto errs = NfConfigManager::validate(*schema, proposed);
         if (!errs.empty()) {
             c.audit(kPerm, "DENIED", 400, "schema validation failed", "config/" + nf);

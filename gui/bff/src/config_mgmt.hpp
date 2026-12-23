@@ -27,10 +27,18 @@ public:
     std::optional<nlohmann::json> current(const std::string& nf) const;
 
     // Subset of JSON Schema draft-07 the deriver emits: type, properties, required,
-    // additionalProperties:false, items. Returns human-readable errors (paths + rule, never
+    // additionalProperties (false, or the schema of a map's values), items, minItems, maxItems,
+    // enum, oneOf of const values, pattern, minLength, minimum, maximum, exclusiveMinimum, nullable, and our x-ascending
+    // and x-unique (rules between the items of an array). Returns human-readable errors (paths + rule, never
     // values -- a value may be a credential).
     static std::vector<std::string> validate(const nlohmann::json& schema,
                                              const nlohmann::json& doc);
+
+    // Settings marked x-locked in the schema that `proposed` would change: shown here, changed
+    // elsewhere (lawful interception).
+    static std::vector<std::string> locked_changes(const nlohmann::json& schema,
+                                                   const nlohmann::json& proposed,
+                                                   const nlohmann::json& current);
 
     // Replaces every x-sensitivity:credential value with kCredentialMask.
     static nlohmann::json mask(const nlohmann::json& schema, nlohmann::json doc);

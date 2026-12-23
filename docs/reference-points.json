@@ -17,7 +17,13 @@
      "in": "nfs/amf/src/nas_codec.cpp",
      "pattern": "encode_registration_accept"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "nas_security",
+     "ims_voice_over_ps_3gpp"
+    ]
+   }
   },
   {
    "id": "N2",
@@ -31,7 +37,16 @@
      "in": "nfs/amf/src/ngap_task.cpp",
      "pattern": "InitialContextSetup|initial_context_setup"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "ngap_bind_address",
+     "ngap_bind_port",
+     "amf_region_id",
+     "amf_set_id",
+     "amf_pointer"
+    ]
+   }
   },
   {
    "id": "N3",
@@ -45,7 +60,12 @@
      "in": "nfs/upf/src",
      "pattern": "2152"
     }
-   ]
+   ],
+   "settings": {
+    "upf": [
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N4",
@@ -63,7 +83,19 @@
      "in": "nfs/upf/src",
      "pattern": "pfcp"
     }
-   ]
+   ],
+   "settings": {
+    "smf": [
+     "upf_pfcp_port",
+     "usage_reporting_mode",
+     "usage_inactivity_detection_time_s"
+    ],
+    "upf": [
+     "pfcp_bind_address",
+     "pfcp_bind_port",
+     "usage_reporting_mode"
+    ]
+   }
   },
   {
    "id": "N5",
@@ -85,7 +117,20 @@
      "in": "nfs/pcscf/src/media_policy.cpp",
      "pattern": "/npcf-policyauthorization/v1/app-sessions"
     }
-   ]
+   ],
+   "settings": {
+    "pcf": [
+     "media_component_policies"
+    ],
+    "nef": [
+     "pcf_base_url"
+    ],
+    "pcscf": [
+     "call_without_qos",
+     "ims_dnn",
+     "bsf_base_url"
+    ]
+   }
   },
   {
    "id": "N6",
@@ -99,7 +144,11 @@
      "in": "nfs/upf/src/datapath.cpp",
      "pattern": "TUNSETIFF"
     }
-   ]
+   ],
+   "settings": {
+    "upf": []
+   },
+   "screen_gap": "UPF has no setting for it"
   },
   {
    "id": "N7",
@@ -117,7 +166,15 @@
      "in": "nfs/pcf/src/main.cpp",
      "pattern": "kSmApiRoot"
     }
-   ]
+   ],
+   "settings": {
+    "smf": [
+     "pcf_base_url"
+    ],
+    "pcf": [
+     "dnn_policy_decisions"
+    ]
+   }
   },
   {
    "id": "N8",
@@ -198,7 +255,17 @@
      "in": "nfs/smf/src",
      "pattern": "n1-n2-messages"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "smf_base_url"
+    ],
+    "smf": [
+     "amf_base_url",
+     "ue_ipv4_pools",
+     "pcscf"
+    ]
+   }
   },
   {
    "id": "N12",
@@ -216,7 +283,16 @@
      "in": "nfs/ausf/src/main.cpp",
      "pattern": "/nausf-auth/v1"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "ausf_base_url"
+    ],
+    "ausf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N13",
@@ -234,7 +310,16 @@
      "in": "nfs/udm/src",
      "pattern": "/nudm-ueau/v1"
     }
-   ]
+   ],
+   "settings": {
+    "ausf": [
+     "udm_base_url"
+    ],
+    "udm": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N14",
@@ -273,7 +358,15 @@
      "in": "nfs/pcf/src/main.cpp",
      "pattern": "kAmApiRoot"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "pcf_base_url"
+    ],
+    "pcf": [
+     "ue_policy_plmn"
+    ]
+   }
   },
   {
    "id": "N16",
@@ -364,7 +457,17 @@
      "in": "nfs/smsf/src",
      "pattern": "n1-n2-messages"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "smsf_base_url"
+    ],
+    "smsf": [
+     "amf_base_url",
+     "mo_sms",
+     "mt_sms"
+    ]
+   }
   },
   {
    "id": "N21",
@@ -382,7 +485,19 @@
      "in": "nfs/smsf/src",
      "pattern": "/nudm-uecm/v1/"
     }
-   ]
+   ],
+   "settings": {
+    "smsf": [
+     "udm_base_url",
+     "plmn_id",
+     "udm_registration_enabled",
+     "allow_without_sms_subscription_data"
+    ],
+    "udm": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N22",
@@ -469,7 +584,16 @@
      "in": "nfs/chf/src/main.cpp",
      "pattern": "/nchf-spendinglimitcontrol/v1"
     }
-   ]
+   ],
+   "settings": {
+    "chf": [
+     "policy_counters"
+    ],
+    "pcf": [
+     "chf_base_url",
+     "policy_counter_actions"
+    ]
+   }
   },
   {
    "id": "N29",
@@ -508,7 +632,15 @@
      "in": "nfs/nef/src/main.cpp",
      "pattern": "/npcf-policyauthorization/v1/app-sessions"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "pcf_base_url"
+    ],
+    "pcf": [
+     "media_component_policies"
+    ]
+   }
   },
   {
    "id": "N31",
@@ -531,7 +663,18 @@
      "in": "nfs/sepp/src/main.cpp",
      "pattern": "/n32f-forward/v1/n32f-process"
     }
-   ]
+   ],
+   "settings": {
+    "sepp": [
+     "n32_port",
+     "peers",
+     "trust_anchors",
+     "security_capabilities",
+     "protection_policy",
+     "allowed_purposes",
+     "handshake_retry_seconds"
+    ]
+   }
   },
   {
    "id": "N33",
@@ -545,7 +688,14 @@
      "in": "nfs/nef/src/main.cpp",
      "pattern": "/3gpp-traffic-influence/v1"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "store_max_entries_per_consumer",
+     "subscription_max_lifetime_seconds",
+     "uss_base_urls"
+    ]
+   }
   },
   {
    "id": "N34",
@@ -584,7 +734,16 @@
      "in": "nfs/udr/src",
      "pattern": "nudr-dr"
     }
-   ]
+   ],
+   "settings": {
+    "udm": [
+     "udr_base_url"
+    ],
+    "udr": [
+     "store_max_entries_per_consumer",
+     "subscription_max_lifetime_seconds"
+    ]
+   }
   },
   {
    "id": "N36",
@@ -598,7 +757,16 @@
      "in": "nfs/pcf/src/main.cpp",
      "pattern": "/nudr-dr/v2"
     }
-   ]
+   ],
+   "settings": {
+    "pcf": [
+     "udr_base_url"
+    ],
+    "udr": [
+     "store_max_entries_per_consumer",
+     "subscription_max_lifetime_seconds"
+    ]
+   }
   },
   {
    "id": "N37",
@@ -612,7 +780,16 @@
      "in": "nfs/nef/src/main.cpp",
      "pattern": "/nudr-dr/v2/application-data"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "udr_base_url"
+    ],
+    "udr": [
+     "store_max_entries_per_consumer",
+     "subscription_max_lifetime_seconds"
+    ]
+   }
   },
   {
    "id": "N38",
@@ -639,7 +816,21 @@
      "in": "nfs/chf/src/main.cpp",
      "pattern": "/nchf-convergedcharging/v3"
     }
-   ]
+   ],
+   "settings": {
+    "smf": [
+     "chf_base_url",
+     "charging_update_retries",
+     "no_grant_report_octets",
+     "no_quota_action",
+     "no_quota_retry_seconds"
+    ],
+    "chf": [
+     "usage_settlement_mode",
+     "ai_quota_sizing_enabled",
+     "idempotency_key_ttl_seconds"
+    ]
+   }
   },
   {
    "id": "N41",
@@ -818,7 +1009,16 @@
      "in": "nfs/nef/src/main.cpp",
      "pattern": "/nudm-ee/v1/"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "udm_base_url"
+    ],
+    "udm": [
+     "home_plmns",
+     "store_max_entries_per_consumer"
+    ]
+   }
   },
   {
    "id": "N55",
@@ -890,7 +1090,15 @@
      "in": "nfs/aanf/src/main.cpp",
      "pattern": "/naanf-akma/v1"
     }
-   ]
+   ],
+   "settings": {
+    "ausf": [
+     "akma"
+    ],
+    "aanf": [
+     "kaf_lifetime_seconds"
+    ]
+   }
   },
   {
    "id": "N62",
@@ -919,7 +1127,18 @@
      "in": "nfs/nef/src/main.cpp",
      "pattern": "naanf-akma"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "aanf_base_url"
+    ],
+    "aanf": [
+     "allowed_af_fqdns",
+     "gpsi_af_fqdns",
+     "supi_to_af_without_token",
+     "deny_roaming_ues"
+    ]
+   }
   },
   {
    "id": "N65",
@@ -973,7 +1192,22 @@
      "in": "nfs/scscf/src",
      "pattern": "nhss-ims-uecm"
     }
-   ]
+   ],
+   "settings": {
+    "icscf": [
+     "hss_base_url",
+     "scscfs"
+    ],
+    "scscf": [
+     "hss_base_url",
+     "server_name"
+    ],
+    "hss": [
+     "ims_subscriptions",
+     "subscribers"
+    ]
+   },
+   "screen_gap": "HSS is read-only; HSS ims_subscriptions has no full data model; HSS subscribers has no full data model"
   },
   {
    "id": "N71",
@@ -1009,7 +1243,16 @@
      "in": "nfs/nsacf/src",
      "pattern": "/nnsacf-nsac/v1"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "nsacf_base_url"
+    ],
+    "nsacf": [
+     "slices",
+     "eac_activation_percent"
+    ]
+   }
   },
   {
    "id": "N81",
@@ -1023,7 +1266,16 @@
      "in": "nfs/smf/src/main.cpp",
      "pattern": "/nnsacf-nsac/v1/slices/pdus"
     }
-   ]
+   ],
+   "settings": {
+    "smf": [
+     "nsacf_base_url"
+    ],
+    "nsacf": [
+     "slices",
+     "eac_activation_percent"
+    ]
+   }
   },
   {
    "id": "N82",
@@ -1067,7 +1319,15 @@
      "in": "nfs/tsctsf/src/main.cpp",
      "pattern": "/npcf-policyauthorization/v1/app-sessions"
     }
-   ]
+   ],
+   "settings": {
+    "tsctsf": [
+     "bsf_base_url"
+    ],
+    "pcf": [
+     "media_component_policies"
+    ]
+   }
   },
   {
    "id": "N85",
@@ -1081,7 +1341,16 @@
      "in": "nfs/nef/src/main.cpp",
      "pattern": "/ntsctsf-qos-tscai/v1/tsc-app-sessions"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "tsctsf_base_url"
+    ],
+    "tsctsf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N86",
@@ -1095,7 +1364,13 @@
      "in": "nfs/tsctsf/src/main.cpp",
      "pattern": "/tsc-app-sessions"
     }
-   ]
+   ],
+   "settings": {
+    "tsctsf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N87",
@@ -1109,7 +1384,16 @@
      "in": "nfs/tsctsf/src/main.cpp",
      "pattern": "/nudm-sdm/v2/"
     }
-   ]
+   ],
+   "settings": {
+    "tsctsf": [
+     "udm_base_url"
+    ],
+    "udm": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N88",

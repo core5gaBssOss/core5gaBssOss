@@ -9,6 +9,9 @@ It proves that the code is there, not that it conforms to the specification.
 
     gen_reference_points.py            write docs/REFERENCE_POINTS.md and the counts in README.md
     gen_reference_points.py --check    fail when a state is wrong or a file is out of date (CI lint)
+
+For every built point the register also names the settings of each node, checked against the operator
+GUI's schemas; `screen_gap` says what the screens still lack.
 """
 import json
 import pathlib
@@ -19,6 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "docs/reference-points.json"
 TARGET = ROOT / "docs/REFERENCE_POINTS.md"
 README = ROOT / "README.md"
+SCHEMAS = ROOT / "gui/web/src/schemas/nf-config"
 BEGIN, END = "<!-- reference-points:begin -->", "<!-- reference-points:end -->"
 STATES = {
     "built": ("✅", "Both sides built"),
@@ -43,6 +47,23 @@ def found(entry):
     return any(pattern.search(line) for line in code_lines(entry["in"]))
 
 
+def screen(point):
+    """How far the operator GUI can configure the point: (state, what is missing)."""
+    editable = set(json.loads((ROOT / "config/oam-gui-bff.json").read_text())["nf_config"]["editable"])
+    missing = []
+    for nf, keys in point["settings"].items():
+        schema = json.loads((SCHEMAS / f"{nf}.schema.json").read_text(encoding="utf-8"))
+        guessed = [r for r in schema["x-review"] if "inferred" in r or "empty array" in r]
+        if not keys:
+            missing.append(f"{nf.upper()} has no setting for it")
+        if nf not in editable:
+            missing.append(f"{nf.upper()} is read-only")
+        for key in keys:
+            if any(re.match(rf"{re.escape(key)}\b", r) for r in guessed):
+                missing.append(f"{nf.upper()} {key} has no full data model")
+    return ("partly" if missing else "ready"), "; ".join(missing)
+
+
 def problems(points):
     for point in points:
         name, state = point["id"], point["state"]
@@ -50,6 +71,17 @@ def problems(points):
             yield f"{name}: unknown state {state}"
         if state != "not built" and not point.get("evidence"):
             yield f"{name}: '{state}' without evidence"
+        # User-directed (2026-12-22): a point is configurable on the operator screens at each node.
+        if state == "built" and not point.get("settings"):
+            yield f"{name}: built, but no settings are named for its nodes"
+        for nf, keys in point.get("settings", {}).items():
+            path = SCHEMAS / f"{nf}.schema.json"
+            known = json.loads(path.read_text(encoding="utf-8"))["properties"] if path.is_file() else {}
+            for key in keys:
+                if key not in known:
+                    yield f"{name}: {nf} has no setting {key} on the operator screens"
+        if point.get("screen_gap", "") != (screen(point)[1] if point.get("settings") else ""):
+            yield f"{name}: screen_gap must say: {screen(point)[1]!r}"
         for entry in point.get("evidence", []):
             if not found(entry):
                 yield f"{name}: '{entry['pattern']}' is not in {entry['in']} any more"
@@ -90,6 +122,28 @@ def document(data):
             f"| {p['id']} | {p['between']} | {p['protocol']} | {p['spec']} | {icon} {label} | "
             f"{p['note']} | {p.get('planned_step', '')} |"
         )
+    built = [p for p in points if p["state"] == "built"]
+    ready = [p for p in built if not p.get("screen_gap")]
+    out += [
+        "",
+        "## Settings on the operator screens",
+        "",
+        "Which settings of each node belong to the point (GUI, *Network function configuration*). "
+        "*Ready*: every one has a full data model and can be changed there, with a second person's "
+        "approval and a restart of the node. A point that is not built on both sides has no row yet.",
+        "",
+        f"{len(ready)} of the {len(built)} built points are ready.",
+        "",
+        "| Point | Settings | On the screens | Missing |",
+        "|---|---|---|---|",
+    ]
+    for p in built:
+        settings = "; ".join(
+            f"{nf.upper()}: " + (", ".join(f"`{k}`" for k in keys) or "none")
+            for nf, keys in p["settings"].items()
+        )
+        gap = p.get("screen_gap", "")
+        out.append(f"| {p['id']} | {settings} | {'🕒 Partly' if gap else '✅ Ready'} | {gap} |")
     out += ["", "## Numbers without a reference point", "", "| Numbers | Why |", "|---|---|"]
     out += [f"| {numbers} | {why} |" for numbers, why in data["unassigned"].items()]
     return "\n".join(out) + "\n"

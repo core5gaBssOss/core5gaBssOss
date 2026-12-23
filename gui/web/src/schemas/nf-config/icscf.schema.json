@@ -61,12 +61,19 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "server_name",
+          "sip_uri",
+          "capabilities"
+        ],
         "properties": {
           "server_name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "sip_uri": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "capabilities": {
             "type": "array",
@@ -76,7 +83,8 @@
           }
         }
       },
-      "x-cpp-type": "json"
+      "minItems": 1,
+      "x-parsed-by": "nfs/icscf/src/main.cpp"
     },
     "hss_worker_threads": {
       "type": "integer",
@@ -108,7 +116,6 @@
   "x-review": [
     "sip_own_uris: present in the file but no source line visibly reads it",
     "sip_trusted_networks: present in the file but no source line visibly reads it",
-    "scscfs[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "server_name: read with require<> but absent from the file (env-only?)",
     "sip_uri: read with require<> but absent from the file (env-only?)"
   ]

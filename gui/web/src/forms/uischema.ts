@@ -7,23 +7,38 @@
 
 import type { ControlElement, GroupLayout, JsonSchema7, UISchemaElement, VerticalLayout } from '@jsonforms/core';
 
-export type Schema = JsonSchema7 & { 'x-ui-hidden'?: boolean };
+export type Schema = JsonSchema7 & {
+  'x-ui-hidden'?: boolean;
+  'x-ascending'?: string;
+  'x-unique'?: string;
+  'x-locked'?: string;
+};
+
+/** The value schema of a map (an object whose keys the operator chooses), or undefined. */
+export const mapValue = (s: Schema): Schema | undefined =>
+  s.type === 'object' && !s.properties && typeof s.additionalProperties === 'object'
+    ? (s.additionalProperties as Schema)
+    : undefined;
 
 const encode = (k: string) => k.replace(/~/g, '~0').replace(/\//g, '~1');
 
 export const isUntyped = (s: Schema): boolean => s.type === undefined && !s.oneOf && !s.enum;
 
 const humanise = (k: string) =>
-  k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+  k.replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
 
 // Primitives first, then nested objects and arrays, so the common fields sit at the top.
 const complex = (s: Schema) => s.type === 'object' || s.type === 'array' || isUntyped(s);
 
-export function controlFor(key: string, s: Schema): ControlElement {
-  const c: ControlElement = { type: 'Control', scope: `#/properties/${encode(key)}`, label: humanise(key) };
+export function controlFor(key: string, s: Schema, label = humanise(key)): ControlElement {
+  const c: ControlElement = { type: 'Control', scope: `#/properties/${encode(key)}`, label };
   if (s.type === 'array' && s.items && (s.items as Schema).type === 'object') {
     // Array items render through this detail layout (ArrayControlRenderer honours options.detail).
     c.options = { detail: layoutFor(s.items as Schema) };
+  }
+  if (s['x-locked']) {
+    c.label = `${label} -- ${s['x-locked']}`;
+    c.options = { ...(c.options ?? {}), readonly: true };
   }
   if (isUntyped(s)) {
     c.options = { ...(c.options ?? {}), json: true };

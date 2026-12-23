@@ -108,27 +108,30 @@
     },
     "ue_ipv4_pools": {
       "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "internet": {
-          "type": "string"
-        },
-        "ims": {
-          "type": "string"
-        }
-      }
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}/([89]|[12]\\d|30)$"
+      },
+      "x-parsed-by": "nfs/smf/src/ue_ip_pool.cpp"
     },
     "pcscf": {
       "type": "object",
       "additionalProperties": false,
+      "required": [],
       "properties": {
         "dnn": {
           "type": "string"
         },
         "ipv4_addresses": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}$"
+          },
+          "maxItems": 3
         }
-      }
+      },
+      "x-parsed-by": "nfs/smf/src/epco.cpp"
     },
     "li_poi": {
       "type": "object",
@@ -191,7 +194,8 @@
             }
           }
         }
-      }
+      },
+      "x-locked": "lawful interception: changed by the LI administration only"
     },
     "oauth2_required": {
       "type": "boolean",
@@ -219,9 +223,6 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "ue_ipv4_pools: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "pcscf: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "pcscf.ipv4_addresses: empty array, item type unknown",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi.cc_tf: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
