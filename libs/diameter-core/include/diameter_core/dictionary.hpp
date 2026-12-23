@@ -170,13 +170,14 @@ constexpr std::uint32_t kVendorId = 10415;
 // 7.1.12: "32260@3gpp.org for IMS charging", the end of a Service-Context-Id of the form
 // "extensions".MNC.MCC."Release"."service-context"@"domain".
 inline constexpr const char* kImsServiceContext = "32260@3gpp.org";
-constexpr std::uint32_t kServiceInformation = 873;    // 7.2.192 (Grouped)
-constexpr std::uint32_t kImsInformation = 876;        // 7.2.77 (Grouped)
-constexpr std::uint32_t kRoleOfNode = 829;            // 7.2.177 (Enumerated)
-constexpr std::uint32_t kNodeFunctionality = 862;     // 7.2.113 (Enumerated)
-constexpr std::uint32_t kCallingPartyAddress = 831;   // 7.2.33 (UTF8String)
-constexpr std::uint32_t kCalledPartyAddress = 832;    // 7.2.32 (UTF8String)
-constexpr std::uint32_t kImsChargingIdentifier = 841; // 7.2.75 (UTF8String)
+constexpr std::uint32_t kServiceInformation = 873;        // 7.2.192 (Grouped)
+constexpr std::uint32_t kImsInformation = 876;            // 7.2.77 (Grouped)
+constexpr std::uint32_t kRoleOfNode = 829;                // 7.2.177 (Enumerated)
+constexpr std::uint32_t kNodeFunctionality = 862;         // 7.2.113 (Enumerated)
+constexpr std::uint32_t kCallingPartyAddress = 831;       // 7.2.33 (UTF8String)
+constexpr std::uint32_t kCalledPartyAddress = 832;        // 7.2.32 (UTF8String)
+constexpr std::uint32_t kImsChargingIdentifier = 841;     // 7.2.75 (UTF8String)
+constexpr std::uint32_t kAccessNetworkInformation = 1263; // 7.2.1 (OctetString)
 
 namespace RoleOfNode { // 7.2.177
 constexpr std::int32_t kOriginating = 0;

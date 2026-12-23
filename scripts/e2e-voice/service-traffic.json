@@ -1,0 +1,61 @@
+{
+  "chf": {
+    "host": "127.0.0.1",
+    "diameter_port": 3868,
+    "cap_port": 2905,
+    "ro_connections": 4,
+    "origin_realm": "ims.mnc070.mcc999.3gppnetwork.org",
+    "destination_realm": "5gc-r19.local",
+    "requested_seconds": 300,
+    "answer_timeout_ms": 5000
+  },
+  "calls_per_second": 10,
+  "workers": 32,
+  "seed": 1,
+  "max_calls": 0,
+  "report_seconds": 60,
+  "services": [
+    {
+      "name": "vonr",
+      "protocol": "ro",
+      "share": 4,
+      "rating_group": 12,
+      "first_imsi": "999700000000001",
+      "subscribers": 100000,
+      "mean_seconds": 90,
+      "max_seconds": 1800,
+      "access_network": "3GPP-NR-FDD"
+    },
+    {
+      "name": "volte",
+      "protocol": "ro",
+      "share": 4,
+      "rating_group": 12,
+      "first_imsi": "999700000000001",
+      "subscribers": 100000,
+      "mean_seconds": 90,
+      "max_seconds": 1800,
+      "access_network": "3GPP-E-UTRAN-FDD"
+    },
+    {
+      "name": "3g",
+      "protocol": "cap",
+      "share": 1,
+      "rating_group": 21,
+      "first_imsi": "999700000000001",
+      "subscribers": 100000,
+      "mean_seconds": 90,
+      "max_seconds": 1800
+    },
+    {
+      "name": "2g",
+      "protocol": "cap",
+      "share": 1,
+      "rating_group": 20,
+      "first_imsi": "999700000000001",
+      "subscribers": 100000,
+      "mean_seconds": 90,
+      "max_seconds": 1800
+    }
+  ]
+}

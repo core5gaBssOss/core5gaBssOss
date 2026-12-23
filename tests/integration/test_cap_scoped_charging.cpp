@@ -36,7 +36,7 @@
 #include <vector>
 
 #include "../../bss/product-catalog/src/store.hpp"
-#include "cap_test_gsmssf.hpp"
+#include "../../tools/service-traffic-gen/src/gsmssf.hpp"
 #include "spawn_guard.hpp"
 
 #include <gtest/gtest.h>
@@ -238,7 +238,7 @@ TEST(CapScopedCharging, AnInitialDpRatesAgainstTheOfferingScopedToItsServiceKey)
             << "balance-management never became reachable";
     }
 
-    nf_test::GsmSsf gsmssf;
+    service_traffic::GsmSsf gsmssf;
     ASSERT_TRUE(gsmssf.connect()) << "the CHF did not activate the M3UA association";
     gsmssf.send_initial_dp(kServiceKey, kImsiDigits);
 

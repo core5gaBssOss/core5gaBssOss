@@ -198,6 +198,9 @@ Message credit_control(const Peer& self,
     if (!r.icid.empty()) {
         ims.push_back(text(dict::Ro::kImsChargingIdentifier, r.icid, v));
     }
+    if (!r.access_network.empty()) {
+        ims.push_back(text(dict::Ro::kAccessNetworkInformation, r.access_network, v));
+    }
     avps.push_back(make(
         dict::Ro::kServiceInformation, group({make(dict::Ro::kImsInformation, group(ims), v)}), v));
     auto m = request(

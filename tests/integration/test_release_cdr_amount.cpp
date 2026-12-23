@@ -19,7 +19,7 @@
 #include <thread>
 #include <unistd.h>
 
-#include "cap_test_gsmssf.hpp"
+#include "../../tools/service-traffic-gen/src/gsmssf.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 
@@ -235,7 +235,7 @@ TEST_F(ReleaseCdrAmount, ASessionThatUsedNothingIsNotBilled) {
 // priced by volume, so the whole reservation is settled (cap_server.cpp).
 TEST_F(ReleaseCdrAmount, ACallChargedOverCapReachesTheBill) {
     const auto supi = subscriber("99975");
-    nf_test::GsmSsf gsmssf;
+    service_traffic::GsmSsf gsmssf;
     ASSERT_TRUE(gsmssf.connect());
     gsmssf.send_initial_dp(/*service_key=*/10, supi.substr(5));
     ASSERT_TRUE(gsmssf.receive()) << "no answer to the InitialDP";

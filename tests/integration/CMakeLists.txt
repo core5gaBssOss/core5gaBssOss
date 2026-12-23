@@ -1040,3 +1040,14 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
 gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0856: the VoNR, VoLTE, 2G and 3G traffic generator, against the real nrf and chf.
+add_executable(service_traffic_tests test_service_traffic.cpp)
+target_link_libraries(service_traffic_tests PRIVATE service_traffic sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(service_traffic_tests nrf chf)
+target_compile_definitions(service_traffic_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    TRAFFIC_CONFIG="${CMAKE_SOURCE_DIR}/scripts/e2e-voice/service-traffic.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(service_traffic_tests PROPERTIES TIMEOUT 120)
