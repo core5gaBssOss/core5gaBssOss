@@ -34,3 +34,9 @@ so a run can be compared with the CDRs and the balances. `seed-voice-data-offeri
 **Rejected alternatives.** Writing CDRs into the store: it would test nothing (ADR-0337). SMS charging requests sent straight
 to the CHF: the SMSF's own charging is what needs the load. One rating group for VoNR and VoLTE: possible, and tested,
 but then the CDRs do not show which was which.
+
+**Verified.** `ServiceTraffic` and `ServiceTrafficPlan` (5 tests) with the real nrf and chf, and for SMS also the real udr, udm,
+smsf and smsc; the product catalogue and the balance are scripted. 60 calls of the four kinds: the amount charged equals the
+reported seconds times each service's own price, with VoNR and VoLTE on one rating group and told apart by access network, and
+nothing stays reserved. Without credit every call is refused and nothing is paid. 12 SMS arrive and are charged at both
+phones. Not measured: the rate it can hold, a run of hours, and 100,000 subscribers.
