@@ -107,6 +107,12 @@ def settings(doc, ids, provisioning, chf):
     return provisioning, chf
 
 
+def follow_ports(traffic, chf, smsf):
+    """The generator calls the CHF, SMSF and NRF where the machine's own settings have them."""
+    traffic["chf"].update(diameter_port=chf["diameter_port"], cap_port=chf["cap_port"])
+    traffic["sms"].update(nrf_base_url=smsf["nrf_base_url"], smsf_base_url=smsf["self_base_url"])
+
+
 def cmd_settings(args):
     if os.path.realpath(args.config_dir) in (os.path.realpath(ROOT + "/config"), os.path.realpath(args.base_dir)):
         raise SystemExit("--config-dir has the original settings; choose another folder")
@@ -118,6 +124,9 @@ def cmd_settings(args):
     # The generator is the AMF of its SMS phones.
     traffic, smsf = read_json(HERE + "/service-traffic.json"), read_json(args.base_dir + "/smsf.json")
     smsf["amf_base_url"] = "https://%s:%d" % (traffic["sms"]["listen_address"], traffic["sms"]["listen_port"])
+    follow_ports(traffic, chf, smsf)
+    certs = os.path.abspath(os.environ.get("CERT_DIR", "certs"))
+    traffic["sms"].update(cert=certs + "/af/cert.pem", key=certs + "/af/key.pem", ca=certs + "/ca/ca.crt")
     traffic["calls_per_second"] = args.per_second
     traffic["max_calls"] = args.max_calls
     for service in traffic["services"]:

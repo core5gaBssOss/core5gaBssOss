@@ -54,6 +54,14 @@ class Bundles(unittest.TestCase):
         self.assertEqual(provisioning["network_profiles"]["id-speed-steps"]["policy_counter"], "speed-limit")
         self.assertEqual(chf["customer_products"]["default_offering_ids"], ["id-standard"])
 
+    def test_the_traffic_follows_the_ports_of_the_machine(self):
+        traffic = sb.read_json(HERE + "/service-traffic.json")
+        sb.follow_ports(traffic, {"diameter_port": 13868, "cap_port": 12905},
+                        {"nrf_base_url": "https://127.0.0.1:17777", "self_base_url": "https://127.0.0.1:17793"})
+        self.assertEqual((traffic["chf"]["diameter_port"], traffic["chf"]["cap_port"]), (13868, 12905))
+        self.assertEqual(traffic["sms"]["nrf_base_url"], "https://127.0.0.1:17777")
+        self.assertEqual(traffic["sms"]["smsf_base_url"], "https://127.0.0.1:17793")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,14 +34,23 @@ Prepaid: 80,000 customers with EUR 1,000,000 each, so no one runs out. Postpaid:
 | Roaming data | `roaming_sessions.py`, Nchf | charging only |
 
 A call or SMS gives about 3.2 CDRs. At 30 a second that is about 97 CDRs a second, next to about 70 from the phones' data
-in the v0.3.3 run: 30 million in about 50 hours. This is an estimate; step 5 measures the rate the machine holds.
+in the v0.3.3 run: 30 million in about 50 hours. At 100 CDRs a second in all it is about 83 hours. The CPU of the machine
+(8 cores, busy in the v0.3.3 run) is the likely limit; step 5 measures the rate it holds. In v0.4.0 the balance service
+answers on several threads (ADR-0808), which v0.3.3 did not.
 
 ## Steps
 
 Stop at a step that does not pass. Each `$RUN` is a new folder outside the repository.
 
-1. **Before.** The previous run has ended, its evidence is saved and its CDRs and balances are deleted. PostgreSQL has
-   `max_connections=300` and `log_autovacuum_min_duration=10s`. Build from the tag.
+1. **Before.** The previous run has ended, its evidence is saved, and its CDRs, balances and logs are deleted. Then:
+   - Build the tag, with smsf and smsc, and this branch's `service-traffic-gen`.
+   - PostgreSQL (charging): `max_connections=300`, `log_autovacuum_min_duration=10s`.
+   - A PostgreSQL for the SMSC (`database_url` in `config/smsc.json`, port 5440), restarted automatically.
+   - The machine's config folder also has `smsf.json` and `smsc.json`, with its ports. The start and watch scripts know
+     smsf, smsc and the generator.
+   - The phones' settings use IMSI 999700000000001 to 999700000000250, slice 1-000001. The check scripts of the last run filter
+     on its IMSIs: change them too.
+   - `iperf3` is installed (needs the administrator).
 2. **Bundles and settings.** With the NRF, UDR, UDM and the BSS services up:
 
    ```sh
@@ -52,7 +61,9 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    ```
 
    Start provisioning, chf and smsf with `PROVISIONING_CONFIG_FILE`, `CHF_CONFIG_FILE` and `SMSF_CONFIG_FILE` set to the
-   files in `$RUN/config`.
+   files in `$RUN/config`. The ports in them, and those of the traffic, are the ones of `--base-dir`. If the start script sets
+   `CHF_CDR_BATCH_SIZE`, that value counts and not the file's. Where the ports are not the shipped ones, set `CATALOG_BASE`,
+   `PROVISIONING_BASE`, `NRF_BASE` and `CHF_BASE` for the scripts.
 3. **Customers.** `SIM_K` and `SIM_OPC` are the lab test keys of the phones' settings file.
 
    ```sh
@@ -68,8 +79,10 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    python3 scripts/e2e-voice/roaming_sessions.py $ARGS
    ```
 
-   **Speed steps:** on one phone with that bundle send more than 1, 2 and 3 GB, and measure the speed at each step.
-   Pass: at most 100, 10 and 1 Mbps in both directions. Then stop all traffic and check the charges (below).
+   **Speed steps:** before other traffic, on one phone with that bundle (IMSI 999700000000071 is the first). Measure its
+   speed before any limit; if that is below 100 Mbps, the 100 Mbps step proves nothing and is reported so. Then
+   use 1 GB (100 Mbps from there), 2 GB (10 Mbps, about 14 minutes) and 3 GB (1 Mbps, a short sample), both directions.
+   The UPF limits both directions of these phones in user space (ADR-0846). Then stop all traffic and check the charges (below).
 5. **Rate.** 250 phones, then 10, 20, 30 and 60 calls and SMS a second for 20 minutes each. Take the highest rate without
    failed calls, new CHF timeouts or a growing delay.
 6. **Main run** to 30,000,000 CDRs. Every hour: CDRs, rate, failed and refused calls, SMS delivered, timeouts, restarts,
