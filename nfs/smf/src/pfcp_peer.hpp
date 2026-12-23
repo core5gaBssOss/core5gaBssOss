@@ -49,7 +49,8 @@ public:
                                                  const std::vector<std::uint8_t>& ie_bytes,
                                                  const boost::asio::ip::udp::endpoint& sender)>;
 
-    // Binds the persistent socket to 0.0.0.0:kSmfCpFunctionPfcpPort and starts the receive-
+    // Binds the persistent socket to 0.0.0.0:kSmfCpFunctionPfcpPort (or, ADR-0859, to
+    // `local`, the SMF's pfcp_bind_address and pfcp_bind_port) and starts the receive-
     // dispatch thread immediately -- with no session-report handler set yet (set_session_report_
     // handler below installs one). The handler isn't a constructor parameter: it very often needs
     // to capture this same PfcpPeer by reference (to call send_fire_and_forget for the ack), which
@@ -61,6 +62,8 @@ public:
     // ADR-0758: as above, with the first sequence number given (1..kMaxSequenceNumber), so a test
     // can start just below the 24-bit wrap.
     explicit PfcpPeer(std::uint32_t first_sequence_number);
+    explicit PfcpPeer(const boost::asio::ip::udp::endpoint& local,
+                      std::uint32_t first_sequence_number = 1);
     ~PfcpPeer();
 
     // Stops and joins the receive thread: no handler runs after it returns. Idempotent; call it

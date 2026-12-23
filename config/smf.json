@@ -1,6 +1,9 @@
 {
   "port": 7779,
   "upf_pfcp_port": 8805,
+  "pfcp_bind_address": "0.0.0.0",
+  "pfcp_bind_port": 8806,
+  "pfcp_advertised_ipv4": "auto",
   "sbi_bind_address": "0.0.0.0",
   "advertised_ipv4": "127.0.0.1",
   "metrics_bind_address": "0.0.0.0:9466",

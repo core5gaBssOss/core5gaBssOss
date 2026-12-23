@@ -14,6 +14,21 @@
       "x-env-override": "SMF_UPF_PFCP_PORT",
       "x-cpp-type": "std::uint16_t"
     },
+    "pfcp_bind_address": {
+      "type": "string",
+      "x-env-override": "SMF_PFCP_BIND_ADDRESS",
+      "x-cpp-type": "std::string"
+    },
+    "pfcp_bind_port": {
+      "type": "integer",
+      "x-env-override": "SMF_PFCP_BIND_PORT",
+      "x-cpp-type": "std::uint16_t"
+    },
+    "pfcp_advertised_ipv4": {
+      "type": "string",
+      "x-env-override": "SMF_PFCP_ADVERTISED_IPV4",
+      "x-cpp-type": "std::string"
+    },
     "sbi_bind_address": {
       "type": "string",
       "x-cpp-type": "std::string"
@@ -234,6 +249,9 @@
     "nrf_base_url",
     "nsacf_base_url",
     "pcf_base_url",
+    "pfcp_advertised_ipv4",
+    "pfcp_bind_address",
+    "pfcp_bind_port",
     "port",
     "sbi_bind_address",
     "self_base_url",

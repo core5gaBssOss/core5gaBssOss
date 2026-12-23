@@ -87,6 +87,9 @@
    "settings": {
     "smf": [
      "upf_pfcp_port",
+     "pfcp_bind_address",
+     "pfcp_bind_port",
+     "pfcp_advertised_ipv4",
      "usage_reporting_mode",
      "usage_inactivity_detection_time_s"
     ],
