@@ -52,7 +52,7 @@ EOD
 docker network create "$id" >/dev/null
 docker run -d --init --name "$id-core" --network "$id" \
     --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add BPF --cap-add PERFMON \
-    --security-opt apparmor=unconfined --device /dev/net/tun \
+    --device /dev/net/tun \
     -v "$home:$home:ro" -v "$build/nfs:$build/nfs:ro" -v "$build/libs:$build/libs:ro" -v "$build/bss:$build/bss:ro" -v "$out:/out" \
     "$image" sleep infinity >/dev/null
 docker run -d --name "$id-pg" --network "container:$id-core" -e PGPORT=5437 \

@@ -10,8 +10,7 @@ service:
 securityContext:
   capabilities:
     add: [NET_ADMIN, SYS_ADMIN, DAC_OVERRIDE, BPF, PERFMON]
-  # ADR-0466: to let `ip netns add` mount, load deploy/apparmor/5gc-upf on every node and set
-  # appArmorProfile: {type: Localhost, localhostProfile: 5gc-upf}. Default = runtime default:
+  # ADR-0874: the datapath starts under the runtime's default AppArmor profile. appArmorProfile is
   # left unset (ADR-0513), because an explicit RuntimeDefault makes the kubelet reject the pod on
   # a node without AppArmor, and the ReplicaSet then recreates it in a loop; on an AppArmor node
   # the runtime applies its default profile anyway.

@@ -77,16 +77,23 @@ public:
         timeval t{.tv_sec = wait.count() / 1000, .tv_usec = (wait.count() % 1000) * 1000};
         setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof(t));
         Bytes buf(4096);
-        const auto n = recv(fd_, buf.data(), buf.size(), 0);
+        sockaddr_in from{};
+        socklen_t length = sizeof(from);
+        const auto n =
+            recvfrom(fd_, buf.data(), buf.size(), 0, reinterpret_cast<sockaddr*>(&from), &length);
         if (n <= 0) {
             return std::nullopt;
         }
+        last_port_ = ntohs(from.sin_port);
         buf.resize(static_cast<std::size_t>(n));
         return buf;
     }
+    // Where the message that was received last came from.
+    std::uint16_t last_port() const { return last_port_; }
 
 private:
     int fd_;
+    mutable std::uint16_t last_port_ = 0;
 };
 
 bool has_datapath_privileges() {
@@ -168,6 +175,18 @@ protected:
             const auto pdrs = smf::dl_paging::downlink_data_report_pdr_ids(ies);
             EXPECT_TRUE(pdrs.has_value()) << "not a Downlink Data Report";
             reports.push_back(pdrs.value_or(std::vector<std::uint16_t>{}));
+            // Answered as the SMF does: the UPF repeats a report without an answer (ADR-0873).
+            pfcp_core::Header response;
+            response.message_type = pfcp_core::MessageType::SessionReportResponse;
+            response.has_seid = true;
+            response.seid = up_seid;
+            response.sequence_number = header->sequence_number;
+            Bytes cause;
+            add(cause, IeType::Cause, pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
+            auto bytes =
+                pfcp_core::encode_header(response, static_cast<std::uint16_t>(cause.size()));
+            bytes.insert(bytes.end(), cause.begin(), cause.end());
+            n4.send({127, 0, 0, 1}, n4.last_port(), bytes);
             return std::nullopt;
         }
         const auto decoded = pfcp_core::decode_ies(ies);

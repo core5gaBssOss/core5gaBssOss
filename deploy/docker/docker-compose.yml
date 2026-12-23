@@ -133,8 +133,10 @@ services:
       - DAC_OVERRIDE
       - BPF
       - PERFMON
-    # ADR-0466: `ip netns add` needs mounts Docker's default AppArmor profile denies. Default keeps
-    # today's behaviour; after `scripts/apparmor/load-upf-profile.sh` set UPF_APPARMOR_PROFILE=5gc-upf.
+    # ADR-0874: the UPF needs its TUN device, and no AppArmor profile of its own any more.
+    # UPF_APPARMOR_PROFILE names another one (ADR-0466).
+    devices:
+      - /dev/net/tun
     security_opt:
       - apparmor=${UPF_APPARMOR_PROFILE:-docker-default}
     volumes:
@@ -762,7 +764,6 @@ services:
       # that was reachable from another container only by accident, since its advertised address
       # was 127.0.0.1, meaningless inside a container; the real bug is disclosed there).
       MFAF_EVENT_BUS_BROKERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
-      MFAF_ADVERTISED_IPV4: mfaf
     volumes:
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
@@ -797,7 +798,6 @@ services:
       UDSF_REDIS_URL: tcp://valkey-cluster-1:6379
       UDSF_REDIS_MODE: cluster
       UDSF_NRF_BASE_URL: https://nrf:7777
-      UDSF_ADVERTISED_IPV4: udsf
     volumes:
       - certs_data:/build/certs
       # ADR-0453: same real, pre-existing deferred item as nrf's own volumes block above -- udsf.Dockerfile
@@ -826,7 +826,6 @@ services:
         condition: service_healthy
     environment:
       DCCF_REDIS_URL: tcp://valkey:6379
-      DCCF_ADVERTISED_IPV4: dccf
       DCCF_MFAF_BASE_URL: https://mfaf:7800
       DCCF_AMF_BASE_URL: https://amf:7778
       DCCF_NSACF_BASE_URL: https://nsacf:7797
@@ -927,7 +926,6 @@ services:
         condition: service_healthy
     environment:
       ADRF_REDIS_URL: tcp://valkey:6379
-      ADRF_ADVERTISED_IPV4: adrf
       ADRF_SELF_BASE_URL: https://adrf:7804
       ADRF_DCCF_BASE_URL: https://dccf:7803
       ADRF_NWDAF_BASE_URL: https://nwdaf:7798
@@ -1122,6 +1120,10 @@ services:
       - pg_partman_bgw.analyze=false
       - -c
       - pg_partman_bgw.jobmon=false
+      # ADR-0874: the pools of the BSS services, the CHF, Keycloak and the operator GUI together
+      # need more than the default 100; the services that started last were refused.
+      - -c
+      - max_connections=300
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
       # ADR-0390/0392: no POSTGRES_DB -- the per-service `chf_rating` database this used to

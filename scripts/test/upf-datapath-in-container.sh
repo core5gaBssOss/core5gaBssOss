@@ -19,7 +19,7 @@ EOF
 # --init: spawn_guard.hpp takes a parent with PID 1 for a dead one.
 exec docker run --rm --init --name "upf-datapath-test-$$" \
     --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add BPF --cap-add PERFMON \
-    --security-opt apparmor=unconfined --device /dev/net/tun \
+    --device /dev/net/tun \
     -v "$src/config:$src/config:ro" -v "$src/certs/upf:$src/certs/upf:ro" \
     -v "$src/certs/ca/ca.crt:$src/certs/ca/ca.crt:ro" \
     -v "$src/certs/nrf-jwt/public.pem:$src/certs/nrf-jwt/public.pem:ro" -v "$src/specs:$src/specs:ro" \

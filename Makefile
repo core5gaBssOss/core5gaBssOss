@@ -1,8 +1,9 @@
 # The lab: the full core, charging/BSS and their datastores on one host with Docker Compose
 # (CLAUDE.md "all reproducible from a single `make lab-up`"; REVIEW-5ae0ef1 DEP-04, ADR-0503).
 #
-#   make lab-up      generate the compose config set, then start everything (building any
-#                    image that does not exist yet)
+#   make lab-up      generate the compose config set and the operator login files, then start
+#                    everything (building any image that does not exist yet)
+#   make lab-secrets only create the operator login files that are missing (certs/, ADR-0874)
 #   make lab-build   rebuild every image from the current tree (slow: each image compiles the
 #                    repository in its own builder stage)
 #   make lab-build-fast  rebuild every image compiling the repository once, in one shared builder
@@ -23,7 +24,7 @@ VCPKG_SHARED_CACHE ?=
 comma := ,
 VCPKG_BUILD_ARG := --build-arg 'VCPKG_EXTRA_BINARY_SOURCES=$(if $(VCPKG_SHARED_CACHE),;http$(comma)$(VCPKG_SHARED_CACHE)/{sha}.zip$(comma)read)'
 
-.PHONY: lab-up lab-build lab-build-fast lab-status lab-registered lab-logs lab-down lab-clean lab-config lab-config-check
+.PHONY: lab-up lab-secrets lab-build lab-build-fast lab-status lab-registered lab-logs lab-down lab-clean lab-config lab-config-check
 
 lab-config:
 	python3 tools/lab/gen_compose_config.py
@@ -34,7 +35,16 @@ lab-config-check:
 	python3 tools/lab/gen_helm_config.py --check
 	python3 tools/lab/gen_shared_builder.py --check
 
-lab-up: lab-config
+# ADR-0874: the operator GUI and Keycloak read files that these scripts create on the host. All of
+# them keep what exists.
+LAB_SECRETS := certs/oam-operator-ca/ca.crt certs/oam-gui-bff/oidc-client-secret deploy/keycloak/import/realm.json
+
+lab-secrets:
+	@if ! ls $(LAB_SECRETS) >/dev/null 2>&1; then \
+		scripts/gen-lab-pki.sh nrf >/dev/null && \
+		P12_PASSWORD_FILES=1 gui/scripts/gen-operator-pki.sh && deploy/keycloak/render-realm.sh; fi
+
+lab-up: lab-config lab-secrets
 	$(COMPOSE) up -d
 	@$(MAKE) --no-print-directory lab-status
 

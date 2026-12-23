@@ -7,6 +7,8 @@
 #   certs/oam-operator-ca/<terminal>.p12   one client certificate per shop terminal, for the browser
 #   certs/oam-gui-bff/oidc-client-secret   placeholder for the IdP client secret (replace it)
 # Usage: gui/scripts/gen-operator-pki.sh [terminal-name ...]   (default: terminal-lab-1)
+# P12_PASSWORD_FILES=1 (used by `make lab-up`, ADR-0874): do not ask for the export password of a
+# terminal certificate, but generate one into certs/oam-operator-ca/<terminal>.p12.password (0600).
 set -euo pipefail
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 C="$REPO/certs"
@@ -26,8 +28,14 @@ for t in "${@:-terminal-lab-1}"; do
     openssl x509 -req -in "$t.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 -sha256 \
         -extfile <(printf 'basicConstraints=CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n') \
         -out "$t.crt"
-    # Import into the browser; the export password is asked interactively, never stored here.
-    openssl pkcs12 -export -inkey "$t.key" -in "$t.crt" -name "$t" -out "$t.p12"
+    # Import into the browser; the export password is asked for, unless P12_PASSWORD_FILES is set.
+    if [ -n "${P12_PASSWORD_FILES:-}" ]; then
+        (umask 077 && openssl rand -hex 12 > "$t.p12.password")
+        openssl pkcs12 -export -inkey "$t.key" -in "$t.crt" -name "$t" -out "$t.p12" \
+            -passout "file:$t.p12.password"
+    else
+        openssl pkcs12 -export -inkey "$t.key" -in "$t.crt" -name "$t" -out "$t.p12"
+    fi
     rm -f "$t.csr"
     echo "terminal certificate: $C/oam-operator-ca/$t.p12"
 done

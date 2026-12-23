@@ -75,5 +75,10 @@ text = (text
 open(out_path, "w").write(text)
 PYEOF
 
+# Keycloak's container runs as user 1000, group 0. Another host user's 0600 file it cannot read.
+if [ "$(id -u)" != 1000 ]; then
+    chmod 644 "${SCRIPT_DIR}/import/realm.json"
+    echo "render-realm: realm.json (lab login secrets) is readable by every user of this host"
+fi
 echo "render-realm: wrote ${SCRIPT_DIR}/import/realm.json"
 echo "render-realm: lab user secrets under ${LAB_USERS}/ (gitignored, lab-only)"
