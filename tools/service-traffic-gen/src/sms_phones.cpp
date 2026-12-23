@@ -163,6 +163,17 @@ bool SmsPhones::activate(const std::string& imsi) {
     return true;
 }
 
+bool SmsPhones::wait_ready(const std::string& imsi, std::chrono::milliseconds limit) {
+    const auto until = std::chrono::steady_clock::now() + limit;
+    while (!activate(imsi)) {
+        if (std::chrono::steady_clock::now() >= until) {
+            return false;
+        }
+        std::this_thread::sleep_for(1s);
+    }
+    return true;
+}
+
 bool SmsPhones::uplink(const std::string& supi, const Bytes& payload) {
     sbi_core::multipart::Part first;
     first.content_type = "application/json";

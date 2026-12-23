@@ -308,6 +308,13 @@ void Generator::run(const std::atomic<bool>& stop) {
             return std::nullopt;
         }
     } none;
+    if (sms_) {
+        const auto first = std::ranges::find_if(config_.services,
+                                                [](const auto& s) { return s.protocol == "sms"; });
+        if (!sms_->wait_ready(imsi_digits(first->first_imsi), 30s)) {
+            throw std::runtime_error("service traffic: the SMSF activates no phone");
+        }
+    }
     const auto start = Clock::now();
     {
         std::vector<std::jthread> threads;

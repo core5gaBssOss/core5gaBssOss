@@ -59,6 +59,10 @@ public:
     SmsPhones(const SmsPhones&) = delete;
     SmsPhones& operator=(const SmsPhones&) = delete;
 
+    // Activates SMS for one phone, again until it works or `limit` is over: the NRF gives no token
+    // for the SMSF before both are registered.
+    bool wait_ready(const std::string& imsi, std::chrono::milliseconds limit);
+
     // One SMS from phone to phone (IMSI digits), until the service centre has taken or refused it.
     // The delivery to the other phone comes later.
     Result send(const std::string& from, const std::string& to);
