@@ -28,6 +28,7 @@
   "cdr_event_bus_topic": "chf.cdr",
   "cdr_direct_insert": true,
   "cdr_outage_buffer_rows": 200000,
+  "cdr_journal_dir": "/build/state/cdr-journal",
   "cdr_event_bus_flush_timeout_ms": 10000,
   "ai_quota_sizing_enabled": false,
   "ai_quota_multiplier_min": 0.5,

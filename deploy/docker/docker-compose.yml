@@ -1555,6 +1555,8 @@ services:
       CHF_DORIS_PORT: "9030"
       CHF_DORIS_USER: root
       CHF_DORIS_DATABASE: chf_cdr
+      # ADR-0861: CDRs stay on disk (volume chf_state) until Doris has them.
+      CHF_CDR_JOURNAL_DIR: /build/state/cdr-journal
       # ADR-0388: the consolidated charging DB, schema chf_rating.
       CHF_RATING_DATABASE_URL: postgresql://postgres@postgres-chf:5432/charging
       # ADR-0077 retrofit: same real cross-container bug AMF/UDR's own *_NRF_BASE_URL already fixed
@@ -1584,6 +1586,7 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
       - ../../nfs/chf/training/models:/build/models:ro
+      - chf_state:/build/state   # ADR-0861: the CDR journal
     ports:
       - "7784:7784" # Nchf_ConvergedCharging + Nchf_OfflineOnlyCharging + Nchf_SpendingLimitControl
       - "3868:3868" # Diameter Gy + Rf + Sy (ADR-0059)
@@ -1702,6 +1705,7 @@ services:
 
 volumes:
   certs_data:
+  chf_state:   # ADR-0861: the CHF's CDR journal; holds charging records Doris has not taken
   postgres_chf_data:
   postgres_udr_data:
   postgres_adrf_data:

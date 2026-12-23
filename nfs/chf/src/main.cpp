@@ -313,7 +313,14 @@ chf::DorisOptions chf_doris_options(const nlohmann::json& config) {
     if (const char* env = std::getenv("CHF_CDR_BATCH_SIZE"); env != nullptr && *env != 0) {
         options.batch_size = std::atoi(env);
     }
-    if (options.batch_size > 1) {
+    options.journal_dir =
+        nf_config::optional<std::string>(config, "cdr_journal_dir", "CHF_CDR_JOURNAL_DIR")
+            .value_or("");
+    if (options.journal_dir.empty() && options.direct_insert) {
+        spdlog::warn("chf: no cdr_journal_dir -- CDRs Doris has not taken yet are lost if this "
+                     "process is killed");
+    }
+    if (options.batch_size > 1 && options.journal_dir.empty()) {
         spdlog::warn("chf: CDR batching ENABLED (batch={}, flush={}ms) -- buffered CDRs are NOT "
                      "durable and are lost if this process is killed. Billing data, not just "
                      "throughput.",
@@ -632,7 +639,7 @@ int main() {
     if (cdr_direct_insert) {
         if (!cdr_writer.is_connected()) {
             nf_config::fatal("chf: direct-insert CDR mode is configured but Doris (the CDR sink) "
-                             "is unreachable");
+                             "is unreachable, or cdr_journal_dir cannot be used (see above)");
         }
         spdlog::info("chf: connected to Doris (CDF)");
     } else if (cdr_event_bus_brokers.empty()) {

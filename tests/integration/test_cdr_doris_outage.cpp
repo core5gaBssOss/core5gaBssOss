@@ -9,17 +9,22 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
 
 #include "cdr.hpp"
+#include "cdr_journal.hpp"
 
 #include <gtest/gtest.h>
 
@@ -135,7 +140,10 @@ chf::DorisOptions doris_options() {
 }
 
 // Writes ten CDRs before, ten during and ten after an outage, and reads them back from Doris.
-void write_through_an_outage(int batch_size, int buffer_rows, std::size_t expected) {
+void write_through_an_outage(int batch_size,
+                             int buffer_rows,
+                             std::size_t expected,
+                             const std::string& journal_dir = "") {
     const auto direct = doris_options();
     chf::CdrWriter reader(direct);
     if (!reader.is_connected()) {
@@ -148,11 +156,13 @@ void write_through_an_outage(int batch_size, int buffer_rows, std::size_t expect
     options.batch_size = batch_size;
     options.flush_interval_ms = 200;
     options.outage_buffer_rows = buffer_rows;
+    options.journal_dir = journal_dir;
     chf::CdrWriter writer(options);
     ASSERT_TRUE(writer.is_connected());
 
     const auto subscriber = "outage-" + std::to_string(::getpid()) + "-" +
-                            std::to_string(batch_size) + "-" + std::to_string(buffer_rows);
+                            std::to_string(batch_size) + "-" + std::to_string(buffer_rows) +
+                            (journal_dir.empty() ? "" : "-journal");
     const auto now = std::time(nullptr);
     int sequence = 0;
     const auto write_ten = [&] {
@@ -283,4 +293,182 @@ TEST(CdrDorisOutage, SessionsReleasedDuringAnOutageAreCheckedForGapsAfterIt) {
     EXPECT_EQ(
         reports(),
         (std::vector<std::pair<std::string, std::vector<std::int64_t>>>{{prefix + "-hole", {3}}}));
+}
+
+namespace {
+
+class TempDir {
+public:
+    TempDir() {
+        std::string name = (std::filesystem::temp_directory_path() / "cdr-journal-XXXXXX").string();
+        path_ = ::mkdtemp(name.data());
+    }
+    ~TempDir() { std::filesystem::remove_all(path_); }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+    std::string path() const { return path_.string(); }
+    std::size_t segments() const {
+        std::size_t count = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(path_)) {
+            count += entry.path().extension() == ".rows" ? 1 : 0;
+        }
+        return count;
+    }
+
+private:
+    std::filesystem::path path_;
+};
+
+void write_releases(chf::CdrWriter& writer, const std::string& subscriber, int from, int to) {
+    for (int i = from; i <= to; ++i) {
+        chf::CdrRecord record{};
+        record.charging_data_ref = subscriber;
+        record.invocation_sequence_number = i;
+        record.service_type = "ConvergedCharging";
+        record.operation = "Release";
+        record.subscriber_identifier = subscriber;
+        record.nf_consumer_node_functionality = "SMF";
+        record.service_charging_information = R"({"text":"it's a \\ and\na line"})";
+        record.invocation_time_stamp = std::time(nullptr);
+        writer.write(record);
+    }
+}
+
+std::size_t releases_in_doris(chf::CdrWriter& reader, const std::string& subscriber) {
+    const auto text = [](std::time_t t) {
+        std::tm tm{};
+        char out[32];
+        std::strftime(out, sizeof(out), "%Y-%m-%d %H:%M:%S", gmtime_r(&t, &tm));
+        return std::string(out);
+    };
+    chf::CdrWriter::CdrQuery query;
+    query.period_start = text(std::time(nullptr) - 600);
+    query.period_end = text(std::time(nullptr) + 60);
+    query.subscriber_identifier = subscriber;
+    return reader.query(query).size();
+}
+
+} // namespace
+
+// ADR-0861: Doris is away and the CHF is killed (SIGKILL). The next CHF sends what the first one
+// had not stored: nothing is missing and nothing is there twice.
+TEST(CdrJournal, CdrsOfAChfKilledDuringAnOutageAreStoredByTheNextOne) {
+    const auto direct = doris_options();
+    if (!chf::CdrWriter(direct).is_connected()) {
+        GTEST_SKIP() << "no Doris reachable; CI has one";
+    }
+    const TempDir dir;
+    const auto subscriber = "killed-" + std::to_string(::getpid());
+    int to_child[2];
+    int to_parent[2];
+    ASSERT_EQ(::pipe(to_child), 0);
+    ASSERT_EQ(::pipe(to_parent), 0);
+    const pid_t child = ::fork(); // before the relay's threads
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        std::uint16_t port = 0;
+        if (::read(to_child[0], &port, sizeof(port)) != sizeof(port)) {
+            ::_exit(1);
+        }
+        auto options = direct;
+        options.host = "127.0.0.1";
+        options.port = port;
+        options.batch_size = 4;
+        options.flush_interval_ms = 200;
+        options.outage_buffer_rows = 6;
+        options.journal_dir = dir.path();
+        chf::CdrWriter writer(options);
+        char step = writer.is_connected() ? 'c' : 'x';
+        write_releases(writer, subscriber, 1, 10);
+        writer.flush();
+        (void)!::write(to_parent[1], &step, 1);
+        (void)!::read(to_child[0], &step, 1); // the relay is cut
+        write_releases(writer, subscriber, 11, 30);
+        (void)!::write(to_parent[1], &step, 1);
+        for (;;) {
+            ::pause();
+        }
+    }
+    {
+        Relay relay(direct.host, std::to_string(direct.port));
+        const auto port = relay.port();
+        ASSERT_EQ(::write(to_child[1], &port, sizeof(port)), static_cast<ssize_t>(sizeof(port)));
+        char step = 0;
+        ASSERT_EQ(::read(to_parent[0], &step, 1), 1);
+        ASSERT_EQ(step, 'c');
+        relay.cut();
+        ASSERT_EQ(::write(to_child[1], &step, 1), 1);
+        ASSERT_EQ(::read(to_parent[0], &step, 1), 1);
+        ASSERT_EQ(::kill(child, SIGKILL), 0);
+        ASSERT_EQ(::waitpid(child, nullptr, 0), child);
+    }
+    for (const int fd : {to_child[0], to_child[1], to_parent[0], to_parent[1]}) {
+        ::close(fd);
+    }
+    chf::CdrWriter reader(direct);
+    ASSERT_EQ(releases_in_doris(reader, subscriber), 10u);
+    ASSERT_GT(dir.segments(), 0u);
+
+    auto options = direct;
+    options.flush_interval_ms = 200;
+    options.journal_dir = dir.path();
+    chf::CdrWriter next(options);
+    ASSERT_TRUE(next.is_connected());
+    for (int i = 0; i < 100 && dir.segments() > 0; ++i) {
+        std::this_thread::sleep_for(100ms);
+    }
+    EXPECT_EQ(releases_in_doris(reader, subscriber), 30u);
+    EXPECT_EQ(dir.segments(), 0u) << "stored rows stay in the journal";
+    EXPECT_TRUE(next.detect_gaps(subscriber).empty());
+}
+
+// The outage of CdrDorisOutage.PastTheBufferTheOldestCdrsAreLost, with the journal: none is lost.
+TEST(CdrJournal, PastTheBufferNoCdrIsLost) {
+    const TempDir dir;
+    write_through_an_outage(/*batch_size=*/1, /*buffer_rows=*/6, 30, dir.path());
+}
+
+TEST(CdrJournal, KeepsWholeRowsAndOneOwner) {
+    const TempDir dir;
+    {
+        chf::CdrJournal journal(dir.path());
+        EXPECT_THROW(chf::CdrJournal second(dir.path()), std::runtime_error);
+        EXPECT_NE(journal.append("(1, 'a\nb')"), 0u);
+        const auto segment = journal.append("(2)");
+        journal.done(segment); // one of the two is stored
+    }
+    std::string file;
+    for (const auto& entry : std::filesystem::directory_iterator(dir.path())) {
+        if (entry.path().extension() == ".rows") {
+            file = entry.path().string();
+        }
+    }
+    ASSERT_FALSE(file.empty());
+    std::ofstream(file, std::ios::app) << "9\n(3, 'c"; // cut off by a crash
+
+    chf::CdrJournal journal(dir.path());
+    EXPECT_TRUE(journal.has_rows_only_on_disk());
+    const auto left = journal.next_to_replay();
+    ASSERT_TRUE(left.has_value());
+    EXPECT_EQ(left->rows, (std::vector<std::string>{"(1, 'a\nb')", "(2)"}));
+    EXPECT_TRUE(std::filesystem::exists(file + ".damaged"));
+    journal.replayed(left->id);
+    EXPECT_FALSE(journal.has_rows_only_on_disk());
+    EXPECT_FALSE(std::filesystem::exists(file));
+}
+
+// All rows of a segment are stored: its file goes away, so the disk does not fill in normal work.
+TEST(CdrJournal, StoredSegmentsAreDeleted) {
+    const TempDir dir;
+    chf::CdrJournal journal(dir.path(), /*segment_bytes=*/100);
+    std::vector<std::uint64_t> held;
+    for (int i = 0; i < 50; ++i) {
+        held.push_back(journal.append("(0123456789012345678901234567890123456789)"));
+    }
+    EXPECT_GT(dir.segments(), 10u);
+    for (const auto segment : held) {
+        journal.done(segment);
+    }
+    EXPECT_LE(dir.segments(), 1u);
+    EXPECT_FALSE(journal.has_rows_only_on_disk());
 }

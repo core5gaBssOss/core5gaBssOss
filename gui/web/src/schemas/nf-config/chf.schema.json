@@ -153,6 +153,11 @@
       "x-env-override": "CHF_CDR_OUTAGE_BUFFER_ROWS",
       "x-cpp-type": "int"
     },
+    "cdr_journal_dir": {
+      "type": "string",
+      "x-env-override": "CHF_CDR_JOURNAL_DIR",
+      "x-cpp-type": "std::string"
+    },
     "cdr_event_bus_flush_timeout_ms": {
       "type": "integer",
       "x-env-override": "CHF_CDR_EVENT_BUS_FLUSH_TIMEOUT_MS",
