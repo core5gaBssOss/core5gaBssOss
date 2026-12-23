@@ -47,6 +47,7 @@ struct SmsConfig {
     std::string service_centre; // digits, without +
     std::chrono::milliseconds answer_within{30000};
     std::uint32_t phone_workers = 4;
+    std::chrono::seconds heartbeat{15}; // the NRF expects one in twice this time
 };
 SmsConfig sms_config_of(const nlohmann::json& section);
 

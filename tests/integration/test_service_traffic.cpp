@@ -275,6 +275,7 @@ TEST_F(ServiceTraffic, EverySmsIsDeliveredAndChargedAtBothPhones) {
                    {"service_centre", "99970000000"},
                    {"answer_timeout_ms", 20000},
                    {"phone_workers", 2},
+                   {"heartbeat_seconds", 1},
                    {"delivery_wait_seconds", 40}};
 
     // The NRF issues namf-* tokens only while an AMF is registered.
@@ -301,9 +302,23 @@ TEST_F(ServiceTraffic, EverySmsIsDeliveredAndChargedAtBothPhones) {
     }
 
     service_traffic::Generator generator(service_traffic::config_of(file));
+    const auto start = std::chrono::steady_clock::now();
     const std::atomic<bool> stop{false};
     generator.run(stop);
     const auto report = generator.report();
+    // Its heart-beats keep it registered: without a registration the NRF gives it no tokens, and a
+    // long run would lose its SMS.
+    std::this_thread::sleep_until(start + 12s);
+    http2::Client client(nf_test::test_af_client().tls());
+    nf_test::register_test_af();
+    nf_test::attach_test_tokens(client);
+    http2::ClientRequest instance;
+    instance.method = "GET";
+    instance.url =
+        "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances/00000000-0000-4000-8000-000000000856";
+    const auto registered = client.send(instance);
+    ASSERT_TRUE(registered.has_value()) << registered.error();
+    EXPECT_EQ(registered->status, 200) << registered->body;
     EXPECT_EQ(report.at("services").at("sms").at("completed"), 12) << report.dump();
     EXPECT_EQ(report.at("sms_delivered"), 12) << report.dump();
     EXPECT_TRUE(nf_test::wait_until_ready(

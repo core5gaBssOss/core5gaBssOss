@@ -75,7 +75,9 @@ SmsConfig sms_config_of(const json& s) {
     c.service_centre = s.at("service_centre").get<std::string>();
     c.answer_within = std::chrono::milliseconds(s.at("answer_timeout_ms").get<int>());
     c.phone_workers = s.at("phone_workers").get<std::uint32_t>();
-    if (c.phone_workers == 0 || c.answer_within <= 0ms || c.service_centre.empty()) {
+    c.heartbeat = std::chrono::seconds(s.value("heartbeat_seconds", 15));
+    if (c.phone_workers == 0 || c.heartbeat <= 0s || c.answer_within <= 0ms ||
+        c.service_centre.empty()) {
         throw std::invalid_argument(
             "service traffic: sms needs phone_workers, answer_timeout_ms and service_centre");
     }
@@ -94,7 +96,7 @@ SmsPhones::SmsPhones(SmsConfig config)
                                                  {"nfType", "AF"},
                                                  {"nfStatus", "REGISTERED"},
                                                  {"ipv4Addresses", json::array({"127.0.0.1"})},
-                                                 {"heartBeatTimer", 30}},
+                                                 {"heartBeatTimer", 2 * config_.heartbeat.count()}},
                                      .log_name = "service-traffic",
                                      .on_registered = [this] { tokens_.clear_backoff(); }};
     if (!sbi_core::nrf::register_instance(nrf_client_, self)) {
@@ -115,7 +117,11 @@ SmsPhones::SmsPhones(SmsConfig config)
         phones_.emplace_back([this](const std::stop_token& stop) { answer_arrivals(stop); });
     }
     heartbeats_ = std::jthread([this, self](const std::stop_token& stop) {
-        sbi_core::nrf::run_heartbeats(nrf_client_, self, 15s, stop);
+        // With a token: the NRF refuses a heart-beat without one. nrf_client_ fetches the tokens
+        // and so cannot send them itself.
+        http2::Client client(config_.tls);
+        sbi_core::attach_tokens(client, tokens_);
+        sbi_core::nrf::run_heartbeats(client, self, config_.heartbeat, stop);
     });
 }
 
