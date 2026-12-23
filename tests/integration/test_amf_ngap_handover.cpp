@@ -1660,7 +1660,6 @@ TEST(AmfNgapTestGnb, N2InformationAloneAnIdleUeIsPagedForSetsUpItsSession) {
     auto client = nf_test::oauth2_test_client();
     const auto token = nf_test::oauth2_test_token(client, "namf-comm", "AMF");
     ASSERT_FALSE(token.empty());
-    const std::string kIdleUeSupi = "imsi-999700000000042"; // register_ue's UE
     const auto transfer_n2_only = [&] {
         sbi_core::multipart::Part root;
         root.content_type = "application/json";
@@ -1681,8 +1680,8 @@ TEST(AmfNgapTestGnb, N2InformationAloneAnIdleUeIsPagedForSetsUpItsSession) {
         const auto encoded = sbi_core::multipart::encode({root, n2});
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
-        req.url = std::string("https://127.0.0.1:7778/namf-comm/v1/ue-contexts/") + kIdleUeSupi +
-                  "/n1-n2-messages";
+        req.url = std::string("https://127.0.0.1:7778/namf-comm/v1/ue-contexts/") +
+                  nf_test::kTestSupi + "/n1-n2-messages";
         req.headers.emplace("content-type", encoded.content_type_header);
         req.headers.emplace("authorization", "Bearer " + token);
         req.body = encoded.body;
