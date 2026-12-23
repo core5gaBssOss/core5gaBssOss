@@ -135,8 +135,12 @@ public:
     // Update calls on the same ref) tracking how much has been reserved (bss_sid ReserveBalance,
     // ADR-0056) against this session's bucket so far. Release finalizes exactly this total as a
     // real permanent debit (ADR-0057).
-    double add_reserved(const std::string& ref, double amount);
+    double add_reserved(const std::string& ref,
+                        double amount,
+                        const std::optional<std::string>& currency = std::nullopt);
     double get_reserved_total(const std::string& ref);
+    // ADR-0849: the currency of the reservations, for the final CDR of the session.
+    std::optional<std::string> get_reserved_currency(const std::string& ref);
 
     // ADR-0297: the units GRANTED alongside the money reserved for them, accumulated by the same
     // real atomic HINCRBYFLOAT. Release needs both to charge proportionally: money alone cannot
@@ -161,6 +165,10 @@ public:
     // Returns {octets_per_second, octets_per_service_unit}; zero for either means "not pooled in
     // that dimension", matching UnitPooling's own absent-factor convention.
     std::pair<double, double> get_unit_pooling(const std::string& ref);
+    // ADR-0850: records whether this session is postpaid, unless that is recorded already, and
+    // returns what is recorded.
+    bool pin_postpaid(const std::string& ref, bool postpaid);
+    bool is_postpaid(const std::string& ref);
     void add_granted_volume(const std::string& ref, double octets);
     void add_granted_service_units(const std::string& ref, double units);
     double get_granted_volume(const std::string& ref);

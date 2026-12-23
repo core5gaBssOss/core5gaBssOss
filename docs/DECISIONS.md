@@ -739,6 +739,13 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0846](decisions/ADR-0846-the-upf-holds-a-session-to-its-uplink-and-downlink-session.md) The UPF holds a session to its uplink and downlink Session-AMBR
 - [0847](decisions/ADR-0847-every-reference-point-is-configured-on-the-operator-screens.md) Every reference point is configured on the operator screens, at each of its nodes
 - [0846](decisions/ADR-0848-sms-is-charged-on-n46-reserved-first-and-paid-when-delivered.md) SMS is charged on N46, reserved first and paid when delivered
+- [0849](decisions/ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md) The final charging record carries what the session cost and its currency
+- [0850](decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md) The CHF rates each customer from the products they bought
+- [0851](decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md) The SMF tells the CHF the networks, the radio and the UPF of a session
+- [0852](decisions/ADR-0852-customer-onboarding-stores-the-sms-subscription.md) Customer onboarding stores the SMS subscription
+- [0853](decisions/ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md) The final charging record names the rating group, the volume and the network
+- [0854](decisions/ADR-0854-n6-and-the-hss-on-the-operator-screens.md) N6 and the HSS on the operator screens
+- [0855](decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md) Speed levels of 100, 10 and 1 Mbps for throttled bundles
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

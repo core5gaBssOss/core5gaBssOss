@@ -1,0 +1,44 @@
+// ADR-0854: only checked values reach the UPF's `ip` commands for N6.
+#include <nlohmann/json.hpp>
+
+#include "n6_config.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using nlohmann::json;
+
+TEST(UpfN6Config, DefaultsApplyWithoutTheSetting) {
+    const auto n6 = upf::parse_n6_config(json::object());
+    ASSERT_TRUE(n6.has_value());
+    EXPECT_EQ(n6->mtu, 1500);
+    EXPECT_TRUE(n6->ue_pools.empty());
+}
+
+TEST(UpfN6Config, MtuAndPoolsAreRead) {
+    const auto n6 = upf::parse_n6_config(
+        {{"n6", {{"mtu", 1400}, {"ue_pools", {"10.45.0.0/16", "100.64.0.0/10"}}}}});
+    ASSERT_TRUE(n6.has_value()) << n6.error();
+    EXPECT_EQ(n6->mtu, 1400);
+    EXPECT_EQ(n6->ue_pools.size(), 2u);
+}
+
+TEST(UpfN6Config, UnusableValuesAreRefused) {
+    for (const int mtu : {1279, 9001}) {
+        EXPECT_FALSE(upf::parse_n6_config({{"n6", {{"mtu", mtu}}}}).has_value()) << mtu;
+    }
+    for (const char* pool : {"10.45.0.0",
+                             "10.45.0.1/16",
+                             "0.0.0.0/0",
+                             "10.45.0.0/33",
+                             "10.45.0.0/16 dev eth0",
+                             "10.45.0.0/16;id",
+                             "$(id)/16",
+                             ""}) {
+        EXPECT_FALSE(upf::parse_n6_config({{"n6", {{"ue_pools", {pool}}}}}).has_value()) << pool;
+    }
+    EXPECT_FALSE(upf::parse_n6_config({{"n6", {{"mtu", "big"}}}}).has_value());
+}
+
+} // namespace

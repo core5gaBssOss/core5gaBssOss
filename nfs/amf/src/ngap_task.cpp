@@ -3087,6 +3087,17 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     create_data.servingNetwork.mcc = kMcc;
     create_data.servingNetwork.mnc = kMnc;
     create_data.anType.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
+    // ADR-0851: the cell the UE sent this message from says which radio it is on.
+    if (msg.value.present == InitiatingMessage__value_PR_UplinkNASTransport) {
+        if (const auto at =
+                user_location_from_ies(msg.value.choice.UplinkNASTransport.protocolIEs)) {
+            if (at->nr.has_value()) {
+                create_data.ratType = "NR";
+            } else if (at->eutra.has_value()) {
+                create_data.ratType = "EUTRA";
+            }
+        }
+    }
     // Mandatory per TS 29.502's schema even though nothing here implements a receiver yet -- same
     // disclosed-deferred-callback shape as peers.self_base's other use (PCF's notificationUri).
     // ADR-0523: one URI per PDU session -- TS 29.502's SmContextStatusNotification names no SM

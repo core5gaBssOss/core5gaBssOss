@@ -36,21 +36,8 @@
 #include <vector>
 
 #include "../../bss/product-catalog/src/store.hpp"
-#include "cap_core/cap_dictionary.hpp"
-#include "cap_core/cap_operations.hpp"
+#include "cap_test_gsmssf.hpp"
 #include "spawn_guard.hpp"
-#include "ss7_core/m3ua_asp.hpp"
-#include "ss7_core/m3ua_dictionary.hpp"
-#include "ss7_core/m3ua_header.hpp"
-#include "ss7_core/m3ua_protocol_data.hpp"
-#include "ss7_core/m3ua_tlv.hpp"
-#include "ss7_core/sccp_dictionary.hpp"
-#include "ss7_core/sccp_udt.hpp"
-#include "ss7_core/sctp_socket.hpp"
-#include "tbcd_core/tbcd.hpp"
-#include "tcap_core/component.hpp"
-#include "tcap_core/dialogue_portion.hpp"
-#include "tcap_core/message.hpp"
 
 #include <gtest/gtest.h>
 
@@ -161,60 +148,6 @@ SeededOffering seed_scoped_offering(product_catalog::ProductOfferingStore& offer
     return SeededOffering{price_name, price_id, offering_id};
 }
 
-void send_m3ua(ss7_core::SctpSocket& sock,
-               std::uint8_t cls,
-               std::uint8_t type,
-               const std::vector<std::uint8_t>& body) {
-    auto msg = ss7_core::encode_m3ua_header({cls, type}, static_cast<std::uint32_t>(body.size()));
-    msg.insert(msg.end(), body.begin(), body.end());
-    sock.send(msg);
-}
-
-// A real InitialDP carrying an IMSI -- unlike the ceilings test's, which omits it deliberately
-// because that test never needs CHF to get as far as charging. Here it must.
-std::vector<std::uint8_t> build_initial_dp(std::int32_t service_key) {
-    cap_core::InitialDpArg idp;
-    idp.service_key = service_key;
-    idp.called_party_number = {0x00, 0x11, 0x22};
-    idp.calling_party_number = std::vector<std::uint8_t>{0x00, 0x33, 0x44};
-    idp.event_type_bcsm = 12; // collectedInfo
-    idp.imsi = tbcd_core::encode_tbcd(kImsiDigits);
-
-    tcap_core::Invoke invoke;
-    invoke.invoke_id = 1;
-    invoke.operation_code.local = cap_core::Opcode::kInitialDp;
-    invoke.parameter = cap_core::encode_initial_dp_arg(idp);
-
-    tcap_core::DialogueRequest aarq;
-    aarq.application_context_name = cap_core::kGsmssfScfGenericAcOid;
-    tcap_core::TcBegin begin;
-    begin.originating_transaction_id = {0x00, 0x00, 0x04, 0x02};
-    begin.dialogue_portion = tcap_core::encode_dialogue_portion_request(aarq);
-    begin.components.push_back(tcap_core::encode_invoke(invoke));
-
-    ss7_core::SccpUdt udt;
-    udt.protocol_class = ss7_core::dictionary::ProtocolClass::kClass0;
-    udt.called_party.ssn_present = true;
-    udt.called_party.ssn = ss7_core::dictionary::SubsystemNumber::kHlr;
-    udt.calling_party.ssn_present = true;
-    udt.calling_party.ssn = ss7_core::dictionary::SubsystemNumber::kMsc;
-    udt.data = tcap_core::encode_tc_begin(begin);
-
-    ss7_core::M3uaProtocolData pd;
-    pd.opc = 1;
-    pd.dpc = 2;
-    pd.si = ss7_core::dictionary::ServiceIndicator::kSccp;
-    pd.ni = 2;
-    pd.sls = 0;
-    pd.user_protocol_data = ss7_core::encode_sccp_udt(udt);
-    ss7_core::M3uaTlv pd_tlv;
-    pd_tlv.tag = ss7_core::dictionary::ParamTag::kProtocolData;
-    pd_tlv.value = ss7_core::encode_m3ua_protocol_data(pd);
-    std::vector<std::uint8_t> out;
-    ss7_core::encode_m3ua_tlv(out, pd_tlv);
-    return out;
-}
-
 // Rating decisions naming this price, written since the test started.
 int decisions_for_price(const std::string& price_name, const std::string& since) {
     try {
@@ -305,27 +238,9 @@ TEST(CapScopedCharging, AnInitialDpRatesAgainstTheOfferingScopedToItsServiceKey)
             << "balance-management never became reachable";
     }
 
-    ss7_core::SctpSocket sock;
-    sock.connect("127.0.0.1", ss7_core::dictionary::kSctpPort);
-    send_m3ua(
-        sock,
-        ss7_core::dictionary::MessageClass::kAspsm,
-        ss7_core::dictionary::AspsmMessageType::kAspUp,
-        ss7_core::encode_asp_state_message(ss7_core::dictionary::AspsmMessageType::kAspUp, {}));
-    ASSERT_FALSE(sock.receive().empty()) << "no ASP Up Ack";
-    ss7_core::AspTrafficMessage active;
-    active.traffic_mode_type = ss7_core::dictionary::TrafficModeType::kOverride;
-    send_m3ua(sock,
-              ss7_core::dictionary::MessageClass::kAsptm,
-              ss7_core::dictionary::AsptmMessageType::kAspActive,
-              ss7_core::encode_asp_traffic_message(
-                  ss7_core::dictionary::AsptmMessageType::kAspActive, active));
-    ASSERT_FALSE(sock.receive().empty()) << "no ASP Active Ack";
-
-    send_m3ua(sock,
-              ss7_core::dictionary::MessageClass::kTransfer,
-              ss7_core::dictionary::TransferMessageType::kData,
-              build_initial_dp(kServiceKey));
+    nf_test::GsmSsf gsmssf;
+    ASSERT_TRUE(gsmssf.connect()) << "the CHF did not activate the M3UA association";
+    gsmssf.send_initial_dp(kServiceKey, kImsiDigits);
 
     ASSERT_TRUE(wait_for_line(chf_log, "real CAP InitialDP received", 20s))
         << "CHF never reported receiving the InitialDP";

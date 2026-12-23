@@ -63,6 +63,38 @@
      }
     }
    }
+  },
+  "customer_products": {
+   "source": "nfs/chf/src/customer_products.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "enabled",
+     "default_offering_ids",
+     "cache_seconds"
+    ],
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Rate each customer from the products they bought"
+     },
+     "default_offering_ids": {
+      "type": "array",
+      "title": "Standard tariff: offerings for customers without a matching product",
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "cache_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400,
+      "title": "Remember a customer's products for (seconds)"
+     }
+    }
+   }
   }
  },
  "pcf": {
@@ -277,6 +309,16 @@
       },
       "maxItems": 3
      }
+    }
+   }
+  },
+  "home_plmns": {
+   "source": "nfs/smf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Home networks subscribers are recognised by (own and roaming partners')",
+    "items": {
+     "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
     }
    }
   }
@@ -735,6 +777,281 @@
     "type": "array",
     "items": {
      "$yaml": "TS29510_Nnrf_NFManagement.yaml#/components/schemas/IdentityRange"
+    }
+   }
+  },
+  "subscribers": {
+   "source": "nfs/hss/src/hss_store.cpp",
+   "schema": {
+    "type": "array",
+    "x-unique": "imsi",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "imsi",
+      "k",
+      "amf",
+      "sqn"
+     ],
+     "properties": {
+      "imsi": {
+       "type": "string",
+       "pattern": "^[0-9]{5,15}$"
+      },
+      "k": {
+       "type": "string",
+       "pattern": "^([0-9A-Fa-f]{32}|\\*{8})$",
+       "x-sensitivity": "credential"
+      },
+      "op": {
+       "type": "string",
+       "pattern": "^([0-9A-Fa-f]{32}|\\*{8})$",
+       "x-sensitivity": "credential"
+      },
+      "opc": {
+       "type": "string",
+       "pattern": "^([0-9A-Fa-f]{32}|\\*{8})$",
+       "x-sensitivity": "credential"
+      },
+      "amf": {
+       "type": "string",
+       "pattern": "^[0-9A-Fa-f]{4}$"
+      },
+      "sqn": {
+       "type": "string",
+       "pattern": "^[0-9A-Fa-f]{12}$"
+      },
+      "servingNodes": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [],
+       "properties": {
+        "mme": {
+         "type": "boolean"
+        },
+        "sgsn": {
+         "type": "boolean"
+        },
+        "mscVlr": {
+         "type": "boolean"
+        }
+       }
+      },
+      "imei": {
+       "type": "string",
+       "minLength": 1
+      },
+      "imeisv": {
+       "type": "string",
+       "minLength": 1
+      },
+      "ueContextInPgwData": {
+       "$yaml": "TS29563_Nhss_SDM.yaml#/components/schemas/UeContextInPgwData"
+      },
+      "allowedMtcProviders": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      }
+     }
+    }
+   }
+  },
+  "ims_subscriptions": {
+   "source": "nfs/hss/src/ims_store.cpp",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "privateIdentities",
+      "implicitRegistrationSets",
+      "scscfSelectionAssistanceInfo"
+     ],
+     "properties": {
+      "privateIdentities": {
+       "type": "array",
+       "minItems": 1,
+       "x-unique": "impi",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "impi",
+         "imsi"
+        ],
+        "properties": {
+         "impi": {
+          "type": "string",
+          "minLength": 1
+         },
+         "imsi": {
+          "type": "string",
+          "pattern": "^[0-9]{5,15}$"
+         }
+        }
+       }
+      },
+      "implicitRegistrationSets": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "publicIdentities",
+         "profile"
+        ],
+        "properties": {
+         "publicIdentities": {
+          "type": "array",
+          "minItems": 1,
+          "x-unique": "impu",
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "impu"
+           ],
+           "properties": {
+            "impu": {
+             "type": "string",
+             "minLength": 1
+            },
+            "barred": {
+             "type": "boolean"
+            }
+           }
+          }
+         },
+         "privateIdentities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+           "type": "string",
+           "minLength": 1
+          }
+         },
+         "profile": {
+          "$yaml": "TS29562_Nhss_imsSDM.yaml#/components/schemas/ImsProfileData"
+         }
+        }
+       }
+      },
+      "allowedVisitedNetworks": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "scscfSelectionAssistanceInfo": {
+       "$yaml": "TS29562_Nhss_imsSDM.yaml#/components/schemas/ScscfSelectionAssistanceInformation"
+      }
+     }
+    }
+   }
+  }
+ },
+ "upf": {
+  "n6": {
+   "source": "nfs/upf/src/n6_config.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "mtu": {
+      "type": "integer",
+      "minimum": 1280,
+      "maximum": 9000
+     },
+     "ue_pools": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}/([89]|[12]\\d|3[0-2])$"
+      }
+     }
+    },
+    "title": "N6: towards the data network (MTU, UE address pools routed to it)"
+   }
+  },
+  "nf_instance_id": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "Fixed NF instance ID (UUID) that prices per UPF name; empty: a new one at each start",
+    "pattern": "^([0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})?$"
+   }
+  }
+ },
+ "provisioning": {
+  "network_profiles": {
+   "source": "bss/provisioning/src/udr_adapter.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "snssais",
+      "dnn",
+      "ue_ambr"
+     ],
+     "properties": {
+      "snssais": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+       }
+      },
+      "dnn": {
+       "type": "string",
+       "minLength": 1
+      },
+      "ue_ambr": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "uplink",
+        "downlink"
+       ],
+       "properties": {
+        "uplink": {
+         "$yaml": "TS29571_CommonData.yaml#/components/schemas/BitRate"
+        },
+        "downlink": {
+         "$yaml": "TS29571_CommonData.yaml#/components/schemas/BitRate"
+        }
+       }
+      },
+      "sms": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "mo",
+        "mt"
+       ],
+       "properties": {
+        "mo": {
+         "type": "boolean"
+        },
+        "mt": {
+         "type": "boolean"
+        }
+       }
+      },
+      "policy_counter": {
+       "type": "string",
+       "title": "CHF policy counter that limits the speed (config chf policy_counters)"
+      }
+     }
     }
    }
   }

@@ -242,6 +242,7 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
     // ADR-0298: remembered so a mid-call re-authorization rates against the SAME rating group the
     // InitialDP did, rather than re-deriving it from a serviceKey no later message carries.
     std::optional<std::int64_t> current_rating_group;
+    std::int64_t current_sequence = 0; // of the CDR rows of this call; an invoke ID can come again
     // ADR-0351: and for the same reason, the InitialDP's own scopable attributes -- an
     // ApplyChargingReport carries no serviceKey or party numbers, so a renewal that rebuilt them
     // from the report alone would rate the second period against a different (empty) scope than
@@ -343,7 +344,7 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                                                    *current_supi,
                                                                    "CHF",
                                                                    "",
-                                                                   evt_invoke.invoke_id,
+                                                                   ++current_sequence,
                                                                    renewal,
                                                                    nullptr,
                                                                    nullptr,
@@ -438,13 +439,34 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                  amount_to_debit,
                                  elapsed_seconds,
                                  granted_time);
-                    chf::finalize_subscriber_balance(balance_client,
-                                                     *current_supi,
-                                                     reserved_total,
-                                                     amount_to_debit,
-                                                     "CAP-gsmSSF ApplyChargingReport " +
-                                                         *current_ref,
-                                                     *current_ref);
+                    chf::finalize_subscriber_balance(
+                        balance_client,
+                        *current_supi,
+                        reserved_total,
+                        amount_to_debit,
+                        "CAP-gsmSSF ApplyChargingReport " + *current_ref,
+                        *current_ref,
+                        charging_data_store_.is_postpaid(*current_ref));
+
+                    // ADR-0853: the final record, which the bill is made from. The call's seconds
+                    // have no column of their own.
+                    chf::CdrRecord cdr{};
+                    cdr.charging_data_ref = *current_ref;
+                    cdr.invocation_sequence_number = ++current_sequence;
+                    cdr.service_type = "ConvergedCharging";
+                    cdr.operation = "Release";
+                    cdr.subscriber_identifier = *current_supi;
+                    cdr.nf_consumer_node_functionality = "CAP-gsmSSF";
+                    cdr.charging_information_type = "CAP";
+                    cdr.rating_group = current_rating_group;
+                    if (amount_to_debit > 0.0) {
+                        cdr.reserved_cost = amount_to_debit;
+                        cdr.reserved_cost_currency =
+                            charging_data_store_.get_reserved_currency(*current_ref);
+                    }
+                    cdr.invocation_time_stamp =
+                        std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+                    cdr_writer_.write(cdr);
 
                     // Real Q.773/TS 29.078 fact: applyChargingReport's real operation definition
                     // is "RESULT FALSE" (Class 2, only ERROR is defined) -- there is no real
@@ -536,6 +558,7 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
         const auto ref = charging_data_store_.create(supi);
         current_ref = ref;
         current_supi = supi;
+        current_sequence = 1;
         current_rating_group = static_cast<std::int64_t>(arg->service_key);
         // ADR-0351: without this the CAP path passed NO attributes at all, so every CAMEL call --
         // the whole legacy voice estate -- could only ever match an unscoped offering. ADR-0346
@@ -565,7 +588,7 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                                    // effect here, not threaded through CapServer's
                                                    // own constructor for that reason.
                                                    "",
-                                                   invoke.invoke_id,
+                                                   current_sequence,
                                                    usage,
                                                    // AI quota sizing and the feature store are
                                                    // N40-only today; passed explicitly rather than

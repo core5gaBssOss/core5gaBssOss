@@ -10,7 +10,10 @@
   "store_max_entries_per_consumer": 1000,
   "hss_group_id": "hss-group-1",
   "imsi_ranges": [
-    {"start": "999700000000100", "end": "999700000000199"}
+    {
+      "start": "999700000000100",
+      "end": "999700000000199"
+    }
   ],
   "subscribers": [
     {
@@ -50,10 +53,17 @@
     }
   ],
   "ims_private_identity_ranges": [
-    {"start": "999700000000100@ims.mnc070.mcc999.3gppnetwork.org", "end": "999700000000199@ims.mnc070.mcc999.3gppnetwork.org"}
+    {
+      "pattern": "^9997000000001[0-9]{2}@ims\\.mnc070\\.mcc999\\.3gppnetwork\\.org$"
+    }
   ],
   "ims_public_identity_ranges": [
-    {"start": "tel:+999700000000100", "end": "tel:+999700000000199"}
+    {
+      "pattern": "^tel:\\+9997000000001[0-9]{2}$"
+    },
+    {
+      "pattern": "^sip:9997000000001[0-9]{2}@ims\\.mnc070\\.mcc999\\.3gppnetwork\\.org$"
+    }
   ],
   "ims_subscriptions": [
     {

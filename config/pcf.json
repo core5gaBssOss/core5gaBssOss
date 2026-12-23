@@ -22,6 +22,51 @@
           }
         }
       }
+    },
+    {
+      "policyCounterId": "speed-limit",
+      "currentStatus": "100-mbps",
+      "smPolicyDecision": {
+        "sessRules": {
+          "spending-limit-rule": {
+            "sessRuleId": "spending-limit-rule",
+            "authSessAmbr": {
+              "uplink": "100 Mbps",
+              "downlink": "100 Mbps"
+            }
+          }
+        }
+      }
+    },
+    {
+      "policyCounterId": "speed-limit",
+      "currentStatus": "10-mbps",
+      "smPolicyDecision": {
+        "sessRules": {
+          "spending-limit-rule": {
+            "sessRuleId": "spending-limit-rule",
+            "authSessAmbr": {
+              "uplink": "10 Mbps",
+              "downlink": "10 Mbps"
+            }
+          }
+        }
+      }
+    },
+    {
+      "policyCounterId": "speed-limit",
+      "currentStatus": "1-mbps",
+      "smPolicyDecision": {
+        "sessRules": {
+          "spending-limit-rule": {
+            "sessRuleId": "spending-limit-rule",
+            "authSessAmbr": {
+              "uplink": "1 Mbps",
+              "downlink": "1 Mbps"
+            }
+          }
+        }
+      }
     }
   ],
   "bsf_base_url": "https://127.0.0.1:7789",

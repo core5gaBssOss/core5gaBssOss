@@ -44,6 +44,11 @@ UdrAdapterConfig parse_udr_adapter_config(const json& config) {
         np.dnn = p.at("dnn").get<std::string>();
         np.ue_ambr_uplink = p.at("ue_ambr").at("uplink").get<std::string>();
         np.ue_ambr_downlink = p.at("ue_ambr").at("downlink").get<std::string>();
+        np.policy_counter = p.value("policy_counter", std::string{});
+        if (const auto sms = p.find("sms"); sms != p.end()) {
+            np.mo_sms = sms->at("mo").get<bool>();
+            np.mt_sms = sms->at("mt").get<bool>();
+        }
         c.network_profiles.emplace(key, std::move(np));
     }
     return c;
@@ -79,11 +84,20 @@ json network_documents(const UdrAdapterConfig& config,
 
     // SmPolicyData: smPolicySnssaiData (required, minProperties 1) -> SmPolicySnssaiData{snssai
     // required} -> smPolicyDnnData{dnn: SmPolicyDnnData{dnn required}}.
+    json dnn_data{{"dnn", p.dnn}};
+    if (!p.policy_counter.empty()) {
+        // ADR-0855: which counter the PCF asks the CHF about (TS29519_Policy_Data.yaml). The status
+        // is required there; the PCF does not use it, it takes the CHF's.
+        dnn_data["subscSpendingLimits"] = true;
+        dnn_data["spendLimInfo"] = {
+            {p.policy_counter,
+             {{"policyCounterId", p.policy_counter}, {"currentStatus", "unknown"}}}};
+    }
     json snssai_map = json::object();
     for (const auto& s : p.snssais) {
         snssai_map[snssai_map_key(s)] = {
             {"snssai", snssai_json(s)},
-            {"smPolicyDnnData", {{p.dnn, {{"dnn", p.dnn}}}}},
+            {"smPolicyDnnData", {{p.dnn, dnn_data}}},
         };
     }
 
@@ -97,6 +111,10 @@ json network_documents(const UdrAdapterConfig& config,
         // AmPolicyData has no required members; nothing product-derived to put in it yet.
         {"amPolicyData", json::object()},
         {"smPolicyData", {{"smPolicySnssaiData", snssai_map}}},
+        // ADR-0852: what the AMF (SmsSubscriptionData) and the SMSF (SmsManagementSubscriptionData)
+        // ask before they allow SMS.
+        {"smsData", {{"smsSubscribed", p.mo_sms || p.mt_sms}}},
+        {"smsMngData", {{"moSmsSubscribed", p.mo_sms}, {"mtSmsSubscribed", p.mt_sms}}},
     };
 }
 

@@ -5,8 +5,15 @@
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9471",
   "nrf_base_url": "https://127.0.0.1:7777",
+  "nf_instance_id": "",
   "advertised_ipv4": "auto",
   "usage_reporting_mode": "cumulative",
+  "n6": {
+    "mtu": 1500,
+    "ue_pools": [
+      "10.45.0.0/16"
+    ]
+  },
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

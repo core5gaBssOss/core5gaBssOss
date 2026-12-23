@@ -32,6 +32,7 @@
 #include "bss_sid/product.hpp"
 #include "catalog_snapshot.hpp"
 #include "cdr.hpp"
+#include "customer_products.hpp"
 #include "rating_decision_store.hpp"
 #include "stores.hpp"
 #include "unit_pooling.hpp"
@@ -194,13 +195,16 @@ bool rating_group_matches(const nlohmann::json& characteristic, std::int64_t rat
 // A null or not-yet-`ready()` snapshot falls back to the exact pre-existing live-fetch behaviour,
 // byte-for-byte unchanged (including its own short-circuiting -- no extra fetches, no behaviour
 // change for a caller that passes no snapshot at all, e.g. an existing test).
+// ADR-0850: with a `customer`, only that customer's offerings are candidates, in the customer's
+// order; without one, the whole catalogue, first match first.
 RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
                                 std::int64_t rating_group,
                                 const std::string& supi = "",
                                 AiQuotaSizer* ai_quota_sizer = nullptr,
                                 QuotaFeatureStore* quota_feature_store = nullptr,
                                 const nlohmann::json& attributes = nlohmann::json::object(),
-                                CatalogSnapshot* catalog_snapshot = nullptr);
+                                CatalogSnapshot* catalog_snapshot = nullptr,
+                                const CustomerProfile* customer = nullptr);
 
 // P4.3 (ADR-0057): CHF as a real HTTP client of bss/balance-management (ADR-0056) -- reserves
 // `cost` against the real per-subscriber Bucket keyed by SUPI (this project's own disclosed
@@ -261,7 +265,8 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  double total_reserved,
                                  double amount_to_debit,
                                  const std::string& description,
-                                 const std::string& charging_data_ref);
+                                 const std::string& charging_data_ref,
+                                 bool postpaid);
 
 // ADR-0297: what fraction of a session's grant was actually consumed, and therefore what part of
 // its reservation may be debited.
@@ -302,6 +307,13 @@ double proportional_debit(double total_reserved,
                           // proportions on the dimensions it does have, as before.
                           double granted_time = 0.0,
                           double used_time = 0.0);
+
+// ADR-0311: who served this usage, and whether that made it roaming, from the request's attributes.
+void set_serving_network(CdrRecord& cdr, const nlohmann::json& attributes);
+
+// ADR-0853: the rating group of a request that reports exactly one.
+std::optional<std::int64_t>
+only_rating_group(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request);
 
 // P4.4/ADR-0058: writes one real CDR row (chf::CdrRecord, see cdr.hpp) per MultipleUnitUsage
 // entry -- every field here is either a real TS 32.291 value already flowing through the caller,
@@ -402,6 +414,13 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
 // threads, so it must be quick and must not throw.
 using SpendingObserver = std::function<void(const std::string& supi, double amount)>;
 void set_spending_observer(SpendingObserver observer);
+
+// A comma-separated list of base URLs.
+std::vector<std::string> parse_peer_bases(const std::string& value);
+
+// ADR-0850: rate every subscriber from the products they bought. Unset, the catalogue's first match
+// is used for everyone. Set before the NF starts serving; `products` must outlive it.
+void set_customer_products(CustomerProducts* products);
 
 // P4.2/ADR-0055, TS 29.594 (Nchf_SpendingLimitControl): builds the real SpendingLimitStatus both
 // Subscribe/Update return, per the real confirmed schema. Extracted from main.cpp (was anonymous-

@@ -25,6 +25,10 @@
       "ue_ambr": {
         "uplink": "1 Gbps",
         "downlink": "1 Gbps"
+      },
+      "sms": {
+        "mo": true,
+        "mt": true
       }
     },
     "rfs-5g-data": {
@@ -38,7 +42,29 @@
       "ue_ambr": {
         "uplink": "1 Gbps",
         "downlink": "1 Gbps"
+      },
+      "sms": {
+        "mo": true,
+        "mt": true
       }
+    },
+    "rfs-5g-data-speed-limit": {
+      "snssais": [
+        {
+          "sst": 1,
+          "sd": "000001"
+        }
+      ],
+      "dnn": "internet",
+      "ue_ambr": {
+        "uplink": "1 Gbps",
+        "downlink": "1 Gbps"
+      },
+      "sms": {
+        "mo": true,
+        "mt": true
+      },
+      "policy_counter": "speed-limit"
     }
   }
 }

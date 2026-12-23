@@ -146,9 +146,10 @@
     }
    ],
    "settings": {
-    "upf": []
-   },
-   "screen_gap": "UPF has no setting for it"
+    "upf": [
+     "n6"
+    ]
+   }
   },
   {
    "id": "N7",
@@ -1211,8 +1212,7 @@
      "ims_subscriptions",
      "subscribers"
     ]
-   },
-   "screen_gap": "HSS is read-only; HSS ims_subscriptions has no full data model; HSS subscribers has no full data model"
+   }
   },
   {
    "id": "N71",
