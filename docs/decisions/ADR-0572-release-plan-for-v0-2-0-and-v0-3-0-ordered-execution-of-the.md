@@ -501,3 +501,5 @@ Update 2026-12-23: ADR-0851: the SMF tells the CHF the serving and home network,
 Update 2026-12-23: ADR-0852 to ADR-0855: onboarding stores the SMS subscription, the final CDR carries its details, N6 and the HSS are on the operator screens, and throttled bundles have three speeds.
 
 Update 2026-12-23: ADR-0856: a generator for the voice and SMS part of the v0.4.0 run. It is a test tool and is not needed for the v0.4.0 tag.
+
+Update 2026-12-23: ADR-0857: the bundles and customers of the v0.4.0 run. Not needed for the v0.4.0 tag.

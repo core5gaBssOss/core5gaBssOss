@@ -464,6 +464,9 @@ the radio type and the UPF of each session.
 3G and 2G calls at the CHF and sends SMS from phone to phone, at a fixed rate. The calls exist at the charging
 interfaces only: no SIP, radio or voice packets.
 
+**Customers and bundles for load runs** ([ADR-0857](docs/decisions/ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md)): `scripts/e2e-voice/seed_bundles.py`
+creates nine consumer and enterprise bundles, Combo included, and onboards customers with them through the order API.
+
 **Every `Partial` row above is committed work, not a permanent state** (ADR-0300, user-directed): a
 standard telco has to be able to sell all of them. The attribute-based mechanism that paragraph
 planned is built (ADR-0303): any attribute arriving at CHF on N40 or N28 -- `sNssai`, `uPFID`, `dnn`,
