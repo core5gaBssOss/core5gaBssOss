@@ -343,12 +343,23 @@ protected:
             },
             20s))
             << "chf never became reachable";
-        // Both have their NRF token once an SMS is reserved for; that SMS is not counted.
+        // Both have their NRF token once an SMS is reserved for; that SMS is not counted, so it
+        // must be paid first: the hold is given back before the debit, and PEC does both after the
+        // reply.
         ASSERT_TRUE(nf_test::wait_until_ready(
             [this] {
                 const auto before = peers.reservations.load();
+                const auto spent_before = peers.spent();
                 submit();
-                return peers.reservations.load() > before && settled();
+                return peers.reservations.load() > before &&
+                       nf_test::wait_until_ready(
+                           [&] {
+                               const auto sms = peers.reservations.load() - before;
+                               return std::abs(peers.spent() - spent_before - sms * kOneSms) <
+                                          1e-6 &&
+                                      std::abs(peers.held()) < 1e-6;
+                           },
+                           10s);
             },
             30s))
             << "the SMSF never charged";
@@ -639,12 +650,15 @@ TEST(OneTimeEvent, KindAndUnits) {
 // The CHF reserved, but its answer came too late: the sender got an error, so nothing is paid.
 TEST_F(SmsCharging, ALostInitialAnswerLeavesNothingHeld) {
     ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    const auto reservations = peers.reservations.load();
     peers.balance_delay = 2500ms; // the SMSF waits 1.5 s
     const auto reply = submit();
     ASSERT_TRUE(reply);
     EXPECT_EQ(reply->mti, sms_core::RpMti::ErrorNetworkToMs);
     peers.balance_delay = 0ms;
-    ASSERT_TRUE(nf_test::wait_until_ready([this] { return peers.held() > 0; }, 5s))
+    // Counted, not looked at: the CHF gives the hold back within milliseconds.
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return peers.reservations.load() > reservations; }, 5s))
         << "the CHF never held anything: the test shows nothing";
     EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
     EXPECT_TRUE(stays(0.0));
@@ -719,11 +733,13 @@ TEST_F(SmsCharging, LostAnswersOfTheBalanceDoNotChargeTwice) {
 // The balance reserved, but its answer was lost: the SMS is refused, and nothing stays held.
 TEST_F(SmsCharging, ALostAnswerToTheReservationLeavesNothingHeld) {
     ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    const auto reservations = peers.reservations.load();
     peers.balance_answers_to_lose = 1;
     const auto reply = submit();
     ASSERT_TRUE(reply);
     EXPECT_EQ(reply->mti, sms_core::RpMti::ErrorNetworkToMs);
-    EXPECT_NEAR(peers.held(), kOneSms, 1e-6) << "nothing was held: the test shows nothing";
+    EXPECT_GT(peers.reservations.load(), reservations)
+        << "nothing was held: the test shows nothing";
     EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
     EXPECT_TRUE(stays(0.0));
 }
