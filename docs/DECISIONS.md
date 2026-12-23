@@ -757,6 +757,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0866](decisions/ADR-0866-the-upf-receive-buffer-on-n3-is-a-setting-and-its-losses.md) The UPF receive buffer on N3 is a setting and its losses are counted
 - [0867](decisions/ADR-0867-one-amount-for-a-session-on-the-balance-the-record-and-the.md) One amount for a session on the balance the record and the bill and it can be calculated again
 - [0868](decisions/ADR-0868-nrf-notifications-follow-the-subscription.md) NRF notifications follow the subscription
+- [0869](decisions/ADR-0869-smf-discovery-by-slice-dnn-and-tracking-area.md) SMF discovery by slice DNN and tracking area
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

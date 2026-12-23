@@ -144,6 +144,47 @@
       },
       "x-parsed-by": "nfs/smf/src/main.cpp"
     },
+    "served_slices": {
+      "type": "array",
+      "title": "Slices and data networks this SMF serves (none: any)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sNssai",
+          "dnns"
+        ],
+        "properties": {
+          "sNssai": {
+            "type": "object",
+            "properties": {
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$"
+              }
+            },
+            "required": [
+              "sst"
+            ],
+            "x-yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+          },
+          "dnns": {
+            "type": "array",
+            "title": "Data networks (DNN), * for all",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        }
+      },
+      "x-parsed-by": "nfs/smf/src/nf_profile.cpp"
+    },
     "ue_ipv4_pools": {
       "type": "object",
       "additionalProperties": {

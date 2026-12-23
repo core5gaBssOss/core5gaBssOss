@@ -36,4 +36,19 @@ std::optional<nlohmann::json> notification_for(const nlohmann::json& subscriptio
                                                const std::optional<nlohmann::json>& before,
                                                const std::optional<nlohmann::json>& after);
 
+// What an NF must serve to be discovered (TS 29.510 table 6.2.3.2.3.1-1, ADR-0869).
+struct ServedQuery {
+    nlohmann::json snssais; // `snssais`, an array, or null
+    nlohmann::json tai;     // `tai`, or null
+    std::string dnn;        // `dnn`, or empty
+};
+
+// The profile with its sNssais reduced to those asked for, or nullopt when it does not serve what
+// is asked. An SMF or UPF must have the slice and the DNN in the same item of its smfInfo or
+// upfInfo; one without that information serves any (NOTE 12). A PCF or BSF is checked against its
+// dnnList. Other NF types are not filtered on the DNN. An Operator Identifier in a profile's DNN
+// is not interpreted.
+std::optional<nlohmann::json> profile_serving(const nlohmann::json& profile,
+                                              const ServedQuery& query);
+
 } // namespace nrf

@@ -1,8 +1,9 @@
 // ADR-0868: which subscriber gets which NFStatusNotify (TS 29.510 5.2.2.6.2, 6.1.6.2.16,
 // 6.1.6.2.17, 6.1.6.2.35, 6.1.6.2.43). Pure logic, no ports.
 
+#include "../../nfs/smf/src/nf_profile.hpp"
+#include "profile_filter.hpp"
 #include "registry.hpp"
-#include "subscription_filter.hpp"
 
 #include <gtest/gtest.h>
 
@@ -13,7 +14,7 @@ namespace {
 
 const std::string kUri = "https://nrf.example/nnrf-nfm/v1/nf-instances/1";
 
-json smf(json more = json::object()) {
+json smf_profile(json more = json::object()) {
     json profile{{"nfInstanceId", "4947a69a-f61b-4bc1-b9da-47c9c5d14b64"},
                  {"nfType", "SMF"},
                  {"nfStatus", "REGISTERED"},
@@ -39,35 +40,36 @@ std::optional<json> some(json value) {
 TEST(NrfSubscriptionFilter, OnlyTheSetOfTheConditionIsNotified) {
     const json for_smf{{"subscrCond", {{"nfType", "SMF"}}}};
     const json for_upf{{"subscrCond", {{"nfType", "UPF"}}}};
-    const auto body = notify(for_smf, std::nullopt, some(smf()));
+    const auto body = notify(for_smf, std::nullopt, some(smf_profile()));
     ASSERT_TRUE(body.has_value());
     EXPECT_EQ((*body)["event"], "NF_REGISTERED");
     EXPECT_EQ((*body)["nfInstanceUri"], kUri);
     EXPECT_EQ((*body)["nfProfile"]["nfType"], "SMF");
-    EXPECT_FALSE(notify(for_upf, std::nullopt, some(smf())));
-    EXPECT_FALSE(notify(for_upf, some(smf()), std::nullopt));
-    const auto gone = notify(for_smf, some(smf()), std::nullopt);
+    EXPECT_FALSE(notify(for_upf, std::nullopt, some(smf_profile())));
+    EXPECT_FALSE(notify(for_upf, some(smf_profile()), std::nullopt));
+    const auto gone = notify(for_smf, some(smf_profile()), std::nullopt);
     ASSERT_TRUE(gone.has_value());
     EXPECT_EQ((*gone)["event"], "NF_DEREGISTERED");
-    EXPECT_TRUE(notify(json::object(), std::nullopt, some(smf()))) << "no condition: all NFs";
+    EXPECT_TRUE(notify(json::object(), std::nullopt, some(smf_profile())))
+        << "no condition: all NFs";
 }
 
 TEST(NrfSubscriptionFilter, OnlyTheRequestedEventsAreNotified) {
     const json only_gone{{"reqNotifEvents", {"NF_DEREGISTERED"}}};
-    EXPECT_FALSE(notify(only_gone, std::nullopt, some(smf())));
-    EXPECT_FALSE(notify(only_gone, some(smf()), some(smf({{"load", 20}}))));
-    EXPECT_TRUE(notify(only_gone, some(smf()), std::nullopt));
+    EXPECT_FALSE(notify(only_gone, std::nullopt, some(smf_profile())));
+    EXPECT_FALSE(notify(only_gone, some(smf_profile()), some(smf_profile({{"load", 20}}))));
+    EXPECT_TRUE(notify(only_gone, some(smf_profile()), std::nullopt));
 }
 
 TEST(NrfSubscriptionFilter, AnNfThatStartsOrStopsMatchingIsAddedOrRemoved) {
     const json slice2{{"subscrCond", {{"snssaiList", {{{"sst", 2}}}}}}};
-    const auto in_slice2 = smf({{"sNssais", {{{"sst", 2}}}}});
-    const auto added = notify(slice2, some(smf()), some(in_slice2));
+    const auto in_slice2 = smf_profile({{"sNssais", {{{"sst", 2}}}}});
+    const auto added = notify(slice2, some(smf_profile()), some(in_slice2));
     ASSERT_TRUE(added.has_value());
     EXPECT_EQ((*added)["event"], "NF_PROFILE_CHANGED");
     EXPECT_EQ((*added)["conditionEvent"], "NF_ADDED");
     EXPECT_TRUE(added->contains("nfProfile"));
-    const auto removed = notify(slice2, some(in_slice2), some(smf()));
+    const auto removed = notify(slice2, some(in_slice2), some(smf_profile()));
     ASSERT_TRUE(removed.has_value());
     EXPECT_EQ((*removed)["conditionEvent"], "NF_REMOVED");
 }
@@ -75,7 +77,7 @@ TEST(NrfSubscriptionFilter, AnNfThatStartsOrStopsMatchingIsAddedOrRemoved) {
 TEST(NrfSubscriptionFilter, AuthorizationDecidesAndIsNeverShown) {
     const json amf{{"reqNfType", "AMF"}};
     const json pcf{{"reqNfType", "PCF"}};
-    const auto only_amf = smf({{"allowedNfTypes", {"AMF"}}});
+    const auto only_amf = smf_profile({{"allowedNfTypes", {"AMF"}}});
     const auto body = notify(amf, std::nullopt, some(only_amf));
     ASSERT_TRUE(body.has_value());
     EXPECT_FALSE((*body)["nfProfile"].contains("allowedNfTypes"));
@@ -83,45 +85,45 @@ TEST(NrfSubscriptionFilter, AuthorizationDecidesAndIsNeverShown) {
     EXPECT_FALSE(notify(json::object(), std::nullopt, some(only_amf)));
 
     // The PCF loses its access: it is told so, and sees nothing of the new profile.
-    const auto closed = smf({{"allowedNfTypes", {"AMF"}}, {"load", 99}});
-    const auto lost = notify(pcf, some(smf()), some(closed));
+    const auto closed = smf_profile({{"allowedNfTypes", {"AMF"}}, {"load", 99}});
+    const auto lost = notify(pcf, some(smf_profile()), some(closed));
     ASSERT_TRUE(lost.has_value());
     EXPECT_EQ((*lost)["conditionEvent"], "NF_REMOVED");
     EXPECT_EQ((*lost)["nfProfile"]["load"], 10);
     EXPECT_FALSE((*lost)["nfProfile"].contains("allowedNfTypes"));
 
     // For the AMF nothing changed that it may see.
-    EXPECT_FALSE(notify(amf, some(smf()), some(only_amf)));
+    EXPECT_FALSE(notify(amf, some(smf_profile()), some(only_amf)));
 }
 
 TEST(NrfSubscriptionFilter, NotifConditionChoosesTheChanges) {
     const json not_load{{"notifCondition", {{"unmonitoredAttributes", {"/load"}}}}};
     const json only_status{{"notifCondition", {{"monitoredAttributes", {"/nfStatus"}}}}};
-    const auto loaded = some(smf({{"load", 50}}));
-    const auto suspended = some(smf({{"load", 50}, {"nfStatus", "SUSPENDED"}}));
-    EXPECT_FALSE(notify(not_load, some(smf()), loaded));
-    EXPECT_FALSE(notify(only_status, some(smf()), loaded));
-    EXPECT_TRUE(notify(not_load, some(smf()), suspended));
-    EXPECT_TRUE(notify(only_status, some(smf()), suspended));
+    const auto loaded = some(smf_profile({{"load", 50}}));
+    const auto suspended = some(smf_profile({{"load", 50}, {"nfStatus", "SUSPENDED"}}));
+    EXPECT_FALSE(notify(not_load, some(smf_profile()), loaded));
+    EXPECT_FALSE(notify(only_status, some(smf_profile()), loaded));
+    EXPECT_TRUE(notify(not_load, some(smf_profile()), suspended));
+    EXPECT_TRUE(notify(only_status, some(smf_profile()), suspended));
 
     // NOTE 5: an index stands for every element.
     const json second{{"notifCondition", {{"monitoredAttributes", {"/nfServices/1/load"}}}}};
     const auto service_load =
-        some(smf({{"nfServices", {{{"serviceName", "nsmf-pdusession"}, {"load", 6}}}}}));
-    EXPECT_TRUE(notify(second, some(smf()), service_load));
-    EXPECT_FALSE(notify(second, some(smf()), loaded));
+        some(smf_profile({{"nfServices", {{{"serviceName", "nsmf-pdusession"}, {"load", 6}}}}}));
+    EXPECT_TRUE(notify(second, some(smf_profile()), service_load));
+    EXPECT_FALSE(notify(second, some(smf_profile()), loaded));
 }
 
 TEST(NrfSubscriptionFilter, EveryAlternativeOfSubscrCond) {
-    const auto id = smf()["nfInstanceId"];
-    EXPECT_TRUE(condition_matches({{"nfInstanceId", id}}, smf()));
-    EXPECT_FALSE(condition_matches({{"nfInstanceId", "x"}}, smf()));
-    EXPECT_TRUE(condition_matches({{"nfInstanceIdList", {"x", id}}}, smf()));
-    EXPECT_TRUE(condition_matches({{"serviceName", "nsmf-pdusession"}}, smf()));
-    EXPECT_FALSE(condition_matches({{"serviceName", "namf-comm"}}, smf()));
+    const auto id = smf_profile()["nfInstanceId"];
+    EXPECT_TRUE(condition_matches({{"nfInstanceId", id}}, smf_profile()));
+    EXPECT_FALSE(condition_matches({{"nfInstanceId", "x"}}, smf_profile()));
+    EXPECT_TRUE(condition_matches({{"nfInstanceIdList", {"x", id}}}, smf_profile()));
+    EXPECT_TRUE(condition_matches({{"serviceName", "nsmf-pdusession"}}, smf_profile()));
+    EXPECT_FALSE(condition_matches({{"serviceName", "namf-comm"}}, smf_profile()));
     EXPECT_TRUE(condition_matches({{"conditionType", "SERVICE_NAME_LIST_COND"},
                                    {"serviceNameList", {"namf-comm", "nsmf-pdusession"}}},
-                                  smf()));
+                                  smf_profile()));
 
     const json guami{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"amfId", "020040"}};
     const json amf{
@@ -170,22 +172,23 @@ TEST(NrfSubscriptionFilter, EveryAlternativeOfSubscrCond) {
 TEST(NrfSubscriptionFilter, SlicesAndAreas) {
     const auto wants = [](json slice) { return json{{"snssaiList", json::array({slice})}}; };
     const json sst1_sd5{{"sst", 1}, {"sd", "000005"}};
-    EXPECT_FALSE(condition_matches(wants({{"sst", 1}}), smf())) << "an absent SD is no wildcard";
-    EXPECT_FALSE(condition_matches(wants(sst1_sd5), smf()));
+    EXPECT_FALSE(condition_matches(wants({{"sst", 1}}), smf_profile()))
+        << "an absent SD is no wildcard";
+    EXPECT_FALSE(condition_matches(wants(sst1_sd5), smf_profile()));
     EXPECT_TRUE(condition_matches(
         wants(sst1_sd5),
-        smf({{"sNssais", {{{"sst", 1}, {"sd", "000001"}, {"wildcardSd", true}}}}})));
-    EXPECT_TRUE(
-        condition_matches(wants(sst1_sd5),
-                          smf({{"sNssais",
-                                {{{"sst", 1},
-                                  {"sd", "000001"},
-                                  {"sdRanges", {{{"start", "000001"}, {"end", "00000A"}}}}}}}})));
-    auto any = smf();
+        smf_profile({{"sNssais", {{{"sst", 1}, {"sd", "000001"}, {"wildcardSd", true}}}}})));
+    EXPECT_TRUE(condition_matches(
+        wants(sst1_sd5),
+        smf_profile({{"sNssais",
+                      {{{"sst", 1},
+                        {"sd", "000001"},
+                        {"sdRanges", {{{"start", "000001"}, {"end", "00000A"}}}}}}}})));
+    auto any = smf_profile();
     any.erase("sNssais");
     EXPECT_TRUE(condition_matches(wants(sst1_sd5), any)) << "no list: any S-NSSAI";
-    EXPECT_TRUE(condition_matches(wants(sst1_sd5),
-                                  smf({{"perPlmnSnssaiList", {{{"sNssaiList", {sst1_sd5}}}}}})));
+    EXPECT_TRUE(condition_matches(
+        wants(sst1_sd5), smf_profile({{"perPlmnSnssaiList", {{{"sNssaiList", {sst1_sd5}}}}}})));
 
     const json plmn{{"mcc", "999"}, {"mnc", "70"}};
     const auto tai = [&](const char* tac) { return json{{"plmnId", plmn}, {"tac", tac}}; };
@@ -209,7 +212,7 @@ TEST(NrfSubscriptionFilter, SlicesAndAreas) {
     EXPECT_TRUE(condition_matches(in({{"taiRangeList", {range("0001f0", "000300")}}}), upf));
     EXPECT_FALSE(condition_matches(in({{"taiRangeList", {range("000200", "000300")}}}), upf));
     EXPECT_TRUE(condition_matches(in({{"taiList", {tai("000200")}}}), {{"nfType", "UPF"}}));
-    EXPECT_FALSE(condition_matches(in(json::object()), smf()));
+    EXPECT_FALSE(condition_matches(in(json::object()), smf_profile()));
 }
 
 TEST(NrfSubscriptionFilter, AFilterThatCannotBeAppliedIsRefused) {
@@ -242,4 +245,55 @@ TEST(NrfSubscriptionFilter, ASubscriptionEndsAtItsValidityTime) {
     EXPECT_EQ(active[0].data["nfStatusNotificationUri"], "https://b/");
     EXPECT_EQ(active[0].api_root, "https://nrf");
     EXPECT_FALSE(registry.set_validity_time("1", "2028-01-01T00:00:00Z")) << "it was removed";
+}
+
+TEST(NrfDiscoveryFilter, AnSmfIsFoundByTheSliceAndDnnOfOneItem) {
+    const json slice1{{"sst", 1}, {"sd", "000001"}};
+    const json slice2{{"sst", 2}, {"sd", "000001"}};
+    const json plmn{{"mcc", "999"}, {"mnc", "70"}};
+    const json smf_two{
+        {"nfType", "SMF"},
+        {"sNssais", {slice1, slice2}},
+        {"smfInfo",
+         {{"sNssaiSmfInfoList",
+           {{{"sNssai", slice1}, {"dnnSmfInfoList", {{{"dnn", "internet"}}, {{"dnn", "ims"}}}}},
+            {{"sNssai", slice2}, {"dnnSmfInfoList", {{{"dnn", "factory"}}}}}}},
+          {"taiList", {{{"plmnId", plmn}, {"tac", "000001"}}}}}}};
+    const auto found = [&](const json& slice, const std::string& dnn, const char* tac = nullptr) {
+        nrf::ServedQuery query{.snssais = json::array({slice}), .tai = {}, .dnn = dnn};
+        if (tac != nullptr) {
+            query.tai = json{{"plmnId", plmn}, {"tac", tac}};
+        }
+        return nrf::profile_serving(smf_two, query);
+    };
+    ASSERT_TRUE(found(slice1, "internet").has_value());
+    EXPECT_EQ((*found(slice1, "internet"))["sNssais"], json::array({slice1}));
+    EXPECT_TRUE(found(slice1, "IMS").has_value()) << "a DNN has no case";
+    EXPECT_FALSE(found(slice1, "factory").has_value()) << "the DNN of the other slice";
+    EXPECT_FALSE(found({{"sst", 3}}, "internet").has_value());
+    EXPECT_TRUE(found(slice2, "factory", "000001").has_value());
+    EXPECT_FALSE(found(slice2, "factory", "000002").has_value());
+    EXPECT_TRUE(nrf::profile_serving({{"nfType", "SMF"}},
+                                     {.snssais = json::array({slice2}), .tai = {}, .dnn = "x"}))
+        << "an SMF that states nothing serves any";
+}
+
+TEST(NrfDiscoveryFilter, TheProfileAnSmfRegistersIsFoundByItsSlices) {
+    const json slice2{{"sst", 2}, {"sd", "000001"}};
+    const json served = {{{"sNssai", slice2}, {"dnns", {"factory"}}}};
+    const auto profile = smf::nf_profile("id", "10.0.0.7", 7779, 30, served);
+    const auto found = [&](const json& slice, const std::string& dnn) {
+        return nrf::profile_serving(profile,
+                                    {.snssais = json::array({slice}), .tai = {}, .dnn = dnn})
+            .has_value();
+    };
+    EXPECT_TRUE(found(slice2, "factory"));
+    EXPECT_FALSE(found(slice2, "internet"));
+    EXPECT_FALSE(found({{"sst", 1}}, "factory"));
+    EXPECT_TRUE(condition_matches({{"serviceName", "nsmf-pdusession"}}, profile));
+    EXPECT_EQ(profile["nfServices"][0]["ipEndPoints"][0]["port"], 7779);
+
+    const auto any = smf::nf_profile("id", "10.0.0.7", 7779, 30, json::array());
+    EXPECT_FALSE(any.contains("sNssais"));
+    EXPECT_FALSE(any.contains("smfInfo"));
 }

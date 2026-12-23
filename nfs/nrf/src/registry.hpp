@@ -95,7 +95,7 @@ public:
     };
 
     // Every subscription still valid at `now`. One whose validityTime has passed is removed
-    // (TS 29.510 6.1.6.2.16). Who gets which event: subscription_filter.hpp.
+    // (TS 29.510 6.1.6.2.16). Who gets which event: profile_filter.hpp.
     std::vector<Subscriber> active(std::time_t now);
 
 private:

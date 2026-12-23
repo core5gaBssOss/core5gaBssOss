@@ -27,8 +27,9 @@
 //
 // Disclosed simplifications (see docs/DECISIONS.md for the full ADRs):
 //   - In-memory storage only, no persistence across restarts.
-//   - SearchNFInstances filters on target-nf-type only, not the full query parameter set.
-//   - Notifications follow the subscription (subscription_filter.hpp, ADR-0868); shared data
+//   - SearchNFInstances filters on target-nf-type, snssais, dnn, tai (ADR-0869) and aiot-area-ids,
+//     not on the full query parameter set.
+//   - Notifications follow the subscription (profile_filter.hpp, ADR-0868); shared data
 //     (sharedDataIds) and profileChanges are not implemented.
 //   - Notification delivery is synchronous best-effort (log on failure, do not retry) --
 //     consistent with ADR-0006's synchronous HTTP/2 client.
@@ -72,8 +73,8 @@
 #include "aiot_discovery.hpp" // ADR-0797
 #include "discovery_authz.hpp"
 #include "nf_update.hpp"
+#include "profile_filter.hpp"
 #include "registry.hpp"
-#include "subscription_filter.hpp"
 #include "token_authz.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
@@ -920,14 +921,41 @@ int main() {
                     }
                 }
             }
+            // ADR-0869: what the NF must serve.
+            nrf::ServedQuery served;
+            if (qpos != std::string::npos) {
+                const auto qs = parse_form_urlencoded(req.path.substr(qpos + 1));
+                if (const auto it = qs.find("dnn"); it != qs.end()) {
+                    served.dnn = it->second;
+                }
+                for (const auto& [name, dst, array] :
+                     {std::tuple<const char*, json*, bool>{"snssais", &served.snssais, true},
+                      std::tuple<const char*, json*, bool>{"tai", &served.tai, false}}) {
+                    if (const auto it = qs.find(name); it != qs.end()) {
+                        *dst = json::parse(it->second, nullptr, false);
+                        if (array ? !dst->is_array() || dst->empty() : !dst->is_object()) {
+                            nfs_disc_fail_input_counter->Add(1);
+                            return problem_response(
+                                400,
+                                "Invalid query parameter",
+                                std::string(name) + " is not of its JSON type",
+                                "OPTIONAL_QUERY_PARAM_INCORRECT",
+                                {sbi_core::invalid_query_param(name, "not of its JSON type")});
+                        }
+                    }
+                }
+            }
             json instances = json::array();
             for (const auto& profile : nf_registry->search_by_type(target_type)) {
                 if (aiot_area_ids.has_value() &&
                     !nrf::profile_serves_aiot_areas(profile, *aiot_area_ids)) {
                     continue;
                 }
-                if (nrf::profile_discoverable_by(profile, requester)) {
-                    instances.push_back(profile);
+                if (!nrf::profile_discoverable_by(profile, requester)) {
+                    continue;
+                }
+                if (auto shown = nrf::profile_serving(profile, served)) {
+                    instances.push_back(std::move(*shown));
                 }
             }
             // Gap-closure: real searchId, cached so a later RetrieveStoredSearch/

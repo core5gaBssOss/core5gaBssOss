@@ -312,6 +312,34 @@
     }
    }
   },
+  "served_slices": {
+   "source": "nfs/smf/src/nf_profile.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices and data networks this SMF serves (none: any)",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sNssai",
+      "dnns"
+     ],
+     "properties": {
+      "sNssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "dnns": {
+       "type": "array",
+       "title": "Data networks (DNN), * for all",
+       "items": {
+        "type": "string"
+       },
+       "minItems": 1
+      }
+     }
+    }
+   }
+  },
   "home_plmns": {
    "source": "nfs/smf/src/main.cpp",
    "schema": {

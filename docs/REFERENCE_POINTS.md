@@ -113,7 +113,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N5 | PCF: `media_component_policies`; NEF: `pcf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
 | N6 | UPF: `n6` | ✅ Ready |  |
 | N7 | SMF: `pcf_base_url`; PCF: `dnn_policy_decisions` | ✅ Ready |  |
-| N11 | AMF: `smf_base_url`; SMF: `amf_base_url`, `ue_ipv4_pools`, `pcscf` | ✅ Ready |  |
+| N11 | AMF: `smf_base_url`; SMF: `amf_base_url`, `served_slices`, `ue_ipv4_pools`, `pcscf` | ✅ Ready |  |
 | N12 | AMF: `ausf_base_url`; AUSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N13 | AUSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N15 | AMF: `pcf_base_url`; PCF: `ue_policy_plmn` | ✅ Ready |  |

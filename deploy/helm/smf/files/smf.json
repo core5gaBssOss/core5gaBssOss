@@ -32,6 +32,7 @@
       "mnc": "70"
     }
   ],
+  "served_slices": [],
   "ue_ipv4_pools": {
     "internet": "10.45.0.0/16",
     "ims": "10.46.0.0/16"

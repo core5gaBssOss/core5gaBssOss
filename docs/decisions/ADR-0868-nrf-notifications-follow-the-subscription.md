@@ -7,7 +7,7 @@ event" simplification of the first NRF.
 `validityTime` and the profile's `allowed*` attributes, and it sent those attributes to subscribers, which
 TS29510_Nnrf_NFManagement.yaml forbids. A consumer that asked for one SMF heard of every NF.
 
-**Decision.** `nfs/nrf/src/subscription_filter.cpp` decides for each subscriber, from the profile before and after:
+**Decision.** `nfs/nrf/src/profile_filter.cpp` decides for each subscriber, from the profile before and after:
 
 - The set: all 17 alternatives of `SubscrCond` (TS 29.510 6.1.6.2.35), and `servingScope`.
 - The event: `reqNotifEvents`, and `notifCondition` for profile changes (an array index stands for every element, NOTE 5).

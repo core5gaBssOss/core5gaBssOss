@@ -1,4 +1,4 @@
-#include "subscription_filter.hpp"
+#include "profile_filter.hpp"
 
 #include <algorithm>
 #include <array>
@@ -543,6 +543,82 @@ std::optional<json> notification_for(const json& data,
     }
     body["nfProfile"] = shown;
     return body;
+}
+
+namespace {
+
+bool same_dnn(const json& offered, const std::string& wanted) {
+    return offered == "*" || lower(offered) == lower(json(wanted));
+}
+
+// One SmfInfo or UpfInfo. `slices` is null when none is asked for.
+bool info_serves(const json& info,
+                 const char* items_key,
+                 const char* dnns_key,
+                 const json& slices,
+                 const std::string& dnn) {
+    const auto& items = list(info, items_key);
+    return items.empty() || std::any_of(items.begin(), items.end(), [&](const json& item) {
+               const bool slice = !slices.is_array() ||
+                                  std::any_of(slices.begin(), slices.end(), [&](const json& want) {
+                                      return slice_matches(want, member(item, "sNssai"));
+                                  });
+               const auto& dnns = list(item, dnns_key);
+               return slice && (dnn.empty() || dnns.empty() ||
+                                std::any_of(dnns.begin(), dnns.end(), [&](const json& entry) {
+                                    return same_dnn(member(entry, "dnn"), dnn);
+                                }));
+           });
+}
+
+} // namespace
+
+std::optional<json> profile_serving(const json& profile, const ServedQuery& query) {
+    if (query.snssais.is_array() && !serves_a_slice(profile, query.snssais)) {
+        return std::nullopt;
+    }
+    const auto type = lower(member(profile, "nfType"));
+    const bool smf = type == "smf";
+    const bool ok = any_info_or_none(profile, (type + "Info").c_str(), [&](const json& info) {
+        if (!query.tai.is_null() && !serves_the_area({{"taiList", {query.tai}}}, info)) {
+            return false;
+        }
+        if (smf || type == "upf") {
+            return info_serves(info,
+                               smf ? "sNssaiSmfInfoList" : "sNssaiUpfInfoList",
+                               smf ? "dnnSmfInfoList" : "dnnUpfInfoList",
+                               query.snssais,
+                               query.dnn);
+        }
+        if (type == "pcf" || type == "bsf") {
+            const auto& dnns = list(info, "dnnList");
+            return query.dnn.empty() || dnns.empty() ||
+                   std::any_of(dnns.begin(), dnns.end(), [&](const json& entry) {
+                       return same_dnn(entry, query.dnn);
+                   });
+        }
+        return true;
+    });
+    if (!ok) {
+        return std::nullopt;
+    }
+    std::optional<json> shown;
+    shown.emplace(profile);
+    if (query.snssais.is_array() && profile.contains("sNssais")) {
+        json served = json::array();
+        for (const auto& offered : list(profile, "sNssais")) {
+            if (std::any_of(query.snssais.begin(), query.snssais.end(), [&](const json& want) {
+                    return slice_matches(want, offered);
+                })) {
+                served.push_back(offered);
+            }
+        }
+        (*shown)["sNssais"] = served;
+        if (served.empty()) {
+            shown->erase("sNssais"); // the match came from perPlmnSnssaiList
+        }
+    }
+    return shown;
 }
 
 } // namespace nrf

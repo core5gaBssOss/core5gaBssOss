@@ -154,6 +154,7 @@
 #include "li_poi.hpp"
 #include "n2_sm_info.hpp"
 #include "nas_5gsm_codec.hpp"
+#include "nf_profile.hpp"
 #include "ngap_core/ngap_codec.hpp"
 #include "no_quota.hpp"
 #include "pcc_flows.hpp"
@@ -308,7 +309,9 @@ constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& smf_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       std::uint16_t sbi_port,
+                       const json& served_slices) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/smf/cert.pem",
         .key_path = CERTS_DIR "/smf/key.pem",
@@ -334,13 +337,8 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         http_client.tls(), nrf_base + "/oauth2/token", smf_instance_id);
 
     constexpr int kHeartbeatSeconds = 30;
-    json profile{
-        {"nfInstanceId", smf_instance_id},
-        {"nfType", kNfType},
-        {"nfStatus", "REGISTERED"},
-        {"ipv4Addresses", json::array({profile_ipv4})},
-        {"heartBeatTimer", kHeartbeatSeconds},
-    };
+    const json profile =
+        smf::nf_profile(smf_instance_id, profile_ipv4, sbi_port, kHeartbeatSeconds, served_slices);
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -7107,7 +7105,12 @@ int main() {
         });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, smf_instance_id, nrf_base_url, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle,
+                               smf_instance_id,
+                               nrf_base_url,
+                               profile_ipv4,
+                               port,
+                               config.value("served_slices", json::array()));
     // ADR-0394 (extended): NOT detached -- this thread holds references to upf_endpoint_store/
     // pfcp_peer, both main()-local and destructed on return. While UPF association hasn't yet
     // succeeded (its own retry loop, real in this project's own test logs: "smf: no UPF
