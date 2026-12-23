@@ -28,3 +28,5 @@ was settled.
 
 **Not done (disclosed).** A CAP final row has no volume and no network; the seconds of a call have no column, so
 the bill line shows its amount only. With `usage_settlement` on the release figure, the volume is the one in the final request.
+
+**Verified.** `ReleaseCdrAmount` (3 tests) with the real nrf, chf and Doris: the bill line of a roaming session has its volume, rating group and network, and a CAP call reaches the bill. The Diameter final row and the changed SQL and Python readers have no test of their own.

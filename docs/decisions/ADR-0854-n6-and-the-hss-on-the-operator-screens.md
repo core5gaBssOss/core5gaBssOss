@@ -23,3 +23,5 @@ a full data model.
 **Not done (disclosed).** N6 has one device and one network for all DNNs; IPv6 pools, the device name and
 source NAT are not settings (NAT stays in the container's entrypoint). The HSS reads its subscribers at start
 only and keeps SQN changes in memory: a restart after an edit goes back to the SQN in the file.
+
+**Verified.** `UpfN6Config` (3 tests, including shell characters) and the GUI server's unit tests: a masked SIM key stays with its own subscriber after entries move, and every editable component's file fits its schema. The two `ip` commands were not run: the tests have no TUN device.

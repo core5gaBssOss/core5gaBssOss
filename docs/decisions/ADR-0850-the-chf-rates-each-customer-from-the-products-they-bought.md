@@ -43,3 +43,5 @@ the CHF rates as before.
 - A scope on the SUPI in each price: the catalogue would list every customer.
 - Falling back to the whole catalogue when nothing matches: a customer would be charged for a product
   that somebody else bought.
+
+**Verified.** `CustomerProducts` (7 tests) with the real nrf and chf and a scripted BSS: own price per customer, withdrawn product, default product, nothing granted without either, postpaid without a balance, payment mode fixed at session start, and an outage of the lookup. Not run at 100,000 subscribers.

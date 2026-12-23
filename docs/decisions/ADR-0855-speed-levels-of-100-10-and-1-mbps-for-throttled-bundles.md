@@ -28,3 +28,5 @@ statuses are data and can be changed on the operator screens; the amounts are la
 - A level replaces the session's speed. A customer whose own speed is lower would get faster, so a bundle
   below 100 Mbps needs its own counter.
 - `spendLimInfo` needs a status; onboarding writes `unknown`, and the PCF uses the CHF's answer.
+
+**Verified.** `N28SpendingCounters.AThrottledBundleStepsDownThroughTheShippedSpeedLevels` with the real nrf, chf and pcf, the shipped counter and actions, and a tenth of the amounts: 100, 10 and 1 Mbps reach the SMF's endpoint, and the next session starts at 1 Mbps. Not run with a real UPF.

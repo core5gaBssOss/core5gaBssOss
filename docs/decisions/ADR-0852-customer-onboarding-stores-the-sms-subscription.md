@@ -18,3 +18,5 @@ onboarded before this version get SMS when their network data is written again.
 
 **Rejected alternative.** A default "allowed" in the UDM for a missing document: it would hide missing data
 and allow SMS to a customer who did not buy it.
+
+**Verified.** `UdrOamProvisioning` tests: the profile decides, a wrong type is refused, and with the real UDR and database both documents are read back over Nudr. Not tested: an SMS from a customer created through an order.

@@ -34,3 +34,5 @@ share one ID.
 
 **Rejected alternatives.** Guessing a two-digit MNC: wrong for every network with three digits, and the
 error would be a wrong price. Sending NR always: wrong behind an ng-eNB.
+
+**Verified.** `SmfNoGrant.TheChfIsToldTheNetworksTheRadioAndTheUpf` with the real SMF and a scripted CHF and UPF: all four fields on Create and Update. `SmfPduSessionChargingInfo` covers absent values and the home network match. Not tested: `ratType` from a real gNB, and a UPF with a fixed ID.
