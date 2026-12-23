@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cstdlib>
 #include <string>
 #include <thread>
 
@@ -70,7 +71,9 @@ TEST(AmfPeerUriEncoding, SupiWithQueryCharacterCannotActivateSmsForAnotherSubscr
 
     nf_test::SpawnedProcess nrf(NRF_PATH);
     ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
+    ::setenv("SMSF_UDM_REGISTRATION_ENABLED", "false", 1); // no UDM here (ADR-0845)
     nf_test::SpawnedProcess smsf(SMSF_PATH);
+    ::unsetenv("SMSF_UDM_REGISTRATION_ENABLED");
     ASSERT_GT(smsf.pid(), 0) << "failed to fork smsf";
     sbi_core::http2::Client client(test_tls());
     nf_test::attach_test_tokens(client);
