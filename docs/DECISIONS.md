@@ -741,6 +741,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0846](decisions/ADR-0848-sms-is-charged-on-n46-reserved-first-and-paid-when-delivered.md) SMS is charged on N46, reserved first and paid when delivered
 - [0849](decisions/ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md) The final charging record carries what the session cost and its currency
 - [0850](decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md) The CHF rates each customer from the products they bought
+- [0851](decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md) The SMF tells the CHF the networks, the radio and the UPF of a session
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

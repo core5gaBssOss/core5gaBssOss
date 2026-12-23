@@ -311,6 +311,16 @@
      }
     }
    }
+  },
+  "home_plmns": {
+   "source": "nfs/smf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Home networks subscribers are recognised by (own and roaming partners')",
+    "items": {
+     "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
+    }
+   }
   }
  },
  "amf": {

@@ -65,7 +65,11 @@ class ScriptedChf {
 public:
     explicit ScriptedChf(const json& create) : server_(ioc_, "127.0.0.1", 7784, test_tls()) {
         const std::string api = "/nchf-convergedcharging/v3/chargingdata";
-        server_.add_route("POST", api, [create](const http2::Request& req) {
+        server_.add_route("POST", api, [this, create](const http2::Request& req) {
+            {
+                const std::scoped_lock lock(mutex_);
+                creates_.push_back(json::parse(req.body));
+            }
             auto r = answer(req, create);
             r.status = 201;
             r.headers.emplace("location", "https://127.0.0.1:7784/chargingdata/chg-1");
@@ -82,6 +86,10 @@ public:
     void next(json unit_information) {
         const std::scoped_lock lock(mutex_);
         next_ = std::move(unit_information);
+    }
+    std::vector<json> creates() {
+        const std::scoped_lock lock(mutex_);
+        return creates_;
     }
     std::vector<json> updates() {
         const std::scoped_lock lock(mutex_);
@@ -108,6 +116,7 @@ private:
     http2::Server server_;
     std::mutex mutex_;
     json next_ = json::object();
+    std::vector<json> creates_;
     std::vector<json> updates_;
     std::optional<ServerThread> thread_;
 };
@@ -180,6 +189,7 @@ http2::ClientRequest create_session(const std::string& token, const std::string&
     json_part.body = json{{"servingNfId", "00000000-0000-4000-8000-0000000000aa"},
                           {"servingNetwork", {{"mcc", "999"}, {"mnc", "70"}}},
                           {"anType", "3GPP_ACCESS"},
+                          {"ratType", "NR"},
                           {"smContextStatusUri", "https://example.com/sm-status"},
                           {"supi", "imsi-999700000000826"},
                           {"pduSessionId", 5},
@@ -428,6 +438,26 @@ TEST(SmfNoGrant, ASessionWithoutAGrantAtCreateIsMeasuredAndAsksAgain) {
     lab.chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
     EXPECT_EQ(lab.report(900'000), (Limits{909'000, 910'000}));
     EXPECT_EQ(lab.chf.updates().size(), 1u);
+}
+
+// ADR-0851: what a roaming-, RAT- or UPF-scoped price needs, on the first request and the later
+// ones.
+TEST(SmfNoGrant, TheChfIsToldTheNetworksTheRadioAndTheUpf) {
+    Lab lab(json::object());
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    lab.chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_TRUE(lab.report(900'000).has_value());
+    ASSERT_FALSE(lab.chf.creates().empty());
+    ASSERT_FALSE(lab.chf.updates().empty());
+    const json plmn{{"mcc", "999"}, {"mnc", "70"}};
+    for (const auto& request : {lab.chf.creates().back(), lab.chf.updates().back()}) {
+        const auto& pdu = request.at("pDUSessionChargingInformation").at("pduSessionInformation");
+        EXPECT_EQ(pdu.at("servingCNPlmnId"), plmn);
+        EXPECT_EQ(pdu.at("hPlmnId"), plmn);
+        EXPECT_EQ(pdu.at("ratType"), "NR");
+        EXPECT_EQ(request.at("multipleUnitUsage").at(0).at("uPFID"),
+                  "00000000-0000-4000-8000-0000000066f0");
+    }
 }
 
 // ADR-0745: an online SDF flow (the IMS voice rule) without units stays closed, unlike the default

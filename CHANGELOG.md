@@ -135,6 +135,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **SMF: roaming-, radio- and UPF-specific prices work with real sessions** ([ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)). The SMF now tells the CHF the serving and home network, the radio type and the UPF of a session. The new `home_plmns` setting lists the operator's own network and its roaming partners.
 - **CHF: each customer pays for the product they bought** ([ADR-0850](docs/decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md)). The CHF charged everybody from the first matching price of the catalogue. With `customer_products.enabled` it uses the customer's own products, then the operator's standard tariff, and a postpaid customer no longer needs a balance. Off by default.
 - **CHF: a postpaid bill asks for what was used, not for what was reserved** ([ADR-0849](docs/decisions/ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md)). The final CDR of a data or voice session carried the whole reservation and no currency; it now carries the amount settled against the balance and its currency, on Nchf and on Diameter Gy/Ro. A session that cost nothing makes no bill line. Records written before this are not corrected.
 - **SBI: an exhausted connection pool answers 500 SYSTEM_FAILURE, not 503** ([ADR-0807](docs/decisions/ADR-0807-problemdetails-cause-audit-against-ts-29-500-table-5-2-7-2.md), finding 2).

@@ -739,7 +739,8 @@
   "ADR-0847-every-reference-point-is-configured-on-the-operator-screens.md",
   "ADR-0848-sms-is-charged-on-n46-reserved-first-and-paid-when-delivered.md",
   "ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md",
-  "ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md"
+  "ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md",
+  "ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md"
  ],
  "split_commit": "0530e4f"
 }
