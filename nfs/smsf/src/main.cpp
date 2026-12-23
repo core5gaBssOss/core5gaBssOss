@@ -82,6 +82,7 @@
 #include "mt_sms.hpp"
 #include "n1n2_sender.hpp"
 #include "nf_config/nf_config.hpp"
+#include "sms_charging.hpp"
 #include "sms_procedures.hpp"
 #include "sms_subscription.hpp"
 #include "stores.hpp"
@@ -117,6 +118,39 @@ sbi_core::http2::Response problem_with_cause(int status,
     r.headers.emplace("content-type", "application/problem+json");
     r.body = json(sbi_core::make_problem_details(status, title, detail, cause)).dump();
     return r;
+}
+
+// ADR-0848: RP causes (TS 24.011 table 8.4) for an SMS that got no RP answer from the phone.
+constexpr std::uint8_t kDestinationOutOfOrder = 27;
+constexpr std::uint8_t kCongestion = 42;
+
+// The cause in an RP-ERROR; nullopt for an RP-ACK.
+std::optional<std::uint8_t> rp_failure(const sms_core::RpMessage& rp) {
+    if (rp.mti == sms_core::RpMti::AckNetworkToMs || rp.mti == sms_core::RpMti::AckMsToNetwork) {
+        return std::nullopt;
+    }
+    return rp.cause.value_or(111); // Protocol error, unspecified
+}
+
+// What the UE SMS context knows for an SMS's charging request.
+smsf::ChargedSms charged_sms(const std::string& supi, const json& ue_context, bool originated) {
+    smsf::ChargedSms sms;
+    sms.mobile_originated = originated;
+    sms.supi = supi;
+    const auto text = [&](const char* key) {
+        const auto it = ue_context.find(key);
+        return it != ue_context.end() && it->is_string()
+                   ? std::optional<std::string>(it->get<std::string>())
+                   : std::nullopt;
+    };
+    sms.gpsi = text("gpsi");
+    sms.pei = text("pei");
+    sms.ue_time_zone = text("ueTimeZone");
+    sms.rat_type = text("ratType");
+    if (const auto it = ue_context.find("ueLocation"); it != ue_context.end()) {
+        sms.user_location = *it;
+    }
+    return sms;
 }
 
 // LI identities for a UE: the SUPI, and pei/gpsi from the request if it has them, else from the
@@ -337,6 +371,44 @@ int main() {
         poi_cfg.x1_allow_deactivate_all = lp.value("x1_allow_deactivate_all", true);
         li_poi = std::make_unique<smsf::SmsfLiPoi>(std::move(poi_cfg));
         li_poi->start();
+    }
+
+    // ADR-0848: N46. Declared before the workers that report SMS outcomes to it.
+    std::unique_ptr<smsf::SmsCharging> sms_charging;
+    if (config.contains("sms_charging") && config.at("sms_charging").value("enabled", true)) {
+        const auto& ch = config.at("sms_charging");
+        smsf::ChargingPolicy policy;
+        const auto mode = ch.at("mode").get<std::string>();
+        const auto parsed = smsf::parse_charging_mode(mode);
+        if (!parsed) {
+            nf_config::fatal("smsf: sms_charging.mode must be ECUR, IEC or PEC, not \"" + mode +
+                             "\"");
+        }
+        policy.mode = *parsed;
+        policy.chf_base_url = ch.at("chf_base_url").get<std::string>();
+        policy.charge_mo = ch.value("charge_mo", policy.charge_mo);
+        policy.charge_mt = ch.value("charge_mt", policy.charge_mt);
+        policy.continue_on_chf_failure =
+            ch.value("continue_on_chf_failure", policy.continue_on_chf_failure);
+        policy.refused_rp_cause = ch.value("refused_rp_cause", policy.refused_rp_cause);
+        policy.chf_failure_rp_cause = ch.value("chf_failure_rp_cause", policy.chf_failure_rp_cause);
+        policy.timeout = std::chrono::milliseconds(ch.value("timeout_ms", 3000));
+        policy.report_attempts = ch.value("report_attempts", policy.report_attempts);
+        policy.retry_interval = std::chrono::milliseconds(ch.value("retry_interval_ms", 2000));
+        policy.workers = ch.value("workers", policy.workers);
+        policy.max_queued = ch.value("max_queued", policy.max_queued);
+        sms_charging =
+            std::make_unique<smsf::SmsCharging>(std::move(policy),
+                                                smsf_instance_id,
+                                                config.value("plmn_id", json{}),
+                                                sbi_core::http2::TlsConfig{
+                                                    .cert_path = CERTS_DIR "/smsf/cert.pem",
+                                                    .key_path = CERTS_DIR "/smsf/key.pem",
+                                                    .ca_path = CERTS_DIR "/ca/ca.crt",
+                                                });
+        spdlog::info("smsf: SMS charging on N46, mode {}", mode);
+    } else {
+        spdlog::warn("smsf: SMS charging is off: no SMS is charged");
     }
 
     // Declared after li_poi so its worker (which may call li_poi) is joined first on teardown.
@@ -560,6 +632,7 @@ int main() {
          &mt_transactions,
          &n1n2_sender,
          &iwmsc_forwarder,
+         &sms_charging,
          &li_poi](const sbi_core::http2::Request& req) {
             const auto supi = req.path_params.at("supi");
             const auto ue_context = contexts.get(supi);
@@ -625,6 +698,45 @@ int main() {
                 spdlog::warn("smsf: CP-DATA from {} acknowledged, {}", supi, *outcome->rp_error);
             }
             send_sms_counter->Add(1);
+
+            // ADR-0848, TS 32.274 5.4.2.2 / 5.4.2.4 step 2ch: the CHF is asked before the SMS is
+            // accepted. A refused SMS is answered RP-ERROR and goes nowhere.
+            smsf::ChargingTicket charging;
+            if (sms_charging && outcome->forward && outcome->rp && outcome->tpdu &&
+                outcome->tpdu->type == sms_core::TpduType::Submit) {
+                auto sms = charged_sms(supi, *ue_context, true);
+                if (jsonData.gpsi) {
+                    sms.gpsi = json(*jsonData.gpsi).get<std::string>();
+                }
+                if (jsonData.pei) {
+                    sms.pei = json(*jsonData.pei).get<std::string>();
+                }
+                if (jsonData.ueLocation) {
+                    sms.user_location = json(*jsonData.ueLocation);
+                }
+                if (jsonData.ueTimeZone) {
+                    sms.ue_time_zone = json(*jsonData.ueTimeZone).get<std::string>();
+                }
+                sms.service_centre = outcome->rp->destination_address;
+                sms.other_party = outcome->tpdu->destination;
+                sms.message_reference = outcome->tpdu->message_reference;
+                sms.data_coding_scheme =
+                    smsf::data_coding_scheme_of(*outcome->rp->user_data, /*submit=*/true);
+                auto verdict = sms_charging->authorize(sms);
+                if (verdict) {
+                    charging = std::move(*verdict);
+                } else {
+                    outcome->forward = false;
+                    sms_core::RpMessage reply;
+                    reply.mti = sms_core::RpMti::ErrorNetworkToMs;
+                    reply.message_reference = outcome->rp->message_reference;
+                    reply.cause = verdict.error() == smsf::ChargingRefusal::NotCovered
+                                      ? sms_charging->policy().refused_rp_cause
+                                      : sms_charging->policy().chf_failure_rp_cause;
+                    outcome->downlink.push_back(smsf::rp_reply_payload(outcome->cp, reply));
+                    outcome->rp_reply = std::move(reply);
+                }
+            }
 
             // TS 33.128 6.2.5.3: SMSMessage on CP-DATA_RP-DATA [SMS-SUBMIT, SMS-COMMAND] from a
             // target UE. Identities: the request's own pei/gpsi, else the UE SMS context's.
@@ -697,6 +809,8 @@ int main() {
                 fwd.done = [&n1n2_sender,
                             report_reply,
                             supi,
+                            &sms_charging,
+                            charging = std::move(charging),
                             cp = outcome->cp,
                             matches =
                                 std::move(li_matches)](const sms_core::RpMessage& reply) mutable {
@@ -708,6 +822,9 @@ int main() {
                         job.on_sent = report_reply(std::move(matches), reply, 0);
                     }
                     n1n2_sender.enqueue(std::move(job));
+                    if (sms_charging) {
+                        sms_charging->report(charging, rp_failure(reply));
+                    }
                 };
                 iwmsc_forwarder.submit(std::move(fwd));
             }
@@ -728,6 +845,7 @@ int main() {
          &send_mt_sms_counter,
          &mt_transactions,
          &n1n2_sender,
+         &sms_charging,
          &li_poi](const sbi_core::http2::Request& req) {
             const auto supi = req.path_params.at("supi");
             // ADR-0845: the UDM's alert can bring this request before the activation is complete.
@@ -791,6 +909,35 @@ int main() {
                                           "SERVICE_NOT_ALLOWED");
             }
 
+            // ADR-0848, TS 32.274 5.4.2.3 / 5.4.2.4a: the CHF is asked for an SMS-DELIVER; the
+            // SMS-STATUS-REPORT of an SMS already charged is free.
+            smsf::ChargingTicket charging;
+            if (sms_charging && request->tpdu.type == sms_core::TpduType::Deliver) {
+                auto sms = charged_sms(supi, *ue_context, false);
+                sms.service_centre = request->rp.originator_address;
+                sms.other_party = request->tpdu.originating;
+                sms.data_coding_scheme =
+                    smsf::data_coding_scheme_of(*request->rp.user_data, /*submit=*/false);
+                auto verdict = sms_charging->authorize(sms);
+                if (!verdict) {
+                    return verdict.error() == smsf::ChargingRefusal::NotCovered
+                               ? problem_with_cause(403,
+                                                    "Forbidden",
+                                                    "the CHF refused the MT SMS for " + supi,
+                                                    "SERVICE_NOT_ALLOWED")
+                               : problem_with_cause(500,
+                                                    "Internal Server Error",
+                                                    "no charging verdict for " + supi,
+                                                    "SYSTEM_FAILURE");
+                }
+                charging = std::move(*verdict);
+            }
+            const auto report_charging = [&](std::optional<std::uint8_t> failure) {
+                if (sms_charging) {
+                    sms_charging->report(std::move(charging), failure);
+                }
+            };
+
             const auto ids = li_identities(supi, *ue_context, std::nullopt, std::nullopt);
             // TS 33.128 6.2.5.3: an SMSMessage whenever delivery to a target UE was attempted,
             // with linkTransferStatus per NOTE 5.
@@ -805,6 +952,7 @@ int main() {
             const auto not_delivered = [&](const std::string& why) {
                 spdlog::warn("smsf: MT SMS for {} not delivered: {}", supi, why);
                 contexts.set_mt_missed(supi, true);
+                report_charging(kDestinationOutOfOrder);
                 report_failed_attempt();
                 return sbi_core::http2::problem_response(504,
                                                          "MT SMS not delivered",
@@ -836,6 +984,7 @@ int main() {
             if (!outcome) {
                 switch (outcome.error()) {
                     case smsf::MtFailure::Congestion:
+                        report_charging(kCongestion);
                         return problem_with_cause(503,
                                                   "Service Unavailable",
                                                   "MT SMS transactions in flight at the limit",
@@ -849,6 +998,8 @@ int main() {
                 }
                 return not_delivered("unrecognised MT failure");
             }
+
+            report_charging(rp_failure(outcome->rp));
 
             // Step 7: the delivery report (RP-ACK or RP-ERROR from the UE) in the 200 response.
             if (li_poi) {

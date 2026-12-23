@@ -342,6 +342,10 @@ void write_rating_decision(chf::RatingDecisionStore& rating_decision_store,
                            const RatingResult& rating,
                            bool reserved);
 
+// ADR-0848: scales a service-unit grant and its cost to exactly `units`. A grant in octets or
+// seconds is left as it is.
+void rate_exact_service_units(RatingResult& rating, std::uint64_t units);
+
 struct ChargeUsageResult {
     RatingResult rating;
     bool reserved = true;
@@ -387,7 +391,10 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  // cap_server.cpp's InitialDP) pass the same CHF-wide snapshot -- the
                  // single-shared-code-path property this function already exists for means they
                  // could not reasonably each wire it differently.
-                 chf::CatalogSnapshot* catalog_snapshot = nullptr);
+                 chf::CatalogSnapshot* catalog_snapshot = nullptr,
+                 // ADR-0848: rate and reserve exactly this many service units instead of the
+                 // price's whole unitOfMeasure (one SMS out of a "100 SMS" price); 0 costs nothing.
+                 std::optional<std::uint64_t> exact_service_units = std::nullopt);
 
 // ADR-0833: told of every change in what a subscriber has committed -- plus a reservation's cost,
 // minus the unused part when the session ends -- for all protocols, because all of them charge

@@ -780,6 +780,22 @@ void write_rating_decision(chf::RatingDecisionStore& rating_decision_store,
     rating_decision_store.record(decision);
 }
 
+void rate_exact_service_units(RatingResult& rating, std::uint64_t units) {
+    if (!rating.grant.has_value() || rating.grant->serviceSpecificUnits.value_or(0) == 0) {
+        return;
+    }
+    const auto priced = static_cast<double>(*rating.grant->serviceSpecificUnits);
+    if (units == 0) {
+        rating.grant.reset();
+        rating.cost.reset();
+        return;
+    }
+    rating.grant->serviceSpecificUnits = units;
+    if (rating.cost.has_value() && rating.cost->value.has_value()) {
+        rating.cost->value = *rating.cost->value * static_cast<double>(units) / priced;
+    }
+}
+
 ChargeUsageResult
 charge_one_usage(sbi_core::http2::Client& catalog_client,
                  sbi_core::http2::Client& balance_client,
@@ -799,7 +815,8 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  chf::QuotaFeatureStore* quota_feature_store,
                  std::optional<std::time_t> invocation_time_stamp,
                  const nlohmann::json& attributes,
-                 chf::CatalogSnapshot* catalog_snapshot) {
+                 chf::CatalogSnapshot* catalog_snapshot,
+                 std::optional<std::uint64_t> exact_service_units) {
     ChargeUsageResult result;
     result.rating = build_rating_grant(catalog_client,
                                        static_cast<std::int64_t>(usage.ratingGroup),
@@ -808,6 +825,9 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                                        quota_feature_store,
                                        attributes,
                                        catalog_snapshot);
+    if (exact_service_units.has_value()) {
+        rate_exact_service_units(result.rating, *exact_service_units);
+    }
 
     if (result.rating.cost.has_value() && !supi.empty()) {
         const auto outcome =

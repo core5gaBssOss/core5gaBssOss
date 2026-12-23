@@ -13,6 +13,21 @@
   },
   "udm_registration_enabled": true,
   "allow_without_sms_subscription_data": true,
+  "sms_charging": {
+    "enabled": true,
+    "chf_base_url": "https://chf:7784",
+    "mode": "ECUR",
+    "charge_mo": true,
+    "charge_mt": true,
+    "continue_on_chf_failure": false,
+    "refused_rp_cause": 50,
+    "chf_failure_rp_cause": 38,
+    "timeout_ms": 3000,
+    "report_attempts": 5,
+    "retry_interval_ms": 2000,
+    "workers": 2,
+    "max_queued": 1000
+  },
   "mo_sms": {
     "no_iwmsc_rp_cause": 38,
     "no_iwmsc_tp_failure_cause": 194,

@@ -173,6 +173,11 @@
       "x-env-override": "CHF_USAGE_SETTLEMENT_MODE",
       "x-cpp-type": "std::string"
     },
+    "sms_rating_group": {
+      "type": "integer",
+      "x-env-override": "CHF_SMS_RATING_GROUP",
+      "x-cpp-type": "std::int64_t"
+    },
     "policy_counters": {
       "type": "array",
       "x-unique": "policyCounterId",
@@ -311,7 +316,8 @@
     "rating_database_url",
     "rating_db_pool_size",
     "redis_url",
-    "sbi_bind_address"
+    "sbi_bind_address",
+    "sms_rating_group"
   ],
   "x-config-file": "config/chf.json",
   "x-source": [

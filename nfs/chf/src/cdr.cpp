@@ -685,7 +685,7 @@ std::vector<CdrRecord> CdrWriter::query(const CdrQuery& q) {
            "subscriber_identifier, nf_consumer_node_functionality, rating_group, "
            "granted_total_volume, granted_service_specific_units, used_total_volume, "
            "reserved_cost, reserved_cost_currency, UNIX_TIMESTAMP(invocation_time_stamp), "
-           "serving_plmn, is_roaming FROM cdr WHERE operation = 'Release'";
+           "serving_plmn, is_roaming FROM cdr WHERE operation IN ('Release', 'Event')";
     sql << " AND invocation_time_stamp >= '" << escape(q.period_start) << "'";
     sql << " AND invocation_time_stamp < '" << escape(q.period_end) << "'";
     if (q.subscriber_identifier.has_value()) {

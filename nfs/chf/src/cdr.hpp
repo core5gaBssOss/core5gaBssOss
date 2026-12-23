@@ -139,11 +139,11 @@ public:
     // why TAP OUT had no way to select a partner's usage -- both were disclosed as "nothing
     // selects the rows" in ADR-0306 and ADR-0310.
     //
-    // Only `Release` rows are returned. A session writes Create/Update/Release rows and the
-    // reserved cost accumulates across them; billing every row would charge a session several
-    // times over. Release is the row that closes a session, so it is the one a bill or a TAP batch
-    // is built from -- stated here because it is the difference between a correct invoice and a
-    // multiplied one.
+    // Only `Release` rows, and the `Event` rows of one-time events (ADR-0848), are returned. A
+    // session writes Create/Update/Release rows and the reserved cost accumulates across them;
+    // billing every row would charge a session several times over. Release is the row that closes a
+    // session, so it is the one a bill or a TAP batch is built from -- stated here because it is
+    // the difference between a correct invoice and a multiplied one.
     struct CdrQuery {
         std::string period_start;                         // "YYYY-MM-DD HH:MM:SS", inclusive
         std::string period_end;                           // exclusive

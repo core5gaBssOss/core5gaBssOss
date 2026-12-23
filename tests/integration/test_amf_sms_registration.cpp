@@ -16,6 +16,8 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -45,7 +47,21 @@ constexpr const char* kUdrProbe =
 constexpr const char* kPcfProbe = "https://127.0.0.1:7783/npcf-am-policy-control/v1/policies/none";
 constexpr const char* kSmsfProbe = "https://127.0.0.1:7793/nsmsf-sms/v2/ue-contexts/nonexistent";
 
+// config/smsf.json without charging: there is no CHF here (ADR-0848). Set before the smsf starts.
+struct SmsfConfig {
+    SmsfConfig() {
+        std::ifstream in(SMSF_CONFIG_TEMPLATE);
+        auto cfg = nlohmann::json::parse(in);
+        cfg["sms_charging"]["enabled"] = false;
+        const std::string path = std::string(::testing::TempDir()) + "amf_sms_smsf.json";
+        std::ofstream(path) << cfg.dump(2);
+        ::setenv("SMSF_CONFIG_FILE", path.c_str(), 1);
+    }
+    ~SmsfConfig() { ::unsetenv("SMSF_CONFIG_FILE"); }
+};
+
 struct Lab {
+    SmsfConfig smsf_config;
     nf_test::SpawnedProcess nrf{NRF_PATH};
     nf_test::SpawnedProcess udr{UDR_PATH};
     nf_test::SpawnedProcess udm{UDM_PATH};

@@ -33,6 +33,7 @@
   "rating_db_pool_size": 8,
   "catalog_snapshot_refresh_interval_seconds": 30,
   "usage_settlement_mode": "release_figure",
+  "sms_rating_group": 5,
   "policy_counters": [],
   "li_poi": {
     "enabled": false,

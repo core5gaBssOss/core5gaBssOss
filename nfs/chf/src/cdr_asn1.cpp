@@ -248,7 +248,7 @@ std::vector<std::uint8_t> encode_chf_cdr(const CdrRecord& record,
     // separately track the session's original opening time (a real, disclosed gap -- Record
     // Opening Time is defined as "when Charging Data Request [Initial] is received", which only a
     // Create row's own invocation_time_stamp genuinely reflects), so only Create rows populate it.
-    if (record.operation == "Create") {
+    if (record.operation == "Create" || record.operation == "Event") {
         const auto ts = encode_timestamp(record.invocation_time_stamp);
         append(charging_record,
                context_primitive(6, std::vector<std::uint8_t>(ts.begin(), ts.end())));
@@ -260,7 +260,7 @@ std::vector<std::uint8_t> encode_chf_cdr(const CdrRecord& record,
     // real cause values (volumeLimit/timeLimit/abnormalRelease/...) all correspond to real
     // early-termination conditions this project's own CHF has no live detector for yet, so using
     // any of them here would be a fabricated signal, not a real one.
-    if (record.operation == "Release") {
+    if (record.operation == "Release" || record.operation == "Event") {
         append(charging_record, context_primitive(9, encode_integer64(0)));
     }
 
