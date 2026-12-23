@@ -746,6 +746,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0853](decisions/ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md) The final charging record names the rating group, the volume and the network
 - [0854](decisions/ADR-0854-n6-and-the-hss-on-the-operator-screens.md) N6 and the HSS on the operator screens
 - [0855](decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md) Speed levels of 100, 10 and 1 Mbps for throttled bundles
+- [0858](decisions/ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md) The check for missing CDRs runs in the background, not inside a release
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

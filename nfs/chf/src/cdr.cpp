@@ -608,12 +608,25 @@ CdrWriter::RetentionResult CdrWriter::apply_retention(int retention_days,
 }
 
 std::vector<std::int64_t> CdrWriter::detect_gaps(const std::string& charging_data_ref) {
-    if (!enabled_) {
-        spdlog::warn("chf: CDR gap-detection skipped for ChargingDataRef={} -- Doris not connected",
+    auto gaps = find_gaps({charging_data_ref});
+    if (!gaps.has_value()) {
+        spdlog::warn("chf: CDR gap-detection skipped for ChargingDataRef={} -- Doris cannot be "
+                     "asked now",
                      charging_data_ref);
         return {};
     }
+    const auto found = gaps->find(charging_data_ref);
+    return found == gaps->end() ? std::vector<std::int64_t>{} : std::move(found->second);
+}
 
+std::optional<CdrWriter::Gaps>
+CdrWriter::find_gaps(const std::vector<std::string>& charging_data_refs) {
+    if (!enabled_) {
+        return std::nullopt;
+    }
+    if (charging_data_refs.empty()) {
+        return Gaps{};
+    }
     // ADR-0668: the rows this writer still holds in its batch (ADR-0338) are not in Doris yet, so
     // without this the query below reported a sequence number that was merely unflushed as
     // missing -- a false "lost revenue" alarm, seen on the 10M-CDR E2E run. Flushing first makes
@@ -623,53 +636,124 @@ std::vector<std::int64_t> CdrWriter::detect_gaps(const std::string& charging_dat
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (holding_) { // ADR-0829: rows held for Doris would be reported as missing
-            spdlog::warn("chf: CDR gap-detection skipped for ChargingDataRef={} -- CDRs are held "
-                         "until Doris is back",
-                         charging_data_ref);
-            return {};
+            return std::nullopt;
         }
     }
-    std::lock_guard<std::mutex> lock(conn_mutex_);
-    if (!ensure_connected_locked()) {
-        return {};
+    std::string query = "SELECT DISTINCT charging_data_ref, invocation_sequence_number FROM cdr "
+                        "WHERE charging_data_ref IN (";
+    for (std::size_t i = 0; i < charging_data_refs.size(); ++i) {
+        query += (i == 0 ? "'" : ",'") + escape(charging_data_refs[i]) + "'";
     }
-    std::set<std::int64_t> seen;
+    query += ')';
 
-    const std::string query = "SELECT DISTINCT invocation_sequence_number FROM cdr WHERE "
-                              "charging_data_ref = '" +
-                              escape(charging_data_ref) + "' ORDER BY invocation_sequence_number";
-    if (mysql_real_query(conn_, query.c_str(), static_cast<unsigned long>(query.size())) != 0) {
-        spdlog::warn("chf: CDR gap-detection query failed for ChargingDataRef={}: {}",
-                     charging_data_ref,
-                     mysql_error(conn_));
-        drop_lost_connection_locked();
-        return {};
-    }
-
-    MYSQL_RES* result = mysql_store_result(conn_);
-    if (result == nullptr) {
-        return {};
-    }
-    MYSQL_ROW row;
-    while ((row = mysql_fetch_row(result)) != nullptr) {
-        if (row[0] != nullptr) {
-            seen.insert(std::stoll(row[0]));
+    std::map<std::string, std::set<std::int64_t>> seen;
+    {
+        std::lock_guard<std::mutex> lock(conn_mutex_);
+        if (!ensure_connected_locked()) {
+            return std::nullopt;
         }
+        if (mysql_real_query(conn_, query.c_str(), static_cast<unsigned long>(query.size())) != 0) {
+            spdlog::warn("chf: CDR gap-detection query failed: {}", mysql_error(conn_));
+            drop_lost_connection_locked();
+            return std::nullopt;
+        }
+        MYSQL_RES* result = mysql_store_result(conn_);
+        if (result == nullptr) {
+            return std::nullopt;
+        }
+        MYSQL_ROW row;
+        while ((row = mysql_fetch_row(result)) != nullptr) {
+            if (row[0] != nullptr && row[1] != nullptr) {
+                seen[row[0]].insert(std::stoll(row[1]));
+            }
+        }
+        mysql_free_result(result);
     }
-    mysql_free_result(result);
 
-    std::vector<std::int64_t> gaps;
-    if (seen.size() < 2) {
-        return gaps;
-    }
-    const auto lo = *seen.begin();
-    const auto hi = *seen.rbegin();
-    for (auto v = lo; v <= hi; ++v) {
-        if (seen.count(v) == 0) {
-            gaps.push_back(v);
+    Gaps gaps;
+    for (const auto& [ref, numbers] : seen) {
+        for (auto v = *numbers.begin(); v <= *numbers.rbegin(); ++v) {
+            if (!numbers.contains(v)) {
+                gaps[ref].push_back(v);
+            }
         }
     }
     return gaps;
+}
+
+CdrGapChecker::CdrGapChecker(CdrWriter& writer, OnGap on_gap, std::chrono::milliseconds interval)
+    : writer_(writer), on_gap_(std::move(on_gap)), interval_(interval), thread_([this] { run(); }) {
+}
+
+CdrGapChecker::~CdrGapChecker() {
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        stopping_ = true;
+    }
+    cv_.notify_all();
+    thread_.join();
+    if (!queued_.empty()) {
+        spdlog::warn("chf: {} released session(s) not checked for missing CDRs at shutdown",
+                     queued_.size());
+    }
+}
+
+void CdrGapChecker::check(std::string charging_data_ref) {
+    if (!writer_.is_connected()) { // this CHF writes no CDRs to Doris: nothing to compare
+        return;
+    }
+    const std::lock_guard<std::mutex> lock(mutex_);
+    if (queued_.size() >= kMaxQueued) {
+        queued_.pop_front();
+        if (unchecked_++ % 10000 == 0) {
+            spdlog::error("chf: {} released session(s) not checked for missing CDRs: too many wait "
+                          "for Doris",
+                          unchecked_);
+        }
+    }
+    queued_.push_back(std::move(charging_data_ref));
+}
+
+void CdrGapChecker::run() {
+    for (;;) {
+        bool last = false;
+        {
+            std::unique_lock<std::mutex> lock(mutex_);
+            cv_.wait_for(lock, interval_, [this] { return stopping_; });
+            last = stopping_;
+        }
+        while (check_queued()) {
+        }
+        if (last) {
+            return;
+        }
+    }
+}
+
+bool CdrGapChecker::check_queued() {
+    std::vector<std::string> refs;
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        const auto count = static_cast<std::ptrdiff_t>(std::min(queued_.size(), kRefsPerQuery));
+        refs.assign(queued_.begin(), queued_.begin() + count);
+        queued_.erase(queued_.begin(), queued_.begin() + count);
+    }
+    if (refs.empty()) {
+        return false;
+    }
+    try {
+        if (const auto gaps = writer_.find_gaps(refs)) {
+            for (const auto& [ref, missing] : *gaps) {
+                on_gap_(ref, missing);
+            }
+            return true;
+        }
+    } catch (const std::exception& e) {
+        spdlog::error("chf: CDR gap-detection failed: {}", e.what());
+    }
+    const std::lock_guard<std::mutex> lock(mutex_);
+    queued_.insert(queued_.begin(), refs.begin(), refs.end());
+    return false;
 }
 
 // ADR-0311: read CDRs back. See cdr.hpp for why only `Release` rows are returned.

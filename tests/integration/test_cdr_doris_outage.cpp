@@ -16,6 +16,7 @@
 #include <string>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #include "cdr.hpp"
@@ -218,4 +219,68 @@ TEST(CdrDorisOutage, BatchedCdrsWrittenWhileDorisIsAwayAreStoredLater) {
 
 TEST(CdrDorisOutage, PastTheBufferTheOldestCdrsAreLost) {
     write_through_an_outage(/*batch_size=*/1, /*buffer_rows=*/6, 26);
+}
+
+// ADR-0858: released sessions are checked for missing CDRs in the background. check() returns at
+// once with Doris away, nothing is reported while rows are held, and after the outage exactly the
+// session with a hole is reported, once.
+TEST(CdrDorisOutage, SessionsReleasedDuringAnOutageAreCheckedForGapsAfterIt) {
+    const auto direct = doris_options();
+    if (!chf::CdrWriter(direct).is_connected()) {
+        GTEST_SKIP() << "no Doris reachable; CI has one";
+    }
+    Relay relay(direct.host, std::to_string(direct.port));
+    auto options = direct;
+    options.host = "127.0.0.1";
+    options.port = relay.port();
+    options.batch_size = 100;
+    options.flush_interval_ms = 200;
+    chf::CdrWriter writer(options);
+    ASSERT_TRUE(writer.is_connected());
+
+    std::mutex mutex;
+    std::vector<std::pair<std::string, std::vector<std::int64_t>>> reported;
+    const auto reports = [&] {
+        const std::lock_guard<std::mutex> lock(mutex);
+        return reported;
+    };
+    chf::CdrGapChecker checker(
+        writer,
+        [&](const std::string& ref, const std::vector<std::int64_t>& missing) {
+            const std::lock_guard<std::mutex> lock(mutex);
+            reported.emplace_back(ref, missing);
+        },
+        100ms);
+    const auto prefix = "gapcheck-" + std::to_string(::getpid());
+    const auto release_session = [&](const std::string& ref, std::vector<std::int64_t> numbers) {
+        for (const auto number : numbers) {
+            chf::CdrRecord record{};
+            record.charging_data_ref = ref;
+            record.invocation_sequence_number = number;
+            record.service_type = "ConvergedCharging";
+            record.operation = "Update";
+            record.subscriber_identifier = prefix;
+            record.nf_consumer_node_functionality = "SMF";
+            record.invocation_time_stamp = std::time(nullptr);
+            writer.write(record);
+        }
+        checker.check(ref);
+    };
+
+    relay.cut();
+    const auto start = std::chrono::steady_clock::now();
+    release_session(prefix + "-whole", {1, 2, 3});
+    release_session(prefix + "-hole", {1, 2, 4});
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 3s) << "a release waits for Doris";
+    std::this_thread::sleep_for(1500ms);
+    EXPECT_TRUE(reports().empty()) << "held CDRs reported as missing";
+
+    relay.restore();
+    for (int i = 0; i < 200 && reports().empty(); ++i) {
+        std::this_thread::sleep_for(100ms);
+    }
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(
+        reports(),
+        (std::vector<std::pair<std::string, std::vector<std::int64_t>>>{{prefix + "-hole", {3}}}));
 }
