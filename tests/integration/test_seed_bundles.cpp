@@ -78,16 +78,18 @@ TEST(SeedBundles, EveryCustomerGetsTheirBundleThroughTheRealBss) {
     int code = 0;
     auto out = seed("catalog --out " + ids_file, code);
     ASSERT_EQ(code, 0) << out;
-    out = seed("settings --ids " + ids_file + " --config-dir " + dir.string(), code);
+    // New numbers in each run: the databases may outlive a run.
+    const auto first =
+        999700100000000ULL + static_cast<unsigned long long>(::getpid() % 100000) * 1000;
+    const auto numbers = " --first-imsi " + std::to_string(first) + " --first-msisdn " +
+                         std::to_string(first - 900000000000000ULL) + " --count 200";
+    out = seed("settings --ids " + ids_file + " --config-dir " + dir.string() + numbers, code);
     ASSERT_EQ(code, 0) << out;
     ::setenv("PROVISIONING_CONFIG_FILE", (dir / "provisioning.json").c_str(), 1);
     nf_test::SpawnedProcess provisioning(PROVISIONING_PATH);
     ::unsetenv("PROVISIONING_CONFIG_FILE");
     nf_test::wait_tcp_listening(7802);
 
-    // New numbers in each run: the databases may outlive a run.
-    const auto first =
-        999700100000000ULL + static_cast<unsigned long long>(::getpid() % 100000) * 1000;
     const auto range = " --first-imsi " + std::to_string(first) + " --count 200";
     const auto start = std::chrono::steady_clock::now();
     out = seed("customers --ids " + ids_file + range + " --first-msisdn " +

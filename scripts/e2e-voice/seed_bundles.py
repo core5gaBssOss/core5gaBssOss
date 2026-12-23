@@ -2,14 +2,16 @@
 """ADR-0857: the bundles of the load run and the customers who have them, through the real BSS APIs.
 
   seed_bundles.py catalog   --out ids.json          TMF620 prices and offerings from bundles.json
-  seed_bundles.py settings  --ids ids.json --config-dir DIR
-                                                    config/provisioning.json and config/chf.json with
-                                                    these offerings, written to DIR (never in place)
+  seed_bundles.py settings  --ids ids.json --config-dir DIR --first-imsi N --first-msisdn N --count N
+                                                    provisioning.json, chf.json, smsf.json and
+                                                    service-traffic.json for this run, written to DIR
+                                                    (never in place; --base-dir has the originals)
   seed_bundles.py customers --ids ids.json --first-imsi N --first-msisdn N --count N
                                                     one order per customer; resend to resume
   seed_bundles.py shared-balances ...               SQL for the balances that several customers share
 
-Order: catalog, settings (restart provisioning and chf with them), customers, shared-balances.
+Order: catalog, settings (restart provisioning, chf and smsf with them), customers, shared-balances.
+RUN.md is the whole plan of a load run.
 
 Customer i has IMSI first-imsi + i and number first-msisdn + i, as tools/service-traffic-gen expects.
 Which bundle it has depends on i alone, so every range of 100 customers has the whole mix.
@@ -106,16 +108,27 @@ def settings(doc, ids, provisioning, chf):
 
 
 def cmd_settings(args):
-    if os.path.realpath(args.config_dir) == os.path.realpath(ROOT + "/config"):
-        raise SystemExit("--config-dir is the repository's own config; choose another folder")
+    if os.path.realpath(args.config_dir) in (os.path.realpath(ROOT + "/config"), os.path.realpath(args.base_dir)):
+        raise SystemExit("--config-dir has the original settings; choose another folder")
     provisioning, chf = settings(load_bundles(args.bundles), read_json(args.ids),
-                                 read_json(ROOT + "/config/provisioning.json"),
-                                 read_json(ROOT + "/config/chf.json"))
+                                 read_json(args.base_dir + "/provisioning.json"),
+                                 read_json(args.base_dir + "/chf.json"))
+    # One INSERT per CDR makes each charging answer wait for Doris (ADR-0672).
+    chf["cdr_batch_size"] = args.cdr_batch_size
+    # The generator is the AMF of its SMS phones.
+    traffic, smsf = read_json(HERE + "/service-traffic.json"), read_json(args.base_dir + "/smsf.json")
+    smsf["amf_base_url"] = "https://%s:%d" % (traffic["sms"]["listen_address"], traffic["sms"]["listen_port"])
+    traffic["calls_per_second"] = args.per_second
+    traffic["max_calls"] = args.max_calls
+    for service in traffic["services"]:
+        service.update(first_imsi="%015d" % args.first_imsi, subscribers=args.count)
+    traffic["sms"].update(first_imsi="%015d" % args.first_imsi, first_msisdn=str(args.first_msisdn))
     os.makedirs(args.config_dir, exist_ok=True)
-    for name, value in (("provisioning", provisioning), ("chf", chf)):
-        with open("%s/%s.json" % (args.config_dir, name), "w") as f:
+    for name, value in (("provisioning", provisioning), ("chf", chf), ("smsf", smsf), ("service-traffic", traffic)):
+        path = "%s/%s.json" % (args.config_dir, name)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             json.dump(value, f, indent=2)
-        print("%s/%s.json" % (args.config_dir, name))
+        print(path)
 
 
 def order(i, args, table, ids, sim):
@@ -201,6 +214,13 @@ def main():
     c = sub.add_parser("settings")
     c.add_argument("--ids", required=True)
     c.add_argument("--config-dir", required=True)
+    c.add_argument("--base-dir", default=ROOT + "/config")
+    c.add_argument("--first-imsi", type=int, required=True)
+    c.add_argument("--first-msisdn", type=int, required=True)
+    c.add_argument("--count", type=int, required=True)
+    c.add_argument("--cdr-batch-size", type=int, default=500)
+    c.add_argument("--per-second", type=float, default=10, help="calls and SMS per second")
+    c.add_argument("--max-calls", type=int, default=0, help="0: until stopped")
     for name in ("customers", "shared-balances"):
         c = sub.add_parser(name)
         c.add_argument("--first-imsi", type=int, required=True)

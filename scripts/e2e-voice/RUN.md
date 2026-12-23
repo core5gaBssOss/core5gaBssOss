@@ -1,0 +1,106 @@
+# The v0.4.0 load run on TESTMASTER
+
+100,000 customers, 30 million CDRs, consumer and enterprise, every service and bundle of the README (ADR-0744, ADR-0857).
+The core is the v0.4.0 tag, unchanged. The tools here come from the branch that has this file.
+
+## Customers
+
+100,000 customers, IMSI 999700000000001 up, number 99970000000001 up. Which bundle a customer has depends on the position, so each
+100 customers in a row have the whole mix; the 250 phones of UERANSIM are the first 250.
+
+| Bundle | Customers | Of the 250 phones | Segment | README product |
+|---|---|---|---|---|
+| Data 10 GB | 20,000 | 60 | consumer, prepaid | Data bundle |
+| Combo voice, SMS and data | 23,000 | 69 | consumer, prepaid | Voice + data bundle |
+| SMS 1000 | 5,000 | 15 | consumer, prepaid | Service-unit bundle |
+| 100 minutes | 10,000 | 22 | consumer, prepaid | Time-based bundle |
+| Family, 4 share one balance | 12,000 (3,000 families) | 24 | consumer, prepaid | Shared / family bundle |
+| Data with speed steps | 10,000 | 20 | consumer, prepaid | Tiered / fair-use throttling |
+| Business Combo | 10,000 | 20 | enterprise, postpaid | Voice + data, postpaid |
+| Business slice | 5,000 | 10 | enterprise, postpaid | Slice-scoped bundle |
+| Business with roaming | 5,000 | 10 | enterprise, postpaid | Roaming bundle |
+
+Prepaid: 80,000 customers with EUR 1,000,000 each, so no one runs out. Postpaid: 20,000.
+
+## Traffic
+
+| Service | How | What is real |
+|---|---|---|
+| Data (5G) | 250 UERANSIM phones, ping | radio side simulated; AMF, SMF, UPF, PCF, CHF real |
+| Voice media over 5G | the phones' IMS session, simulated RTP | as above; no SIP |
+| VoNR, VoLTE | `service-traffic-gen`, Diameter Ro | charging only |
+| 3G, 2G calls | `service-traffic-gen`, CAP | charging only |
+| SMS | `service-traffic-gen` as AMF and phones | SMSF, SMSC, UDM, UDR and CHF real; phones simulated |
+| Roaming data | `roaming_sessions.py`, Nchf | charging only |
+
+A call or SMS gives about 3.2 CDRs. At 30 a second that is about 97 CDRs a second, next to about 70 from the phones' data
+in the v0.3.3 run: 30 million in about 50 hours. This is an estimate; step 5 measures the rate the machine holds.
+
+## Steps
+
+Stop at a step that does not pass. Each `$RUN` is a new folder outside the repository.
+
+1. **Before.** The previous run has ended, its evidence is saved and its CDRs and balances are deleted. PostgreSQL has
+   `max_connections=300` and `log_autovacuum_min_duration=10s`. Build from the tag.
+2. **Bundles and settings.** With the NRF, UDR, UDM and the BSS services up:
+
+   ```sh
+   ARGS="--first-imsi 999700000000001 --count 100000"
+   python3 scripts/e2e-voice/seed_bundles.py catalog --out $RUN/ids.json
+   python3 scripts/e2e-voice/seed_bundles.py settings --ids $RUN/ids.json --config-dir $RUN/config \
+       --base-dir <the machine's config folder> $ARGS --first-msisdn 99970000000001 --per-second 10
+   ```
+
+   Start provisioning, chf and smsf with `PROVISIONING_CONFIG_FILE`, `CHF_CONFIG_FILE` and `SMSF_CONFIG_FILE` set to the
+   files in `$RUN/config`.
+3. **Customers.** `SIM_K` and `SIM_OPC` are the lab test keys of the phones' settings file.
+
+   ```sh
+   python3 scripts/e2e-voice/seed_bundles.py customers --ids $RUN/ids.json $ARGS --first-msisdn 99970000000001
+   python3 scripts/e2e-voice/seed_bundles.py shared-balances $ARGS | psql <charging database> -q -v ON_ERROR_STOP=1
+   ```
+
+   Pass: 100,000 onboarded, 0 failed. To resume, add `--start` with the number already done.
+4. **Pilot, one hour.** 20 phones with data and media (`pilot.sh`), 10 calls and SMS a second, then roaming sessions:
+
+   ```sh
+   service-traffic-gen $RUN/config/service-traffic.json
+   python3 scripts/e2e-voice/roaming_sessions.py $ARGS
+   ```
+
+   **Speed steps:** on one phone with that bundle send more than 1, 2 and 3 GB, and measure the speed at each step.
+   Pass: at most 100, 10 and 1 Mbps in both directions. Then stop all traffic and check the charges (below).
+5. **Rate.** 250 phones, then 10, 20, 30 and 60 calls and SMS a second for 20 minutes each. Take the highest rate without
+   failed calls, new CHF timeouts or a growing delay.
+6. **Main run** to 30,000,000 CDRs. Every hour: CDRs, rate, failed and refused calls, SMS delivered, timeouts, restarts,
+   memory of each NF, disk.
+7. **After.** Stop the traffic, wait until no session is open, check the charges, make the bills of 100 enterprise customers
+   and compare each with its CDRs. Keep the evidence.
+
+**Check the charges** (steps 4 and 7): `check_charges.py --help` has the two queries.
+
+```sh
+python3 scripts/e2e-voice/check_charges.py $ARGS --cdrs $RUN/cdrs.tsv --balances $RUN/balances.tsv
+```
+
+## Pass
+
+| Check | Limit |
+|---|---|
+| CDRs in Doris | 30,000,000 or more |
+| Customers onboarded | 100,000 |
+| Missing CDRs (`chf_cdr_sequence_gap_total`) and lost rows | 0 |
+| Charges and balances that differ from the customer's bundle | 0 |
+| Seconds and SMS charged against the generator's report | equal |
+| SMS sent and not delivered | 0 |
+| Failed or refused calls | 0, or each one explained |
+| Bills that differ from the CDRs | 0 of 100 |
+| NF restarts | 0 |
+| Speed at each step | not above 100, 10 and 1 Mbps |
+
+## Not in this run
+
+- 4G, 3G and 2G radio, real phones and SIP calls under load. At most 250 phones are attached at once.
+- Settlement with roaming partners and delivery of bills: not built.
+- Prices by UPF or DNN, day passes, and one allowance shared by data and minutes: tested in CI, not here.
+- It says nothing about production capacity.
