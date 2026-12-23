@@ -79,9 +79,11 @@ public:
     // Encodes (amf::nas::encode_dl_nas_transport) and sends a secured DlNasTransport carrying
     // n1_sm_container over the registered UE's live association, incrementing its downlink_count.
     // Returns false if no live association is registered for this SUPI.
+    // `mm_cause`: the 5GMM cause when the container is the UE's own message sent back (ADR-0870).
     bool send_dl_nas_transport(const std::string& supi,
                                std::uint8_t pdu_session_id,
-                               const std::vector<std::uint8_t>& n1_sm_container);
+                               const std::vector<std::uint8_t>& n1_sm_container,
+                               std::optional<std::uint8_t> mm_cause = {});
 
     // ADR-0643, TS 23.502 4.3.2.2.1 step 12: the N2 PDU Session Request. The same secured
     // DlNasTransport (and downlink_count increment) as send_dl_nas_transport, carried as the

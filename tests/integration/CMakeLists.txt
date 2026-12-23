@@ -115,7 +115,8 @@ add_executable(integration_tests
     test_smf_dl_data_paging.cpp
     test_smf_n4_identity.cpp
     test_smf_voice_sdf_flow.cpp
-    test_amf_ngap_handover.cpp
+    test_amf_ngap_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/smf_selection.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/nf_profile.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
     test_amf_pdu_session_resource_modify.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_modify.cpp
     test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp

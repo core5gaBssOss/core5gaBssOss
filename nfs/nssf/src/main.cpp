@@ -343,7 +343,15 @@ int main() {
 
     nssf::NssaiAvailabilityStore availability_store;
     nssf::NssaiAvailabilitySubscriptionStore subscription_store;
-    const std::vector<sbi_gen::Snssai> nssai_catalog = seed_catalog();
+    // ADR-0870: the slices of this network and, for each, the NRF and the NSI ID that serve it.
+    const auto network_slices = config.value("network_slices", json::array());
+    std::vector<sbi_gen::Snssai> nssai_catalog;
+    for (const auto& slice : network_slices) {
+        nssai_catalog.push_back(slice.at("sNssai").get<sbi_gen::Snssai>());
+    }
+    if (nssai_catalog.empty()) {
+        nssai_catalog = seed_catalog();
+    }
     // NsiInformation.nrfId: the API URI of the NRF NFDiscovery service (TS 29.531 Table
     // 6.1.6.2.7-1; TS29510_Nnrf_NFDiscovery.yaml server '{apiRoot}/nnrf-disc/v1'). ADR-0640.
     const std::string nrf_disc_api_uri = nrf_base + "/nnrf-disc/v1";
@@ -395,8 +403,11 @@ int main() {
     server.add_route(
         "GET",
         std::string(kNsSelectionApiRoot) + "/network-slice-information",
-        [&nssai_catalog, &ns_selection_counter, &availability_store, &nrf_disc_api_uri](
-            const sbi_core::http2::Request& req) {
+        [&nssai_catalog,
+         &network_slices,
+         &ns_selection_counter,
+         &availability_store,
+         &nrf_disc_api_uri](const sbi_core::http2::Request& req) {
             // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0629): invalidParams names each absent one of
             // the two required query parameters (TS29531_Nnssf_NSSelection.yaml), "query <name>".
             std::vector<sbi_core::InvalidParam> missing;
@@ -455,6 +466,23 @@ int main() {
                     "S-NSSAI not supported",
                     "no network slice can be found for the requested slice selection information",
                     "SNSSAI_NOT_SUPPORTED");
+            }
+            if (result->nsiInformation.has_value() && sel.requested.has_value()) {
+                const auto same_sd = [](const sbi_gen::Snssai& a, const sbi_gen::Snssai& b) {
+                    return nssf::ext_snssai_matches(json(a), b);
+                };
+                for (std::size_t i = 0; i < network_slices.size(); ++i) {
+                    if (!same_sd(nssai_catalog[i], sel.requested->front())) {
+                        continue;
+                    }
+                    if (const auto id = network_slices[i].value("nsi_id", ""); !id.empty()) {
+                        result->nsiInformation->nsiId = id;
+                    }
+                    if (const auto nrf = network_slices[i].value("nrf_disc_uri", "");
+                        !nrf.empty()) {
+                        result->nsiInformation->nrfId = nrf;
+                    }
+                }
             }
             return sbi_core::http2::Response::json(200, json(*result).dump());
         });

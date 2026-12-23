@@ -945,12 +945,12 @@ std::optional<UlNasTransportInfo> decode_ul_nas_transport(const aka_crypto::NasI
     return out;
 }
 
-std::vector<std::uint8_t>
-encode_dl_nas_transport(const aka_crypto::NasIntKey& knas_int,
-                        const aka_crypto::NasEncKey& knas_enc,
-                        std::uint32_t downlink_count,
-                        std::uint8_t pdu_session_id,
-                        const std::vector<std::uint8_t>& n1_sm_container) {
+std::vector<std::uint8_t> encode_dl_nas_transport(const aka_crypto::NasIntKey& knas_int,
+                                                  const aka_crypto::NasEncKey& knas_enc,
+                                                  std::uint32_t downlink_count,
+                                                  std::uint8_t pdu_session_id,
+                                                  const std::vector<std::uint8_t>& n1_sm_container,
+                                                  std::optional<std::uint8_t> mm_cause) {
     // Inner plaintext message (TS 24.501 §8.2.9): own header, then mandatory
     // payloadContainerType (Type-1, low nibble of its own byte) + payloadContainer (Type-6 LV-E),
     // then optional pduSessionId (Type-3 TV, IEI 0x12 -- confirmed against
@@ -967,6 +967,10 @@ encode_dl_nas_transport(const aka_crypto::NasIntKey& knas_int,
     inner.insert(inner.end(), n1_sm_container.begin(), n1_sm_container.end());
     inner.push_back(kIeiUlNasPduSessionId);
     inner.push_back(pdu_session_id);
+    if (mm_cause.has_value()) {
+        inner.push_back(0x58); // 5GMM cause, TV (TS 24.501 table 8.2.11.1.1)
+        inner.push_back(*mm_cause);
+    }
 
     return encode_secured_downlink(knas_int,
                                    knas_enc,

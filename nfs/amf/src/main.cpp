@@ -355,6 +355,29 @@ int main() {
     const std::string amf_instance_id = sbi_core::generate_uuid_v4();
     spdlog::info("amf: starting, nfInstanceId={}", amf_instance_id);
 
+    // ADR-0870: how the SMF of a PDU session is found (TS 23.502 4.3.2.2.3.2).
+    const auto smf_selection =
+        nf_config::optional<std::string>(config, "smf_selection", "AMF_SMF_SELECTION")
+            .value_or("configured");
+    if (smf_selection == "nrf") {
+        peers.smf_selector = std::make_shared<amf::SmfSelector>(
+            amf::SmfSelector::Settings{
+                .nrf_base = nrf_base,
+                .nssf_base =
+                    nf_config::optional<std::string>(config, "nssf_base_url", "AMF_NSSF_BASE_URL")
+                        .value_or(""),
+                .amf_instance_id = amf_instance_id},
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/amf/cert.pem",
+                .key_path = CERTS_DIR "/amf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
+    } else if (smf_selection != "configured") {
+        spdlog::critical("amf: smf_selection must be \"configured\" or \"nrf\", got \"{}\"",
+                         smf_selection);
+        return 1;
+    }
+
     sbi_core::http2::TlsConfig server_tls{
         .cert_path = CERTS_DIR "/amf/cert.pem",
         .key_path = CERTS_DIR "/amf/key.pem",

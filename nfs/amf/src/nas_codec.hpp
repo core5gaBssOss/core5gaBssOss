@@ -394,7 +394,8 @@ std::vector<std::uint8_t> encode_dl_nas_transport(const aka_crypto::NasIntKey& k
                                                   const aka_crypto::NasEncKey& knas_enc,
                                                   std::uint32_t downlink_count,
                                                   std::uint8_t pdu_session_id,
-                                                  const std::vector<std::uint8_t>& n1_sm_container);
+                                                  const std::vector<std::uint8_t>& n1_sm_container,
+                                                  std::optional<std::uint8_t> mm_cause = {});
 
 // ADR-0486: a secured DlNasTransport (TS 24.501 §8.2.9) carrying an SMS payload container
 // (payload container type 2, §9.11.3.40) -- the SMSF's CP-ACK / CP-DATA arriving over

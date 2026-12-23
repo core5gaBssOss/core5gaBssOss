@@ -250,7 +250,7 @@
    "note": "",
    "evidence": [
     {
-     "in": "nfs/amf/src/ngap_task.cpp",
+     "in": "nfs/amf/src",
      "pattern": "/nsmf-pdusession/v1/sm-contexts"
     },
     {
@@ -264,7 +264,8 @@
    ],
    "settings": {
     "amf": [
-     "smf_base_url"
+     "smf_base_url",
+     "smf_selection"
     ],
     "smf": [
      "amf_base_url",
@@ -511,21 +512,27 @@
    "between": "AMF ↔ NSSF",
    "protocol": "Nnssf_NSSelection",
    "spec": "TS 29.531",
-   "state": "one side",
-   "note": "the NSSF serves it; the AMF uses a configured slice",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "the AMF asks for the NRF of a session's slice when smf_selection is nrf; not yet at registration",
    "evidence": [
     {
      "in": "nfs/nssf/src",
      "pattern": "/nnssf-nsselection/v2"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "nnssf-"
+     "pattern": "/nnssf-nsselection/v2"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "nssf_base_url",
+     "smf_selection"
+    ],
+    "nssf": [
+     "network_slices"
+    ]
+   }
   },
   {
    "id": "N23",

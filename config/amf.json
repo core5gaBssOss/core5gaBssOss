@@ -7,6 +7,8 @@
   "ausf_base_url": "https://127.0.0.1:7782",
   "pcf_base_url": "https://127.0.0.1:7783",
   "smf_base_url": "https://127.0.0.1:7779",
+  "smf_selection": "configured",
+  "nssf_base_url": "https://127.0.0.1:7801",
   "nsacf_base_url": "https://127.0.0.1:7797",
   "smsf_base_url": "https://127.0.0.1:7793",
   "redis_url": "tcp://127.0.0.1:6379",

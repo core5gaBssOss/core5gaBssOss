@@ -410,6 +410,17 @@
      }
     }
    }
+  },
+  "smf_selection": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "How the SMF of a session is chosen: the configured one, or by slice and DNN",
+    "enum": [
+     "configured",
+     "nrf"
+    ]
+   }
   }
  },
  "nsacf": {
@@ -1150,6 +1161,36 @@
       "policy_counter": {
        "type": "string",
        "title": "CHF policy counter that limits the speed (config chf policy_counters)"
+      }
+     }
+    }
+   }
+  }
+ },
+ "nssf": {
+  "network_slices": {
+   "source": "nfs/nssf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices of this network",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sNssai"
+     ],
+     "properties": {
+      "sNssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "nsi_id": {
+       "type": "string",
+       "title": "Network slice instance (NSI ID)"
+      },
+      "nrf_disc_uri": {
+       "type": "string",
+       "format": "uri",
+       "title": "Discovery API of the slice's NRF (empty: this network's NRF)"
       }
      }
     }

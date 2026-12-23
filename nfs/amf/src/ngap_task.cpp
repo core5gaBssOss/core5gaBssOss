@@ -766,7 +766,7 @@ post_sm_context_update(const PeerEndpoints& peers,
     }
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
-    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" + sm_context_ref + "/modify";
+    http_req.url = sm_context_uri(peers, sm_context_ref) + "/modify";
     http_req.headers.emplace("content-type", "application/json");
     http_req.headers.emplace("authorization", "Bearer " + *token);
     http_req.body = nlohmann::json(update).dump();
@@ -2985,7 +2985,7 @@ bool try_relay_uplink_sm(const PeerEndpoints& peers,
 
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
-    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" + sm_context_ref + "/modify";
+    http_req.url = sm_context_uri(peers, sm_context_ref) + "/modify";
     http_req.headers.emplace("content-type", encoded.content_type_header);
     http_req.headers.emplace("authorization", "Bearer " + *token);
     http_req.body = encoded.body;
@@ -3064,6 +3064,14 @@ bool is_additional_pdu_session_request(const UeAuthState& auth_state,
              ctx->at("smContextRefs").contains(std::to_string(ul->pdu_session_id)));
 }
 
+nlohmann::json tai_json(const li_core::xiri::Tai& tai) {
+    std::string tac;
+    for (const auto octet : tai.tac) {
+        tac += fmt::format("{:02x}", octet);
+    }
+    return {{"plmnId", {{"mcc", tai.plmn.mcc}, {"mnc", tai.plmn.mnc}}}, {"tac", tac}};
+}
+
 void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& peers,
                                                            sbi_core::http2::Client& smf_client,
                                                            sbi_core::OAuth2Client& smf_oauth,
@@ -3126,12 +3134,31 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                  outcome->pdu_session_id,
                  *outcome->dnn);
 
+    // TS 24.501 5.4.5.2.4 and 5.4.5.3.1 case e: a request that reaches no SMF goes back to the UE
+    // with the reason, so that the UE does not wait for an answer that never comes (ADR-0870).
+    const auto send_back = [&](amf::SmfSelector::Refusal why) {
+        const auto cause = static_cast<std::uint8_t>(why);
+        spdlog::warn("amf-ngap: PDU session {} of SUPI {} reached no SMF, 5GMM cause #{}",
+                     outcome->pdu_session_id,
+                     auth_state.supi,
+                     cause);
+        if (!ue_ngap_registry.send_dl_nas_transport(
+                auth_state.supi,
+                static_cast<std::uint8_t>(outcome->pdu_session_id),
+                outcome->payload_container,
+                cause)) {
+            spdlog::warn("amf-ngap: no live association for SUPI {}", auth_state.supi);
+        }
+    };
+
     auto token = smf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::error("amf-ngap: could not obtain SMF bearer token: {}", token.error());
+        send_back(amf::SmfSelector::Refusal::PayloadNotForwarded);
         return;
     }
 
+    nlohmann::json tai; // of the cell the UE sent this message from
     sbi_gen::SmContextCreateData_Nsmf_PDUSession create_data{};
     create_data.servingNfId = amf_instance_id;
     create_data.servingNetwork.mcc = kMcc;
@@ -3143,8 +3170,10 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                 user_location_from_ies(msg.value.choice.UplinkNASTransport.protocolIEs)) {
             if (at->nr.has_value()) {
                 create_data.ratType = "NR";
+                tai = tai_json(at->nr->tai);
             } else if (at->eutra.has_value()) {
                 create_data.ratType = "EUTRA";
+                tai = tai_json(at->eutra->tai);
             }
         }
     }
@@ -3189,16 +3218,40 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     n1_sm_part.body.assign(outcome->payload_container.begin(), outcome->payload_container.end());
     const auto encoded = sbi_core::multipart::encode({json_part, n1_sm_part});
 
+    std::vector<std::string> smfs{peers.smf_base};
+    if (peers.smf_selector != nullptr) {
+        auto selected = peers.smf_selector->select(nlohmann::json(snssai), *outcome->dnn, tai);
+        if (!selected.has_value()) {
+            send_back(selected.error());
+            return;
+        }
+        smfs = std::move(*selected);
+    }
+
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
-    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts";
     http_req.headers.emplace("content-type", encoded.content_type_header);
     http_req.headers.emplace("authorization", "Bearer " + *token);
     http_req.body = encoded.body;
 
-    auto resp = smf_client.send(http_req);
+    // One SMF after the other until one answers.
+    std::string smf;
+    tl::expected<sbi_core::http2::ClientResponse, std::string> resp =
+        tl::make_unexpected(std::string{});
+    for (const auto& candidate : smfs) {
+        smf = candidate;
+        http_req.url = smf + amf::ngap::kSmContextsPath;
+        resp = smf_client.send(http_req);
+        if (resp.has_value()) {
+            break;
+        }
+        spdlog::error("amf-ngap: SMF CreateSMContext call to {} failed: {}", smf, resp.error());
+        if (peers.smf_selector != nullptr) {
+            peers.smf_selector->forget();
+        }
+    }
     if (!resp.has_value()) {
-        spdlog::error("amf-ngap: SMF CreateSMContext call failed: {}", resp.error());
+        send_back(amf::SmfSelector::Refusal::PayloadNotForwarded);
         return;
     }
     if (resp->status != 201) {
@@ -3288,7 +3341,9 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     } else {
         auto ue_ctx = ue_contexts.get(auth_state.supi);
         nlohmann::json ctx = ue_ctx.has_value() ? *ue_ctx : nlohmann::json::object();
-        ctx["smContextRefs"][std::to_string(outcome->pdu_session_id)] = sm_context_ref;
+        ctx["smContextRefs"][std::to_string(outcome->pdu_session_id)] =
+            peers.smf_selector == nullptr ? sm_context_ref
+                                          : smf + amf::ngap::kSmContextsPath + "/" + sm_context_ref;
         // ADR-0755: the session's S-NSSAI, for the INITIAL CONTEXT SETUP REQUEST that re-activates
         // its user plane (session_s_nssai).
         ctx["smContextSnssais"][std::to_string(outcome->pdu_session_id)] = nlohmann::json(snssai);
@@ -3421,8 +3476,7 @@ void handle_uplink_nas_transport_deregistration(const PeerEndpoints& peers,
                 const auto sm_context_ref = ref.get<std::string>();
                 sbi_core::http2::ClientRequest release_req;
                 release_req.method = "POST";
-                release_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" +
-                                  sm_context_ref + "/release";
+                release_req.url = sm_context_uri(peers, sm_context_ref) + "/release";
                 release_req.headers.emplace("authorization", "Bearer " + *smf_token);
                 auto release_resp = smf_client.send(release_req);
                 if (!release_resp.has_value()) {
@@ -3588,7 +3642,7 @@ void forward_n2_sm_info_to_smf(const PeerEndpoints& peers,
 
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
-    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" + sm_context_ref + "/modify";
+    http_req.url = sm_context_uri(peers, sm_context_ref) + "/modify";
     http_req.headers.emplace("content-type", encoded.content_type_header);
     http_req.headers.emplace("authorization", "Bearer " + *token);
     http_req.body = encoded.body;
@@ -4203,15 +4257,20 @@ bool NgapUeRegistry::has_live_association(const std::string& supi) {
 
 bool NgapUeRegistry::send_dl_nas_transport(const std::string& supi,
                                            std::uint8_t pdu_session_id,
-                                           const std::vector<std::uint8_t>& n1_sm_container) {
+                                           const std::vector<std::uint8_t>& n1_sm_container,
+                                           std::optional<std::uint8_t> mm_cause) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = entries_.find(supi);
     if (it == entries_.end() || it->second.socket == nullptr) {
         return false;
     }
     Entry& entry = it->second;
-    const auto nas_bytes = amf::nas::encode_dl_nas_transport(
-        entry.knas_int, entry.knas_enc, entry.next_downlink_count, pdu_session_id, n1_sm_container);
+    const auto nas_bytes = amf::nas::encode_dl_nas_transport(entry.knas_int,
+                                                             entry.knas_enc,
+                                                             entry.next_downlink_count,
+                                                             pdu_session_id,
+                                                             n1_sm_container,
+                                                             mm_cause);
     send_downlink_nas_transport(*entry.socket, entry.amf_ue_id, entry.ran_ue_id, nas_bytes);
     entry.next_downlink_count += 1;
     return true;

@@ -1,8 +1,10 @@
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include "nas_algorithm_selection.hpp"
+#include "smf_selection.hpp"
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #109, ADR-0077): AMF's peer NF base URLs,
 // loaded from config/amf.json instead of being compile-time literals in ngap_task.cpp and
@@ -47,6 +49,19 @@ struct PeerEndpoints {
     // ADR-0864: operator policy -- the NAS algorithms allowed, in priority order (TS 33.501
     // 6.7.1.1).
     amf::NasAlgorithmPriority nas_algorithm_priority;
+
+    // ADR-0870: set when `smf_selection` is "nrf"; null, every session goes to smf_base.
+    std::shared_ptr<amf::SmfSelector> smf_selector;
 };
+
+inline constexpr const char* kSmContextsPath = "/nsmf-pdusession/v1/sm-contexts";
+
+// The URI of an SM context the AMF stored for a session: the whole URI for an SMF that was
+// selected (ADR-0870), else the reference at the configured SMF.
+inline std::string sm_context_uri(const PeerEndpoints& peers, const std::string& stored) {
+    return stored.starts_with("https://") || stored.starts_with("http://")
+               ? stored
+               : peers.smf_base + kSmContextsPath + "/" + stored;
+}
 
 } // namespace amf::ngap

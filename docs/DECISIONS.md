@@ -758,6 +758,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0867](decisions/ADR-0867-one-amount-for-a-session-on-the-balance-the-record-and-the.md) One amount for a session on the balance the record and the bill and it can be calculated again
 - [0868](decisions/ADR-0868-nrf-notifications-follow-the-subscription.md) NRF notifications follow the subscription
 - [0869](decisions/ADR-0869-smf-discovery-by-slice-dnn-and-tracking-area.md) SMF discovery by slice DNN and tracking area
+- [0870](decisions/ADR-0870-the-amf-chooses-the-smf-by-slice-and-data-network.md) The AMF chooses the SMF by slice and data network
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -42,6 +42,20 @@
       "x-env-override": "AMF_SMF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "smf_selection": {
+      "type": "string",
+      "title": "How the SMF of a session is chosen: the configured one, or by slice and DNN",
+      "enum": [
+        "configured",
+        "nrf"
+      ],
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "nssf_base_url": {
+      "type": "string",
+      "x-env-override": "AMF_NSSF_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
     "nsacf_base_url": {
       "type": "string",
       "x-env-override": "AMF_NSACF_BASE_URL",

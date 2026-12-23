@@ -26,7 +26,10 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <netinet/in.h>
 #include <string>
@@ -36,6 +39,8 @@
 #include <vector>
 
 #include "../../nfs/amf/src/paging.hpp"
+#include "../../nfs/amf/src/smf_selection.hpp"
+#include "../../nfs/smf/src/nf_profile.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "location_path.hpp"
 #include "ngap_test_gnb.hpp"
@@ -1719,4 +1724,196 @@ TEST(AmfNgapTestGnb, N2InformationAloneAnIdleUeIsPagedForSetsUpItsSession) {
     EXPECT_EQ(direct->status, 200) << direct->body;
     ASSERT_TRUE(NgapTestGnb::parse_pdu_session_resource_setup_request(gnb.receive_raw(), resumed));
     EXPECT_TRUE(resumed.pdu_session_nas_pdu.empty());
+}
+
+namespace {
+
+// Stands in for an SMF: registers itself as one that serves `served_slices`, creates every SM
+// context it is asked for, and keeps what it was sent.
+class RecordingSmf {
+public:
+    RecordingSmf(std::string name, std::string instance_id, const nlohmann::json& served_slices)
+        : name_(std::move(name)), instance_id_(std::move(instance_id)),
+          server_(ioc_,
+                  "127.0.0.1",
+                  0,
+                  sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                             .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                             .ca_path = CERTS_DIR "/ca/ca.crt"}) {
+        const std::string contexts = "/nsmf-pdusession/v1/sm-contexts";
+        server_.add_route("POST", contexts, [this](const sbi_core::http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            created_.push_back(req.body);
+            sbi_core::http2::Response resp;
+            resp.status = 201;
+            resp.headers.emplace("location", "/nsmf-pdusession/v1/sm-contexts/" + name_);
+            return resp;
+        });
+        server_.add_route(
+            "POST", contexts + "/{ref}/modify", [this](const sbi_core::http2::Request& req) {
+                const std::lock_guard lock(mutex_);
+                modified_.push_back(req.path_params.at("ref"));
+                sbi_core::http2::Response resp;
+                resp.status = 204;
+                return resp;
+            });
+        server_.start();
+        thread_ = std::jthread([this] { ioc_.run(); });
+
+        sbi_core::http2::ClientRequest put;
+        put.method = "PUT";
+        put.url = "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances/" + instance_id_;
+        put.headers.emplace("content-type", "application/json");
+        put.body =
+            smf::nf_profile(instance_id_, "127.0.0.1", server_.local_port(), 3600, served_slices)
+                .dump();
+        const auto resp = make_client().send(put);
+        registered_ = resp.has_value() && resp->status == 201;
+    }
+
+    ~RecordingSmf() { ioc_.stop(); }
+
+    RecordingSmf(const RecordingSmf&) = delete;
+    RecordingSmf& operator=(const RecordingSmf&) = delete;
+
+    bool registered() const { return registered_; }
+
+    std::vector<std::string> created() {
+        const std::lock_guard lock(mutex_);
+        return created_;
+    }
+
+    std::vector<std::string> modified() {
+        const std::lock_guard lock(mutex_);
+        return modified_;
+    }
+
+private:
+    std::string name_;
+    std::string instance_id_;
+    boost::asio::io_context ioc_;
+    sbi_core::http2::Server server_;
+    std::mutex mutex_;
+    std::vector<std::string> created_;
+    std::vector<std::string> modified_;
+    bool registered_ = false;
+    std::jthread thread_; // last: ends before what it uses
+};
+
+bool wait_for(const std::function<bool()>& done) {
+    return nf_test::wait_until_ready(done, std::chrono::seconds(5), std::chrono::milliseconds(20));
+}
+
+} // namespace
+
+// ADR-0870, TS 23.502 4.3.2.2.3.2: real AMF, NSSF and NRF. Two slices reach their own SMF, later
+// messages of a session go to the SMF that has it, and a session without an SMF is refused with the
+// 5GMM cause of TS 24.501 5.4.5.3.1 case e.
+TEST(AmfNgapTestGnb, EachSliceReachesItsSmfAndAnUnservedOneIsRefused) {
+    ::setenv("AMF_SMF_SELECTION", "nrf", 1);
+    const std::shared_ptr<void> restore(nullptr, [](void*) { ::unsetenv("AMF_SMF_SELECTION"); });
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    nf_test::SpawnedProcess pcf(PCF_PATH);
+    nf_test::SpawnedProcess nssf(NSSF_PATH);
+    nf_test::SpawnedProcess amf(AMF_PATH);
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers(
+        {kUdrProbe,
+         kUdmProbe,
+         kAusfProbe,
+         kPcfProbe,
+         "https://127.0.0.1:7801/nnssf-nsselection/v2/network-slice-information"}));
+
+    RecordingSmf office("office",
+                        "4947a69a-f61b-4bc1-b9da-47c9c5d14b01",
+                        {{{"sNssai", {{"sst", 1}, {"sd", "000001"}}}, {"dnns", {"internet"}}}});
+    RecordingSmf factory("factory",
+                         "4947a69a-f61b-4bc1-b9da-47c9c5d14b02",
+                         {{{"sNssai", {{"sst", 2}, {"sd", "000001"}}}, {"dnns", {"machines"}}}});
+    ASSERT_TRUE(office.registered());
+    ASSERT_TRUE(factory.registered());
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kSourceGnbId));
+    constexpr std::uint32_t kUeRanId = 1;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kUeRanId, ue));
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        ue.amf_ue_id, kUeRanId, nf_test::build_registration_complete(ue.keys, 1)));
+    const auto ask =
+        [&](std::uint32_t count, std::uint8_t session, std::uint8_t sst, const std::string& dnn) {
+            gnb.send_raw(gnb.build_uplink_nas_transport(
+                ue.amf_ue_id,
+                kUeRanId,
+                nf_test::build_pdu_session_establishment_request(
+                    ue.keys, count, session, /*pti=*/session, dnn, sst, /*sd=*/1)));
+        };
+
+    ask(2, 5, 1, "internet");
+    ask(3, 6, 2, "machines");
+    ASSERT_TRUE(wait_for([&] {
+        return office.created().size() == 1 && factory.created().size() == 1;
+    })) << "office got "
+        << office.created().size() << ", factory " << factory.created().size();
+    EXPECT_NE(office.created()[0].find("\"dnn\":\"internet\""), std::string::npos);
+    EXPECT_NE(factory.created()[0].find("\"dnn\":\"machines\""), std::string::npos);
+
+    // Neither SMF answers over N1, so the next two downlinks are the refusals.
+    const auto refusal = [&](std::uint32_t downlink_count, std::uint8_t session) -> int {
+        NgapTestGnb::DownlinkNas dl;
+        if (!NgapTestGnb::extract_downlink_nas(gnb.receive_raw(), dl)) {
+            return -1;
+        }
+        const auto plain = nf_test::open_secured_downlink(ue.keys, downlink_count, dl.nas_pdu);
+        if (!plain.has_value()) {
+            return -2;
+        }
+        const auto sm = nf_test::extract_dl_nas_payload_container(*plain);
+        // The UE's own request comes back: PDU session, PTI, type 0xC1 (establishment request).
+        if (!sm.has_value() || sm->size() < 4 || (*sm)[1] != session || (*sm)[3] != 0xC1) {
+            return -3;
+        }
+        return (*plain)[plain->size() - 2] == 0x58 ? plain->back() : -4;
+    };
+    ask(4, 7, 1, "machines");
+    EXPECT_EQ(refusal(2, 7), 91) << "the slice has an SMF, but not for this DNN";
+    ask(5, 8, 3, "internet");
+    EXPECT_EQ(refusal(3, 8), 90) << "the NSSF does not know the slice";
+    EXPECT_EQ(office.created().size(), 1u);
+    EXPECT_EQ(factory.created().size(), 1u);
+
+    // The radio is released: each session's user plane is deactivated at its own SMF.
+    gnb.send_raw(NgapTestGnb::build_ue_context_release_request(
+        ue.amf_ue_id, kUeRanId, NgapTestGnb::kCauseRadioConnectionWithUeLost));
+    ASSERT_FALSE(gnb.receive_raw().empty());
+    gnb.send_raw(gnb.build_ue_context_release_complete(ue.amf_ue_id, kUeRanId));
+    EXPECT_TRUE(
+        wait_for([&] { return office.modified().size() == 1 && factory.modified().size() == 1; }));
+    EXPECT_EQ(office.modified(), std::vector<std::string>{"office"});
+    EXPECT_EQ(factory.modified(), std::vector<std::string>{"factory"});
+}
+
+TEST(AmfSmfSelection, TheOrderAndTheAddressOfTheSmfsFound) {
+    const auto smf_at = [](const char* ip, nlohmann::json more) {
+        auto profile = smf::nf_profile("id", ip, 7779, 30, nlohmann::json::array());
+        profile.update(more);
+        return profile;
+    };
+    auto named = smf_at("10.0.0.4", {{"priority", 3}});
+    named["nfServices"][0]["fqdn"] = "smf.example.net";
+    const nlohmann::json result{{"nfInstances",
+                                 {smf_at("10.0.0.1", {{"priority", 2}, {"load", 10}}),
+                                  smf_at("10.0.0.2", {{"priority", 2}, {"load", 5}}),
+                                  smf_at("10.0.0.3", {{"priority", 1}, {"nfStatus", "SUSPENDED"}}),
+                                  named,
+                                  {{"nfStatus", "REGISTERED"}},
+                                  7}}};
+    EXPECT_EQ(amf::smf_api_roots(result),
+              (std::vector<std::string>{"https://10.0.0.2:7779",
+                                        "https://10.0.0.1:7779",
+                                        "https://smf.example.net:7779"}));
+    EXPECT_TRUE(amf::smf_api_roots(nlohmann::json::object()).empty());
 }

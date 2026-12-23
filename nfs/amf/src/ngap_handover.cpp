@@ -189,7 +189,7 @@ fetch_ho_request_transfer_from_smf(const PeerEndpoints& peers,
 
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
-    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" + sm_context_ref + "/modify";
+    http_req.url = sm_context_uri(peers, sm_context_ref) + "/modify";
     http_req.headers.emplace("content-type", "application/json");
     http_req.headers.emplace("authorization", "Bearer " + *token);
     http_req.body = update_data.dump();
@@ -322,7 +322,7 @@ send_ho_req_ack_to_smf(const PeerEndpoints& peers,
 
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
-    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" + sm_context_ref + "/modify";
+    http_req.url = sm_context_uri(peers, sm_context_ref) + "/modify";
     http_req.headers.emplace("content-type", encoded.content_type_header);
     http_req.headers.emplace("authorization", "Bearer " + *token);
     http_req.body = encoded.body;
@@ -1107,8 +1107,7 @@ void handle_handover_notify(ngap_core::SctpSocket& target_assoc,
                     update_data["hoState"] = "COMPLETED";
                     sbi_core::http2::ClientRequest http_req;
                     http_req.method = "POST";
-                    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" +
-                                   ref.get<std::string>() + "/modify";
+                    http_req.url = sm_context_uri(peers, ref.get<std::string>()) + "/modify";
                     http_req.headers.emplace("content-type", "application/json");
                     http_req.headers.emplace("authorization", "Bearer " + *token);
                     http_req.body = update_data.dump();
@@ -1328,8 +1327,7 @@ void handle_handover_cancel(ngap_core::SctpSocket& source_assoc,
                     update_data["hoState"] = "CANCELLED";
                     sbi_core::http2::ClientRequest http_req;
                     http_req.method = "POST";
-                    http_req.url = peers.smf_base + "/nsmf-pdusession/v1/sm-contexts/" +
-                                   ref.get<std::string>() + "/modify";
+                    http_req.url = sm_context_uri(peers, ref.get<std::string>()) + "/modify";
                     http_req.headers.emplace("content-type", "application/json");
                     http_req.headers.emplace("authorization", "Bearer " + *token);
                     http_req.body = update_data.dump();
