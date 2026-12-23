@@ -737,6 +737,12 @@ target_link_libraries(sbi_tls_min_version_tests PRIVATE sbi_core GTest::gtest GT
 target_compile_definitions(sbi_tls_min_version_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_tls_min_version_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0875: certificates, CAs, revocation lists and token keys that change while server and client
+# run. Own certificates made with openssl, an ephemeral port; no NF processes.
+add_executable(sbi_credentials_tests test_sbi_credentials.cpp)
+target_link_libraries(sbi_credentials_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(sbi_credentials_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0794: TlsConfig::require_client_cert (default mTLS unchanged; opt-out for the CCF onboarding
 # listener). In-process server on an ephemeral port; no NF processes.
 add_executable(sbi_tls_client_cert_optional_tests test_sbi_tls_client_cert_optional.cpp)

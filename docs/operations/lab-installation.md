@@ -86,6 +86,19 @@ docker exec -i $pg pg_restore -U postgres -d charging_restored --exit-on-error \
 Compare the two, then rename them while the programs that use them are stopped. The files of Doris and
 Valkey go back into their volumes (`doris_fe`, `doris_be`, `valkey_data`) with both stopped.
 
+## New certificates and keys
+
+They are good for a year. To change them while the lab runs (ADR-0875):
+
+```bash
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.lab.yml run --rm --no-deps \
+    --entrypoint bash pki-init -c 'apt-get update >/dev/null && apt-get install -y openssl >/dev/null &&
+    scripts/rotate-lab-pki.sh ca && scripts/rotate-lab-pki.sh token'
+```
+
+`token` takes an hour: the old key goes when its last token has ended. Valkey, PostgreSQL, Keycloak and
+the operator GUI keep the certificate they started with.
+
 ## Remove
 
 `make lab-down` keeps the data. `make lab-clean` deletes it.

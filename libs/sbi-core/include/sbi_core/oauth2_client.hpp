@@ -69,6 +69,10 @@ public:
     // one synchronously.
     tl::expected<std::string, std::string> get_bearer_token();
 
+    ~OAuth2Client();
+    OAuth2Client(const OAuth2Client&) = delete;
+    OAuth2Client& operator=(const OAuth2Client&) = delete;
+
 private:
     tl::expected<OAuth2Token, std::string> fetch_token();
 
@@ -80,7 +84,18 @@ private:
 
     std::mutex mutex_;
     std::optional<OAuth2Token> cached_token_;
+    std::chrono::steady_clock::time_point fetched_at_{};
+    std::string refused_token_; // the one before cached_token_, if a producer refused it
+
+    friend std::optional<std::string> replace_refused_token(const std::string& token);
+    std::optional<std::string> replace(const std::string& token);
 };
+
+// ADR-0875: a producer answered 401 to `token`. If it is one that an OAuth2Client of this process
+// fetched, that client fetches another, which is returned. std::nullopt: it is not of this process;
+// or it is not 5 seconds old, so a new one would be refused too, and the NRF is not asked again for
+// every request; or the NRF gave none.
+std::optional<std::string> replace_refused_token(const std::string& token);
 
 // ADR-0499 phase 3: the consumer side. For a request URL, the token for its API: the scope and
 // producer NF type (targetNfType) come from api_catalog.hpp; one OAuth2Client per (scope, NF

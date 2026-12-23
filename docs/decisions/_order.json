@@ -761,7 +761,8 @@
   "ADR-0871-a-phone-registers-only-on-the-slices-of-its-subscription.md",
   "ADR-0872-the-smf-chooses-the-upf-by-data-network-slice-and-area.md",
   "ADR-0873-the-session-management-repository-and-access-functions-keep.md",
-  "ADR-0874-a-clean-installation-upgrade-and-rollback-that-anyone-can.md"
+  "ADR-0874-a-clean-installation-upgrade-and-rollback-that-anyone-can.md",
+  "ADR-0875-certificates-cas-and-token-keys-change-without-a-restart.md"
  ],
  "split_commit": "0530e4f"
 }

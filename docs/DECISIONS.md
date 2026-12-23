@@ -763,6 +763,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0872](decisions/ADR-0872-the-smf-chooses-the-upf-by-data-network-slice-and-area.md) The SMF chooses the UPF by data network, slice and area
 - [0873](decisions/ADR-0873-the-session-management-repository-and-access-functions-keep.md) The session management, repository and access functions keep their state over a restart
 - [0874](decisions/ADR-0874-a-clean-installation-upgrade-and-rollback-that-anyone-can.md) A clean installation, upgrade and rollback that anyone can repeat
+- [0875](decisions/ADR-0875-certificates-cas-and-token-keys-change-without-a-restart.md) Certificates, CAs and token keys change without a restart
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -20,7 +20,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." &>/dev/null && pwd)"
-CERTS_DIR="${REPO_ROOT}/certs"
+CERTS_DIR="${CERTS_DIR:-${REPO_ROOT}/certs}"
 
 NF_NAMES=("$@")
 if [ ${#NF_NAMES[@]} -eq 0 ]; then

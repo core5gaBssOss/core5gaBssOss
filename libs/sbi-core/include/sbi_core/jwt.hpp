@@ -1,6 +1,9 @@
 #pragma once
 
+#include "sbi_core/tls_material.hpp"
+
 #include <chrono>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -43,6 +46,11 @@ public:
                       std::chrono::seconds ttl);
 
 private:
+    // ADR-0875: a new key in the file is used within a second.
+    std::string key_pem();
+    std::string path_;
+    std::mutex mutex_;
+    FileWatch watch_;
     std::string private_key_pem_;
     std::string issuer_nf_instance_id_;
 };
@@ -63,13 +71,19 @@ struct VerifyResult {
 
 class Verifier {
 public:
-    // public_key_pem_path: the EC P-256 public key matching the Issuer's private key.
+    // public_key_pem_path: the EC P-256 public key matching the Issuer's private key. While that
+    // key is being changed the file holds two, the old and the new one, and a token of either is
+    // good (ADR-0875). The file is read again when it changes.
     Verifier(std::string public_key_pem_path, std::string expected_issuer_nf_instance_id);
 
     VerifyResult verify(const std::string& token);
 
 private:
-    std::string public_key_pem_;
+    std::vector<std::string> keys();
+    std::string path_;
+    std::mutex mutex_;
+    FileWatch watch_;
+    std::vector<std::string> keys_;
     std::string expected_issuer_;
 };
 

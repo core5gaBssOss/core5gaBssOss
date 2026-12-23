@@ -1,5 +1,7 @@
 #include "sbi_core/http2_client.hpp"
 
+#include "sbi_core/oauth2_client.hpp"
+
 #include <curl/curl.h>
 #include <openssl/ssl.h>
 
@@ -122,7 +124,8 @@ long env_ms(const char* name, long fallback) {
 } // namespace
 
 Client::Client(TlsConfig tls)
-    : tls_(std::move(tls)), connect_timeout_ms_(env_ms("SBI_CLIENT_CONNECT_TIMEOUT_MS", 5000)),
+    : tls_(std::move(tls)), files_(tls_),
+      connect_timeout_ms_(env_ms("SBI_CLIENT_CONNECT_TIMEOUT_MS", 5000)),
       total_timeout_ms_(env_ms("SBI_CLIENT_TIMEOUT_MS", 30000)) {
     ensure_curl_global_init();
 }
@@ -142,35 +145,46 @@ Client::~Client() {
 
 Client::HandleLease::~HandleLease() {
     if (handle_ != nullptr) {
-        owner_.checkin(handle_);
+        owner_.checkin(handle_, generation_);
     }
 }
 
-void* Client::checkout() {
+void* Client::checkout(std::uint64_t generation) {
+    std::vector<void*> outdated; // closed after the lock is gone
+    const auto close_outdated = [&outdated] {
+        for (void* handle : outdated) {
+            curl_easy_cleanup(static_cast<CURL*>(handle));
+        }
+    };
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (generation > idle_generation_) {
+            idle_generation_ = generation;
+            outdated.swap(idle_);
+        }
         if (!idle_.empty()) {
             void* handle = idle_.back();
             idle_.pop_back();
             return handle;
         }
     }
+    close_outdated();
     // Pool empty -- create outside the lock; curl_easy_init can fail (allocation), so the caller
     // still has to handle nullptr rather than assume a handle exists.
     return curl_easy_init();
 }
 
-void Client::checkin(void* handle) {
+void Client::checkin(void* handle, std::uint64_t generation) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (idle_.size() < kMaxIdleHandles) {
+        if (generation == idle_generation_ && idle_.size() < kMaxIdleHandles) {
             idle_.push_back(handle);
             return;
         }
     }
-    // Pool at capacity: destroy rather than grow without bound. Only reachable if concurrency
-    // genuinely exceeded kMaxIdleHandles, in which case losing this handle's keepalive state is
-    // the cheaper outcome.
+    // The TLS files changed meanwhile, or pool at capacity: destroy rather than grow without bound.
+    // Only reachable if concurrency genuinely exceeded kMaxIdleHandles, in which case losing this
+    // handle's keepalive state is the cheaper outcome.
     curl_easy_cleanup(static_cast<CURL*>(handle));
 }
 
@@ -209,7 +223,39 @@ tl::expected<ClientResponse, std::string> Client::send(const ClientRequest& requ
         })) {
         bearer = (*source)(request.url);
     }
-    HandleLease lease(*this, checkout());
+    auto response = transfer(request, bearer);
+    // ADR-0875: a 401 for a token that this process has in a cache, its own request header or not:
+    // the NRF's key may have been withdrawn before the token's end. A 401 is given before the
+    // request is carried out, so it can be sent again. A relayed token of somebody else is in no
+    // cache.
+    if (response.has_value() && response->status == 401) {
+        auto again = request;
+        const auto own = std::ranges::find_if(again.headers, [](const auto& h) {
+            return strcasecmp(h.first.c_str(), "authorization") == 0;
+        });
+        const std::string scheme = "Bearer ";
+        std::string refused = bearer.value_or("");
+        if (own != again.headers.end() && own->second.starts_with(scheme)) {
+            refused = own->second.substr(scheme.size());
+        }
+        if (const auto fresh = refused.empty() ? std::nullopt : replace_refused_token(refused)) {
+            if (own != again.headers.end()) {
+                own->second = scheme + *fresh;
+                return transfer(again, std::nullopt);
+            }
+            return transfer(request, fresh);
+        }
+    }
+    return response;
+}
+
+tl::expected<ClientResponse, std::string>
+Client::transfer(const ClientRequest& request, const std::optional<std::string>& bearer) {
+    const auto files = files_.current();
+    if (!files) {
+        return tl::unexpected("TLS files not usable: " + files_.error());
+    }
+    HandleLease lease(*this, files->generation);
     if (lease.get() == nullptr) {
         return tl::unexpected("curl handle not initialized");
     }
@@ -236,9 +282,19 @@ tl::expected<ClientResponse, std::string> Client::send(const ClientRequest& requ
     } else {
         curl_easy_setopt(curl, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_3);
     }
-    curl_easy_setopt(curl, CURLOPT_SSLCERT, tls_.cert_path.c_str());
-    curl_easy_setopt(curl, CURLOPT_SSLKEY, tls_.key_path.c_str());
-    curl_easy_setopt(curl, CURLOPT_CAINFO, tls_.ca_path.c_str());
+    // From memory, not by path: curl reads the files one by one for each connection, and in the
+    // middle of a change they do not belong together (ADR-0875).
+    const auto blob = [curl](CURLoption option, const std::string& pem) {
+        curl_blob b{
+            .data = const_cast<char*>(pem.data()), .len = pem.size(), .flags = CURL_BLOB_COPY};
+        curl_easy_setopt(curl, option, &b);
+    };
+    blob(CURLOPT_SSLCERT_BLOB, files->cert);
+    blob(CURLOPT_SSLKEY_BLOB, files->key);
+    blob(CURLOPT_CAINFO_BLOB, files->ca);
+    if (!files->crl_path.empty()) {
+        curl_easy_setopt(curl, CURLOPT_CRLFILE, files->crl_path.c_str());
+    }
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     if (tls_.verify) {

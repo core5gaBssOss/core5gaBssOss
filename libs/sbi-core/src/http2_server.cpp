@@ -4,6 +4,7 @@
 #include "sbi_core/json_body.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/rate_limit.hpp"
+#include "sbi_core/tls_material.hpp"
 
 // ADR-0449: PgPool::acquire() now throws nf_config::PoolExhaustedError (a real, recoverable
 // overload condition) instead of blocking forever. sbi-core already depends on nothing from
@@ -15,6 +16,8 @@
 #include <boost/asio/strand.hpp>
 #include <boost/asio/write.hpp>
 #include <nghttp2/nghttp2.h>
+#include <openssl/err.h>
+#include <openssl/pem.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
 #include <spdlog/spdlog.h>
@@ -24,6 +27,8 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -209,19 +214,61 @@ struct StreamContext {
 
 using SslStream = boost::asio::ssl::stream<boost::asio::ip::tcp::socket>;
 
+// One generation of the server's TLS files (ADR-0875). A connection keeps the one it began with.
+struct ServerTls {
+    boost::asio::ssl::context context;
+    std::uint64_t generation;
+    std::function<bool(bool, X509_STORE_CTX*)> verify; // TlsConfig::verify
+};
+
+// The verify function while verify_peer() runs: X509_STORE_CTX_set_verify_cb takes no argument.
+thread_local const std::function<bool(bool, X509_STORE_CTX*)>* t_verify = nullptr;
+
+// Would this peer, with a connection from an earlier generation, still be let in?
+bool peer_is_still_trusted(SSL* ssl, const ServerTls& now) {
+    X509* cert = SSL_get1_peer_certificate(ssl);
+    if (cert == nullptr) {
+        return true; // a listener that asks for no certificate (ADR-0794)
+    }
+    X509_STORE_CTX* ctx = X509_STORE_CTX_new();
+    auto* native = const_cast<boost::asio::ssl::context&>(now.context).native_handle();
+    bool trusted = ctx != nullptr && X509_STORE_CTX_init(ctx,
+                                                         SSL_CTX_get_cert_store(native),
+                                                         cert,
+                                                         SSL_get_peer_cert_chain(ssl)) == 1;
+    if (trusted) {
+        X509_STORE_CTX_set_default(ctx, "ssl_client");
+        if (now.verify) {
+            t_verify = &now.verify;
+            X509_STORE_CTX_set_verify_cb(
+                ctx, [](int ok, X509_STORE_CTX* c) { return (*t_verify)(ok == 1, c) ? 1 : 0; });
+        }
+        trusted = X509_verify_cert(ctx) == 1;
+        t_verify = nullptr;
+    }
+    X509_STORE_CTX_free(ctx);
+    X509_free(cert);
+    ERR_clear_error();
+    return trusted;
+}
+
 class Connection : public std::enable_shared_from_this<Connection> {
 public:
+    using CurrentTls = std::function<std::shared_ptr<ServerTls>()>;
+
     Connection(boost::asio::io_context& ioc,
                boost::asio::ip::tcp::socket socket,
-               boost::asio::ssl::context& ssl_ctx,
+               std::shared_ptr<ServerTls> tls,
+               const CurrentTls& current_tls,
                const std::vector<Route>& routes,
                TokenBucket* rate_limit,
                const std::vector<TlsExport>& exporters,
                std::shared_ptr<const Authorizer> authorizer,
                std::size_t max_body_bytes)
-        : ioc_(ioc), socket_(std::move(socket), ssl_ctx), strand_(ioc.get_executor()),
-          routes_(routes), rate_limit_(rate_limit), exporters_(exporters),
-          authorizer_(std::move(authorizer)), max_body_bytes_(max_body_bytes) {}
+        : ioc_(ioc), tls_(std::move(tls)), current_tls_(current_tls),
+          socket_(std::move(socket), tls_->context), strand_(ioc.get_executor()), routes_(routes),
+          rate_limit_(rate_limit), exporters_(exporters), authorizer_(std::move(authorizer)),
+          max_body_bytes_(max_body_bytes) {}
 
     ~Connection() {
         if (session_ != nullptr) {
@@ -452,6 +499,22 @@ private:
         }
         StreamContext& ctx = it->second;
 
+        if (!moving_on_) {
+            if (const auto now = current_tls_(); now->generation != tls_->generation) {
+                // ADR-0875: the NF's certificate, the CA or the revocation list changed. TS 33.310
+                // 5.2.10: the connections of a peer that is no longer trusted are ended. Others
+                // end after this answer (GOAWAY), and the peer connects again.
+                if (!peer_is_still_trusted(socket_.native_handle(), *now)) {
+                    spdlog::warn("sbi-core: {} ({}) is no longer trusted; its connection is closed",
+                                 peer_cert_cn_,
+                                 peer_address_);
+                    close();
+                    return;
+                }
+                moving_on_ = true;
+            }
+        }
+
         if (ctx.body_too_large) {
             Response resp;
             resp.status = 413;
@@ -681,6 +744,15 @@ private:
                                 nva.data(),
                                 nva.size(),
                                 ctx.response_body.empty() ? nullptr : &data_prd);
+        if (moving_on_ && !goaway_sent_) {
+            goaway_sent_ = true;
+            nghttp2_submit_goaway(session_,
+                                  NGHTTP2_FLAG_NONE,
+                                  nghttp2_session_get_last_proc_stream_id(session_),
+                                  NGHTTP2_NO_ERROR,
+                                  nullptr,
+                                  0);
+        }
         do_write();
     }
 
@@ -811,6 +883,10 @@ private:
     }
 
     boost::asio::io_context& ioc_;
+    std::shared_ptr<ServerTls> tls_; // before socket_, which uses its context
+    const CurrentTls& current_tls_;  // the server's
+    bool moving_on_ = false;         // the TLS files changed since the handshake
+    bool goaway_sent_ = false;
     SslStream socket_;
     boost::asio::strand<boost::asio::io_context::executor_type> strand_;
     const std::vector<Route>& routes_;
@@ -838,7 +914,27 @@ private:
 
 namespace {
 
-boost::asio::ssl::context make_server_ssl_context(const TlsConfig& tls) {
+// Every certificate, and every revocation list, of the PEM text.
+void trust(X509_STORE* store, const TlsMaterial& files) {
+    const std::unique_ptr<BIO, decltype(&BIO_free)> ca(
+        BIO_new_mem_buf(files.ca.data(), static_cast<int>(files.ca.size())), &BIO_free);
+    while (X509* cert = PEM_read_bio_X509(ca.get(), nullptr, nullptr, nullptr)) {
+        X509_STORE_add_cert(store, cert);
+        X509_free(cert);
+    }
+    if (!files.crl.empty()) {
+        const std::unique_ptr<BIO, decltype(&BIO_free)> list(
+            BIO_new_mem_buf(files.crl.data(), static_cast<int>(files.crl.size())), &BIO_free);
+        while (X509_CRL* crl = PEM_read_bio_X509_CRL(list.get(), nullptr, nullptr, nullptr)) {
+            X509_STORE_add_crl(store, crl);
+            X509_CRL_free(crl);
+        }
+        X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
+    }
+    ERR_clear_error(); // the loops end with "no more PEM"
+}
+
+boost::asio::ssl::context make_server_ssl_context(const TlsConfig& tls, const TlsMaterial& files) {
     // tlsv13_server, not the generic tlsv13: restricts the negotiable method set to TLS 1.3 server
     // mode specifically. Combined with no SSLv3/TLS1.0-1.2 context ever being constructed, there is
     // no downgrade path -- this is enforced by which OpenSSL method table gets selected, not just a
@@ -858,9 +954,9 @@ boost::asio::ssl::context make_server_ssl_context(const TlsConfig& tls) {
     }
 
     try {
-        ctx.use_certificate_chain_file(tls.cert_path);
-        ctx.use_private_key_file(tls.key_path, boost::asio::ssl::context::pem);
-        ctx.load_verify_file(tls.ca_path);
+        ctx.use_certificate_chain(boost::asio::buffer(files.cert));
+        ctx.use_private_key(boost::asio::buffer(files.key), boost::asio::ssl::context::pem);
+        trust(SSL_CTX_get_cert_store(ctx.native_handle()), files);
     } catch (const boost::system::system_error& e) {
         throw std::runtime_error("sbi-core: failed to load TLS material (cert=" + tls.cert_path +
                                  ", key=" + tls.key_path + ", ca=" + tls.ca_path +
@@ -908,7 +1004,30 @@ public:
         : ioc_(ioc),
           acceptor_(ioc,
                     boost::asio::ip::tcp::endpoint(boost::asio::ip::make_address(address), port)),
-          ssl_ctx_(make_server_ssl_context(tls)) {}
+          tls_config_(std::move(tls)), files_(tls_config_) {
+        const auto files = files_.current();
+        if (!files) {
+            throw std::runtime_error("sbi-core: failed to load TLS material (cert=" +
+                                     tls_config_.cert_path + ", key=" + tls_config_.key_path +
+                                     ", ca=" + tls_config_.ca_path + "): " + files_.error());
+        }
+        tls_ = make_tls(*files);
+    }
+
+    // The TLS files as they are now (ADR-0875).
+    std::shared_ptr<ServerTls> current_tls() {
+        const auto files = files_.current();
+        const std::lock_guard lock(tls_mutex_);
+        if (files->generation > tls_->generation && files->generation != unusable_) {
+            try {
+                tls_ = make_tls(*files);
+            } catch (const std::exception& e) {
+                spdlog::error("sbi-core: the new TLS files are not usable: {}", e.what());
+                unusable_ = files->generation; // not tried again
+            }
+        }
+        return tls_;
+    }
 
     void add_route(std::string method, std::string path_pattern, Handler handler, RouteAuth auth) {
         std::transform(method.begin(), method.end(), method.begin(), [](unsigned char c) {
@@ -953,7 +1072,8 @@ private:
                     }
                     auto conn = std::make_shared<Connection>(ioc_,
                                                              std::move(socket),
-                                                             ssl_ctx_,
+                                                             current_tls(),
+                                                             current_tls_,
                                                              routes_,
                                                              rate_limit_.get(),
                                                              exporters_,
@@ -967,7 +1087,17 @@ private:
 
     boost::asio::io_context& ioc_;
     boost::asio::ip::tcp::acceptor acceptor_;
-    boost::asio::ssl::context ssl_ctx_;
+    std::shared_ptr<ServerTls> make_tls(const TlsMaterial& files) const {
+        return std::make_shared<ServerTls>(
+            make_server_ssl_context(tls_config_, files), files.generation, tls_config_.verify);
+    }
+
+    const TlsConfig tls_config_;
+    TlsFiles files_;
+    std::mutex tls_mutex_;
+    std::shared_ptr<ServerTls> tls_;
+    std::uint64_t unusable_ = 0;
+    const Connection::CurrentTls current_tls_ = [this] { return current_tls(); };
     std::vector<Route> routes_;
     std::vector<TlsExport> exporters_;
     std::shared_ptr<const Authorizer> authorizer_;

@@ -21,7 +21,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 8 | OPS-01 | P0 | A clean installation anyone can repeat | BUILT 2026-12-24: ADR-0874; the second person is missing | a fresh machine carries traffic; a second person repeats it; upgrade and rollback |
 | 9 | OPS-02 | P0 | Recovery of one site | CLOSED 2026-12-23: ADR-0873 | restarts under traffic within agreed limits |
 | 10 | SEC-01 | P0 | 128-NEA1 and 128-NIA1 | built, ADR-0864; checked with the published test sets and a UERANSIM phone | known-answer tests and another vendor's phone |
-| 11 | SEC-02 | P0 | Certificate and token life cycle | mTLS and OAuth2 exist | certificates change under load; a wrong peer is refused |
+| 11 | SEC-02 | P0 | Certificate and token life cycle | CLOSED 2026-12-24: ADR-0875 | certificates change under load; a wrong peer is refused |
 | 12 | BSS-05 | P1 | Customer life cycle | activation exists | activate, change, suspend, end: right service and price, also when repeated |
 | 13 | SLI-01 | P1 | AMF and SMF use the NSSF | CLOSED 2026-12-23: ADR-0869, ADR-0870, ADR-0871 | two slices reach their SMF; refusals carry the right cause |
 | 14 | SLI-02 | P1 | Choose the UPF by DNN, slice and area | CLOSED 2026-12-23: ADR-0872 | two DNNs and slices reach their UPF; a lost UPF is handled |

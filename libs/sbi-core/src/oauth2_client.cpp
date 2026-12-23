@@ -6,6 +6,7 @@
 #include <spdlog/spdlog.h>
 
 #include <iomanip>
+#include <set>
 #include <sstream>
 
 #include "no_destroy.hpp"
@@ -59,6 +60,16 @@ bool looks_like_problem_details(const nlohmann::json& j) {
            j.contains("status");
 }
 
+// Every OAuth2Client of the process. Never destroyed (no_destroy.hpp), like the default source.
+std::mutex& clients_mutex() {
+    static detail::NoDestroy<std::mutex> m;
+    return m.get();
+}
+std::set<OAuth2Client*>& clients() {
+    static detail::NoDestroy<std::set<OAuth2Client*>> set;
+    return set.get();
+}
+
 } // namespace
 
 bool is_access_token_err_code(std::string_view error) {
@@ -109,7 +120,15 @@ OAuth2Client::OAuth2Client(http2::Client& http_client,
                            std::string target_nf_type)
     : http_client_(http_client), nrf_token_endpoint_(std::move(nrf_token_endpoint)),
       nf_instance_id_(std::move(nf_instance_id)), scope_(std::move(scope)),
-      target_nf_type_(std::move(target_nf_type)) {}
+      target_nf_type_(std::move(target_nf_type)) {
+    const std::lock_guard lock(clients_mutex());
+    clients().insert(this);
+}
+
+OAuth2Client::~OAuth2Client() {
+    const std::lock_guard lock(clients_mutex());
+    clients().erase(this);
+}
 
 tl::expected<std::string, std::string> OAuth2Client::get_bearer_token() {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -125,7 +144,38 @@ tl::expected<std::string, std::string> OAuth2Client::get_bearer_token() {
         return tl::unexpected(token.error());
     }
     cached_token_ = *token;
+    fetched_at_ = std::chrono::steady_clock::now();
     return cached_token_->access_token;
+}
+
+std::optional<std::string> OAuth2Client::replace(const std::string& token) {
+    {
+        const std::lock_guard lock(mutex_);
+        const auto now = std::chrono::steady_clock::now();
+        if (token == refused_token_) {
+            return cached_token_ ? std::optional(cached_token_->access_token) : std::nullopt;
+        }
+        if (!cached_token_ || cached_token_->access_token != token ||
+            now - fetched_at_ < std::chrono::seconds(5)) {
+            return std::nullopt;
+        }
+        refused_token_ = token;
+        cached_token_.reset();
+    }
+    auto fresh = get_bearer_token();
+    return fresh ? std::optional(*fresh) : std::nullopt;
+}
+
+std::optional<std::string> replace_refused_token(const std::string& token) {
+    // Held while a token is fetched, so that the client is not destroyed meanwhile. The fetch has
+    // no token of its own, so it does not come back here.
+    const std::lock_guard lock(clients_mutex());
+    for (auto* client : clients()) {
+        if (auto fresh = client->replace(token)) {
+            return fresh;
+        }
+    }
+    return std::nullopt;
 }
 
 tl::expected<OAuth2Token, std::string> OAuth2Client::fetch_token() {
