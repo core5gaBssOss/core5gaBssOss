@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <ctime>
 #include <deque>
+#include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <mysql.h>
@@ -132,6 +134,11 @@ public:
     // have a gap in) or no gap is found.
     std::vector<std::int64_t> detect_gaps(const std::string& charging_data_ref);
 
+    // ADR-0858: the same check for many sessions with one query. Only sessions with a gap are in
+    // the result; nullopt when Doris cannot be asked now (away, or rows are held for it).
+    using Gaps = std::map<std::string, std::vector<std::int64_t>>;
+    std::optional<Gaps> find_gaps(const std::vector<std::string>& charging_data_refs);
+
     // ADR-0311: the query both billing and roaming settlement were missing.
     //
     // Before this, `CdrWriter` could only INSERT, count sequence gaps, and sweep old rows. Nothing
@@ -248,6 +255,42 @@ private:
     std::mutex conn_mutex_;
     std::size_t in_flight_ = 0; // batches taken from pending_ and not yet inserted
     std::condition_variable drained_cv_;
+};
+
+// ADR-0858: checks released sessions for missing CDRs on its own thread. The check flushes to Doris
+// and queries it, so doing it inside a Release made the consumer wait for Doris.
+class CdrGapChecker {
+public:
+    using OnGap =
+        std::function<void(const std::string& charging_data_ref, const std::vector<std::int64_t>&)>;
+    // `on_gap` runs on the checker's thread. `writer` and what `on_gap` uses must outlive this.
+    CdrGapChecker(CdrWriter& writer,
+                  OnGap on_gap,
+                  std::chrono::milliseconds interval = std::chrono::seconds(1));
+    // Checks what is still queued, once.
+    ~CdrGapChecker();
+    CdrGapChecker(const CdrGapChecker&) = delete;
+    CdrGapChecker& operator=(const CdrGapChecker&) = delete;
+
+    // Call after the session's last CDR was written. Never waits for Doris.
+    void check(std::string charging_data_ref);
+
+private:
+    void run();
+    bool check_queued(); // false: Doris cannot be asked now, the sessions stay queued
+
+    static constexpr std::size_t kRefsPerQuery = 500;
+    static constexpr std::size_t kMaxQueued = 200000; // a memory bound while Doris is away
+
+    CdrWriter& writer_;
+    OnGap on_gap_;
+    std::chrono::milliseconds interval_;
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::deque<std::string> queued_;
+    std::uint64_t unchecked_ = 0;
+    bool stopping_ = false;
+    std::thread thread_; // last: it uses the members above
 };
 
 } // namespace chf

@@ -843,6 +843,21 @@ int main() {
     auto cdr_sequence_gap_counter = meter->CreateUInt64Counter(
         "chf_cdr_sequence_gap_total",
         "Missing CDR invocationSequenceNumbers detected at session release (P12 business alarm)");
+    chf::CdrGapChecker cdr_gap_checker(
+        cdr_writer,
+        [&cdr_sequence_gap_counter](const std::string& ref,
+                                    const std::vector<std::int64_t>& missing) {
+            cdr_sequence_gap_counter->Add(static_cast<std::uint64_t>(missing.size()));
+            std::string numbers;
+            for (const auto number : missing) {
+                numbers += (numbers.empty() ? "" : ",") + std::to_string(number);
+            }
+            spdlog::error("chf: CDR SEQUENCE GAP for ChargingDataRef={} -- missing "
+                          "invocationSequenceNumber(s) {}: a charging record for this session "
+                          "never reached the CDR store",
+                          ref,
+                          numbers);
+        });
     auto release_counter = meter->CreateUInt64Counter("chf_charging_data_release_total",
                                                       "Total Nchf_ConvergedCharging_Release calls");
     auto update_counter = meter->CreateUInt64Counter("chf_charging_data_update_total",
@@ -1661,7 +1676,7 @@ int main() {
          &release_counter,
          &balance_client,
          &cdr_writer,
-         &cdr_sequence_gap_counter,
+         &cdr_gap_checker,
          &usage_ledger,
          usage_settlement_mode,
          sms_rating_group,
@@ -1850,19 +1865,8 @@ int main() {
                 // was not. Release is the right moment: the session is over, so its sequence
                 // numbers should be contiguous, and a hole means a charging record for this
                 // session never reached the CDR store. That is lost revenue, not a diagnostic.
-                const auto gaps = cdr_writer.detect_gaps(ref);
-                if (!gaps.empty()) {
-                    cdr_sequence_gap_counter->Add(static_cast<std::uint64_t>(gaps.size()));
-                    std::string missing;
-                    for (const auto gap : gaps) {
-                        missing += (missing.empty() ? "" : ",") + std::to_string(gap);
-                    }
-                    spdlog::error("chf: CDR SEQUENCE GAP for ChargingDataRef={} -- missing "
-                                  "invocationSequenceNumber(s) {}: a charging record for this "
-                                  "session never reached the CDR store",
-                                  ref,
-                                  missing);
-                }
+                // ADR-0858: checked in the background, so the consumer does not wait for Doris.
+                cdr_gap_checker.check(ref);
             } catch (const std::exception& e) {
                 spdlog::warn(
                     "chf: CDR write to Doris failed for ChargingDataRef={}: {}", ref, e.what());
