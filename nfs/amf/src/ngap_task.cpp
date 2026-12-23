@@ -39,6 +39,7 @@
 #include "ngap_nssai.hpp"
 #include "paging.hpp"
 #include "pdu_session_resource_modify.hpp"
+#include "pdu_session_resource_release.hpp"
 #include "pdu_session_resource_setup.hpp"
 #include "peer_uris.hpp"
 
@@ -3046,26 +3047,41 @@ bool try_relay_uplink_sm(const PeerEndpoints& peers,
         if (ct != resp->headers.end() && sbi_core::multipart::is_multipart_related(ct->second)) {
             if (const auto parts = sbi_core::multipart::parse(ct->second, resp->body);
                 parts.has_value() && !parts->empty()) {
-                std::string wanted;
+                std::string n1_id;
+                std::string release_id; // ADR-0872: PDU_RES_REL_CMD, 4.3.4.2 step 3a
                 try {
                     const auto root = nlohmann::json::parse((*parts)[0].body);
                     if (root.contains("n1SmMsg")) {
-                        wanted = root.at("n1SmMsg").value("contentId", std::string{});
+                        n1_id = root.at("n1SmMsg").value("contentId", std::string{});
+                    }
+                    if (root.contains("n2SmInfo") && root.value("n2SmInfoType", std::string{}) ==
+                                                         sbi_gen::N2SmInfoType::PDU_RES_REL_CMD) {
+                        release_id = root.at("n2SmInfo").value("contentId", std::string{});
                     }
                 } catch (const nlohmann::json::exception&) {
                 }
+                std::vector<std::uint8_t> n1;
+                std::vector<std::uint8_t> release;
                 for (const auto& part : *parts) {
-                    if (!wanted.empty() && part.content_id.has_value() &&
-                        *part.content_id == wanted) {
-                        const std::vector<std::uint8_t> n1(part.body.begin(), part.body.end());
-                        if (!ue_ngap_registry.send_dl_nas_transport(
-                                auth_state.supi, ul->pdu_session_id, n1)) {
-                            spdlog::warn("amf-ngap: no live association for SUPI {} -- the SMF's "
-                                         "N1 SM answer could not be delivered",
-                                         auth_state.supi);
-                        }
-                        break;
+                    if (!part.content_id.has_value() || part.content_id->empty()) {
+                        continue;
                     }
+                    if (*part.content_id == n1_id) {
+                        n1.assign(part.body.begin(), part.body.end());
+                    } else if (*part.content_id == release_id) {
+                        release.assign(part.body.begin(), part.body.end());
+                    }
+                }
+                const bool sent = !release.empty()
+                                      ? ue_ngap_registry.send_pdu_session_resource_release_command(
+                                            auth_state.supi, ul->pdu_session_id, n1, release)
+                                  : !n1.empty() ? ue_ngap_registry.send_dl_nas_transport(
+                                                      auth_state.supi, ul->pdu_session_id, n1)
+                                                : true;
+                if (!sent) {
+                    spdlog::warn("amf-ngap: no live association for SUPI {} -- the SMF's N1 SM "
+                                 "answer could not be delivered",
+                                 auth_state.supi);
                 }
             }
         }
@@ -3084,10 +3100,15 @@ bool try_relay_uplink_sm(const PeerEndpoints& peers,
 // forwards it (TS 23.502 V19.9.0 4.3.2.2.1, a UE-requested PDU Session Establishment in
 // RM-REGISTERED, the same procedure as the first session). Until ADR-0749 only the first session
 // after registration was handled, so a UE with a data and an IMS session never got the second.
-// Not handled, disclosed: "initial request" for a PDU session ID the AMF already holds (abnormal
-// case, 5.4.5.2.5), and the other request types (existing PDU session, emergency, MA PDU).
-bool is_additional_pdu_session_request(const UeAuthState& auth_state,
+// Not handled, disclosed: the other request types (existing PDU session, emergency, MA PDU).
+// ADR-0872: for a PDU session ID the AMF still holds, the old session is first released here, at
+// the SMF and at the gNB (5.4.5.2.5 item 12).
+bool is_additional_pdu_session_request(const PeerEndpoints& peers,
+                                       sbi_core::http2::Client& smf_client,
+                                       sbi_core::OAuth2Client& smf_oauth,
+                                       const UeAuthState& auth_state,
                                        UeContextStore& ue_contexts,
+                                       NgapUeRegistry& ue_ngap_registry,
                                        const InitiatingMessage_t& msg) {
     if (!auth_state.knas_int.has_value() || !auth_state.knas_enc.has_value()) {
         return false;
@@ -3103,9 +3124,35 @@ bool is_additional_pdu_session_request(const UeAuthState& auth_state,
         ul->request_type != kRequestTypeInitialRequest) {
         return false;
     }
-    const auto ctx = ue_contexts.get(auth_state.supi);
-    return !(ctx.has_value() && ctx->contains("smContextRefs") &&
-             ctx->at("smContextRefs").contains(std::to_string(ul->pdu_session_id)));
+    auto ctx = ue_contexts.get(auth_state.supi);
+    const auto psi = std::to_string(ul->pdu_session_id);
+    if (!ctx.has_value() || !ctx->contains("smContextRefs") ||
+        !ctx->at("smContextRefs").contains(psi)) {
+        return true;
+    }
+    const auto old_ref = ctx->at("smContextRefs").at(psi).get<std::string>();
+    spdlog::warn("amf-ngap: SUPI {} asks for PDU session {} which it still has ({}), releasing the "
+                 "old one",
+                 auth_state.supi,
+                 psi,
+                 old_ref);
+    (*ctx)["smContextRefs"].erase(psi);
+    ue_contexts.put(auth_state.supi, *ctx);
+    if (const auto token = smf_oauth.get_bearer_token(); token.has_value()) {
+        sbi_core::http2::ClientRequest release_req;
+        release_req.method = "POST";
+        release_req.url = sm_context_uri(peers, old_ref) + "/release";
+        release_req.headers.emplace("authorization", "Bearer " + *token);
+        const auto resp = smf_client.send(release_req);
+        if (!resp.has_value() || (resp->status / 100 != 2 && resp->status != 404)) {
+            spdlog::warn("amf-ngap: the SMF did not release {}: {}",
+                         old_ref,
+                         resp.has_value() ? std::to_string(resp->status) : resp.error());
+        }
+    }
+    ue_ngap_registry.send_pdu_session_resource_release_command(
+        auth_state.supi, ul->pdu_session_id, {}, normal_release_transfer());
+    return true;
 }
 
 nlohmann::json tai_json(const li_core::xiri::Tai& tai) {
@@ -3228,6 +3275,7 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                 user_location_from_ies(msg.value.choice.UplinkNASTransport.protocolIEs)) {
             if (at->nr.has_value()) {
                 create_data.ratType = "NR";
+                create_data.ueLocation = to_sbi_user_location(*at);
                 tai = tai_json(at->nr->tai);
             } else if (at->eutra.has_value()) {
                 create_data.ratType = "EUTRA";
@@ -3800,6 +3848,40 @@ void handle_pdu_session_resource_modify_response(const PeerEndpoints& peers,
     }
 }
 
+// ADR-0872, TS 23.502 4.3.4.2 steps 6-7: the gNB's PDU SESSION RESOURCE RELEASE RESPONSE goes to
+// the SMF as PDU_RES_REL_RSP. Nothing is sent for a session the SMF has already ended here.
+void handle_pdu_session_resource_release_response(const PeerEndpoints& peers,
+                                                  sbi_core::http2::Client& smf_client,
+                                                  sbi_core::OAuth2Client& smf_oauth,
+                                                  UeContextStore& ue_contexts,
+                                                  const UeAuthState& auth_state,
+                                                  const std::vector<std::uint8_t>& bytes) {
+    const auto rsp = decode_release_response(bytes);
+    if (!rsp.has_value() || auth_state.supi.empty() ||
+        static_cast<unsigned long>(rsp->amf_ue_id) != auth_state.amf_ue_id) {
+        spdlog::warn(
+            "amf-ngap: PDUSessionResourceReleaseResponse does not decode or does not match "
+            "this association's UE, ignoring");
+        return;
+    }
+    const auto ctx = ue_contexts.get(auth_state.supi);
+    for (const auto& item : rsp->released) {
+        if (!ctx.has_value() || !ctx->contains("smContextRefs") ||
+            !ctx->at("smContextRefs").contains(std::to_string(item.pdu_session_id))) {
+            continue;
+        }
+        forward_n2_sm_info_to_smf(peers,
+                                  smf_client,
+                                  smf_oauth,
+                                  ctx,
+                                  auth_state.supi,
+                                  item.pdu_session_id,
+                                  item.transfer,
+                                  sbi_gen::N2SmInfoType::PDU_RES_REL_RSP,
+                                  "4.3.4.2 step 7a");
+    }
+}
+
 // ADR-0666: whether a message is one this association dispatches per UE, and its RAN-UE-NGAP-ID
 // (nullopt if the IE is absent or does not decode). RAN-UE-NGAP-ID is unique within one gNB
 // (TS 38.413 9.3.3.2), so it keys this association's UE states.
@@ -3836,6 +3918,9 @@ UeMessageKey ue_message_key(const NGAP_PDU_t& pdu) {
             // v0.3.0 + #125 local merge: ADR-0745 phase 2's Modify Response is UE-associated too.
             case SuccessfulOutcome__value_PR_PDUSessionResourceModifyResponse:
                 ie = ::ngap::find_ie(v.choice.PDUSessionResourceModifyResponse.protocolIEs, 85);
+                break;
+            case SuccessfulOutcome__value_PR_PDUSessionResourceReleaseResponse:
+                ie = ::ngap::find_ie(v.choice.PDUSessionResourceReleaseResponse.protocolIEs, 85);
                 break;
             case SuccessfulOutcome__value_PR_InitialContextSetupResponse:
                 ie = ::ngap::find_ie(v.choice.InitialContextSetupResponse.protocolIEs, 85);
@@ -4178,8 +4263,13 @@ void handle_association(const PeerEndpoints& peers,
                         }
                         // ADR-0749: a further PDU session (e.g. the IMS session after the data
                         // one).
-                        if (is_additional_pdu_session_request(
-                                *ue_state, ue_contexts, *pdu->choice.initiatingMessage)) {
+                        if (is_additional_pdu_session_request(peers,
+                                                              smf_client,
+                                                              smf_oauth,
+                                                              *ue_state,
+                                                              ue_contexts,
+                                                              ue_ngap_registry,
+                                                              *pdu->choice.initiatingMessage)) {
                             handle_uplink_nas_transport_pdu_session_establishment(
                                 peers,
                                 smf_client,
@@ -4220,6 +4310,11 @@ void handle_association(const PeerEndpoints& peers,
                        pdu->choice.successfulOutcome->procedureCode ==
                            26 /* id-PDUSessionResourceModify */) {
                 handle_pdu_session_resource_modify_response(
+                    peers, smf_client, smf_oauth, ue_contexts, *ue_state, bytes);
+            } else if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
+                       pdu->choice.successfulOutcome->procedureCode ==
+                           28 /* id-PDUSessionResourceRelease */) {
+                handle_pdu_session_resource_release_response(
                     peers, smf_client, smf_oauth, ue_contexts, *ue_state, bytes);
             } else if ((pdu->present == NGAP_PDU_PR_successfulOutcome &&
                         pdu->choice.successfulOutcome->procedureCode ==
@@ -4407,6 +4502,47 @@ bool NgapUeRegistry::send_pdu_session_resource_modify_request(
     entry.next_downlink_count += n1_sm_container.empty() ? 0 : 1;
     spdlog::info("amf-ngap: sent PDUSessionResourceModifyRequest ({} bytes) for SUPI {} "
                  "pduSessionId={} (TS 23.502 4.3.3.2 step 4)",
+                 bytes.size(),
+                 supi,
+                 pdu_session_id);
+    return true;
+}
+
+bool NgapUeRegistry::send_pdu_session_resource_release_command(
+    const std::string& supi,
+    std::uint8_t pdu_session_id,
+    const std::vector<std::uint8_t>& n1_sm_container,
+    const std::vector<std::uint8_t>& n2_sm_transfer) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = entries_.find(supi);
+    if (it == entries_.end() || it->second.socket == nullptr) {
+        return false;
+    }
+    Entry& entry = it->second;
+    ReleaseCommandInput in;
+    in.amf_ue_id = entry.amf_ue_id;
+    in.ran_ue_id = entry.ran_ue_id;
+    in.pdu_session_id = pdu_session_id;
+    if (!n1_sm_container.empty()) {
+        in.nas_pdu = amf::nas::encode_dl_nas_transport(entry.knas_int,
+                                                       entry.knas_enc,
+                                                       entry.next_downlink_count,
+                                                       pdu_session_id,
+                                                       n1_sm_container);
+    }
+    in.release_command_transfer = n2_sm_transfer;
+    const auto bytes = encode_release_command(in);
+    if (bytes.empty()) {
+        spdlog::error("amf-ngap: failed to PER-encode PDUSessionResourceReleaseCommand for SUPI {} "
+                      "pduSessionId={}",
+                      supi,
+                      pdu_session_id);
+        return false;
+    }
+    entry.socket->send(bytes);
+    entry.next_downlink_count += n1_sm_container.empty() ? 0 : 1;
+    spdlog::info("amf-ngap: sent PDUSessionResourceReleaseCommand ({} bytes) for SUPI {} "
+                 "pduSessionId={} (TS 23.502 4.3.4.2 step 4)",
                  bytes.size(),
                  supi,
                  pdu_session_id);

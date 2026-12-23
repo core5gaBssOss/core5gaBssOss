@@ -136,14 +136,6 @@ constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 constexpr const char* kEeApiRoot = "/nupf-ee/v1";
 constexpr const char* kGueipApiRoot = "/nupf-gueip/v1";
 
-// This project's only configured S-NSSAI/DNN combination throughout (simulators/ransim/config/
-// gnb.yaml's sst=1/sd=1, SMF's own dnn="internet" default) -- reused here so UPF's advertised
-// upfInfo genuinely matches what Stage 3's real N4 Session Establishment will ask for, not an
-// arbitrary placeholder.
-constexpr std::int64_t kSst = 1;
-constexpr const char* kSd = "000001";
-constexpr const char* kDnn = "internet";
-
 // ADR-0050 Stage 2: what UPF needs to remember, per allocated uplink TEID, to address a real
 // unsolicited Sx Session Report Request back to SMF once a Volume Threshold/Quota crossing fires.
 // Populated by run_pfcp_lifecycle's main thread on Session Establishment; read (and its per-URR
@@ -247,6 +239,11 @@ public:
         return it->second;
     }
 
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> all() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return {seid_to_teid_.begin(), seid_to_teid_.end()};
+    }
+
     // ADR-0071: same real Session Deletion cleanup rationale as TeidSessionStore::remove above.
     void remove(std::uint64_t seid) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -343,7 +340,32 @@ json upf_service(const char* name,
 // The thread is a std::jthread that main() stops and joins before it returns, as the UDR's
 // (ADR-0757): detached, it could still be inside OpenSSL while the exit handlers freed OpenSSL's
 // locks.
+// ADR-0872: what this UPF serves, for the SMF's choice (config/upf.json).
+struct Serving {
+    json slices = json::array(); // [{sNssai, dnns}]; empty: any session
+    json tais = json::array();   // [Tai]; empty: everywhere
+    int priority = 0;            // the lowest is used first
+};
+
+// UpfInfo of TS29510_Nnrf_NFManagement.yaml.
+json upf_info(const Serving& serving) {
+    json items = json::array();
+    for (const auto& served : serving.slices) {
+        json dnns = json::array();
+        for (const auto& dnn : served.at("dnns")) {
+            dnns.push_back({{"dnn", dnn}});
+        }
+        items.push_back({{"sNssai", served.at("sNssai")}, {"dnnUpfInfoList", std::move(dnns)}});
+    }
+    json info{{"sNssaiUpfInfoList", std::move(items)}};
+    if (!serving.tais.empty()) {
+        info["taiList"] = serving.tais;
+    }
+    return info;
+}
+
 void run_nrf_lifecycle(const std::stop_token& stop,
+                       const Serving& serving,
                        const std::string& upf_instance_id,
                        const std::string& nrf_base,
                        const std::string& advertised_ipv4,
@@ -374,30 +396,22 @@ void run_nrf_lifecycle(const std::stop_token& stop,
 
     constexpr int kHeartbeatSeconds = 30;
 
-    sbi_gen::ExtSnssai snssai{};
-    snssai.sst = kSst;
-    snssai.sd = kSd;
-    sbi_gen::DnnUpfInfoItem dnn_info{};
-    dnn_info.dnn = kDnn;
-    sbi_gen::SnssaiUpfInfoItem snssai_upf_info{};
-    snssai_upf_info.sNssai = snssai;
-    snssai_upf_info.dnnUpfInfoList = std::vector<sbi_gen::DnnUpfInfoItem>{dnn_info};
-    sbi_gen::UpfInfo upf_info{};
-    upf_info.sNssaiUpfInfoList = std::vector<sbi_gen::SnssaiUpfInfoItem>{snssai_upf_info};
-
     json profile{
         {"nfInstanceId", upf_instance_id},
         {"nfType", kNfType},
         {"nfStatus", "REGISTERED"},
         {"ipv4Addresses", json::array({advertised_ipv4})}, // ADR-0466: not 127.0.0.1
         {"heartBeatTimer", kHeartbeatSeconds},
-        {"upfInfo", json(upf_info)},
         // ADR-0661: the UPF's own SBI services, so a consumer (the SMF, TS 23.502 4.15.4.5.2 step
         // 4) can discover where Nupf_EventExposure is. apiFullVersion is each YAML's info.version.
         {"nfServices",
          json::array({upf_service("nupf-ee", "1.2.1", advertised_ipv4, sbi_port),
                       upf_service("nupf-gueip", "1.1.1", advertised_ipv4, sbi_port)})},
+        {"priority", serving.priority},
     };
+    if (!serving.slices.empty()) {
+        profile["upfInfo"] = upf_info(serving);
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -2300,13 +2314,29 @@ void run_pfcp_lifecycle(std::time_t start_time,
         if (header->message_type == pfcp_core::MessageType::HeartbeatRequest) {
             resp_header.message_type = pfcp_core::MessageType::HeartbeatResponse;
             resp_ies = build_heartbeat_response_ies(start_time);
-            spdlog::info("upf: replying to Heartbeat Request from {}",
-                         sender.address().to_string());
+            spdlog::debug("upf: replying to Heartbeat Request from {}",
+                          sender.address().to_string());
         } else if (header->message_type == pfcp_core::MessageType::AssociationSetupRequest) {
             resp_header.message_type = pfcp_core::MessageType::AssociationSetupResponse;
             resp_ies = build_association_setup_response_ies(start_time, kNodeIpv4);
-            spdlog::info("upf: Sx Association Setup accepted from {}",
-                         sender.address().to_string());
+            // ADR-0872, TS 29.244 6.2.6.2.2: a new association of a CP function that had one ends
+            // the sessions of the old one. It is known here by the address and port it sends from.
+            std::size_t ended = 0;
+            for (const auto& [seid, teid] : seid_to_teid_store.all()) {
+                const auto peer = teid_session_store.peer(teid);
+                if (!peer.has_value() || peer->first != sender) {
+                    continue;
+                }
+                build_session_deletion_response_ies(
+                    seid, seid_to_teid_store, teid_session_store, datapath, sessions_by_ue_ip);
+                if (li_poi != nullptr) {
+                    li_poi->on_session_deleted(seid);
+                }
+                ++ended;
+            }
+            spdlog::info("upf: Sx Association Setup accepted from {}, {} earlier session(s) ended",
+                         sender.address().to_string(),
+                         ended);
         } else if (header->message_type == pfcp_core::MessageType::SessionEstablishmentRequest) {
             n4_estab_req_counter->Add(1);
             const auto result = build_session_establishment_response_ies(
@@ -2804,8 +2834,19 @@ int main() {
     }
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(
-        run_nrf_lifecycle, upf_instance_id, nrf_base_url, advertised_ipv4_str, sbi_port);
+    const Serving serving{.slices = config.value("served_slices", json::array()),
+                          .tais = config.value("served_tais", json::array()),
+                          .priority = config.value("priority", 0)};
+    if (serving.slices.empty() && !serving.tais.empty()) {
+        spdlog::critical("upf: served_tais needs served_slices (UpfInfo requires its slices)");
+        return 1;
+    }
+    std::jthread nrf_lifecycle(run_nrf_lifecycle,
+                               std::cref(serving),
+                               upf_instance_id,
+                               nrf_base_url,
+                               advertised_ipv4_str,
+                               sbi_port);
     // ADR-0394 (extended): NOT detached -- run_sbi_server holds a reference to event_subs, which
     // main() destructs on return; a detached copy of this exact bug (an unjoined thread using a
     // soon-to-be-destructed local) is what caused a real, reproduced crash in NSACF's own

@@ -1,6 +1,8 @@
 {
   "port": 7779,
   "upf_pfcp_port": 8805,
+  "upf_heartbeat_seconds": 10,
+  "require_upf": true,
   "pfcp_bind_address": "0.0.0.0",
   "pfcp_bind_port": 8805,
   "pfcp_advertised_ipv4": "auto",

@@ -349,6 +349,21 @@
      "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
     }
    }
+  },
+  "upf_heartbeat_seconds": {
+   "source": "nfs/smf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "title": "Seconds between heartbeats to each UPF",
+    "minimum": 1
+   }
+  },
+  "require_upf": {
+   "source": "nfs/smf/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "Refuse a session when no UPF can carry it"
+   }
   }
  },
  "amf": {
@@ -1120,6 +1135,53 @@
     "type": "string",
     "title": "Fixed NF instance ID (UUID) that prices per UPF name; empty: a new one at each start",
     "pattern": "^([0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})?$"
+   }
+  },
+  "served_slices": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices and data networks this UPF serves (none: any)",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sNssai",
+      "dnns"
+     ],
+     "properties": {
+      "sNssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "dnns": {
+       "type": "array",
+       "title": "Data networks (DNN), * for all",
+       "items": {
+        "type": "string"
+       },
+       "minItems": 1
+      }
+     }
+    }
+   }
+  },
+  "served_tais": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Tracking areas this UPF serves (none: all; needs served_slices)",
+    "items": {
+     "$yaml": "TS29571_CommonData.yaml#/components/schemas/Tai"
+    }
+   }
+  },
+  "priority": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "title": "Order in the SMF's choice, the lowest first",
+    "minimum": 0,
+    "maximum": 65535
    }
   }
  },

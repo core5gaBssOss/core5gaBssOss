@@ -103,6 +103,8 @@ public:
                     }
                 }
             }
+            // ADR-0872: most tests of an SMF have no UPF. One that is about it sets this itself.
+            setenv("SMF_REQUIRE_UPF", "false", /*overwrite=*/0);
             execl(path, path, static_cast<char*>(nullptr));
             _exit(127); // only reached if execl fails
         }

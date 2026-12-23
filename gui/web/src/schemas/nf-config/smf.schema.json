@@ -14,6 +14,17 @@
       "x-env-override": "SMF_UPF_PFCP_PORT",
       "x-cpp-type": "std::uint16_t"
     },
+    "upf_heartbeat_seconds": {
+      "type": "integer",
+      "title": "Seconds between heartbeats to each UPF",
+      "minimum": 1,
+      "x-parsed-by": "nfs/smf/src/main.cpp"
+    },
+    "require_upf": {
+      "type": "boolean",
+      "title": "Refuse a session when no UPF can carry it",
+      "x-parsed-by": "nfs/smf/src/main.cpp"
+    },
     "pfcp_bind_address": {
       "type": "string",
       "x-env-override": "SMF_PFCP_BIND_ADDRESS",

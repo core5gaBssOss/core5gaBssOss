@@ -7,6 +7,9 @@
   "nrf_base_url": "https://127.0.0.1:7777",
   "nf_instance_id": "",
   "advertised_ipv4": "auto",
+  "priority": 0,
+  "served_slices": [],
+  "served_tais": [],
   "usage_reporting_mode": "cumulative",
   "n6": {
     "mtu": 1500,

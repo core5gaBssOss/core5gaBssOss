@@ -109,7 +109,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp` | ✅ Ready |  |
 | N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `supported_slices` | ✅ Ready |  |
 | N3 | UPF: `advertised_ipv4`, `n3_receive_buffer_kilobytes` | ✅ Ready |  |
-| N4 | SMF: `upf_pfcp_port`, `pfcp_bind_address`, `pfcp_bind_port`, `pfcp_advertised_ipv4`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode`, `dl_buffering` | ✅ Ready |  |
+| N4 | SMF: `upf_pfcp_port`, `pfcp_bind_address`, `pfcp_bind_port`, `pfcp_advertised_ipv4`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`, `upf_heartbeat_seconds`, `require_upf`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode`, `dl_buffering`, `served_slices`, `served_tais`, `priority` | ✅ Ready |  |
 | N5 | PCF: `media_component_policies`; NEF: `pcf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
 | N6 | UPF: `n6` | ✅ Ready |  |
 | N7 | SMF: `pcf_base_url`; PCF: `dnn_policy_decisions` | ✅ Ready |  |

@@ -107,6 +107,13 @@ public:
                                                   const std::vector<std::uint8_t>& n1_sm_container,
                                                   const std::vector<std::uint8_t>& n2_sm_transfer);
 
+    // ADR-0872, TS 23.502 4.3.4.2 step 4: the PDU SESSION RESOURCE RELEASE COMMAND with the SMF's
+    // transfer and, when there is one, its NAS message.
+    bool send_pdu_session_resource_release_command(const std::string& supi,
+                                                   std::uint8_t pdu_session_id,
+                                                   const std::vector<std::uint8_t>& n1_sm_container,
+                                                   const std::vector<std::uint8_t>& n2_sm_transfer);
+
     // ADR-0486: same, for an SMS payload (DL NAS TRANSPORT, payload container type SMS) -- the
     // SMSF's CP-ACK / CP-DATA arriving as N1N2MessageTransfer n1MessageClass SMS.
     bool send_dl_nas_sms(const std::string& supi, const std::vector<std::uint8_t>& sms);

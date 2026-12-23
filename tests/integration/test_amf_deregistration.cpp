@@ -799,6 +799,38 @@ TEST(PduSessionEstablishment, ASecondSessionWhileRegisteredIsEstablished) {
     EXPECT_EQ(command[3], 0xD3) << "expected PDU SESSION RELEASE COMMAND";
 }
 
+// ADR-0872, TS 24.501 5.4.5.2.5 item 12: an "initial request" for a session the AMF still has, as a
+// phone sends when the answer was lost. The old one is released at the gNB and the SMF first.
+TEST(PduSessionEstablishment, ARepeatedRequestReplacesTheSession) {
+    Lab lab;
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    constexpr std::uint32_t kRanUeId = 1;
+    constexpr std::uint8_t kPsi = 5;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kRanUeId, ue));
+    ASSERT_NO_FATAL_FAILURE(establish_pdu_session(gnb, ue, kRanUeId, kPsi, /*pti=*/1));
+
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        ue.amf_ue_id,
+        kRanUeId,
+        nf_test::build_pdu_session_establishment_request(
+            ue.keys, /*uplink_count=*/3, kPsi, /*pti=*/2, kDnn, kSst, kSd)));
+    const auto release = gnb.receive_raw();
+    ASSERT_GT(release.size(), 2U);
+    EXPECT_EQ(release[0], 0x00) << "an initiating message";
+    EXPECT_EQ(release[1], 28) << "id-PDUSessionResourceRelease";
+    const auto accept = receive_n1_sm(gnb, ue, /*downlink_count=*/3);
+    ASSERT_GE(accept.size(), 5U);
+    EXPECT_EQ(accept[1], kPsi);
+    EXPECT_EQ(accept[2], 2) << "the PTI of the repeated request";
+    EXPECT_EQ(accept[3], 0xC2) << "expected a PDU Session Establishment Accept";
+    EXPECT_EQ(scrape_metric_value(kSmfMetricsPort, "smf_release_sm_context_total"), 1);
+}
+
 // ADR-0523, trigger 1b: a PCF termination request (TS 29.512 4.2.3.3; the test plays the PCF, whose
 // own code never sends one) makes the SMF send a PDU SESSION RELEASE COMMAND with PTI 0 through
 // N1N2MessageTransfer; the UE's RELEASE COMPLETE completes the release.

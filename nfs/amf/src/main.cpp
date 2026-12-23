@@ -903,6 +903,7 @@ int main() {
             // ADR-0745 phase 2: PDU_RES_MOD_REQ goes in an NGAP PDU SESSION RESOURCE MODIFY
             // REQUEST (TS 23.502 4.3.3.2 step 4).
             bool n2_is_modify = false;
+            bool n2_is_release = false; // ADR-0872: PDU_RES_REL_CMD, 4.3.4.2 step 4
             if (body->n2InfoContainer.has_value() &&
                 body->n2InfoContainer->n2InformationClass.value ==
                     sbi_gen::N2InformationClass::SM &&
@@ -913,11 +914,14 @@ int main() {
                 n2_is_modify = content.ngapIeType.has_value() &&
                                content.ngapIeType->value ==
                                    sbi_gen::NgapIeType_Namf_Communication::PDU_RES_MOD_REQ;
+                n2_is_release = content.ngapIeType.has_value() &&
+                                content.ngapIeType->value ==
+                                    sbi_gen::NgapIeType_Namf_Communication::PDU_RES_REL_CMD;
                 const bool is_setup_req =
                     !content.ngapIeType.has_value() ||
                     content.ngapIeType->value ==
                         sbi_gen::NgapIeType_Namf_Communication::PDU_RES_SETUP_REQ;
-                if (is_setup_req || n2_is_modify) {
+                if (is_setup_req || n2_is_modify || n2_is_release) {
                     const auto content_type_it = req.headers.find("content-type");
                     if (content_type_it != req.headers.end()) {
                         if (auto parts =
@@ -957,6 +961,9 @@ int main() {
             bool delivered = false;
             if (n2_bytes.has_value() && n2_is_modify) {
                 delivered = ue_ngap_registry.send_pdu_session_resource_modify_request(
+                    ue_context_id, static_cast<std::uint8_t>(*body->pduSessionId), n1, *n2_bytes);
+            } else if (n2_bytes.has_value() && n2_is_release) {
+                delivered = ue_ngap_registry.send_pdu_session_resource_release_command(
                     ue_context_id, static_cast<std::uint8_t>(*body->pduSessionId), n1, *n2_bytes);
             } else if (n2_bytes.has_value()) {
                 // TS 38.413 9.2.1.1: S-NSSAI is mandatory in the list item. TS29518 N2SmInformation
@@ -1023,9 +1030,9 @@ int main() {
                 pending.failure_notify_uri = body->n1n2FailureTxfNotifURI;
                 pending.pdu_session_id = static_cast<std::uint8_t>(*body->pduSessionId);
                 pending.n1 = n1;
-                // A PDU_RES_MOD_REQ changes radio resources an idle UE does not have; the SMF's
-                // next setup request carries the changed QoS. Only its NAS message is kept.
-                if (n2_bytes.has_value() && !n2_is_modify) {
+                // A PDU_RES_MOD_REQ or PDU_RES_REL_CMD is about radio resources an idle UE does not
+                // have. Only its NAS message is kept.
+                if (n2_bytes.has_value() && !n2_is_modify && !n2_is_release) {
                     pending.n2 = *n2_bytes;
                     pending.sst = static_cast<std::uint8_t>(n2_snssai->sst);
                     if (n2_snssai->sd.has_value()) {

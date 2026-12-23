@@ -701,6 +701,16 @@ std::optional<Datapath> Datapath::create(UsageReportHandler on_usage_report,
     dp.impl_->on_usage_report = std::move(on_usage_report);
     dp.impl_->on_packet = std::move(on_packet);
 
+    // ADR-0872: a UPF that was killed leaves its veth pair, but not its TUN device, which exists
+    // only while a process has it open.
+    if (if_nametoindex(kN3Iface) != 0) {
+        if (if_nametoindex(kTunIface) != 0) {
+            spdlog::error("upf-datapath: {} is in use, another UPF runs on this host", kTunIface);
+            return std::nullopt;
+        }
+        spdlog::warn("upf-datapath: removing {}, left over from a UPF that was killed", kN3Iface);
+        run_ip_command(std::string("link del ") + kN3Iface);
+    }
     if (!run_ip_command(std::string("link add ") + kN3Iface + " type veth peer name " +
                         kN3PeerIface)) {
         return std::nullopt;
