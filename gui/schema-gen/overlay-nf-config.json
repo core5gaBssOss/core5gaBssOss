@@ -331,6 +331,31 @@
     "additionalProperties": false,
     "required": [],
     "properties": {
+     "ciphering_priority": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "enum": [
+        "NEA0",
+        "128-NEA1",
+        "128-NEA2"
+       ]
+      }
+     },
+     "integrity_priority": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "enum": [
+        "128-NIA1",
+        "128-NIA2"
+       ]
+      }
+     },
      "alg_providers": {
       "type": "array",
       "items": {
@@ -499,6 +524,13 @@
      "retry_interval_ms": {
       "type": "integer",
       "minimum": 0
+     },
+     "retry_later_ms": {
+      "type": "integer",
+      "minimum": 1000
+     },
+     "spool_dir": {
+      "type": "string"
      },
      "workers": {
       "type": "integer",
@@ -979,6 +1011,46 @@
      }
     },
     "title": "N6: towards the data network (MTU, UE address pools routed to it)"
+   }
+  },
+  "n3_receive_buffer_kilobytes": {
+   "source": "nfs/upf/src/n6_config.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 208,
+    "maximum": 1048576,
+    "title": "N3: receive buffer for uplink packets, in kilobytes; what does not fit is lost"
+   }
+  },
+  "dl_buffering": {
+   "source": "nfs/upf/src/n6_config.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "packets_per_session": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000
+     },
+     "total_megabytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096
+     },
+     "max_age_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 600
+     },
+     "report_again_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 600
+     }
+    },
+    "title": "Downlink packets kept for idle phones, and when the SMF is told again (0: once)"
    }
   },
   "nf_instance_id": {

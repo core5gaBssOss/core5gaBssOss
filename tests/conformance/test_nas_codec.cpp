@@ -175,7 +175,7 @@ TEST(NasCodec, EncodesSecurityModeCommandWithCorrectEnvelopeAndInnerLayout) {
     const std::vector<std::uint8_t> ue_sec_cap = {0xe0, 0x00}; // minimal 2-octet capability value
 
     const auto nas_pdu =
-        amf::nas::encode_security_mode_command(knas_int, ue_sec_cap, /*downlink_count=*/0);
+        amf::nas::encode_security_mode_command(knas_int, {}, ue_sec_cap, /*downlink_count=*/0);
 
     // outer(7: epd+sht+mac4+seqno) + inner(epd+sht+msgtype+algs+ngksi+caplen+2 = 8) = 15
     ASSERT_EQ(nas_pdu.size(), 15u);

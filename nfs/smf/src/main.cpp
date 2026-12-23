@@ -439,13 +439,14 @@ std::optional<DiscoveredUpf> discover_upf(sbi_core::http2::Client& http_client,
 // blocking-transport thread in this project (ADR-0006/ADR-0030). Retries the whole procedure
 // (T1 timer + N1 retries per TS 29.244 SS6.4, both this build's own reasonable fixed choices --
 // the spec leaves the exact values implementation-specific) until UPF replies with Cause=accepted.
-// This lab's loopback-only scope, reused by both PFCP client call sites below.
-constexpr std::array<std::uint8_t, 4> kSmfNodeIpv4{127, 0, 0, 1};
+// ADR-0859: the SMF's PFCP Node ID and CP F-SEID address (config/smf.json `pfcp_advertised_ipv4`,
+// env SMF_PFCP_ADVERTISED_IPV4), set once in main() before the PFCP threads start. It was a
+// hardcoded 127.0.0.1, which a UPF on another host cannot use.
+sbi_core::Ipv4 g_pfcp_node_ipv4{};
 
 // The SMF's own address as it appears in the CP F-SEID IE (dotted quad).
 std::string smf_node_address() {
-    return std::to_string(kSmfNodeIpv4[0]) + "." + std::to_string(kSmfNodeIpv4[1]) + "." +
-           std::to_string(kSmfNodeIpv4[2]) + "." + std::to_string(kSmfNodeIpv4[3]);
+    return sbi_core::ipv4_to_string(g_pfcp_node_ipv4);
 }
 
 // ADR-0851: the NF instance ID of the UPF this SMF uses, the uPFID of TS 32.291's
@@ -633,6 +634,13 @@ void run_pfcp_lifecycle(const std::string& smf_instance_id,
     }
     const auto* const upf_ip = &upf->ipv4;
     spdlog::info("smf: discovered UPF {} at {} via Nnrf_NFDiscovery", upf->nf_instance_id, *upf_ip);
+    if (g_pfcp_node_ipv4[0] == 127 && !boost::asio::ip::make_address(*upf_ip).is_loopback()) {
+        spdlog::error(
+            "smf: pfcp_advertised_ipv4 is {}, which the UPF at {} cannot reach; set it to "
+            "this SMF's address on N4",
+            smf_node_address(),
+            *upf_ip);
+    }
 
     const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(*upf_ip),
                                                       g_upf_pfcp_port);
@@ -646,7 +654,7 @@ void run_pfcp_lifecycle(const std::string& smf_instance_id,
         std::vector<std::uint8_t> ies;
         pfcp_core::encode_ie(ies,
                              static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
-                             pfcp_core::encode_node_id_ipv4(kSmfNodeIpv4));
+                             pfcp_core::encode_node_id_ipv4(g_pfcp_node_ipv4));
         pfcp_core::encode_ie(ies,
                              static_cast<std::uint16_t>(pfcp_core::IeType::RecoveryTimeStamp),
                              pfcp_core::encode_recovery_time_stamp(std::time(nullptr)));
@@ -1258,12 +1266,12 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
 
     pfcp_core::FSeid cp_f_seid;
     cp_f_seid.seid = cp_seid;
-    cp_f_seid.ipv4 = kSmfNodeIpv4;
+    cp_f_seid.ipv4 = g_pfcp_node_ipv4;
 
     std::vector<std::uint8_t> ies;
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
-                         pfcp_core::encode_node_id_ipv4(kSmfNodeIpv4));
+                         pfcp_core::encode_node_id_ipv4(g_pfcp_node_ipv4));
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::FSeid),
                          pfcp_core::encode_f_seid_ipv4(cp_f_seid));
@@ -3342,6 +3350,25 @@ int main() {
         "smf",
         nf_config::require<std::string>(config, "advertised_ipv4", "SMF_ADVERTISED_IPV4"),
         nrf_base_url);
+    // ADR-0859: the SMF's own N4 endpoint. Where it listens and what it tells the UPF are separate
+    // settings: behind a published port or on a host with several networks they differ.
+    const auto pfcp_bind_address =
+        nf_config::require<std::string>(config, "pfcp_bind_address", "SMF_PFCP_BIND_ADDRESS");
+    const auto pfcp_bind_port =
+        nf_config::require<std::uint16_t>(config, "pfcp_bind_port", "SMF_PFCP_BIND_PORT");
+    boost::system::error_code pfcp_bind_ec;
+    const auto pfcp_bind_ip = boost::asio::ip::make_address_v4(pfcp_bind_address, pfcp_bind_ec);
+    if (pfcp_bind_ec) {
+        nf_config::fatal("smf: pfcp_bind_address '" + pfcp_bind_address +
+                         "' is not an IPv4 address");
+    }
+    const auto pfcp_node = sbi_core::resolve_advertised_ipv4(
+        nf_config::require<std::string>(config, "pfcp_advertised_ipv4", "SMF_PFCP_ADVERTISED_IPV4"),
+        nrf_base_url);
+    if (!pfcp_node.has_value()) {
+        nf_config::fatal("smf: pfcp_advertised_ipv4: " + pfcp_node.error());
+    }
+    g_pfcp_node_ipv4 = *pfcp_node;
     const auto self_base_url =
         nf_config::require<std::string>(config, "self_base_url", "SMF_SELF_BASE_URL");
     // ADR-0320: UDR, for AF traffic-influence data. NEF has been writing TrafficInfluData to UDR
@@ -3382,7 +3409,8 @@ int main() {
     // itself must be constructed first regardless, since the handler needs to capture it by
     // reference (see PfcpPeer's own two-phase-construction comment for why this can't be a
     // constructor parameter).
-    smf::PfcpPeer pfcp_peer;
+    smf::PfcpPeer pfcp_peer(boost::asio::ip::udp::endpoint(pfcp_bind_ip, pfcp_bind_port));
+    spdlog::info("smf: PFCP Node ID and CP F-SEID address {}", smf_node_address());
 
     // SMF's own client identity + token source for calling PCF -- separate http2::Client/
     // OAuth2Client from run_nrf_lifecycle's (which runs on its own thread; this one is only ever
@@ -4170,7 +4198,7 @@ int main() {
         std::vector<std::uint8_t> resp_ies;
         pfcp_core::encode_ie(resp_ies,
                              static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
-                             pfcp_core::encode_node_id_ipv4(kSmfNodeIpv4));
+                             pfcp_core::encode_node_id_ipv4(g_pfcp_node_ipv4));
         pfcp_core::encode_ie(resp_ies,
                              static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
                              pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));

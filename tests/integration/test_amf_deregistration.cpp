@@ -142,8 +142,13 @@ struct RegisteredUe {
 // Identical to test_amf_ngap_handover.cpp's own register_ue, plus capturing the real 5G-GUTI this
 // test needs that one didn't. Duplicated rather than factored into a shared header, matching this
 // suite's own per-TU convention (see that file's own remarks on why).
-void register_ue(NgapTestGnb& gnb, std::uint32_t ran_ue_id, RegisteredUe& out) {
-    const auto registration = nf_test::build_registration_request(nf_test::kTestSupi);
+void register_ue(NgapTestGnb& gnb,
+                 std::uint32_t ran_ue_id,
+                 RegisteredUe& out,
+                 const std::vector<std::uint8_t>& ue_security_capability = {0xE0, 0xE0},
+                 std::uint8_t expected_algorithms = 0x22) {
+    const auto registration = nf_test::build_registration_request(
+        nf_test::kTestSupi, /*sms_requested=*/false, ue_security_capability);
     ASSERT_FALSE(registration.empty());
     gnb.send_raw(gnb.build_initial_ue_message(ran_ue_id, registration));
 
@@ -168,7 +173,17 @@ void register_ue(NgapTestGnb& gnb, std::uint32_t ran_ue_id, RegisteredUe& out) {
     ASSERT_EQ(smc_nas.nas_pdu[9], 0x5D) << "expected a SecurityModeCommand";
 
     out.amf_ue_id = challenge_nas.amf_ue_id;
-    out.keys = nf_test::derive_nas_keys(*challenge, nf_test::kTestSupi, kServingNetworkName);
+    // ADR-0864: the UE uses the algorithms the command selects (TS 24.501 9.11.3.34: ciphering in
+    // the high half octet, integrity in the low one).
+    ASSERT_GE(smc_nas.nas_pdu.size(), 11u);
+    ASSERT_EQ(smc_nas.nas_pdu[10], expected_algorithms);
+    out.keys = nf_test::derive_nas_keys(*challenge,
+                                        nf_test::kTestSupi,
+                                        kServingNetworkName,
+                                        smc_nas.nas_pdu[10] >> 4,
+                                        smc_nas.nas_pdu[10] & 0x0F);
+    ASSERT_TRUE(
+        nf_test::security_mode_command_is_valid(out.keys, smc_nas.nas_pdu, ue_security_capability));
     gnb.send_raw(gnb.build_uplink_nas_transport(
         challenge_nas.amf_ue_id,
         ran_ue_id,
@@ -870,7 +885,8 @@ TEST(PduSessionRelease, PcfRequestedReleaseReachesTheUeAndCompletes) {
 // COMPLETE leaves the UE registered under the new 5G-GUTI -- a deregistration with it succeeds.
 // The old UE context is never released, so the AMF must continue from the downlink COUNT the old
 // association reached (the PDU Session Establishment Accept used 2).
-TEST(AmfRegistrationUpdate, AMobilityRegistrationUpdateAfterARadioLinkFailureIsAccepted) {
+void mobility_registration_update_is_accepted(
+    const std::vector<std::uint8_t>& ue_security_capability, std::uint8_t expected_algorithms) {
     Lab lab;
     ASSERT_GT(lab.amf.pid(), 0);
     ASSERT_NO_FATAL_FAILURE(
@@ -882,7 +898,8 @@ TEST(AmfRegistrationUpdate, AMobilityRegistrationUpdateAfterARadioLinkFailureIsA
 
     constexpr std::uint32_t kRanUeId = 1;
     RegisteredUe ue;
-    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kRanUeId, ue));
+    ASSERT_NO_FATAL_FAILURE(
+        register_ue(gnb, kRanUeId, ue, ue_security_capability, expected_algorithms));
     // The initial Accept now carries the TAI list (the test gNB's TAI: PLMN 999/70, TAC 1) after
     // the 19 octets up to the end of the 5G-GUTI, so trigger a) no longer fires on every RRC
     // connection.
@@ -956,6 +973,55 @@ TEST(AmfRegistrationUpdate, AMobilityRegistrationUpdateAfterARadioLinkFailureIsA
         nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/4, dereg_dl.nas_pdu);
     ASSERT_TRUE(dereg_plain.has_value());
     EXPECT_EQ((*dereg_plain)[2], 0x46) << "expected a DeregistrationAccept";
+}
+
+TEST(AmfRegistrationUpdate, AMobilityRegistrationUpdateAfterARadioLinkFailureIsAccepted) {
+    mobility_registration_update_is_accepted({0xE0, 0xE0}, 0x22);
+}
+
+// ADR-0864: the same whole life of a UE that supports only the SNOW 3G algorithms besides the null
+// ones: SECURITY MODE COMMAND, registration, PDU session, and, from the stored security context,
+// the registration update with its ciphered container and the deregistration.
+TEST(AmfNasAlgorithms, AUeWithOnlyNea1AndNia1RegistersMovesAndDeregisters) {
+    mobility_registration_update_is_accepted({0xC0, 0xC0}, 0x11);
+}
+
+// Ciphering and integrity are chosen independently (TS 33.501 6.7.1.1).
+TEST(AmfNasAlgorithms, CipheringAndIntegrityAreSelectedIndependently) {
+    mobility_registration_update_is_accepted({0x40, 0x20}, 0x12);
+}
+
+// TS 24.501 V19.8.0 5.5.1.2.8: unacceptable UE security capabilities get a REGISTRATION REJECT. The
+// AMF never falls back to the null algorithms, which are not in the operator's lists.
+TEST(AmfNasAlgorithms, AUeWithNoAllowedAlgorithmIsRejected) {
+    Lab lab;
+    ASSERT_GT(lab.amf.pid(), 0);
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+
+    const std::vector<std::vector<std::uint8_t>> capabilities{
+        {0x80, 0x80},  // only the null algorithms
+        {0x10, 0x10},  // only ZUC, which this AMF does not have
+        {0xE0, 0x80},  // ciphering fits, integrity does not
+        {0x00, 0x00}}; // nothing
+    std::uint32_t ran_ue_id = 1;
+    for (const auto& capability : capabilities) {
+        SCOPED_TRACE(ran_ue_id);
+        gnb.send_raw(gnb.build_initial_ue_message(
+            ran_ue_id++,
+            nf_test::build_registration_request(nf_test::kTestSupi, false, capability)));
+        const auto pdu = gnb.receive_raw();
+        ASSERT_FALSE(pdu.empty()) << "no answer";
+        NgapTestGnb::DownlinkNas dl;
+        ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(pdu, dl));
+        EXPECT_EQ(dl.nas_pdu, (std::vector<std::uint8_t>{0x7e, 0x00, 0x44, 0x6F}));
+    }
+
+    RegisteredUe ue; // and the association still serves other UEs
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, ran_ue_id, ue));
 }
 
 // ADR-0754, TS 24.501 V19.8.0 5.5.1.3.5: a registration update the AMF cannot tie to a security

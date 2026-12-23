@@ -14,8 +14,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -159,6 +163,13 @@ public:
     std::atomic<bool> reachable{true};
     std::atomic<bool> centre_accepts{true};
     std::atomic<bool> balance_up{true};
+    std::atomic<int> balance_answers_to_lose{0}; // done, but answered with a 500
+    std::atomic<std::chrono::milliseconds> balance_delay{0ms};
+    // `event` happens when an SMS is accepted and not acknowledged. Waits for a running one to end.
+    void at_the_centre(std::function<void()> event) {
+        const std::lock_guard lock(event_mutex_);
+        while_at_the_centre_ = std::move(event);
+    }
     std::atomic<double> credit{1.0};
     std::atomic<int> centre_messages{0};
     std::atomic<int> reservations{0};
@@ -187,14 +198,22 @@ private:
         server_.add_route("GET", catalog + "/productOffering", ok(json::array({offering})));
         server_.add_route("GET", catalog + "/productOfferingPrice", ok(json::array({price})));
         server_.add_route("GET", catalog + "/productOfferingPrice/{id}", ok(price));
-        server_.add_route("GET", prepay + "/bucket", ok(json::array()));
+        server_.add_route("GET", prepay + "/bucket", [this](const http2::Request&) {
+            return http2::Response::json(balance_up ? 200 : 500, "[]");
+        });
         server_.add_route("POST", prepay + "/reserveBalance", [this](const http2::Request& req) {
             if (!balance_up) {
                 return http2::Response::json(500, "{}");
             }
             auto body = json::parse(req.body);
             const double amount = body.at("amount").at("amount").get<double>();
+            if (amount > 0) {
+                std::this_thread::sleep_for(balance_delay.load());
+            }
             const std::lock_guard<std::mutex> lock(mutex_);
+            if (const auto first = answered_.find(key_of(req)); first != answered_.end()) {
+                return first->second;
+            }
             const bool covered = amount <= credit - spent_ - held_ + 1e-9;
             if (covered) {
                 held_ += amount;
@@ -202,20 +221,49 @@ private:
             }
             body["id"] = "r";
             body["status"] = covered ? "completed" : "failed";
-            return http2::Response::json(201, body.dump());
+            return answer(req, body);
         });
         server_.add_route("POST", prepay + "/adjustBalance", [this](const http2::Request& req) {
+            if (!balance_up) {
+                return http2::Response::json(500, "{}");
+            }
             auto body = json::parse(req.body);
             const std::lock_guard<std::mutex> lock(mutex_);
+            if (const auto first = answered_.find(key_of(req)); first != answered_.end()) {
+                return first->second;
+            }
             spent_ -= body.at("amount").at("amount").get<double>();
             body["id"] = "a";
             body["status"] = "completed";
-            return http2::Response::json(201, body.dump());
+            return answer(req, body);
         });
     }
 
+    static std::string key_of(const http2::Request& req) {
+        const auto it = req.headers.find("idempotency-key");
+        return it == req.headers.end() ? "none" : it->second;
+    }
+    // As the balance management: a repeated request gets the first answer. Holds mutex_.
+    http2::Response answer(const http2::Request& req, const json& body) {
+        auto resp = http2::Response::json(201, body.dump());
+        if (key_of(req) != "none") {
+            answered_.emplace(key_of(req), resp);
+            if (balance_answers_to_lose > 0) {
+                --balance_answers_to_lose;
+                return http2::Response::json(500, "{}");
+            }
+        }
+        return resp;
+    }
+
     http2::Response service_centre(const http2::Request& req) {
-        ++centre_messages;
+        {
+            const std::lock_guard lock(event_mutex_);
+            if (while_at_the_centre_) {
+                while_at_the_centre_();
+            }
+        }
+        ++centre_messages; // after the event, so that who sees the message sees the event done
         const auto cp = sms_core::decode_cp(binary_part(req).value_or(Bytes{}));
         if (!centre_accepts || !cp) {
             return http2::problem_response(403, "Forbidden", "test", "SERVICE_CENTRE_CONGESTION");
@@ -236,8 +284,11 @@ private:
         return resp;
     }
 
+    std::mutex event_mutex_;
+    std::function<void()> while_at_the_centre_;
     std::mutex mutex_;
     std::vector<Bytes> downlink_;
+    std::map<std::string, http2::Response> answered_;
     double held_ = 0.0;
     double spent_ = 0.0;
     boost::asio::io_context ioc_;
@@ -258,21 +309,18 @@ protected:
         cfg["mo_sms"]["iwmsc"] = json{{"enabled", true}, {"base_url", peers.base()}};
         cfg["sms_charging"]["mode"] = mode;
         cfg["sms_charging"]["continue_on_chf_failure"] = continue_on_chf_failure;
-        const std::string path = std::string(::testing::TempDir()) + "sms_charging.json";
-        std::ofstream(path) << cfg.dump(2);
+        cfg["sms_charging"]["timeout_ms"] = 1500;
+        cfg["sms_charging"]["retry_interval_ms"] = 300;
+        cfg["sms_charging"]["retry_later_ms"] = 1000;
+        std::filesystem::remove_all(spool);
+        cfg["sms_charging"]["spool_dir"] = spool;
+        std::ofstream(smsf_config) << cfg.dump(2);
         nrf_.emplace(NRF_PATH);
         nf_test::wait_tcp_listening(7777);
         // The NRF issues namf-* tokens only while an AMF is registered.
         nf_test::register_test_nf("00000000-0000-4000-8000-000000000848", "AMF");
-        ::setenv("CHF_PRODUCT_CATALOG_BASE", peers.base().c_str(), 1);
-        ::setenv("CHF_BALANCE_MANAGEMENT_BASE", peers.base().c_str(), 1);
-        chf_.emplace(CHF_PATH);
-        ::unsetenv("CHF_PRODUCT_CATALOG_BASE");
-        ::unsetenv("CHF_BALANCE_MANAGEMENT_BASE");
-        ::setenv("SMSF_CONFIG_FILE", path.c_str(), 1);
-        smsf_.emplace(SMSF_PATH);
-        ::unsetenv("SMSF_CONFIG_FILE");
-        nf_test::wait_tcp_listening(7793);
+        start_chf();
+        start_smsf();
         nf_test::attach_test_tokens(client);
         ASSERT_TRUE(nf_test::wait_until_ready(
             [this] {
@@ -295,17 +343,75 @@ protected:
             },
             20s))
             << "chf never became reachable";
-        // Both have their NRF token once an SMS is reserved for; that SMS is not counted.
+        // Both have their NRF token once an SMS is reserved for; that SMS is not counted, so it
+        // must be paid first: the hold is given back before the debit, and PEC does both after the
+        // reply.
         ASSERT_TRUE(nf_test::wait_until_ready(
             [this] {
                 const auto before = peers.reservations.load();
+                const auto spent_before = peers.spent();
                 submit();
-                return peers.reservations.load() > before && settled();
+                return peers.reservations.load() > before &&
+                       nf_test::wait_until_ready(
+                           [&] {
+                               const auto sms = peers.reservations.load() - before;
+                               return std::abs(peers.spent() - spent_before - sms * kOneSms) <
+                                          1e-6 &&
+                                      std::abs(peers.held()) < 1e-6;
+                           },
+                           10s);
             },
             30s))
             << "the SMSF never charged";
         spent_at_start = peers.spent();
         messages_at_start = peers.centre_messages;
+    }
+    void start_chf() {
+        ::setenv("CHF_PRODUCT_CATALOG_BASE", peers.base().c_str(), 1);
+        ::setenv("CHF_BALANCE_MANAGEMENT_BASE", peers.base().c_str(), 1);
+        ::setenv("CHF_SETTLEMENT_RETRY_SECONDS", "1", 1);
+        ::setenv("CHF_SMS_SESSION_TIMEOUT_SECONDS", session_timeout.c_str(), 1);
+        chf_.emplace(CHF_PATH);
+        ::unsetenv("CHF_PRODUCT_CATALOG_BASE");
+        ::unsetenv("CHF_BALANCE_MANAGEMENT_BASE");
+        ::unsetenv("CHF_SETTLEMENT_RETRY_SECONDS");
+        ::unsetenv("CHF_SMS_SESSION_TIMEOUT_SECONDS");
+    }
+    void start_smsf() {
+        ::setenv("SMSF_CONFIG_FILE", smsf_config.c_str(), 1);
+        smsf_.emplace(SMSF_PATH);
+        ::unsetenv("SMSF_CONFIG_FILE");
+        nf_test::wait_tcp_listening(7793);
+    }
+    // As a crash: SIGKILL.
+    static void crash(std::optional<nf_test::SpawnedProcess>& nf) {
+        ::kill(nf->pid(), SIGKILL);
+        nf->wait_for_exit();
+    }
+    // An SMS that is under way when `event` happens; nobody waits for its RP reply.
+    void submit_and(std::function<void()> event) {
+        peers.at_the_centre(std::move(event));
+        std::string type;
+        auto body = multipart_sms(
+            json{{"smsRecordId", "r"}}, sms_data(sms_core::RpMti::DataMsToNetwork), type);
+        const auto before = peers.centre_messages.load();
+        client.send(request("POST", std::string(kSmsf) + kSupi + "/sendsms", type, body));
+        ASSERT_TRUE(
+            nf_test::wait_until_ready([&] { return peers.centre_messages.load() > before; }, 10s));
+    }
+    // The money does not move any more once it is where it should be.
+    bool stays(double amount) {
+        std::this_thread::sleep_for(2500ms);
+        return std::abs(peers.spent() - spent_at_start - amount) < 1e-6 &&
+               std::abs(peers.held()) < 1e-6;
+    }
+    std::size_t spooled() const {
+        std::size_t count = 0;
+        std::error_code none; // no directory: nothing in it
+        for (const auto& file : std::filesystem::directory_iterator(spool, none)) {
+            count += file.path().extension() == ".json" ? 1 : 0;
+        }
+        return count;
     }
     static http2::ClientRequest request(const std::string& method,
                                         const std::string& url,
@@ -384,8 +490,9 @@ protected:
     http2::Client client{tls_of("hello-nf")};
     double spent_at_start = 0.0;
     int messages_at_start = 0;
-
-private:
+    std::string session_timeout = "3600";
+    const std::string spool = std::string(::testing::TempDir()) + "sms_charging_spool";
+    const std::string smsf_config = std::string(::testing::TempDir()) + "sms_charging.json";
     std::optional<nf_test::SpawnedProcess> nrf_, chf_, smsf_;
 };
 
@@ -536,4 +643,103 @@ TEST(OneTimeEvent, KindAndUnits) {
     ASSERT_TRUE(chf::add_single_sms_usage(failed, 5, chf::SmsPhase::Termination));
     EXPECT_EQ(failed.multipleUnitUsage->front().ratingGroup, 5);
     EXPECT_EQ(chf::event_service_units(failed.multipleUnitUsage->front()), 0);
+}
+
+// ADR-0862, the failures around an SMS. Each ends with nothing held and the right amount paid once.
+
+// The CHF reserved, but its answer came too late: the sender got an error, so nothing is paid.
+TEST_F(SmsCharging, ALostInitialAnswerLeavesNothingHeld) {
+    ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    const auto reservations = peers.reservations.load();
+    peers.balance_delay = 2500ms; // the SMSF waits 1.5 s
+    const auto reply = submit();
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(reply->mti, sms_core::RpMti::ErrorNetworkToMs);
+    peers.balance_delay = 0ms;
+    // Counted, not looked at: the CHF gives the hold back within milliseconds.
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return peers.reservations.load() > reservations; }, 5s))
+        << "the CHF never held anything: the test shows nothing";
+    EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
+    EXPECT_TRUE(stays(0.0));
+    EXPECT_EQ(spooled(), 0u);
+}
+
+// The CHF dies while the SMS is delivered, then the SMSF too. Both come back: the SMS is paid once.
+TEST_F(SmsCharging, AnOutcomeSurvivesTheDeathOfTheChfAndTheSmsf) {
+    ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    ASSERT_NO_FATAL_FAILURE(submit_and([this] { crash(chf_); }));
+    std::this_thread::sleep_for(2500ms); // past all quick attempts
+    EXPECT_NEAR(peers.held(), kOneSms, 1e-6);
+    EXPECT_EQ(spooled(), 1u);
+    crash(smsf_);
+    peers.at_the_centre(nullptr);
+    start_chf();
+    start_smsf();
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [this] { return std::abs(peers.spent() - spent_at_start - kOneSms) < 1e-6; }, 20s))
+        << peers.spent();
+    EXPECT_TRUE(stays(kOneSms));
+    EXPECT_EQ(spooled(), 0u);
+}
+
+// The SMSF dies with the SMS on its way: it does not know the outcome, so the SMS is not paid.
+TEST_F(SmsCharging, AnSmsfThatDiesBeforeTheOutcomeGivesTheMoneyBack) {
+    ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    ASSERT_NO_FATAL_FAILURE(submit_and([this] { crash(smsf_); }));
+    EXPECT_NEAR(peers.held(), kOneSms, 1e-6);
+    peers.at_the_centre(nullptr);
+    start_smsf();
+    EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
+    EXPECT_TRUE(stays(0.0));
+}
+
+// The same, and the SMSF never comes back: the CHF ends the session by itself.
+TEST_F(SmsCharging, TheChfEndsAnSmsSessionWithoutAnOutcome) {
+    session_timeout = "4";
+    ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    ASSERT_NO_FATAL_FAILURE(submit_and([this] { crash(smsf_); }));
+    EXPECT_NEAR(peers.held(), kOneSms, 1e-6);
+    EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
+}
+
+// The balance system is away when the outcome comes, and the CHF dies with the settlement open.
+TEST_F(SmsCharging, ASettlementSurvivesABalanceOutageAndTheDeathOfTheChf) {
+    ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    ASSERT_NO_FATAL_FAILURE(submit_and([this] { peers.balance_up = false; }));
+    std::this_thread::sleep_for(1500ms);
+    EXPECT_NEAR(peers.held(), kOneSms, 1e-6);
+    crash(chf_);
+    peers.balance_up = true;
+    start_chf();
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [this] { return std::abs(peers.spent() - spent_at_start - kOneSms) < 1e-6; }, 20s))
+        << peers.spent();
+    EXPECT_TRUE(stays(kOneSms));
+}
+
+// The balance did it, but its answers were lost: repeated, and paid once.
+TEST_F(SmsCharging, LostAnswersOfTheBalanceDoNotChargeTwice) {
+    ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    // Of the unreserve, then of the debit; the reservation is through by then.
+    peers.at_the_centre([this] { peers.balance_answers_to_lose = 2; });
+    ASSERT_TRUE(submit());
+    EXPECT_TRUE(
+        nf_test::wait_until_ready([this] { return peers.balance_answers_to_lose == 0; }, 10s));
+    EXPECT_TRUE(spent_becomes(kOneSms)) << peers.spent();
+    EXPECT_TRUE(stays(kOneSms));
+}
+
+// The balance reserved, but its answer was lost: the SMS is refused, and nothing stays held.
+TEST_F(SmsCharging, ALostAnswerToTheReservationLeavesNothingHeld) {
+    ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    const auto reservations = peers.reservations.load();
+    peers.balance_answers_to_lose = 1;
+    const auto reply = submit();
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(reply->mti, sms_core::RpMti::ErrorNetworkToMs);
+    EXPECT_GT(peers.reservations.load(), reservations)
+        << "nothing was held: the test shows nothing";
+    EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
+    EXPECT_TRUE(stays(0.0));
 }

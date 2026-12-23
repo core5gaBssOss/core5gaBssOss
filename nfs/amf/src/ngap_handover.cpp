@@ -1188,8 +1188,8 @@ void handle_handover_notify(ngap_core::SctpSocket& target_assoc,
     entry.socket = &target_assoc;
     entry.amf_ue_id = static_cast<std::uint32_t>(amf_ue_id_value);
     entry.ran_ue_id = static_cast<std::uint32_t>(new_ran_ue_id_value);
-    entry.knas_int = aka_crypto::derive_knas_int(ctx->kamf, aka_crypto::kNia2AlgorithmIdentity);
-    entry.knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, aka_crypto::kNea2AlgorithmIdentity);
+    entry.knas_int = aka_crypto::derive_knas_int(ctx->kamf, ctx->nas_algorithms.integrity);
+    entry.knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, ctx->nas_algorithms.ciphering);
     entry.next_downlink_count = ctx->downlink_count;
     ue_ngap_registry.register_ue(ctx->supi, entry);
     spdlog::info(

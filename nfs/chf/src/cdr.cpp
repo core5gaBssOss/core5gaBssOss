@@ -15,6 +15,7 @@
 
 #include "cdr_asn1.hpp"
 #include "cdr_event_producer.hpp"
+#include "cdr_journal.hpp"
 
 namespace chf {
 
@@ -132,6 +133,15 @@ CdrWriter::CdrWriter(const DorisOptions& options) {
     if (!direct_insert_) {
         return;
     }
+    if (!options.journal_dir.empty()) {
+        try {
+            journal_ = std::make_unique<CdrJournal>(options.journal_dir);
+        } catch (const std::exception& e) {
+            // Not running without the durability that was asked for.
+            spdlog::error("chf: CDR journal: {} -- CDR generation disabled", e.what());
+            return;
+        }
+    }
     const std::lock_guard<std::mutex> conn_lock(conn_mutex_);
     enabled_ = ensure_connected_locked();
     if (!enabled_) {
@@ -152,6 +162,12 @@ CdrWriter::CdrWriter(const DorisOptions& options) {
                  std::chrono::steady_clock::now() - last_flush_ >= flush_interval_)) {
                 lock.unlock(); // ADR-0672: flush_pending takes the locks it needs
                 flush_pending();
+                lock.lock();
+            }
+            if (journal_ && !stopping_) {
+                lock.unlock();
+                journal_->sync();
+                replay_journal();
                 lock.lock();
             }
         }
@@ -240,7 +256,12 @@ CdrWriter::~CdrWriter() {
         spdlog::info("chf: flushed {} buffered CDR(s) on shutdown", flushed);
     }
     if (!pending_.empty()) {
-        spdlog::error("chf: Doris is away at shutdown -- {} CDR(s) lost", pending_.size());
+        if (journal_) {
+            spdlog::warn("chf: Doris is away at shutdown -- {} CDR(s) stay in the journal",
+                         pending_.size());
+        } else {
+            spdlog::error("chf: Doris is away at shutdown -- {} CDR(s) lost", pending_.size());
+        }
     }
     if (conn_ != nullptr) {
         mysql_close(conn_);
@@ -348,15 +369,22 @@ void CdrWriter::write(const CdrRecord& record) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (pending_.size() >= max_held_rows_) { // only while Doris is away
+            const auto segment = pending_.front().segment;
             pending_.pop_front();
-            if (dropped_++ % 10000 == 0) {
+            if (segment != 0) {
+                journal_->left_on_disk(segment); // ADR-0861: sent from there later
+            } else if (dropped_++ % 10000 == 0) {
                 spdlog::error("chf: Doris is away and the CDR buffer is full ({} rows) -- {} "
                               "CDR(s) lost so far, oldest first",
                               max_held_rows_,
                               dropped_);
             }
         }
-        pending_.push_back(values_tuple.str());
+        Row row{values_tuple.str()};
+        if (journal_) {
+            row.segment = journal_->append(row.values);
+        }
+        pending_.push_back(std::move(row));
         const auto size = pending_.size();
         const auto batch = static_cast<std::size_t>(batch_size_);
         wake = size >= batch || std::chrono::steady_clock::now() - last_flush_ >= flush_interval_;
@@ -384,7 +412,7 @@ std::size_t CdrWriter::flush(bool now) {
 std::size_t CdrWriter::flush_pending(bool now) {
     std::size_t stored = 0;
     for (;;) {
-        std::vector<std::string> rows;
+        std::vector<Row> rows;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             last_flush_ = std::chrono::steady_clock::now();
@@ -410,7 +438,8 @@ std::size_t CdrWriter::flush_pending(bool now) {
                 }
                 holding_ = false;
                 refusals_ = 0;
-            } else if (outcome == Insert::Refused && ++refusals_ >= kMaxRefusals) {
+            } else if (outcome == Insert::Partial ||
+                       (outcome == Insert::Refused && ++refusals_ >= kMaxRefusals)) {
                 one_by_one = true;
                 refusals_ = 0;
             } else {
@@ -429,15 +458,23 @@ std::size_t CdrWriter::flush_pending(bool now) {
                                 std::make_move_iterator(rows.end()));
             }
         }
+        bool lost_connection = false;
         if (one_by_one) {
-            // Doris answers but keeps refusing this batch: one bad row must not cost the others.
-            for (auto& row : rows) {
-                const std::vector<std::string> single{std::move(row)};
-                if (insert_rows(single) == Insert::Stored) {
-                    ++stored;
-                } else {
-                    spdlog::error("chf: CDR row refused by Doris, lost: {}", single.front());
-                }
+            // One bad row must not cost the others.
+            std::size_t at = 0;
+            if (!insert_one_by_one(rows, at, stored)) {
+                lost_connection = true;
+                const std::lock_guard<std::mutex> lock(mutex_);
+                holding_ = true;
+                next_try_ = std::chrono::steady_clock::now() + kRetryInterval;
+                pending_.insert(
+                    pending_.begin(),
+                    std::make_move_iterator(rows.begin() + static_cast<std::ptrdiff_t>(at)),
+                    std::make_move_iterator(rows.end()));
+            }
+        } else if (outcome == Insert::Stored && journal_) {
+            for (const auto& row : rows) {
+                journal_->done(row.segment);
             }
         }
         {
@@ -445,20 +482,92 @@ std::size_t CdrWriter::flush_pending(bool now) {
             --in_flight_;
         }
         drained_cv_.notify_all();
-        if (outcome != Insert::Stored && !one_by_one) {
+        if (lost_connection || (outcome != Insert::Stored && !one_by_one)) {
             return stored;
         }
     }
 }
 
-CdrWriter::Insert CdrWriter::insert_rows(const std::vector<std::string>& rows) {
+bool CdrWriter::insert_one_by_one(const std::vector<Row>& rows,
+                                  std::size_t& at,
+                                  std::size_t& stored) {
+    for (; at < rows.size(); ++at) {
+        const auto outcome = insert_rows({rows[at]});
+        if (outcome == Insert::NoConnection) {
+            return false;
+        }
+        if (outcome == Insert::Stored) {
+            ++stored;
+        } else {
+            refuse(rows[at].values);
+        }
+        if (journal_) {
+            journal_->done(rows[at].segment);
+        }
+    }
+    return true;
+}
+
+void CdrWriter::refuse(const std::string& row) {
+    if (journal_ && journal_->refuse(row)) {
+        spdlog::error("chf: CDR row refused by Doris, kept in the journal's refused.sql");
+    } else {
+        spdlog::error("chf: CDR row refused by Doris, lost: {}", row);
+    }
+}
+
+bool CdrWriter::stopping() {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return stopping_;
+}
+
+void CdrWriter::replay_journal() {
+    for (;;) {
+        {
+            // Live rows first: they are what fills the memory.
+            const std::lock_guard<std::mutex> lock(mutex_);
+            if (stopping_ || holding_ || pending_.size() >= static_cast<std::size_t>(batch_size_)) {
+                return;
+            }
+        }
+        const auto segment = journal_->next_to_replay();
+        if (!segment.has_value()) {
+            return;
+        }
+        std::size_t stored = 0;
+        for (std::size_t from = 0; from < segment->rows.size(); from += kRowsPerInsert) {
+            std::vector<Row> rows;
+            for (auto i = from; i < std::min(from + kRowsPerInsert, segment->rows.size()); ++i) {
+                rows.push_back(Row{segment->rows[i]});
+            }
+            const auto outcome = insert_rows(rows);
+            if (outcome == Insert::Stored) {
+                stored += rows.size();
+                replay_refusals_ = 0;
+                continue;
+            }
+            std::size_t at = 0;
+            const bool singly = outcome == Insert::Partial ||
+                                (outcome == Insert::Refused && ++replay_refusals_ >= kMaxRefusals);
+            // Otherwise the whole segment is sent again later, which is safe.
+            if (!singly || stopping() || !insert_one_by_one(rows, at, stored)) {
+                return;
+            }
+            replay_refusals_ = 0;
+        }
+        journal_->replayed(segment->id);
+        spdlog::info("chf: {} CDR(s) from the journal are in Doris", stored);
+    }
+}
+
+CdrWriter::Insert CdrWriter::insert_rows(const std::vector<Row>& rows) {
     std::ostringstream batch;
     batch << kCdrInsertPrefix;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         if (i != 0) {
             batch << ',';
         }
-        batch << rows[i];
+        batch << rows[i].values;
     }
     const auto query = batch.str();
     std::lock_guard<std::mutex> conn_lock(conn_mutex_);
@@ -473,12 +582,11 @@ CdrWriter::Insert CdrWriter::insert_rows(const std::vector<std::string>& rows) {
         loaded != static_cast<my_ulonglong>(rows.size())) {
         // ADR-0672: Doris answered OK but loaded fewer rows than sent (e.g. no partition yet
         // for the record's date on a freshly created table, outside strict mode). Silent
-        // before; those CDRs are not in the store.
-        spdlog::error("chf: batched CDR write sent {} rows but Doris loaded {} -- {} CDR(s) "
-                      "missing from the store",
+        // before; those CDRs are not in the store. ADR-0861: each is sent again by itself.
+        spdlog::error("chf: batched CDR write sent {} rows but Doris loaded {}",
                       rows.size(),
-                      loaded,
-                      rows.size() - static_cast<std::size_t>(loaded));
+                      static_cast<std::int64_t>(loaded));
+        return Insert::Partial;
     }
     return Insert::Stored;
 }
@@ -635,7 +743,8 @@ CdrWriter::find_gaps(const std::vector<std::string>& charging_data_refs) {
     flush();
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (holding_) { // ADR-0829: rows held for Doris would be reported as missing
+        // ADR-0829, ADR-0861: rows Doris does not have yet would be reported as missing.
+        if (holding_ || (journal_ && journal_->has_rows_only_on_disk())) {
             return std::nullopt;
         }
     }

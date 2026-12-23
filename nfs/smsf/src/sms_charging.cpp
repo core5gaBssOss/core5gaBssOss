@@ -7,6 +7,12 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <sys/file.h>
+#include <unistd.h>
 #include <utility>
 
 #include "TS26510_CommonData_grp.hpp" // ChargingDataRequest (TS32291_Nchf_ConvergedCharging.yaml)
@@ -18,6 +24,21 @@ using nlohmann::json;
 namespace {
 
 constexpr const char* kChargingData = "/nchf-convergedcharging/v3/chargingdata";
+
+// The sMSresult of an SMS whose outcome is not known: TS 24.011 table 8.4 #41, Temporary failure.
+constexpr std::uint8_t kOutcomeUnknown = 41;
+
+// ".../chargingdata/<ref>" of a 201, at the CHF this SMSF uses.
+std::optional<std::string> resource_of(const sbi_core::http2::ClientResponse& resp,
+                                       const std::string& chf_base_url) {
+    const auto location = resp.headers.find("location");
+    const auto slash =
+        location == resp.headers.end() ? std::string::npos : location->second.rfind('/');
+    if (slash == std::string::npos || slash + 1 == location->second.size()) {
+        return std::nullopt;
+    }
+    return chf_base_url + kChargingData + location->second.substr(slash);
+}
 
 // The digits of an RP address: TON/NPI octet, then semi-octets, 0xF as filler.
 std::string rp_address_digits(const sms_core::Bytes& address) {
@@ -143,6 +164,26 @@ SmsCharging::SmsCharging(ChargingPolicy policy,
     : policy_(std::move(policy)), smsf_instance_id_(std::move(smsf_instance_id)),
       plmn_id_(std::move(plmn_id)), client_(std::move(tls)) {
     client_.set_timeouts(policy_.timeout, policy_.timeout);
+    if (!policy_.spool_dir.empty()) {
+        // The entries name subscribers: for the owner only.
+        std::filesystem::create_directories(policy_.spool_dir);
+        std::filesystem::permissions(policy_.spool_dir, std::filesystem::perms::owner_all);
+        spool_lock_ =
+            ::open((policy_.spool_dir + "/lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        if (spool_lock_ < 0 || ::flock(spool_lock_, LOCK_EX | LOCK_NB) != 0) {
+            if (spool_lock_ >= 0) {
+                ::close(spool_lock_);
+            }
+            throw std::runtime_error(policy_.spool_dir +
+                                     " cannot be written or is used by another SMSF");
+        }
+        const std::lock_guard<std::mutex> lock(mutex_);
+        load_spool_locked();
+        if (!queue_.empty()) {
+            spdlog::warn("smsf: {} SMS from before this start are not settled at the CHF yet",
+                         queue_.size());
+        }
+    }
     for (std::size_t i = 0; i < std::max<std::size_t>(1, policy_.workers); ++i) {
         workers_.emplace_back([this] { run(); });
     }
@@ -156,6 +197,85 @@ SmsCharging::~SmsCharging() {
     cv_.notify_all();
     for (auto& worker : workers_) {
         worker.join();
+    }
+    if (spool_lock_ >= 0) {
+        ::close(spool_lock_);
+    }
+}
+
+void SmsCharging::save(const Entry& entry) {
+    if (policy_.spool_dir.empty()) {
+        return;
+    }
+    const auto name = policy_.spool_dir + "/" + entry.id;
+    {
+        std::ofstream out(name + ".tmp", std::ios::trunc);
+        out << json{{"state", static_cast<int>(entry.state)},
+                    {"url", entry.url},
+                    {"body", entry.body},
+                    {"idempotencyKey", entry.idempotency_key},
+                    {"supi", entry.supi},
+                    {"releaseBody", entry.release_body},
+                    {"releaseKey", entry.release_key}}
+                   .dump();
+        out.flush();
+        if (!out) {
+            spdlog::error(
+                "smsf: the charging of an SMS of {} is not in {}: a restart would lose it",
+                entry.supi,
+                policy_.spool_dir);
+            return;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(name + ".tmp", name + ".json", ec); // whole or not at all
+    if (ec) {
+        spdlog::error("smsf: {}: {}", name, ec.message());
+    }
+}
+
+void SmsCharging::drop(const std::string& id) {
+    if (!policy_.spool_dir.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(policy_.spool_dir + "/" + id + ".json", ec);
+    }
+    const std::lock_guard<std::mutex> lock(mutex_);
+    known_.erase(id);
+}
+
+void SmsCharging::load_spool_locked() {
+    more_in_spool_ = false;
+    std::error_code ec;
+    for (const auto& file : std::filesystem::directory_iterator(policy_.spool_dir, ec)) {
+        const auto id = file.path().stem().string();
+        if (file.path().extension() != ".json" || known_.contains(id)) {
+            continue;
+        }
+        if (queue_.size() >= policy_.max_queued) {
+            more_in_spool_ = true;
+            return;
+        }
+        std::ifstream in(file.path());
+        const auto j = json::parse(in, nullptr, false);
+        if (!j.is_object()) {
+            spdlog::error("smsf: unreadable charging entry {}", file.path().string());
+            std::filesystem::rename(file.path(), file.path().string() + ".damaged", ec);
+            continue;
+        }
+        Entry entry;
+        entry.id = id;
+        entry.state = static_cast<Entry::State>(j.value("state", 2));
+        entry.url = j.value("url", "");
+        entry.body = j.value("body", "");
+        entry.idempotency_key = j.value("idempotencyKey", "");
+        entry.supi = j.value("supi", "");
+        entry.release_body = j.value("releaseBody", "");
+        entry.release_key = j.value("releaseKey", "");
+        if (entry.state == Entry::State::Held) {
+            entry.state = Entry::State::Outcome; // it will not be seen any more
+        }
+        known_.insert(id);
+        queue_.emplace(Clock::now(), std::move(entry));
     }
 }
 
@@ -211,30 +331,56 @@ tl::expected<ChargingTicket, ChargingRefusal> SmsCharging::authorize(const Charg
         }
         return tl::unexpected(ChargingRefusal::ChfFailure);
     };
-    std::string body;
+    const bool ecur = policy_.mode == ChargingMode::Ecur;
+    Entry entry;
+    entry.id = sbi_core::generate_uuid_v4();
+    entry.state = Entry::State::Asking;
+    entry.url = policy_.chf_base_url + kChargingData;
+    entry.idempotency_key = entry.id;
+    entry.supi = sms.supi;
     try {
-        body = request_body(sms, 1, std::nullopt).dump();
+        entry.body = request_body(sms, 1, std::nullopt).dump();
+        if (ecur) {
+            entry.release_body = request_body(sms, 2, kOutcomeUnknown).dump();
+            entry.release_key = sbi_core::generate_uuid_v4();
+        }
     } catch (const json::exception& e) {
         return unavailable(std::string("charging request: ") + e.what());
     }
-    const auto resp =
-        post(policy_.chf_base_url + kChargingData, body, sbi_core::generate_uuid_v4());
+    if (ecur) {
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            known_.insert(entry.id);
+        }
+        save(entry);
+    }
+    const auto resp = post(entry.url, entry.body, entry.idempotency_key);
+    // Without a verdict the CHF may hold the money all the same: asked again, then given back.
+    const bool no_verdict = !resp || resp->status >= 500;
+    if (ecur && no_verdict) {
+        enqueue(std::move(entry), policy_.retry_interval);
+    } else if (ecur && resp->status != 201) {
+        drop(entry.id);
+    }
     if (!resp) {
         return unavailable(resp.error());
     }
     if (resp->status == 201) {
-        if (policy_.mode == ChargingMode::Iec) {
+        if (!ecur) {
             return ChargingTicket{};
         }
-        const auto location = resp->headers.find("location");
-        const auto slash =
-            location == resp->headers.end() ? std::string::npos : location->second.rfind('/');
-        if (slash == std::string::npos || slash + 1 == location->second.size()) {
+        const auto resource = resource_of(*resp, policy_.chf_base_url);
+        if (!resource) {
+            drop(entry.id);
             return unavailable("201 without a Location");
         }
-        return ChargingTicket{.sms = sms,
-                              .resource = policy_.chf_base_url + kChargingData +
-                                          location->second.substr(slash)};
+        entry.state = Entry::State::Held;
+        entry.url = *resource + "/release";
+        entry.body = entry.release_body;
+        entry.idempotency_key = entry.release_key;
+        save(entry);
+        return ChargingTicket{
+            .sms = sms, .resource = *resource, .id = entry.id, .release_key = entry.release_key};
     }
     if (resp->status == 403) {
         const auto problem = json::parse(resp->body, nullptr, false);
@@ -254,69 +400,132 @@ void SmsCharging::report(ChargingTicket ticket, std::optional<std::uint8_t> fail
     if (!ticket.sms) {
         return;
     }
-    Report report;
+    Entry entry;
+    entry.id = ticket.id.empty() ? sbi_core::generate_uuid_v4() : ticket.id;
     try {
-        report.body = request_body(*ticket.sms, ticket.resource.empty() ? 1 : 2, failure).dump();
+        entry.body = request_body(*ticket.sms, ticket.resource.empty() ? 1 : 2, failure).dump();
     } catch (const json::exception& e) {
         spdlog::error("smsf: SMS outcome of {} not charged: {}", ticket.sms->supi, e.what());
         return;
     }
-    report.url = ticket.resource.empty() ? policy_.chf_base_url + kChargingData
-                                         : ticket.resource + "/release";
-    report.idempotency_key = sbi_core::generate_uuid_v4();
-    report.supi = ticket.sms->supi;
+    entry.url = ticket.resource.empty() ? policy_.chf_base_url + kChargingData
+                                        : ticket.resource + "/release";
+    // The key it would be ended with after a restart: the CHF takes one of the two.
+    entry.idempotency_key =
+        ticket.release_key.empty() ? sbi_core::generate_uuid_v4() : ticket.release_key;
+    entry.supi = ticket.sms->supi;
     {
         const std::lock_guard<std::mutex> lock(mutex_);
-        if (queue_.size() >= policy_.max_queued) {
-            spdlog::error("smsf: SMS outcome of {} not charged: {} reports already wait for the "
-                          "CHF ({})",
-                          report.supi,
-                          queue_.size(),
-                          report.url);
+        known_.insert(entry.id);
+    }
+    save(entry);
+    enqueue(std::move(entry), std::chrono::milliseconds(0));
+}
+
+void SmsCharging::enqueue(Entry entry, std::chrono::milliseconds delay) {
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        // One that was sent already had its place.
+        if (entry.attempts == 0 && queue_.size() >= policy_.max_queued) {
+            known_.erase(entry.id);
+            if (policy_.spool_dir.empty()) {
+                spdlog::error("smsf: SMS outcome of {} not charged: {} already wait for the CHF "
+                              "({})",
+                              entry.supi,
+                              queue_.size(),
+                              entry.url);
+            } else {
+                more_in_spool_ = true;
+            }
             return;
         }
-        queue_.push_back(std::move(report));
+        queue_.emplace(Clock::now() + delay, std::move(entry));
     }
     cv_.notify_one();
 }
 
-void SmsCharging::send_report(const Report& report) {
-    for (std::size_t attempt = 1;; ++attempt) {
-        const auto resp = post(report.url, report.body, report.idempotency_key);
-        if (resp && (resp->status == 201 || resp->status == 204)) {
-            return;
+bool SmsCharging::send(Entry& entry) {
+    ++entry.attempts;
+    const auto resp = post(entry.url, entry.body, entry.idempotency_key);
+    if (resp && resp->status == 201 && entry.state == Entry::State::Asking) {
+        // The answer that was lost. The sender was told that the SMS failed, so it is not charged.
+        const auto resource = resource_of(*resp, policy_.chf_base_url);
+        if (!resource) {
+            return true;
         }
-        const auto why = resp ? std::to_string(resp->status) + " " + resp->body : resp.error();
-        // A 4xx will not change by asking again.
-        const bool final = resp && resp->status >= 400 && resp->status < 500 && resp->status != 429;
-        std::unique_lock<std::mutex> lock(mutex_);
-        if (final || attempt >= policy_.report_attempts || stopping_) {
-            spdlog::error("smsf: the CHF did not take the SMS outcome of {} after {} attempt(s), "
-                          "{}: {}",
-                          report.supi,
-                          attempt,
-                          report.url,
-                          why);
-            return;
-        }
-        spdlog::warn("smsf: SMS outcome of {} not taken ({}), trying again", report.supi, why);
-        cv_.wait_for(lock, policy_.retry_interval, [this] { return stopping_; });
+        entry.state = Entry::State::Outcome;
+        entry.url = *resource + "/release";
+        entry.body = entry.release_body;
+        entry.idempotency_key = entry.release_key;
+        save(entry);
+        return send(entry);
     }
+    if (resp && (resp->status == 201 || resp->status == 204)) {
+        return true;
+    }
+    const auto why = resp ? std::to_string(resp->status) + " " + resp->body : resp.error();
+    if (resp && resp->status == 404 && entry.attempts > 1) {
+        spdlog::warn("smsf: the CHF has ended the charging of an SMS of {} already: {}",
+                     entry.supi,
+                     entry.url);
+        return true;
+    }
+    // Any other 4xx will not change by asking again.
+    if (resp && resp->status >= 400 && resp->status < 500 && resp->status != 401 &&
+        resp->status != 408 && resp->status != 429) {
+        if (entry.state != Entry::State::Asking) { // a refused Initial holds nothing
+            spdlog::error(
+                "smsf: the CHF refused the SMS outcome of {}, {}: {}", entry.supi, entry.url, why);
+        }
+        return true;
+    }
+    spdlog::warn("smsf: SMS outcome of {} not taken ({}), trying again", entry.supi, why);
+    return false;
 }
 
 void SmsCharging::run() {
+    std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {
-        Report report;
-        {
-            std::unique_lock<std::mutex> lock(mutex_);
-            cv_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
-            if (queue_.empty()) {
+        if (queue_.empty()) {
+            if (stopping_) {
                 return;
             }
-            report = std::move(queue_.front());
-            queue_.pop_front();
+            if (more_in_spool_) {
+                load_spool_locked();
+                continue;
+            }
+            cv_.wait(lock, [this] { return stopping_ || !queue_.empty() || more_in_spool_; });
+            continue;
         }
-        send_report(report);
+        auto next = queue_.begin();
+        if (stopping_) {
+            // What was tried already stays for the next start.
+            Entry tried = next->second;
+            if (tried.attempts > 0) {
+                if (policy_.spool_dir.empty()) {
+                    spdlog::error("smsf: the CHF did not take the SMS outcome of {}, {}",
+                                  tried.supi,
+                                  tried.url);
+                }
+                queue_.erase(next);
+                continue;
+            }
+        } else if (next->first > Clock::now()) {
+            const auto due = next->first;
+            cv_.wait_until(lock, due);
+            continue;
+        }
+        Entry entry = std::move(next->second);
+        queue_.erase(next);
+        lock.unlock();
+        if (send(entry)) {
+            drop(entry.id);
+        } else {
+            const auto delay = entry.attempts < policy_.report_attempts ? policy_.retry_interval
+                                                                        : policy_.retry_later;
+            enqueue(std::move(entry), delay);
+        }
+        lock.lock();
     }
 }
 

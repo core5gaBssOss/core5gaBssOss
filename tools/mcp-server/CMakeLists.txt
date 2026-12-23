@@ -16,6 +16,7 @@ add_executable(mcp-server
     src/main.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/rating_decision_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_asn1.cpp
     src/pii_audit.cpp

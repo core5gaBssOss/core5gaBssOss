@@ -113,6 +113,7 @@ add_executable(integration_tests
     test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
     test_smf_charging_update_queue.cpp
     test_smf_dl_data_paging.cpp
+    test_smf_n4_identity.cpp
     test_smf_voice_sdf_flow.cpp
     test_amf_ngap_handover.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
@@ -159,6 +160,7 @@ add_executable(integration_tests
     # translation units are compiled in rather than the behaviour being re-implemented in a
     # fake. CHF is an executable, so there is no library target to link instead.
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/proportional_debit.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_scope.cpp
@@ -659,6 +661,16 @@ add_executable(upf_advertised_address_tests test_upf_advertised_address.cpp)
 target_link_libraries(upf_advertised_address_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(upf_advertised_address_tests)
 
+# ADR-0863: the real upf with its datapath; skipped without the capabilities (see the file).
+add_executable(upf_idle_datapath_tests test_upf_idle_datapath.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/dl_data_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp)
+target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(upf_idle_datapath_tests PRIVATE pfcp_core sbi_core cap GTest::gtest GTest::gtest_main)
+add_dependencies(upf_idle_datapath_tests upf)
+target_compile_definitions(upf_idle_datapath_tests PRIVATE UPF_PATH="$<TARGET_FILE:upf>"
+    UPF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/upf.json")
+gtest_discover_tests(upf_idle_datapath_tests PROPERTIES TIMEOUT 120 RESOURCE_LOCK pfcp_8805)
+
 # ADR-0759: the UPF's PFCP Sequence Number allocator (header-only) wraps within 3 octets.
 add_executable(upf_pfcp_sequence_tests test_upf_pfcp_sequence.cpp)
 target_include_directories(upf_pfcp_sequence_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/upf/src)
@@ -904,6 +916,7 @@ gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
 # integration_tests.
 add_executable(cdr_doris_outage_tests test_cdr_doris_outage.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_asn1.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp)
 target_include_directories(cdr_doris_outage_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)

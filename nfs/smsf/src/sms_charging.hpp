@@ -10,9 +10,15 @@
 //
 // Simplifications, disclosed: the CHF is the configured one (5.4.1.3 "locally provisioned"), not
 // one chosen by charging characteristics; the outcome is sent by a worker, so the UE's report does
-// not wait for the CHF as figures 5.4.2.4.1 and 5.4.2.4a.1 draw it; an outcome the CHF did not take
-// after every attempt is logged as an error, not kept across a restart; an Initial whose answer
-// was lost leaves its reservation at the CHF.
+// not wait for the CHF as figures 5.4.2.4.1 and 5.4.2.4a.1 draw it.
+//
+// ADR-0862, what happens when the CHF or the SMSF fails:
+//   - An outcome is repeated until the CHF takes it, with the same idempotency key.
+//   - An Initial whose answer was lost is repeated with its key; the CHF answers as the first time,
+//     and the session is ended as not delivered: the sender was told that the SMS failed.
+//   - With `spool_dir` all of this is on disk first and a restarted SMSF goes on with it. An SMS
+//     whose outcome the SMSF did not live to see is ended as not delivered, so it is not charged.
+//   - IEC: a lost answer may have been charged. Clause 5.4 has no refund.
 
 #include "sbi_core/http2_client.hpp"
 
@@ -22,9 +28,10 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -51,10 +58,13 @@ struct ChargingPolicy {
     std::uint8_t refused_rp_cause = 50;     // Requested facility not subscribed
     std::uint8_t chf_failure_rp_cause = 38; // Network out of order
     std::chrono::milliseconds timeout{3000};
+    // After report_attempts, retry_interval apart, the outcome is repeated every retry_later.
     std::size_t report_attempts = 5;
     std::chrono::milliseconds retry_interval{2000};
+    std::chrono::milliseconds retry_later{30000};
+    std::string spool_dir; // empty: in memory only
     std::size_t workers = 2;
-    std::size_t max_queued = 1000;
+    std::size_t max_queued = 1000; // in memory; past that an outcome waits in spool_dir only
 };
 
 struct ChargedSms {
@@ -83,6 +93,8 @@ enum class ChargingRefusal { NotCovered, ChfFailure };
 struct ChargingTicket {
     std::optional<ChargedSms> sms;
     std::string resource; // ECUR: the charging data resource; empty for PEC
+    std::string id;       // ECUR: of its spool entry
+    std::string release_key;
 };
 
 class SmsCharging {
@@ -91,7 +103,7 @@ public:
                 std::string smsf_instance_id,
                 nlohmann::json plmn_id,
                 sbi_core::http2::TlsConfig tls);
-    // Sends what is queued, one attempt each, then stops.
+    // Sends what is queued and was not tried yet, one attempt each, then stops.
     ~SmsCharging();
     SmsCharging(const SmsCharging&) = delete;
     SmsCharging& operator=(const SmsCharging&) = delete;
@@ -104,19 +116,38 @@ public:
     const ChargingPolicy& policy() const { return policy_; }
 
 private:
-    struct Report {
+    // One SMS the CHF has to hear about, as it is in the spool.
+    struct Entry {
+        enum class State {
+            Asking,  // the Initial was sent and not answered
+            Held,    // the CHF holds the money; the SMS is on its way
+            Outcome, // the outcome is known and has to be sent
+        };
+        std::string id;
+        State state = State::Outcome;
         std::string url;
         std::string body;
         std::string idempotency_key;
         std::string supi;
+        // Asking and Held: how to end the session when the outcome is not known.
+        std::string release_body;
+        std::string release_key;
+        std::size_t attempts = 0; // not in the spool
     };
+    using Clock = std::chrono::steady_clock;
     nlohmann::json request_body(const ChargedSms& sms,
                                 std::uint32_t sequence,
                                 std::optional<std::uint8_t> failure) const;
     tl::expected<sbi_core::http2::ClientResponse, std::string>
     post(const std::string& url, const std::string& body, const std::string& idempotency_key);
-    void send_report(const Report& report);
+    // True when nothing is left to do for it.
+    bool send(Entry& entry);
+    void enqueue(Entry entry, std::chrono::milliseconds delay);
     void run();
+
+    void save(const Entry& entry);
+    void drop(const std::string& id);
+    void load_spool_locked();
 
     ChargingPolicy policy_;
     std::string smsf_instance_id_;
@@ -124,8 +155,11 @@ private:
     sbi_core::http2::Client client_;
     std::mutex mutex_;
     std::condition_variable cv_;
-    std::deque<Report> queue_;
+    std::multimap<Clock::time_point, Entry> queue_;
+    std::set<std::string> known_; // in the queue, being sent, or an SMS on its way
+    bool more_in_spool_ = false;  // entries that did not fit in the queue
     bool stopping_ = false;
+    int spool_lock_ = -1;
     std::vector<std::thread> workers_;
 };
 

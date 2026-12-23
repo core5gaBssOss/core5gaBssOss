@@ -34,6 +34,8 @@ constexpr std::uint16_t kPfcpPort = 8805; // TS 29.244 §4.2.1, IANA-assigned
 // directly for an unsolicited Sx Session Report Request, which real per-call ephemeral sockets
 // (this project's earlier PFCP work) could never receive. Shared here (not private to one NF)
 // because both smf (binds it) and upf (sends to it) need to agree on the same value.
+// ADR-0859: the SMF's port is now `pfcp_bind_port`. This is only its value on one host, where the
+// UPF has 8805. An SMF with its own address uses 8805, where a peer sends its requests.
 constexpr std::uint16_t kSmfCpFunctionPfcpPort = 8806;
 
 enum class MessageType : std::uint8_t {

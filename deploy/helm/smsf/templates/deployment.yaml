@@ -8,6 +8,9 @@ metadata:
 spec:
   # Single replica: running more than one has not been verified for this NF in a cluster.
   replicas: 1
+  # ADR-0862: one SMSF at a time has the charging spool; the old pod releases it before the new one starts.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: smsf
@@ -46,9 +49,14 @@ spec:
             - name: certs
               mountPath: /build/certs
               readOnly: true
+            - name: state
+              mountPath: /build/state
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-smsf-state
         - name: config
           configMap:
             name: {{ .Release.Name }}-smsf-config

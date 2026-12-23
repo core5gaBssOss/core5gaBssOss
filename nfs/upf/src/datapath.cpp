@@ -4,12 +4,14 @@
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <fcntl.h>
-#include <linux/if.h>      // struct ifreq, IFNAMSIZ
-#include <linux/if_link.h> // XDP_FLAGS_SKB_MODE
-#include <linux/if_tun.h>  // IFF_TUN/IFF_NO_PI, TUNSETIFF
-#include <netinet/in.h>    // sockaddr_in
+#include <linux/if.h>        // struct ifreq, IFNAMSIZ
+#include <linux/if_link.h>   // XDP_FLAGS_SKB_MODE
+#include <linux/if_tun.h>    // IFF_TUN/IFF_NO_PI, TUNSETIFF
+#include <linux/sock_diag.h> // SK_MEMINFO_DROPS
+#include <netinet/in.h>      // sockaddr_in
 #include <poll.h>
 #include <sys/capability.h> // libcap -- CAP_NET_ADMIN and cap_set_flag/cap_set_proc
+#include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
@@ -287,6 +289,12 @@ struct Datapath::Impl {
     int n3_udp_fd = -1;
     std::thread downlink_thread;
     std::atomic<bool> stop_downlink{false};
+    int wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); // ADR-0863
+    DownlinkDataHandler on_downlink_data;
+    void wake_downlink() const {
+        const std::uint64_t one = 1;
+        static_cast<void>(write(wake_fd, &one, sizeof(one)));
+    }
     // ADR-0647: userspace N3 uplink, UDP 2152 on the advertised address to the TUN device.
     uplink::SessionTable uplink_sessions;
     RateLimiter session_ambr; // ADR-0846: both userspace paths
@@ -392,15 +400,41 @@ struct Datapath::Impl {
                 std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()));
     }
 
+    static std::uint64_t now_ms() {
+        return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                              std::chrono::steady_clock::now().time_since_epoch())
+                                              .count());
+    }
+
     // Reads the TUN device until stop_downlink is set. poll() with a bounded timeout so the
     // destructor's join returns; a packet the rule table does not forward is dropped.
     void run_downlink() {
         std::vector<std::uint8_t> buf(65535);
+        std::vector<std::uint8_t> released;
         std::optional<downlink::Forward> fwd;
+        std::uint64_t expired_ms = now_ms();
         while (!stop_downlink.load()) {
-            pollfd pfd{tun_fd, POLLIN, 0};
-            const int ready = poll(&pfd, 1, 200);
-            if (ready <= 0 || (pfd.revents & POLLIN) == 0) {
+            // ADR-0863: wake_fd is written when a session forwards again.
+            std::array<pollfd, 2> pfds{{{tun_fd, POLLIN, 0}, {wake_fd, POLLIN, 0}}};
+            const int ready = poll(pfds.data(), pfds.size(), 200);
+            const auto now = now_ms();
+            if (now - expired_ms >= 1000) {
+                downlink_rules.expire(now);
+                expired_ms = now;
+            }
+            if (ready <= 0) {
+                continue;
+            }
+            if ((pfds[1].revents & POLLIN) != 0) {
+                std::uint64_t count = 0;
+                static_cast<void>(read(wake_fd, &count, sizeof(count)));
+                downlink::Forward next;
+                while (!stop_downlink.load() &&
+                       downlink_rules.next_released(released, next, now_ms())) {
+                    send_downlink(next, released, /*buffer=*/false);
+                }
+            }
+            if ((pfds[0].revents & POLLIN) == 0) {
                 continue;
             }
             const ssize_t n = read(tun_fd, buf.data(), buf.size());
@@ -411,54 +445,64 @@ struct Datapath::Impl {
 
             const std::span<const std::uint8_t> packet(buf.data(), static_cast<std::size_t>(n));
             const auto outcome = downlink_rules.route(packet, fwd);
-            if (outcome != downlink::Outcome::Forwarded) {
+            if (outcome != downlink::Outcome::Forwarded &&
+                outcome != downlink::Outcome::Buffering) {
                 spdlog::debug("upf-datapath: downlink packet of {} octets not forwarded ({})",
                               n,
                               static_cast<int>(outcome));
                 continue;
             }
-            // ADR-0745: a packet matching an SDF PDR is sent in that PDR's QoS flow (its QER's QFI
-            // in the PDU Session Container) and counted against that PDR's URR.
-            const auto sdf_match = sdf.classify(fwd->session_teid, packet, /*uplink=*/false);
-            if (sdf_match.has_value() && sdf_match->gate_closed) {
-                continue; // TS 29.244 8.2.7: the SDF QER's downlink gate is closed; not counted
+            send_downlink(*fwd, packet, outcome == downlink::Outcome::Buffering);
+        }
+    }
+
+    // Sends one downlink packet to the gNB and counts it, or keeps it for later.
+    void send_downlink(downlink::Forward& fwd, std::span<const std::uint8_t> packet, bool buffer) {
+        // ADR-0745: a packet matching an SDF PDR is sent in that PDR's QoS flow (its QER's QFI
+        // in the PDU Session Container) and counted against that PDR's URR.
+        const auto sdf_match = sdf.classify(fwd.session_teid, packet, /*uplink=*/false);
+        if (sdf_match.has_value() && sdf_match->gate_closed) {
+            return; // TS 29.244 8.2.7: the SDF QER's downlink gate is closed; not counted
+        }
+        if (buffer) { // ADR-0863
+            const auto pdr = downlink_rules.buffer(fwd.session_teid, packet, now_ms());
+            if (pdr.has_value() && on_downlink_data) {
+                on_downlink_data(fwd.session_teid, *pdr);
             }
-            if (over_session_ambr(fwd->session_teid,
-                                  RateLimiter::Direction::Downlink,
-                                  sdf_match,
-                                  static_cast<std::uint64_t>(n))) {
-                continue; // ADR-0846: over the DL Session-AMBR; dropped, not counted
-            }
-            if (sdf_match.has_value() && sdf_match->qfi.has_value() &&
-                *sdf_match->qfi != fwd->qfi) {
-                fwd->gtpu = downlink::encapsulate(fwd->gnb_teid, *sdf_match->qfi, packet);
-            }
-            sockaddr_in to{};
-            to.sin_family = AF_INET;
-            to.sin_port = htons(downlink::kGtpuPort);
-            std::memcpy(&to.sin_addr.s_addr, fwd->gnb_ipv4.data(), 4); // already network order
-            if (sendto(n3_udp_fd,
-                       fwd->gtpu.data(),
-                       fwd->gtpu.size(),
-                       0,
-                       reinterpret_cast<const sockaddr*>(&to),
-                       sizeof(to)) < 0) {
-                spdlog::warn("upf-datapath: downlink sendto failed: {}", std::strerror(errno));
-                continue;
-            }
-            measurements.n3_sent(fwd->gtpu.size()); // TS 28.552 5.4.1.2/5.4.1.4
-            // ADR-0646: the forwarded T-PDU counts toward the session's URR, as the XDP program
-            // counts an uplink T-PDU (the IP packet, without the GTP-U encapsulation).
-            if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
-                report_sdf(fwd->session_teid,
-                           sdf.count(fwd->session_teid,
-                                     *sdf_match->urr_id,
-                                     /*uplink=*/false,
-                                     static_cast<std::uint64_t>(n),
-                                     /*kernel=*/false));
-            } else if (usage_meter.add_downlink(fwd->session_teid, static_cast<std::uint64_t>(n))) {
-                report_if_crossed(fwd->session_teid);
-            }
+            return;
+        }
+        if (over_session_ambr(
+                fwd.session_teid, RateLimiter::Direction::Downlink, sdf_match, packet.size())) {
+            return; // ADR-0846: over the DL Session-AMBR; dropped, not counted
+        }
+        if (sdf_match.has_value() && sdf_match->qfi.has_value() && *sdf_match->qfi != fwd.qfi) {
+            fwd.gtpu = downlink::encapsulate(fwd.gnb_teid, *sdf_match->qfi, packet);
+        }
+        sockaddr_in to{};
+        to.sin_family = AF_INET;
+        to.sin_port = htons(downlink::kGtpuPort);
+        std::memcpy(&to.sin_addr.s_addr, fwd.gnb_ipv4.data(), 4); // already network order
+        if (sendto(n3_udp_fd,
+                   fwd.gtpu.data(),
+                   fwd.gtpu.size(),
+                   0,
+                   reinterpret_cast<const sockaddr*>(&to),
+                   sizeof(to)) < 0) {
+            spdlog::warn("upf-datapath: downlink sendto failed: {}", std::strerror(errno));
+            return;
+        }
+        measurements.n3_sent(fwd.gtpu.size()); // TS 28.552 5.4.1.2/5.4.1.4
+        // ADR-0646: the forwarded T-PDU counts toward the session's URR, as the XDP program
+        // counts an uplink T-PDU (the IP packet, without the GTP-U encapsulation).
+        if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
+            report_sdf(fwd.session_teid,
+                       sdf.count(fwd.session_teid,
+                                 *sdf_match->urr_id,
+                                 /*uplink=*/false,
+                                 packet.size(),
+                                 /*kernel=*/false));
+        } else if (usage_meter.add_downlink(fwd.session_teid, packet.size())) {
+            report_if_crossed(fwd.session_teid);
         }
     }
 
@@ -598,6 +642,9 @@ struct Datapath::Impl {
         if (downlink_thread.joinable()) {
             downlink_thread.join(); // before tun_fd is closed below
         }
+        if (wake_fd >= 0) {
+            close(wake_fd);
+        }
         if (n3_udp_fd >= 0) {
             close(n3_udp_fd);
         }
@@ -631,7 +678,21 @@ Datapath& Datapath::operator=(Datapath&&) noexcept = default;
 Datapath::~Datapath() = default;
 
 meas::Snapshot Datapath::measurements() const {
-    return impl_ ? impl_->measurements.snapshot() : meas::Snapshot{};
+    if (!impl_) {
+        return {};
+    }
+    auto snapshot = impl_->measurements.snapshot();
+    const auto buffer = impl_->downlink_rules.buffer_stats();
+    snapshot.dl_buffered_pkts = buffer.buffered;
+    snapshot.dl_buffer_discarded_pkts = buffer.discarded;
+    if (impl_->n3_rx_fd >= 0) {
+        std::array<std::uint32_t, SK_MEMINFO_VARS> info{};
+        socklen_t len = sizeof(info);
+        if (getsockopt(impl_->n3_rx_fd, SOL_SOCKET, SO_MEMINFO, info.data(), &len) == 0) {
+            snapshot.n3_rx_dropped_pkts = info[SK_MEMINFO_DROPS];
+        }
+    }
+    return snapshot;
 }
 
 std::optional<Datapath> Datapath::create(UsageReportHandler on_usage_report,
@@ -990,7 +1051,7 @@ bool Datapath::enable_downlink(std::array<std::uint8_t, 4> n3_ipv4) {
     return true;
 }
 
-bool Datapath::enable_uplink(std::array<std::uint8_t, 4> n3_ipv4) {
+bool Datapath::enable_uplink(std::array<std::uint8_t, 4> n3_ipv4, int receive_buffer_kilobytes) {
     if (impl_->n3_rx_fd >= 0) {
         return true;
     }
@@ -998,6 +1059,22 @@ bool Datapath::enable_uplink(std::array<std::uint8_t, 4> n3_ipv4) {
     if (fd < 0) {
         spdlog::error("upf-datapath: N3 uplink socket() failed: {}", std::strerror(errno));
         return false;
+    }
+    // ADR-0866. SO_RCVBUFFORCE (CAP_NET_ADMIN, which the TUN device needs too) is not limited by
+    // net.core.rmem_max; SO_RCVBUF is, silently. socket(7): the kernel doubles the value, and
+    // reads back the doubled one.
+    const int wanted = receive_buffer_kilobytes * 1024 / 2;
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVBUFFORCE, &wanted, sizeof(wanted)) != 0) {
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &wanted, sizeof(wanted));
+    }
+    int granted = 0;
+    socklen_t granted_len = sizeof(granted);
+    getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &granted, &granted_len);
+    if (granted / 1024 < receive_buffer_kilobytes) {
+        spdlog::warn("upf-datapath: N3 receive buffer is {} KB, not the {} KB asked for: raise "
+                     "net.core.rmem_max or give CAP_NET_ADMIN",
+                     granted / 1024,
+                     receive_buffer_kilobytes);
     }
     sockaddr_in local{};
     local.sin_family = AF_INET;
@@ -1029,8 +1106,27 @@ bool Datapath::enable_uplink(std::array<std::uint8_t, 4> n3_ipv4) {
 void Datapath::set_downlink_target(std::uint32_t teid,
                                    std::array<std::uint8_t, 4> ue_ipv4,
                                    std::uint32_t gnb_teid,
-                                   std::array<std::uint8_t, 4> gnb_ipv4) {
+                                   std::array<std::uint8_t, 4> gnb_ipv4,
+                                   std::uint16_t pdr_id,
+                                   std::uint32_t far_id) {
     impl_->downlink_rules.set_target(teid, ue_ipv4, gnb_teid, gnb_ipv4);
+    impl_->downlink_rules.set_rule_ids(teid, pdr_id, far_id);
+    impl_->wake_downlink();
+}
+
+bool Datapath::set_downlink_action(std::uint32_t teid,
+                                   std::uint32_t far_id,
+                                   downlink::Action action,
+                                   bool notify) {
+    const bool known = impl_->downlink_rules.set_action(teid, far_id, action, notify);
+    impl_->wake_downlink();
+    return known;
+}
+
+void Datapath::set_downlink_buffering(const downlink::BufferLimits& limits,
+                                      DownlinkDataHandler handler) {
+    impl_->downlink_rules.set_buffer_limits(limits);
+    impl_->on_downlink_data = std::move(handler);
 }
 
 void Datapath::set_downlink_qfi(std::uint32_t teid, std::uint8_t qfi) {

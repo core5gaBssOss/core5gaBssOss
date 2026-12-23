@@ -9,9 +9,12 @@ namespace smf {
 PfcpPeer::PfcpPeer() : PfcpPeer(1) {}
 
 PfcpPeer::PfcpPeer(std::uint32_t first_sequence_number)
-    : socket_(ioc_,
-              boost::asio::ip::udp::endpoint(boost::asio::ip::udp::v4(),
-                                             pfcp_core::kSmfCpFunctionPfcpPort)),
+    : PfcpPeer(boost::asio::ip::udp::endpoint(boost::asio::ip::udp::v4(),
+                                              pfcp_core::kSmfCpFunctionPfcpPort),
+               first_sequence_number) {}
+
+PfcpPeer::PfcpPeer(const boost::asio::ip::udp::endpoint& local, std::uint32_t first_sequence_number)
+    : socket_(ioc_, local),
       next_sequence_number_(first_sequence_number >= 1 &&
                                     first_sequence_number <= kMaxSequenceNumber
                                 ? first_sequence_number
@@ -25,7 +28,7 @@ PfcpPeer::PfcpPeer(std::uint32_t first_sequence_number)
     // Log before the receive thread starts: the first spdlog call creates the default logger, and
     // the receive thread logs too (a stray datagram logs at once). TSan found the two racing on a
     // fresh process (ADR-0758 CI, 2026-12-12).
-    spdlog::info("smf: PFCP peer listening on 0.0.0.0:{}", pfcp_core::kSmfCpFunctionPfcpPort);
+    spdlog::info("smf: PFCP peer listening on {}:{}", local.address().to_string(), local.port());
     receive_thread_ = std::thread(&PfcpPeer::receive_loop, this);
 }
 
@@ -48,9 +51,11 @@ void PfcpPeer::stop() {
         boost::asio::io_context nudge_ioc;
         boost::asio::ip::udp::socket nudge(nudge_ioc, boost::asio::ip::udp::v4());
         const std::uint8_t zero = 0;
-        nudge.send_to(boost::asio::buffer(&zero, 1),
-                      boost::asio::ip::udp::endpoint(boost::asio::ip::make_address("127.0.0.1"),
-                                                     pfcp_core::kSmfCpFunctionPfcpPort));
+        auto self = socket_.local_endpoint();
+        if (self.address().is_unspecified()) {
+            self.address(boost::asio::ip::address_v4::loopback());
+        }
+        nudge.send_to(boost::asio::buffer(&zero, 1), self);
     } catch (const std::exception&) {
         // Nothing useful to do during shutdown; the join below then waits for a real datagram.
     }

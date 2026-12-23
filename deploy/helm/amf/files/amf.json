@@ -33,6 +33,14 @@
     "x1_allow_deactivate_all": true
   },
   "nas_security": {
+    "ciphering_priority": [
+      "128-NEA2",
+      "128-NEA1"
+    ],
+    "integrity_priority": [
+      "128-NIA2",
+      "128-NIA1"
+    ],
     "alg_providers": []
   },
   "oauth2_required": true,

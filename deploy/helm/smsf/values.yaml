@@ -21,3 +21,8 @@ configOverrides: {}
 certs:
   # Secret holding ca.crt, cert.pem, key.pem and nrf-jwt-public.pem; default "smsf-certs".
   secretName: ""
+
+# ADR-0862: the disk of the charging spool: SMS outcomes the CHF has not taken yet.
+persistence:
+  size: 1Gi
+  storageClassName: ""

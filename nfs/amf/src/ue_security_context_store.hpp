@@ -7,6 +7,7 @@
 #include <sw/redis++/redis++.h>
 
 #include "aka_crypto/kdf.hpp"
+#include "nas_algorithm_selection.hpp"
 #include "nf_config/redis_router.hpp"
 
 // Private to nfs/amf -- not shared with any other NF, per CLAUDE.md's "no NF includes another
@@ -57,6 +58,10 @@ struct UeSecurityContext {
     // comment already documents, now persisted alongside the rest of the context it belongs
     // with instead of living only in per-association memory.
     std::vector<std::uint8_t> ue_security_capability;
+    // ADR-0864: the algorithms commanded for this context. KNASint/KNASenc must be derived for
+    // these, whatever the operator's lists say later. Contexts stored before ADR-0864 have none;
+    // they were always 128-NEA2/128-NIA2.
+    NasAlgorithms nas_algorithms{.ciphering = 2, .integrity = 2};
 };
 
 // docs/DECISIONS.md ADR-0444: Redis-cluster-capable, same real routing UDSF's own store already

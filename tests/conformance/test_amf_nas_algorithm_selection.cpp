@@ -57,5 +57,32 @@ TEST(AmfNasAlgorithmSelection, MalformedOrEmptyInputsGiveNoSelection) {
     NasAlgorithmPriority bad{.ciphering = {9, 200}, .integrity = {9}};          // identities > 7
     EXPECT_FALSE(select_nas_algorithms({0xFF, 0xFF}, bad, 0xFF, 0xFF).has_value());
     EXPECT_FALSE(
-        select_nas_algorithms({0xFF, 0xFF}, NasAlgorithmPriority{}, 0xFF, 0xFF).has_value());
+        select_nas_algorithms({0xFF, 0xFF}, NasAlgorithmPriority{{}, {}}, 0xFF, 0xFF).has_value());
+}
+
+TEST(AmfNasAlgorithmSelection, TheAmfRunsSnow3gAndAesButNeverZucOrNoIntegrity) {
+    const NasAlgorithmPriority by_default;
+    EXPECT_EQ(select_nas_algorithms({0xF0, 0xF0}, by_default), (NasAlgorithms{2, 2}));
+    EXPECT_EQ(select_nas_algorithms({0xC0, 0xC0}, by_default), (NasAlgorithms{1, 1}));
+    const NasAlgorithmPriority snow_first{.ciphering = {1, 2}, .integrity = {1, 2}};
+    EXPECT_EQ(select_nas_algorithms({0xE0, 0xE0}, snow_first), (NasAlgorithms{1, 1}));
+    const NasAlgorithmPriority all{.ciphering = {3, 2}, .integrity = {3, 0, 2}};
+    EXPECT_EQ(select_nas_algorithms({0xF0, 0xF0}, all), (NasAlgorithms{2, 2}));
+}
+
+TEST(AmfNasAlgorithmSelection, TheOperatorsListsAreCheckedBeforeUse) {
+    const auto ok =
+        amf::parse_nas_algorithm_priority({"128-NEA1", "128-NEA2", "NEA0"}, {"128-NIA1"});
+    ASSERT_TRUE(ok.has_value());
+    EXPECT_EQ(ok->ciphering, (std::vector<std::uint8_t>{1, 2, 0}));
+    EXPECT_EQ(ok->integrity, (std::vector<std::uint8_t>{1}));
+
+    const std::vector<std::string> enc{"128-NEA2"};
+    const std::vector<std::string> integ{"128-NIA2"};
+    EXPECT_FALSE(amf::parse_nas_algorithm_priority({}, integ).has_value());
+    EXPECT_FALSE(amf::parse_nas_algorithm_priority(enc, {}).has_value());
+    EXPECT_FALSE(amf::parse_nas_algorithm_priority(enc, {"NIA0"}).has_value());
+    EXPECT_FALSE(amf::parse_nas_algorithm_priority({"128-NEA3"}, integ).has_value());
+    EXPECT_FALSE(amf::parse_nas_algorithm_priority({"NEA2"}, integ).has_value());
+    EXPECT_FALSE(amf::parse_nas_algorithm_priority({"128-NEA2", "128-NEA2"}, integ).has_value());
 }

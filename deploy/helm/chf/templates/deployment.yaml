@@ -8,6 +8,9 @@ metadata:
 spec:
   # Single replica: running more than one has not been verified for this NF in a cluster.
   replicas: 1
+  # ADR-0861: one CHF at a time has the CDR journal; the old pod releases it before the new one starts.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: chf
@@ -52,9 +55,14 @@ spec:
             - name: certs
               mountPath: /build/certs
               readOnly: true
+            - name: state
+              mountPath: /build/state
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-chf-state
         - name: config
           configMap:
             name: {{ .Release.Name }}-chf-config

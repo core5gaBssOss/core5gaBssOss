@@ -4,7 +4,12 @@
 #include <openssl/params.h>
 
 #include <array>
+#include <cstddef>
+#include <span>
 #include <stdexcept>
+#include <string>
+
+#include "aka_crypto/snow3g.hpp"
 
 namespace aka_crypto {
 
@@ -94,6 +99,129 @@ uint32_t nia2_mac(const NasIntKey& key,
 
     return (static_cast<uint32_t>(full_mac[0]) << 24) | (static_cast<uint32_t>(full_mac[1]) << 16) |
            (static_cast<uint32_t>(full_mac[2]) << 8) | static_cast<uint32_t>(full_mac[3]);
+}
+
+namespace {
+
+// K3 is the key's first word, K0 its last (TS 35.215 clauses 3.4 and 4.4).
+Snow3g::Words snow3g_key(std::span<const uint8_t, 16> key) {
+    Snow3g::Words k{};
+    for (std::size_t i = 0; i < key.size(); ++i) {
+        auto& word = k[3 - i / 4];
+        word = (word << 8) | key[i];
+    }
+    return k;
+}
+
+// Multiplication in GF(2^64) modulo x^64 + x^4 + x^3 + x + 1, without secret-dependent branches.
+uint64_t gf64_mul(uint64_t v, uint64_t p) {
+    uint64_t out = 0;
+    for (int i = 0; i < 64; ++i) {
+        out ^= v & (0 - (p & 1));
+        p >>= 1;
+        v = (v << 1) ^ (0x1b & (0 - (v >> 63)));
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<uint8_t> nea1_apply(const NasEncKey& key,
+                                uint32_t count,
+                                uint8_t bearer,
+                                uint8_t direction,
+                                const std::vector<uint8_t>& data) {
+    const uint32_t bearer_direction = (static_cast<uint32_t>(bearer & 0x1F) << 27) |
+                                      (static_cast<uint32_t>(direction & 0x1) << 26);
+    Snow3g cipher(snow3g_key(key), {bearer_direction, count, bearer_direction, count});
+    std::vector<uint8_t> out(data);
+    uint32_t z = 0;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        if (i % 4 == 0) {
+            z = cipher.next();
+        }
+        out[i] ^= static_cast<uint8_t>(z >> (24 - 8 * (i % 4)));
+    }
+    return out;
+}
+
+uint32_t nia1_mac_bits(const NasIntKey& key,
+                       uint32_t count,
+                       uint8_t bearer,
+                       uint8_t direction,
+                       const std::vector<uint8_t>& message,
+                       uint64_t length_bits) {
+    if (length_bits > static_cast<uint64_t>(message.size()) * 8) {
+        throw std::invalid_argument("128-NIA1: length exceeds the message");
+    }
+    const uint32_t fresh = static_cast<uint32_t>(bearer & 0x1F) << 27;
+    const uint32_t dir = direction & 0x1;
+    Snow3g cipher(snow3g_key(key), {fresh ^ (dir << 15), count ^ (dir << 31), fresh, count});
+    const auto next64 = [&cipher] {
+        const uint64_t high = cipher.next();
+        return (high << 32) | cipher.next();
+    };
+    const uint64_t p = next64();
+    const uint64_t q = next64();
+    const uint32_t otp = cipher.next();
+
+    uint64_t eval = 0;
+    for (uint64_t bit = 0; bit < length_bits; bit += 64) {
+        uint64_t block = 0;
+        for (std::size_t i = 0; i < 8; ++i) {
+            const std::size_t at = static_cast<std::size_t>(bit / 8) + i;
+            block = (block << 8) | (at < message.size() ? message[at] : 0);
+        }
+        if (const uint64_t left = length_bits - bit; left < 64) {
+            block &= ~uint64_t{0} << (64 - left); // the last block is padded with zero bits
+        }
+        eval = gf64_mul(eval ^ block, p);
+    }
+    eval = gf64_mul(eval ^ length_bits, q);
+    return static_cast<uint32_t>(eval >> 32) ^ otp;
+}
+
+uint32_t nia1_mac(const NasIntKey& key,
+                  uint32_t count,
+                  uint8_t bearer,
+                  uint8_t direction,
+                  const std::vector<uint8_t>& message) {
+    return nia1_mac_bits(
+        key, count, bearer, direction, message, static_cast<uint64_t>(message.size()) * 8);
+}
+
+std::vector<uint8_t> nas_cipher(const NasEncKey& key,
+                                uint32_t count,
+                                uint8_t bearer,
+                                uint8_t direction,
+                                const std::vector<uint8_t>& data) {
+    switch (key.algorithm) {
+        case kNea0AlgorithmIdentity:
+            return data;
+        case kNea1AlgorithmIdentity:
+            return nea1_apply(key, count, bearer, direction, data);
+        case kNea2AlgorithmIdentity:
+            return nea2_apply(key, count, bearer, direction, data);
+        default:
+            throw std::invalid_argument("NAS ciphering algorithm " + std::to_string(key.algorithm) +
+                                        " is not implemented");
+    }
+}
+
+uint32_t nas_mac(const NasIntKey& key,
+                 uint32_t count,
+                 uint8_t bearer,
+                 uint8_t direction,
+                 const std::vector<uint8_t>& message) {
+    switch (key.algorithm) {
+        case kNia1AlgorithmIdentity:
+            return nia1_mac(key, count, bearer, direction, message);
+        case kNia2AlgorithmIdentity:
+            return nia2_mac(key, count, bearer, direction, message);
+        default:
+            throw std::invalid_argument("NAS integrity algorithm " + std::to_string(key.algorithm) +
+                                        " is not implemented");
+    }
 }
 
 } // namespace aka_crypto

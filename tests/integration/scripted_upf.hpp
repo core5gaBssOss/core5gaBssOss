@@ -4,6 +4,7 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/udp.hpp>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "pfcp_core/common_ies.hpp"
@@ -30,10 +32,13 @@ inline constexpr std::uint64_t kUpSeid = 0x5500000000000001ULL;
 // Session Report Request.
 class ScriptedUpf {
 public:
-    ScriptedUpf()
-        : socket_(
-              ioc_,
-              boost::asio::ip::udp::endpoint(boost::asio::ip::make_address("127.0.0.1"), 8805)) {
+    // `smf`: where this UPF sends its own requests, the SMF's PFCP address and port.
+    explicit ScriptedUpf(
+        boost::asio::ip::udp::endpoint smf = {boost::asio::ip::address_v4::loopback(),
+                                              pfcp_core::kSmfCpFunctionPfcpPort})
+        : smf_(std::move(smf)), socket_(ioc_,
+                                        boost::asio::ip::udp::endpoint(
+                                            boost::asio::ip::make_address("127.0.0.1"), 8805)) {
         timeval timeout{.tv_sec = 0, .tv_usec = 200000};
         setsockopt(socket_.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
         thread_ = std::thread([this] { loop(); });
@@ -55,6 +60,19 @@ public:
     std::optional<std::uint64_t> cp_seid() {
         std::lock_guard lock(mutex_);
         return cp_seid_;
+    }
+    std::optional<pfcp_core::FSeid> cp_f_seid() {
+        std::lock_guard lock(mutex_);
+        return cp_f_seid_;
+    }
+    // The Node ID of the last Association Setup Request.
+    std::optional<std::array<std::uint8_t, 4>> association_node_id() {
+        std::lock_guard lock(mutex_);
+        return association_node_id_;
+    }
+    std::size_t deletions() {
+        std::lock_guard lock(mutex_);
+        return deletions_;
     }
     // The IEs of the last Session Establishment Request.
     std::vector<std::uint8_t> establishment() {
@@ -126,9 +144,7 @@ private:
         header.sequence_number = next_sequence_++;
         auto pdu = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
         pdu.insert(pdu.end(), ies.begin(), ies.end());
-        socket_.send_to(boost::asio::buffer(pdu),
-                        boost::asio::ip::udp::endpoint(boost::asio::ip::make_address("127.0.0.1"),
-                                                       pfcp_core::kSmfCpFunctionPfcpPort));
+        socket_.send_to(boost::asio::buffer(pdu), smf_);
     }
     void reply(const boost::asio::ip::udp::endpoint& to,
                const pfcp_core::Header& request,
@@ -169,6 +185,14 @@ private:
                                  pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
             switch (header->message_type) {
                 case pfcp_core::MessageType::AssociationSetupRequest: {
+                    if (const auto ies_in = pfcp_core::decode_ies(ie_bytes); ies_in.has_value()) {
+                        if (const auto* node = pfcp_core::find_ie(
+                                *ies_in, static_cast<std::uint16_t>(pfcp_core::IeType::NodeId));
+                            node != nullptr) {
+                            std::lock_guard lock(mutex_);
+                            association_node_id_ = pfcp_core::decode_node_id_ipv4(node->value);
+                        }
+                    }
                     auto ies = accepted;
                     pfcp_core::encode_ie(ies,
                                          static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
@@ -197,6 +221,7 @@ private:
                     {
                         std::lock_guard lock(mutex_);
                         cp_seid_ = cp_f_seid->seid;
+                        cp_f_seid_ = cp_f_seid;
                         establishment_ = ie_bytes;
                     }
                     auto ies = accepted;
@@ -235,6 +260,20 @@ private:
                           cp_seid);
                     break;
                 }
+                case pfcp_core::MessageType::SessionDeletionRequest: {
+                    std::uint64_t cp_seid = 0;
+                    {
+                        std::lock_guard lock(mutex_);
+                        ++deletions_;
+                        cp_seid = cp_seid_.value_or(0);
+                    }
+                    reply(sender,
+                          *header,
+                          pfcp_core::MessageType::SessionDeletionResponse,
+                          accepted,
+                          cp_seid);
+                    break;
+                }
                 case pfcp_core::MessageType::SessionReportResponse: {
                     const auto ies_in = pfcp_core::decode_ies(ie_bytes);
                     const auto* cause_ie =
@@ -256,12 +295,16 @@ private:
     }
 
     boost::asio::io_context ioc_;
+    boost::asio::ip::udp::endpoint smf_;
     boost::asio::ip::udp::socket socket_;
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::atomic<std::uint32_t> next_sequence_{1};
     std::mutex mutex_;
     std::optional<std::uint64_t> cp_seid_;
+    std::optional<pfcp_core::FSeid> cp_f_seid_;
+    std::optional<std::array<std::uint8_t, 4>> association_node_id_;
+    std::size_t deletions_ = 0;
     std::vector<std::uint8_t> establishment_;
     std::vector<std::vector<std::uint8_t>> modifications_;
     std::size_t report_responses_ = 0;

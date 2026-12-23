@@ -18,6 +18,11 @@ resources:
 #   configOverrides: {nrf_base_url: "https://nrf.5gc.svc.cluster.local:7777"}
 configOverrides: {}
 
+# ADR-0861: the disk of the CDR journal. It holds charging records Doris has not taken yet.
+persistence:
+  size: 5Gi
+  storageClassName: ""
+
 certs:
   # Secret holding ca.crt, cert.pem, key.pem and nrf-jwt-public.pem; default "chf-certs".
   secretName: ""

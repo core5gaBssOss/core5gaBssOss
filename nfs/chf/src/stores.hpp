@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -128,6 +129,15 @@ public:
     // ChargingDataRef) needs a non-destructive check -- unlike release(), Update must NOT remove
     // the ref just for asking whether it's still active.
     bool is_active(const std::string& ref);
+
+    // ADR-0862: one request at a time ends a session. The lock goes away by itself after 30 s, so a
+    // CHF that died in between does not keep the session open for good.
+    bool lock_for_release(const std::string& ref);
+
+    // ADR-0862: the SMS sessions that wait for their outcome, oldest first.
+    void add_open_sms(const std::string& ref);
+    void remove_open_sms(const std::string& ref);
+    std::vector<std::string> open_sms_older_than(std::chrono::seconds age);
 
     std::optional<std::string> get_supi(const std::string& ref);
 

@@ -24,4 +24,10 @@ terms:
   libs/ims-sip: Vovida Software License 1.0, Copyright (c) 2000 Vovida Networks, Inc. and others.
   overlay-ports/resiprocate/ holds our two patches; see ADR-0823.
 
+- SNOW 3G (libs/aka-crypto/src/snow3g.cpp, and the 128-NEA1 test data in
+  tests/conformance/test_snow3g.cpp) is adapted from free5GC's nas module
+  (https://github.com/free5gc/nas) at commit ff5ea67383b7b5841247aab712889890b4c67d55: Copyright the
+  free5GC authors, Apache-2.0 (LICENSES/Apache-2.0.txt); see ADR-0864. Using the algorithm may
+  require an undertaking to its owners (ETSI/SAGE, through the GSMA), beyond any copyright licence.
+
 3GPP and ETSI specification documents are not included; see specs/README.md.

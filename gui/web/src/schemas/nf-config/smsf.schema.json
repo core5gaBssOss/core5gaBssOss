@@ -122,6 +122,13 @@
           "type": "integer",
           "minimum": 0
         },
+        "retry_later_ms": {
+          "type": "integer",
+          "minimum": 1000
+        },
+        "spool_dir": {
+          "type": "string"
+        },
         "workers": {
           "type": "integer",
           "minimum": 1

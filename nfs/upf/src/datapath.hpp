@@ -24,6 +24,7 @@
 // signalling (Stages 1-3) works identically with or without a datapath, exactly as it did before
 // this stage existed.
 
+#include "downlink.hpp"
 #include "measurements.hpp"
 #include "sdf_classifier.hpp"
 #include "usage_meter.hpp"
@@ -161,14 +162,27 @@ public:
     // writes the T-PDU to the TUN device (N6), feeds the CC-POI the G-PDU and counts it in the
     // URR. The XDP program on the lab veth stays as it is. Returns false if the socket cannot be
     // opened or bound (for example when the address is not on this host). Call once.
-    bool enable_uplink(std::array<std::uint8_t, 4> n3_ipv4);
+    bool enable_uplink(std::array<std::uint8_t, 4> n3_ipv4, int receive_buffer_kilobytes);
 
     // The downlink Create PDR's UE IP (PDI, S/D = 1) and its FAR's Outer Header Creation (gNB TEID
     // and IPv4) for the session whose uplink TEID is `teid`. A later call replaces both.
     void set_downlink_target(std::uint32_t teid,
                              std::array<std::uint8_t, 4> ue_ipv4,
                              std::uint32_t gnb_teid,
-                             std::array<std::uint8_t, 4> gnb_ipv4);
+                             std::array<std::uint8_t, 4> gnb_ipv4,
+                             std::uint16_t pdr_id,
+                             std::uint32_t far_id);
+
+    // ADR-0863: Update FAR with an Apply Action, for the downlink FAR. False when the session has
+    // no such FAR.
+    bool set_downlink_action(std::uint32_t teid,
+                             std::uint32_t far_id,
+                             downlink::Action action,
+                             bool notify);
+    // Called on the downlink thread when a packet for an idle UE has to be reported to the SMF.
+    // Both are set once, before enable_downlink.
+    using DownlinkDataHandler = std::function<void(std::uint32_t teid, std::uint16_t pdr_id)>;
+    void set_downlink_buffering(const downlink::BufferLimits& limits, DownlinkDataHandler handler);
 
     // The QFI of the session's Create QER (TS 29.244 8.2.89), sent in the PDU Session Container.
     // The QER's DL gate needs no call of its own: register_qer / update_qer / remove_qer above set

@@ -313,7 +313,14 @@ chf::DorisOptions chf_doris_options(const nlohmann::json& config) {
     if (const char* env = std::getenv("CHF_CDR_BATCH_SIZE"); env != nullptr && *env != 0) {
         options.batch_size = std::atoi(env);
     }
-    if (options.batch_size > 1) {
+    options.journal_dir =
+        nf_config::optional<std::string>(config, "cdr_journal_dir", "CHF_CDR_JOURNAL_DIR")
+            .value_or("");
+    if (options.journal_dir.empty() && options.direct_insert) {
+        spdlog::warn("chf: no cdr_journal_dir -- CDRs Doris has not taken yet are lost if this "
+                     "process is killed");
+    }
+    if (options.batch_size > 1 && options.journal_dir.empty()) {
         spdlog::warn("chf: CDR batching ENABLED (batch={}, flush={}ms) -- buffered CDRs are NOT "
                      "durable and are lost if this process is killed. Billing data, not just "
                      "throughput.",
@@ -632,7 +639,7 @@ int main() {
     if (cdr_direct_insert) {
         if (!cdr_writer.is_connected()) {
             nf_config::fatal("chf: direct-insert CDR mode is configured but Doris (the CDR sink) "
-                             "is unreachable");
+                             "is unreachable, or cdr_journal_dir cannot be used (see above)");
         }
         spdlog::info("chf: connected to Doris (CDF)");
     } else if (cdr_event_bus_brokers.empty()) {
@@ -730,6 +737,14 @@ int main() {
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     sbi_core::http2::Client balance_client(std::move(balance_client_tls));
+
+    // ADR-0862: what the balance system did not answer is settled later, on a connection of its
+    // own.
+    sbi_core::http2::Client settlement_client(sbi_core::http2::TlsConfig{
+        .cert_path = CERTS_DIR "/chf/cert.pem",
+        .key_path = CERTS_DIR "/chf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    });
 
     // ADR-0072 (gap-closure: real N28 end-to-end). CHF's own real client for pushing
     // statusNotification callbacks to subscribers' arbitrary notifUri targets -- same mTLS-only,
@@ -1286,6 +1301,76 @@ int main() {
             return sbi_core::http2::Response::json(200, out.dump());
         });
 
+    chf::SettlementOutbox settlement_outbox(
+        redis,
+        [&settlement_client](const chf::Settlement& settlement) {
+            return chf::send_settlement(settlement_client, settlement);
+        },
+        std::chrono::seconds(nf_config::optional<int>(
+                                 config, "settlement_retry_seconds", "CHF_SETTLEMENT_RETRY_SECONDS")
+                                 .value_or(10)));
+    chf::set_settlement_outbox(&settlement_outbox);
+
+    // ADR-0862: an SMS whose outcome never came. The SMSF repeats an outcome until it is taken, so
+    // this is for an SMSF that is gone for good, or never learnt the session's address.
+    const std::chrono::seconds sms_session_timeout(
+        nf_config::optional<int>(
+            config, "sms_session_timeout_seconds", "CHF_SMS_SESSION_TIMEOUT_SECONDS")
+            .value_or(3600));
+    std::jthread sms_session_reaper;
+    if (sms_session_timeout.count() > 0) {
+        sms_session_reaper = std::jthread([&, sms_session_timeout](const std::stop_token& stop) {
+            const auto pause = std::clamp(
+                sms_session_timeout / 4, std::chrono::seconds(1), std::chrono::seconds(60));
+            while (sbi_core::nrf::sleep_unless_stopped(stop, pause)) {
+                try {
+                    for (const auto& ref :
+                         charging_data_store.open_sms_older_than(sms_session_timeout)) {
+                        if (stop.stop_requested()) {
+                            break;
+                        }
+                        if (!charging_data_store.is_active(ref)) {
+                            charging_data_store.remove_open_sms(ref);
+                            continue;
+                        }
+                        if (!charging_data_store.lock_for_release(ref)) {
+                            continue;
+                        }
+                        const auto supi = charging_data_store.get_supi(ref).value_or("");
+                        spdlog::warn("chf: no outcome for the SMS of {} ({}) in {} s: what was "
+                                     "held goes back, nothing is charged",
+                                     supi,
+                                     ref,
+                                     sms_session_timeout.count());
+                        chf::finalize_subscriber_balance(
+                            settlement_client,
+                            supi,
+                            charging_data_store.get_reserved_total(ref),
+                            0.0,
+                            "SMS session timeout " + ref,
+                            ref,
+                            charging_data_store.is_postpaid(ref));
+                        chf::CdrRecord cdr{};
+                        cdr.charging_data_ref = ref;
+                        cdr.invocation_sequence_number = 2; // after the Initial
+                        cdr.service_type = "ConvergedCharging";
+                        cdr.operation = "Release";
+                        cdr.subscriber_identifier = supi;
+                        cdr.nf_consumer_node_functionality = "SMSF";
+                        cdr.recording_network_function_id = chf_instance_id;
+                        cdr.rating_group = sms_rating_group;
+                        cdr.invocation_time_stamp = std::time(nullptr);
+                        cdr_writer.write(cdr);
+                        charging_data_store.release(ref);
+                        charging_data_store.remove_open_sms(ref);
+                    }
+                } catch (const std::exception& e) {
+                    spdlog::warn("chf: open SMS sessions not checked: {}", e.what());
+                }
+            }
+        });
+    }
+
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/chargingdata",
@@ -1348,6 +1433,9 @@ int main() {
 
             const auto supi = body->subscriberIdentifier.value_or("");
             const auto ref = charging_data_store.create(supi);
+            if (single_sms && !one_time) {
+                charging_data_store.add_open_sms(ref); // ADR-0862
+            }
 
             // docs/CHARGING_MAPPING.md's resolved mapping: build the TM Forum SID record for the
             // subscriber this charging event is for. Logged, not yet persisted or exposed via a
@@ -1447,6 +1535,9 @@ int main() {
                                                  ref,
                                                  charging_data_store.is_postpaid(ref));
                 charging_data_store.release(ref);
+                if (single_sms && !one_time) {
+                    charging_data_store.remove_open_sms(ref);
+                }
             }
             if (deny) {
                 create_counter->Add(1);
@@ -1730,9 +1821,18 @@ int main() {
             const auto granted_volume = charging_data_store.get_granted_volume(ref);
             const auto granted_service_units = charging_data_store.get_granted_service_units(ref);
             const auto granted_time = charging_data_store.get_granted_time(ref); // ADR-0304
-            if (!charging_data_store.release(ref)) {
+            if (!charging_data_store.is_active(ref)) {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "No active charging data resource " + ref, std::nullopt);
+            }
+            // ADR-0862: the session ends (release() below) after it is settled and its CDR is
+            // written. It was the other way round, and a CHF that died in between left the money
+            // held and no final CDR, with nothing to repeat.
+            if (!charging_data_store.lock_for_release(ref)) {
+                return sbi_core::http2::problem_response(503,
+                                                         "Service Unavailable",
+                                                         "another request is ending " + ref,
+                                                         "SYSTEM_FAILURE");
             }
             // ADR-0297: what the consumer actually reported used, summed across every
             // usedUnitContainer of every rating group -- the real TS 32.291 figure that was
@@ -1801,10 +1901,6 @@ int main() {
                                                  ref,
                                                  charging_data_store.is_postpaid(ref));
             }
-            if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
-                usage_ledger.erase(ref); // settled: the sum is not needed again (ADR-0804)
-            }
-
             // P4.4/ADR-0058: a real, final CDR row for this session -- reserved_cost here is the
             // session's TOTAL committed cost (finalize_subscriber_balance's own real amount), not
             // a per-rating-group figure the way Create/Update's rows are.
@@ -1871,6 +1967,11 @@ int main() {
                 spdlog::warn(
                     "chf: CDR write to Doris failed for ChargingDataRef={}: {}", ref, e.what());
             }
+            if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
+                usage_ledger.erase(ref); // settled: the sum is not needed again (ADR-0804)
+            }
+            charging_data_store.release(ref);
+            charging_data_store.remove_open_sms(ref);
 
             release_counter->Add(1);
 

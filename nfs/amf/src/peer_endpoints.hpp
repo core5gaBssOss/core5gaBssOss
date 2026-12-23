@@ -2,6 +2,8 @@
 
 #include <string>
 
+#include "nas_algorithm_selection.hpp"
+
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #109, ADR-0077): AMF's peer NF base URLs,
 // loaded from config/amf.json instead of being compile-time literals in ngap_task.cpp and
 // ngap_handover.cpp.
@@ -41,6 +43,10 @@ struct PeerEndpoints {
     // access" in every REGISTRATION ACCEPT (TS 23.501 5.16.3.2). Carried here because every
     // registration path already has this struct.
     bool ims_voice_over_ps_3gpp = false;
+
+    // ADR-0864: operator policy -- the NAS algorithms allowed, in priority order (TS 33.501
+    // 6.7.1.1).
+    amf::NasAlgorithmPriority nas_algorithm_priority;
 };
 
 } // namespace amf::ngap

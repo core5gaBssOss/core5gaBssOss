@@ -54,6 +54,14 @@ bool decode_apply_action_has_forward(const std::vector<std::uint8_t>& value);
 // sent, none of its features being used.
 std::vector<std::uint8_t> encode_apply_action_buffer_notify_cp();
 std::vector<std::uint8_t> encode_apply_action_drop();
+// ADR-0863, TS 29.244 8.2.26: the flags of the first octet this project uses. nullopt when empty.
+struct ApplyAction {
+    bool drop = false;
+    bool forw = false;
+    bool buff = false;
+    bool nocp = false;
+};
+std::optional<ApplyAction> decode_apply_action(const std::vector<std::uint8_t>& value);
 
 // TS 29.244 §8.2.3: F-TEID. Two shapes this project uses:
 //  - "CH request" (CP -> UP, inside a PDI): CH bit set, V4 bit set, no further octets -- asks the

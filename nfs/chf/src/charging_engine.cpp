@@ -1,6 +1,7 @@
 #include "charging_engine.hpp"
 
 #include "sbi_core/datetime.hpp"
+#include "sbi_core/uuid.hpp"
 
 #include <spdlog/spdlog.h>
 
@@ -27,6 +28,11 @@ void report_spending(const std::string& supi, double amount) {
     if (spending_observer()) {
         spending_observer()(supi, amount);
     }
+}
+
+SettlementOutbox*& settlement_outbox() {
+    static SettlementOutbox* outbox = nullptr;
+    return outbox;
 }
 } // namespace
 
@@ -554,13 +560,18 @@ RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
     return {};
 }
 
-std::string resolve_bucket_id(sbi_core::http2::Client& balance_client, const std::string& supi) {
+// nullopt: the balance system did not say.
+std::optional<std::string> find_bucket_id(sbi_core::http2::Client& balance_client,
+                                          const std::string& supi) {
     sbi_core::http2::ClientRequest req;
     req.method = "GET";
     req.url =
         balance_management_base() + kBalanceManagementApiRoot + "/bucket?relatedParty.id=" + supi;
     auto resp = balance_client.send(req);
-    if (!resp.has_value() || resp->status != 200) {
+    if (!resp.has_value() || resp->status >= 500) {
+        return std::nullopt;
+    }
+    if (resp->status != 200) {
         return supi;
     }
     try {
@@ -594,7 +605,13 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
     reserve_req.amount = amount;
     bss_sid::BucketRef bucket{};
     // ADR-0307: the SHARED bucket when the subscriber belongs to one, else their own.
-    bucket.id = resolve_bucket_id(balance_client, supi);
+    const auto bucket_id = find_bucket_id(balance_client, supi);
+    if (!bucket_id.has_value()) {
+        // Not guessed: the settlement would look for the money in another bucket (ADR-0862).
+        spdlog::warn("chf: the balance system does not say which bucket {} draws from", supi);
+        return ReserveOutcome::Failed;
+    }
+    bucket.id = *bucket_id;
     reserve_req.bucket = bucket;
     reserve_req.description = description;
     reserve_req.usageType = "monetary";
@@ -605,9 +622,25 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
     req.headers.emplace("content-type", "application/json");
     // ADR-0445/0446 increment 2: NOT a TMF654 field -- see this function's own header comment.
     req.headers.emplace("x-chf-charging-data-ref", charging_data_ref);
+    const auto key = sbi_core::generate_uuid_v4();
+    req.headers.emplace("idempotency-key", key + ":reserve");
     req.body = json(reserve_req).dump();
 
     auto resp = balance_client.send(req);
+    // ADR-0862: without an answer the money may be held all the same, and the session does not
+    // count it, so nothing would give it back.
+    if (!resp.has_value() || resp->status >= 500) {
+        if (auto* outbox = settlement_outbox()) {
+            outbox->undo(Settlement{.charging_data_ref = charging_data_ref,
+                                    .supi = supi,
+                                    .reserved = *cost.value,
+                                    .debit = 0.0,
+                                    .description = description,
+                                    .key = key,
+                                    .undo_in_bucket = *bucket_id,
+                                    .unit = cost.unit.value_or("")});
+        }
+    }
     if (!resp.has_value() || resp->status != 201) {
         spdlog::warn("chf: reserveBalance call to bss/balance-management failed (SUPI={})", supi);
         return ReserveOutcome::Failed;
@@ -657,64 +690,146 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
         return;
     }
 
+    Settlement settlement{.charging_data_ref = charging_data_ref,
+                          .supi = supi,
+                          .reserved = total_reserved,
+                          .debit = amount_to_debit,
+                          .description = description,
+                          .key = {}};
+    const auto send = [&balance_client](const Settlement& s) {
+        return send_settlement(balance_client, s);
+    };
+    if (auto* outbox = settlement_outbox()) {
+        outbox->settle(std::move(settlement), send);
+    } else {
+        send(settlement);
+    }
+}
+
+void set_settlement_outbox(SettlementOutbox* outbox) {
+    settlement_outbox() = outbox;
+}
+
+// The unreserve and then the debit, in this order: see finalize_subscriber_balance.
+bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& settlement) {
+    const bool undo = !settlement.undo_in_bucket.empty();
+    // ADR-0307: the SHARED bucket when the subscriber belongs to one, else their own. Without an
+    // answer not guessed: the money would be taken from the wrong one (ADR-0862).
+    const auto bucket_id = undo ? std::optional(settlement.undo_in_bucket)
+                                : find_bucket_id(balance_client, settlement.supi);
+    if (!bucket_id.has_value()) {
+        return false;
+    }
     bss_sid::BucketRef bucket{};
-    // ADR-0307: the SHARED bucket when the subscriber belongs to one, else their own.
-    bucket.id = resolve_bucket_id(balance_client, supi);
+    bucket.id = *bucket_id;
+
+    // The answer's status, or nullopt without one.
+    struct Answer {
+        std::string status;
+        bool replayed = false;
+    };
+    const auto post = [&](const char* resource,
+                          const std::string& step,
+                          const std::string& body) -> std::optional<Answer> {
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = balance_management_base() + kBalanceManagementApiRoot + resource;
+        req.headers.emplace("content-type", "application/json");
+        // ADR-0445/0446 increment 2: NOT a TMF654 field -- see finalize_subscriber_balance.
+        req.headers.emplace("x-chf-charging-data-ref", settlement.charging_data_ref);
+        if (!settlement.key.empty()) {
+            req.headers.emplace("idempotency-key", settlement.key + step);
+        }
+        req.body = body;
+        const auto resp = balance_client.send(req);
+        if (!resp.has_value() || resp->status != 201) {
+            spdlog::warn("chf: settlement of {}{} not answered by the balance system (SUPI={})",
+                         settlement.charging_data_ref,
+                         step,
+                         settlement.supi);
+            return std::nullopt;
+        }
+        Answer answer;
+        if (const auto parsed = json::parse(resp->body, nullptr, false); parsed.is_object()) {
+            answer.status = parsed.value("status", "");
+        }
+        answer.replayed = resp->headers.find("x-idempotent-replay") != resp->headers.end();
+        return answer;
+    };
+
+    if (undo) {
+        // The same reservation again: it is made now, or was made before. Either way the answer
+        // says whether the money is held.
+        bss_sid::ReserveBalance again{};
+        bss_sid::Quantity held{};
+        held.amount = settlement.reserved;
+        if (!settlement.unit.empty()) {
+            held.units = settlement.unit;
+        }
+        again.amount = held;
+        again.bucket = bucket;
+        again.description = settlement.description;
+        again.usageType = "monetary";
+        const auto reserved = post("/reserveBalance", ":reserve", json(again).dump());
+        if (!reserved.has_value()) {
+            return false;
+        }
+        if (reserved->status != "completed") {
+            return true;
+        }
+    }
 
     bss_sid::ReserveBalance unreserve_req{};
     bss_sid::Quantity unreserve_amount{};
-    unreserve_amount.amount = -total_reserved;
+    unreserve_amount.amount = -settlement.reserved;
     unreserve_req.amount = unreserve_amount;
     unreserve_req.bucket = bucket;
-    unreserve_req.description = description + " (unreserve before commit)";
+    unreserve_req.description = settlement.description + " (unreserve before commit)";
     unreserve_req.usageType = "monetary";
-
-    sbi_core::http2::ClientRequest unreserve_http_req;
-    unreserve_http_req.method = "POST";
-    unreserve_http_req.url =
-        balance_management_base() + kBalanceManagementApiRoot + "/reserveBalance";
-    unreserve_http_req.headers.emplace("content-type", "application/json");
-    // ADR-0445/0446 increment 2: NOT a TMF654 field -- see this function's own header comment.
-    unreserve_http_req.headers.emplace("x-chf-charging-data-ref", charging_data_ref);
-    unreserve_http_req.body = json(unreserve_req).dump();
-    auto unreserve_resp = balance_client.send(unreserve_http_req);
-    if (!unreserve_resp.has_value() || unreserve_resp->status != 201) {
-        spdlog::warn("chf: finalize unreserve call failed (SUPI={})", supi);
-        return;
+    const auto unreserved = post("/reserveBalance", ":unreserve", json(unreserve_req).dump());
+    if (!unreserved.has_value()) {
+        return false;
     }
-    report_spending(supi, amount_to_debit - total_reserved); // what was not used goes back
+    if (unreserved->status == "failed") {
+        spdlog::error("chf: the balance of {} does not hold the {} reserved for {}",
+                      settlement.supi,
+                      settlement.reserved,
+                      settlement.charging_data_ref);
+    }
+    if (undo) {
+        return true; // it was never counted as spending
+    }
+    if (!unreserved->replayed) {
+        // What was not used goes back.
+        report_spending(settlement.supi, settlement.debit - settlement.reserved);
+    }
 
     // ADR-0297: the reservation was released in FULL above; only the consumed part is debited.
-    if (amount_to_debit <= 0.0) {
-        spdlog::info(
-            "chf: finalize released {} with nothing consumed (SUPI={})", total_reserved, supi);
-        return;
+    if (settlement.debit <= 0.0) {
+        spdlog::info("chf: finalize released {} with nothing consumed (SUPI={})",
+                     settlement.reserved,
+                     settlement.supi);
+        return true;
     }
-
     bss_sid::AdjustBalance adjust_req{};
     bss_sid::Quantity debit{};
-    debit.amount = -amount_to_debit;
+    debit.amount = -settlement.debit;
     adjust_req.amount = debit;
     adjust_req.bucket = bucket;
     adjust_req.adjustType = "oneTime";
-    adjust_req.description = description + " (commit)";
+    adjust_req.description = settlement.description + " (commit)";
     adjust_req.usageType = "monetary";
-
-    sbi_core::http2::ClientRequest adjust_http_req;
-    adjust_http_req.method = "POST";
-    adjust_http_req.url = balance_management_base() + kBalanceManagementApiRoot + "/adjustBalance";
-    adjust_http_req.headers.emplace("content-type", "application/json");
-    adjust_http_req.body = json(adjust_req).dump();
-    auto adjust_resp = balance_client.send(adjust_http_req);
-    if (!adjust_resp.has_value() || adjust_resp->status != 201) {
-        // Real, disclosed gap: the unreserve above already succeeded, so if this commit debit
-        // fails (e.g. balance-management becomes unreachable mid-finalize), the money is left
-        // sitting back in remainingValue, uncommitted -- not a lost-money bug (the ledger still
-        // has both real action records to reconcile from), but not a fully atomic two-call
-        // sequence either. A real distributed-transaction/outbox mechanism would close this;
-        // not built here, disclosed rather than silently assumed safe.
-        spdlog::warn("chf: finalize commit AdjustBalance call failed (SUPI={})", supi);
+    const auto debited = post("/adjustBalance", ":debit", json(adjust_req).dump());
+    if (!debited.has_value()) {
+        return false;
     }
+    if (debited->status == "failed") {
+        spdlog::error("chf: the balance of {} does not cover the debit of {} for {}",
+                      settlement.supi,
+                      settlement.debit,
+                      settlement.charging_data_ref);
+    }
+    return true;
 }
 
 void set_serving_network(CdrRecord& cdr, const nlohmann::json& attributes) {

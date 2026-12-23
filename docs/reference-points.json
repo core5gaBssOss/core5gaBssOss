@@ -11,7 +11,7 @@
    "protocol": "NAS · 5GMM / 5GSM",
    "spec": "TS 24.501",
    "state": "built",
-   "note": "SNOW 3G ciphering is missing",
+   "note": "128-NEA1/NIA1 (SNOW 3G) and 128-NEA2/NIA2; ZUC (optional) is not built",
    "evidence": [
     {
      "in": "nfs/amf/src/nas_codec.cpp",
@@ -63,7 +63,8 @@
    ],
    "settings": {
     "upf": [
-     "advertised_ipv4"
+     "advertised_ipv4",
+     "n3_receive_buffer_kilobytes"
     ]
    }
   },
@@ -87,13 +88,17 @@
    "settings": {
     "smf": [
      "upf_pfcp_port",
+     "pfcp_bind_address",
+     "pfcp_bind_port",
+     "pfcp_advertised_ipv4",
      "usage_reporting_mode",
      "usage_inactivity_detection_time_s"
     ],
     "upf": [
      "pfcp_bind_address",
      "pfcp_bind_port",
-     "usage_reporting_mode"
+     "usage_reporting_mode",
+     "dl_buffering"
     ]
    }
   },
@@ -942,7 +947,9 @@
      "sms_charging"
     ],
     "chf": [
-     "sms_rating_group"
+     "sms_rating_group",
+     "sms_session_timeout_seconds",
+     "settlement_retry_seconds"
     ]
    }
   },

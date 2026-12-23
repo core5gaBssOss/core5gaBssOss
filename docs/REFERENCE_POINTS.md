@@ -13,7 +13,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
 |---|---|---|---|---|---|---|
-| N1 | UE ↔ AMF | NAS · 5GMM / 5GSM | TS 24.501 | ✅ Both sides built | SNOW 3G ciphering is missing |  |
+| N1 | UE ↔ AMF | NAS · 5GMM / 5GSM | TS 24.501 | ✅ Both sides built | 128-NEA1/NIA1 (SNOW 3G) and 128-NEA2/NIA2; ZUC (optional) is not built |  |
 | N2 | (R)AN ↔ AMF | NGAP / SCTP | TS 38.413 / 38.412 | ✅ Both sides built | the messages the AMF handles are listed in their ADRs |  |
 | N3 | (R)AN ↔ UPF | GTP-U / UDP | TS 29.281 | ✅ Both sides built | run with a simulated gNB (UERANSIM) |  |
 | N4 | SMF ↔ UPF | PFCP / UDP | TS 29.244 | ✅ Both sides built |  |  |
@@ -108,8 +108,8 @@ Which settings of each node belong to the point (GUI, *Network function configur
 |---|---|---|---|
 | N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp` | ✅ Ready |  |
 | N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer` | ✅ Ready |  |
-| N3 | UPF: `advertised_ipv4` | ✅ Ready |  |
-| N4 | SMF: `upf_pfcp_port`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode` | ✅ Ready |  |
+| N3 | UPF: `advertised_ipv4`, `n3_receive_buffer_kilobytes` | ✅ Ready |  |
+| N4 | SMF: `upf_pfcp_port`, `pfcp_bind_address`, `pfcp_bind_port`, `pfcp_advertised_ipv4`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode`, `dl_buffering` | ✅ Ready |  |
 | N5 | PCF: `media_component_policies`; NEF: `pcf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
 | N6 | UPF: `n6` | ✅ Ready |  |
 | N7 | SMF: `pcf_base_url`; PCF: `dnn_policy_decisions` | ✅ Ready |  |
@@ -127,7 +127,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N36 | PCF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N37 | NEF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N40 | SMF: `chf_base_url`, `charging_update_retries`, `no_grant_report_octets`, `no_quota_action`, `no_quota_retry_seconds`; CHF: `usage_settlement_mode`, `ai_quota_sizing_enabled`, `idempotency_key_ttl_seconds` | ✅ Ready |  |
-| N46 | SMSF: `sms_charging`; CHF: `sms_rating_group` | ✅ Ready |  |
+| N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
 | N61 | AUSF: `akma`; AANF: `kaf_lifetime_seconds` | ✅ Ready |  |
 | N63 | NEF: `aanf_base_url`; AANF: `allowed_af_fqdns`, `gpsi_af_fqdns`, `supi_to_af_without_token`, `deny_roaming_ues` | ✅ Ready |  |

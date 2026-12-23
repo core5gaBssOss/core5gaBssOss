@@ -1,6 +1,6 @@
 ## ADR-0479: SAGE bring-your-own-package framework for SNOW 3G (design only)
 
-**Date:** 2026-10-09. **Status:** Proposed.
+**Date:** 2026-10-09. **Status:** Proposed. Superseded in part by ADR-0864 (2026-12-23): on the user's decision the algorithm is in the repository; the SAGE package and documents are still not.
 
 **Context.** Finding F2 needs 128-NEA1/NIA1 (SNOW 3G). The normative material (ETSI SAGE UEA2/UIA2 Documents 1-4) is licence-restricted; the 3GPP TS 35.215-218 contain only a pointer (snow3g/docs/sources.md). The user asked for a plug-and-play framework so any operator holding the SAGE package can integrate it and generate the code locally.
 

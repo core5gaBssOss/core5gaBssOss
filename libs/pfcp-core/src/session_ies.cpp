@@ -93,6 +93,16 @@ std::vector<std::uint8_t> encode_apply_action_drop() {
     return {kApplyActionDropBit};
 }
 
+std::optional<ApplyAction> decode_apply_action(const std::vector<std::uint8_t>& value) {
+    if (value.empty()) {
+        return std::nullopt;
+    }
+    return ApplyAction{.drop = (value[0] & kApplyActionDropBit) != 0,
+                       .forw = (value[0] & kApplyActionForwBit) != 0,
+                       .buff = (value[0] & kApplyActionBuffBit) != 0,
+                       .nocp = (value[0] & kApplyActionNocpBit) != 0};
+}
+
 namespace {
 constexpr std::uint8_t kFTeidV4Bit = 0x01;
 constexpr std::uint8_t kFTeidChBit = 0x04;

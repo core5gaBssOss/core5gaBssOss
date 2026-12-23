@@ -146,6 +146,10 @@ def generate():
         if cfg.exists() and mounts_config and not own:
             data = rewrite(json.loads(cfg.read_text()), '', ports, ips, name, unresolved)
             valkey_auth(data, binary, svc.get('environment') or {})
+            if name == 'smf':
+                # ADR-0859: 8806 is only for one host shared with the UPF. In its own container the
+                # SMF takes a UPF's requests on the PFCP port.
+                data['pfcp_bind_port'] = data['upf_pfcp_port']
             if name == 'smsf' and 'smsc' in services:
                 # ADR-0844: the NRF's answer holds the SMSC's IP address, which no lab certificate
                 # names, and `smsc` is no TS 29.571 Fqdn (it has one label), so the lab names it.

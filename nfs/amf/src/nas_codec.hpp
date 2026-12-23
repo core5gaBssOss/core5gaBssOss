@@ -200,6 +200,7 @@ decode_authentication_outcome(const std::vector<std::uint8_t>& nas_pdu);
 // so a future multi-message-per-association stage doesn't need a signature change.
 std::vector<std::uint8_t>
 encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
+                             const aka_crypto::NasEncKey& knas_enc,
                              const std::vector<std::uint8_t>& ue_security_capability,
                              std::uint32_t downlink_count);
 

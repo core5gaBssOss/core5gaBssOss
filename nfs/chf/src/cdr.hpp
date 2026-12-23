@@ -92,6 +92,8 @@ struct DorisOptions {
     int flush_interval_ms = 1000;
     // ADR-0829: rows kept in memory while Doris is away; past this the oldest are lost.
     int outage_buffer_rows = 200000;
+    // ADR-0861: where rows are also kept on disk until Doris has them; empty = memory only.
+    std::string journal_dir;
     std::string host;
     std::uint16_t port = 0; // set from config (doris_port); a literal default here would be a
                             // hardcoded port waiting for a caller that forgets to set it
@@ -111,6 +113,7 @@ struct DorisOptions {
 };
 
 class CdrEventProducer;
+class CdrJournal;
 
 class CdrWriter {
 public:
@@ -213,8 +216,16 @@ private:
     std::chrono::steady_clock::time_point next_connect_{};
     bool ensure_connected_locked();
     bool drop_lost_connection_locked();
-    enum class Insert { Stored, NoConnection, Refused };
-    Insert insert_rows(const std::vector<std::string>& rows);
+    // ADR-0861: with the journal segment each row is also in (0 = none).
+    struct Row {
+        std::string values;
+        std::uint64_t segment = 0;
+    };
+    // Partial: Doris said OK but loaded fewer rows than sent.
+    enum class Insert { Stored, NoConnection, Refused, Partial };
+    Insert insert_rows(const std::vector<Row>& rows);
+    // Each row by itself. False when the connection went away; the rows from `at` on are not done.
+    bool insert_one_by_one(const std::vector<Row>& rows, std::size_t& at, std::size_t& stored);
     static constexpr std::chrono::seconds kRetryInterval{1};
     static constexpr std::size_t kRowsPerInsert = 500; // at least this many held rows at once
     // Doris' frontend answers before its backends do after a restart, so a refused batch is tried
@@ -233,7 +244,14 @@ private:
     // it was written against.
     int batch_size_ = 1;
     std::chrono::milliseconds flush_interval_{1000};
-    std::deque<std::string> pending_;
+    std::deque<Row> pending_;
+    std::unique_ptr<CdrJournal> journal_; // null without journal_dir
+    int replay_refusals_ = 0;             // flusher thread only
+    // Sends what is only in the journal: left by an earlier CHF, or past the memory buffer.
+    void replay_journal();
+    bool stopping();
+    // A row Doris refuses for good: into the journal's refused file, or lost and logged.
+    void refuse(const std::string& row);
     std::chrono::steady_clock::time_point last_flush_ = std::chrono::steady_clock::now();
 
     // ADR-0458: the flush interval must hold with NO traffic too. write() only checks it when the
