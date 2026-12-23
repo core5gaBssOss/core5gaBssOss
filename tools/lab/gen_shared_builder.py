@@ -59,9 +59,14 @@ def built_services():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--builder-image', default='5gc-lab-builder:local')
+    ap.add_argument('--check', action='store_true',
+                    help='only check that the builder stages are alike (needs no Docker)')
     args = ap.parse_args()
 
-    services = built_services()
+    if args.check:
+        services = {p.stem: p for p in (ROOT / 'deploy/docker').glob('*.Dockerfile')}
+    else:
+        services = built_services()
     stages, targets, using = {}, [], []
     for name, dockerfile in sorted(services.items()):
         stage = builder_stage(dockerfile.read_text())
@@ -77,11 +82,18 @@ def main():
 
     # The shared builder is only equivalent if every builder stage is the same apart from its
     # target; stop rather than silently build something a Dockerfile would not.
-    distinct = {re.sub(r'^\s*#.*$', '', s, flags=re.M) for s in stages.values()}
-    distinct = {re.sub(r'\s+', ' ', s).strip() for s in distinct}
-    if len(distinct) != 1:
+    alike = {}
+    for path, s in stages.items():
+        key = re.sub(r'\s+', ' ', re.sub(r'^\s*#.*$', '', s, flags=re.M)).strip()
+        alike.setdefault(key, []).append(path)
+    if len(alike) != 1:
+        usual = max(alike.values(), key=len)
         sys.exit('builder stages differ beyond --target; the shared builder would not be '
-                 'equivalent:\n  ' + '\n  '.join(str(p.relative_to(ROOT)) for p in stages))
+                 f'equivalent. Not like the other {len(usual)}:\n  '
+                 + '\n  '.join(str(p.relative_to(ROOT)) for p in stages if p not in usual))
+    if args.check:
+        print(f'{len(stages)} builder stages are alike')
+        return
 
     template = next(iter(stages.values()))
     # A build arg is visible to RUN as an environment variable, and `cmake --build` reads this

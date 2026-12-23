@@ -1225,6 +1225,9 @@ jobs:
       # ADR-0513: deploy/helm/<nf>/files/<nf>.json is generated from the compose lab config.
       - name: Helm chart configs in sync with the compose lab config
         run: python3 tools/lab/gen_helm_config.py --check
+      # ADR-0874: `make lab-build-fast` compiles once for every image, so the builders must be alike.
+      - name: image builder stages are alike
+        run: python3 tools/lab/gen_shared_builder.py --check
       - name: clang-format check
         run: |
           find libs nfs tests -name '*.hpp' -o -name '*.cpp' | xargs clang-format-18 --dry-run --Werror

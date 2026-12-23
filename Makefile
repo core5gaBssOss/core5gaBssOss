@@ -32,6 +32,7 @@ lab-config:
 lab-config-check:
 	python3 tools/lab/gen_compose_config.py --check
 	python3 tools/lab/gen_helm_config.py --check
+	python3 tools/lab/gen_shared_builder.py --check
 
 lab-up: lab-config
 	$(COMPOSE) up -d
