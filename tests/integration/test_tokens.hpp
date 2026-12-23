@@ -18,6 +18,8 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/oauth2_client.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <chrono>
 #include <map>
 #include <memory>
@@ -25,6 +27,8 @@
 #include <optional>
 #include <string>
 #include <thread>
+
+#include "spawn_guard.hpp"
 
 namespace nf_test {
 
@@ -78,6 +82,26 @@ send_token_request(const sbi_core::http2::ClientRequest& req) {
         resp = test_af_client().send(req);
     }
     return resp;
+}
+
+// ADR-0499: until an NF's own NFRegister lands the NRF refuses its token requests, so a UE driven
+// through an AMF that already listens on N2 can still fail at the first SBI call. True once the NRF
+// has a registered instance of `nf_type`.
+inline bool wait_nf_registered(const std::string& nf_type) {
+    register_test_af();
+    sbi_core::http2::ClientRequest req;
+    req.method = "GET";
+    req.url = std::string(kTestNrfBase) + "/nnrf-disc/v1/nf-instances?target-nf-type=" + nf_type +
+              "&requester-nf-type=AF";
+    return wait_until_ready(
+        [&] {
+            const auto resp = test_af_client().send(req);
+            return resp.has_value() && resp->status == 200 &&
+                   !nlohmann::json::parse(resp->body)
+                        .value("nfInstances", nlohmann::json::array())
+                        .empty();
+        },
+        std::chrono::seconds(15));
 }
 
 // Sends an AccessTokenReq form as another instance of the lab AF (for tests that tell consumers

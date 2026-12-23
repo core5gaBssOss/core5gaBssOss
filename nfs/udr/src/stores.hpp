@@ -1894,6 +1894,9 @@ struct SubscriberDocuments {
     std::optional<nlohmann::json> authentication_subscription;
     nlohmann::json am_policy_data;
     nlohmann::json sm_policy_data;
+    // ADR-0852: absent leaves what the subscriber has.
+    std::optional<nlohmann::json> sms_data;
+    std::optional<nlohmann::json> sms_mng_data;
 };
 
 enum class ProvisionWrite {

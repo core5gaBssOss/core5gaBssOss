@@ -740,7 +740,11 @@
   "ADR-0848-sms-is-charged-on-n46-reserved-first-and-paid-when-delivered.md",
   "ADR-0849-the-final-charging-record-carries-what-the-session-cost-and.md",
   "ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md",
-  "ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md"
+  "ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md",
+  "ADR-0852-customer-onboarding-stores-the-sms-subscription.md",
+  "ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md",
+  "ADR-0854-n6-and-the-hss-on-the-operator-screens.md",
+  "ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md"
  ],
  "split_commit": "0530e4f"
 }

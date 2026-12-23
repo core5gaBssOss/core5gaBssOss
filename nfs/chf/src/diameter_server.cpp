@@ -1722,6 +1722,18 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                     cdr.service_charging_information = p->dump();
                 }
             }
+            // ADR-0853: as on Nchf: the rating group when there was one, and all that was used.
+            for (const auto& mscc : ccr->mscc) {
+                if (cdr.rating_group.has_value() && *cdr.rating_group != mscc.rating_group) {
+                    cdr.rating_group.reset();
+                    break;
+                }
+                cdr.rating_group = mscc.rating_group;
+            }
+            if (used_volume > 0.0) {
+                cdr.used_total_volume = static_cast<std::uint64_t>(used_volume);
+            }
+            chf::set_serving_network(cdr, attributes);
             if (amount_to_debit > 0.0) { // ADR-0849: the settled cost, as on Nchf
                 cdr.reserved_cost = amount_to_debit;
                 cdr.reserved_cost_currency = charging_data_store_.get_reserved_currency(ref);

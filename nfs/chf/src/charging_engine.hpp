@@ -308,6 +308,13 @@ double proportional_debit(double total_reserved,
                           double granted_time = 0.0,
                           double used_time = 0.0);
 
+// ADR-0311: who served this usage, and whether that made it roaming, from the request's attributes.
+void set_serving_network(CdrRecord& cdr, const nlohmann::json& attributes);
+
+// ADR-0853: the rating group of a request that reports exactly one.
+std::optional<std::int64_t>
+only_rating_group(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request);
+
 // P4.4/ADR-0058: writes one real CDR row (chf::CdrRecord, see cdr.hpp) per MultipleUnitUsage
 // entry -- every field here is either a real TS 32.291 value already flowing through the caller,
 // or a real ADR-0057 rating-engine output (grant/cost), not fabricated. Shared between every

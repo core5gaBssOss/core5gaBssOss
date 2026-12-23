@@ -139,6 +139,29 @@ tl::expected<SubscriberDocuments, std::string> parse_subscriber_documents(const 
         docs.authentication_subscription = std::move(*auth);
     }
 
+    // ADR-0852: SmsSubscriptionData and SmsManagementSubscriptionData (TS29503_Nudm_SDM.yaml).
+    for (const auto& [key, target] :
+         {std::pair{"smsData", &docs.sms_data}, std::pair{"smsMngData", &docs.sms_mng_data}}) {
+        if (!body.contains(key)) {
+            continue;
+        }
+        if (!body[key].is_object()) {
+            return bad(std::string(key) + " must be an object");
+        }
+        for (const char* flag : {"smsSubscribed",
+                                 "mtSmsSubscribed",
+                                 "mtSmsBarringAll",
+                                 "mtSmsBarringRoaming",
+                                 "moSmsSubscribed",
+                                 "moSmsBarringAll",
+                                 "moSmsBarringRoaming"}) {
+            if (body[key].contains(flag) && !body[key][flag].is_boolean()) {
+                return bad(std::string(key) + "." + flag + " must be true or false");
+            }
+        }
+        *target = body[key];
+    }
+
     docs.am_data = body["amData"];
     docs.smf_selection_data = body["smfSelectionData"];
     docs.sm_data = body["smData"];

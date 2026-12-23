@@ -96,6 +96,7 @@ def fetch_real_examples(doris_host: str, doris_port: int, database: str,
                        granted_total_volume, invocation_time_stamp
                 FROM cdr
                 WHERE used_total_volume IS NOT NULL AND rating_group IS NOT NULL
+                  AND operation <> 'Release' -- the session's total, not an interval (ADR-0853)
                 ORDER BY subscriber_identifier, rating_group, invocation_time_stamp
                 """
             )

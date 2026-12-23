@@ -1805,7 +1805,17 @@ int main() {
                 cdr.recording_network_function_id = chf_instance_id;
                 if (single_sms) {
                     cdr.rating_group = sms_rating_group; // ADR-0848
+                } else {
+                    // ADR-0853: the rating group, when the session had one; what was used in all.
+                    cdr.rating_group = chf::only_rating_group(*body);
+                    if (settled.volume > 0) {
+                        cdr.used_total_volume = settled.volume;
+                    }
                 }
+                chf::set_serving_network(
+                    cdr,
+                    chf::collect_charging_attributes(
+                        *body, sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging{}));
                 // ADR-0849: what the session cost, not what was held for it: a bill is made from
                 // this row. Nothing used (or an undelivered SMS) costs nothing.
                 if (amount_to_debit > 0.0) {

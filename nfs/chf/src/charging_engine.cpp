@@ -717,19 +717,7 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
     }
 }
 
-void write_converged_charging_cdr(chf::CdrWriter& cdr_writer,
-                                  const std::string& ref,
-                                  const std::string& operation,
-                                  const std::string& supi,
-                                  const std::string& node_functionality,
-                                  const std::string& recording_network_function_id,
-                                  std::int64_t invocation_sequence_number,
-                                  const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage,
-                                  const RatingResult& rating,
-                                  bool reserved,
-                                  std::optional<std::time_t> invocation_time_stamp,
-                                  const nlohmann::json& attributes) {
-    chf::CdrRecord cdr{};
+void set_serving_network(CdrRecord& cdr, const nlohmann::json& attributes) {
     // ADR-0311: rendered "<mcc>-<mnc>" -- a stable, queryable string. The attribute itself is the
     // spec's own {mcc, mnc} object, which is correct for scope MATCHING (ADR-0303) but not for a
     // SQL column, so it is flattened here rather than storing JSON in a VARCHAR.
@@ -745,6 +733,37 @@ void write_converged_charging_cdr(chf::CdrWriter& cdr_writer,
         roaming != attributes.end() && roaming->is_boolean()) {
         cdr.is_roaming = roaming->get<bool>();
     }
+}
+
+std::optional<std::int64_t>
+only_rating_group(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {
+    std::optional<std::int64_t> only;
+    if (request.multipleUnitUsage.has_value()) {
+        for (const auto& usage : *request.multipleUnitUsage) {
+            const auto rating_group = static_cast<std::int64_t>(usage.ratingGroup);
+            if (only.has_value() && *only != rating_group) {
+                return std::nullopt;
+            }
+            only = rating_group;
+        }
+    }
+    return only;
+}
+
+void write_converged_charging_cdr(chf::CdrWriter& cdr_writer,
+                                  const std::string& ref,
+                                  const std::string& operation,
+                                  const std::string& supi,
+                                  const std::string& node_functionality,
+                                  const std::string& recording_network_function_id,
+                                  std::int64_t invocation_sequence_number,
+                                  const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage,
+                                  const RatingResult& rating,
+                                  bool reserved,
+                                  std::optional<std::time_t> invocation_time_stamp,
+                                  const nlohmann::json& attributes) {
+    chf::CdrRecord cdr{};
+    set_serving_network(cdr, attributes);
     // ADR-0344: the service this record charges for, and the block it came from. Without these
     // two the twenty-five charging types are detected and then thrown away at the last step --
     // which is exactly the bug this ADR set out to fix, one layer further down.

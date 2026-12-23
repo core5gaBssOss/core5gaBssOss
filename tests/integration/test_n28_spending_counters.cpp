@@ -16,6 +16,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -51,7 +52,8 @@ http2::TlsConfig test_tls() {
 // SMF or the test's own subscription is kept by path.
 class Peers {
 public:
-    Peers() : server_(ioc_, "127.0.0.1", kPeersPort, test_tls()) {
+    explicit Peers(const std::string& counter = kCounter)
+        : server_(ioc_, "127.0.0.1", kPeersPort, test_tls()) {
         const std::string catalog = "/tmf-api/productCatalogManagement/v4";
         const std::string prepay = "/tmf-api/prepayBalanceManagement/v4";
         const json price{
@@ -76,8 +78,8 @@ public:
                    {{"dnn", "internet"},
                     {"subscSpendingLimits", true},
                     {"spendLimInfo",
-                     {{kCounter,
-                       {{"policyCounterId", kCounter}, {"currentStatus", "active"}}}}}}}}}}}}}};
+                     {{counter,
+                       {{"policyCounterId", counter}, {"currentStatus", "active"}}}}}}}}}}}}}};
         const auto answer = [](int status, const json& body) {
             return [status, body](const http2::Request&) {
                 return http2::Response::json(status, body.dump());
@@ -242,6 +244,59 @@ private:
                                          "CHF"};
 };
 
+// Real nrf, chf and pcf; the CHF runs with `config`, which is deleted once it has started.
+class Lab {
+public:
+    explicit Lab(std::filesystem::path config) : config_(std::move(config)) {
+        nrf_.emplace(NRF_PATH);
+        ::setenv("CHF_CONFIG_FILE", config_.c_str(), 1);
+        ::setenv("CHF_PRODUCT_CATALOG_BASE", kPeers.c_str(), 1);
+        ::setenv("CHF_BALANCE_MANAGEMENT_BASE", kPeers.c_str(), 1);
+        ::setenv("PCF_UDR_BASE_URL", kPeers.c_str(), 1);
+        chf_.emplace(CHF_PATH);
+        pcf_.emplace(PCF_PATH);
+        for (const char* name : {"CHF_CONFIG_FILE",
+                                 "CHF_PRODUCT_CATALOG_BASE",
+                                 "CHF_BALANCE_MANAGEMENT_BASE",
+                                 "PCF_UDR_BASE_URL"}) {
+            ::unsetenv(name);
+        }
+    }
+
+    void wait_ready(Session& session) {
+        for (const auto& url : {kCharging, kSmPolicies}) {
+            ASSERT_TRUE(nf_test::wait_until_ready(
+                [&] { return session.send("POST", url, json::object()).has_value(); },
+                std::chrono::seconds(20)))
+                << url << " never became reachable";
+        }
+        std::filesystem::remove(config_);
+
+        // The NRF gives the PCF a token for the UDR only when a UDR is registered.
+        const json udr{
+            {"nfInstanceId", kUdrInstanceId},
+            {"nfType", "UDR"},
+            {"nfStatus", "REGISTERED"},
+            {"ipv4Addresses", json::array({"127.0.0.1"})},
+            {"nfServices",
+             json::array(
+                 {{{"serviceInstanceId", "nudr-dr"},
+                   {"serviceName", "nudr-dr"},
+                   {"versions",
+                    json::array({{{"apiVersionInUri", "v2"}, {"apiFullVersion", "2.0.0"}}})},
+                   {"scheme", "https"},
+                   {"nfServiceStatus", "REGISTERED"}}})}};
+        const auto registered = session.send(
+            "PUT", "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances/" + kUdrInstanceId, udr);
+        ASSERT_TRUE(registered.has_value());
+        ASSERT_EQ(registered->status, 201) << registered->body;
+    }
+
+private:
+    std::filesystem::path config_;
+    std::optional<nf_test::SpawnedProcess> nrf_, chf_, pcf_;
+};
+
 json ambr(const json& decision) {
     return decision.at("sessRules").begin().value().at("authSessAmbr");
 }
@@ -250,47 +305,9 @@ json ambr(const json& decision) {
 
 TEST(N28SpendingCounters, SpendingChangesTheStatusThePolicyAndTheSession) {
     Peers peers;
-    const auto config = chf_config();
-    nf_test::SpawnedProcess nrf(NRF_PATH);
-    ::setenv("CHF_CONFIG_FILE", config.c_str(), 1);
-    ::setenv("CHF_PRODUCT_CATALOG_BASE", kPeers.c_str(), 1);
-    ::setenv("CHF_BALANCE_MANAGEMENT_BASE", kPeers.c_str(), 1);
-    ::setenv("PCF_UDR_BASE_URL", kPeers.c_str(), 1);
-    nf_test::SpawnedProcess chf(CHF_PATH);
-    nf_test::SpawnedProcess pcf(PCF_PATH);
-    for (const char* name : {"CHF_CONFIG_FILE",
-                             "CHF_PRODUCT_CATALOG_BASE",
-                             "CHF_BALANCE_MANAGEMENT_BASE",
-                             "PCF_UDR_BASE_URL"}) {
-        ::unsetenv(name);
-    }
-
+    Lab lab(chf_config());
     Session session;
-    for (const auto& url : {kCharging, kSmPolicies}) {
-        ASSERT_TRUE(nf_test::wait_until_ready(
-            [&] { return session.send("POST", url, json::object()).has_value(); },
-            std::chrono::seconds(20)))
-            << url << " never became reachable";
-    }
-    std::filesystem::remove(config);
-
-    // The NRF gives the PCF a token for the UDR only when a UDR is registered.
-    const json udr{
-        {"nfInstanceId", kUdrInstanceId},
-        {"nfType", "UDR"},
-        {"nfStatus", "REGISTERED"},
-        {"ipv4Addresses", json::array({"127.0.0.1"})},
-        {"nfServices",
-         json::array({{{"serviceInstanceId", "nudr-dr"},
-                       {"serviceName", "nudr-dr"},
-                       {"versions",
-                        json::array({{{"apiVersionInUri", "v2"}, {"apiFullVersion", "2.0.0"}}})},
-                       {"scheme", "https"},
-                       {"nfServiceStatus", "REGISTERED"}}})}};
-    const auto registered = session.send(
-        "PUT", "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances/" + kUdrInstanceId, udr);
-    ASSERT_TRUE(registered.has_value());
-    ASSERT_EQ(registered->status, 201) << registered->body;
+    ASSERT_NO_FATAL_FAILURE(lab.wait_ready(session));
 
     const auto run = std::to_string(::getpid());
     const std::string spender = "imsi-99970" + std::string(10 - run.size(), '0') + run;
@@ -358,4 +375,40 @@ TEST(N28SpendingCounters, SpendingChangesTheStatusThePolicyAndTheSession) {
                      {{"supi", spender}});
     ASSERT_TRUE(again.has_value());
     EXPECT_EQ(again->status, 404) << "the PCF did not process the CHF's termination";
+}
+
+// ADR-0855: the counter and the actions as shipped, with a tenth of the shipped amounts.
+TEST(N28SpendingCounters, AThrottledBundleStepsDownThroughTheShippedSpeedLevels) {
+    json config = json::parse(std::ifstream(CONFIG_DIR "/chf.json"));
+    ASSERT_EQ(config.at("policy_counters").size(), 1U);
+    auto& counter = config["policy_counters"][0];
+    ASSERT_EQ(counter.at("limits").size(), 3U);
+    for (auto& limit : counter["limits"]) {
+        limit["spend"] = limit["spend"].get<double>() / 10.0;
+    }
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("chf-speed-" + std::to_string(::getpid()) + ".json");
+    std::ofstream(path) << config.dump();
+
+    Peers peers(counter.at("policyCounterId"));
+    Lab lab(path);
+    Session session;
+    ASSERT_NO_FATAL_FAILURE(lab.wait_ready(session));
+
+    const auto run = std::to_string(::getpid());
+    const std::string supi = "imsi-99974" + std::string(10 - run.size(), '0') + run;
+    const auto full_speed = ambr(session.sm_policy(supi));
+    const auto ref = session.charge(kCharging, supi, 1);
+    const std::vector<std::string> speeds{"100 Mbps", "10 Mbps", "1 Mbps"};
+    for (std::size_t step = 0; step < speeds.size(); ++step) {
+        if (step > 0) {
+            session.charge(kCharging + "/" + ref + "/update", supi, static_cast<int>(step) + 1);
+        }
+        ASSERT_TRUE(peers.wait_for("/smf/update", step + 1)) << speeds[step];
+        const auto now = ambr(peers.received("/smf/update").at(step).at("smPolicyDecision"));
+        EXPECT_EQ(now.at("downlink"), speeds[step]);
+        EXPECT_EQ(now.at("uplink"), speeds[step]);
+        EXPECT_NE(now, full_speed);
+    }
+    EXPECT_EQ(ambr(session.sm_policy(supi)).at("downlink"), "1 Mbps");
 }

@@ -18,6 +18,7 @@
 #include "datapath_internal.hpp"
 #include "downlink.hpp"
 #include "measurements.hpp"
+#include "n6_config.hpp"
 #include "rate_limiter.hpp"
 #include "uplink.hpp"
 #include "usage_meter.hpp"
@@ -750,6 +751,20 @@ std::optional<Datapath> Datapath::create(UsageReportHandler on_usage_report,
                  kN3Iface,
                  kTunIface);
     return dp;
+}
+
+bool Datapath::configure_n6(const N6Config& n6) {
+    bool ok =
+        run_ip_command(std::string("link set ") + kTunIface + " mtu " + std::to_string(n6.mtu));
+    for (const auto& pool : n6.ue_pools) {
+        ok = run_ip_command("route replace " + pool + " dev " + kTunIface) && ok;
+    }
+    spdlog::info("upf-datapath: N6 on {}: MTU {}, {} UE address pool(s) routed{}",
+                 kTunIface,
+                 n6.mtu,
+                 n6.ue_pools.size(),
+                 ok ? "" : " -- with errors");
+    return ok;
 }
 
 bool Datapath::register_teid(std::uint32_t teid) {

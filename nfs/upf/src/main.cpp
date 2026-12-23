@@ -101,6 +101,7 @@
 #include "datapath.hpp"
 #include "event_subscription_store.hpp"
 #include "li_poi.hpp"
+#include "n6_config.hpp"
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"
@@ -2400,6 +2401,11 @@ int main() {
         return 1;
     }
 
+    const auto n6 = upf::parse_n6_config(config);
+    if (!n6.has_value()) {
+        nf_config::fatal("upf: " + n6.error());
+    }
+
     sbi_core::init_logging("upf");
     sbi_core::init_tracing("upf");
     sbi_core::init_metrics(metrics_bind_address);
@@ -2583,6 +2589,7 @@ int main() {
             }
         });
     if (datapath.has_value()) {
+        (void)upf::Datapath::configure_n6(*n6); // logs what failed; N3 and N4 work without it
         datapath->set_reporting_mode(*usage_reporting_mode); // ADR-0803
         spdlog::info("upf: usage reporting mode {}", usage_reporting_mode_text);
         // ADR-0745: an SDF URR's threshold or quota crossing, reported with its own URR ID.

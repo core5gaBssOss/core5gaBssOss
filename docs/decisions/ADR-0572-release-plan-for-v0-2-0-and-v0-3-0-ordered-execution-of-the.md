@@ -495,3 +495,5 @@ Update 2026-12-23: ADR-0849: the final CDR and the postpaid bill carry what a se
 Update 2026-12-23: ADR-0850: the CHF rates each customer from the products they bought and bills postpaid customers without a balance. The user decided on 2026-12-23 that v0.4.0 waits for this and for as many other fixes as possible, and is then the release that the 100,000-subscriber, 30M-CDR run tests.
 
 Update 2026-12-23: ADR-0851: the SMF tells the CHF the serving and home network, the radio type and the UPF of a session.
+
+Update 2026-12-23: ADR-0852 to ADR-0855: onboarding stores the SMS subscription, the final CDR carries its details, N6 and the HSS are on the operator screens, and throttled bundles have three speeds.

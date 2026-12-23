@@ -545,7 +545,8 @@ gtest_discover_tests(sms_charging_integration_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0849: the bill made from a data session's Release CDR, through the real nrf and chf.
 add_executable(release_cdr_amount_tests test_release_cdr_amount.cpp)
-target_link_libraries(release_cdr_amount_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_link_libraries(release_cdr_amount_tests PRIVATE sbi_core cap_core tcap_core ss7_core tbcd_core
+    GTest::gtest GTest::gtest_main)
 add_dependencies(release_cdr_amount_tests nrf chf)
 target_compile_definitions(release_cdr_amount_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -792,8 +793,8 @@ find_package(nlohmann_json CONFIG REQUIRED) # ADR-0661: usage_exposure.cpp
 # ADR-0645: the userspace downlink's pure logic (downlink.cpp) is tested here too, same reasons.
 add_executable(upf_datapath_internal_tests test_upf_datapath_internal.cpp test_upf_downlink.cpp
     test_upf_usage_meter.cpp test_upf_uplink.cpp test_upf_measurements.cpp test_upf_sdf_classifier.cpp
-    test_upf_usage_exposure.cpp test_upf_rate_limiter.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/upf/src/datapath.cpp
+    test_upf_usage_exposure.cpp test_upf_rate_limiter.cpp test_upf_n6_config.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp

@@ -453,6 +453,11 @@ they bought, then from the operator's standard tariff, and a postpaid customer n
 is off by default; off, every customer is rated from the first catalogue price that matches, so
 different products must then differ by slice, data network or rating group.
 
+**Throttled bundles** ([ADR-0855](docs/decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md)): the shipped `speed-limit` counter takes a customer to 100, 10 and 1 Mbps
+as their monthly spending rises. A customer gets it through a network profile with `policy_counter`; everyone else keeps
+their speed. **Roaming-, radio- and UPF-specific prices** ([ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)): the SMF tells the CHF the networks,
+the radio type and the UPF of each session.
+
 **Every `Partial` row above is committed work, not a permanent state** (ADR-0300, user-directed): a
 standard telco has to be able to sell all of them. The attribute-based mechanism that paragraph
 planned is built (ADR-0303): any attribute arriving at CHF on N40 or N28 -- `sNssai`, `uPFID`, `dnn`,
