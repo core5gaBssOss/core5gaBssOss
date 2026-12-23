@@ -193,6 +193,18 @@ public:
         return it->second;
     }
 
+    // ADR-0863: where to report a session to, with or without a URR.
+    void put_peer(std::uint32_t teid, boost::asio::ip::udp::endpoint endpoint, std::uint64_t seid) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        peers_[teid] = {std::move(endpoint), seid};
+    }
+    std::optional<std::pair<boost::asio::ip::udp::endpoint, std::uint64_t>>
+    peer(std::uint32_t teid) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = peers_.find(teid);
+        return it == peers_.end() ? std::nullopt : std::make_optional(it->second);
+    }
+
     // ADR-0071, gap-closure Tier 1d: real Session Deletion cleanup -- without this, a deleted
     // session's entry would live here for the rest of the process's lifetime (this project's own
     // disclosed "no restart/session-teardown testing yet" gap, from before Session Deletion had
@@ -202,12 +214,15 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         sessions_.erase(teid);
         next_ur_seqn_.erase(teid);
+        peers_.erase(teid);
     }
 
 private:
     std::mutex mutex_;
     std::unordered_map<std::uint32_t, UrrSessionInfo> sessions_;
     std::unordered_map<std::uint32_t, std::uint32_t> next_ur_seqn_;
+    std::unordered_map<std::uint32_t, std::pair<boost::asio::ip::udp::endpoint, std::uint64_t>>
+        peers_;
 };
 
 // ADR-0050 Stage 5: resolves a real Session Modification Request's header SEID (this UPF's own
@@ -1269,11 +1284,8 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
     }
 
     // ADR-0071: real Create BAR IE (TS 29.244 Table 7.5.2.6-1), parsed and acknowledged only --
-    // this project has no downlink datapath (see this file's own header comment: no downlink
-    // PDR/FAR exists, since that needs NGAP PDU Session Resource Setup, still not implemented), so
-    // a BAR's real purpose (buffering downlink data while paging/notifying the UE) cannot actually
-    // be enforced here. Disclosed, deliberate scope: PFCP-level parse/log only, no BAR state is
-    // stored or applied to any datapath.
+    // the UPF buffers by its own limits (dl_buffering, ADR-0863) and this project's SMF sends no
+    // BAR.
     const auto* create_bar_ie =
         pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateBar));
     if (create_bar_ie != nullptr) {
@@ -1285,8 +1297,8 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
         const auto bar_id =
             bar_id_ie != nullptr ? pfcp_core::decode_bar_id(bar_id_ie->value) : std::nullopt;
         if (bar_id.has_value()) {
-            spdlog::info("upf: Create BAR {} acknowledged (PFCP-level only -- no downlink "
-                         "datapath exists to enforce buffering, see ADR-0071)",
+            spdlog::info("upf: Create BAR {} acknowledged but not applied: the limits are those of "
+                         "dl_buffering (ADR-0863)",
                          *bar_id);
         } else {
             spdlog::warn("upf: Session Establishment Request carried a malformed Create BAR "
@@ -1454,8 +1466,8 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                              pfcp_core::encode_cause(pfcp_core::Cause::RequestRejected));
         return result;
     }
-    if (const auto session_info = teid_session_store.get(*teid); session_info.has_value()) {
-        result.response_header_seid = session_info->cp_seid;
+    if (const auto peer = teid_session_store.peer(*teid); peer.has_value()) {
+        result.response_header_seid = peer->second; // ADR-0863: also without a URR
     }
 
     const auto ies = pfcp_core::decode_ies(request_ies);
@@ -1472,6 +1484,58 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     bool failed = false;
     std::vector<std::vector<std::uint8_t>> removed_usage; // Usage Reports of removed URRs
     bool session_qer_removal = false;
+
+    // ADR-0863: Update FAR (Table 7.5.4.3-1), the Apply Action of the downlink FAR: buffer for an
+    // idle UE and tell the SMF, discard, or forward again. Forwarding to another gNB tunnel comes
+    // as Create PDR / Create FAR from this project's SMF (ADR-0642), so Update Forwarding
+    // Parameters is refused, not half applied.
+    for (const auto* update_far :
+         ies.has_value()
+             ? find_all_ies(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::UpdateFar))
+             : std::vector<const pfcp_core::Ie*>{}) {
+        const auto far_id = grouped_rule_id(*update_far, pfcp_core::IeType::FarId);
+        const auto far_ies = pfcp_core::decode_ies(update_far->value);
+        const auto* action_ie =
+            far_ies.has_value()
+                ? pfcp_core::find_ie(*far_ies,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::ApplyAction))
+                : nullptr;
+        const auto action =
+            action_ie != nullptr ? pfcp_core::decode_apply_action(action_ie->value) : std::nullopt;
+        if (!far_id.has_value() || !action.has_value() ||
+            pfcp_core::find_ie(*far_ies,
+                               static_cast<std::uint16_t>(
+                                   pfcp_core::IeType::UpdateForwardingParameters)) != nullptr) {
+            spdlog::warn("upf: Update FAR for TEID {:#x} is malformed or changes the forwarding "
+                         "parameters, refused",
+                         *teid);
+            failed = true;
+            continue;
+        }
+        if (datapath == nullptr) {
+            spdlog::warn("upf: Update FAR {} for TEID {:#x} acknowledged, but NO datapath exists: "
+                         "nothing is buffered",
+                         *far_id,
+                         *teid);
+            continue;
+        }
+        const auto wanted = action->buff   ? upf::downlink::Action::Buffer
+                            : action->forw ? upf::downlink::Action::Forward
+                                           : upf::downlink::Action::Drop;
+        if (!datapath->set_downlink_action(*teid, *far_id, wanted, action->nocp)) {
+            spdlog::warn("upf: Update FAR {} for TEID {:#x}: the session has no such downlink FAR",
+                         *far_id,
+                         *teid);
+            failed = true;
+            continue;
+        }
+        spdlog::info("upf: downlink FAR {} for TEID {:#x}: {}",
+                     *far_id,
+                     *teid,
+                     action->buff   ? "buffering"
+                     : action->forw ? "forwarding"
+                                    : "discarding");
+    }
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #101, ADR-0092): real Create PDR/Create
     // FAR within a Session Modification Request (TS 29.244 Table 7.5.4.1-1 -- both real,
@@ -1604,7 +1668,12 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                     *new_far_id,
                     *teid);
             } else {
-                datapath->set_downlink_target(*teid, new_ue_ip->ipv4, new_ohc->teid, new_ohc->ipv4);
+                datapath->set_downlink_target(*teid,
+                                              new_ue_ip->ipv4,
+                                              new_ohc->teid,
+                                              new_ohc->ipv4,
+                                              static_cast<std::uint16_t>(*new_pdr_id),
+                                              *new_far_id);
                 spdlog::info("upf: downlink Create PDR {} / Create FAR {} for TEID {:#x}: UE "
                              "{}.{}.{}.{} -> GTP-U TEID {:#x} at {}.{}.{}.{}",
                              *new_pdr_id,
@@ -2020,8 +2089,8 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
     // response echoes the CP's own SEID for this session, known from the already-stored
     // UrrSessionInfo if this session ever provisioned a URR.
     const auto session_info = teid_session_store.get(*teid);
-    if (session_info.has_value()) {
-        result.response_header_seid = session_info->cp_seid;
+    if (const auto peer = teid_session_store.peer(*teid); peer.has_value()) {
+        result.response_header_seid = peer->second; // ADR-0863: also without a URR
     }
 
     // ADR-0071: real cumulative usage, if any URR was provisioned for this session -- this also
@@ -2268,6 +2337,8 @@ void run_pfcp_lifecycle(std::time_t start_time,
             // be unreachable by SEID for any later Modification/Deletion at all).
             if (result->allocated_teid.has_value()) {
                 seid_to_teid_store.put(result->up_seid, *result->allocated_teid);
+                teid_session_store.put_peer(
+                    *result->allocated_teid, sender, result->response_header_seid);
                 // CC-POI (ADR-0464): the PFCP session and its N3 uplink tunnel, so the packet tap
                 // can map a TEID to the F-SEID a warrant targets.
                 if (li_poi != nullptr) {
@@ -2405,6 +2476,10 @@ int main() {
     const auto n6 = upf::parse_n6_config(config);
     if (!n6.has_value()) {
         nf_config::fatal("upf: " + n6.error());
+    }
+    const auto dl_buffering = upf::parse_buffer_limits(config); // ADR-0863
+    if (!dl_buffering.has_value()) {
+        nf_config::fatal("upf: " + dl_buffering.error());
     }
 
     sbi_core::init_logging("upf");
@@ -2557,6 +2632,38 @@ int main() {
         send_usage_report(teid, std::nullopt, crossing);
     };
 
+    // ADR-0863, TS 29.244 5.2.3.1 and 7.5.8.2: the first downlink packet for an idle UE.
+    auto send_downlink_data_report =
+        [&teid_session_store, &report_sender, &next_pfcp_sequence_number](std::uint32_t teid,
+                                                                          std::uint16_t pdr_id) {
+            const auto peer = teid_session_store.peer(teid);
+            if (!peer.has_value()) {
+                return; // deleted in between
+            }
+            std::vector<std::uint8_t> report;
+            pfcp_core::encode_ie(report,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                                 pfcp_core::encode_pdr_id(pdr_id));
+            std::vector<std::uint8_t> ies;
+            pfcp_core::encode_ie(ies,
+                                 static_cast<std::uint16_t>(pfcp_core::IeType::ReportType),
+                                 pfcp_core::encode_report_type_downlink_data_report());
+            pfcp_core::encode_ie(
+                ies, static_cast<std::uint16_t>(pfcp_core::IeType::DownlinkDataReport), report);
+            pfcp_core::Header header;
+            header.message_type = pfcp_core::MessageType::SessionReportRequest;
+            header.has_seid = true;
+            header.seid = peer->second;
+            header.sequence_number = upf::allocate_pfcp_sequence_number(next_pfcp_sequence_number);
+            auto bytes = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
+            bytes.insert(bytes.end(), ies.begin(), ies.end());
+            report_sender.send(peer->first, bytes);
+            spdlog::info("upf: downlink data for idle TEID {:#x} (PDR {}), reported to {}",
+                         teid,
+                         pdr_id,
+                         peer->first.address().to_string());
+        };
+
     // LI CC-POI (TS 33.127 6.2.3, ADR-0464), disabled unless config/upf.json's li_poi.enabled is
     // true. Process lifetime; nullptr keeps the UPF's behaviour unchanged. Constructed BEFORE the
     // datapath below (ADR-0484) so Datapath::create()'s packet handler can already capture a live
@@ -2605,6 +2712,7 @@ int main() {
         (void)upf::Datapath::configure_n6(*n6); // logs what failed; N3 and N4 work without it
         datapath->set_reporting_mode(*usage_reporting_mode); // ADR-0803
         spdlog::info("upf: usage reporting mode {}", usage_reporting_mode_text);
+        datapath->set_downlink_buffering(*dl_buffering, send_downlink_data_report); // ADR-0863
         // ADR-0745: an SDF URR's threshold or quota crossing, reported with its own URR ID.
         datapath->set_sdf_usage_report_handler(
             [&send_usage_report](std::uint32_t teid, const upf::sdf::Crossing& crossing) {
@@ -2647,6 +2755,17 @@ int main() {
             *meter,
             "upf_gtp_out_data_pkt_n3_total",
             "TS 28.552 5.4.1.2 GTP.OutDataPktN3UPF -- GTP data PDUs sent on N3 to the (R)AN",
+            dp));
+        measurement_instruments.push_back(observe_measurement<&Snapshot::dl_buffered_pkts>(
+            *meter,
+            "upf_dl_buffered_packets_total",
+            "Downlink packets kept for a UE in CM-IDLE (ADR-0863; not a TS 28.552 measurement)",
+            dp));
+        measurement_instruments.push_back(observe_measurement<&Snapshot::dl_buffer_discarded_pkts>(
+            *meter,
+            "upf_dl_buffer_discarded_packets_total",
+            "Downlink packets for a UE in CM-IDLE that were discarded: too old, no room, or the UE "
+            "did not answer (ADR-0863; not a TS 28.552 measurement)",
             dp));
         measurement_instruments.push_back(observe_measurement<&Snapshot::n3_in_octets>(
             *meter,

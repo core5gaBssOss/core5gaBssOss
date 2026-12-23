@@ -41,4 +41,20 @@ TEST(UpfN6Config, UnusableValuesAreRefused) {
     EXPECT_FALSE(upf::parse_n6_config({{"n6", {{"mtu", "big"}}}}).has_value());
 }
 
+TEST(UpfN6Config, BufferLimitsAreCheckedAndConverted) {
+    const auto defaults = upf::parse_buffer_limits(json::object());
+    ASSERT_TRUE(defaults.has_value());
+    EXPECT_EQ(defaults->packets_per_session, 100u);
+    const auto limits = upf::parse_buffer_limits(
+        {{"dl_buffering",
+          {{"total_megabytes", 2}, {"max_age_seconds", 5}, {"report_again_seconds", 0}}}});
+    ASSERT_TRUE(limits.has_value()) << limits.error();
+    EXPECT_EQ(limits->total_octets, 2u * 1024 * 1024);
+    EXPECT_EQ(limits->max_age_ms, 5000u);
+    EXPECT_EQ(limits->report_again_ms, 0u);
+    EXPECT_FALSE(upf::parse_buffer_limits({{"dl_buffering", {{"packets_per_session", 0}}}}));
+    EXPECT_FALSE(upf::parse_buffer_limits({{"dl_buffering", {{"max_age_seconds", -1}}}}));
+    EXPECT_FALSE(upf::parse_buffer_limits({{"dl_buffering", {{"max_age_seconds", "x"}}}}));
+}
+
 } // namespace

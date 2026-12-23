@@ -17,7 +17,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 4 | BSS-02 | P0 | Bill what was used, with its currency | built, ADR-0849 and ADR-0853 | reserve 5, use 1: ledger, CDR and invoice agree, also after a repeated release |
 | 5 | BSS-01 | P0 | Rate each customer from their own products | built, ADR-0850, off by default | two customers, same DNN, own prices; an old charge can be rated again as it was |
 | 6 | NET-01 | P0 | IPv4 both ways to a real network | both directions coded; echo replies missing in the first run (ADR-0744) | ICMP, TCP and UDP both ways on two hosts, octets equal the usage reports |
-| 7 | NET-03 | P0 | The UPF buffers and starts paging | open, confirmed (the UPF has no buffering) | the first downlink packet wakes an idle phone and arrives once |
+| 7 | NET-03 | P0 | The UPF buffers and starts paging | UPF built, ADR-0863; the run with a phone is open | the first downlink packet wakes an idle phone and arrives once |
 | 8 | OPS-01 | P0 | A clean installation anyone can repeat | Compose and Helm exist | a fresh machine carries traffic; a second person repeats it; upgrade and rollback |
 | 9 | OPS-02 | P0 | Recovery of one site | NRF, AMF and SMF state is in memory | restarts under traffic within agreed limits |
 | 10 | SEC-01 | P0 | 128-NEA1 and 128-NIA1 | 128-NEA2 and 128-NIA2 work; the provider needs the licensed SAGE package (ADR-0479) | known-answer tests and another vendor's phone |

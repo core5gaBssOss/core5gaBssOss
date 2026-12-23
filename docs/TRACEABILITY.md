@@ -5748,3 +5748,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0860 | none (planning) | Priority order of 26 gaps | none |
 | ADR-0861 | TS 32.240 CDF; ADR-0829 | CHF: CDRs survive its death during a Doris outage | `tests/integration/test_cdr_doris_outage.cpp` |
 | ADR-0862 | TS 32.274 clause 5.4; TS 29.500 clause 5.2.8; ADR-0848 | SMSF, CHF, balance management: SMS outcomes and settlements survive lost messages and dead NFs | `tests/integration/test_sms_charging.cpp`, `tests/integration/test_balance_lossless.cpp` |
+| ADR-0863 | TS 23.502 clauses 4.2.3.3 and 4.2.6; TS 29.244 clauses 7.5.4.3 and 7.5.8.2 | UPF: buffering and Downlink Data Report for an idle phone | `tests/integration/test_upf_idle_datapath.cpp`, `tests/integration/test_upf_downlink.cpp` |

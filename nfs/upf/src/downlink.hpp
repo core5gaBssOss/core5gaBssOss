@@ -1,11 +1,14 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 // v0.3.0 item 1, UPF part (ADR-0645): the userspace downlink datapath's pure logic, kept out of
@@ -19,8 +22,9 @@
 // a PDU Session Container (5.2.2.7) with DL PDU SESSION INFORMATION (TS 38.415 V19.1.0 5.5.2.1).
 //
 // Scope (disclosed in ADR-0645): one downlink PDR per session, IPv4 only, exact destination match
-// (no SDF filters, no precedence between several PDRs); no buffering
-// (a session without a downlink target drops). The URR counts downlink octets since ADR-0646
+// (no SDF filters, no precedence between several PDRs); a session without a downlink target drops.
+// ADR-0863: a FAR with Apply Action BUFF keeps its packets for an idle UE (TS 23.501 5.8.3.2) until
+// it forwards again, in order. The URR counts downlink octets since ADR-0646
 // (usage_meter.hpp).
 namespace upf::downlink {
 
@@ -57,6 +61,23 @@ enum class Outcome {
     NoRule,     // no session has a downlink PDR for the destination address
     NoTarget,   // the session's FAR has no Outer Header Creation yet
     GateClosed, // the session QER's DL gate is closed (TS 29.244 8.2.7)
+    Buffering,  // Apply Action BUFF, or packets from then are still waiting: call buffer()
+    Discarded,  // Apply Action DROP
+};
+
+// TS 29.244 8.2.26, the Apply Action values the SMF uses on the downlink FAR.
+enum class Action { Forward, Buffer, Drop };
+
+// The operator's limits (config/upf.json `dl_buffering`). The SMF sends no BAR, so they apply to
+// every session.
+struct BufferLimits {
+    std::size_t packets_per_session = 100;
+    std::size_t total_octets = 64UL * 1024 * 1024;
+    std::uint64_t max_age_ms = 30000;
+    // A packet that comes this long after the last Downlink Data Report, with the session still
+    // buffering, is reported again: PFCP over UDP may have lost the first, or the AMF refused to
+    // page for the moment. 0: report once only.
+    std::uint64_t report_again_ms = 10000;
 };
 
 // Downlink state per PFCP session, keyed by the session's uplink TEID (the key every other
@@ -71,10 +92,34 @@ public:
     void set_qfi(std::uint32_t session_teid, std::uint8_t qfi);
     // From a Create / Update QER's Gate Status DL bit, and false on Remove QER (no QER, no gate).
     void set_gate_closed(std::uint32_t session_teid, bool closed);
-    // Session Deletion: forgets the session.
+    // Session Deletion: forgets the session and what it buffered.
     void remove(std::uint32_t session_teid);
 
-    // Matches one N6 packet and, when a session forwards it, builds the G-PDU.
+    // Set once, before any session exists.
+    void set_buffer_limits(const BufferLimits& limits);
+    // The PDR and FAR IDs set_target's rule came with.
+    void set_rule_ids(std::uint32_t session_teid, std::uint16_t pdr_id, std::uint32_t far_id);
+    // Update FAR: false when the session has no such downlink FAR. set_target forwards again too.
+    bool set_action(std::uint32_t session_teid, std::uint32_t far_id, Action action, bool notify);
+
+    // Keeps one packet route() answered Buffering for. Returns the PDR ID to send a Downlink Data
+    // Report for (TS 29.244 5.2.3.1), or nullopt when there is nothing to report.
+    std::optional<std::uint16_t>
+    buffer(std::uint32_t session_teid, std::span<const std::uint8_t> packet, std::uint64_t now_ms);
+    // The next buffered packet, oldest first, of a session that forwards again; false when none.
+    // Too old ones are discarded on the way.
+    bool next_released(std::vector<std::uint8_t>& packet, Forward& out, std::uint64_t now_ms);
+    // Discards what is older than max_age_ms in the sessions that still buffer.
+    void expire(std::uint64_t now_ms);
+
+    struct BufferStats {
+        std::size_t octets = 0;      // buffered now
+        std::uint64_t buffered = 0;  // packets, since the start
+        std::uint64_t discarded = 0; // of those and of those that found the buffer full
+    };
+    BufferStats buffer_stats() const;
+
+    // Matches one N6 packet and, when a session forwards or buffers it, builds the G-PDU.
     Outcome route(std::span<const std::uint8_t> packet, std::optional<Forward>& out) const;
 
     std::size_t sessions() const;
@@ -85,16 +130,31 @@ private:
         std::uint32_t gnb_teid;
         Ipv4 gnb_ipv4;
     };
+    struct Waiting {
+        std::uint64_t since_ms;
+        std::vector<std::uint8_t> packet;
+    };
     struct Session {
         std::optional<Target> target;
         std::uint8_t qfi = 0;
         bool gate_closed = false;
+        std::uint16_t pdr_id = 0;
+        std::optional<std::uint32_t> far_id;
+        Action action = Action::Forward;
+        bool notify = false;                      // NOCP
+        std::optional<std::uint64_t> reported_ms; // the last Downlink Data Report
+        std::deque<Waiting> waiting;
     };
     static std::uint32_t key(const Ipv4& a);
+    void discard_locked(Session& s);
+    void discard_old_locked(Session& s, std::uint64_t now_ms);
 
     mutable std::mutex mutex_;
     std::unordered_map<std::uint32_t, Session> sessions_;
     std::unordered_map<std::uint32_t, std::uint32_t> session_by_ue_ip_;
+    BufferLimits limits_;
+    BufferStats stats_;
+    std::unordered_set<std::uint32_t> with_waiting_; // sessions with packets in `waiting`
 };
 
 } // namespace upf::downlink

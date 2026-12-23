@@ -126,3 +126,134 @@ TEST(UpfDownlink, ANewTargetReplacesTheOldOneAndDeletionForgetsTheSession) {
     EXPECT_EQ(rules.route(ipv4_packet(kOtherUe), fwd), Outcome::NoRule);
     EXPECT_EQ(rules.sessions(), 0u);
 }
+
+// ADR-0863: the buffer for a UE in CM-IDLE.
+namespace {
+
+constexpr std::uint16_t kPdr = 2;
+constexpr std::uint32_t kFar = 2;
+constexpr std::uint32_t kNewGnbTeid = 0x55;
+
+using upf::downlink::Action;
+
+class UpfDownlinkBuffer : public ::testing::Test {
+protected:
+    void SetUp() override {
+        table.set_buffer_limits({.packets_per_session = 3,
+                                 .total_octets = 1000,
+                                 .max_age_ms = 5000,
+                                 .report_again_ms = 2000});
+        active(kSessionTeid, kUe, kGnbTeid);
+    }
+    void active(std::uint32_t session, Ipv4 ue, std::uint32_t gnb_teid) {
+        table.set_target(session, ue, gnb_teid, kGnb);
+        table.set_rule_ids(session, kPdr, kFar);
+    }
+    // As the datapath does with a packet from N6; the payload size tells packets apart.
+    std::optional<std::uint16_t> arrives(std::size_t payload, std::uint64_t now, Ipv4 ue = kUe) {
+        const auto packet = ipv4_packet(ue, payload);
+        std::optional<upf::downlink::Forward> out;
+        outcome = table.route(packet, out);
+        return outcome == Outcome::Buffering ? table.buffer(out->session_teid, packet, now)
+                                             : std::nullopt;
+    }
+    std::vector<std::size_t> released(std::uint64_t now) {
+        std::vector<std::size_t> payloads;
+        std::vector<std::uint8_t> packet;
+        while (table.next_released(packet, forward, now)) {
+            payloads.push_back(packet.size() - 20);
+        }
+        return payloads;
+    }
+    upf::downlink::RuleTable table;
+    upf::downlink::Forward forward;
+    Outcome outcome = Outcome::NoRule;
+};
+
+using Payloads = std::vector<std::size_t>;
+
+} // namespace
+
+TEST_F(UpfDownlinkBuffer, TheFirstPacketIsReportedAndAllArriveOnceInOrder) {
+    ASSERT_TRUE(table.set_action(kSessionTeid, kFar, Action::Buffer, true));
+    EXPECT_EQ(arrives(1, 100), kPdr);
+    EXPECT_EQ(arrives(2, 200), std::nullopt) << "reported twice";
+    EXPECT_EQ(released(300), Payloads{}) << "sent to a gNB that has let the UE go";
+
+    active(kSessionTeid, kUe, kNewGnbTeid);
+    arrives(3, 400);
+    EXPECT_EQ(outcome, Outcome::Buffering) << "overtakes the packets that wait";
+    EXPECT_EQ(released(500), (Payloads{1, 2, 3}));
+    EXPECT_EQ(forward.gnb_teid, kNewGnbTeid);
+    EXPECT_EQ(released(600), Payloads{});
+    arrives(4, 700);
+    EXPECT_EQ(outcome, Outcome::Forwarded);
+    EXPECT_EQ(table.buffer_stats().octets, 0u);
+    EXPECT_EQ(table.buffer_stats().discarded, 0u);
+
+    // Idle again: a new report.
+    ASSERT_TRUE(table.set_action(kSessionTeid, kFar, Action::Buffer, true));
+    EXPECT_EQ(arrives(5, 800), kPdr);
+}
+
+TEST_F(UpfDownlinkBuffer, ReportsAgainOnlyAfterTheInterval) {
+    ASSERT_TRUE(table.set_action(kSessionTeid, kFar, Action::Buffer, true));
+    EXPECT_EQ(arrives(1, 0), kPdr);
+    EXPECT_EQ(arrives(1, 1999), std::nullopt);
+    // The SMF asks to buffer again: no reason to report.
+    ASSERT_TRUE(table.set_action(kSessionTeid, kFar, Action::Buffer, true));
+    EXPECT_EQ(arrives(1, 1999), std::nullopt);
+    EXPECT_EQ(arrives(1, 2000), kPdr) << "a full buffer must not stop the paging";
+}
+
+TEST_F(UpfDownlinkBuffer, WithoutNocpNothingIsReported) {
+    ASSERT_TRUE(table.set_action(kSessionTeid, kFar, Action::Buffer, false));
+    EXPECT_EQ(arrives(1, 0), std::nullopt);
+    EXPECT_EQ(table.buffer_stats().buffered, 1u);
+}
+
+TEST_F(UpfDownlinkBuffer, DropDiscardsWhatWaits) {
+    ASSERT_TRUE(table.set_action(kSessionTeid, kFar, Action::Buffer, true));
+    arrives(1, 0);
+    ASSERT_TRUE(table.set_action(kSessionTeid, kFar, Action::Drop, false));
+    EXPECT_EQ(table.buffer_stats().octets, 0u);
+    arrives(2, 10);
+    EXPECT_EQ(outcome, Outcome::Discarded);
+    active(kSessionTeid, kUe, kNewGnbTeid);
+    EXPECT_EQ(released(20), Payloads{});
+}
+
+TEST_F(UpfDownlinkBuffer, IsLimitedPerSessionInTotalAndInTime) {
+    ASSERT_TRUE(table.set_action(kSessionTeid, kFar, Action::Buffer, true));
+    for (std::size_t i = 1; i <= 4; ++i) {
+        arrives(i, 0); // room for 3
+    }
+    EXPECT_EQ(table.buffer_stats().buffered, 3u);
+    EXPECT_EQ(table.buffer_stats().discarded, 1u);
+
+    constexpr Ipv4 kOther{10, 45, 0, 3};
+    active(0x12, kOther, 7);
+    ASSERT_TRUE(table.set_action(0x12, kFar, Action::Buffer, true));
+    arrives(950, 0, kOther); // 970 octets, and 66 wait already
+    EXPECT_EQ(table.buffer_stats().discarded, 2u);
+
+    table.expire(4999);
+    EXPECT_EQ(table.buffer_stats().discarded, 2u);
+    table.expire(5000);
+    EXPECT_EQ(table.buffer_stats().discarded, 5u);
+    EXPECT_EQ(table.buffer_stats().octets, 0u);
+}
+
+TEST_F(UpfDownlinkBuffer, OnlyTheDownlinkFarOfTheSessionAndNoClosedGate) {
+    EXPECT_FALSE(table.set_action(kSessionTeid, 1, Action::Buffer, true));
+    EXPECT_FALSE(table.set_action(0x99, kFar, Action::Buffer, true));
+    ASSERT_TRUE(table.set_action(kSessionTeid, kFar, Action::Buffer, true));
+    table.set_gate_closed(kSessionTeid, true);
+    EXPECT_EQ(arrives(1, 0), std::nullopt) << "paged for a packet that will not be delivered";
+    EXPECT_EQ(outcome, Outcome::GateClosed);
+    table.set_gate_closed(kSessionTeid, false);
+    EXPECT_EQ(arrives(1, 0), kPdr);
+    table.remove(kSessionTeid);
+    EXPECT_EQ(table.buffer_stats().octets, 0u);
+    EXPECT_EQ(released(1), Payloads{});
+}

@@ -57,4 +57,35 @@ tl::expected<N6Config, std::string> parse_n6_config(const nlohmann::json& config
     return out;
 }
 
+tl::expected<downlink::BufferLimits, std::string>
+parse_buffer_limits(const nlohmann::json& config) {
+    downlink::BufferLimits out;
+    const auto it = config.find("dl_buffering");
+    if (it == config.end()) {
+        return out;
+    }
+    std::string wrong;
+    const auto read =
+        [&](const char* name, std::int64_t fallback, std::int64_t low, std::int64_t high) {
+            const auto value = it->value(name, fallback);
+            if (value < low || value > high) {
+                wrong = std::string("dl_buffering.") + name + " must be " + std::to_string(low) +
+                        " to " + std::to_string(high);
+            }
+            return static_cast<std::uint64_t>(value);
+        };
+    try {
+        out.packets_per_session = read("packets_per_session", 100, 1, 10000);
+        out.total_octets = read("total_megabytes", 64, 1, 4096) * 1024 * 1024;
+        out.max_age_ms = read("max_age_seconds", 30, 1, 600) * 1000;
+        out.report_again_ms = read("report_again_seconds", 10, 0, 600) * 1000;
+    } catch (const nlohmann::json::exception& e) {
+        return tl::unexpected(std::string("dl_buffering: ") + e.what());
+    }
+    if (!wrong.empty()) {
+        return tl::unexpected(wrong);
+    }
+    return out;
+}
+
 } // namespace upf

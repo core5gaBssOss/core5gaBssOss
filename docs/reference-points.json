@@ -96,7 +96,8 @@
     "upf": [
      "pfcp_bind_address",
      "pfcp_bind_port",
-     "usage_reporting_mode"
+     "usage_reporting_mode",
+     "dl_buffering"
     ]
    }
   },

@@ -751,6 +751,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0860](decisions/ADR-0860-priority-order-for-the-gaps-found-in-the-comparison-with.md) Priority order for the gaps found in the comparison with free5GC v4.3.0
 - [0861](decisions/ADR-0861-charging-records-are-kept-on-disk-until-doris-has-them.md) Charging records are kept on disk until Doris has them
 - [0862](decisions/ADR-0862-sms-charging-leaves-no-money-held-when-a-message-is-lost-or.md) SMS charging leaves no money held when a message is lost or an NF dies
+- [0863](decisions/ADR-0863-the-upf-buffers-downlink-packets-for-an-idle-phone-and.md) The UPF buffers downlink packets for an idle phone and tells the SMF
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -1,5 +1,8 @@
 #include "downlink.hpp"
 
+#include <iterator>
+#include <utility>
+
 namespace upf::downlink {
 
 std::optional<Ipv4> ipv4_destination(std::span<const std::uint8_t> packet) {
@@ -62,6 +65,8 @@ void RuleTable::set_target(std::uint32_t session_teid,
         session_by_ue_ip_.erase(key(s.target->ue_ipv4));
     }
     s.target = Target{ue_ipv4, gnb_teid, gnb_ipv4};
+    s.action = Action::Forward;
+    s.reported_ms.reset();
     session_by_ue_ip_[key(ue_ipv4)] = session_teid;
 }
 
@@ -87,7 +92,136 @@ void RuleTable::remove(std::uint32_t session_teid) {
             session_by_ue_ip_.erase(ip);
         }
     }
+    discard_locked(it->second);
+    with_waiting_.erase(session_teid);
     sessions_.erase(it);
+}
+
+void RuleTable::set_buffer_limits(const BufferLimits& limits) {
+    std::lock_guard lock(mutex_);
+    limits_ = limits;
+}
+
+void RuleTable::set_rule_ids(std::uint32_t session_teid,
+                             std::uint16_t pdr_id,
+                             std::uint32_t far_id) {
+    std::lock_guard lock(mutex_);
+    auto& s = sessions_[session_teid];
+    s.pdr_id = pdr_id;
+    s.far_id = far_id;
+}
+
+bool RuleTable::set_action(std::uint32_t session_teid,
+                           std::uint32_t far_id,
+                           Action action,
+                           bool notify) {
+    std::lock_guard lock(mutex_);
+    const auto it = sessions_.find(session_teid);
+    if (it == sessions_.end() || it->second.far_id != far_id) {
+        return false;
+    }
+    auto& s = it->second;
+    if (action != s.action) {
+        s.reported_ms.reset();
+    }
+    s.action = action;
+    s.notify = notify;
+    if (action == Action::Drop) { // TS 23.502 4.2.3.3 step 3c
+        discard_locked(s);
+        with_waiting_.erase(session_teid);
+    }
+    return true;
+}
+
+void RuleTable::discard_locked(Session& s) {
+    for (const auto& w : s.waiting) {
+        stats_.octets -= w.packet.size();
+        ++stats_.discarded;
+    }
+    s.waiting.clear();
+}
+
+void RuleTable::discard_old_locked(Session& s, std::uint64_t now_ms) {
+    while (!s.waiting.empty() && now_ms - s.waiting.front().since_ms >= limits_.max_age_ms) {
+        stats_.octets -= s.waiting.front().packet.size();
+        ++stats_.discarded;
+        s.waiting.pop_front();
+    }
+}
+
+std::optional<std::uint16_t> RuleTable::buffer(std::uint32_t session_teid,
+                                               std::span<const std::uint8_t> packet,
+                                               std::uint64_t now_ms) {
+    std::lock_guard lock(mutex_);
+    const auto it = sessions_.find(session_teid);
+    if (it == sessions_.end() || it->second.action == Action::Drop) {
+        return std::nullopt;
+    }
+    auto& s = it->second;
+    discard_old_locked(s, now_ms);
+    if (s.waiting.size() >= limits_.packets_per_session ||
+        stats_.octets + packet.size() > limits_.total_octets) {
+        ++stats_.discarded;
+    } else {
+        s.waiting.push_back({now_ms, {packet.begin(), packet.end()}});
+        with_waiting_.insert(session_teid);
+        stats_.octets += packet.size();
+        ++stats_.buffered;
+    }
+    // Also when it found no room: the UE has to be paged all the same.
+    const bool due =
+        !s.reported_ms.has_value() ||
+        (limits_.report_again_ms > 0 && now_ms - *s.reported_ms >= limits_.report_again_ms);
+    if (s.action != Action::Buffer || !s.notify || !due) {
+        return std::nullopt;
+    }
+    s.reported_ms = now_ms;
+    return s.pdr_id;
+}
+
+bool RuleTable::next_released(std::vector<std::uint8_t>& packet,
+                              Forward& out,
+                              std::uint64_t now_ms) {
+    std::lock_guard lock(mutex_);
+    for (auto teid = with_waiting_.begin(); teid != with_waiting_.end();) {
+        auto& s = sessions_.at(*teid);
+        if (s.action != Action::Forward || !s.target.has_value()) {
+            ++teid;
+            continue;
+        }
+        discard_old_locked(s, now_ms);
+        if (s.waiting.empty()) {
+            teid = with_waiting_.erase(teid);
+            continue;
+        }
+        packet = std::move(s.waiting.front().packet);
+        s.waiting.pop_front();
+        stats_.octets -= packet.size();
+        out = Forward{s.target->gnb_ipv4,
+                      encapsulate(s.target->gnb_teid, s.qfi, packet),
+                      *teid,
+                      s.target->gnb_teid,
+                      s.qfi};
+        if (s.waiting.empty()) {
+            with_waiting_.erase(teid);
+        }
+        return true;
+    }
+    return false;
+}
+
+void RuleTable::expire(std::uint64_t now_ms) {
+    std::lock_guard lock(mutex_);
+    for (auto teid = with_waiting_.begin(); teid != with_waiting_.end();) {
+        auto& s = sessions_.at(*teid);
+        discard_old_locked(s, now_ms);
+        teid = s.waiting.empty() ? with_waiting_.erase(teid) : std::next(teid);
+    }
+}
+
+RuleTable::BufferStats RuleTable::buffer_stats() const {
+    std::lock_guard lock(mutex_);
+    return stats_;
 }
 
 Outcome RuleTable::route(std::span<const std::uint8_t> packet, std::optional<Forward>& out) const {
@@ -108,11 +242,18 @@ Outcome RuleTable::route(std::span<const std::uint8_t> packet, std::optional<For
     if (s->second.gate_closed) {
         return Outcome::GateClosed;
     }
+    if (s->second.action == Action::Drop) {
+        return Outcome::Discarded;
+    }
     out = Forward{s->second.target->gnb_ipv4,
                   encapsulate(s->second.target->gnb_teid, s->second.qfi, packet),
                   by_ip->second,
                   s->second.target->gnb_teid,
                   s->second.qfi};
+    // Behind the packets that still wait, or the UE gets them in the wrong order.
+    if (s->second.action == Action::Buffer || !s->second.waiting.empty()) {
+        return Outcome::Buffering;
+    }
     return Outcome::Forwarded;
 }
 

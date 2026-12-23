@@ -1,0 +1,324 @@
+// ADR-0863 (TS 23.502 4.2.6 and 4.2.3.3, UPF part): the real upf process with its real TUN device,
+// eBPF program and N3 sockets. This test is the SMF (with the SMF's own message builders), two gNBs
+// and the data network, and checks what an idle phone gets: the first packet is reported once,
+// every packet arrives once and in order at the gNB the phone came back on, and is counted once.
+//
+// Needs CAP_NET_ADMIN, CAP_SYS_ADMIN, CAP_BPF and /dev/net/tun; skipped without them.
+// scripts/test/upf-datapath-in-container.sh runs it in a container that has them.
+
+#include <nlohmann/json.hpp>
+
+#include <arpa/inet.h>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <netinet/in.h>
+#include <optional>
+#include <string>
+#include <sys/capability.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+#include "dl_data_paging.hpp"
+#include "downlink_rule.hpp"
+#include "pfcp_core/common_ies.hpp"
+#include "pfcp_core/header.hpp"
+#include "pfcp_core/ie.hpp"
+#include "pfcp_core/session_ies.hpp"
+#include "spawn_guard.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace std::chrono_literals;
+using Bytes = std::vector<std::uint8_t>;
+using Ipv4 = std::array<std::uint8_t, 4>;
+using pfcp_core::IeType;
+
+constexpr Ipv4 kUe{10, 45, 0, 2};
+constexpr Ipv4 kFirstGnb{127, 0, 0, 3};
+constexpr Ipv4 kSecondGnb{127, 0, 0, 4};
+constexpr std::uint64_t kCpSeid = 0x4711;
+
+sockaddr_in address(const Ipv4& ip, std::uint16_t port) {
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(port);
+    a.sin_addr.s_addr = htonl((std::uint32_t{ip[0]} << 24) | (std::uint32_t{ip[1]} << 16) |
+                              (std::uint32_t{ip[2]} << 8) | ip[3]);
+    return a;
+}
+
+class Udp {
+public:
+    Udp() : fd_(socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) {}
+    Udp(const Ipv4& ip, std::uint16_t port) : Udp() {
+        const auto a = address(ip, port);
+        EXPECT_EQ(bind(fd_, reinterpret_cast<const sockaddr*>(&a), sizeof(a)), 0);
+    }
+    ~Udp() { close(fd_); }
+    Udp(const Udp&) = delete;
+    Udp& operator=(const Udp&) = delete;
+
+    void send(const Ipv4& ip, std::uint16_t port, const Bytes& data) const {
+        const auto a = address(ip, port);
+        EXPECT_EQ(
+            sendto(
+                fd_, data.data(), data.size(), 0, reinterpret_cast<const sockaddr*>(&a), sizeof(a)),
+            static_cast<ssize_t>(data.size()));
+    }
+    std::optional<Bytes> receive(std::chrono::milliseconds wait) const {
+        timeval t{.tv_sec = wait.count() / 1000, .tv_usec = (wait.count() % 1000) * 1000};
+        setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof(t));
+        Bytes buf(4096);
+        const auto n = recv(fd_, buf.data(), buf.size(), 0);
+        if (n <= 0) {
+            return std::nullopt;
+        }
+        buf.resize(static_cast<std::size_t>(n));
+        return buf;
+    }
+
+private:
+    int fd_;
+};
+
+bool has_datapath_privileges() {
+    const cap_t caps = cap_get_proc();
+    bool all = access("/dev/net/tun", R_OK | W_OK) == 0;
+    for (const cap_value_t cap : {CAP_NET_ADMIN, CAP_SYS_ADMIN, CAP_BPF}) {
+        cap_flag_value_t value = CAP_CLEAR;
+        cap_get_flag(caps, cap, CAP_EFFECTIVE, &value);
+        all = all && value == CAP_SET;
+    }
+    cap_free(caps);
+    return all;
+}
+
+void add(Bytes& out, IeType type, const Bytes& value) {
+    pfcp_core::encode_ie(out, static_cast<std::uint16_t>(type), value);
+}
+
+class UpfIdleDatapath : public ::testing::Test {
+protected:
+    void SetUp() override {
+        if (!has_datapath_privileges()) {
+            GTEST_SKIP() << "no CAP_NET_ADMIN, CAP_SYS_ADMIN, CAP_BPF or /dev/net/tun";
+        }
+        std::ifstream in(UPF_CONFIG_TEMPLATE);
+        auto cfg = nlohmann::json::parse(in);
+        cfg["advertised_ipv4"] = "127.0.0.2";
+        cfg["dl_buffering"] = {{"max_age_seconds", 3}, {"report_again_seconds", 2}};
+        const std::string path = std::string(::testing::TempDir()) + "upf_idle.json";
+        std::ofstream(path) << cfg.dump(2);
+        ::setenv("UPF_CONFIG_FILE", path.c_str(), 1);
+        upf.emplace(UPF_PATH);
+        ::unsetenv("UPF_CONFIG_FILE");
+        ASSERT_TRUE(nf_test::wait_until_ready(
+            [this] {
+                Bytes ies;
+                add(ies, IeType::RecoveryTimeStamp, pfcp_core::encode_recovery_time_stamp(1));
+                return request(pfcp_core::MessageType::HeartbeatRequest, std::nullopt, ies, 200ms)
+                    .has_value();
+            },
+            20s));
+        establish();
+    }
+
+    // Sends one PFCP request and returns the IEs of its answer. Reports that arrive are kept.
+    std::optional<std::vector<pfcp_core::Ie>> request(pfcp_core::MessageType type,
+                                                      std::optional<std::uint64_t> seid,
+                                                      const Bytes& ies,
+                                                      std::chrono::milliseconds wait = 3000ms) {
+        pfcp_core::Header header;
+        header.message_type = type;
+        header.has_seid = seid.has_value();
+        header.seid = seid.value_or(0);
+        header.sequence_number = ++sequence;
+        auto bytes = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
+        bytes.insert(bytes.end(), ies.begin(), ies.end());
+        n4.send({127, 0, 0, 1}, 8805, bytes);
+        const auto until = std::chrono::steady_clock::now() + wait;
+        while (std::chrono::steady_clock::now() < until) {
+            if (const auto answer = take(50ms); answer.has_value()) {
+                return answer;
+            }
+        }
+        return std::nullopt;
+    }
+    // One PFCP message: a Session Report Request goes to `reports`, anything else is returned.
+    std::optional<std::vector<pfcp_core::Ie>> take(std::chrono::milliseconds wait) {
+        const auto msg = n4.receive(wait);
+        if (!msg.has_value()) {
+            return std::nullopt;
+        }
+        std::size_t offset = 0;
+        std::uint16_t length = 0;
+        const auto header = pfcp_core::decode_header(*msg, offset, length);
+        const Bytes ies(msg->begin() + static_cast<std::ptrdiff_t>(offset), msg->end());
+        if (header.has_value() &&
+            header->message_type == pfcp_core::MessageType::SessionReportRequest) {
+            EXPECT_EQ(header->seid, kCpSeid);
+            const auto pdrs = smf::dl_paging::downlink_data_report_pdr_ids(ies);
+            EXPECT_TRUE(pdrs.has_value()) << "not a Downlink Data Report";
+            reports.push_back(pdrs.value_or(std::vector<std::uint16_t>{}));
+            return std::nullopt;
+        }
+        const auto decoded = pfcp_core::decode_ies(ies);
+        return decoded.has_value() ? std::make_optional(*decoded) : std::nullopt;
+    }
+    std::size_t reports_after(std::chrono::milliseconds wait) {
+        const auto until = std::chrono::steady_clock::now() + wait;
+        while (std::chrono::steady_clock::now() < until) {
+            take(50ms);
+        }
+        return reports.size();
+    }
+
+    static bool accepted(const std::optional<std::vector<pfcp_core::Ie>>& ies) {
+        const auto* cause =
+            ies.has_value() ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(IeType::Cause))
+                            : nullptr;
+        return cause != nullptr &&
+               cause->value == pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted);
+    }
+
+    void establish() {
+        Bytes pdi;
+        add(pdi,
+            IeType::SourceInterface,
+            pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Access));
+        add(pdi, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4());
+        Bytes pdr;
+        add(pdr, IeType::PdrId, pfcp_core::encode_pdr_id(1));
+        add(pdr, IeType::Precedence, pfcp_core::encode_precedence(100));
+        add(pdr, IeType::Pdi, pdi);
+        add(pdr, IeType::FarId, pfcp_core::encode_far_id(1));
+        Bytes far;
+        add(far, IeType::FarId, pfcp_core::encode_far_id(1));
+        add(far, IeType::ApplyAction, pfcp_core::encode_apply_action_forward());
+        Bytes urr;
+        add(urr, IeType::UrrId, pfcp_core::encode_urr_id(1));
+        add(urr, IeType::MeasurementMethod, pfcp_core::encode_measurement_method_volume());
+        add(urr, IeType::ReportingTriggers, pfcp_core::encode_reporting_triggers_volume());
+        add(urr, IeType::VolumeThreshold, pfcp_core::encode_volume_total(1'000'000));
+        add(urr, IeType::VolumeQuota, pfcp_core::encode_volume_total(2'000'000));
+        Bytes ies;
+        add(ies, IeType::NodeId, pfcp_core::encode_node_id_ipv4({127, 0, 0, 1}));
+        pfcp_core::FSeid cp;
+        cp.seid = kCpSeid;
+        cp.ipv4 = {127, 0, 0, 1};
+        add(ies, IeType::FSeid, pfcp_core::encode_f_seid_ipv4(cp));
+        add(ies, IeType::CreatePdr, pdr);
+        add(ies, IeType::CreateFar, far);
+        add(ies, IeType::CreateUrr, urr);
+        const auto answer = request(pfcp_core::MessageType::SessionEstablishmentRequest, 0, ies);
+        ASSERT_TRUE(accepted(answer));
+        const auto* seid = pfcp_core::find_ie(*answer, static_cast<std::uint16_t>(IeType::FSeid));
+        ASSERT_NE(seid, nullptr);
+        up_seid = pfcp_core::decode_f_seid_ipv4(seid->value)->seid;
+    }
+    bool modify(const Bytes& ies) {
+        return accepted(request(pfcp_core::MessageType::SessionModificationRequest, up_seid, ies));
+    }
+    // What the SMF sends once the gNB has the phone (again).
+    bool active_at(const Ipv4& gnb, std::uint32_t gnb_teid) {
+        return modify(smf::build_downlink_rule_ies(gnb_teid, gnb, kUe, 9, 1, true));
+    }
+
+    // One packet from the data network to the phone.
+    void to_phone(const std::string& text) {
+        dn.send(kUe, 9999, Bytes(text.begin(), text.end()));
+        sent_octets += 28 + text.size(); // IPv4 and UDP headers
+    }
+    // The text of the next G-PDU at a gNB, with its TEID.
+    static std::string
+    at(const Udp& gnb, std::uint32_t teid, std::chrono::milliseconds wait = 1500ms) {
+        const auto g = gnb.receive(wait);
+        constexpr std::size_t kHeaders = 16 + 28;
+        if (!g.has_value() || g->size() < kHeaders) {
+            return "";
+        }
+        EXPECT_EQ((std::uint32_t{(*g)[4]} << 24) | (std::uint32_t{(*g)[5]} << 16) |
+                      (std::uint32_t{(*g)[6]} << 8) | (*g)[7],
+                  teid);
+        return {g->begin() + kHeaders, g->end()};
+    }
+
+    Udp n4{{127, 0, 0, 1}, 0};
+    Udp first_gnb{kFirstGnb, 2152};
+    Udp second_gnb{kSecondGnb, 2152};
+    Udp dn;
+    std::vector<std::vector<std::uint16_t>> reports;
+    std::uint64_t up_seid = 0;
+    std::uint64_t sent_octets = 0;
+    std::uint32_t sequence = 0;
+    std::optional<nf_test::SpawnedProcess> upf;
+};
+
+} // namespace
+
+TEST_F(UpfIdleDatapath, AnIdlePhoneIsReportedOnceAndGetsEveryPacketOnceAndInOrder) {
+    ASSERT_TRUE(active_at(kFirstGnb, 0x11));
+    to_phone("active");
+    ASSERT_EQ(at(first_gnb, 0x11), "active");
+
+    ASSERT_TRUE(modify(smf::dl_paging::build_buffering_on_ies()));
+    for (const char* text : {"one", "two", "three"}) {
+        to_phone(text);
+    }
+    EXPECT_EQ(reports_after(1000ms), 1u);
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports[0], std::vector<std::uint16_t>{smf::kDlPdrId});
+    EXPECT_EQ(at(first_gnb, 0x11, 100ms), "") << "sent although the phone is idle";
+
+    // The phone answers the paging at another gNB.
+    ASSERT_TRUE(active_at(kSecondGnb, 0x22));
+    to_phone("four");
+    for (const char* text : {"one", "two", "three", "four"}) {
+        EXPECT_EQ(at(second_gnb, 0x22), text);
+    }
+    EXPECT_EQ(at(second_gnb, 0x22, 300ms), "") << "a packet came twice";
+    EXPECT_EQ(at(first_gnb, 0x11, 100ms), "");
+
+    // Each was counted when it was delivered, once.
+    const auto deleted = request(pfcp_core::MessageType::SessionDeletionRequest, up_seid, Bytes{});
+    ASSERT_TRUE(accepted(deleted));
+    const auto* report = pfcp_core::find_ie(
+        *deleted, static_cast<std::uint16_t>(IeType::UsageReportSessionDeletion));
+    ASSERT_NE(report, nullptr);
+    const auto fields = pfcp_core::decode_ies(report->value);
+    const auto* volume =
+        pfcp_core::find_ie(*fields, static_cast<std::uint16_t>(IeType::VolumeMeasurement));
+    ASSERT_NE(volume, nullptr);
+    EXPECT_EQ(volume->value, pfcp_core::encode_volume_measurement(sent_octets, 0, sent_octets));
+}
+
+TEST_F(UpfIdleDatapath, APhoneThatDoesNotAnswerGetsNothingOld) {
+    ASSERT_TRUE(active_at(kFirstGnb, 0x11));
+    ASSERT_TRUE(modify(smf::dl_paging::build_buffering_on_ies()));
+    to_phone("not answered");
+    EXPECT_EQ(reports_after(500ms), 1u);
+    // The AMF did not reach it: the SMF has the packets discarded, and no report comes any more.
+    ASSERT_TRUE(modify(smf::dl_paging::build_discard_ies()));
+    to_phone("unreachable");
+    EXPECT_EQ(reports_after(500ms), 1u);
+    ASSERT_TRUE(active_at(kFirstGnb, 0x33));
+    EXPECT_EQ(at(first_gnb, 0x33, 300ms), "");
+
+    // Paging refused for the moment: reported again after 2 s; what is older than 3 s is not sent.
+    ASSERT_TRUE(modify(smf::dl_paging::build_buffering_on_ies()));
+    to_phone("too old");
+    EXPECT_EQ(reports_after(2200ms), 2u);
+    to_phone("in time");
+    EXPECT_EQ(reports_after(1300ms), 3u);
+    ASSERT_TRUE(active_at(kFirstGnb, 0x44));
+    EXPECT_EQ(at(first_gnb, 0x44), "in time");
+    EXPECT_EQ(at(first_gnb, 0x44, 300ms), "");
+}
