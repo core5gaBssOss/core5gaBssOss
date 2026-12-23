@@ -749,6 +749,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0858](decisions/ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md) The check for missing CDRs runs in the background, not inside a release
 - [0859](decisions/ADR-0859-the-smf-s-n4-address-port-and-pfcp-identity-are-settings.md) The SMF's N4 address, port and PFCP identity are settings
 - [0860](decisions/ADR-0860-priority-order-for-the-gaps-found-in-the-comparison-with.md) Priority order for the gaps found in the comparison with free5GC v4.3.0
+- [0861](decisions/ADR-0861-charging-records-are-kept-on-disk-until-doris-has-them.md) Charging records are kept on disk until Doris has them
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

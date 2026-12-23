@@ -11,6 +11,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 ### Added
 
 - **SMF: its N4 address, port and PFCP identity are settings** ([ADR-0859](docs/decisions/ADR-0859-the-smf-s-n4-address-port-and-pfcp-identity-are-settings.md)). It told every UPF its address is 127.0.0.1. **Upgrade:** `config/smf.json` needs `pfcp_bind_address`, `pfcp_bind_port` and `pfcp_advertised_ipv4`; the SMF does not start without them.
+- **CHF: charging records are kept on disk until Doris has them** ([ADR-0861](docs/decisions/ADR-0861-charging-records-are-kept-on-disk-until-doris-has-them.md)). A CHF killed during a Doris outage no longer loses them. Set `cdr_journal_dir`; Compose and Helm do.
 - **Priority order for 26 gaps found in a comparison with free5GC v4.3.0** ([ADR-0860](docs/decisions/ADR-0860-priority-order-for-the-gaps-found-in-the-comparison-with.md)).
 
 ## [0.4.0] - 2026-12-23

@@ -12,7 +12,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | Order | ID | Pri | Gap to close | Now | Closed when |
 |---|---|---|---|---|---|
 | 1 | NET-02 | P0 | Routable PFCP identity of the SMF | built, ADR-0859 | another vendor's PFCP peer works across hosts |
-| 2 | BSS-03 | P0 | Charging records survive a CHF crash while Doris is down | open, confirmed (ADR-0829: held in memory) | Doris and CHF stopped and restarted: nothing missing or double |
+| 2 | BSS-03 | P0 | Charging records survive a CHF crash while Doris is down | built, ADR-0861 | Doris and CHF stopped and restarted: nothing missing or double |
 | 3 | BSS-04 | P0 | SMS charging outcomes survive failures | open, confirmed (ADR-0848: lost after the retries) | a lost answer leaves no money held; duplicates are charged once |
 | 4 | BSS-02 | P0 | Bill what was used, with its currency | built, ADR-0849 and ADR-0853 | reserve 5, use 1: ledger, CDR and invoice agree, also after a repeated release |
 | 5 | BSS-01 | P0 | Rate each customer from their own products | built, ADR-0850, off by default | two customers, same DNN, own prices; an old charge can be rated again as it was |
@@ -41,8 +41,10 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 The billing rows 2 to 5 come before traffic because they need no second host and money errors cannot be repaired
 later. Priorities are those of the review.
 
+**Release (user, 2026-12-23).** v0.4.0 waits for the whole list. It is not tagged before.
+
 **Needs from outside.** SEC-01 needs the SAGE package under its licence. NET-01, NET-02, MOB-01, NWA-01 and
-ADV-02 need equipment or software of another vendor, and NET-01 a second host. OPS-02 and SEC-02 need agreed
+ADV-02 need equipment or software of another vendor (open-source peers can serve for most), and NET-01 a second host. OPS-02 and SEC-02 need agreed
 recovery limits.
 
 **Rejected alternatives.** Closing a gap when its code is merged: the review found several that were coded but

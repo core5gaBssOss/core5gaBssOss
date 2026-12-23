@@ -503,3 +503,5 @@ Update 2026-12-23: ADR-0852 to ADR-0855: onboarding stores the SMS subscription,
 Update 2026-12-23: ADR-0858: ending a charging session no longer waits for Doris; goes into v0.4.0.
 
 Update 2026-12-23: ADR-0859 (SMF N4 settings) and ADR-0860 (priority order of 26 gaps); after v0.4.0.
+
+Update 2026-12-23 (user decision): v0.4.0 waits until all gaps of ADR-0860 are closed. ADR-0861 (CDR journal) goes into it.

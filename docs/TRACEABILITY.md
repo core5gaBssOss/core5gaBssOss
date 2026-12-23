@@ -5746,3 +5746,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0858 | TS 32.290 converged charging; ADR-0282 | CHF: the check for missing CDRs runs in the background | `tests/integration/test_cdr_doris_outage.cpp`, `tests/integration/test_cdr_retention.cpp` |
 | ADR-0859 | TS 29.244 Node ID, F-SEID, 7.5.8 | SMF: N4 address, port and PFCP identity from the configuration | `tests/integration/test_smf_n4_identity.cpp` |
 | ADR-0860 | none (planning) | Priority order of 26 gaps | none |
+| ADR-0861 | TS 32.240 CDF; ADR-0829 | CHF: CDRs survive its death during a Doris outage | `tests/integration/test_cdr_doris_outage.cpp` |
