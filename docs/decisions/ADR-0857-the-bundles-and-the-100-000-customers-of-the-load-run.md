@@ -25,7 +25,8 @@ never changes `config/`. The prices are for the lab.
 **Not done (disclosed).**
 
 - The shared balances are written with SQL that the script prints: the balance service has no call that creates a bucket.
-- The roaming bundle is held and its home price can be used; no traffic in the run is roaming.
+- UERANSIM has no visited network. `roaming_sessions.py` sends roaming sessions straight to the CHF, so only the price and the
+  CDR of roaming are tested.
 - A bundle is a price, not an allowance that runs out: "10 GB" is EUR 10 for each 10 GB, taken from the balance.
 - The speed steps follow spending in a month. UPF throughput at each step is not measured by this change.
 
@@ -48,6 +49,10 @@ measured: 100,000 orders in one go, and data through the SMF and the UPF from th
 
 `check_charges.py` makes this comparison for a whole run from the CDRs and the balances (`test_check_charges.py`, 4 tests,
 in CI). It takes the slice of the sessions as a setting, because a CDR does not name it.
+
+`RUN.md` is the plan of the TESTMASTER run: customers, traffic, steps, pass limits and what the run does not show. `settings`
+writes every changed settings file for it. A rehearsal of its commands with 1,000 customers, 900 calls and SMS at 30 a second
+and 50 roaming sessions gave 1,204 charges, none wrong. The steps with UERANSIM phones and the speed measurement were not rehearsed.
 
 **Settings a load run needs.** `CHF_CDR_BATCH_SIZE` above 1 (500 in the trial): with the default the CHF writes each CDR to
 Doris before it answers, and in the trial every Ro call then passed the 5 s answer timeout. A batch not yet written is lost

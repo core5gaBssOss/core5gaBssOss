@@ -39,4 +39,5 @@ but then the CDRs do not show which was which.
 smsf and smsc; the product catalogue and the balance are scripted. 60 calls of the four kinds: the amount charged equals the
 reported seconds times each service's own price, with VoNR and VoLTE on one rating group and told apart by access network, and
 nothing stays reserved. Without credit every call is refused and nothing is paid. 12 SMS arrive and are charged at both
-phones. Not measured: the rate it can hold, a run of hours, and 100,000 subscribers.
+phones. The generator stays registered at the
+NRF: with heart-beats that carry no token the test finds it missing. Not measured: the rate it can hold, a run of hours, and 100,000 subscribers.

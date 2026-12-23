@@ -11,7 +11,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 ### Added
 
 - **VoNR, VoLTE, 2G, 3G and SMS traffic for load runs** ([ADR-0856](docs/decisions/ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md)). `tools/service-traffic-gen` charges such calls at the CHF and sends SMS from phone to phone at a fixed rate. Calls have no SIP, radio or voice packets.
-- **Bundles and customers for load runs** ([ADR-0857](docs/decisions/ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md)). `scripts/e2e-voice/seed_bundles.py` creates nine consumer and enterprise bundles and onboards any number of customers through the order API. `check_charges.py` then checks every charge and balance of a run.
+- **Bundles and customers for load runs** ([ADR-0857](docs/decisions/ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md)). `scripts/e2e-voice/seed_bundles.py` creates nine consumer and enterprise bundles and onboards any number of customers through the order API. `check_charges.py` then checks every charge and balance of a run, and [`RUN.md`](scripts/e2e-voice/RUN.md) is the plan of the v0.4.0 run.
 
 ## [0.4.0] - 2026-12-23
 
