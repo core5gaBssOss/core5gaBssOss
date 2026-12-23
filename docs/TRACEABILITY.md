@@ -5745,3 +5745,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0855 | TS 23.503 4.3.3.3; TS 29.594; TS29519_Policy_Data.yaml SmPolicyDnnData | Speed levels of 100, 10 and 1 Mbps by spending | `tests/integration/test_n28_spending_counters.cpp`, `tests/integration/test_udr_oam_provisioning.cpp` |
 | ADR-0856 | TS 32.260 5.3.2.2; TS 32.299 7.2.1, 7.2.77; TS 29.078; TS 23.502 4.13.3 | Charged VoNR, VoLTE, 2G, 3G and SMS traffic for load runs (test tool) | `tests/integration/test_service_traffic.cpp` |
 | ADR-0857 | TMF620, TMF654; TS 32.290 | Bundles and customers of the load run through the order API (test tool) | `tests/integration/test_seed_bundles.cpp`, `scripts/e2e-voice/test_seed_bundles.py` |
+| ADR-0858 | TS 32.290 converged charging; ADR-0282 | CHF: the check for missing CDRs runs in the background | `tests/integration/test_cdr_doris_outage.cpp`, `tests/integration/test_cdr_retention.cpp` |

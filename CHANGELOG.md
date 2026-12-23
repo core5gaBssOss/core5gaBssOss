@@ -155,6 +155,7 @@ not built. The results are added here and in the README when it ends.
 
 ### Fixed
 
+- **CHF: ending a charging session no longer waits for Doris** ([ADR-0858](docs/decisions/ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md)). Under load SMS charges were settled too slowly and could be lost. The check for missing CDRs now runs in the background, also after a Doris outage.
 - **Throttled bundles with three speeds** ([ADR-0855](docs/decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md)). Customers of such a bundle go to 100, 10 and 1 Mbps as their monthly spending rises.
 - **SMS for customers created through an order** ([ADR-0852](docs/decisions/ADR-0852-customer-onboarding-stores-the-sms-subscription.md)). Onboarding now stores the SMS subscription; before, only the test subscribers had one. Their number now leads to them, so they can also receive SMS.
 - **2G/3G calls charged over CAP reach the bill**, and bill lines show the rating group, the volume and roaming ([ADR-0853](docs/decisions/ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md)).

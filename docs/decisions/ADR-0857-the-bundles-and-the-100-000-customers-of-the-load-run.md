@@ -39,8 +39,9 @@ twice. `test_seed_bundles.py` (5 tests) checks the plan without services.
 
 A local trial (by hand, not in CI) with 1,000 customers and 600 VoNR, VoLTE, 3G and 2G calls at 20 calls per second, against
 the real CHF and balance service: no call failed, every charge is a whole number of seconds at the price of the customer's
-own bundle, the seconds per service equal the generator's, and all balances, shared ones included, equal the CDRs. Not
-measured: 100,000 orders in one go, SMS and data from these customers, and higher rates.
+own bundle, the seconds per service equal the generator's, and all balances, shared ones included, equal the CDRs. With SMS in
+the mix (169 SMS and 431 calls, 769 charges) all SMS arrived and the same comparison was exact. That trial showed that the
+CHF settled SMS too slowly; ADR-0858 fixes it. Not measured: 100,000 orders in one go and data from these customers.
 
 **Settings a load run needs.** `CHF_CDR_BATCH_SIZE` above 1 (500 in the trial): with the default the CHF writes each CDR to
 Doris before it answers, and in the trial every Ro call then passed the 5 s answer timeout. A batch not yet written is lost

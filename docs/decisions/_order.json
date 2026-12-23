@@ -746,7 +746,8 @@
   "ADR-0854-n6-and-the-hss-on-the-operator-screens.md",
   "ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md",
   "ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md",
-  "ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md"
+  "ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md",
+  "ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md"
  ],
  "split_commit": "0530e4f"
 }
