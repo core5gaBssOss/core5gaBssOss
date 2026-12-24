@@ -47,7 +47,8 @@ operator screens. The SMF then needs UDP port 2152 on an address where no UPF ha
 30 Mbit/s in each family, both together get 20.0 of the session's 20 Mbit/s, up and down. A flow of an IPv6 rule gets 6.0 of
 its 6 Mbit/s. What arrives, the UPF's report and the charging record are the same number (38650064 octets in one run). A second
 session has IPv6 only and works. UERANSIM knew IPv4 only: the change is in the project's fork, branch `ipv6-pdu-sessions`,
-which `simulators/ransim/fetch-and-build.sh` now fetches. The nine other phone tests pass with it.
+which `simulators/ransim/fetch-and-build.sh` now fetches. The nine other phone tests pass with it (corrected in ADR-0882: with
+the same patch on UERANSIM v3.4.0).
 New tests: `Ipv6Session`, `NeighborDiscovery` and `N4u` (`tests/integration/test_ipv6_session.cpp`), `PcfBsfBindings`,
 `SbiIpAddress`, `BsfExistingBinding.ABindingIsFoundByAnyAddressInItsIpv6Prefix`.
 The 926 conformance tests pass. Of the 1322 integration tests, those that need Kafka or a database that is not on this
