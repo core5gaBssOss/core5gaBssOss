@@ -137,10 +137,12 @@
    ],
    "settings": {
     "pcf": [
-     "media_component_policies"
+     "media_component_policies",
+     "traffic_influence_policies"
     ],
     "nef": [
-     "pcf_base_url"
+     "pcf_base_url",
+     "bsf_base_url"
     ],
     "pcscf": [
      "call_without_qos",
@@ -689,10 +691,12 @@
    ],
    "settings": {
     "nef": [
-     "pcf_base_url"
+     "pcf_base_url",
+     "bsf_base_url"
     ],
     "pcf": [
-     "media_component_policies"
+     "media_component_policies",
+     "traffic_influence_policies"
     ]
    }
   },
@@ -814,7 +818,9 @@
    ],
    "settings": {
     "pcf": [
-     "udr_base_url"
+     "udr_base_url",
+     "traffic_influence_policies",
+     "traffic_influence_resync_seconds"
     ],
     "udr": [
      "store_max_entries_per_consumer",

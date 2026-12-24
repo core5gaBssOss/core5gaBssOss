@@ -4,6 +4,7 @@
   "advertised_ipv4": "127.0.0.1",
   "metrics_bind_address": "0.0.0.0:9472",
   "nrf_base_url": "https://127.0.0.1:7777",
+  "scp_base_url": "",
   "product_catalog_base_url": "https://127.0.0.1:7785",
   "balance_management_base_url": "https://127.0.0.1:7786",
   "subscriber_management_base_url": "https://127.0.0.1:7787",

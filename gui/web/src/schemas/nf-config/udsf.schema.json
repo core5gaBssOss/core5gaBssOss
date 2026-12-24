@@ -30,6 +30,12 @@
       "x-env-override": "UDSF_NRF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "scp_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "SCP that this NF sends its requests through (empty: straight to the other NF)",
+      "x-parsed-by": "libs/nf-config/include/nf_config/nf_config.hpp"
+    },
     "nrf_heartbeat_seconds": {
       "type": "integer",
       "x-env-override": "UDSF_NRF_HEARTBEAT_SECONDS",

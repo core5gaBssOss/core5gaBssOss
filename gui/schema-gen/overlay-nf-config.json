@@ -95,6 +95,14 @@
      }
     }
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "pcf": {
@@ -283,6 +291,73 @@
       "pattern": "^\\d{2,3}$"
      }
     }
+   }
+  },
+  "traffic_influence_policies": {
+   "source": "nfs/pcf/src/influence.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Which data networks' traffic an application may move, to which locations, with what QoS and charging",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "dnn",
+      "dnais",
+      "qosData"
+     ],
+     "properties": {
+      "dnn": {
+       "type": "string",
+       "minLength": 1
+      },
+      "sNssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "dnais": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "title": "Locations (DNAI) where the traffic may leave"
+      },
+      "precedence": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 255
+      },
+      "qosData": {
+       "$yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/QosData",
+       "$without": [
+        "qosId"
+       ]
+      },
+      "chargingData": {
+       "$yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/ChargingData",
+       "$without": [
+        "chgId"
+       ]
+      }
+     }
+    }
+   }
+  },
+  "traffic_influence_resync_seconds": {
+   "source": "nfs/pcf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often the PCF asks the UDR for all influence data again"
+   }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  },
@@ -478,6 +553,14 @@
     "minLength": 1,
     "title": "Name of the kept state; must begin with \"smf\", and two running SMFs must not share one"
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "amf": {
@@ -620,6 +703,14 @@
     "type": "string",
     "title": "N1: data network for a session request that names none; empty: such a request is refused"
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "nsacf": {
@@ -656,6 +747,14 @@
      }
     }
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "ausf": {
@@ -683,6 +782,14 @@
       "pattern": "^\\d{2,3}$"
      }
     }
+   }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  },
@@ -843,6 +950,14 @@
      }
     }
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "nef": {
@@ -855,6 +970,14 @@
      "minLength": 1
     }
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "udm": {
@@ -865,6 +988,14 @@
     "items": {
      "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
     }
+   }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  },
@@ -887,6 +1018,14 @@
      "type": "string",
      "minLength": 1
     }
+   }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  },
@@ -1464,6 +1603,14 @@
      }
     }
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "nrf": {
@@ -1500,6 +1647,135 @@
     "type": "string",
     "minLength": 1,
     "title": "Name of the kept state; must begin with \"nrf\", and two running NRFs must not share one"
+   }
+  }
+ },
+ "scp": {
+  "relay_threads": {
+   "source": "nfs/scp/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 16,
+    "maximum": 1024,
+    "title": "Requests of other NFs under way at the same time, plus 8"
+   }
+  },
+  "fqdn": {
+   "source": "nfs/scp/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of this SCP in the Via and Server headers"
+   }
+  }
+ },
+ "adrf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "bsf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "dccf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "eir": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "gmlc": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "lmf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "mfaf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "nwdaf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "tsctsf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "udr": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "udsf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  }

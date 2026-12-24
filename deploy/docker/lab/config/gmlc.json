@@ -4,6 +4,7 @@
   "advertised_ipv4": "172.30.0.23",
   "metrics_bind_address": "0.0.0.0:9482",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
   "self_base_url": "https://gmlc:7794",
   "oauth2_required": true
 }

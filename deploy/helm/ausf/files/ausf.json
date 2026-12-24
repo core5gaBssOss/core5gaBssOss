@@ -4,6 +4,7 @@
   "advertised_ipv4": "auto",
   "metrics_bind_address": "0.0.0.0:9469",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
   "udm_base_url": "https://udm:7780",
   "redis_url": "tcp://valkey:6379",
   "akma": {

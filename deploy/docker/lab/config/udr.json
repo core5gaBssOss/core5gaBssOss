@@ -4,6 +4,7 @@
   "advertised_ipv4": "172.30.0.67",
   "metrics_bind_address": "0.0.0.0:9468",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
   "database_url": "postgresql://udr:udr@postgres-udr:5432/udr",
   "db_pool_size": 8,
   "oam_provisioning_allowed_clients": [

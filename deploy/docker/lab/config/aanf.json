@@ -4,6 +4,7 @@
   "advertised_ipv4": "172.30.0.10",
   "metrics_bind_address": "0.0.0.0:9496",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
   "redis_url": "tcp://valkey:6379/1",
   "kaf_lifetime_seconds": 3600,
   "supi_to_af_without_token": false,

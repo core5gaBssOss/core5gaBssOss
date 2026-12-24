@@ -110,7 +110,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `supported_slices`, `handover` | ✅ Ready |  |
 | N3 | UPF: `advertised_ipv4`, `n3_receive_buffer_kilobytes` | ✅ Ready |  |
 | N4 | SMF: `upf_pfcp_port`, `pfcp_bind_address`, `pfcp_bind_port`, `pfcp_advertised_ipv4`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`, `upf_heartbeat_seconds`, `require_upf`, `state_name`, `n4u`, `handover`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode`, `dl_buffering`, `served_slices`, `served_tais`, `priority`, `report_retry_seconds`, `report_retries` | ✅ Ready |  |
-| N5 | PCF: `media_component_policies`; NEF: `pcf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
+| N5 | PCF: `media_component_policies`, `traffic_influence_policies`; NEF: `pcf_base_url`, `bsf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
 | N6 | UPF: `n6` | ✅ Ready |  |
 | N7 | SMF: `pcf_base_url`; PCF: `dnn_policy_decisions` | ✅ Ready |  |
 | N8 | AMF: `udm_base_url`, `slice_admission` | ✅ Ready |  |
@@ -124,11 +124,11 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N22 | AMF: `nssf_base_url`, `smf_selection`; NSSF: `network_slices` | ✅ Ready |  |
 | N28 | CHF: `policy_counters`; PCF: `chf_base_url`, `policy_counter_actions` | ✅ Ready |  |
-| N30 | NEF: `pcf_base_url`; PCF: `media_component_policies` | ✅ Ready |  |
+| N30 | NEF: `pcf_base_url`, `bsf_base_url`; PCF: `media_component_policies`, `traffic_influence_policies` | ✅ Ready |  |
 | N32 | SEPP: `n32_port`, `peers`, `trust_anchors`, `security_capabilities`, `protection_policy`, `allowed_purposes`, `handshake_retry_seconds` | ✅ Ready |  |
 | N33 | NEF: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds`, `uss_base_urls` | ✅ Ready |  |
 | N35 | UDM: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
-| N36 | PCF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
+| N36 | PCF: `udr_base_url`, `traffic_influence_policies`, `traffic_influence_resync_seconds`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N37 | NEF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N40 | SMF: `chf_base_url`, `charging_update_retries`, `no_grant_report_octets`, `no_quota_action`, `no_quota_retry_seconds`; CHF: `usage_settlement_mode`, `ai_quota_sizing_enabled`, `idempotency_key_ttl_seconds` | ✅ Ready |  |
 | N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |

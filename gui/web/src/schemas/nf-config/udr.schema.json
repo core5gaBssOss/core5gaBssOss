@@ -27,6 +27,12 @@
       "x-env-override": "UDR_NRF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "scp_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "SCP that this NF sends its requests through (empty: straight to the other NF)",
+      "x-parsed-by": "libs/nf-config/include/nf_config/nf_config.hpp"
+    },
     "database_url": {
       "type": "string",
       "x-env-override": "UDR_DATABASE_URL",

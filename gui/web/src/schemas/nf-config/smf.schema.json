@@ -85,6 +85,12 @@
       "x-env-override": "SMF_NRF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "scp_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "SCP that this NF sends its requests through (empty: straight to the other NF)",
+      "x-parsed-by": "libs/nf-config/include/nf_config/nf_config.hpp"
+    },
     "self_base_url": {
       "type": "string",
       "x-env-override": "SMF_SELF_BASE_URL",
@@ -108,11 +114,6 @@
     "chf_base_url": {
       "type": "string",
       "x-env-override": "SMF_CHF_BASE_URL",
-      "x-cpp-type": "std::string"
-    },
-    "udr_base_url": {
-      "type": "string",
-      "x-env-override": "SMF_UDR_BASE_URL",
       "x-cpp-type": "std::string"
     },
     "udm_base_url": {
@@ -405,7 +406,6 @@
     "sbi_bind_address",
     "self_base_url",
     "udm_base_url",
-    "udr_base_url",
     "upf_pfcp_port"
   ],
   "x-config-file": "config/smf.json",

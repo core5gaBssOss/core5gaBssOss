@@ -4,9 +4,11 @@
   "advertised_ipv4": "172.30.0.38",
   "metrics_bind_address": "0.0.0.0:9478",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
   "self_base_url": "https://nef:7790",
   "udr_base_url": "https://udr:7781",
   "pcf_base_url": "https://pcf:7783",
+  "bsf_base_url": "https://bsf:7789",
   "udm_base_url": "https://udm:7780",
   "aanf_base_url": "https://aanf:7824",
   "li_poi": {
