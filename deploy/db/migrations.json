@@ -4,6 +4,7 @@
     "udr": {
       "database": "udr",
       "url_env": "MIGRATE_URL_UDR",
+      "initdb_through": "0001",
       "files": [
         {
           "version": "0001",
@@ -15,6 +16,7 @@
     "adrf": {
       "database": "adrf",
       "url_env": "MIGRATE_URL_ADRF",
+      "initdb_through": "0001",
       "files": [
         {
           "version": "0001",
@@ -26,6 +28,7 @@
     "smsc": {
       "database": "smsc",
       "url_env": "MIGRATE_URL_SMSC",
+      "initdb_through": "0001",
       "files": [
         {
           "version": "0001",
@@ -37,6 +40,8 @@
     "charging": {
       "database": "charging",
       "url_env": "MIGRATE_URL_CHARGING",
+      "initdb_through": "0070",
+      "_initdb_through": "ADR-0874: `up --adopt` takes a database that has tables but no records for one that an initdb script or the NF itself made, and records the migrations up to here as applied. A new compose volume also holds the later ones, so every later migration must be repeatable (IF NOT EXISTS).",
       "dir": "deploy/db/charging",
       "non_transactional": [
         "0070"

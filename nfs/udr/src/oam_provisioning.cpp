@@ -202,11 +202,12 @@ sbi_core::http2::Response status_only(int status) {
 
 void register_routes(sbi_core::http2::Server& server,
                      SubscriberProvisioningStore& store,
-                     std::vector<std::string> allowed_clients) {
+                     std::vector<std::string> allowed_clients,
+                     ChangeListener on_change) {
     server.add_route(
         "PUT",
         std::string(kOamProvisioningRoot) + "/subscribers/{ueId}",
-        [&store, allowed = allowed_clients](const sbi_core::http2::Request& req) {
+        [&store, allowed = allowed_clients, on_change](const sbi_core::http2::Request& req) {
             if (!peer_allowed(req, allowed)) {
                 return refuse_peer(req);
             }
@@ -234,10 +235,39 @@ void register_routes(sbi_core::http2::Server& server,
                          created ? "created" : "replaced",
                          ue_id,
                          docs->authentication_subscription ? "" : " (network data only)");
+            if (on_change) {
+                on_change(ue_id,
+                          docs->serving_plmn_id,
+                          json{{"am-data", docs->am_data}, {"sm-data", docs->sm_data}});
+            }
             return status_only(created ? 201 : 204);
         },
         // Not an SBI API: no OAuth2 bearer, the mTLS peer allow-list above decides (ADR-0382,
         // ADR-0499).
+        sbi_core::http2::RouteAuth::None);
+
+    // ADR-0876: the subscription ends. The credentials go too, so the SIM is refused from then on.
+    server.add_route(
+        "DELETE",
+        std::string(kOamProvisioningRoot) + "/subscribers/{ueId}",
+        [&store, allowed = allowed_clients, on_change](const sbi_core::http2::Request& req) {
+            if (!peer_allowed(req, allowed)) {
+                return refuse_peer(req);
+            }
+            const auto& ue_id = req.path_params.at("ueId");
+            const auto removed = store.remove(ue_id);
+            if (!removed.has_value()) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "no such subscriber", std::nullopt);
+            }
+            spdlog::info("udr: OAM provisioning removed subscriber {}", ue_id);
+            if (on_change) {
+                for (const auto& plmn : *removed) {
+                    on_change(ue_id, plmn, json{{"am-data", nullptr}, {"sm-data", nullptr}});
+                }
+            }
+            return status_only(204);
+        },
         sbi_core::http2::RouteAuth::None);
 
     // ADR-0569: the keys-only write. The body is one AuthenticationSubscription

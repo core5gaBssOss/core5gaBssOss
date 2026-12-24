@@ -26,6 +26,35 @@
 
 using nlohmann::json;
 
+namespace {
+
+sbi_core::http2::Response order_answer(const provisioning::ProvisionResult& result, int done) {
+    const auto why = result.error.value_or("");
+    if (result.status == "rejected") {
+        return provisioning::order_api::order_rejected(why);
+    }
+    if (result.status == "conflict") {
+        return provisioning::order_api::order_conflict(why);
+    }
+    if (result.status == "notFound") {
+        return provisioning::order_api::customer_not_found();
+    }
+    json out{{"orderId", result.order_id},
+             {"accountId", result.customer_account_id},
+             {"subscriberId", result.subscriber_id},
+             {"supi", result.supi},
+             {"msisdn", result.msisdn},
+             {"status", result.status},
+             {"provisioningTasks", result.tasks}};
+    if (result.error) {
+        out["error"] = *result.error;
+    }
+    // 502: a downstream node task failed; the body lists which, and a resend resumes it.
+    return sbi_core::http2::Response::json(result.status == "completed" ? done : 502, out.dump());
+}
+
+} // namespace
+
 int main() {
     sbi_core::init_logging("provisioning");
     sbi_core::init_tracing("provisioning");
@@ -133,37 +162,32 @@ int main() {
     boost::asio::io_context ioc;
     sbi_core::http2::Server server(ioc, sbi_bind_address, port, server_tls);
 
-    server.add_route(
-        "POST",
-        "/provisioning/v1/customerOrder",
-        [&store, &order_counter](const sbi_core::http2::Request& req) {
-            json body;
-            try {
-                body = json::parse(req.body);
-            } catch (const std::exception&) {
-                // parse_error's text can quote the input, and the body carries SIM
-                // keys.
-                return provisioning::order_api::malformed_body();
-            }
-            const auto result = store.create_customer_order(body);
-            order_counter->Add(1);
-            if (result.status == "rejected") {
-                return provisioning::order_api::order_rejected(result.error.value_or(""));
-            }
-            json out{{"orderId", result.order_id},
-                     {"accountId", result.customer_account_id},
-                     {"subscriberId", result.subscriber_id},
-                     {"supi", result.supi},
-                     {"msisdn", result.msisdn},
-                     {"status", result.status},
-                     {"provisioningTasks", result.tasks}};
-            if (result.error)
-                out["error"] = *result.error;
-            // 502: a downstream node task failed; the body lists which, and a resend
-            // resumes it.
-            return sbi_core::http2::Response::json(result.status == "completed" ? 201 : 502,
-                                                   out.dump());
-        });
+    server.add_route("POST",
+                     "/provisioning/v1/customerOrder",
+                     [&store, &order_counter](const sbi_core::http2::Request& req) {
+                         json body;
+                         try {
+                             body = json::parse(req.body);
+                         } catch (const std::exception&) {
+                             // parse_error's text can quote the input, and the body carries SIM
+                             // keys.
+                             return provisioning::order_api::malformed_body();
+                         }
+                         order_counter->Add(1);
+                         return order_answer(store.create_customer_order(body), 201);
+                     });
+
+    // ADR-0876: change, suspend, resume or end a customer's service. Answered 200.
+    server.add_route("POST",
+                     "/provisioning/v1/customerChange",
+                     [&store, &order_counter](const sbi_core::http2::Request& req) {
+                         const auto body = json::parse(req.body, nullptr, false);
+                         if (!body.is_object()) {
+                             return provisioning::order_api::malformed_body();
+                         }
+                         order_counter->Add(1);
+                         return order_answer(store.change_customer(body), 200);
+                     });
 
     server.add_route("GET",
                      "/provisioning/v1/customerOrder/{id}",

@@ -373,10 +373,12 @@ TEST(UdrOamProvisioningContract, OdbBarringIsOnlyInTheBarredDocuments) {
     ASSERT_TRUE(open_docs.has_value() && barred.has_value());
     EXPECT_FALSE((*open_docs)["amData"].contains("odbPacketServices"));
     EXPECT_EQ((*barred)["amData"]["odbPacketServices"], "ALL_PACKET_SERVICES");
+    EXPECT_EQ((*barred)["smData"]["odbPacketServices"], "ALL_PACKET_SERVICES"); // ADR-0876
     EXPECT_FALSE(barred->contains("authenticationSubscription"));
     // Everything else is identical.
     auto stripped = *barred;
     stripped["amData"].erase("odbPacketServices");
+    stripped["smData"].erase("odbPacketServices");
     EXPECT_EQ(stripped, *open_docs);
     const auto docs = udr::oam::parse_subscriber_documents(kSupi, *barred);
     ASSERT_TRUE(docs.has_value()) << docs.error();

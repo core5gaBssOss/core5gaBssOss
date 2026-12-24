@@ -293,6 +293,16 @@ protected:
                                        {"echo", in}}
                                       .dump());
                      });
+        us.add_route("POST", std::string(kProvisioningRoot) + "/customerChange",
+                     [rec](const Request& r) {
+                         rec(r);
+                         const auto in = json::parse(r.body);
+                         return Response::json(
+                             200, json{{"orderId", "ord-" + in.value("idempotencyKey", "")},
+                                       {"supi", in.value("supi", "")},
+                                       {"status", "completed"}}
+                                      .dump());
+                     });
         us.add_route("GET", std::string(kProvisioningRoot) + "/customerOrder/{id}",
                      [rec](const Request& r) {
                          rec(r);
@@ -617,6 +627,22 @@ TEST_F(BffSecurity, AnAgentCannotSeeOrCreateCustomersOutsideTheirShop) {
     ASSERT_TRUE(own.has_value());
     EXPECT_EQ(json::parse(own->body)["orderId"], "ord-shop-b.k1");
 
+    // ADR-0876: a change of A's customer: B sees no such customer, A's reaches the service with the
+    // key of the unit.
+    const std::string change =
+        R"({"supi":"imsi-999700000000001","idempotencyKey":"c1","action":"suspend"})";
+    const auto before_change = seen().size();
+    auto foreign = call("POST", "/api/provisioning/customerChange", change, as(b, true),
+                        "terminal-shop-b");
+    ASSERT_TRUE(foreign.has_value());
+    EXPECT_EQ(foreign->status, 404);
+    EXPECT_EQ(seen().size(), before_change);
+    auto allowed = call("POST", "/api/provisioning/customerChange", change, as(a, true));
+    ASSERT_TRUE(allowed.has_value());
+    EXPECT_EQ(allowed->status, 200) << allowed->body;
+    EXPECT_EQ(json::parse(allowed->body)["orderId"], "ord-shop-a.c1");
+    EXPECT_EQ(json::parse(allowed->body)["supi"], "****************0001");
+
     // Agent A reads their own order; the dealer supervisor (anchored above both shops) too.
     auto mine = call("GET", "/api/provisioning/customerOrder/ord-shop-a.k1", "", as(a));
     ASSERT_TRUE(mine.has_value());
@@ -645,6 +671,12 @@ TEST_F(BffSecurity, AnAgentCannotSeeOrCreateCustomersOutsideTheirShop) {
               1u);
     EXPECT_EQ(count_audit("user_id = 'u-agent-a' AND action = 'customer_order:create' AND "
                           "outcome = 'ALLOWED' AND reason = 'decision'"),
+              2u); // the order and its change
+    EXPECT_EQ(count_audit("user_id = 'u-agent-a' AND resource_ref = 'customerChange' AND "
+                          "outcome = 'ALLOWED' AND reason = 'decision'"),
+              1u);
+    EXPECT_EQ(count_audit("user_id = 'u-agent-b' AND action = 'customer_order:create' AND "
+                          "outcome = 'DENIED' AND http_status = 404"),
               1u);
     EXPECT_EQ(count_audit("user_id = 'u-agent-a' AND action = 'pii:unmask' AND outcome = 'DENIED'"),
               1u);

@@ -539,7 +539,8 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
             const std::string order_id = resp.is_object() ? resp.value("orderId", "") : "";
             if (!order_id.empty()) {
                 c.d.iam.record_order(order_id, supi, c.who.active_unit, c.who.user_id);
-            } else if (r->status == 400 && claim == IamStore::Claim::Claimed) {
+            } else if ((r->status == 400 || r->status == 409) &&
+                       claim == IamStore::Claim::Claimed) {
                 c.d.iam.release_customer(supi, c.who.active_unit); // rejected: nothing written
             }
             c.audit(kPerm, r->status < 300 ? "ALLOWED" : "ERROR", static_cast<int>(r->status),
@@ -549,6 +550,49 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                                         {supi, digits(supi)}, secrets);
             secrets.clear();
             return json_resp(static_cast<int>(r->status), shown);
+        }));
+
+    // ADR-0876: change, suspend, resume or end the service of a customer of this unit.
+    server.add_route(
+        "POST", "/api/provisioning/customerChange",
+        api(d, "/api/provisioning/customerChange", "customer_order:create", [](Ctx& c) {
+            constexpr const char* kPerm = "customer_order:create";
+            if (!c.can(kPerm, c.who.active_unit)) return c.deny(kPerm, 403, "missing permission");
+            auto body = parse_body(c.req);
+            if (!body) return c.deny(kPerm, 400, "body is not a JSON object");
+            const std::string supi = body->value("supi", "");
+            if (!is_safe_id(supi)) return c.deny(kPerm, 400, "supi missing or malformed");
+            const std::string client_key = body->value("idempotencyKey", "");
+            if (!is_safe_id(client_key)) {
+                return c.deny(kPerm, 400, "idempotencyKey missing or malformed", {}, supi);
+            }
+            const auto owner = c.d.iam.customer_owner(supi);
+            // Unknown and another unit's look identical, as for the orders below.
+            if (!owner || *owner != c.who.active_unit) {
+                return c.deny(kPerm, 404, "no such customer in the caller's unit", {}, supi);
+            }
+            (*body)["idempotencyKey"] = c.who.active_unit + "." + client_key;
+            c.audit(kPerm, "ALLOWED", 0, "decision", "customerChange", supi, nullptr, *body);
+            const auto r = c.upstream("POST",
+                                      c.d.config.provisioning_base_url + kProvisioningRoot +
+                                          "/customerChange",
+                                      body->dump());
+            if (!r) {
+                c.audit(kPerm, "ERROR", 502, "provisioning unreachable", "customerChange", supi);
+                return problem(502, "Bad Gateway", "provisioning unreachable");
+            }
+            auto resp = json::parse(r->body, nullptr, false);
+            if (!resp.is_object()) resp = json::object();
+            const std::string order_id = resp.value("orderId", "");
+            if (!order_id.empty()) {
+                c.d.iam.record_order(order_id, supi, c.who.active_unit, c.who.user_id);
+            }
+            c.audit(kPerm, r->status < 300 ? "ALLOWED" : "ERROR", static_cast<int>(r->status),
+                    "result", order_id.empty() ? "customerChange" : "customerOrder/" + order_id,
+                    supi, nullptr, mask_pii(resp, {}, {}, {}));
+            return json_resp(static_cast<int>(r->status),
+                             mask_pii(resp, c.d.iam.field_rules("customer_order_response"),
+                                      {supi, digits(supi)}));
         }));
 
     server.add_route(

@@ -359,6 +359,19 @@ std::size_t SdmSubscriptionStore::remove_expired(Clock::time_point now) {
     });
 }
 
+std::vector<std::pair<std::string, SdmSubscriptionEntry>>
+SdmSubscriptionStore::of_ue(const std::string& ue_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto now = Clock::now();
+    std::vector<std::pair<std::string, SdmSubscriptionEntry>> out;
+    for (const auto& [id, entry] : subscriptions_) {
+        if (entry.ue_id == ue_id && entry.expires_at > now) {
+            out.emplace_back(id, entry);
+        }
+    }
+    return out;
+}
+
 std::optional<std::string> SharedDataSubscriptionStore::create(nlohmann::json data,
                                                                Clock::time_point expires_at,
                                                                const std::string& consumer) {

@@ -95,8 +95,11 @@ public:
     build_network_documents(const std::string& supi,
                             const std::string& msisdn,
                             const std::string& profile_key,
-                            bool odb_barred = false) const;
+                            bool odb_barred = false,
+                            bool sms_barred = false) const;
     bool has_profile(const std::string& profile_key) const;
+    // The profile of an offering: its own, else "default"; empty when there is neither.
+    std::string profile_of(const std::string& offering_id) const;
 
     // PUT .../subscribers/{supi} without credentials. A 409 from the UDR (no credentials yet)
     // comes back as UdrWriteError::no_credentials.
@@ -104,7 +107,12 @@ public:
     provision_network(const std::string& supi,
                       const std::string& msisdn,
                       const std::string& profile_key,
-                      bool odb_barred = false);
+                      bool odb_barred = false,
+                      bool sms_barred = false);
+
+    // DELETE .../subscribers/{supi} (ADR-0876): documents and credentials. One that is not there is
+    // a success, so that the order can be repeated.
+    tl::expected<UdrProvisionOutcome, UdrWriteError> remove(const std::string& supi);
 
     // PUT .../subscribers/{supi}/authentication-subscription: the SIM keys alone.
     tl::expected<UdrProvisionOutcome, UdrWriteError>

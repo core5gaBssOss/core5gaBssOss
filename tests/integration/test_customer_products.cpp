@@ -135,6 +135,10 @@ public:
         customers_[supi] = {
             {"supi", supi}, {"chargingMode", mode}, {"productSubscriptions", products}};
     }
+    void customer_status(const std::string& supi, const std::string& status) {
+        const std::lock_guard lock(mutex_);
+        customers_.at(supi)["status"] = status;
+    }
     void subscriber_management_down(bool down) {
         const std::lock_guard lock(mutex_);
         down_ = down;
@@ -158,7 +162,7 @@ class CustomerProducts : public ::testing::Test {
 protected:
     void SetUp() override { start({"standard"}); }
 
-    void start(const std::vector<std::string>& default_offerings) {
+    void start(const std::vector<std::string>& default_offerings, int cache_seconds = 0) {
         chf_.reset();
         nrf_.reset();
         nrf_.emplace(NRF_PATH);
@@ -169,8 +173,9 @@ protected:
         ::setenv("CHF_SUBSCRIBER_MANAGEMENT_BASE", bss_.base().c_str(), 1);
         std::ifstream in(CHF_CONFIG_TEMPLATE);
         auto cfg = json::parse(in);
-        cfg["customer_products"] = {
-            {"enabled", true}, {"default_offering_ids", default_offerings}, {"cache_seconds", 0}};
+        cfg["customer_products"] = {{"enabled", true},
+                                    {"default_offering_ids", default_offerings},
+                                    {"cache_seconds", cache_seconds}};
         const auto path = std::string(::testing::TempDir()) + "customer_products_chf.json";
         std::ofstream(path) << cfg.dump(2);
         ::setenv("CHF_CONFIG_FILE", path.c_str(), 1);
@@ -230,6 +235,7 @@ protected:
         }
         ref = location->second.substr(location->second.rfind('/') + 1);
         const json info = json::parse(created->body).at("multipleUnitInformation").at(0);
+        result_code_ = info.value("resultCode", "");
         return info.contains("grantedUnit") && info.at("grantedUnit").contains("totalVolume");
     }
 
@@ -274,6 +280,7 @@ protected:
     }
 
     Bss bss_;
+    std::string result_code_; // of the last session opened
 
 private:
     http2::Client client_{test_tls()};
@@ -351,4 +358,42 @@ TEST_F(CustomerProducts, WhenTheLookupFailsKnownCustomersKeepTheirPriceAndOthers
     bss_.subscriber_management_down(true);
     EXPECT_TRUE(open(known, ref));
     EXPECT_FALSE(open(unseen, ref));
+}
+
+// ADR-0876. The cache is on, as in operation: an order counts for the next session, not a minute
+// later.
+TEST_F(CustomerProducts, ASuspendedOrEndedCustomerGetsNothingFromTheNextSessionOn) {
+    start({"standard"}, 60);
+    const auto supi = subscriber("99991");
+    bss_.customer(supi, "PREPAID", {"consumer"});
+    std::string running;
+    ASSERT_TRUE(open(supi, running));
+    for (const char* status : {"suspended", "terminated"}) {
+        bss_.customer_status(supi, status);
+        std::string ref;
+        EXPECT_FALSE(open(supi, ref)) << status;
+        EXPECT_EQ(result_code_, "END_USER_SERVICE_DENIED") << status;
+    }
+    const auto calls = bss_.balance_calls();
+    close(supi, running);
+    EXPECT_GT(bss_.balance_calls(), calls) << "what was used before is still paid";
+    bss_.customer_status(supi, "active");
+    std::string ref;
+    EXPECT_TRUE(open(supi, ref));
+}
+
+TEST_F(CustomerProducts, AChangedProductPricesTheNextSession) {
+    start({"standard"}, 60);
+    const auto supi = subscriber("99992");
+    bss_.customer(supi, "PREPAID", {"consumer"});
+    EXPECT_NEAR(cost_of_1_mb(supi), 1.0, 1e-6);
+    bss_.customer(supi, "PREPAID", {"enterprise"});
+    std::string ref;
+    ASSERT_TRUE(open(supi, ref));
+    close(supi, ref);
+    double total = 0;
+    for (const auto& line : bill(supi, 2).at("appliedCustomerBillingRate")) {
+        total += line.at("taxExcludedAmount").at("value").get<double>();
+    }
+    EXPECT_NEAR(total, 3.0, 1e-6);
 }

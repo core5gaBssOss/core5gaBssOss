@@ -25,7 +25,7 @@
 <td align="right"><b>Standards</b></td>
 <td>
   <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-186%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 186 of 472"></a>
-  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-34%20built%20%7C%2015%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 34 built, 15 one side, of 84"></a>
+  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-35%20built%20%7C%2014%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 35 built, 14 one side, of 84"></a>
   <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-36-FF6B00.svg" alt="Network functions: 36"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
 </td>
@@ -40,7 +40,7 @@
 <tr>
 <td align="right"><b>Engineering</b></td>
 <td>
-  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-740%2B%20ADRs-00599C.svg" alt="Decisions: 740 ADRs or more"></a>
+  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-750%2B%20ADRs-00599C.svg" alt="Decisions: 750 ADRs or more"></a>
   <a href="deploy/docker"><img src="https://img.shields.io/badge/Docker-Compose%20lab-064F8C.svg" alt="Docker Compose lab"></a>
   <a href="deploy/helm"><img src="https://img.shields.io/badge/Kubernetes-Helm%20charts-064F8C.svg" alt="Kubernetes Helm charts"></a>
 </td>
@@ -279,8 +279,8 @@ sides built" means that both ends have code, not that every procedure is covered
 <!-- reference-points:begin -->
 | State | Count | Reference points |
 |---|---|---|
-| ✅ Both sides built | 34 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N11, N12, N13, N15, N20, N21, N22, N28, N30, N32, N33, N35, N36, N37, N40, N46, N52, N61, N63, N70, N80, N81, N84, N85, N86, N87 |
-| ⚠️ One side only | 15 of 84 | N10, N14, N17, N18, N23, N29, N34, N41, N42, N44, N45, N51, N62, N82, N96 |
+| ✅ Both sides built | 35 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N10, N11, N12, N13, N15, N20, N21, N22, N28, N30, N32, N33, N35, N36, N37, N40, N46, N52, N61, N63, N70, N80, N81, N84, N85, N86, N87 |
+| ⚠️ One side only | 14 of 84 | N14, N17, N18, N23, N29, N34, N41, N42, N44, N45, N51, N62, N82, N96 |
 | 🕒 Already in Pipeline | 35 of 84 | N9, N16, N16a, N19, N24, N26, N27, N31, N38, N43, N47, N48, N49, N50, N55, N56, N57, N58, N59, N60, N65, N66, N67, N68, N71, N72, N83, N88, N88a, N89, N91, N92, N97, N99, N100 |
 <!-- reference-points:end -->
 
@@ -368,7 +368,8 @@ added here.
 **The path under test:** UERANSIM UEs and gNBs → AMF and SMF (N1/N2/N4) → UPF (XDP datapath,
 usage reporting) → SMF → CHF (`Nchf_ConvergedCharging` over HTTP/2 with mTLS) → CDRs in Apache
 Doris. Subscribers are provisioned through the BSS provisioning API, a resumable order saga
-(ADR-0382), into the UDR and the BSS.
+(ADR-0382), into the UDR and the BSS. Later orders change the product, suspend, resume or end the
+service (ADR-0876); open sessions follow at once.
 
 **First run: the baseline, 2026-12-04 20:02 to 2026-12-05 17:14 IST, on a pre-v0.3.0 build** (ADR-0744)
 
@@ -687,7 +688,7 @@ with 28 GiB of RAM or more (the 24-core mastermindAI laptop); smaller runners ke
 and `sanitize` keeps 4. mastermindAI's runners 23 and 27 carry a `fast` label, not yet used by any
 workflow. The speed-up is not measured yet.
 
-Lab: `docker compose -f deploy/docker/docker-compose.yml up --build`. For the whole lab use `make lab-up`, which adds the generated `deploy/docker/docker-compose.lab.yml`: since ADR-0514 the Valkey NFs log in with their own ACL users, and only the overlay's configs carry them (ADR-0571).
+Lab: `docker compose -f deploy/docker/docker-compose.yml up --build`. For the whole lab use `make lab-up`, which adds the generated `deploy/docker/docker-compose.lab.yml`: since ADR-0514 the Valkey NFs log in with their own ACL users, and only the overlay's configs carry them (ADR-0571). Installation, a check with a simulated phone, upgrade and rollback, step by step: [`docs/operations/lab-installation.md`](docs/operations/lab-installation.md) (ADR-0874).
 
 <h2 align="center">Documentation</h2>
 

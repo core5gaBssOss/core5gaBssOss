@@ -5,6 +5,7 @@
 # their database, with the prices and the balance of scripts/e2e-voice/seed-voice-data-offering.sh.
 # bss=1 adds customers: subscriber management and provisioning, and the CHF rates each customer from
 # their own products (customer_products); no prices are created. phone=0 stops before the gNB.
+# certs=<folder> puts these certificates in the place of the tree's own, writable.
 # No program on the host gets a capability. Everything is removed when the caller exits.
 #
 # Arguments: <build directory> <UERANSIM build directory> [output directory]. UERANSIM is not part
@@ -52,8 +53,9 @@ EOD
 docker network create "$id" >/dev/null
 docker run -d --init --name "$id-core" --network "$id" \
     --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add BPF --cap-add PERFMON \
-    --security-opt apparmor=unconfined --device /dev/net/tun \
+    --device /dev/net/tun \
     -v "$home:$home:ro" -v "$build/nfs:$build/nfs:ro" -v "$build/libs:$build/libs:ro" -v "$build/bss:$build/bss:ro" -v "$out:/out" \
+    ${certs:+-v "$certs:$home/certs"} \
     "$image" sleep infinity >/dev/null
 docker run -d --name "$id-pg" --network "container:$id-core" -e PGPORT=5437 \
     -e POSTGRES_USER=udr -e POSTGRES_PASSWORD=udr -e POSTGRES_DB=udr \

@@ -20,6 +20,8 @@
   "amf_base_url": "https://127.0.0.1:7778",
   "chf_base_url": "https://127.0.0.1:7784",
   "udr_base_url": "https://127.0.0.1:7781",
+  "udm_base_url": "https://127.0.0.1:7780",
+  "session_admission": "subscription",
   "qos_mon_interval_seconds": 30,
   "charging_update_workers": 64,
   "charging_update_queue_bound": 65536,

@@ -15,6 +15,10 @@ class FakeExecutor(migrate.Executor):
         self.rows = {}
         self.ran = []
         self.fail_on = fail_on
+        self.tables = False
+
+    def has_tables(self):
+        return self.tables or bool(self.ran)
 
     def applied(self):
         return dict(self.rows)
@@ -94,6 +98,30 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("0001", self.ex.rows)
         self.assertEqual(self.run_cli("up"), 0)
         self.assertEqual(self.ex.ran, ["0002", "0003"])
+
+    def adoptable(self, through="0002"):
+        m = json.loads(self.manifest.read_text())
+        if through:
+            m["stores"]["s"]["initdb_through"] = through
+        self.manifest.write_text(json.dumps(m))
+
+    def test_adopt_takes_over_a_database_made_by_initdb(self):
+        self.adoptable()
+        self.ex.tables = True
+        self.assertEqual(self.run_cli("up", "--adopt"), 0)
+        self.assertEqual(self.ex.ran, ["0003"])
+        self.assertEqual(self.run_cli("up", "--adopt"), 0)
+        self.assertEqual(self.ex.ran, ["0003"])
+
+    def test_adopt_creates_an_empty_database(self):
+        self.adoptable()
+        self.assertEqual(self.run_cli("up", "--adopt"), 0)
+        self.assertEqual(self.ex.ran, ["0001", "0002", "0003"])
+
+    def test_adopt_refuses_when_the_manifest_does_not_say_what_is_there(self):
+        self.ex.tables = True
+        self.assertEqual(self.run_cli("up", "--adopt"), 2)
+        self.assertEqual(self.ex.ran, [])
 
     def test_baseline_refuses_a_database_with_recorded_migrations(self):
         self.run_cli("up", "--to", "1")

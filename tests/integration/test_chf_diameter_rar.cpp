@@ -346,3 +346,79 @@ TEST(ChfDiameterRar, UnknownSessionReturns504) {
     ASSERT_TRUE(reauth_resp.has_value());
     EXPECT_EQ(reauth_resp->status, 504);
 }
+
+// RFC 6733 5.5 and 5.4: a watchdog is answered and the connection goes on; a disconnect is
+// answered.
+TEST(ChfDiameterBase, AWatchdogDoesNotEndTheConnection) {
+    using namespace diameter_core;
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(kDiameterTcpPort));
+
+    boost::asio::io_context ioc;
+    boost::asio::ip::tcp::socket sock(ioc);
+    boost::system::error_code ec;
+    sock.connect({boost::asio::ip::make_address("127.0.0.1"), kDiameterTcpPort}, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    const auto answer_to = [&sock](const std::vector<std::uint8_t>& request) {
+        std::optional<std::pair<Header, std::vector<Avp>>> none;
+        boost::system::error_code failed;
+        boost::asio::write(sock, boost::asio::buffer(request), failed);
+        std::vector<std::uint8_t> header_bytes(20);
+        boost::asio::read(sock, boost::asio::buffer(header_bytes), failed);
+        std::size_t offset = 0;
+        std::uint32_t length = 0;
+        const auto header = decode_header(header_bytes, offset, length);
+        if (failed || !header.has_value()) {
+            return none;
+        }
+        std::vector<std::uint8_t> avps_bytes(length);
+        boost::asio::read(sock, boost::asio::buffer(avps_bytes), failed);
+        const auto avps = decode_avps(avps_bytes);
+        return failed || !avps.has_value() ? none
+                                           : std::make_optional(std::make_pair(*header, *avps));
+    };
+    // DWR and DPR carry the same AVPs as the CER above, a DPR also its cause (5.4.3).
+    const auto base_request = [](std::uint32_t command, std::uint32_t id) {
+        auto avps = build_cer();
+        avps.erase(avps.begin(), avps.begin() + 20);
+        if (command == dictionary::Command::kDisconnectPeer) {
+            Avp cause;
+            cause.code = dictionary::Avp::kDisconnectCause;
+            cause.flags = AvpFlag::kMandatory;
+            cause.data = encode_integer32(0); // REBOOTING
+            encode_avp(avps, cause);
+        }
+        Header h;
+        h.flags = CommandFlag::kRequest;
+        h.command_code = command;
+        h.application_id = 0;
+        h.hop_by_hop_id = id;
+        h.end_to_end_id = id + 1;
+        auto msg = encode_header(h, static_cast<std::uint32_t>(avps.size()));
+        msg.insert(msg.end(), avps.begin(), avps.end());
+        return msg;
+    };
+    const auto expect_success = [](const auto& answer, std::uint32_t command) {
+        ASSERT_TRUE(answer.has_value()) << "the CHF closed the connection";
+        EXPECT_EQ(answer->first.command_code, command);
+        EXPECT_EQ(answer->first.flags & CommandFlag::kRequest, 0);
+        const auto* result = find_avp(answer->second, dictionary::Avp::kResultCode);
+        ASSERT_NE(result, nullptr);
+        EXPECT_EQ(decode_integer32(result->data), dictionary::ResultCode::kDiameterSuccess);
+        EXPECT_NE(find_avp(answer->second, dictionary::Avp::kOriginHost), nullptr);
+        EXPECT_NE(find_avp(answer->second, dictionary::Avp::kOriginRealm), nullptr);
+    };
+
+    ASSERT_NO_FATAL_FAILURE(
+        expect_success(answer_to(build_cer()), dictionary::Command::kCapabilitiesExchange));
+    const auto dwa = answer_to(base_request(dictionary::Command::kDeviceWatchdog, 71));
+    ASSERT_NO_FATAL_FAILURE(expect_success(dwa, dictionary::Command::kDeviceWatchdog));
+    EXPECT_EQ(dwa->first.hop_by_hop_id, 71u);
+    EXPECT_EQ(dwa->first.end_to_end_id, 72u);
+    const auto cca = answer_to(build_real_ccr_initial("test-peer.example.com;after-dwr;1"));
+    ASSERT_TRUE(cca.has_value()) << "no charging on the connection after a watchdog";
+    EXPECT_EQ(cca->first.command_code, dictionary::Command::kCreditControl);
+    expect_success(answer_to(base_request(dictionary::Command::kDisconnectPeer, 81)),
+                   dictionary::Command::kDisconnectPeer);
+}

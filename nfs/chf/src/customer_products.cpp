@@ -43,6 +43,8 @@ CustomerProfile customer_profile_from(const json& subscriber,
                                       const std::vector<std::string>& default_offering_ids) {
     CustomerProfile profile;
     profile.postpaid = subscriber.value("chargingMode", std::string()) == "POSTPAID";
+    const auto status = subscriber.value("status", std::string());
+    profile.blocked = status == "suspended" || status == "terminated";
     for (const auto& product : subscriber.at("productSubscriptions")) {
         profile.offering_ids.push_back(product.at("productOfferingId").get<std::string>());
     }
@@ -68,9 +70,9 @@ void CustomerProducts::remember(const std::string& supi, const CustomerProfile& 
     remembered_[supi] = Entry{profile, std::chrono::steady_clock::now()};
 }
 
-std::optional<CustomerProfile> CustomerProducts::find(sbi_core::http2::Client& client,
-                                                      const std::string& supi) {
-    const CustomerProfile unknown{false, config_.default_offering_ids};
+std::optional<CustomerProfile>
+CustomerProducts::find(sbi_core::http2::Client& client, const std::string& supi, bool ask_again) {
+    const CustomerProfile unknown{.offering_ids = config_.default_offering_ids};
     if (!is_safe_supi(supi)) {
         return unknown;
     }
@@ -78,7 +80,8 @@ std::optional<CustomerProfile> CustomerProducts::find(sbi_core::http2::Client& c
     {
         const std::lock_guard lock(mutex_);
         if (const auto it = remembered_.find(supi); it != remembered_.end()) {
-            if (std::chrono::steady_clock::now() - it->second.fetched < config_.cache_seconds) {
+            if (!ask_again &&
+                std::chrono::steady_clock::now() - it->second.fetched < config_.cache_seconds) {
                 return it->second.profile;
             }
             last = it->second.profile;

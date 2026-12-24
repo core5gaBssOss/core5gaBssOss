@@ -54,3 +54,5 @@ Service, which is the false state that row A5 warns about.
 - Verified locally only with `-fsyntax-only` on the four changed translation units, because the
   runners were busy and this host runs CI. The integration test was not run, and the CI result is to
   be added.
+
+Update 2026-12-24: the SMF enforces `odbPacketServices: ALL_PACKET_SERVICES` since ADR-0876.

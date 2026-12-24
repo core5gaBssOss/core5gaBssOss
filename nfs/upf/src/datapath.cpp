@@ -10,6 +10,7 @@
 #include <linux/sock_diag.h> // SK_MEMINFO_DROPS
 #include <netinet/in.h>      // sockaddr_in
 #include <poll.h>
+#include <sched.h>
 #include <sys/capability.h> // libcap -- CAP_NET_ADMIN and cap_set_flag/cap_set_proc
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
@@ -66,7 +67,9 @@ constexpr const char* kN3PeerIface = "upf-n3-peer";
 // exactly this class of problem (the same reason container/veth setups always put at least one
 // end in a separate namespace) and structurally removes the ambiguity rather than working around
 // a symptom. See docs/DECISIONS.md ADR-0043's live-testing update.
-constexpr const char* kN3PeerNetns = "upf-n3-peer-test-ns";
+// ADR-0874: the namespace has no name. `ip netns add` mounts below /run/netns, which Docker's
+// standard AppArmor profile refuses; a namespace held by a file descriptor needs no mount, and the
+// kernel removes it when the UPF ends, however it ends.
 constexpr const char* kTunIface = "upf-tun0";
 
 // Creates a real TUN device via the standard /dev/net/tun + TUNSETIFF ioctl -- not a shell-out,
@@ -116,13 +119,9 @@ int create_tun_device(const char* name) {
 // explicitly move CAP_NET_ADMIN from this process's permitted set into its own inheritable set
 // first (a process is always allowed to do this for a capability it already holds), via libcap's
 // cap_set_flag/cap_set_proc, before attempting the ambient raise.
-// Also raises CAP_SYS_ADMIN and CAP_DAC_OVERRIDE (not just CAP_NET_ADMIN): `ip netns add` --
-// needed to isolate kN3PeerIface into its own namespace, see kN3PeerNetns's comment above --
-// performs unshare(CLONE_NEWNET) under the hood (needs CAP_SYS_ADMIN, confirmed via a real EPERM
-// hit when this only raised CAP_NET_ADMIN) AND creates a bind-mount target file under
-// /run/netns/, which real live testing showed is root:root mode 0755 -- a plain DAC check
-// unrelated to CAP_SYS_ADMIN, confirmed via a real EACCES ("Permission denied") once CAP_SYS_ADMIN
-// alone was already in place.
+// Also raises CAP_SYS_ADMIN and CAP_DAC_OVERRIDE (not just CAP_NET_ADMIN): moving kN3PeerIface into
+// another network namespace needs CAP_SYS_ADMIN there (confirmed via a real EPERM hit when this
+// only raised CAP_NET_ADMIN).
 bool ensure_datapath_caps_ambient() {
     static bool done = false;
     if (done) {
@@ -176,6 +175,37 @@ bool run_ip_command(const std::string& args) {
         return false;
     }
     return true;
+}
+
+// A new, empty network namespace, held by the returned descriptor (-1 on failure). Children
+// inherit it, so that `ip` can name it /proc/self/fd/<n>. unshare() concerns the thread only.
+int create_network_namespace() {
+    int fd = -1;
+    std::jthread([&fd] {
+        if (unshare(CLONE_NEWNET) != 0) {
+            spdlog::error("upf-datapath: unshare(CLONE_NEWNET) failed: {}", std::strerror(errno));
+            return;
+        }
+        fd = open("/proc/thread-self/ns/net", O_RDONLY); // without O_CLOEXEC, see above
+        if (fd < 0) {
+            spdlog::error("upf-datapath: open(/proc/thread-self/ns/net) failed: {}",
+                          std::strerror(errno));
+        }
+    }).join();
+    return fd;
+}
+
+// run_ip_command() inside the network namespace `netns_fd`.
+bool run_ip_command_in(int netns_fd, const std::string& args) {
+    bool ok = false;
+    std::jthread([&] {
+        if (setns(netns_fd, CLONE_NEWNET) != 0) {
+            spdlog::error("upf-datapath: setns failed: {}", std::strerror(errno));
+            return;
+        }
+        ok = run_ip_command(args);
+    }).join();
+    return ok;
 }
 
 using upf::detail::TpduRecord;
@@ -272,6 +302,7 @@ struct Datapath::Impl {
     bpf_object* obj = nullptr;
     ring_buffer* rb = nullptr;
     int tun_fd = -1;
+    int n3_peer_netns_fd = -1; // the network namespace of kN3PeerIface
     int teid_map_fd = -1;
     int urr_map_fd = -1;
     int qer_map_fd = -1; // ADR-0071
@@ -668,7 +699,9 @@ struct Datapath::Impl {
             close(tun_fd);
         }
         run_ip_command(std::string("link del ") + kN3Iface); // removes both veth peers at once
-        run_ip_command(std::string("netns del ") + kN3PeerNetns);
+        if (n3_peer_netns_fd >= 0) {
+            close(n3_peer_netns_fd);
+        }
     }
 };
 
@@ -716,24 +749,25 @@ std::optional<Datapath> Datapath::create(UsageReportHandler on_usage_report,
         return std::nullopt;
     }
     // kN3PeerIface moves into its own namespace before anything else touches it -- see
-    // kN3PeerNetns's comment for why (avoids two same-namespace /30 routes breaking ARP).
-    // `ip netns add` is idempotent-adjacent here in that a leftover namespace from an
-    // ungracefully-killed prior run (this NF has no signal handling, see main.cpp's own disclosed
-    // simplification) fails with "File exists" -- non-fatal, the subsequent `link set netns`
-    // still works against the pre-existing namespace either way.
-    run_ip_command(std::string("netns add ") + kN3PeerNetns);
-    if (!run_ip_command(std::string("link set ") + kN3PeerIface + " netns " + kN3PeerNetns)) {
+    // kN3PeerIface's comment for why (avoids two same-namespace /30 routes breaking ARP).
+    dp.impl_->n3_peer_netns_fd = create_network_namespace();
+    if (dp.impl_->n3_peer_netns_fd < 0) {
+        return std::nullopt;
+    }
+    if (!run_ip_command(std::string("link set ") + kN3PeerIface + " netns /proc/self/fd/" +
+                        std::to_string(dp.impl_->n3_peer_netns_fd))) {
         return std::nullopt;
     }
     if (!run_ip_command(std::string("link set ") + kN3Iface + " up") ||
-        !run_ip_command(std::string("-n ") + kN3PeerNetns + " link set " + kN3PeerIface + " up")) {
+        !run_ip_command_in(dp.impl_->n3_peer_netns_fd,
+                           std::string("link set ") + kN3PeerIface + " up")) {
         return std::nullopt;
     }
     // Addresses only matter for a human/tcpdump inspecting the veth pair directly -- the XDP
     // program itself matches on GTP-U/TEID content, not on these addresses.
     run_ip_command(std::string("addr add 10.99.0.1/30 dev ") + kN3Iface);
-    run_ip_command(std::string("-n ") + kN3PeerNetns + " addr add 10.99.0.2/30 dev " +
-                   kN3PeerIface);
+    run_ip_command_in(dp.impl_->n3_peer_netns_fd,
+                      std::string("addr add 10.99.0.2/30 dev ") + kN3PeerIface);
 
     dp.impl_->tun_fd = create_tun_device(kTunIface);
     if (dp.impl_->tun_fd < 0) {

@@ -233,9 +233,8 @@
    "between": "SMF ↔ UDM",
    "protocol": "Nudm_UECM / SDM",
    "spec": "TS 29.503",
-   "state": "one side",
-   "note": "the UDM serves it; the SMF never calls it",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "the SMF reads the session subscription and hears of its changes (SDM, ADR-0876); it does not register itself at the UDM (UECM) yet",
    "evidence": [
     {
      "in": "nfs/udm/src",
@@ -244,14 +243,21 @@
     {
      "in": "nfs/udm/src",
      "pattern": "/nudm-sdm/v2"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/smf/src",
-     "pattern": "nudm-(uecm|sdm)"
+     "pattern": "/nudm-sdm/v2"
     }
-   ]
+   ],
+   "settings": {
+    "smf": [
+     "udm_base_url",
+     "session_admission"
+    ],
+    "udm": [
+     "self_base_url"
+    ]
+   }
   },
   {
    "id": "N11",

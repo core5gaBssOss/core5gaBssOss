@@ -73,6 +73,11 @@ inline nlohmann::json load(const std::string& service_name, const std::string& c
     if (j.contains("tls_min_version") && j.at("tls_min_version").is_string()) {
         ::setenv("SBI_TLS_MIN_VERSION", j.at("tls_min_version").get<std::string>().c_str(), 0);
     }
+    // ADR-0875: the revocation list for the peers of every TLS connection, handed over the same
+    // way.
+    if (j.contains("tls_crl_path") && j.at("tls_crl_path").is_string()) {
+        ::setenv("SBI_TLS_CRL_PATH", j.at("tls_crl_path").get<std::string>().c_str(), 0);
+    }
     // ADR-0490: TS 29.500 5.2.2.2 -- every SBI request "should" carry a User-Agent starting with
     // the requester's TS 29.510 NFType. Set only for a service whose name IS an NFType (eir is the
     // NFType 5G_EIR); hello-nf, li-* and the BSS services are not NFs and send none rather than an

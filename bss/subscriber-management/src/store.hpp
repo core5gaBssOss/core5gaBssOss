@@ -110,6 +110,8 @@ struct Subscriber {
     nlohmann::json servicePreferences = nlohmann::json::object();
     // ADR-0850, read only: the offerings of the products active now, oldest first.
     std::vector<std::string> productOfferingIds;
+    // ADR-0876, read only: pendingActive | active | suspended | terminated.
+    std::optional<std::string> status;
 };
 
 void to_json(nlohmann::json& j, const Subscriber& v);
@@ -121,6 +123,7 @@ public:
 
     std::string create(Subscriber subscriber);
     std::optional<Subscriber> get(const std::string& id);
+    // The subscriber who has this SUPI, or the last one who had it (status terminated; ADR-0876).
     std::optional<Subscriber> get_by_supi(const std::string& supi);
     std::vector<Subscriber> list();
 

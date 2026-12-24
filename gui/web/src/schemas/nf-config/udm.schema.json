@@ -32,6 +32,11 @@
       "x-env-override": "UDM_UDR_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "self_base_url": {
+      "type": "string",
+      "x-env-override": "UDM_SELF_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
     "vlr_peer_address": {
       "type": "string",
       "x-env-override": "UDM_VLR_PEER_ADDRESS",
@@ -154,6 +159,7 @@
     "nrf_base_url",
     "port",
     "sbi_bind_address",
+    "self_base_url",
     "store_max_entries",
     "store_max_entries_per_consumer",
     "store_sweep_interval_seconds",

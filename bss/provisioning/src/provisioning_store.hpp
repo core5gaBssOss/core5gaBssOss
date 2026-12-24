@@ -20,6 +20,7 @@
 #include <nf_config/pg_pool.hpp>
 #include <optional>
 #include <string>
+#include <tl/expected.hpp>
 
 #include "udr_adapter.hpp"
 
@@ -32,7 +33,9 @@ struct ProvisionResult {
     std::string subscriber_id;
     std::string supi;
     std::string msisdn;
-    std::string status; // completed | failed | rejected (invalid request, nothing written)
+    // completed | failed | rejected (invalid request, nothing written) | conflict (not possible for
+    // this customer now, nothing written) | notFound (no such customer)
+    std::string status;
     std::optional<std::string> error;
     nlohmann::json tasks = nlohmann::json::array(); // [{node,status,attempts,lastError?}]
 };
@@ -53,6 +56,13 @@ public:
     //     "sim":{"k","opc","sqn"?} }   -- k/opc 32 hex (SIM vendor input file), sqn 12 hex
     ProvisionResult create_customer_order(const nlohmann::json& request);
 
+    // ADR-0876: an order that changes a customer who exists. Our own API:
+    //   { "idempotencyKey", "supi", "action": modify|suspend|resume|terminate,
+    //     "productOfferingId" (modify only), "reason"? }
+    // The same key again returns the same order, or finishes it. A failed order can no longer be
+    // finished once there is a newer one for the customer.
+    ProvisionResult change_customer(const nlohmann::json& request);
+
     // Order + its provisioning tasks (status), for GET.
     std::optional<nlohmann::json> get_order(const std::string& order_id);
 
@@ -69,10 +79,28 @@ public:
 private:
     std::unique_ptr<nf_config::PgPool> orch_;     // orchestration DB
     std::unique_ptr<nf_config::PgPool> charging_; // charging DB (SID entities)
+    // Connections that only hold the lock of a customer: orders of one customer run one after the
+    // other (ADR-0876). A pool of their own, so that waiting orders cannot take the others' work
+    // connections.
+    std::unique_ptr<nf_config::PgPool> locks_;
     UdrAdapter& udr_;
 
     void
     provision_bss(const nlohmann::json& request, const ProvisionResult& r, const std::string& k);
+    // One transaction in the charging database; a repeat finds its own event and does nothing.
+    void
+    change_bss(const ProvisionResult& r, const std::string& action, const std::string& offering);
+    tl::expected<nlohmann::json, std::string> change_udr(const ProvisionResult& r,
+                                                         const std::string& action);
+    bool task_done(const std::string& task_id);
+    // Derives the order's state from its tasks and fills in the answer.
+    void finish_order(ProvisionResult& r);
+    // What the charging database says about a customer; nullopt: nobody has or had this SUPI.
+    struct Customer {
+        std::string status, segment, charging_mode, msisdn, offering;
+    };
+    std::optional<Customer> customer(const std::string& subscriber_id);
+    bool bss_applied(const std::string& subscriber_id, const std::string& order_id);
     // Records a task outcome; attempts is incremented on every run.
     void record_task(const std::string& task_id,
                      bool ok,

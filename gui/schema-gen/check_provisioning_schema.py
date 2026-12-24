@@ -23,6 +23,8 @@ from pathlib import Path
 
 STORE = "bss/provisioning/src/provisioning_store.cpp"
 SCHEMA = "gui/web/src/schemas/provisioning-customer-order.schema.json"
+CHANGE_SOURCE = "bss/provisioning/src/customer_change.cpp"  # ADR-0876
+CHANGE_SCHEMA = "gui/web/src/schemas/provisioning-customer-change.schema.json"
 SUBSCRIBER_SQL = "deploy/db/charging/20-subscriber.sql"
 
 
@@ -71,6 +73,26 @@ def check_enum(schema_prop: dict, sql: str, column: str) -> None:
     allowed = re.findall(r"'([^']+)'", m.group(1))
     if schema_prop.get("enum") != allowed:
         fail(f"enum for {column}: schema {schema_prop.get('enum')} != DB CHECK {allowed}")
+
+
+def check_change(repo: Path) -> int:
+    """The same for the order that changes a customer: keys, patterns, actions, required."""
+    src = (repo / CHANGE_SOURCE).read_text()
+    schema = json.loads((repo / CHANGE_SCHEMA).read_text())
+    props = schema["properties"]
+    keys = set(re.findall(r'text\(request, "(\w+)"\)', src))
+    if set(props) != keys:
+        fail(f"customerChange: schema {sorted(props)} != service reads {sorted(keys)}")
+    literals = dict(re.findall(r'std::regex\s+(\w+)\("([^"]+)"\)', src))
+    for field, name in (("supi", "kImsiSupi"), ("idempotencyKey", "kKey")):
+        if props[field].get("pattern") != literals.get(name):
+            fail(f"customerChange.{field}: pattern differs from {name}")
+    actions = re.findall(r'\{"(\w+)", \{\{', src)
+    if not actions or sorted(props["action"]["enum"]) != sorted(actions):
+        fail(f"customerChange.action: schema {props['action']['enum']} != service {actions}")
+    if sorted(schema["required"]) != ["action", "idempotencyKey", "supi"]:
+        fail("customerChange: idempotencyKey, supi and action are what the service always needs")
+    return len(keys)
 
 
 def main(argv: list[str]) -> int:
@@ -128,6 +150,7 @@ def main(argv: list[str]) -> int:
         if schema["properties"]["sim"]["properties"][secret].get("writeOnly") is not True:
             fail(f"sim.{secret} must be writeOnly")
 
+    print(f"{CHANGE_SCHEMA}: consistent with {CHANGE_SOURCE} ({check_change(repo)} keys)")
     print(f"{SCHEMA}: consistent with {STORE} and {SUBSCRIBER_SQL} "
           f"({sum(len(v) for v in keys_read(src).values())} keys, {len(patterns)} patterns)")
     return 0

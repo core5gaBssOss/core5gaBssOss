@@ -156,10 +156,31 @@ bool UdrAdapter::has_profile(const std::string& profile_key) const {
     return config_.network_profiles.contains(profile_key);
 }
 
+std::string UdrAdapter::profile_of(const std::string& offering_id) const {
+    return has_profile(offering_id) ? offering_id
+           : has_profile("default") ? "default"
+                                    : std::string();
+}
+
+tl::expected<UdrProvisionOutcome, UdrWriteError> UdrAdapter::remove(const std::string& supi) {
+    sbi_core::http2::ClientRequest req;
+    req.method = "DELETE";
+    req.url = config_.udr_base_url + "/oam-provisioning/v1/subscribers/" + supi;
+    const auto resp = client_.send(req);
+    if (!resp.has_value()) {
+        return tl::unexpected(UdrWriteError{false, "UDR unreachable: " + resp.error()});
+    }
+    if (resp->status != 204 && resp->status != 404) {
+        return tl::unexpected(UdrWriteError{false, "UDR returned " + std::to_string(resp->status)});
+    }
+    return UdrProvisionOutcome{.http_status = static_cast<int>(resp->status), .profile_key = {}};
+}
+
 tl::expected<json, std::string> UdrAdapter::build_network_documents(const std::string& supi,
                                                                     const std::string& msisdn,
                                                                     const std::string& profile_key,
-                                                                    bool odb_barred) const {
+                                                                    bool odb_barred,
+                                                                    bool sms_barred) const {
     (void)supi; // the documents carry no SUPI; it is the path's ueId
     const auto it = config_.network_profiles.find(profile_key);
     if (it == config_.network_profiles.end()) {
@@ -170,6 +191,12 @@ tl::expected<json, std::string> UdrAdapter::build_network_documents(const std::s
         // AccessAndMobilitySubscriptionData.odbPacketServices (TS29503_Nudm_SDM.yaml), type
         // OdbPacketServices (TS29571_CommonData.yaml); semantics TS 23.015.
         docs["amData"]["odbPacketServices"] = "ALL_PACKET_SERVICES";
+        // The same member of SessionManagementSubscriptionData: what the SMF acts on (ADR-0876).
+        docs["smData"]["odbPacketServices"] = "ALL_PACKET_SERVICES";
+    }
+    if (sms_barred) {
+        docs["smsData"] = {{"smsSubscribed", false}};
+        docs["smsMngData"] = {{"moSmsSubscribed", false}, {"mtSmsSubscribed", false}};
     }
     return docs;
 }
@@ -200,8 +227,9 @@ tl::expected<UdrProvisionOutcome, UdrWriteError>
 UdrAdapter::provision_network(const std::string& supi,
                               const std::string& msisdn,
                               const std::string& profile_key,
-                              bool odb_barred) {
-    auto body = build_network_documents(supi, msisdn, profile_key, odb_barred);
+                              bool odb_barred,
+                              bool sms_barred) {
+    auto body = build_network_documents(supi, msisdn, profile_key, odb_barred, sms_barred);
     if (!body.has_value()) {
         return tl::unexpected(UdrWriteError{false, body.error()});
     }

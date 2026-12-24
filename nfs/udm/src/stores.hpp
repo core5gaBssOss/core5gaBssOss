@@ -274,6 +274,8 @@ public:
                                                     const ExpiryFinisher& finish);
     // Drops every subscription whose confirmed expiry is not after `now`; returns how many.
     std::size_t remove_expired(Clock::time_point now);
+    // ADR-0876: the subscriptions of one UE that have not expired, with their IDs.
+    std::vector<std::pair<std::string, SdmSubscriptionEntry>> of_ue(const std::string& ue_id);
 
 private:
     std::mutex mutex_;

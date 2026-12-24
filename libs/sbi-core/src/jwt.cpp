@@ -1,9 +1,9 @@
 #include "sbi_core/jwt.hpp"
 
-#include <fstream>
+#include <spdlog/spdlog.h>
+
 #include <jwt-cpp/jwt.h>
 #include <jwt-cpp/traits/nlohmann-json/traits.h>
-#include <sstream>
 #include <stdexcept>
 
 namespace sbi_core::jwt {
@@ -12,21 +12,50 @@ namespace {
 
 using Traits = ::jwt::traits::nlohmann_json;
 
-std::string read_file(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        throw std::runtime_error("sbi_core::jwt: cannot open key file: " + path);
+// Each throws when the file has no usable key.
+std::string read_private_key(const std::string& path) {
+    auto pem = read_text_file(path);
+    ::jwt::algorithm::es256("", pem, "", "");
+    return pem;
+}
+
+std::vector<std::string> read_public_keys(const std::string& path) {
+    const auto pem = read_text_file(path);
+    const std::string begin = "-----BEGIN PUBLIC KEY-----", end = "-----END PUBLIC KEY-----";
+    std::vector<std::string> keys;
+    for (auto at = pem.find(begin); at != std::string::npos; at = pem.find(begin, at + 1)) {
+        const auto stop = pem.find(end, at);
+        if (stop == std::string::npos) {
+            throw std::runtime_error("sbi_core::jwt: half a key in " + path);
+        }
+        keys.push_back(pem.substr(at, stop + end.size() - at) + "\n");
+        ::jwt::algorithm::es256(keys.back(), "", "", "");
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+    if (keys.empty()) {
+        throw std::runtime_error("sbi_core::jwt: no public key in " + path);
+    }
+    return keys;
 }
 
 } // namespace
 
 Issuer::Issuer(std::string private_key_pem_path, std::string issuer_nf_instance_id)
-    : private_key_pem_(read_file(private_key_pem_path)),
+    : path_(std::move(private_key_pem_path)), watch_({path_}),
+      private_key_pem_(read_private_key(path_)),
       issuer_nf_instance_id_(std::move(issuer_nf_instance_id)) {}
+
+std::string Issuer::key_pem() {
+    const std::lock_guard lock(mutex_);
+    if (watch_.changed()) {
+        try {
+            private_key_pem_ = read_private_key(path_);
+            spdlog::info("sbi-core: tokens are signed with the new key of {}", path_);
+        } catch (const std::exception& e) {
+            spdlog::warn("sbi-core: the earlier key for tokens stays in use: {}", e.what());
+        }
+    }
+    return private_key_pem_;
+}
 
 IssueResult Issuer::issue(const std::string& subject_nf_instance_id,
                           const std::string& audience_nf_type,
@@ -41,25 +70,48 @@ IssueResult Issuer::issue(const std::string& subject_nf_instance_id,
                      .set_issued_at(now)
                      .set_expires_at(now + ttl)
                      .set_payload_claim("scope", ::jwt::basic_claim<Traits>(scope))
-                     .sign(::jwt::algorithm::es256("", private_key_pem_, "", ""));
+                     .sign(::jwt::algorithm::es256("", key_pem(), "", ""));
 
     return IssueResult{.token = std::move(token), .token_type = "Bearer", .expires_in = ttl};
 }
 
 Verifier::Verifier(std::string public_key_pem_path, std::string expected_issuer_nf_instance_id)
-    : public_key_pem_(read_file(public_key_pem_path)),
+    : path_(std::move(public_key_pem_path)), watch_({path_}), keys_(read_public_keys(path_)),
       expected_issuer_(std::move(expected_issuer_nf_instance_id)) {}
+
+std::vector<std::string> Verifier::keys() {
+    const std::lock_guard lock(mutex_);
+    if (watch_.changed()) {
+        try {
+            keys_ = read_public_keys(path_);
+            spdlog::info(
+                "sbi-core: tokens are checked with the {} key(s) of {}", keys_.size(), path_);
+        } catch (const std::exception& e) {
+            spdlog::warn("sbi-core: the earlier keys for tokens stay in use: {}", e.what());
+        }
+    }
+    return keys_;
+}
 
 VerifyResult Verifier::verify(const std::string& token) {
     VerifyResult result;
     try {
         const auto decoded = ::jwt::decode<Traits>(token);
 
-        const auto verifier =
-            ::jwt::verify<Traits>()
-                .allow_algorithm(::jwt::algorithm::es256(public_key_pem_, "", "", ""))
-                .with_issuer(expected_issuer_);
-        verifier.verify(decoded);
+        const auto keys = this->keys();
+        for (std::size_t i = 0; i < keys.size(); ++i) {
+            try {
+                ::jwt::verify<Traits>()
+                    .allow_algorithm(::jwt::algorithm::es256(keys[i], "", "", ""))
+                    .with_issuer(expected_issuer_)
+                    .verify(decoded);
+                break;
+            } catch (const ::jwt::error::signature_verification_exception&) {
+                if (i + 1 == keys.size()) {
+                    throw; // the signature of no key; every other error is the token's own
+                }
+            }
+        }
 
         result.valid = true;
         if (decoded.has_subject()) {

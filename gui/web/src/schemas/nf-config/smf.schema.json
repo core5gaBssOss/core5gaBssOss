@@ -115,6 +115,20 @@
       "x-env-override": "SMF_UDR_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "udm_base_url": {
+      "type": "string",
+      "x-env-override": "SMF_UDM_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
+    "session_admission": {
+      "type": "string",
+      "title": "Who gets a data session: those with a subscription at the UDM that is not barred, or all",
+      "enum": [
+        "subscription",
+        "all"
+      ],
+      "x-parsed-by": "nfs/smf/src/main.cpp"
+    },
     "qos_mon_interval_seconds": {
       "type": "integer",
       "x-env-override": "SMF_QOS_MON_INTERVAL_SECONDS",
@@ -334,6 +348,7 @@
     "port",
     "sbi_bind_address",
     "self_base_url",
+    "udm_base_url",
     "udr_base_url",
     "upf_pfcp_port"
   ],

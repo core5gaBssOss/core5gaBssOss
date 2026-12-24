@@ -1,0 +1,126 @@
+# Install, check, upgrade and roll back the lab
+
+ADR-0874, gap OPS-01 of ADR-0860. The whole core, the charging system, the BSS and their databases
+on one Linux machine with Docker Compose. It is a lab: one host, test keys, test subscribers.
+
+## What the machine needs
+
+- Linux on x86-64 with `/dev/net/tun`, Docker with Compose v2 and Buildx, `git`, `make`,
+  `python3`, `openssl`. No other compiler or library: the images build everything.
+- Memory: 30 GB was enough. Less was not tried. Disk: about 60 GB free for the build.
+- The internet, for the first build. The ports in `deploy/docker/docker-compose.yml` must be free,
+  and so must the network 172.30.0.0/24.
+- Your user in the group `docker`. Nothing below needs `sudo`.
+
+## Install
+
+```bash
+git clone https://github.com/core5gaBssOss/core5gaBssOss.git && cd core5gaBssOss
+make lab-build-fast LAB_BUILD_JOBS=8   # once; 1 h 53 min on 8 of 24 threads, nothing cached
+make lab-up                            # about 1 minute
+make lab-registered                    # must end with: 0 service(s) not registered
+```
+
+`lab-up` creates the keys and passwords that are missing, under `certs/`. They are for this lab only.
+Each compile job can take 2 GB or more of memory: choose `LAB_BUILD_JOBS` for the machine.
+
+## Check that a phone works and is charged
+
+The phone and the base station are UERANSIM, a separate program under AGPL-3.0. The script fetches
+and builds it (its needs: `simulators/ransim/README.md`).
+
+```bash
+simulators/ransim/fetch-and-build.sh   # once
+make lab-phone
+```
+
+The last line must be `PASS: the charging record has <n> octets`. The phone registered, sent and
+received packets, and its charging record has exactly the octets that the phone counted. The first
+time it also creates test prices and a test balance.
+
+## Upgrade
+
+Work in the folder the lab was started from: `certs/` belongs to it. Keep the old version in a second
+folder, for the way back.
+
+```bash
+git worktree add ../core-old HEAD      # the version that runs now
+git pull                               # or: git checkout <version>
+make lab-build-fast
+make lab-upgrade                       # about 2 minutes; prints the TAG for the way back
+make lab-registered && make lab-phone
+```
+
+`lab-upgrade` stops what writes, makes a backup, keeps the images in use, starts the new version and
+adds what is new to the databases. There is no service meanwhile, and phones register again.
+
+An old version without `lab-upgrade`, such as v0.3.3, needs nothing: the command of the new version
+does it all. If it says that a volume exists but is not in use, it has changed nothing. Look at both
+sets of data and decide.
+
+## Roll back
+
+```bash
+make lab-rollback FROM=../core-old TAG=<TAG printed by lab-upgrade>
+```
+
+The old programs start on the present data: what was charged since the upgrade stays. This works
+because migrations only add to a database. A migration that removes or changes something must say so
+in its ADR and in the changelog, and then the way back is the backup.
+
+## Backup and restore
+
+`make lab-backup`, and each upgrade and rollback, write `lab-backups/<time>/`: one dump for each
+PostgreSQL database, the files of Doris and Valkey, and `SHA256SUMS`. The folder holds subscriber
+data and keys: it is readable by you only, and is never deleted by a script.
+
+To restore one PostgreSQL database, into a new one next to the old:
+
+```bash
+pg=$(docker ps -qf label=com.docker.compose.service=postgres-chf)
+docker exec $pg createdb -U postgres charging_restored
+docker exec -i $pg pg_restore -U postgres -d charging_restored --exit-on-error \
+    < lab-backups/<time>/postgres-chf.charging.dump
+```
+
+Compare the two, then rename them while the programs that use them are stopped. The files of Doris and
+Valkey go back into their volumes (`doris_fe`, `doris_be`, `valkey_data`) with both stopped.
+
+## New certificates and keys
+
+They are good for a year. To change them while the lab runs (ADR-0875):
+
+```bash
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.lab.yml run --rm --no-deps \
+    --entrypoint bash pki-init -c 'apt-get update >/dev/null && apt-get install -y openssl >/dev/null &&
+    scripts/rotate-lab-pki.sh ca && scripts/rotate-lab-pki.sh token'
+```
+
+`token` takes an hour: the old key goes when its last token has ended. Valkey, PostgreSQL, Keycloak and
+the operator GUI keep the certificate they started with.
+
+## Remove
+
+`make lab-down` keeps the data. `make lab-clean` deletes it.
+
+## Measured on 2026-12-23 and 2026-12-24
+
+One laptop, 24 threads, 30 GB memory, a fresh clone, two test customers, 19 charging records at the end.
+
+| Step | Time | Check after it |
+|---|---|---|
+| Build of all images, nothing cached | 1 h 53 min | |
+| `lab-up` on an empty machine | 1 min 2 s | all registered, `lab-phone` passed |
+| Upgrade v0.3.3 to this version | 1 min 56 s | records, prices, balances kept; phone charged for the exact octets |
+| Rollback to v0.3.3 | 1 min 51 s | the same data, with the records made since; phone works |
+| Upgrade again | 1 min 43 s | the same |
+
+The amount of data was tiny. A big database takes longer to back up, and the lab is down meanwhile.
+
+## Record of the second person
+
+The gap is closed when somebody else has done this on another machine from this page alone.
+
+| Date | Who | Machine | Version | Result, and what was unclear |
+|---|---|---|---|---|
+| | | | | |

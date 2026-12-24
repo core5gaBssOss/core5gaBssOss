@@ -21,7 +21,8 @@ FROM postgres:16
 
 ARG PG_PARTMAN_VERSION=5.5.0-1.pgdg13+1
 
+# python3-minimal: compose runs scripts/db/migrate.py in this image (db-migrate, ADR-0874).
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        "postgresql-16-partman=${PG_PARTMAN_VERSION}" \
+        "postgresql-16-partman=${PG_PARTMAN_VERSION}" python3-minimal \
     && rm -rf /var/lib/apt/lists/*

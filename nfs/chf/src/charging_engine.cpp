@@ -1020,8 +1020,14 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
     // ADR-0850: rate from what this customer bought.
     const bool by_customer = customer_products() != nullptr && !supi.empty();
     const auto customer =
-        by_customer ? customer_products()->find(catalog_client, supi) : std::nullopt;
-    if (!by_customer || customer.has_value()) {
+        by_customer
+            ? customer_products()->find(catalog_client, supi, /*ask_again=*/operation != "Update")
+            : std::nullopt;
+    result.service_denied = customer.has_value() && customer->blocked;
+    if (result.service_denied) {
+        result.balance_refused = true; // refused on every interface; Nchf also says why
+        spdlog::info("chf: {} is suspended or terminated, nothing granted for {}", supi, ref);
+    } else if (!by_customer || customer.has_value()) {
         result.rating = build_rating_grant(catalog_client,
                                            static_cast<std::int64_t>(usage.ratingGroup),
                                            supi,

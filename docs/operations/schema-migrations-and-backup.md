@@ -46,6 +46,9 @@ python3 scripts/db/migrate.py baseline --store adrf --to 1
 
 `baseline` refuses a database that already has recorded migrations.
 
+Or in one step, for a store with `initdb_through` in the manifest: `up --adopt` records what the
+initdb scripts made, then applies the rest. An empty database gets everything (ADR-0874).
+
 ## Backup and restore
 
 Use the PostgreSQL client tools of the server's major version. For the `postgres-chf` image, that
@@ -83,6 +86,5 @@ These are tiny volumes, so they don't predict a production restore time.
 - Scheduled backups and a backup retention policy.
 - A disaster-recovery run with a measured RPO or RTO (P11, geo-redundancy, is deferred by the
   maintainer).
-- A rolling-upgrade procedure across NF versions.
-- Wiring `migrate.py up` into compose or Helm start-up. The databases are still initialised by
-  their initdb scripts, and `baseline` bridges the two.
+- A rolling upgrade without interruption. With one: `lab-installation.md` (ADR-0874).
+- Wiring `migrate.py up` into Helm start-up. In compose the service `db-migrate` does it (ADR-0874).

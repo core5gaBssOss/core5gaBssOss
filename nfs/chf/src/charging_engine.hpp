@@ -372,6 +372,7 @@ struct ChargeUsageResult {
     RatingResult rating;
     bool reserved = true;
     bool balance_refused = false; // ADR-0830: resultCode QUOTA_LIMIT_REACHED
+    bool service_denied = false;  // ADR-0876: resultCode END_USER_SERVICE_DENIED
 };
 
 // The single, shared code path: rating, balance reservation, CDR write, RatingDecision audit --

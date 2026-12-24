@@ -17,6 +17,7 @@ namespace chf {
 
 struct CustomerProfile {
     bool postpaid = false;
+    bool blocked = false; // suspended or terminated: nothing is granted (ADR-0876)
     // Offerings this customer may be rated from, first match first: their own, then the
     // operator's default_offering_ids.
     std::vector<std::string> offering_ids;
@@ -46,7 +47,10 @@ public:
 
     // std::nullopt when subscriber-management gives no usable answer and none is remembered: the
     // price is then unknown. A customer it does not know has the default offerings only.
-    std::optional<CustomerProfile> find(sbi_core::http2::Client& client, const std::string& supi);
+    // `ask_again` (a session starts) does not take a remembered answer while there is another: the
+    // product may just have been changed (ADR-0876).
+    std::optional<CustomerProfile>
+    find(sbi_core::http2::Client& client, const std::string& supi, bool ask_again = false);
 
 private:
     struct Entry {

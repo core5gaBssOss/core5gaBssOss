@@ -1,0 +1,362 @@
+// ADR-0876: the orders of a customer's life -- activate, change the product, suspend, resume, end
+// -- against the real order store, both databases, the real UDR and the real UDM. What the phone
+// and its sessions do on such an order is in scripts/test/lifecycle-in-containers.sh.
+
+#include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
+
+#include <boost/asio/io_context.hpp>
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <future>
+#include <mutex>
+#include <optional>
+#include <pqxx/pqxx>
+#include <string>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+#include "provisioning_store.hpp"
+#include "spawn_guard.hpp"
+#include "test_tokens.hpp"
+#include "udr_adapter.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace std::chrono_literals;
+using nlohmann::json;
+using provisioning::ProvisionResult;
+namespace http2 = sbi_core::http2;
+
+http2::TlsConfig tls(const std::string& identity) {
+    return {.cert_path = std::string(CERTS_DIR) + "/" + identity + "/cert.pem",
+            .key_path = std::string(CERTS_DIR) + "/" + identity + "/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+            .verify = {}};
+}
+
+std::string env_or(const char* name, const char* fallback) {
+    const char* value = std::getenv(name);
+    return value != nullptr ? value : fallback;
+}
+
+// The consumer of a Nudm_SDM subscription: keeps what the UDM sends.
+class Consumer {
+public:
+    Consumer() : server_(ioc_, "127.0.0.1", 0, tls("hello-nf")) {
+        server_.add_route("POST", "/changed", [this](const http2::Request& req) {
+            {
+                const std::lock_guard lock(mutex_);
+                received_.push_back(json::parse(req.body, nullptr, false));
+            }
+            arrived_.notify_all();
+            return http2::Response{.status = 204, .headers = {}, .body = {}};
+        });
+        server_.start();
+        thread_ = std::thread([this] { ioc_.run(); });
+    }
+    ~Consumer() {
+        ioc_.stop();
+        thread_.join();
+    }
+    Consumer(const Consumer&) = delete;
+    Consumer& operator=(const Consumer&) = delete;
+    std::string uri() const {
+        return "https://127.0.0.1:" + std::to_string(server_.local_port()) + "/changed";
+    }
+    json wait(std::size_t count) {
+        std::unique_lock lock(mutex_);
+        arrived_.wait_for(lock, 20s, [&] { return received_.size() >= count; });
+        return received_.size() >= count ? received_[count - 1] : json();
+    }
+
+private:
+    boost::asio::io_context ioc_;
+    http2::Server server_;
+    std::thread thread_;
+    std::mutex mutex_;
+    std::condition_variable arrived_;
+    std::vector<json> received_;
+};
+
+class CustomerOrders : public ::testing::Test {
+protected:
+    void SetUp() override {
+        try {
+            pqxx::connection c(charging_);
+            pqxx::work t(c);
+            for (const char* id : {"po-0876-a", "po-0876-b"}) {
+                t.exec("INSERT INTO product_catalog.product_offering (id, name) VALUES ($1, $1) ON "
+                       "CONFLICT (id) DO NOTHING",
+                       pqxx::params{id});
+            }
+            t.commit();
+        } catch (const pqxx::broken_connection&) {
+            GTEST_SKIP() << "no PostgreSQL at " << charging_ << " (CI has one)";
+        }
+        nrf_.emplace(NRF_PATH);
+        nf_test::wait_tcp_listening(7777);
+        udr_.emplace(UDR_PATH);
+        nf_test::wait_tcp_listening(7781);
+    }
+
+    static std::string supi() {
+        static int n = 0;
+        const auto now = std::chrono::system_clock::now().time_since_epoch();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+        return "imsi-99971" + std::to_string(ms % 1'000'000'00LL * 100 + (n++ % 100));
+    }
+
+    ProvisionResult activate(const std::string& supi, const std::string& key) {
+        return store_.create_customer_order(
+            {{"supi", supi},
+             {"idempotencyKey", key},
+             {"productOfferingId", "po-0876-a"},
+             {"individual", {{"givenName", "Test"}, {"familyName", "Customer"}}},
+             {"sim",
+              {{"k", "0f1e2d3c4b5a69788796a5b4c3d2e1f0"},
+               {"opc", "a0b1c2d3e4f5061728394a5b6c7d8e9f"}}},
+             {"initialBalance", {{"unit", "EUR"}, {"amount", 10}}}});
+    }
+    ProvisionResult change(const std::string& supi,
+                           const std::string& key,
+                           const std::string& action,
+                           const std::string& offering = {}) {
+        json body{{"supi", supi}, {"idempotencyKey", key}, {"action", action}};
+        if (!offering.empty()) {
+            body["productOfferingId"] = offering;
+        }
+        return store_.change_customer(body);
+    }
+
+    // One value of the charging database, for this customer ($1 is the subscriber's id).
+    std::string stored(const std::string& query, const std::string& supi) const {
+        pqxx::connection c(charging_);
+        pqxx::nontransaction t(c);
+        const auto rows = t.exec(query, pqxx::params{"sub-" + supi.substr(5)});
+        return rows.empty() ? "<none>" : rows[0][0].as<std::string>("<null>");
+    }
+    std::string products(const std::string& supi) const { // the active ones
+        return stored("SELECT string_agg(product_offering_id, ',') FROM "
+                      "subscriber_mgmt.product_subscription WHERE subscriber_id = $1 AND status = "
+                      "'active'",
+                      supi);
+    }
+    std::string history(const std::string& supi) const {
+        return stored("SELECT string_agg(to_status, ',' ORDER BY id) FROM "
+                      "subscriber_mgmt.subscriber_lifecycle_event WHERE subscriber_id = $1",
+                      supi);
+    }
+
+    std::optional<http2::ClientResponse> call(const std::string& method,
+                                              const std::string& url,
+                                              const std::string& scope,
+                                              const std::string& target,
+                                              const json& body = nullptr) {
+        http2::ClientRequest token;
+        token.method = "POST";
+        token.url = "https://127.0.0.1:7777/oauth2/token";
+        token.headers.emplace("content-type", "application/x-www-form-urlencoded");
+        token.body = "grant_type=client_credentials&nfInstanceId=" +
+                     std::string(nf_test::kTestAfInstanceId) + "&scope=" + scope +
+                     "&targetNfType=" + target;
+        const auto granted = nf_test::send_token_request(token);
+        if (!granted || granted->status != 200) {
+            ADD_FAILURE() << "no token for " << scope;
+            return std::nullopt;
+        }
+        http2::ClientRequest req;
+        req.method = method;
+        req.url = url;
+        req.headers.emplace("authorization",
+                            "Bearer " +
+                                json::parse(granted->body).at("access_token").get<std::string>());
+        if (!body.is_null()) {
+            req.headers.emplace("content-type", "application/json");
+            req.body = body.dump();
+        }
+        const auto resp = client_.send(req);
+        return resp ? std::optional(*resp) : std::nullopt;
+    }
+    long udr_status(const std::string& path) {
+        const auto r =
+            call("GET", "https://127.0.0.1:7781/nudr-dr/v2" + path, "nudr-dr", "UDR", nullptr);
+        return r ? static_cast<long>(r->status) : 0;
+    }
+
+    std::string charging_ = env_or("TEST_SUBSCRIBER_MANAGEMENT_POSTGRES_URL",
+                                   "postgresql://postgres@127.0.0.1:5434/charging");
+    std::string orchestration_ = env_or("PROVISIONING_ORCHESTRATION_DATABASE_URL",
+                                        "postgresql://postgres@127.0.0.1:5434/orchestration");
+    provisioning::UdrAdapter adapter_{
+        provisioning::parse_udr_adapter_config(json{
+            {"udr_base_url", "https://127.0.0.1:7781"},
+            {"serving_plmn_id", "99970"},
+            {"authentication",
+             {{"method", "5G_AKA"}, {"management_field", "8000"}, {"initial_sqn", "000000000000"}}},
+            {"network_profiles",
+             {{"default",
+               {{"snssais", json::array({{{"sst", 1}, {"sd", "000001"}}})},
+                {"dnn", "internet"},
+                {"ue_ambr", {{"uplink", "1 Gbps"}, {"downlink", "1 Gbps"}}}}}}}}),
+        tls("provisioning")};
+    provisioning::ProvisioningStore store_{orchestration_, charging_, 4, adapter_};
+    http2::Client client_{tls("hello-nf")};
+    std::optional<nf_test::SpawnedProcess> nrf_, udr_;
+};
+
+} // namespace
+
+TEST_F(CustomerOrders, EveryOrderCountsOnceAndOnlyWhereItFits) {
+    const auto who = supi();
+    const auto key = [&](const char* n) { return who + "." + n; };
+    EXPECT_EQ(change(who, key("0"), "suspend").status, "notFound");
+    ASSERT_EQ(activate(who, key("1")).status, "completed");
+    EXPECT_EQ(activate(who, key("1")).status, "completed") << "the same order again";
+    EXPECT_EQ(activate(who, key("1b")).status, "conflict") << "the customer exists";
+
+    EXPECT_EQ(change(who, key("2"), "modify", "po-0876-a").status, "conflict")
+        << "the same product";
+    EXPECT_EQ(change(who, key("2"), "modify", "po-0876-b").status, "completed");
+    EXPECT_EQ(products(who), "po-0876-b");
+    EXPECT_EQ(change(who, key("3"), "modify", "po-0876-a").status, "completed");
+    EXPECT_EQ(change(who, key("2"), "modify", "po-0876-b").status, "completed");
+    EXPECT_EQ(products(who), "po-0876-a") << "an old order, sent again, undid a newer one";
+    EXPECT_EQ(change(who, key("2"), "suspend").status, "conflict") << "the key of another order";
+
+    EXPECT_EQ(change(who, key("4"), "resume").status, "conflict") << "is not suspended";
+    EXPECT_EQ(change(who, key("4"), "suspend").status, "completed");
+    EXPECT_EQ(change(who, key("5"), "suspend").status, "conflict");
+    EXPECT_EQ(change(who, key("6"), "modify", "po-0876-b").status, "completed");
+    EXPECT_EQ(history(who), "active,active,active,suspended,suspended") << "still suspended";
+    EXPECT_EQ(change(who, key("7"), "resume").status, "completed");
+
+    EXPECT_EQ(change(who, key("8"), "terminate").status, "completed");
+    EXPECT_EQ(products(who), "<null>");
+    EXPECT_EQ(udr_status("/subscription-data/" + who +
+                         "/authentication-data/authentication-subscription"),
+              404)
+        << "the SIM keys are still there";
+    EXPECT_EQ(change(who, key("8"), "terminate").status, "completed");
+    EXPECT_EQ(change(who, key("9"), "resume").status, "conflict");
+    EXPECT_EQ(activate(who, key("1")).status, "conflict") << "the first order brings nobody back";
+    EXPECT_EQ(activate(who, key("10")).status, "completed");
+    EXPECT_EQ(products(who), "po-0876-a");
+    EXPECT_EQ(udr_status("/subscription-data/" + who +
+                         "/authentication-data/authentication-subscription"),
+              200);
+    EXPECT_EQ(stored("SELECT remaining_value_amount::int FROM balance_mgmt.bucket WHERE 'sub-' || "
+                     "substr(id, 6) = $1",
+                     who),
+              "20");
+}
+
+TEST_F(CustomerOrders, WhatIsNotAnOrderIsRejected) {
+    const auto who = supi();
+    ASSERT_EQ(activate(who, who + ".1").status, "completed");
+    EXPECT_EQ(change("999", who + ".2", "suspend").status, "rejected");
+    EXPECT_EQ(change(who, "", "suspend").status, "rejected");
+    EXPECT_EQ(change(who, who + ".2", "pause").status, "rejected");
+    EXPECT_EQ(change(who, who + ".2", "modify").status, "rejected");
+    EXPECT_EQ(change(who, who + ".2", "suspend", "po-0876-b").status, "rejected");
+    EXPECT_EQ(change(who, who + ".2", "modify", "no-such-offering").status, "failed");
+    EXPECT_EQ(products(who), "po-0876-a");
+    EXPECT_EQ(history(who), "active");
+}
+
+TEST_F(CustomerOrders, OrdersAtTheSameTimeAreDoneOneAfterTheOther) {
+    const auto who = supi();
+    ASSERT_EQ(activate(who, who + ".1").status, "completed");
+    std::vector<std::future<ProvisionResult>> same, different;
+    for (int i = 0; i < 8; ++i) {
+        same.push_back(std::async(std::launch::async,
+                                  [&] { return change(who, who + ".2", "modify", "po-0876-b"); }));
+    }
+    for (auto& order : same) {
+        EXPECT_EQ(order.get().status, "completed");
+    }
+    EXPECT_EQ(history(who), "active,active");
+    for (int i = 0; i < 8; ++i) {
+        different.push_back(std::async(std::launch::async, [&, i] {
+            return change(who, who + ".s" + std::to_string(i), "suspend");
+        }));
+    }
+    int completed = 0;
+    for (auto& order : different) {
+        const auto status = order.get().status;
+        completed += status == "completed" ? 1 : 0;
+        EXPECT_TRUE(status == "completed" || status == "conflict") << status;
+    }
+    EXPECT_EQ(completed, 1);
+    EXPECT_EQ(history(who), "active,active,suspended");
+}
+
+TEST_F(CustomerOrders, AFailedOrderIsFinishedLaterUnlessANewerOneCameFirst) {
+    const auto who = supi();
+    ASSERT_EQ(activate(who, who + ".1").status, "completed");
+    udr_.reset();
+    const auto failed = change(who, who + ".2", "suspend");
+    EXPECT_EQ(failed.status, "failed");
+    ASSERT_EQ(failed.tasks.size(), 2U);
+    EXPECT_EQ(failed.tasks[0]["status"], "done");
+    EXPECT_EQ(failed.tasks[1]["status"], "failed");
+    udr_.emplace(UDR_PATH);
+    nf_test::wait_tcp_listening(7781);
+    EXPECT_EQ(change(who, who + ".2", "suspend").status, "completed");
+    EXPECT_EQ(history(who), "active,suspended");
+
+    udr_.reset();
+    EXPECT_EQ(change(who, who + ".3", "modify", "po-0876-b").status, "failed");
+    udr_.emplace(UDR_PATH);
+    nf_test::wait_tcp_listening(7781);
+    EXPECT_EQ(change(who, who + ".4", "resume").status, "completed");
+    EXPECT_EQ(change(who, who + ".3", "modify", "po-0876-b").status, "conflict");
+    EXPECT_EQ(change(who, who + ".3", "modify", "po-0876-b").status, "conflict");
+    EXPECT_EQ(history(who), "active,suspended,suspended,active");
+}
+
+TEST_F(CustomerOrders, TheUdmTellsItsSubscriberAboutEachOrder) {
+    const auto who = supi();
+    ASSERT_EQ(activate(who, who + ".1").status, "completed");
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::wait_tcp_listening(7780);
+    std::this_thread::sleep_for(3s); // the UDM's own subscription at the UDR
+    Consumer consumer;
+    const std::string sdm = "https://127.0.0.1:7780/nudm-sdm/v2/";
+    const auto subscribed =
+        call("POST",
+             sdm + who + "/sdm-subscriptions",
+             "nudm-sdm",
+             "UDM",
+             {{"nfInstanceId", nf_test::kTestAfInstanceId},
+              {"callbackReference", consumer.uri()},
+              {"monitoredResourceUris", json::array({sdm + who + "/sm-data"})}});
+    ASSERT_TRUE(subscribed.has_value());
+    ASSERT_EQ(subscribed->status, 201) << subscribed->body;
+
+    const auto packet_services = [&]() -> std::string {
+        const auto r = call("GET", sdm + who + "/sm-data", "nudm-sdm", "UDM");
+        if (!r || r->status != 200) {
+            return r ? std::to_string(r->status) : "no answer";
+        }
+        return json::parse(r->body).at(0).value("odbPacketServices", "allowed");
+    };
+    EXPECT_EQ(packet_services(), "allowed");
+    ASSERT_EQ(change(who, who + ".2", "suspend").status, "completed");
+    const auto first = consumer.wait(1);
+    ASSERT_TRUE(first.is_object()) << "the UDM sent nothing";
+    EXPECT_TRUE(first.contains("notifyItems")) << first.dump();
+    EXPECT_EQ(packet_services(), "ALL_PACKET_SERVICES");
+    ASSERT_EQ(change(who, who + ".3", "resume").status, "completed");
+    ASSERT_TRUE(consumer.wait(2).is_object());
+    EXPECT_EQ(packet_services(), "allowed");
+    ASSERT_EQ(change(who, who + ".4", "terminate").status, "completed");
+    ASSERT_TRUE(consumer.wait(3).is_object());
+    EXPECT_EQ(packet_services(), "404");
+}

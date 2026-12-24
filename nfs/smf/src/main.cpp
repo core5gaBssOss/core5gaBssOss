@@ -168,6 +168,7 @@
 #include "pfcp_core/session_ies.hpp"
 #include "pfcp_peer.hpp"
 #include "qos_mon_producer.hpp"
+#include "session_subscription.hpp"
 #include "sm_context_store.hpp"
 #include "ue_ip_pool.hpp"
 #include "upf_pool.hpp"
@@ -290,6 +291,7 @@ constexpr const char* kNfType = "SMF";
 // simplification as PCF's own fixed-default policy (ADR-0028).
 constexpr std::int64_t kDefaultRatingGroup = 1;
 constexpr const char* kApiRoot = "/nsmf-pdusession/v1";
+constexpr const char* kSubscriptionChangeCallback = "/nsmf-callback/v1/sm-data-change"; // ADR-0876
 // TS29508_Nsmf_EventExposure.yaml / TS29542_Nsmf_NIDD.yaml own real api roots (ADR-0201),
 // confirmed via each YAML's own `servers:` block.
 constexpr const char* kEventExposureApiRoot = "/nsmf-event-exposure/v1";
@@ -2715,6 +2717,7 @@ struct ReleaseDeps {
     smf::usage::ReportingMode usage_reporting_mode; // ADR-0803
     smf::no_quota::BlockedFlows& blocked_flows;     // ADR-0830
     int charging_update_retries;                    // ADR-0668, ADR-0837
+    smf::SessionSubscriptions& subscriptions;       // ADR-0876
 };
 
 // Set when a release starts: the gNB holds resources for the session (ADR-0872).
@@ -2879,6 +2882,7 @@ void delete_sm_policy(ReleaseDeps& d, const json& stored) {
 // (ADR-0464).
 void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& stored) {
     d.sm_contexts.remove(ref);
+    d.subscriptions.forget(ref);
     // ADR-0662: PDU_SES_REL, and the session's UPF_EVENT subscriptions withdrawn.
     on_session_released(d.ee, smf::ee::session_info(ref, stored));
     // ADR-0525, TS 23.502 4.3.4.2 step 2: the UE's IP address goes back to the DNN's pool.
@@ -3019,17 +3023,31 @@ bool send_release_command_via_amf(ReleaseDeps& d,
     }
 }
 
-// ADR-0872: the sessions of a UPF that is gone, TS 23.502 4.3.4.2 step 1e. Each is released with
-// 5GSM cause #39, so the phone sets it up again, on a UPF that is there. What the UPF counted since
-// its last report is gone with it. A phone that does not answer is given up after `kAnswerWithin`.
-class LostUpfSessions {
+smf::SubscribedSession subscribed_session_from(const json& stored) {
+    return {.supi = stored.value("supi", std::string{}),
+            .serving_plmn = stored.value("servingNetwork", json()),
+            .snssai = stored.value("sNssai", json()),
+            .dnn = stored.value("dnn", std::string{})};
+}
+
+// The releases that the network starts by itself, TS 23.502 4.3.4.2. A phone that does not answer
+// is given up after `kAnswerWithin`. ADR-0872, step 1e: the sessions of a UPF that is gone. Each is
+// released with 5GSM cause #39, so the phone sets it up again, on a UPF that is there. What the UPF
+// counted since its last report is gone with it. ADR-0876, step 1a: a session whose subscription
+// changed.
+class NetworkReleases {
 public:
-    explicit LostUpfSessions(ReleaseDeps& deps)
+    explicit NetworkReleases(ReleaseDeps& deps)
         : deps_(deps), worker_([this](const std::stop_token& stop) { run(stop); }) {}
 
     void add(const std::string& upf_ip) {
         const std::lock_guard lock(mutex_);
         lost_.push_back(upf_ip);
+    }
+
+    void end(std::string ref, std::uint8_t sm_cause) {
+        const std::lock_guard lock(mutex_);
+        ending_.emplace_back(std::move(ref), sm_cause);
     }
 
     // ADR-0873: a session that a restart found half set up or half released.
@@ -3041,6 +3059,7 @@ public:
 private:
     static constexpr std::chrono::seconds kAnswerWithin{40};
     static constexpr std::size_t kThreads = 8;
+    using Ending = std::pair<std::string, std::uint8_t>; // smContextRef, 5GSM cause
 
     void run(const std::stop_token& stop) {
         std::deque<std::pair<std::string, std::chrono::steady_clock::time_point>> waiting;
@@ -3048,10 +3067,16 @@ private:
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             std::vector<std::string> lost;
             std::vector<std::string> half_done;
+            std::vector<Ending> ending;
             {
                 const std::lock_guard lock(mutex_);
                 lost.swap(lost_);
                 half_done.swap(half_done_);
+                ending.swap(ending_);
+            }
+            for (auto& ref : release_each(ending, /*upf_gone=*/false, stop)) {
+                waiting.emplace_back(std::move(ref),
+                                     std::chrono::steady_clock::now() + kAnswerWithin);
             }
             for (auto& ref : half_done) {
                 auto stored = deps_.sm_contexts.get(ref);
@@ -3083,16 +3108,22 @@ private:
         }
     }
 
-    // The sessions whose phone was sent the command.
     std::vector<std::string> release_all(const std::string& upf_ip, const std::stop_token& stop) {
-        std::vector<std::string> refs;
+        constexpr std::uint8_t kSmCauseReactivationRequested = 39;
+        std::vector<Ending> refs;
         for (const auto& [ref, stored] : deps_.sm_contexts.snapshot_with_refs()) {
             if (stored.value("upfIp", std::string{}) == upf_ip &&
                 !stored.value("releasePending", false)) {
-                refs.push_back(ref);
+                refs.emplace_back(ref, kSmCauseReactivationRequested);
             }
         }
         spdlog::warn("smf: releasing {} PDU session(s) of the lost UPF at {}", refs.size(), upf_ip);
+        return release_each(refs, /*upf_gone=*/true, stop);
+    }
+
+    // The sessions whose phone was sent the command.
+    std::vector<std::string>
+    release_each(const std::vector<Ending>& refs, bool upf_gone, const std::stop_token& stop) {
         std::atomic<std::size_t> next{0};
         std::mutex told_mutex;
         std::vector<std::string> told;
@@ -3102,13 +3133,14 @@ private:
                 threads.emplace_back([&] {
                     for (auto i = next++; i < refs.size() && !stop.stop_requested(); i = next++) {
                         try {
-                            if (release_one(refs[i])) {
+                            if (release_one(refs[i].first, refs[i].second, upf_gone)) {
                                 const std::lock_guard lock(told_mutex);
-                                told.push_back(refs[i]);
+                                told.push_back(refs[i].first);
                             }
                         } catch (const std::exception& e) {
-                            spdlog::error(
-                                "smf: release of smContextRef {} failed: {}", refs[i], e.what());
+                            spdlog::error("smf: release of smContextRef {} failed: {}",
+                                          refs[i].first,
+                                          e.what());
                         }
                     }
                 });
@@ -3117,18 +3149,17 @@ private:
         return told;
     }
 
-    bool release_one(const std::string& ref) {
-        constexpr std::uint8_t kSmCauseReactivationRequested = 39;
+    bool release_one(const std::string& ref, std::uint8_t sm_cause, bool upf_gone) {
         auto stored = deps_.sm_contexts.get(ref);
         if (!stored.has_value() || stored->value("releasePending", false)) {
             return false;
         }
-        stored->erase("upSeid"); // nobody to delete the N4 session at
+        if (upf_gone) {
+            stored->erase("upSeid"); // nobody to delete the N4 session at
+        }
         release_user_plane_and_charging(deps_, ref, *stored);
         const auto command = smf::nas5gsm::encode_release_command(
-            static_cast<std::uint8_t>(stored->value("pduSessionId", 0)),
-            0,
-            kSmCauseReactivationRequested);
+            static_cast<std::uint8_t>(stored->value("pduSessionId", 0)), 0, sm_cause);
         // Before the command goes out: the phone's answer may come at once.
         (*stored)["releasePending"] = true;
         deps_.sm_contexts.update(ref, *stored);
@@ -3144,6 +3175,7 @@ private:
     std::mutex mutex_;
     std::vector<std::string> lost_;
     std::vector<std::string> half_done_;
+    std::vector<Ending> ending_;
     std::jthread worker_; // last: ends before what it uses
 };
 
@@ -3663,6 +3695,27 @@ int main() {
     sbi_core::http2::Client nsacf_client(std::move(nsacf_client_tls));
     sbi_core::OAuth2Client nsacf_oauth(
         nsacf_client, nrf_base_url + "/oauth2/token", smf_instance_id, "nnsacf-nsac", "NSACF");
+
+    // ADR-0876: what the subscriber may have, from the UDM (N10), and changes to it.
+    const auto session_admission =
+        nf_config::optional<std::string>(config, "session_admission", "SMF_SESSION_ADMISSION")
+            .value_or("all");
+    if (session_admission != "subscription" && session_admission != "all") {
+        nf_config::fatal("smf: session_admission must be \"subscription\" or \"all\", got \"" +
+                         session_admission + "\"");
+    }
+    smf::SessionSubscriptions subscriptions(
+        session_admission == "subscription"
+            ? nf_config::require<std::string>(config, "udm_base_url", "SMF_UDM_BASE_URL")
+            : std::string{},
+        self_base_url + kSubscriptionChangeCallback,
+        nrf_base_url,
+        smf_instance_id,
+        sbi_core::http2::TlsConfig{
+            .cert_path = CERTS_DIR "/smf/cert.pem",
+            .key_path = CERTS_DIR "/smf/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+        });
 
     // SMF's own client identity + token source for calling AMF's Namf_Communication
     // N1N2MessageTransfer (TS29518_Namf_Communication.yaml) -- the real mechanism for delivering
@@ -4684,6 +4737,7 @@ int main() {
          &upf_pool,
          &release_deps_of_create,
          require_upf,
+         &subscriptions,
          &n1n2_transfer_counter,
          &chf_client,
          &chf_oauth,
@@ -4782,9 +4836,32 @@ int main() {
                     return resp;
                 };
 
+            const json snssai = json(*body->sNssai);
+            // ADR-0876, TS 23.502 4.3.2.2.1 step 4: whether the subscriber may have this session.
+            // Without an answer there is none: a barred customer must not get one that way.
+            const smf::SubscribedSession subscribed{
+                .supi = *body->supi,
+                .serving_plmn = {{"mcc", body->servingNetwork.mcc},
+                                 {"mnc", body->servingNetwork.mnc}},
+                .snssai = snssai,
+                .dnn = *body->dnn};
+            switch (subscriptions.check(subscribed)) {
+                case smf::SessionAccess::Barred:
+                    return refuse(8, "Operator determined barring", "The subscriber is barred");
+                case smf::SessionAccess::NotSubscribed:
+                    return refuse(33, // "requested service option not subscribed"
+                                  "No subscription",
+                                  "The UDM has no session subscription for this subscriber");
+                case smf::SessionAccess::Unknown:
+                    return refuse(38, // "network failure"
+                                  "No answer from the UDM",
+                                  "The session subscription could not be read");
+                case smf::SessionAccess::Allowed:
+                    break;
+            }
+
             // ADR-0872, TS 23.501 6.3.3: the UPF first. Without one there is no session.
             constexpr std::uint8_t kSmCauseInsufficientResources = 26;
-            const json snssai = json(*body->sNssai);
             json tai; // where the UE is, when the AMF says so
             if (body->ueLocation.has_value()) {
                 const json location = json(*body->ueLocation);
@@ -5574,6 +5651,7 @@ int main() {
             json j = resp_data;
             sbi_core::http2::Response resp;
             ue_ip_lease.committed = true;
+            subscriptions.watch(sm_context_ref, subscribed); // ADR-0876
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
             resp.headers.emplace("location",
@@ -5609,9 +5687,16 @@ int main() {
                              dl_refs,
                              usage_reporting_mode,
                              blocked_flows,
-                             charging_update_retries};
+                             charging_update_retries,
+                             subscriptions};
     release_deps_of_create = &release_deps;
-    LostUpfSessions lost_upf_sessions(release_deps);
+    NetworkReleases network_releases(release_deps);
+    subscriptions.start([&network_releases](const std::string& ref, std::uint8_t sm_cause) {
+        network_releases.end(ref, sm_cause);
+    });
+    // Stops before `network_releases` goes.
+    const std::unique_ptr<smf::SessionSubscriptions, void (*)(smf::SessionSubscriptions*)>
+        stop_subscriptions(&subscriptions, [](smf::SessionSubscriptions* s) { s->stop(); });
     // ADR-0873: the sessions of the run before. Those of a UPF go on once it has said that it has
     // them; usage reports that were on their way to the CHF are sent again.
     for (const auto& [ref, stored] : restored_sessions) {
@@ -5621,7 +5706,9 @@ int main() {
                 {stored.value("upfId", std::string{}), stored.at("upfIp").get<std::string>()});
         }
         if (stored.value("releasePending", false) || (!at_upf && require_upf)) {
-            lost_upf_sessions.finish(ref);
+            network_releases.finish(ref);
+        } else {
+            subscriptions.watch(ref, subscribed_session_from(stored)); // ADR-0876
         }
     }
     std::size_t repeated_reports = 0;
@@ -7211,6 +7298,25 @@ int main() {
             return resp;
         });
 
+    // ADR-0876: Nudm_SDM datachangeNotification (TS 29.503 5.2.2.5.2) for one session. Its content
+    // is not used: the SMF reads the subscription again, so two changes cannot be mixed up. A
+    // notification carries no access token (TS 33.501 13.4.1.0).
+    server.add_route(
+        "POST",
+        std::string(kSubscriptionChangeCallback) + "/{smContextRef}",
+        [&subscriptions](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            if (!sbi_core::http2::parse_json_body<sbi_gen::ModificationNotification>(req, err)
+                     .has_value()) {
+                return err;
+            }
+            subscriptions.changed(req.path_params.at("smContextRef"));
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/sm-contexts/{smContextRef}/release",
@@ -7463,7 +7569,7 @@ int main() {
         std::ref(upf_pool),
         std::ref(pfcp_peer),
         upf_heartbeat,
-        [&](const std::string& ip) { lost_upf_sessions.add(ip); },
+        [&](const std::string& ip) { network_releases.add(ip); },
         std::ref(pfcp_lifecycle_stop));
 
     // ADR-0379: the Nsmf_EventExposure QOS_MON producer. A background thread periodically emits a

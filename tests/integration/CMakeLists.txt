@@ -97,6 +97,7 @@ add_executable(integration_tests
     test_udr_exposure_data.cpp
     test_udr_aiot_data.cpp
     test_udr_oam_provisioning.cpp
+    test_customer_orders.cpp
     test_udm_ueau_from_udr.cpp
     test_udm_udr_overload.cpp
     test_udm_invalid_params.cpp
@@ -145,6 +146,7 @@ add_executable(integration_tests
     test_proportional_debit.cpp test_rating_evidence.cpp
     test_chf_usage_settlement.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/usage_settlement.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/reference_numbers.cpp
     test_charging_scope.cpp
     test_catalog_candidates.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/catalog_candidates.cpp
@@ -735,6 +737,12 @@ add_executable(sbi_tls_min_version_tests test_sbi_tls_min_version.cpp)
 target_link_libraries(sbi_tls_min_version_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
 target_compile_definitions(sbi_tls_min_version_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sbi_tls_min_version_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0875: certificates, CAs, revocation lists and token keys that change while server and client
+# run. Own certificates made with openssl, an ephemeral port; no NF processes.
+add_executable(sbi_credentials_tests test_sbi_credentials.cpp)
+target_link_libraries(sbi_credentials_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(sbi_credentials_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0794: TlsConfig::require_client_cert (default mTLS unchanged; opt-out for the CCF onboarding
 # listener). In-process server on an ephemeral port; no NF processes.

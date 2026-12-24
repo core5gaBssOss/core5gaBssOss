@@ -1,11 +1,13 @@
 #pragma once
 
 #include "sbi_core/tls_config.hpp"
+#include "sbi_core/tls_material.hpp"
 
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -101,7 +103,8 @@ private:
     // send(), including the early returns on a libcurl error.
     class HandleLease {
     public:
-        HandleLease(Client& owner, void* handle) : owner_(owner), handle_(handle) {}
+        HandleLease(Client& owner, std::uint64_t generation)
+            : owner_(owner), generation_(generation), handle_(owner.checkout(generation)) {}
         ~HandleLease();
         HandleLease(const HandleLease&) = delete;
         HandleLease& operator=(const HandleLease&) = delete;
@@ -109,14 +112,22 @@ private:
 
     private:
         Client& owner_;
+        std::uint64_t generation_;
         void* handle_;
     };
 
-    void* checkout(); // pops a pooled handle, or creates one; nullptr if curl_easy_init fails
-    void checkin(void* handle); // returns a handle to the pool, or destroys it if the pool is full
+    // Pops a pooled handle, or creates one; nullptr if curl_easy_init fails. The handles, with
+    // their connections, belong to one generation of the TLS files (ADR-0875).
+    void* checkout(std::uint64_t generation);
+    // Returns a handle to the pool, or destroys it: the pool is full, or the files have changed.
+    void checkin(void* handle, std::uint64_t generation);
+    tl::expected<ClientResponse, std::string> transfer(const ClientRequest& request,
+                                                       const std::optional<std::string>& bearer);
 
     TlsConfig tls_;
+    TlsFiles files_;
     TokenSourceFn token_source_;
+    std::uint64_t idle_generation_ = 0; // of idle_, guarded by mutex_
     long connect_timeout_ms_ = 5000;
     long total_timeout_ms_ = 30000;
     std::mutex mutex_;        // guards idle_ only -- never held across curl_easy_perform

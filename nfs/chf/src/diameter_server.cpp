@@ -127,6 +127,33 @@ std::vector<std::uint8_t> build_cea(const Header& request_header,
     return message;
 }
 
+// The DWA (RFC 6733 5.5.2) or DPA (5.4.2) for a request of the base protocol.
+std::vector<std::uint8_t> build_base_answer(const diameter_core::Header& request_header,
+                                            const std::string& origin_host,
+                                            const std::string& origin_realm) {
+    using namespace diameter_core;
+    std::vector<std::uint8_t> avps_bytes;
+    const auto add = [&avps_bytes](std::uint32_t code, std::vector<std::uint8_t> data) {
+        Avp avp;
+        avp.code = code;
+        avp.flags = AvpFlag::kMandatory;
+        avp.data = std::move(data);
+        encode_avp(avps_bytes, avp);
+    };
+    add(dictionary::Avp::kResultCode, encode_integer32(dictionary::ResultCode::kDiameterSuccess));
+    add(dictionary::Avp::kOriginHost, encode_octet_string(origin_host));
+    add(dictionary::Avp::kOriginRealm, encode_octet_string(origin_realm));
+    Header answer_header;
+    answer_header.flags = 0;
+    answer_header.command_code = request_header.command_code;
+    answer_header.application_id = 0;
+    answer_header.hop_by_hop_id = request_header.hop_by_hop_id;
+    answer_header.end_to_end_id = request_header.end_to_end_id;
+    auto message = encode_header(answer_header, static_cast<std::uint32_t>(avps_bytes.size()));
+    message.insert(message.end(), avps_bytes.begin(), avps_bytes.end());
+    return message;
+}
+
 // ADR-0447 (increment 2 of ADR-0445/0446): the real RAR (RFC 6733 §8.3.1, dict_base_proto.c:2859 --
 // quoted in full in dictionary.hpp's own comment). This is CHF's first OUTGOING Diameter REQUEST --
 // every other message CHF builds is an Answer echoing a request's hop-by-hop/end-to-end
@@ -348,7 +375,7 @@ build_cca(const Header& request_header,
               granted_per_group,
           // ADR-0839: Rating-Groups whose MSCC answers DIAMETER_CREDIT_LIMIT_REACHED (TS 32.299
           // 7.1.9 and 7.1.11): the balance cannot cover the service, so the IMS node ends it.
-          const std::vector<std::uint32_t>& refused_groups = {}) {
+          const std::map<std::uint32_t, std::int32_t>& refused_groups = {}) {
     std::vector<std::uint8_t> avps_bytes;
 
     Avp session_id_avp;
@@ -432,13 +459,12 @@ build_cca(const Header& request_header,
                 encode_avp(mscc_bytes, gsu_avp);
             }
         }
-        if (std::find(refused_groups.begin(), refused_groups.end(), rating_group) !=
-            refused_groups.end()) {
+        if (const auto refused = refused_groups.find(rating_group);
+            refused != refused_groups.end()) {
             Avp mscc_result;
             mscc_result.code = dictionary::Avp::kResultCode;
             mscc_result.flags = AvpFlag::kMandatory;
-            mscc_result.data =
-                encode_integer32(dictionary::ResultCode::kDiameterCreditLimitReached);
+            mscc_result.data = encode_integer32(refused->second);
             encode_avp(mscc_bytes, mscc_result);
         }
 
@@ -1117,6 +1143,25 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             continue;
         }
 
+        // RFC 6733 5.5 and 5.4: a watchdog is answered at once, whatever the load; a peer that
+        // disconnects gets its answer, and closes the connection itself.
+        if ((next_header->command_code == dictionary::Command::kDeviceWatchdog ||
+             next_header->command_code == dictionary::Command::kDisconnectPeer) &&
+            (next_header->flags & CommandFlag::kRequest) != 0) {
+            const auto answer = build_base_answer(*next_header, origin_host_, origin_realm_);
+            {
+                const std::lock_guard<std::mutex> write_lock(peer_connection->write_mutex);
+                boost::asio::write(socket, boost::asio::buffer(answer), ec);
+            }
+            if (ec) {
+                return;
+            }
+            if (next_header->command_code == dictionary::Command::kDisconnectPeer) {
+                spdlog::info("chf: Diameter peer asks to disconnect");
+            }
+            continue;
+        }
+
         const bool is_known_command =
             next_header->command_code == dictionary::Command::kCreditControl ||
             next_header->command_code == dictionary::Command::kAccounting ||
@@ -1124,9 +1169,9 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             next_header->command_code == dictionary::Command::kSessionTermination;
         if (!is_known_command || (next_header->flags & CommandFlag::kRequest) == 0) {
             // Stage 3/4 scope (ADR-0059/ADR-0060): only real CCR-I/U/T (Gy), ACR (Rf, Event/
-            // Start/Interim/Stop), and SLR/STR (Sy) are handled -- DWR/DPR and any other real
-            // Diameter command close the connection with a warning, same disclosed-gap pattern
-            // Stage 2 already used for "first message not CER".
+            // Start/Interim/Stop), and SLR/STR (Sy) are handled -- any other real Diameter command
+            // closes the connection with a warning, same disclosed-gap pattern Stage 2 already used
+            // for "first message not CER".
             spdlog::warn("chf: Diameter peer sent an unsupported message (command_code={}, "
                          "flags={:#x}) -- closing connection (only real CCR/ACR/SLR/STR are "
                          "handled)",
@@ -1488,7 +1533,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             }
 
             std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
-            std::vector<std::uint32_t> refused; // ADR-0839
+            std::map<std::uint32_t, std::int32_t> refused; // ADR-0839: rating group, Result-Code
             for (const auto& mscc : ccr->mscc) {
                 sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
                 usage.ratingGroup = mscc.rating_group;
@@ -1530,7 +1575,10 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                 granted.emplace_back(mscc.rating_group,
                                      charged.reserved ? charged.rating.grant : std::nullopt);
                 if (charged.balance_refused) {
-                    refused.push_back(mscc.rating_group); // ADR-0839
+                    refused[mscc.rating_group] = // ADR-0839, ADR-0876
+                        charged.service_denied
+                            ? dictionary::ResultCode::kDiameterEndUserServiceDenied
+                            : dictionary::ResultCode::kDiameterCreditLimitReached;
                 }
             }
             const auto cca = build_cca(*next_header,
@@ -1565,7 +1613,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             }
 
             std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
-            std::vector<std::uint32_t> refused; // ADR-0839
+            std::map<std::uint32_t, std::int32_t> refused; // ADR-0839: rating group, Result-Code
             for (const auto& mscc : ccr->mscc) {
                 sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
                 usage.ratingGroup = mscc.rating_group;
@@ -1620,7 +1668,10 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                 granted.emplace_back(mscc.rating_group,
                                      charged.reserved ? charged.rating.grant : std::nullopt);
                 if (charged.balance_refused) {
-                    refused.push_back(mscc.rating_group); // ADR-0839
+                    refused[mscc.rating_group] = // ADR-0839, ADR-0876
+                        charged.service_denied
+                            ? dictionary::ResultCode::kDiameterEndUserServiceDenied
+                            : dictionary::ResultCode::kDiameterCreditLimitReached;
                 }
             }
             const auto cca = build_cca(*next_header,

@@ -1,8 +1,9 @@
 # The lab: the full core, charging/BSS and their datastores on one host with Docker Compose
 # (CLAUDE.md "all reproducible from a single `make lab-up`"; REVIEW-5ae0ef1 DEP-04, ADR-0503).
 #
-#   make lab-up      generate the compose config set, then start everything (building any
-#                    image that does not exist yet)
+#   make lab-up      generate the compose config set and the operator login files, then start
+#                    everything (building any image that does not exist yet)
+#   make lab-secrets only create the operator login files that are missing (certs/, ADR-0874)
 #   make lab-build   rebuild every image from the current tree (slow: each image compiles the
 #                    repository in its own builder stage)
 #   make lab-build-fast  rebuild every image compiling the repository once, in one shared builder
@@ -11,6 +12,10 @@
 #   make lab-registered  which NFs logged a successful NRF registration (ADR-0505)
 #   make lab-logs    follow every service's log (S=<service> for one)
 #   make lab-down    stop and remove the containers (volumes kept; lab-clean removes them too)
+#   make lab-phone   a simulated phone sends data; its charging record must match (ADR-0874)
+#   make lab-upgrade  start this version on the data of the one that runs, after a backup (ADR-0874)
+#   make lab-rollback FROM=<folder of the old version> TAG=<TAG>  go back to the images it had
+#   make lab-backup  write PostgreSQL, Doris and Valkey to lab-backups/
 #   make lab-config  only regenerate deploy/docker/lab/ from config/
 
 COMPOSE := docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.lab.yml
@@ -23,7 +28,7 @@ VCPKG_SHARED_CACHE ?=
 comma := ,
 VCPKG_BUILD_ARG := --build-arg 'VCPKG_EXTRA_BINARY_SOURCES=$(if $(VCPKG_SHARED_CACHE),;http$(comma)$(VCPKG_SHARED_CACHE)/{sha}.zip$(comma)read)'
 
-.PHONY: lab-up lab-build lab-build-fast lab-status lab-registered lab-logs lab-down lab-clean lab-config lab-config-check
+.PHONY: lab-up lab-secrets lab-build lab-build-fast lab-status lab-registered lab-logs lab-down lab-clean lab-config lab-config-check lab-phone lab-upgrade lab-rollback lab-backup
 
 lab-config:
 	python3 tools/lab/gen_compose_config.py
@@ -34,9 +39,32 @@ lab-config-check:
 	python3 tools/lab/gen_helm_config.py --check
 	python3 tools/lab/gen_shared_builder.py --check
 
-lab-up: lab-config
+# ADR-0874: the operator GUI and Keycloak read files that these scripts create on the host. All of
+# them keep what exists.
+LAB_SECRETS := certs/oam-operator-ca/ca.crt certs/oam-gui-bff/oidc-client-secret deploy/keycloak/import/realm.json
+
+lab-secrets:
+	@if ! ls $(LAB_SECRETS) >/dev/null 2>&1; then \
+		scripts/gen-lab-pki.sh nrf >/dev/null && \
+		P12_PASSWORD_FILES=1 gui/scripts/gen-operator-pki.sh && deploy/keycloak/render-realm.sh; fi
+
+lab-up: lab-config lab-secrets
 	$(COMPOSE) up -d
 	@$(MAKE) --no-print-directory lab-status
+
+# ADR-0874: docs/operations/lab-installation.md
+lab-phone:
+	@COMPOSE="$(COMPOSE)" RANSIM="$(RANSIM)" scripts/lab/phone.sh
+
+lab-upgrade: lab-config lab-secrets
+	COMPOSE="$(COMPOSE)" scripts/lab/upgrade.sh upgrade
+	@$(MAKE) --no-print-directory lab-status
+
+lab-rollback:
+	COMPOSE="$(COMPOSE)" TAG="$(TAG)" scripts/lab/upgrade.sh rollback "$(FROM)"
+
+lab-backup:
+	COMPOSE="$(COMPOSE)" scripts/lab/upgrade.sh backup
 
 lab-build: lab-config
 	$(COMPOSE) build $(VCPKG_BUILD_ARG)
