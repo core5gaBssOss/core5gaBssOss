@@ -21,6 +21,12 @@ in this repository. A `vendor/UERANSIM` built from upstream v3.3.0 must be delet
 **Update 2026-12-24 (ADR-0881):** the script now fetches `0b8ae57f` (branch `ipv6-pdu-sessions`): the
 commit above plus IPv6 and IPv4v6 sessions in the UE and the gNB.
 
+**Update 2026-12-24 (ADR-0882):** the script now fetches `0ce2bf05` (branch `handover`): upstream v3.4.0 instead of
+v3.3.0, with the patches above and handover between two gNBs. The gNB of v3.3.0 answers no phone that comes back from
+idle. Delete `vendor/UERANSIM` and run the script again. New gNB commands: `nr-cli <gnb> -e "handover <ue-id>
+<target-nci> [--xn <address>] [--direct] [--no-forwarding] [--prepare-only]"` and `handover-cancel <ue-id>`. The link
+between two gNBs is a format of this simulator, not XnAP.
+
 **License: AGPL-3.0** (dual-licensed with a commercial option by its author). We run it
 **unmodified**, as its own separate process, talking standard protocols (NGAP/SCTP, NAS, GTP-U)
 to our NFs over the wire -- never linked into any binary in `libs/` or `nfs/`. Do not vendor its

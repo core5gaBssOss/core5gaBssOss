@@ -3,6 +3,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <ngap_core/sctp_socket.hpp>
@@ -36,23 +37,16 @@
 // misparsed.
 namespace amf::ngap {
 
-// One real relay operation in flight per target gNB at a time -- a real, disclosed lab-scope
-// simplification (this project's own established "one gNB/one UE at a time" precedent, ADR-0031,
-// extended to "one cross-association relay per target gNB at a time" rather than a generic
-// per-transaction-ID correlation scheme a production AMF handling concurrent handovers to the
-// same gNB would need).
 struct GnbAssociation {
-    ngap_core::SctpSocket* socket = nullptr;
-    std::mutex send_mutex;
+    std::mutex send_mutex;                   // guards the socket too
+    ngap_core::SctpSocket* socket = nullptr; // null once the association has closed
 
-    // Guards the fields below -- set by send_and_await_reply before sending, consumed by
-    // deliver_reply_if_pending (called from the TARGET association's OWN receiving thread, see
-    // ngap_task.cpp's dispatch loop) when a HandoverRequestAcknowledge/HandoverFailure arrives
-    // while a relay is outstanding.
+    // ADR-0882: the UEs (AMF-UE-NGAP-ID) whose HANDOVER REQUEST this gNB has not answered, and the
+    // answer once it is there. Before, one place served the whole gNB: of two UEs going to it at
+    // the same time, one got the other's answer.
     std::mutex reply_mutex;
     std::condition_variable reply_cv;
-    bool awaiting_reply = false;
-    std::optional<std::vector<std::uint8_t>> reply_bytes;
+    std::map<std::uint64_t, std::optional<std::vector<std::uint8_t>>> replies;
 };
 
 class GnbAssociationRegistry {
@@ -60,13 +54,16 @@ public:
     // Real UPSERT -- a gNB reconnecting (fresh NGSetupRequest after an association drop) replaces
     // its prior, now-dead entry rather than being rejected as a duplicate.
     void register_gnb(const std::vector<std::uint8_t>& gnb_id, ngap_core::SctpSocket* socket);
-    void unregister_gnb(const std::vector<std::uint8_t>& gnb_id);
+    // Only when `socket` is still the gNB's association.
+    void unregister_gnb(const std::vector<std::uint8_t>& gnb_id,
+                        const ngap_core::SctpSocket* socket);
 
     // Sends `pdu_bytes` on the target gNB's live association, then blocks (up to `timeout`) for
     // deliver_reply_if_pending to be called by that association's own receiving thread. Returns
     // nullopt if the gNB isn't registered, the send fails, or the wait times out.
     std::optional<std::vector<std::uint8_t>>
     send_and_await_reply(const std::vector<std::uint8_t>& gnb_id,
+                         std::uint64_t amf_ue_id,
                          const std::vector<std::uint8_t>& pdu_bytes,
                          std::chrono::milliseconds timeout);
 
@@ -75,6 +72,7 @@ public:
     // a waiter consumed it (caller should NOT also dispatch it through the normal handler path);
     // false if no relay was outstanding for this gNB (caller dispatches normally, or warns).
     bool deliver_reply_if_pending(const std::vector<std::uint8_t>& gnb_id,
+                                  std::uint64_t amf_ue_id,
                                   std::vector<std::uint8_t> reply_bytes);
 
     // Fire-and-forget send (no reply expected) on a registered gNB's live association -- used to

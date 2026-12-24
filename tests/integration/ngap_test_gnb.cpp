@@ -23,6 +23,7 @@ extern "C" {
 #include <GlobalRANNodeID.h>
 #include <HandoverCancel.h>
 #include <HandoverCommand.h>
+#include <HandoverCommandTransfer.h>
 #include <HandoverFailure.h>
 #include <HandoverNotify.h>
 #include <HandoverPreparationFailure.h>
@@ -30,6 +31,7 @@ extern "C" {
 #include <HandoverRequestAcknowledge.h>
 #include <HandoverRequestAcknowledgeTransfer.h>
 #include <HandoverRequired.h>
+#include <HandoverRequiredTransfer.h>
 #include <HandoverType.h>
 #include <InitialContextSetupFailure.h>
 #include <InitialContextSetupRequest.h>
@@ -62,7 +64,16 @@ extern "C" {
 #include <PDUSessionResourceSetupRequestTransfer.h>
 #include <PDUSessionResourceSetupResponse.h>
 #include <PDUSessionResourceSetupResponseTransfer.h>
+#include <PDUSessionResourceSwitchedItem.h>
+#include <PDUSessionResourceSwitchedList.h>
+#include <PDUSessionResourceToBeSwitchedDLItem.h>
+#include <PDUSessionResourceToBeSwitchedDLList.h>
 #include <PLMNIdentity.h>
+#include <PathSwitchRequest.h>
+#include <PathSwitchRequestAcknowledgeTransfer.h>
+#include <PathSwitchRequestTransfer.h>
+#include <QosFlowAcceptedItem.h>
+#include <QosFlowAcceptedList.h>
 #include <QosFlowItemWithDataForwarding.h>
 #include <QosFlowListWithDataForwarding.h>
 #include <QosFlowPerTNLInformation.h>
@@ -71,6 +82,7 @@ extern "C" {
 #include <RAN-UE-NGAP-ID.h>
 #include <RRCEstablishmentCause.h>
 #include <S-NSSAI.h>
+#include <SecurityContext.h>
 #include <SecurityKey.h>
 #include <SourceToTarget-TransparentContainer.h>
 #include <SuccessfulOutcome.h>
@@ -226,7 +238,8 @@ std::vector<std::uint8_t> NgapTestGnb::receive_raw() {
 std::vector<std::uint8_t> NgapTestGnb::build_handover_required(std::uint64_t amf_ue_id,
                                                                std::uint32_t ran_ue_id,
                                                                std::uint32_t target_gnb_id,
-                                                               std::uint8_t pdu_session_id) {
+                                                               std::uint8_t pdu_session_id,
+                                                               bool direct_path) {
     HandoverRequired_t required{};
 
     AMF_UE_NGAP_ID_t amf_id{};
@@ -287,7 +300,16 @@ std::vector<std::uint8_t> NgapTestGnb::build_handover_required(std::uint64_t amf
     // short, non-empty marker is honest here: this driver is not a real RRC stack and does not
     // pretend the bytes are a real HandoverPreparationInformation.
     const std::uint8_t opaque[4] = {0xDE, 0xAD, 0xBE, 0xEF};
-    item->handoverRequiredTransfer = make_octet_string(opaque, 4);
+    HandoverRequiredTransfer_t required_transfer{};
+    DirectForwardingPathAvailability_t direct =
+        DirectForwardingPathAvailability_direct_path_available;
+    if (direct_path) {
+        required_transfer.directForwardingPathAvailability = &direct;
+    }
+    const auto required_transfer_bytes =
+        ::ngap::encode_value(&asn_DEF_HandoverRequiredTransfer, &required_transfer);
+    item->handoverRequiredTransfer =
+        make_octet_string(required_transfer_bytes.data(), required_transfer_bytes.size());
     ASN_SEQUENCE_ADD(&pdu_list.list, item);
     ::ngap::add_ie(required.protocolIEs,
                    ::ngap::make_ie(61 /* id-PDUSessionResourceListHORqd */,
@@ -324,8 +346,6 @@ namespace {
 // This target gNB's own DL N3 tunnel -- the endpoint it tells the core to send downlink user
 // plane to once the UE arrives. Deliberately distinct from UPF's own N3 address so a transfer
 // that ends up carrying the wrong side's tunnel is visible rather than plausible.
-constexpr std::uint32_t kTargetGnbDlTeid = 0x0000BEEF;
-constexpr std::uint8_t kTargetGnbIpv4[4] = {127, 0, 0, 22};
 
 // The QoS flow this lab's SM policy establishes (PCF's own default 5QI flow, QFI 1) -- the flow a
 // target gNB would be admitting here. Nothing in the current relay decodes it (see ADR-0269's own
@@ -336,16 +356,18 @@ constexpr long kAdmittedQfi = 1;
 // A real gTPTunnel CHOICE for this gNB's own DL endpoint, heap-allocated the way the generated
 // codec expects so ASN_STRUCT_FREE_CONTENTS_ONLY owns it. Same shape as
 // tests/integration/test_smf_n2sminfo_dispatch.cpp's own fill_gtp_tunnel, for the same reason.
-void fill_target_dl_tunnel(UPTransportLayerInformation_t& tnl) {
+void fill_tunnel(UPTransportLayerInformation_t& tnl,
+                 std::uint32_t tunnel_id,
+                 const std::array<std::uint8_t, 4>& ipv4) {
     tnl.present = UPTransportLayerInformation_PR_gTPTunnel;
     auto* tunnel = static_cast<GTPTunnel_t*>(std::calloc(1, sizeof(GTPTunnel_t)));
-    const std::uint8_t teid[4] = {static_cast<std::uint8_t>((kTargetGnbDlTeid >> 24) & 0xFF),
-                                  static_cast<std::uint8_t>((kTargetGnbDlTeid >> 16) & 0xFF),
-                                  static_cast<std::uint8_t>((kTargetGnbDlTeid >> 8) & 0xFF),
-                                  static_cast<std::uint8_t>(kTargetGnbDlTeid & 0xFF)};
+    const std::uint8_t teid[4] = {static_cast<std::uint8_t>((tunnel_id >> 24) & 0xFF),
+                                  static_cast<std::uint8_t>((tunnel_id >> 16) & 0xFF),
+                                  static_cast<std::uint8_t>((tunnel_id >> 8) & 0xFF),
+                                  static_cast<std::uint8_t>(tunnel_id & 0xFF)};
     tunnel->gTP_TEID = make_octet_string(teid, 4);
     tunnel->transportLayerAddress.buf = static_cast<std::uint8_t*>(std::malloc(4));
-    std::memcpy(tunnel->transportLayerAddress.buf, kTargetGnbIpv4, 4);
+    std::memcpy(tunnel->transportLayerAddress.buf, ipv4.data(), 4);
     tunnel->transportLayerAddress.size = 4;
     tunnel->transportLayerAddress.bits_unused = 0;
     tnl.choice.gTPTunnel = tunnel;
@@ -354,16 +376,58 @@ void fill_target_dl_tunnel(UPTransportLayerInformation_t& tnl) {
 // The real inner structure PDUSessionResourceAdmittedItem carries. Both fields written here are
 // MANDATORY in the ASN.1 (specs/NGAP/ngap-17.9.asn:6454) -- dL-NGU-UP-TNLInformation and
 // qosFlowSetupResponseList; everything else in it is OPTIONAL and omitted.
-std::vector<std::uint8_t> encode_handover_request_acknowledge_transfer() {
+std::vector<std::uint8_t> encode_handover_request_acknowledge_transfer(bool takes_forwarded) {
     HandoverRequestAcknowledgeTransfer_t transfer{};
-    fill_target_dl_tunnel(::ngap::ensure(transfer.dL_NGU_UP_TNLInformation));
+    fill_tunnel(::ngap::ensure(transfer.dL_NGU_UP_TNLInformation),
+                NgapTestGnb::kTargetDlTeid,
+                NgapTestGnb::kTargetIpv4);
+    if (takes_forwarded) {
+        fill_tunnel(::ngap::ensure(transfer.dLForwardingUP_TNLInformation),
+                    NgapTestGnb::kTargetForwardingTeid,
+                    NgapTestGnb::kTargetIpv4);
+    }
     auto* flow = static_cast<QosFlowItemWithDataForwarding_t*>(
         std::calloc(1, sizeof(QosFlowItemWithDataForwarding_t)));
     flow->qosFlowIdentifier = kAdmittedQfi;
+    if (takes_forwarded) {
+        ::ngap::ensure(flow->dataForwardingAccepted) =
+            DataForwardingAccepted_data_forwarding_accepted;
+    }
     ASN_SEQUENCE_ADD(&::ngap::ensure(transfer.qosFlowSetupResponseList).list, flow);
     const auto bytes = ::ngap::encode_value(&asn_DEF_HandoverRequestAcknowledgeTransfer, &transfer);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_HandoverRequestAcknowledgeTransfer, &transfer);
     return bytes;
+}
+
+void read_security_context(const ConcreteProtocolIE_Container* container,
+                           long& ncc,
+                           std::vector<std::uint8_t>& nh) {
+    const auto* ie = ::ngap::find_ie(container, 93 /* id-SecurityContext */);
+    if (ie == nullptr) {
+        return;
+    }
+    auto* context =
+        static_cast<SecurityContext_t*>(::ngap::decode_ie_value(&asn_DEF_SecurityContext, *ie));
+    if (context != nullptr) {
+        ncc = context->nextHopChainingCount;
+        nh.assign(context->nextHopNH.buf, context->nextHopNH.buf + context->nextHopNH.size);
+        ASN_STRUCT_FREE(asn_DEF_SecurityContext, context);
+    }
+}
+
+std::optional<std::uint32_t> teid_of(const UPTransportLayerInformation_t* info) {
+    if (info == nullptr || info->present != UPTransportLayerInformation_PR_gTPTunnel) {
+        return std::nullopt;
+    }
+    std::uint32_t teid = 0;
+    for (int i = 0; i < 4; ++i) {
+        teid = (teid << 8) | info->choice.gTPTunnel->gTP_TEID.buf[i];
+    }
+    return teid;
+}
+
+std::vector<std::uint8_t> bytes_of(const OCTET_STRING_t& s) {
+    return {s.buf, s.buf + s.size};
 }
 
 } // namespace
@@ -399,6 +463,7 @@ bool NgapTestGnb::parse_handover_request(const std::vector<std::uint8_t>& pdu_by
     // The sessions AMF really prepared. An empty list is not an error here -- it is a real answer
     // (AMF sends no list at all when it could prepare none), and the caller's own assertion is a
     // better place to say so than a silent false.
+    read_security_context(container, out.ncc, out.nh);
     out.pdu_session_ids.clear();
     const auto* setup_ie = ::ngap::find_ie(container, 73 /* id-PDUSessionResourceSetupListHOReq */);
     if (setup_ie != nullptr) {
@@ -420,7 +485,8 @@ bool NgapTestGnb::parse_handover_request(const std::vector<std::uint8_t>& pdu_by
 std::vector<std::uint8_t>
 NgapTestGnb::build_handover_request_acknowledge(std::uint64_t amf_ue_id,
                                                 std::uint32_t ran_ue_id,
-                                                const std::vector<std::uint8_t>& pdu_session_ids) {
+                                                const std::vector<std::uint8_t>& pdu_session_ids,
+                                                bool takes_forwarded) {
     HandoverRequestAcknowledge_t ack{};
 
     AMF_UE_NGAP_ID_t amf_id{};
@@ -445,7 +511,7 @@ NgapTestGnb::build_handover_request_acknowledge(std::uint64_t amf_ue_id,
         ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_HandoverRequestAcknowledge, &ack);
         return {};
     }
-    const auto transfer = encode_handover_request_acknowledge_transfer();
+    const auto transfer = encode_handover_request_acknowledge_transfer(takes_forwarded);
     if (transfer.empty()) {
         ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_HandoverRequestAcknowledge, &ack);
         return {};
@@ -1399,6 +1465,145 @@ NgapTestGnb::PduSummary NgapTestGnb::summarize(const std::vector<std::uint8_t>& 
     }
     ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
     return summary;
+}
+
+std::optional<std::uint32_t>
+NgapTestGnb::handover_command_forwarding_teid(const std::vector<std::uint8_t>& pdu_bytes) {
+    NGAP_PDU_t* pdu = ::ngap::decode_pdu(pdu_bytes);
+    if (pdu == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<std::uint32_t> teid;
+    if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
+        pdu->choice.successfulOutcome->procedureCode == kProcHandoverPreparation) {
+        const auto* ie = ::ngap::find_ie(
+            pdu->choice.successfulOutcome->value.choice.HandoverCommand.protocolIEs, 59);
+        auto* list = ie == nullptr
+                         ? nullptr
+                         : static_cast<PDUSessionResourceHandoverList_t*>(::ngap::decode_ie_value(
+                               &asn_DEF_PDUSessionResourceHandoverList, *ie));
+        if (list != nullptr) {
+            auto* transfer = static_cast<HandoverCommandTransfer_t*>(
+                ::ngap::decode_value(&asn_DEF_HandoverCommandTransfer,
+                                     bytes_of(list->list.array[0]->handoverCommandTransfer)));
+            if (transfer != nullptr) {
+                teid = teid_of(transfer->dLForwardingUP_TNLInformation);
+                ASN_STRUCT_FREE(asn_DEF_HandoverCommandTransfer, transfer);
+            }
+            ASN_STRUCT_FREE(asn_DEF_PDUSessionResourceHandoverList, list);
+        }
+    }
+    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+    return teid;
+}
+
+std::vector<std::uint8_t>
+NgapTestGnb::build_path_switch_request(std::uint64_t amf_ue_id,
+                                       std::uint32_t ran_ue_id,
+                                       std::uint8_t pdu_session_id,
+                                       std::uint32_t dl_teid,
+                                       const std::array<std::uint8_t, 4>& dl_ipv4) {
+    PathSwitchRequest_t request{};
+    RAN_UE_NGAP_ID_t ran_id = ran_ue_id;
+    ::ngap::add_ie(request.protocolIEs,
+                   ::ngap::make_ie(85, Criticality_reject, &asn_DEF_RAN_UE_NGAP_ID, &ran_id));
+    AMF_UE_NGAP_ID_t amf_id{};
+    asn_ulong2INTEGER(&amf_id, amf_ue_id);
+    ::ngap::add_ie(request.protocolIEs,
+                   ::ngap::make_ie(100, Criticality_reject, &asn_DEF_AMF_UE_NGAP_ID, &amf_id));
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_AMF_UE_NGAP_ID, &amf_id);
+    UserLocationInformation_t uli{};
+    fill_user_location(uli);
+    ::ngap::add_ie(
+        request.protocolIEs,
+        ::ngap::make_ie(121, Criticality_ignore, &asn_DEF_UserLocationInformation, &uli));
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UserLocationInformation, &uli);
+    UESecurityCapabilities_t caps{};
+    caps.nRencryptionAlgorithms = make_bit_string_from_uint(0xE000, 16);
+    caps.nRintegrityProtectionAlgorithms = make_bit_string_from_uint(0xE000, 16);
+    caps.eUTRAencryptionAlgorithms = make_bit_string_from_uint(0, 16);
+    caps.eUTRAintegrityProtectionAlgorithms = make_bit_string_from_uint(0, 16);
+    ::ngap::add_ie(
+        request.protocolIEs,
+        ::ngap::make_ie(119, Criticality_ignore, &asn_DEF_UESecurityCapabilities, &caps));
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UESecurityCapabilities, &caps);
+
+    PathSwitchRequestTransfer_t transfer{};
+    fill_tunnel(::ngap::ensure(transfer.dL_NGU_UP_TNLInformation), dl_teid, dl_ipv4);
+    auto* flow = static_cast<QosFlowAcceptedItem_t*>(std::calloc(1, sizeof(QosFlowAcceptedItem_t)));
+    flow->qosFlowIdentifier = kAdmittedQfi;
+    ASN_SEQUENCE_ADD(&::ngap::ensure(transfer.qosFlowAcceptedList).list, flow);
+    const auto transfer_bytes = ::ngap::encode_value(&asn_DEF_PathSwitchRequestTransfer, &transfer);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PathSwitchRequestTransfer, &transfer);
+    PDUSessionResourceToBeSwitchedDLList_t list{};
+    auto* item = static_cast<PDUSessionResourceToBeSwitchedDLItem_t*>(
+        std::calloc(1, sizeof(PDUSessionResourceToBeSwitchedDLItem_t)));
+    item->pDUSessionID = pdu_session_id;
+    item->pathSwitchRequestTransfer =
+        make_octet_string(transfer_bytes.data(), transfer_bytes.size());
+    ASN_SEQUENCE_ADD(&list.list, item);
+    ::ngap::add_ie(
+        request.protocolIEs,
+        ::ngap::make_ie(
+            76, Criticality_reject, &asn_DEF_PDUSessionResourceToBeSwitchedDLList, &list));
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceToBeSwitchedDLList, &list);
+
+    NGAP_PDU_t pdu{};
+    pdu.present = NGAP_PDU_PR_initiatingMessage;
+    pdu.choice.initiatingMessage =
+        static_cast<InitiatingMessage_t*>(std::calloc(1, sizeof(InitiatingMessage_t)));
+    pdu.choice.initiatingMessage->procedureCode = kProcPathSwitchRequest;
+    pdu.choice.initiatingMessage->criticality = Criticality_reject;
+    pdu.choice.initiatingMessage->value.present = InitiatingMessage__value_PR_PathSwitchRequest;
+    pdu.choice.initiatingMessage->value.choice.PathSwitchRequest = request;
+    const auto bytes = ::ngap::encode_pdu(pdu);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
+    return bytes;
+}
+
+std::optional<NgapTestGnb::PathSwitchAcknowledgeInfo>
+NgapTestGnb::parse_path_switch_acknowledge(const std::vector<std::uint8_t>& pdu_bytes) {
+    NGAP_PDU_t* pdu = ::ngap::decode_pdu(pdu_bytes);
+    if (pdu == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<PathSwitchAcknowledgeInfo> out;
+    if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
+        pdu->choice.successfulOutcome->procedureCode == kProcPathSwitchRequest) {
+        out.emplace();
+        const auto* ies =
+            pdu->choice.successfulOutcome->value.choice.PathSwitchRequestAcknowledge.protocolIEs;
+        read_security_context(ies, out->ncc, out->nh);
+        if (const auto* ie = ::ngap::find_ie(ies, 85); ie != nullptr) {
+            auto* id = static_cast<RAN_UE_NGAP_ID_t*>(
+                ::ngap::decode_ie_value(&asn_DEF_RAN_UE_NGAP_ID, *ie));
+            out->ran_ue_id = id == nullptr ? 0 : static_cast<std::uint32_t>(*id);
+            ASN_STRUCT_FREE(asn_DEF_RAN_UE_NGAP_ID, id);
+        }
+        const auto* ie = ::ngap::find_ie(ies, 77 /* id-PDUSessionResourceSwitchedList */);
+        auto* list = ie == nullptr
+                         ? nullptr
+                         : static_cast<PDUSessionResourceSwitchedList_t*>(::ngap::decode_ie_value(
+                               &asn_DEF_PDUSessionResourceSwitchedList, *ie));
+        for (int i = 0; list != nullptr && i < list->list.count; ++i) {
+            const auto* item = list->list.array[i];
+            out->switched.push_back(static_cast<std::uint8_t>(item->pDUSessionID));
+            auto* transfer = static_cast<PathSwitchRequestAcknowledgeTransfer_t*>(
+                ::ngap::decode_value(&asn_DEF_PathSwitchRequestAcknowledgeTransfer,
+                                     bytes_of(item->pathSwitchRequestAcknowledgeTransfer)));
+            if (transfer != nullptr) {
+                if (i == 0) {
+                    out->ul_teid = teid_of(transfer->uL_NGU_UP_TNLInformation).value_or(0);
+                }
+                ASN_STRUCT_FREE(asn_DEF_PathSwitchRequestAcknowledgeTransfer, transfer);
+            }
+        }
+        if (list != nullptr) {
+            ASN_STRUCT_FREE(asn_DEF_PDUSessionResourceSwitchedList, list);
+        }
+    }
+    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+    return out;
 }
 
 } // namespace nf_test

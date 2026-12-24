@@ -124,6 +124,35 @@ void RuleTable::set_target(std::uint32_t session_teid,
     session_by_address_.put(ue, session_teid);
 }
 
+bool RuleTable::retarget(std::uint32_t session_teid,
+                         std::uint32_t far_id,
+                         std::uint32_t gnb_teid,
+                         Ipv4 gnb_ipv4,
+                         bool end_marker) {
+    std::lock_guard lock(mutex_);
+    const auto it = sessions_.find(session_teid);
+    if (it == sessions_.end() || it->second.far_id != far_id || !it->second.target.has_value()) {
+        return false;
+    }
+    auto& target = *it->second.target;
+    if (end_marker && (target.gnb_teid != gnb_teid || target.gnb_ipv4 != gnb_ipv4)) {
+        end_markers_.push_back({target.gnb_teid, target.gnb_ipv4});
+    }
+    target.gnb_teid = gnb_teid;
+    target.gnb_ipv4 = gnb_ipv4;
+    return true;
+}
+
+std::optional<RuleTable::Tunnel> RuleTable::next_end_marker() {
+    std::lock_guard lock(mutex_);
+    if (end_markers_.empty()) {
+        return std::nullopt;
+    }
+    const auto tunnel = end_markers_.front();
+    end_markers_.pop_front();
+    return tunnel;
+}
+
 void RuleTable::set_qfi(std::uint32_t session_teid, std::uint8_t qfi) {
     std::lock_guard lock(mutex_);
     sessions_[session_teid].qfi = static_cast<std::uint8_t>(qfi & 0x3F);

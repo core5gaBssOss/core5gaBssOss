@@ -707,9 +707,10 @@ std::vector<std::uint8_t> build_heartbeat_response_ies(std::time_t start_time) {
 // function is supported by the UP function" -- true now that Stage 3 (ADR-0042) actually allocates
 // F-TEIDs on CH request, so this must say so honestly rather than staying the all-zero
 // "no optional features" bitmask Stage 1 originally sent.
-std::vector<std::uint8_t> encode_up_function_features_ftup_only() {
+std::vector<std::uint8_t> encode_up_function_features() {
     constexpr std::uint8_t kFtupBit = 0x10; // octet 5, bit 5
-    return {kFtupBit, 0x00};
+    constexpr std::uint8_t kEmpuBit = 0x01; // octet 6, bit 1: sends End Markers (ADR-0882)
+    return {kFtupBit, kEmpuBit};
 }
 
 std::vector<std::uint8_t> build_association_setup_response_ies(
@@ -726,7 +727,7 @@ std::vector<std::uint8_t> build_association_setup_response_ies(
                          pfcp_core::encode_recovery_time_stamp(start_time));
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures),
-                         encode_up_function_features_ftup_only());
+                         encode_up_function_features());
     if (sessions_retained) {
         pfcp_core::encode_ie(ies,
                              static_cast<std::uint16_t>(pfcp_core::IeType::PfcpAsRspFlags),
@@ -745,7 +746,7 @@ std::vector<std::uint8_t> build_association_setup_response_ies(
 // features" direction, the one real scenario this lab's single-CP-per-UP topology actually needs.
 // Real, disclosed limitation: UP/CP Function Features are unconditionally accepted/echoed back
 // (RequestAccepted) -- this lab has no real per-feature negotiation state machine, same
-// disclosed simplification AssociationSetupResponse's own encode_up_function_features_ftup_only
+// disclosed simplification AssociationSetupResponse's own encode_up_function_features
 // already carries.
 std::vector<std::uint8_t>
 build_association_update_response_ies(std::array<std::uint8_t, 4> node_ipv4) {
@@ -758,7 +759,7 @@ build_association_update_response_ies(std::array<std::uint8_t, 4> node_ipv4) {
                          pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures),
-                         encode_up_function_features_ftup_only());
+                         encode_up_function_features());
     return ies;
 }
 
@@ -980,6 +981,10 @@ std::optional<std::uint32_t> grouped_rule_id(const pfcp_core::Ie& ie, pfcp_core:
                             : nullptr;
     if (id_ie == nullptr) {
         return std::nullopt;
+    }
+    if (id_type == pfcp_core::IeType::PdrId) {
+        const auto id = pfcp_core::decode_pdr_id(id_ie->value);
+        return id.has_value() ? std::optional<std::uint32_t>(*id) : std::nullopt;
     }
     return id_type == pfcp_core::IeType::UrrId ? pfcp_core::decode_urr_id(id_ie->value)
                                                : pfcp_core::decode_qer_id(id_ie->value);
@@ -1506,9 +1511,9 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     bool session_qer_removal = false;
 
     // ADR-0863: Update FAR (Table 7.5.4.3-1), the Apply Action of the downlink FAR: buffer for an
-    // idle UE and tell the SMF, discard, or forward again. Forwarding to another gNB tunnel comes
-    // as Create PDR / Create FAR from this project's SMF (ADR-0642), so Update Forwarding
-    // Parameters is refused, not half applied.
+    // idle UE and tell the SMF, discard, or forward again. ADR-0882: and the Outer Header Creation
+    // in Update Forwarding Parameters (Table 7.5.4.3-2), the UE's gNB after a handover, with the
+    // flag SNDEM for an End Marker on the old tunnel. Its other IEs are refused, not half applied.
     for (const auto* update_far :
          ies.has_value()
              ? find_all_ies(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::UpdateFar))
@@ -1522,12 +1527,20 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                 : nullptr;
         const auto action =
             action_ie != nullptr ? pfcp_core::decode_apply_action(action_ie->value) : std::nullopt;
-        if (!far_id.has_value() || !action.has_value() ||
-            pfcp_core::find_ie(*far_ies,
-                               static_cast<std::uint16_t>(
-                                   pfcp_core::IeType::UpdateForwardingParameters)) != nullptr) {
-            spdlog::warn("upf: Update FAR for TEID {:#x} is malformed or changes the forwarding "
-                         "parameters, refused",
+        const auto* parameters_ie =
+            far_ies.has_value()
+                ? pfcp_core::find_ie(
+                      *far_ies,
+                      static_cast<std::uint16_t>(pfcp_core::IeType::UpdateForwardingParameters))
+                : nullptr;
+        const auto new_tunnel = parameters_ie != nullptr
+                                    ? upf::n9::new_tunnel_from(parameters_ie->value)
+                                    : std::nullopt;
+        if (!far_id.has_value() || (action_ie == nullptr && parameters_ie == nullptr) ||
+            (action_ie != nullptr && !action.has_value()) ||
+            (parameters_ie != nullptr && !new_tunnel.has_value())) {
+            spdlog::warn("upf: Update FAR for TEID {:#x} is malformed or changes more than the "
+                         "Apply Action and the tunnel, refused",
                          *teid);
             failed = true;
             continue;
@@ -1537,6 +1550,30 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                          "nothing is buffered",
                          *far_id,
                          *teid);
+            continue;
+        }
+        if (new_tunnel.has_value()) { // first, so that what was buffered goes to the new gNB
+            if (!datapath->retarget_downlink(*teid,
+                                             *far_id,
+                                             new_tunnel->teid,
+                                             new_tunnel->ipv4,
+                                             new_tunnel->send_end_marker)) {
+                spdlog::warn(
+                    "upf: Update FAR {} for TEID {:#x}: no such downlink FAR", *far_id, *teid);
+                failed = true;
+                continue;
+            }
+            spdlog::info("upf: downlink FAR {} for TEID {:#x}: now to TEID {:#x} at {}.{}.{}.{}{}",
+                         *far_id,
+                         *teid,
+                         new_tunnel->teid,
+                         new_tunnel->ipv4[0],
+                         new_tunnel->ipv4[1],
+                         new_tunnel->ipv4[2],
+                         new_tunnel->ipv4[3],
+                         new_tunnel->send_end_marker ? ", End Marker on the old tunnel" : "");
+        }
+        if (!action.has_value()) {
             continue;
         }
         const auto wanted = action->buff   ? upf::downlink::Action::Buffer
@@ -1615,6 +1652,36 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
         ies.has_value()
             ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateFar))
             : nullptr;
+    // ADR-0882: a tunnel for what the source gNB of a handover sends back for the target gNB. The
+    // SMF asks for it in a request without other Create PDRs.
+    const auto forwarding_requests = upf::n9::forwarding_requests_from(request_ies);
+    for (const auto& request : forwarding_requests) {
+        const std::uint32_t forwarding_teid = next_teid++;
+        auto& created = created_pdrs.emplace_back();
+        pfcp_core::encode_ie(created,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                             pfcp_core::encode_pdr_id(request.pdr_id));
+        pfcp_core::encode_ie(created,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
+                             pfcp_core::encode_f_teid_allocated_ipv4(forwarding_teid, node_ipv4));
+        if (datapath != nullptr) {
+            datapath->forwarding().add(*teid, request.pdr_id, forwarding_teid, request.target);
+        }
+        spdlog::info("upf: PDR {} of TEID {:#x}: forwarding from TEID {:#x} to TEID {:#x} at "
+                     "{}.{}.{}.{}",
+                     request.pdr_id,
+                     *teid,
+                     forwarding_teid,
+                     request.target.teid,
+                     request.target.ipv4[0],
+                     request.target.ipv4[1],
+                     request.target.ipv4[2],
+                     request.target.ipv4[3]);
+    }
+    if (!forwarding_requests.empty()) {
+        mod_create_pdr_ie = nullptr;
+        mod_create_far_ie = nullptr;
+    }
     if (mod_create_pdr_ie != nullptr || mod_create_far_ie != nullptr) {
         std::optional<std::uint32_t> new_pdr_id;
         std::optional<std::uint32_t> new_far_id_from_pdr;
@@ -1749,7 +1816,16 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     // same IDs again. Each removed URR's final usage goes into the response (7.5.5.2, trigger
     // TERMR). Rules of the session itself are not removed here, only its QER further below.
     if (ies.has_value() && datapath != nullptr) {
-        const auto removed = upf::sdf::remove_flow_rules(*ies, *teid, datapath->sdf_classifier());
+        auto rules = *ies;
+        std::erase_if(rules, [&](const pfcp_core::Ie& ie) { // ADR-0882
+            if (ie.type != static_cast<std::uint16_t>(pfcp_core::IeType::RemovePdr)) {
+                return false;
+            }
+            const auto id = grouped_rule_id(ie, pfcp_core::IeType::PdrId);
+            return id.has_value() &&
+                   datapath->forwarding().remove(*teid, static_cast<std::uint16_t>(*id));
+        });
+        const auto removed = upf::sdf::remove_flow_rules(rules, *teid, datapath->sdf_classifier());
         for (const auto& error : removed.errors) {
             spdlog::warn("upf: TEID {:#x}: {}", *teid, error);
             failed = true;

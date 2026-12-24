@@ -768,7 +768,8 @@
   "ADR-0878-n9-and-local-breakout-an-uplink-classifier-at-a-upf-near.md",
   "ADR-0879-the-upf-enforces-the-bit-rates-of-each-service-data-flow.md",
   "ADR-0880-a-charging-request-that-comes-again-is-never-done-twice.md",
-  "ADR-0881-ipv6-and-ipv4v6-sessions-the-smf-announces-the-prefix-the.md"
+  "ADR-0881-ipv6-and-ipv4v6-sessions-the-smf-announces-the-prefix-the.md",
+  "ADR-0882-handover-moves-the-traffic-over-n2-and-with-a-path-switch.md"
  ],
  "split_commit": "0530e4f"
 }

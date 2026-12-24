@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <string>
 
@@ -64,6 +65,10 @@ struct PeerEndpoints {
     // ADR-0877: how many messages of different UEs are handled at the same time; as many requests
     // for new PDU sessions run beside them.
     std::size_t ngap_workers = 64;
+
+    // ADR-0882: how long the source gNB keeps its UE context after the UE has arrived at the target
+    // (TS 23.502 4.9.1.3.3 steps 2b and 14a), to forward what it still has.
+    std::chrono::milliseconds handover_source_release{2000};
 };
 
 inline constexpr const char* kSmContextsPath = "/nsmf-pdusession/v1/sm-contexts";

@@ -58,7 +58,8 @@ public:
     std::vector<std::uint8_t> build_handover_required(std::uint64_t amf_ue_id,
                                                       std::uint32_t ran_ue_id,
                                                       std::uint32_t target_gnb_id,
-                                                      std::uint8_t pdu_session_id);
+                                                      std::uint8_t pdu_session_id,
+                                                      bool direct_path = false);
 
     // Mandatory IE set per HandoverCancelIEs: AMF-UE-NGAP-ID(10), RAN-UE-NGAP-ID(85), Cause(15).
     std::vector<std::uint8_t> build_handover_cancel(std::uint64_t amf_ue_id,
@@ -74,6 +75,9 @@ public:
     struct HandoverRequestInfo {
         std::uint64_t amf_ue_id = 0;
         std::vector<std::uint8_t> pdu_session_ids;
+        // ADR-0882: the Security Context's {NH, NCC}; -1 without one.
+        long ncc = -1;
+        std::vector<std::uint8_t> nh;
     };
     static bool parse_handover_request(const std::vector<std::uint8_t>& pdu_bytes,
                                        HandoverRequestInfo& out);
@@ -92,7 +96,34 @@ public:
     std::vector<std::uint8_t>
     build_handover_request_acknowledge(std::uint64_t amf_ue_id,
                                        std::uint32_t ran_ue_id,
-                                       const std::vector<std::uint8_t>& pdu_session_ids);
+                                       const std::vector<std::uint8_t>& pdu_session_ids,
+                                       bool takes_forwarded = false);
+
+    // ADR-0882: the tunnels this target gNB gives in that message.
+    static constexpr std::uint32_t kTargetDlTeid = 0x0000BEEF;
+    static constexpr std::uint32_t kTargetForwardingTeid = 0x0000F0F0;
+    static constexpr std::array<std::uint8_t, 4> kTargetIpv4{127, 0, 0, 22};
+
+    // The DL Forwarding UP TNL Information TEID of the first session in a HANDOVER COMMAND.
+    static std::optional<std::uint32_t>
+    handover_command_forwarding_teid(const std::vector<std::uint8_t>& pdu_bytes);
+
+    // PATH SWITCH REQUEST (TS 38.413 9.2.3.8) for one session, and its acknowledge (9.2.3.9).
+    static std::vector<std::uint8_t>
+    build_path_switch_request(std::uint64_t amf_ue_id,
+                              std::uint32_t ran_ue_id,
+                              std::uint8_t pdu_session_id,
+                              std::uint32_t dl_teid,
+                              const std::array<std::uint8_t, 4>& dl_ipv4);
+    struct PathSwitchAcknowledgeInfo {
+        std::uint32_t ran_ue_id = 0;
+        long ncc = -1;
+        std::vector<std::uint8_t> nh;
+        std::vector<std::uint8_t> switched;
+        std::uint32_t ul_teid = 0; // the UPF's, of the first session
+    };
+    static std::optional<PathSwitchAcknowledgeInfo>
+    parse_path_switch_acknowledge(const std::vector<std::uint8_t>& pdu_bytes);
 
     // Pulls the PDU session IDs out of a HandoverCommand's PDUSessionResourceHandoverList. That
     // IE is OPTIONAL in the ASN.1 and AMF only fills it for sessions SMF confirmed it had really
@@ -287,6 +318,7 @@ public:
     static constexpr long kProcHandoverCancel = 10;
     static constexpr long kProcHandoverNotification = 11;
     static constexpr long kProcHandoverPreparation = 12;
+    static constexpr long kProcPathSwitchRequest = 25; // id-PathSwitchRequest
     static constexpr long kProcHandoverResourceAllocation = 13;
     static constexpr long kProcInitialContextSetup = 14;
     static constexpr long kProcInitialUeMessage = 15;

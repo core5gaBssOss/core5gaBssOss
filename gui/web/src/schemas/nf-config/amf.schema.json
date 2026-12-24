@@ -150,6 +150,21 @@
       "maximum": 1024,
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "handover": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "source_release_milliseconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000,
+          "title": "How long the old base station keeps the phone's context after an N2 handover"
+        }
+      },
+      "title": "A phone changes its base station",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "amf_region_id": {
       "type": "integer",
       "x-cpp-type": "std::uint8_t"

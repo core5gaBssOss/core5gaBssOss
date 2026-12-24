@@ -26,6 +26,7 @@
 
 #include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
+#include "handover.hpp"
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"
@@ -44,6 +45,7 @@ using pfcp_core::IeType;
 constexpr Ipv4 kUe{10, 45, 0, 2};
 constexpr Ipv4 kFirstGnb{127, 0, 0, 3};
 constexpr Ipv4 kSecondGnb{127, 0, 0, 4};
+constexpr Ipv4 kUpf{127, 0, 0, 2};
 constexpr std::uint64_t kCpSeid = 0x4711;
 
 sockaddr_in address(const Ipv4& ip, std::uint16_t port) {
@@ -243,6 +245,32 @@ protected:
         ASSERT_NE(seid, nullptr);
         up_seid = pfcp_core::decode_f_seid_ipv4(seid->value)->seid;
     }
+    // Asks for the forwarding of a handover and returns the UPF's tunnel for it.
+    std::optional<std::uint32_t> forward_to(std::uint32_t teid, const Ipv4& gnb) {
+        const auto answer = request(pfcp_core::MessageType::SessionModificationRequest,
+                                    up_seid,
+                                    smf::handover::build_forwarding_ies({teid, gnb}));
+        const auto* created =
+            accepted(answer)
+                ? pfcp_core::find_ie(*answer, static_cast<std::uint16_t>(IeType::CreatedPdr))
+                : nullptr;
+        const auto inner =
+            created != nullptr ? pfcp_core::decode_ies(created->value) : std::nullopt;
+        const auto* f_teid =
+            inner.has_value()
+                ? pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(IeType::FTeid))
+                : nullptr;
+        const auto tunnel = f_teid != nullptr
+                                ? pfcp_core::decode_f_teid_allocated_ipv4(f_teid->value)
+                                : std::nullopt;
+        return tunnel.has_value() ? std::optional(tunnel->teid) : std::nullopt;
+    }
+    static Bytes with_teid(Bytes gtpu, std::uint32_t teid) {
+        for (std::size_t i = 0; i < 4; ++i) {
+            gtpu.at(4 + i) = static_cast<std::uint8_t>(teid >> (24 - 8 * i));
+        }
+        return gtpu;
+    }
     bool modify(const Bytes& ies) {
         return accepted(request(pfcp_core::MessageType::SessionModificationRequest, up_seid, ies));
     }
@@ -340,4 +368,50 @@ TEST_F(UpfIdleDatapath, APhoneThatDoesNotAnswerGetsNothingOld) {
     ASSERT_TRUE(active_at(kFirstGnb, 0x44));
     EXPECT_EQ(at(first_gnb, 0x44), "in time");
     EXPECT_EQ(at(first_gnb, 0x44, 300ms), "");
+}
+
+// ADR-0882, TS 23.502 4.9.1.3.3: the phone changes from the first gNB to the second while data
+// comes down to it.
+TEST_F(UpfIdleDatapath, AHandoverEndsTheOldTunnelAndForwardsWhatItStillGot) {
+    ASSERT_TRUE(active_at(kFirstGnb, 0x11));
+    to_phone("before");
+    const auto before = first_gnb.receive(1500ms);
+    ASSERT_TRUE(before.has_value());
+
+    // The first gNB has let the phone go and sends on what it still gets, unchanged.
+    const auto forwarding = forward_to(0x77, kSecondGnb);
+    ASSERT_TRUE(forwarding.has_value()) << "no tunnel for the packets to forward";
+    first_gnb.send(kUpf, 2152, with_teid(*before, *forwarding));
+    EXPECT_EQ(second_gnb.receive(1500ms), with_teid(*before, 0x77));
+
+    // The phone is there: the old tunnel ends with an End Marker, the new packets go to the new
+    // one.
+    ASSERT_TRUE(modify(smf::handover::build_switch_ies({0x22, kSecondGnb}, true)));
+    const auto end = first_gnb.receive(1500ms);
+    ASSERT_TRUE(end.has_value()) << "no End Marker on the old tunnel";
+    EXPECT_EQ(*end, (Bytes{0x30, 254, 0, 0, 0, 0, 0, 0x11}));
+    first_gnb.send(kUpf, 2152, with_teid(*end, *forwarding));
+    EXPECT_EQ(second_gnb.receive(1500ms), with_teid(*end, 0x77));
+    to_phone("after");
+    EXPECT_EQ(at(second_gnb, 0x22), "after");
+    EXPECT_FALSE(first_gnb.receive(100ms).has_value());
+
+    // The tunnel for forwarding goes, the session stays.
+    ASSERT_TRUE(modify(smf::handover::build_forwarding_removal_ies()));
+    first_gnb.send(kUpf, 2152, with_teid(*before, *forwarding));
+    EXPECT_FALSE(second_gnb.receive(300ms).has_value()) << "forwarded without a rule";
+    to_phone("still there");
+    EXPECT_EQ(at(second_gnb, 0x22), "still there");
+
+    // What was forwarded was counted once, when it first came from the data network.
+    const auto deleted = request(pfcp_core::MessageType::SessionDeletionRequest, up_seid, Bytes{});
+    ASSERT_TRUE(accepted(deleted));
+    const auto* report = pfcp_core::find_ie(
+        *deleted, static_cast<std::uint16_t>(IeType::UsageReportSessionDeletion));
+    ASSERT_NE(report, nullptr);
+    const auto fields = pfcp_core::decode_ies(report->value);
+    const auto* volume =
+        pfcp_core::find_ie(*fields, static_cast<std::uint16_t>(IeType::VolumeMeasurement));
+    ASSERT_NE(volume, nullptr);
+    EXPECT_EQ(volume->value, pfcp_core::encode_volume_measurement(sent_octets, 0, sent_octets));
 }

@@ -121,6 +121,20 @@ public:
     // Session Deletion: forgets the session and what it buffered.
     void remove(std::uint32_t session_teid);
 
+    // ADR-0882, Update FAR with an Outer Header Creation: the session's packets go to another gNB
+    // tunnel from here on. False when the session has no such downlink FAR. With `end_marker` (TS
+    // 29.244 8.2.31 SNDEM) next_end_marker gives the old tunnel once.
+    bool retarget(std::uint32_t session_teid,
+                  std::uint32_t far_id,
+                  std::uint32_t gnb_teid,
+                  Ipv4 gnb_ipv4,
+                  bool end_marker);
+    struct Tunnel {
+        std::uint32_t teid = 0;
+        Ipv4 ipv4{};
+    };
+    std::optional<Tunnel> next_end_marker();
+
     // Set once, before any session exists.
     void set_buffer_limits(const BufferLimits& limits);
     // The PDR and FAR IDs set_target's rule came with.
@@ -193,6 +207,7 @@ private:
     BufferLimits limits_;
     BufferStats stats_;
     std::unordered_set<std::uint32_t> with_waiting_; // sessions with packets in `waiting`
+    std::deque<Tunnel> end_markers_;
 };
 
 } // namespace upf::downlink

@@ -152,6 +152,7 @@
 #include "ee_relay.hpp"
 #include "epco.hpp"
 #include "event_subscription_store.hpp"
+#include "handover.hpp"
 #include "li_poi.hpp"
 #include "n2_sm_info.hpp"
 #include "n4u.hpp"
@@ -1121,11 +1122,13 @@ std::vector<FinalUsage> final_usages_from(const std::vector<pfcp_core::Ie>& ies,
 // UPF answered Request accepted. ADR-0837: `removed_usage` gets the Usage Reports of removed URRs,
 // also from a response that rejects part of the request. Blocking: never call it on PfcpPeer's
 // receive thread.
-bool send_n4_modification(smf::PfcpPeer& pfcp_peer,
-                          const json& ctx,
-                          const std::vector<std::uint8_t>& ies,
-                          const char* label,
-                          std::vector<FinalUsage>* removed_usage = nullptr) {
+bool send_n4_modification(
+    smf::PfcpPeer& pfcp_peer,
+    const json& ctx,
+    const std::vector<std::uint8_t>& ies,
+    const char* label,
+    std::vector<FinalUsage>* removed_usage = nullptr,
+    std::vector<std::pair<std::uint16_t, smf::ulcl::Tunnel>>* created = nullptr) {
     if (!ctx.contains("upSeid") || !ctx.contains("upfIp")) {
         spdlog::warn("smf: {}: no N4 session on record", label);
         return false;
@@ -1150,6 +1153,9 @@ bool send_n4_modification(smf::PfcpPeer& pfcp_peer,
         *removed_usage = final_usages_from(
             *decoded, pfcp_core::IeType::UsageReportSessionModification, header.seid);
     }
+    if (created != nullptr && decoded.has_value()) {
+        *created = created_tunnels(*decoded);
+    }
     const auto* cause_ie =
         decoded.has_value()
             ? pfcp_core::find_ie(*decoded, static_cast<std::uint16_t>(pfcp_core::IeType::Cause))
@@ -1157,6 +1163,118 @@ bool send_n4_modification(smf::PfcpPeer& pfcp_peer,
     const auto cause =
         cause_ie != nullptr ? pfcp_core::decode_cause(cause_ie->value) : std::nullopt;
     return cause.has_value() && *cause == pfcp_core::Cause::RequestAccepted;
+}
+
+// ADR-0882: the session's downlink goes to the gNB tunnel `gnb` from here on, after a path switch
+// or an N2 handover. The UPF has the rule already, so it is an Update FAR, with `end_marker`
+// for the gNB the UE has just left; a session without one gets it as in the establishment.
+std::optional<std::string> point_downlink_at(smf::PfcpPeer& pfcp_peer,
+                                             smf::SmContextStore& store,
+                                             const std::string& sm_context_ref,
+                                             const smf::handover::Tunnel& gnb,
+                                             const char* label,
+                                             bool end_marker) {
+    const auto ctx = store.get(sm_context_ref);
+    if (!ctx.has_value() || !ctx->contains("upSeid") || !ctx->contains("upfIp")) {
+        return "no N4 session on record for this SM context";
+    }
+    const auto match = downlink_match_from(*ctx);
+    std::optional<smf::ulcl::Tunnel> upf_n4u;
+    if (ctx->value(smf::handover::kDownlinkInstalledKey, false) && match.session_qer_installed &&
+        match.sdf_ies.empty() && !match.needs_n4u) {
+        if (!send_n4_modification(
+                pfcp_peer, *ctx, smf::handover::build_switch_ies(gnb, end_marker), label)) {
+            return "the UPF did not accept the new gNB tunnel of the downlink FAR";
+        }
+        spdlog::info("smf: {}: downlink of smContextRef {} now goes to TEID {:#x}",
+                     label,
+                     sm_context_ref,
+                     gnb.teid);
+    } else {
+        if (auto error = install_downlink_far(pfcp_peer,
+                                              ctx->at("upSeid").get<std::uint64_t>(),
+                                              ctx->at("upfIp").get<std::string>(),
+                                              gnb.teid,
+                                              gnb.ipv4,
+                                              label,
+                                              match.ue,
+                                              match.qfi,
+                                              match.session_qer_installed,
+                                              match.sdf_ies,
+                                              match.needs_n4u ? &upf_n4u : nullptr)) {
+            return error;
+        }
+        if (!match.session_qer_installed || !match.sdf_ies.empty()) {
+            record_session_qer_installed(store, sm_context_ref);
+        }
+    }
+    if (upf_n4u.has_value()) {
+        start_router_advertisements(store, sm_context_ref, *upf_n4u);
+    }
+    // ADR-0660: the downlink FAR forwards again; the user plane is active.
+    if (auto now = store.get(sm_context_ref); now.has_value()) {
+        (*now)[smf::handover::kDownlinkInstalledKey] = true;
+        if (now->contains(smf::dl_paging::kUpCnxStateKey)) {
+            (*now)[smf::dl_paging::kUpCnxStateKey] = sbi_gen::UpCnxState::ACTIVATED;
+            (*now)[smf::dl_paging::kPagingPendingKey] = false;
+        }
+        store.update(sm_context_ref, *now);
+    }
+    return std::nullopt;
+}
+
+// ADR-0882: the end of the forwarding tunnel number `number`, unless a later handover has its own.
+void release_forwarding_tunnel(smf::PfcpPeer& pfcp_peer,
+                               smf::SmContextStore& store,
+                               const std::string& sm_context_ref,
+                               std::uint64_t number) {
+    const auto ctx = store.get(sm_context_ref);
+    if (!ctx.has_value() || ctx->value(smf::handover::kForwardingKey, std::uint64_t{0}) != number) {
+        return;
+    }
+    if (!send_n4_modification(pfcp_peer,
+                              *ctx,
+                              smf::handover::build_forwarding_removal_ies(),
+                              "Session Modification (handover, forwarding ends)")) {
+        spdlog::warn("smf: smContextRef {}: the UPF did not remove its forwarding tunnel",
+                     sm_context_ref);
+    }
+}
+
+// PATH SWITCH REQUEST ACKNOWLEDGE TRANSFER (TS 38.413 9.3.4.9) with the UPF's N3 tunnel; without
+// one on record it has none, which is allowed.
+std::vector<std::uint8_t> path_switch_acknowledge_from(const json& ctx) {
+    PathSwitchRequestAcknowledgeTransfer_t transfer{};
+    const auto ul_ipv4 = ctx.value("ulIpv4", std::vector<std::uint8_t>{});
+    if (ctx.contains("ulTeid") && ul_ipv4.size() == 4) {
+        const auto ul_teid = ctx.at("ulTeid").get<std::uint32_t>();
+        auto* tunnel = static_cast<GTPTunnel_t*>(std::calloc(1, sizeof(GTPTunnel_t)));
+        tunnel->gTP_TEID.buf = static_cast<std::uint8_t*>(std::malloc(4));
+        tunnel->gTP_TEID.size = 4;
+        for (int i = 0; i < 4; ++i) {
+            tunnel->gTP_TEID.buf[i] = static_cast<std::uint8_t>(ul_teid >> (24 - 8 * i));
+        }
+        tunnel->transportLayerAddress.buf = static_cast<std::uint8_t*>(std::malloc(4));
+        std::memcpy(tunnel->transportLayerAddress.buf, ul_ipv4.data(), 4);
+        tunnel->transportLayerAddress.size = 4;
+        transfer.uL_NGU_UP_TNLInformation = static_cast<UPTransportLayerInformation_t*>(
+            std::calloc(1, sizeof(UPTransportLayerInformation_t)));
+        transfer.uL_NGU_UP_TNLInformation->present = UPTransportLayerInformation_PR_gTPTunnel;
+        transfer.uL_NGU_UP_TNLInformation->choice.gTPTunnel = tunnel;
+    }
+    auto bytes = ngap_per_encode(&asn_DEF_PathSwitchRequestAcknowledgeTransfer, &transfer);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PathSwitchRequestAcknowledgeTransfer, &transfer);
+    return bytes;
+}
+
+// ADR-0660: "Buffering on" for a session whose user plane has no gNB any more.
+bool deactivate_user_plane(smf::PfcpPeer& pfcp_peer, json& ctx, const char* label) {
+    if (!send_n4_modification(pfcp_peer, ctx, smf::dl_paging::build_buffering_on_ies(), label)) {
+        return false;
+    }
+    ctx[smf::dl_paging::kUpCnxStateKey] = sbi_gen::UpCnxState::DEACTIVATED;
+    ctx[smf::dl_paging::kPagingPendingKey] = false;
+    return true;
 }
 
 PDUSessionType_t ngap_pdu_session_type(const json& ctx) {
@@ -4838,6 +4956,13 @@ int main() {
             ue_ip_pool.reserve_ipv6(dnn, *prefix);
         }
     }
+    // ADR-0882: handovers.
+    const auto parsed_handover = smf::handover::parse_settings(config);
+    if (!parsed_handover.has_value()) {
+        nf_config::fatal("smf: " + parsed_handover.error());
+    }
+    const auto handover_settings = *parsed_handover;
+    smf::handover::Later later;
     // ADR-0881: the SMF is the IPv6 router of its sessions, over N4-u.
     std::unique_ptr<smf::n4u::Endpoint> n4u;
     if (!config.value("ue_ipv6_prefix_pools", std::map<std::string, std::string>{}).empty()) {
@@ -6630,8 +6755,13 @@ int main() {
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/sm-contexts/{smContextRef}/modify",
-        [&sm_contexts, &update_counter, &pfcp_peer, &li_poi, &release_deps](
-            const sbi_core::http2::Request& req) {
+        [&sm_contexts,
+         &update_counter,
+         &pfcp_peer,
+         &li_poi,
+         &release_deps,
+         &handover_settings,
+         &later](const sbi_core::http2::Request& req) {
             // Real, both-real-shapes content negotiation (TS29502_Nsmf_PDUSession.yaml's own
             // UpdateSmContext requestBody: application/json "message without binary body part" OR
             // multipart/related "message with binary body part(s)") -- unlike CreateSMContext,
@@ -6795,10 +6925,8 @@ int main() {
             if (body->upCnxState.has_value() &&
                 body->upCnxState->value == sbi_gen::UpCnxState::DEACTIVATED) {
                 auto ctx = *stored_ctx;
-                if (!send_n4_modification(pfcp_peer,
-                                          ctx,
-                                          smf::dl_paging::build_buffering_on_ies(),
-                                          "Session Modification (AN release, buffering on)")) {
+                if (!deactivate_user_plane(
+                        pfcp_peer, ctx, "Session Modification (AN release, buffering on)")) {
                     return sbi_core::http2::problem_response(
                         500,
                         "Internal Server Error",
@@ -6806,8 +6934,6 @@ int main() {
                         "downlink buffering on",
                         "SYSTEM_FAILURE");
                 }
-                ctx[smf::dl_paging::kUpCnxStateKey] = sbi_gen::UpCnxState::DEACTIVATED;
-                ctx[smf::dl_paging::kPagingPendingKey] = false;
                 sm_contexts.update(sm_context_ref, ctx);
                 sbi_gen::SmContextUpdatedData updated{};
                 updated.upCnxState = sbi_gen::UpCnxState{};
@@ -6870,304 +6996,173 @@ int main() {
                 return resp;
             }
 
-            // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #101, ADR-0092): real
-            // PATH_SWITCH_REQ handling -- the one N2SmInfoType this project closes real, live
-            // datapath behavior for (see this handler's own real, disclosed scope in the file
-            // header: the other 20 real N2SmInfoType values remain a real, open gap).
-            // Gap-closure (ADR-0249): HANDOVER_REQUIRED -- the N2-handover PREPARATION step
-            // (TS 23.502 §4.9.1.3, step 3). AMF relays the source gNB's Handover Required to SMF,
-            // and SMF answers with the N2 SM info the TARGET gNB needs to set the session up:
-            // a real PDUSessionResourceSetupRequestTransfer carrying UPF's own REAL N3 uplink
-            // F-TEID. This is what removes nfs/amf's long-disclosed placeholder
-            // (TEID=0 / 0.0.0.0) -- AMF was fabricating that tunnel precisely because it had
-            // never asked SMF for the real one. The F-TEID here is not new state: it is the same
-            // ulTeid/ulIpv4 UPF allocated at Session Establishment and SMF has persisted since
-            // ADR-0092.
+            // The answer to an UpdateSMContext that carries N2 SM information.
+            const auto n2_answer = [](const std::string& type,
+                                      const std::vector<std::uint8_t>& transfer,
+                                      const std::optional<std::string>& ho_state = std::nullopt) {
+                sbi_gen::SmContextUpdatedData data{};
+                data.n2SmInfoType = sbi_gen::N2SmInfoType{};
+                data.n2SmInfoType->value = type;
+                sbi_gen::RefToBinaryData ref{};
+                ref.contentId = "n2SmInfo";
+                data.n2SmInfo = ref;
+                if (ho_state.has_value()) {
+                    data.hoState = sbi_gen::HoState{};
+                    data.hoState->value = *ho_state;
+                }
+                sbi_core::multipart::Part json_part;
+                json_part.content_type = "application/json";
+                json_part.body = json(data).dump();
+                sbi_core::multipart::Part bin_part;
+                bin_part.content_type = "application/vnd.3gpp.ngap";
+                bin_part.content_id = "n2SmInfo";
+                bin_part.body.assign(transfer.begin(), transfer.end());
+                const auto encoded = sbi_core::multipart::encode({json_part, bin_part});
+                sbi_core::http2::Response resp;
+                resp.status = 200;
+                resp.headers.emplace("content-type", encoded.content_type_header);
+                resp.body = encoded.body;
+                return resp;
+            };
+
+            // ADR-0249, ADR-0882: TS 23.502 4.9.1.3.2 steps 4 to 7, N2 handover preparation. The
+            // target gNB gets the session as it is now: the UPF's N3 tunnel, every QoS flow and
+            // the Session-AMBR. The source gNB's Handover Required Transfer, when the AMF sends it,
+            // says whether it has a direct path to the target.
             if (body->n2SmInfoType.has_value() &&
                 body->n2SmInfoType->value == sbi_gen::N2SmInfoType::HANDOVER_REQUIRED) {
-                if (!stored_ctx->contains("ulTeid") || !stored_ctx->contains("ulIpv4")) {
-                    return sbi_core::http2::problem_response(
-                        500,
-                        "Internal Server Error",
-                        "No real UPF N3 uplink F-TEID on record for this SM context -- cannot "
-                        "build a real PDUSessionResourceSetupRequestTransfer for handover",
-                        "SYSTEM_FAILURE");
-                }
-                const auto ul_teid = stored_ctx->at("ulTeid").get<std::uint32_t>();
-                const auto ul_ipv4 = stored_ctx->at("ulIpv4").get<std::vector<std::uint8_t>>();
-                if (ul_ipv4.size() != 4) {
-                    return sbi_core::http2::problem_response(
-                        500,
-                        "Internal Server Error",
-                        "Stored UPF N3 address is not a real 4-octet IPv4 address",
-                        "SYSTEM_FAILURE");
-                }
-
-                // ADR-0642: the shared TS 38.413 9.3.4.1 builder, with the QoS flow stored at
-                // establishment (before this ADR this branch hard-coded QFI 1 / 5QI 9, which did
-                // not match the NAS Accept whenever the 5QI was not 1) and the Session-AMBR the
-                // UE was given. A context from before ADR-0642 has no "qosFlow"; it keeps the
-                // old QFI 1 / 5QI 9 defaults.
-                smf::n2::SetupRequestTransferInput n2_in;
-                n2_in.ul_teid = ul_teid;
-                n2_in.pdu_session_type = ngap_pdu_session_type(*stored_ctx);
-                std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
-                if (const auto it = stored_ctx->find("qosFlow");
-                    it != stored_ctx->end() && it->is_object()) {
-                    n2_in.flow.qfi = it->value("qfi", std::uint8_t{1});
-                    n2_in.flow.five_qi = it->value("fiveQi", 9L);
-                    n2_in.flow.arp_priority_level = it->value("arpPriorityLevel", 8L);
-                    n2_in.flow.arp_may_trigger_pre_emption = it->value("arpMayPreempt", false);
-                    n2_in.flow.arp_pre_emptable = it->value("arpPreemptable", false);
-                    if (it->contains("ambrUlBps") && it->contains("ambrDlBps")) {
-                        n2_in.ambr_ul_bps = it->at("ambrUlBps").get<std::uint64_t>();
-                        n2_in.ambr_dl_bps = it->at("ambrDlBps").get<std::uint64_t>();
+                std::optional<bool> direct_path;
+                if (has_n2_sm_info_bytes) {
+                    direct_path = smf::handover::direct_path_available(n2_sm_info_bytes);
+                    if (!direct_path.has_value()) {
+                        return n2_sm_info_not_decodable("HandoverRequiredTransfer");
                     }
                 }
-                const auto setup_bytes = smf::n2::encode_setup_request_transfer(n2_in);
+                const auto setup_bytes = setup_request_transfer_from(*stored_ctx);
                 if (setup_bytes.empty()) {
                     return sbi_core::http2::problem_response(
                         500,
                         "Internal Server Error",
-                        "Failed to PER-encode a real PDUSessionResourceSetupRequestTransfer",
+                        "No UPF N3 F-TEID on record for this SM context -- cannot build the "
+                        "PDUSessionResourceSetupRequestTransfer for the handover",
                         "SYSTEM_FAILURE");
                 }
-                spdlog::info(
-                    "smf: HANDOVER_REQUIRED answered with a real PDUSessionResourceSetupRequest"
-                    "Transfer (real UPF N3 uplink TEID={:#x}) -- no placeholder tunnel",
-                    ul_teid);
-
-                sbi_gen::SmContextUpdatedData resp_data{};
-                resp_data.n2SmInfoType = sbi_gen::N2SmInfoType{};
-                resp_data.n2SmInfoType->value = sbi_gen::N2SmInfoType::PDU_RES_SETUP_REQ;
-                sbi_gen::RefToBinaryData n2_info_ref{};
-                n2_info_ref.contentId = "n2SmInfo";
-                resp_data.n2SmInfo = n2_info_ref;
-
-                sbi_core::multipart::Part json_part;
-                json_part.content_type = "application/json";
-                json_part.body = json(resp_data).dump();
-                sbi_core::multipart::Part bin_part;
-                bin_part.content_type = "application/vnd.3gpp.ngap";
-                bin_part.content_id = "n2SmInfo";
-                bin_part.body.assign(setup_bytes.begin(), setup_bytes.end());
-                const auto encoded = sbi_core::multipart::encode({json_part, bin_part});
-
-                sbi_core::http2::Response resp;
-                resp.status = 200;
-                resp.headers.emplace("content-type", encoded.content_type_header);
-                resp.body = encoded.body;
-                return resp;
+                auto ctx = *stored_ctx;
+                ctx[smf::handover::kStateKey] = sbi_gen::HoState::PREPARING;
+                ctx[smf::handover::kDirectPathKey] = direct_path.value_or(false);
+                ctx.erase(smf::handover::kTargetKey);
+                sm_contexts.update(sm_context_ref, ctx);
+                spdlog::info("smf: smContextRef {}: handover prepared, {} path between the gNBs",
+                             sm_context_ref,
+                             direct_path.value_or(false) ? "direct" : "no direct");
+                return n2_answer(sbi_gen::N2SmInfoType::PDU_RES_SETUP_REQ,
+                                 setup_bytes,
+                                 sbi_gen::HoState::PREPARING);
             }
 
-            // Gap-closure (ADR-0248): the same real downlink-path switch is driven by TWO real
-            // N2SmInfoType values, not one. PATH_SWITCH_REQ is Xn-based mobility (TS 23.502
-            // §4.9.1.2); HANDOVER_REQ_ACK is the N2-based handover's own Handover Resource
-            // Allocation step (§4.9.1.3), where the TARGET gNB's accepted downlink tunnel comes
-            // back to SMF. Both transfers carry the same real `dL-NGU-UP-TNLInformation` field
-            // (confirmed by reading both generated ASN.1 structs, not assumed from the names), so
-            // the real UPF consequence -- repoint the downlink FAR at the new gNB -- is
-            // identical. Only the decode type and the N2 response type differ.
-            const bool is_path_switch =
-                body->n2SmInfoType.has_value() &&
-                body->n2SmInfoType->value == sbi_gen::N2SmInfoType::PATH_SWITCH_REQ;
-            const bool is_ho_req_ack =
-                body->n2SmInfoType.has_value() &&
-                body->n2SmInfoType->value == sbi_gen::N2SmInfoType::HANDOVER_REQ_ACK;
-            if ((is_path_switch || is_ho_req_ack) && has_n2_sm_info_bytes) {
-                std::array<std::uint8_t, 4> gnb_ipv4{};
-                std::uint32_t gnb_teid = 0;
-                {
-                    // Decode whichever real transfer this N2SmInfoType actually declares, pull the
-                    // DL GTP-U tunnel out of it, and free it before going anywhere near the
-                    // network -- the two types have different ASN.1 descriptors, so the free must
-                    // be paired with the matching one.
-                    const UPTransportLayerInformation_t* dl_tnl = nullptr;
-                    PathSwitchRequestTransfer_t* ps_transfer = nullptr;
-                    HandoverRequestAcknowledgeTransfer_t* ho_transfer = nullptr;
-                    if (is_path_switch) {
-                        ps_transfer = static_cast<PathSwitchRequestTransfer_t*>(
-                            ngap_per_decode(&asn_DEF_PathSwitchRequestTransfer, n2_sm_info_bytes));
-                        if (ps_transfer != nullptr) {
-                            dl_tnl = ps_transfer->dL_NGU_UP_TNLInformation;
-                        }
-                    } else {
-                        ho_transfer =
-                            static_cast<HandoverRequestAcknowledgeTransfer_t*>(ngap_per_decode(
-                                &asn_DEF_HandoverRequestAcknowledgeTransfer, n2_sm_info_bytes));
-                        if (ho_transfer != nullptr) {
-                            dl_tnl = ho_transfer->dL_NGU_UP_TNLInformation;
-                        }
-                    }
-                    const char* type_name = is_path_switch ? "PathSwitchRequestTransfer"
-                                                           : "HandoverRequestAcknowledgeTransfer";
-                    auto free_transfer = [&]() {
-                        if (ps_transfer != nullptr) {
-                            ASN_STRUCT_FREE(asn_DEF_PathSwitchRequestTransfer, ps_transfer);
-                        }
-                        if (ho_transfer != nullptr) {
-                            ASN_STRUCT_FREE(asn_DEF_HandoverRequestAcknowledgeTransfer,
-                                            ho_transfer);
-                        }
-                    };
-                    if (dl_tnl == nullptr) {
-                        free_transfer();
-                        return n2_sm_info_not_decodable(type_name);
-                    }
-                    // ADR-0259: the same read_gtp_tunnel the new N2SmInfoType branches use.
-                    const auto endpoint = read_gtp_tunnel(dl_tnl);
-                    if (!endpoint.has_value()) {
-                        free_transfer();
-                        return sbi_core::http2::problem_response(
-                            400,
-                            "Bad Request",
-                            std::string(type_name) +
-                                " has no real IPv4 GTP-U dL-NGU-UP-TNLInformation",
-                            "UNSPECIFIED_MSG_FAILURE");
-                    }
-                    gnb_ipv4 = endpoint->ipv4;
-                    gnb_teid = endpoint->teid;
-                    free_transfer();
+            // ADR-0248, ADR-0882: the same, steps 10 and 11. The target gNB's tunnel is kept, and
+            // the downlink stays where it is until the UE has arrived (hoState COMPLETED). The
+            // source gNB is told where to send what still reaches it.
+            if (body->n2SmInfoType.has_value() && has_n2_sm_info_bytes &&
+                body->n2SmInfoType->value == sbi_gen::N2SmInfoType::HANDOVER_REQ_ACK) {
+                const auto answer = smf::handover::decode_request_acknowledge(n2_sm_info_bytes);
+                if (!answer.has_value()) {
+                    spdlog::warn("smf: HandoverRequestAcknowledgeTransfer for smContextRef {}: {}",
+                                 sm_context_ref,
+                                 answer.error());
+                    return n2_sm_info_not_decodable("HandoverRequestAcknowledgeTransfer");
                 }
-
-                if (!stored_ctx->contains("upSeid") || !stored_ctx->contains("upfIp")) {
+                auto ctx = *stored_ctx;
+                auto forwarding = answer->forwarding;
+                if (forwarding.has_value() && !ctx.value(smf::handover::kDirectPathKey, false)) {
+                    std::vector<std::pair<std::uint16_t, smf::ulcl::Tunnel>> created;
+                    const bool made =
+                        handover_settings.indirect_forwarding &&
+                        send_n4_modification(pfcp_peer,
+                                             ctx,
+                                             smf::handover::build_forwarding_ies(*forwarding),
+                                             "Session Modification (handover, forwarding)",
+                                             nullptr,
+                                             &created);
+                    forwarding.reset();
+                    for (const auto& [pdr_id, tunnel] : created) {
+                        if (made && pdr_id == smf::handover::kForwardingPdrId) {
+                            forwarding = tunnel;
+                        }
+                    }
+                    if (forwarding.has_value()) {
+                        ctx[smf::handover::kForwardingKey] =
+                            ctx.value(smf::handover::kForwardingKey, std::uint64_t{0}) + 1;
+                        ctx[smf::handover::kForwardsKey] = true;
+                    } else if (handover_settings.indirect_forwarding) {
+                        spdlog::warn("smf: smContextRef {}: no forwarding tunnel at the UPF; the "
+                                     "handover goes on without",
+                                     sm_context_ref);
+                    }
+                }
+                const auto command =
+                    smf::handover::encode_command(forwarding, answer->forwarded_qfis);
+                if (command.empty()) {
                     return sbi_core::http2::problem_response(
                         500,
                         "Internal Server Error",
-                        "No real N4 session on record for this SM context (established before "
-                        "UPF was reachable) -- cannot address a real PFCP Session Modification",
+                        "Failed to PER-encode a HandoverCommandTransfer",
                         "SYSTEM_FAILURE");
                 }
-                const std::uint64_t up_seid = stored_ctx->at("upSeid").get<std::uint64_t>();
-                const std::string upf_ip = stored_ctx->at("upfIp").get<std::string>();
+                ctx[smf::handover::kStateKey] = sbi_gen::HoState::PREPARED;
+                ctx[smf::handover::kTargetKey] = smf::handover::to_json(answer->downlink);
+                sm_contexts.update(sm_context_ref, ctx);
+                spdlog::info("smf: smContextRef {}: the target gNB took the session, {}",
+                             sm_context_ref,
+                             !forwarding.has_value() ? "without forwarding"
+                             : ctx.value(smf::handover::kDirectPathKey, false)
+                                 ? "with direct forwarding"
+                                 : "with forwarding through the UPF");
+                return n2_answer(
+                    sbi_gen::N2SmInfoType::HANDOVER_CMD, command, sbi_gen::HoState::PREPARED);
+            }
 
-                // ADR-0259: the real PFCP Session Modification that repoints the downlink FAR
-                // now lives in install_downlink_far -- identical behaviour, one implementation
-                // shared with the N2SmInfoType values added below, rather than five copies.
-                const auto dl_match = downlink_match_from(*stored_ctx);
-                std::optional<smf::ulcl::Tunnel> upf_n4u;
-                const auto dl_far_error =
-                    install_downlink_far(pfcp_peer,
-                                         up_seid,
-                                         upf_ip,
-                                         gnb_teid,
-                                         gnb_ipv4,
-                                         is_path_switch ? "PATH_SWITCH_REQ" : "HANDOVER_REQ_ACK",
-                                         dl_match.ue,
-                                         dl_match.qfi,
-                                         dl_match.session_qer_installed,
-                                         dl_match.sdf_ies,
-                                         dl_match.needs_n4u ? &upf_n4u : nullptr);
-                if (dl_far_error.has_value()) {
+            // ADR-0092, TS 23.502 4.9.1.2.2 steps 2 to 6: the UE is at the target gNB already
+            // (handover over Xn), so its tunnel is the downlink's at once.
+            if (body->n2SmInfoType.has_value() && has_n2_sm_info_bytes &&
+                body->n2SmInfoType->value == sbi_gen::N2SmInfoType::PATH_SWITCH_REQ) {
+                auto* request = static_cast<PathSwitchRequestTransfer_t*>(
+                    ngap_per_decode(&asn_DEF_PathSwitchRequestTransfer, n2_sm_info_bytes));
+                if (request == nullptr) {
+                    return n2_sm_info_not_decodable("PathSwitchRequestTransfer");
+                }
+                const auto gnb = read_gtp_tunnel(request->dL_NGU_UP_TNLInformation);
+                ASN_STRUCT_FREE(asn_DEF_PathSwitchRequestTransfer, request);
+                if (!gnb.has_value()) {
                     return sbi_core::http2::problem_response(
-                        500, "Internal Server Error", *dl_far_error, "SYSTEM_FAILURE");
+                        400,
+                        "Bad Request",
+                        "PathSwitchRequestTransfer has no IPv4 GTP-U dL-NGU-UP-TNLInformation",
+                        "UNSPECIFIED_MSG_FAILURE");
                 }
-                if (!dl_match.session_qer_installed || !dl_match.sdf_ies.empty()) {
-                    record_session_qer_installed(sm_contexts, sm_context_ref);
+                if (const auto error = point_downlink_at(pfcp_peer,
+                                                         sm_contexts,
+                                                         sm_context_ref,
+                                                         {gnb->teid, gnb->ipv4},
+                                                         "Session Modification (path switch)",
+                                                         /*end_marker=*/true)) {
+                    return sbi_core::http2::problem_response(
+                        500, "Internal Server Error", *error, "SYSTEM_FAILURE");
                 }
-                if (upf_n4u.has_value()) {
-                    start_router_advertisements(sm_contexts, sm_context_ref, *upf_n4u);
-                }
-
-                // Real PathSwitchRequestAcknowledgeTransfer (§9.3.4.9): uL-NGU-UP-TNLInformation
-                // is UPF's own real, previously-allocated N3 receive F-TEID (persisted at Session
-                // Establishment, ADR-0092) -- not the all-OPTIONAL-fields-empty placeholder
-                // ADR-0090 disclosed as this project's own real, previously-open gap.
-                PathSwitchRequestAcknowledgeTransfer_t ack_transfer{};
-                if (is_path_switch && stored_ctx->contains("ulTeid") &&
-                    stored_ctx->contains("ulIpv4")) {
-                    auto* ul_gtp_tunnel =
-                        static_cast<GTPTunnel_t*>(std::calloc(1, sizeof(GTPTunnel_t)));
-                    const auto ul_teid = stored_ctx->at("ulTeid").get<std::uint32_t>();
-                    const auto ul_ipv4 = stored_ctx->at("ulIpv4").get<std::vector<std::uint8_t>>();
-                    const std::uint8_t teid_bytes[4] = {
-                        static_cast<std::uint8_t>((ul_teid >> 24) & 0xFF),
-                        static_cast<std::uint8_t>((ul_teid >> 16) & 0xFF),
-                        static_cast<std::uint8_t>((ul_teid >> 8) & 0xFF),
-                        static_cast<std::uint8_t>(ul_teid & 0xFF)};
-                    ul_gtp_tunnel->gTP_TEID.buf = static_cast<std::uint8_t*>(std::malloc(4));
-                    std::memcpy(ul_gtp_tunnel->gTP_TEID.buf, teid_bytes, 4);
-                    ul_gtp_tunnel->gTP_TEID.size = 4;
-                    ul_gtp_tunnel->transportLayerAddress.buf =
-                        static_cast<std::uint8_t*>(std::malloc(4));
-                    std::memcpy(ul_gtp_tunnel->transportLayerAddress.buf, ul_ipv4.data(), 4);
-                    ul_gtp_tunnel->transportLayerAddress.size = 4;
-                    ul_gtp_tunnel->transportLayerAddress.bits_unused = 0;
-                    ack_transfer.uL_NGU_UP_TNLInformation =
-                        static_cast<UPTransportLayerInformation_t*>(
-                            std::calloc(1, sizeof(UPTransportLayerInformation_t)));
-                    ack_transfer.uL_NGU_UP_TNLInformation->present =
-                        UPTransportLayerInformation_PR_gTPTunnel;
-                    ack_transfer.uL_NGU_UP_TNLInformation->choice.gTPTunnel = ul_gtp_tunnel;
-                } else if (is_path_switch) {
-                    spdlog::warn(
-                        "smf: no real UPF N3 uplink F-TEID on record for UP F-SEID={:#x} -- "
-                        "PathSwitchRequestAcknowledgeTransfer sent with uL-NGU-UP-TNLInformation "
-                        "absent (a real, disclosed gap in this specific session's own Establishment"
-                        " history, not new scope)",
-                        up_seid);
-                }
-
-                // ADR-0248: the two N2SmInfoTypes answer with DIFFERENT real transfers. Xn-based
-                // PATH_SWITCH_REQ is acknowledged with PathSwitchRequestAcknowledgeTransfer
-                // (§9.3.4.10); N2-based HANDOVER_REQ_ACK is answered with HandoverCommandTransfer
-                // (§9.3.4.2), which AMF relays to the SOURCE gNB as the Handover Command. Real,
-                // disclosed scope: every field of HandoverCommandTransfer is OPTIONAL in the real
-                // ASN.1, and this project sets none of them -- specifically NO
-                // dLForwardingUP_TNLInformation, because indirect data forwarding (a real
-                // TS 23.502 §4.9.1.3 option requiring a second forwarding UPF tunnel) is NOT
-                // implemented here. An empty HandoverCommandTransfer is spec-legal and means
-                // exactly "handover accepted, no data forwarding" -- it is not a placeholder
-                // standing in for a value we failed to compute.
-                std::vector<std::uint8_t> ack_bytes;
-                if (is_path_switch) {
-                    ack_bytes = ngap_per_encode(&asn_DEF_PathSwitchRequestAcknowledgeTransfer,
-                                                &ack_transfer);
-                    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PathSwitchRequestAcknowledgeTransfer,
-                                                  &ack_transfer);
-                } else {
-                    HandoverCommandTransfer_t ho_cmd{};
-                    ack_bytes = ngap_per_encode(&asn_DEF_HandoverCommandTransfer, &ho_cmd);
-                    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_HandoverCommandTransfer, &ho_cmd);
-                }
-                if (ack_bytes.empty()) {
+                const auto acknowledge = path_switch_acknowledge_from(*stored_ctx);
+                if (acknowledge.empty()) {
                     return sbi_core::http2::problem_response(
                         500,
                         "Internal Server Error",
-                        std::string("Failed to PER-encode a real ") +
-                            (is_path_switch ? "PathSwitchRequestAcknowledgeTransfer"
-                                            : "HandoverCommandTransfer"),
+                        "Failed to PER-encode a PathSwitchRequestAcknowledgeTransfer",
                         "SYSTEM_FAILURE");
                 }
-
-                sbi_gen::SmContextUpdatedData resp_data{};
-                resp_data.n2SmInfoType = sbi_gen::N2SmInfoType{};
-                resp_data.n2SmInfoType->value = is_path_switch
-                                                    ? sbi_gen::N2SmInfoType::PATH_SWITCH_REQ_ACK
-                                                    : sbi_gen::N2SmInfoType::HANDOVER_CMD;
-                sbi_gen::RefToBinaryData n2_info_ref{};
-                n2_info_ref.contentId = "n2SmInfo";
-                resp_data.n2SmInfo = n2_info_ref;
-
-                sbi_core::multipart::Part json_part;
-                json_part.content_type = "application/json";
-                json_part.body = json(resp_data).dump();
-                sbi_core::multipart::Part bin_part;
-                bin_part.content_type = "application/vnd.3gpp.ngap";
-                bin_part.content_id = "n2SmInfo";
-                bin_part.body.assign(ack_bytes.begin(), ack_bytes.end());
-                const auto encoded = sbi_core::multipart::encode({json_part, bin_part});
-
                 // ADR-0463: TS 33.128 6.2.3.2.3 -- the Xn handover (path switch) modifies the
                 // session and the SMF answers UpdateSMContext.
-                if (is_path_switch && li_poi && stored_ctx->contains("li")) {
+                if (li_poi && stored_ctx->contains("li")) {
                     li_poi->report_modification(smf::li_session_from_context(*stored_ctx));
                 }
-                sbi_core::http2::Response resp;
-                resp.status = 200;
-                resp.headers.emplace("content-type", encoded.content_type_header);
-                resp.body = encoded.body;
-                return resp;
+                return n2_answer(sbi_gen::N2SmInfoType::PATH_SWITCH_REQ_ACK, acknowledge);
             }
 
             // ADR-0259: three more real N2SmInfoType values. All three hand SMF a new NG-RAN
@@ -7316,37 +7311,17 @@ int main() {
                             "Modification",
                             "SYSTEM_FAILURE");
                     }
-                    const auto dl_match = downlink_match_from(*stored_ctx);
-                    std::optional<smf::ulcl::Tunnel> upf_n4u;
-                    const auto error = install_downlink_far(
+                    const auto error = point_downlink_at(
                         pfcp_peer,
-                        stored_ctx->at("upSeid").get<std::uint64_t>(),
-                        stored_ctx->at("upfIp").get<std::string>(),
-                        dl_endpoint->teid,
-                        dl_endpoint->ipv4,
+                        sm_contexts,
+                        sm_context_ref,
+                        {dl_endpoint->teid, dl_endpoint->ipv4},
                         is_setup_rsp ? "PDU_RES_SETUP_RSP"
                                      : (is_mod_rsp ? "PDU_RES_MOD_RSP" : "PDU_RES_MOD_IND"),
-                        dl_match.ue,
-                        dl_match.qfi,
-                        dl_match.session_qer_installed,
-                        dl_match.sdf_ies,
-                        dl_match.needs_n4u ? &upf_n4u : nullptr);
+                        /*end_marker=*/false);
                     if (error.has_value()) {
                         return sbi_core::http2::problem_response(
                             500, "Internal Server Error", *error, "SYSTEM_FAILURE");
-                    }
-                    if (!dl_match.session_qer_installed || !dl_match.sdf_ies.empty()) {
-                        record_session_qer_installed(sm_contexts, sm_context_ref);
-                    }
-                    if (upf_n4u.has_value()) {
-                        start_router_advertisements(sm_contexts, sm_context_ref, *upf_n4u);
-                    }
-                    // ADR-0660: the downlink FAR forwards again; the user plane is active.
-                    if (auto ctx = sm_contexts.get(sm_context_ref);
-                        ctx.has_value() && ctx->contains(smf::dl_paging::kUpCnxStateKey)) {
-                        (*ctx)[smf::dl_paging::kUpCnxStateKey] = sbi_gen::UpCnxState::ACTIVATED;
-                        (*ctx)[smf::dl_paging::kPagingPendingKey] = false;
-                        sm_contexts.update(sm_context_ref, *ctx);
                     }
                 } else {
                     spdlog::info("smf: {} carried no downlink endpoint -- acknowledged with no "
@@ -7457,64 +7432,69 @@ int main() {
                 return resp;
             }
 
-            // ADR-0261: handover cancellation reaches SMF as hoState=CANCELLED, a real field
-            // of SmContextUpdateData -- not an N2SmInfoType, which is why it is checked before the
-            // N2 dispatch below rather than inside it.
-            //
-            // Real, disclosed, and the reason matters: there is nothing in UPF to release here.
-            // ADR-0249's HANDOVER_REQUIRED answer allocates NO new UPF resource -- it returns the
-            // SAME N3 uplink F-TEID allocated at session establishment -- so the target-side
-            // reservation a production SMF would tear down at this point does not exist in this
-            // build. SMF therefore records the cancellation truthfully and answers, rather than
-            // performing a PFCP modification that would have nothing to undo.
-            if (body->hoState.has_value() && body->hoState->value == sbi_gen::HoState::CANCELLED) {
-                auto cancelled_ctx = *stored_ctx;
-                cancelled_ctx["hoState"] = sbi_gen::HoState::CANCELLED;
-                sm_contexts.update(sm_context_ref, cancelled_ctx);
-                spdlog::info("smf: handover CANCELLED for smContextRef {} -- recorded; no UPF "
-                             "resource was reserved for the target, so none is released",
-                             sm_context_ref);
+            // ADR-0261, ADR-0271, ADR-0882: the end of an N2 handover, told in `hoState`. COMPLETED
+            // (TS 23.502 4.9.1.3.3 step 7): the UE is at the target gNB, whose tunnel is the
+            // downlink's from now on; a session the target did not take has no user plane any
+            // more. CANCELLED (4.9.1.4): everything stays at the source gNB.
+            if (body->hoState.has_value() &&
+                (body->hoState->value == sbi_gen::HoState::COMPLETED ||
+                 body->hoState->value == sbi_gen::HoState::CANCELLED)) {
+                const bool completed = body->hoState->value == sbi_gen::HoState::COMPLETED;
+                const auto before = stored_ctx->value(smf::handover::kStateKey, std::string{});
+                const bool in_handover =
+                    before == sbi_gen::HoState::PREPARING || before == sbi_gen::HoState::PREPARED;
+                const auto target =
+                    smf::handover::tunnel_from(*stored_ctx, smf::handover::kTargetKey);
+                if (completed && in_handover && target.has_value()) {
+                    if (const auto error = point_downlink_at(pfcp_peer,
+                                                             sm_contexts,
+                                                             sm_context_ref,
+                                                             *target,
+                                                             "Session Modification (handover)",
+                                                             /*end_marker=*/true)) {
+                        return sbi_core::http2::problem_response(
+                            500, "Internal Server Error", *error, "SYSTEM_FAILURE");
+                    }
+                }
+                auto ctx = sm_contexts.get(sm_context_ref).value_or(*stored_ctx);
+                if (completed && in_handover && !target.has_value() &&
+                    !deactivate_user_plane(
+                        pfcp_peer, ctx, "Session Modification (not taken by the target gNB)")) {
+                    return sbi_core::http2::problem_response(
+                        500,
+                        "Internal Server Error",
+                        "The UPF did not accept the end of the user plane at the source gNB",
+                        "SYSTEM_FAILURE");
+                }
+                ctx[smf::handover::kStateKey] = body->hoState->value;
+                ctx.erase(smf::handover::kTargetKey);
+                ctx.erase(smf::handover::kDirectPathKey);
+                ctx.erase(smf::handover::kForwardsKey);
+                sm_contexts.update(sm_context_ref, ctx);
+                if (stored_ctx->value(smf::handover::kForwardsKey, false)) {
+                    const auto tunnel = ctx.value(smf::handover::kForwardingKey, std::uint64_t{0});
+                    // After the arrival the source gNB still has packets to forward (step 11).
+                    later.run_after(
+                        std::chrono::milliseconds(
+                            completed ? handover_settings.forwarding_release_milliseconds : 0),
+                        [&pfcp_peer, &sm_contexts, sm_context_ref, tunnel] {
+                            release_forwarding_tunnel(
+                                pfcp_peer, sm_contexts, sm_context_ref, tunnel);
+                        });
+                }
+                spdlog::info("smf: smContextRef {}: handover {}{}",
+                             sm_context_ref,
+                             completed ? "completed" : "cancelled",
+                             completed && in_handover && !target.has_value()
+                                 ? ", the target gNB did not take this session: no user plane"
+                                 : "");
 
                 sbi_gen::SmContextUpdatedData resp_data{};
                 resp_data.hoState = sbi_gen::HoState{};
-                resp_data.hoState->value = sbi_gen::HoState::CANCELLED;
-                sbi_core::http2::Response resp;
-                resp.status = 200;
-                resp.headers.emplace("content-type", "application/json");
-                resp.body = json(resp_data).dump();
-                return resp;
-            }
-
-            // ADR-0271: handover completion reaches SMF the same way cancellation does -- as a
-            // real `hoState` value, not an N2SmInfoType -- so it is checked here beside CANCELLED
-            // rather than inside the N2 dispatch below. TS 23.502 §4.9.1.3.3: AMF sends this once
-            // the UE has actually arrived at the target gNB.
-            //
-            // Real, disclosed, and the reason matters as much as it did for CANCELLED. A
-            // production SMF does two things at this point: switch the downlink path if it had
-            // not already, and release any indirect data forwarding tunnel. Neither applies to
-            // this build, for reasons that are already recorded rather than convenient: the
-            // downlink FAR was really repointed at the target's tunnel back at HANDOVER_REQ_ACK
-            // (ADR-0248/ADR-0270, confirmed by UPF's own log), and indirect forwarding is not
-            // implemented at all -- SMF's HandoverCommandTransfer deliberately carries no
-            // dLForwardingUP-TNLInformation (ADR-0248), so there is no forwarding tunnel in
-            // existence to tear down. SMF therefore records the completion truthfully and
-            // answers, rather than performing a PFCP modification with nothing to change.
-            if (body->hoState.has_value() && body->hoState->value == sbi_gen::HoState::COMPLETED) {
-                auto completed_ctx = *stored_ctx;
-                completed_ctx["hoState"] = sbi_gen::HoState::COMPLETED;
-                sm_contexts.update(sm_context_ref, completed_ctx);
-                spdlog::info("smf: handover COMPLETED for smContextRef {} -- recorded; the "
-                             "downlink FAR already points at the target gNB (HANDOVER_REQ_ACK) and "
-                             "this build has no indirect forwarding tunnel to release",
-                             sm_context_ref);
-
-                sbi_gen::SmContextUpdatedData resp_data{};
-                resp_data.hoState = sbi_gen::HoState{};
-                resp_data.hoState->value = sbi_gen::HoState::COMPLETED;
+                resp_data.hoState->value = body->hoState->value;
                 // ADR-0463: TS 33.128 6.2.3.2.3 -- N2 handover execution completed (4.9.1.3).
-                if (li_poi && completed_ctx.contains("li")) {
-                    li_poi->report_modification(smf::li_session_from_context(completed_ctx));
+                if (completed && li_poi && ctx.contains("li")) {
+                    li_poi->report_modification(smf::li_session_from_context(ctx));
                 }
                 sbi_core::http2::Response resp;
                 resp.status = 200;
@@ -7670,6 +7650,12 @@ int main() {
                             "SYSTEM_FAILURE");
                     }
                     if (is_ps_setup_fail) {
+                        // ADR-0882: the UE has left the gNB of this session's downlink, and the
+                        // new one did not take the session.
+                        if (auto ctx = *stored_ctx; deactivate_user_plane(
+                                pfcp_peer, ctx, "Session Modification (not switched)")) {
+                            sm_contexts.update(sm_context_ref, ctx);
+                        }
                         PathSwitchRequestUnsuccessfulTransfer_t unsucc{};
                         unsucc.cause = &reported_cause;
                         answer_bytes = ngap_per_encode(

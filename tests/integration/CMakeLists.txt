@@ -117,7 +117,7 @@ add_executable(integration_tests
     test_smf_n4_identity.cpp
     test_smf_voice_sdf_flow.cpp
     test_smf_upf_pool.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/upf_pool.cpp
-    test_amf_ngap_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/smf_selection.cpp
+    test_amf_ngap_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/handover.cpp test_smf_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/smf_selection.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/nf_profile.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
@@ -229,6 +229,8 @@ set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
 set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
+set_source_files_properties(test_smf_handover.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
@@ -681,10 +683,10 @@ target_link_libraries(upf_advertised_address_tests PRIVATE sbi_core GTest::gtest
 gtest_discover_tests(upf_advertised_address_tests)
 
 # ADR-0863: the real upf with its datapath; skipped without the capabilities (see the file).
-add_executable(upf_idle_datapath_tests test_upf_idle_datapath.cpp
+add_executable(upf_idle_datapath_tests test_upf_idle_datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/handover.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/dl_data_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp)
 target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
-target_link_libraries(upf_idle_datapath_tests PRIVATE pfcp_core sbi_core cap GTest::gtest GTest::gtest_main)
+target_link_libraries(upf_idle_datapath_tests PRIVATE sbi_generated ngap_core ngap_generated pfcp_core sbi_core cap GTest::gtest GTest::gtest_main)
 add_dependencies(upf_idle_datapath_tests upf)
 target_compile_definitions(upf_idle_datapath_tests PRIVATE UPF_PATH="$<TARGET_FILE:upf>"
     UPF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/upf.json")

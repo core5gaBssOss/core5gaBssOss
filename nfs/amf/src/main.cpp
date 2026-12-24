@@ -385,6 +385,14 @@ int main() {
     // ADR-0877: a resource limit, not a 3GPP value.
     peers.ngap_workers =
         static_cast<std::size_t>(std::clamp(config.value("ngap_workers", 64), 1, 1024));
+    // ADR-0882: the source gNB's UE context after a handover.
+    const auto source_release =
+        config.value("handover", json::object()).value("source_release_milliseconds", 2000);
+    if (source_release < 0 || source_release > 60000) {
+        spdlog::critical("amf: handover.source_release_milliseconds must be 0 to 60000");
+        return 1;
+    }
+    peers.handover_source_release = std::chrono::milliseconds(source_release);
     peers.default_dnn =
         nf_config::optional<std::string>(config, "default_dnn", "AMF_DEFAULT_DNN").value_or("");
     if (peers.supported_slices.empty()) {

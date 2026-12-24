@@ -189,6 +189,15 @@ public:
                              std::uint32_t far_id,
                              downlink::Action action,
                              bool notify);
+    // ADR-0882: the downlink FAR's new gNB tunnel after a handover. With `end_marker` the old one
+    // gets an End Marker behind the last packet. False when the session has no such FAR.
+    bool retarget_downlink(std::uint32_t teid,
+                           std::uint32_t far_id,
+                           std::uint32_t gnb_teid,
+                           std::array<std::uint8_t, 4> gnb_ipv4,
+                           bool end_marker);
+    // The tunnels for packets the source gNB sends back for the target gNB (n9.hpp).
+    n9::ForwardingTable& forwarding();
     // Called on the downlink thread when a packet for an idle UE has to be reported to the SMF.
     // Both are set once, before enable_downlink.
     using DownlinkDataHandler = std::function<void(std::uint32_t teid, std::uint16_t pdr_id)>;

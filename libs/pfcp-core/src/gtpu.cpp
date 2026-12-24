@@ -104,4 +104,25 @@ std::vector<std::uint8_t> g_pdu(std::uint32_t teid, std::span<const std::uint8_t
     return out;
 }
 
+std::vector<std::uint8_t> end_marker(std::uint32_t teid) {
+    return {0x30, // version 1, PT 1, E 0, S 0, PN 0
+            kEndMarker,
+            0x00,
+            0x00,
+            static_cast<std::uint8_t>(teid >> 24),
+            static_cast<std::uint8_t>((teid >> 16) & 0xFF),
+            static_cast<std::uint8_t>((teid >> 8) & 0xFF),
+            static_cast<std::uint8_t>(teid & 0xFF)};
+}
+
+std::vector<std::uint8_t>
+with_teid(std::span<const std::uint8_t> datagram, const Message& msg, std::uint32_t teid) {
+    std::vector<std::uint8_t> out(datagram.begin(),
+                                  datagram.begin() + static_cast<std::ptrdiff_t>(msg.end));
+    for (std::size_t i = 0; i < 4; ++i) {
+        out[4 + i] = static_cast<std::uint8_t>(teid >> (24 - 8 * i));
+    }
+    return out;
+}
+
 } // namespace pfcp_core::gtpu
