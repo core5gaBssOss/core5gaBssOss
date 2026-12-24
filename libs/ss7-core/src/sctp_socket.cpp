@@ -23,6 +23,18 @@ constexpr std::size_t kReceiveBufferSize = 8192;
     throw std::runtime_error(std::string(what) + ": " + std::strerror(errno));
 }
 
+// ADR-0882: without it a small message waits until the peer has acknowledged the one before, up to
+// 200 ms with the peer's delayed acknowledgement (RFC 9260 6.1, 6.2). Signalling is small messages.
+void send_at_once(int fd) {
+    const int on = 1;
+    if (::setsockopt(fd, IPPROTO_SCTP, SCTP_NODELAY, &on, sizeof(on)) < 0) {
+        const int saved_errno = errno;
+        ::close(fd);
+        errno = saved_errno;
+        throw_errno("setsockopt(SCTP_NODELAY) failed");
+    }
+}
+
 } // namespace
 
 SctpSocket::SctpSocket() {
@@ -49,9 +61,12 @@ SctpSocket::SctpSocket() {
         errno = saved_errno;
         throw_errno("setsockopt(SCTP_INITMSG) failed");
     }
+    send_at_once(fd_);
 }
 
-SctpSocket::SctpSocket(int fd) : fd_(fd) {}
+SctpSocket::SctpSocket(int fd) : fd_(fd) {
+    send_at_once(fd);
+}
 
 SctpSocket::~SctpSocket() {
     close_if_open();

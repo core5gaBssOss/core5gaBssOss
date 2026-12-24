@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "ngap_core/sctp_socket.hpp"
+#include "ss7_core/sctp_socket.hpp"
 
 #include <gtest/gtest.h>
 
@@ -52,4 +53,36 @@ TEST(SctpAcceptTimeout, AnAcceptedAssociationDoesNotInheritTheListenersPollTimeo
     EXPECT_EQ(received, (std::vector<std::uint8_t>{0x01, 0x02, 0x03}))
         << "receive() returned before the client spoke -- the accepted socket inherited the "
            "listener's receive timeout";
+}
+
+// ADR-0882: messages sent one after the other arrive one after the other, not each after the peer's
+// delayed acknowledgement (200 ms) of the one before.
+template <typename Socket>
+std::chrono::milliseconds time_for_three_messages(bool from_the_acceptor) {
+    Socket listener;
+    listener.bind_and_listen(kAddress, kPort);
+    std::optional<Socket> accepted;
+    std::thread acceptor([&] { accepted.emplace(listener.accept()); });
+    Socket client;
+    client.connect(kAddress, kPort);
+    acceptor.join();
+    auto& sender = from_the_acceptor ? *accepted : client;
+    auto& receiver = from_the_acceptor ? client : *accepted;
+    const auto start = std::chrono::steady_clock::now();
+    for (std::uint8_t i = 1; i <= 3; ++i) {
+        sender.send({i});
+    }
+    for (std::uint8_t i = 1; i <= 3; ++i) {
+        EXPECT_EQ(receiver.receive(), std::vector<std::uint8_t>{i});
+    }
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                                 start);
+}
+
+TEST(SctpNoDelay, MessagesDoNotWaitForAcknowledgements) {
+    using namespace std::chrono_literals;
+    EXPECT_LT(time_for_three_messages<ngap_core::SctpSocket>(false), 50ms);
+    EXPECT_LT(time_for_three_messages<ngap_core::SctpSocket>(true), 50ms);
+    EXPECT_LT(time_for_three_messages<ss7_core::SctpSocket>(false), 50ms);
+    EXPECT_LT(time_for_three_messages<ss7_core::SctpSocket>(true), 50ms);
 }
