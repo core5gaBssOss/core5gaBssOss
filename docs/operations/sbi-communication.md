@@ -49,7 +49,8 @@ changed.
 | Too many requests at once (`relay_threads`) | – | 503 `NF_CONGESTION` with `Retry-After` |
 | SCP not reachable | – | the sender's request fails; it does not go direct instead |
 
-A request that the target may have received is never sent to a second one.
+A request that the target may have received is never sent to a second one, except by a sender with `sbi_alternatives` and only
+if the request may be repeated ([failover](failover.md)).
 
 ## An application moves its traffic
 

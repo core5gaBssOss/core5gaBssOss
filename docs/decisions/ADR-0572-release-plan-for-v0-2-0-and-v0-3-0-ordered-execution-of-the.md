@@ -531,3 +531,5 @@ Update 2026-12-24: ADR-0884 (phones on Wi-Fi through an N3IWF, gap NWA-01) goes 
 Update 2026-12-24: ADR-0885 (charging records become a model and a policy, gap ADV-01) goes into v0.4.0.
 
 Update 2026-12-24: ADR-0886 (the AMF serves a TNGF) and ADR-0887 (our own N3IWF and TNGF, decided by the user) go into v0.4.0.
+
+Update 2026-12-24: ADR-0888 (a second CHF takes over, gap OPS-03) goes into v0.4.0.
