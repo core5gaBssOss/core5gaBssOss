@@ -3,19 +3,11 @@
 // bca84b60a37773133bcae97e5c6c0d10a93b47b6. This project's twelfth NF, fourth built under the
 // continuous move-to-next-NF process (docs/DECISIONS.md ADR-0184).
 //
-// In scope, agreed with the user before implementation (real, explicit design question, not a
-// default assumption -- see docs/DECISIONS.md ADR-0186 for the full disclosure): SCP's REAL
-// defining role per TS 29.500 SS6.10-6.11 is as an inline HTTP/2 message-forwarding proxy for
-// "indirect communication" (Model C/D) between NF service consumers and producers -- every
-// existing NF in this project currently calls every other NF directly
-// (sbi_core::http2::Client -> the target NF's own real address), and making SCP a genuine
-// intermediary would mean re-routing every one of those calls through a new SCP process, a
-// cross-cutting architecture change touching every NF already built, not a same-shape addition
-// like every other NF this project has built so far. That real forwarding behavior is NOT
-// implemented in this turn -- deliberately, disclosed up front, chosen explicitly by the user
-// over building it and over designing it first (see ADR-0186's own recorded options).
+// The SCP's defining role, forwarding the messages of other NFs (TS 29.500 6.10, models C and D of
+// TS 23.501 Annex E), is in relay.hpp since ADR-0883; ADR-0186 had left it out. An NF uses it once
+// its config has `scp_base_url` (sbi_core/indirect.hpp).
 //
-// What IS implemented: `Nscp_EventExposure`, the one real YAML-backed SCP service that exists as
+// Also here: `Nscp_EventExposure`, the one real YAML-backed SCP service that exists as
 // an actual origin-server REST API (SCP's own operational-statistics exposure to subscribers --
 // e.g. request/response counts, failure causes, reselection stats an SCP instance would report
 // about its own forwarding activity). All 3 real operations:
@@ -24,15 +16,8 @@
 //   DELETE {apiRoot}/subscriptions/{subscriptionId} DeleteSubscription
 // Plus the real `onScpEventExposureNotification` callback CreateSubscription's own POST declares.
 //
-// Real, disclosed gap -- stated up front, not discovered in review: because this project's SCP
-// does not perform real message forwarding, it never generates genuine `ScpSignallingInfo`
-// activity (request/response counts, failure causes, reselection stats) to report on.
-// `CreateSubscription`/`ModifySubscription`/`DeleteSubscription` are real, live, tested CRUD on
-// the subscription resource itself, but the real `onScpEventExposureNotification` callback is
-// never fired -- same disclosed-gap shape and same reasoning as nfs/nef's own
-// `PfdChangeNotification` gap (ADR-0185): this project does not build a notification-delivery
-// function with no real caller, since dead code presented as live infrastructure would be worse
-// than disclosing the gap plainly.
+// Disclosed gap: `onScpEventExposureNotification` is never sent. The subscriptions are stored, but
+// the relay does not gather `ScpSignallingInfo` (counts, failure causes, reselections) for them.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -54,6 +39,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -62,6 +48,7 @@
 
 #include "TS29570_Nscp_EventExposure.hpp"
 #include "nf_config/nf_config.hpp"
+#include "relay.hpp"
 #include "stores.hpp"
 
 namespace {
@@ -206,8 +193,8 @@ int main() {
     // 0.0.0.0: same Docker-reachability reasoning as NRF's bind -- see docs/DECISIONS.md ADR-0014.
     sbi_core::http2::Server server(ioc, sbi_bind_address, port, server_tls);
     // ADR-0499 phase 4: every route needs an access token for this NF (aud) and its service (the
-    // apiName's scope) unless `oauth2_required` is false; the SCP serves no
-    // notification route and forwards no messages (see this file's header).
+    // apiName's scope) unless `oauth2_required` is false. What is relayed is not checked here: its
+    // token is for the producer.
     server.set_authorizer(std::make_shared<const sbi_core::http2::Authorizer>(
         sbi_core::http2::AuthorizerConfig{
             .required = nf_config::optional<bool>(config, "oauth2_required", "SCP_OAUTH2_REQUIRED")
@@ -301,6 +288,42 @@ int main() {
                          resp.status = 204;
                          return resp;
                      });
+
+    // --- Indirect communication (ADR-0883): every other path is for somebody else. ---
+
+    const auto fqdn = nf_config::require<std::string>(config, "fqdn", "SCP_FQDN");
+    const auto relay_threads = nf_config::require<int>(config, "relay_threads");
+    if (relay_threads < 16 || relay_threads > 1024) {
+        nf_config::fatal("scp: relay_threads must be 16 to 1024");
+    }
+    const sbi_core::http2::TlsConfig relay_tls{
+        .cert_path = CERTS_DIR "/scp/cert.pem",
+        .key_path = CERTS_DIR "/scp/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    };
+    sbi_core::http2::Client target_client(relay_tls); // no token of its own, see relay.hpp
+    sbi_core::http2::Client nrf_client(relay_tls);
+    sbi_core::TokenSource nrf_tokens(nrf_client, nrf_base + "/oauth2/token", scp_instance_id);
+    sbi_core::attach_tokens(nrf_client, nrf_tokens);
+    scp::Relay relay(
+        {.fqdn = fqdn,
+         .nrf_base = nrf_base,
+         .max_in_flight = static_cast<std::size_t>(relay_threads) - 8},
+        [&target_client](const auto& r) { return target_client.send(r); },
+        [&nrf_client](const auto& r) { return nrf_client.send(r); });
+    auto relayed_counter = meter->CreateUInt64Counter(
+        "scp_relayed_total", "Requests of other NFs, by the status they were answered with");
+    server.add_route(
+        "*",
+        "/**",
+        [&relay, &relayed_counter](const sbi_core::http2::Request& req) {
+            auto resp = relay.handle(req);
+            relayed_counter->Add(1, {{"status", std::to_string(resp.status)}});
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+    // Each relayed request keeps a thread while its target works on it.
+    ::setenv("SBI_WORKER_THREADS", std::to_string(relay_threads).c_str(), 0);
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     std::jthread nrf_lifecycle(run_nrf_lifecycle, scp_instance_id, nrf_base, profile_ipv4);

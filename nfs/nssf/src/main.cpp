@@ -209,6 +209,7 @@ void deliver_nssai_availability_notification(
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
         req.url = sub.nfNssaiAvailabilityUri;
+        req.headers.emplace(sbi_core::headers::kCallback, "Nnssf_NSSAIAvailability_Notification");
         req.headers.emplace("content-type", "application/json");
         req.body = json(notif).dump();
         if (auto resp = notify_client.send(req); !resp.has_value() || resp->status != 204) {

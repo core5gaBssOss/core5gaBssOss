@@ -1,11 +1,13 @@
 #include "sbi_core/http2_client.hpp"
 
+#include "sbi_core/indirect.hpp"
 #include "sbi_core/oauth2_client.hpp"
 
 #include <curl/curl.h>
 #include <openssl/ssl.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
@@ -251,6 +253,24 @@ tl::expected<ClientResponse, std::string> Client::send(const ClientRequest& requ
 
 tl::expected<ClientResponse, std::string>
 Client::transfer(const ClientRequest& request, const std::optional<std::string>& bearer) {
+    // ADR-0883: indirect communication over the SCP, if this NF is set to it.
+    if (const auto routed = indirect::through_scp(request, indirect::settings())) {
+        return transfer_direct(*routed, bearer);
+    }
+    return transfer_direct(request, bearer);
+}
+
+bool Client::never_sent(const std::string& error) {
+    return std::ranges::any_of(
+        std::array{CURLE_COULDNT_RESOLVE_HOST,
+                   CURLE_COULDNT_CONNECT,
+                   CURLE_SSL_CONNECT_ERROR,
+                   CURLE_PEER_FAILED_VERIFICATION},
+        [&error](CURLcode code) { return error == curl_easy_strerror(code); });
+}
+
+tl::expected<ClientResponse, std::string>
+Client::transfer_direct(const ClientRequest& request, const std::optional<std::string>& bearer) {
     const auto files = files_.current();
     if (!files) {
         return tl::unexpected("TLS files not usable: " + files_.error());

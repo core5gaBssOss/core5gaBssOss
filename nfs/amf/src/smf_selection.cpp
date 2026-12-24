@@ -1,5 +1,6 @@
 #include "smf_selection.hpp"
 
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/uri.hpp"
 
 #include <spdlog/spdlog.h>
@@ -28,34 +29,6 @@ std::int64_t number(const json& object, const char* key, std::int64_t otherwise)
     return it != object.end() && it->is_number_integer() ? it->get<std::int64_t>() : otherwise;
 }
 
-std::optional<std::string> api_root(const json& profile, const json& service) {
-    const auto scheme = text(service, "scheme");
-    std::string host = text(service, "fqdn");
-    std::int64_t port = scheme == "http" ? 80 : 443; // TS 29.510 6.1.6.2.5: absent, the default
-    if (const auto points = service.find("ipEndPoints"); points != service.end() &&
-                                                         points->is_array() && !points->empty() &&
-                                                         points->front().is_object()) {
-        port = number(points->front(), "port", port);
-        if (host.empty()) {
-            host = text(points->front(), "ipv4Address");
-        }
-    }
-    if (host.empty()) {
-        host = text(profile, "fqdn");
-    }
-    if (host.empty()) {
-        if (const auto all = profile.find("ipv4Addresses");
-            all != profile.end() && all->is_array() && !all->empty() && all->front().is_string()) {
-            host = all->front().get<std::string>();
-        }
-    }
-    if (host.empty() || scheme.empty()) {
-        return std::nullopt;
-    }
-    const auto prefix = text(service, "apiPrefix");
-    return scheme + "://" + host + ":" + std::to_string(port) + prefix;
-}
-
 } // namespace
 
 std::vector<std::string> smf_api_roots(const json& search_result) {
@@ -78,7 +51,7 @@ std::vector<std::string> smf_api_roots(const json& search_result) {
                     text(service, "nfServiceStatus") != "REGISTERED") {
                     continue;
                 }
-                if (auto root = api_root(profile, service)) {
+                if (auto root = sbi_core::nrf::service_api_root(profile, service)) {
                     found.emplace_back(number(profile, "priority", 65535),
                                        number(profile, "load", 0),
                                        std::move(*root));

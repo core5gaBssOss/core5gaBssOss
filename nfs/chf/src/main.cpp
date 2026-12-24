@@ -2225,6 +2225,8 @@ int main() {
                 sbi_core::http2::ClientRequest notify_req;
                 notify_req.method = "POST";
                 notify_req.url = *context.notifUri + "/notify";
+                notify_req.headers.emplace(sbi_core::headers::kCallback,
+                                           "Nchf_SpendingLimitControl_statusNotification");
                 notify_req.headers.emplace("content-type", "application/json");
                 json j = status;
                 notify_req.body = j.dump();
@@ -2288,6 +2290,8 @@ int main() {
                 sbi_core::http2::ClientRequest term;
                 term.method = "POST";
                 term.url = *context.notifUri + "/terminate";
+                term.headers.emplace(sbi_core::headers::kCallback,
+                                     "Nchf_SpendingLimitControl_subscriptionTermination");
                 term.headers.emplace("content-type", "application/json");
                 term.body = json(info).dump();
                 const auto resp = notify_client.send(term);

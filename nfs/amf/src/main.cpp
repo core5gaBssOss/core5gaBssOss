@@ -530,6 +530,8 @@ int main() {
                 sbi_core::http2::ClientRequest req;
                 req.method = "POST";
                 req.url = *pending.failure_notify_uri;
+                req.headers.emplace(sbi_core::headers::kCallback,
+                                    "Namf_Communication_onN1N2TransferFailure");
                 req.headers.emplace("content-type", "application/json");
                 req.body = json(notification).dump();
                 const auto resp = client.send(req);

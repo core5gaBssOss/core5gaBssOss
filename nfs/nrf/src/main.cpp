@@ -48,6 +48,7 @@
 #include "sbi_core/otel.hpp"
 #include "sbi_core/problem_details.hpp"
 #include "sbi_core/rate_limit.hpp"
+#include "sbi_core/sbi_headers.hpp"
 
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
@@ -453,6 +454,7 @@ int main() {
             sbi_core::http2::ClientRequest req;
             req.method = "POST";
             req.url = subscriber.data.at("nfStatusNotificationUri").get<std::string>();
+            req.headers.emplace(sbi_core::headers::kCallback, "Nnrf_NFManagement_NFStatusNotify");
             req.headers.emplace("content-type", "application/json");
             req.body = body->dump();
             auto resp = notify_client->send(req);
