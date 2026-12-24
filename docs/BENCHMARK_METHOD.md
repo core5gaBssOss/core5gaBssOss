@@ -58,3 +58,44 @@ developer's machine is out of scope, so those are simply not measured rather tha
   rises, closed-loop numbers above that point are the client's and are not reported as the
   server's.
 - Anything else resident on the machine. `environment.txt` records it.
+
+# The whole core against free5GC v4.3.0 (gap PERF-01), fixed before any number was seen
+
+2026-12-24. The commitments above hold: the result is published whichever way it lands, raw output included, and nothing is
+tuned after the first look without saying so.
+
+## What is measured
+
+| | Case | Figure |
+|---|---|---|
+| 1 | 100 simulated phones register, all at once | time until the last one is registered; median and 95th percentile per phone |
+| 2 | each sets up one IPv4 session | the same, from the request to the accept |
+| 3 | one phone, TCP and UDP, down and up, 60 s each | Mbit/s, loss, CPU seconds of the user plane per gigabyte |
+| 4 | the same with 10 phones | the same |
+| 5 | all programs at rest, and after case 2 | memory |
+
+Three runs of each case, each from a fresh start and with empty stores. Median and spread are reported, and every run is kept.
+
+## What is held equal
+
+- One machine, one after the other, nothing else running. CI is off the machine during a run.
+- The same simulator (our fork of UERANSIM at the pinned commit), the same number of phones, 5G-AKA, null-scheme SUCI,
+  128-NEA2 and 128-NIA2, one slice, one data network, one PDR pair and one rate limit that is not reached.
+- Every program in a container on one Docker network. SBI over TLS with OAuth2 in both.
+- Charging on in both: usage reports at the same volume.
+- Ours is a Release build; free5GC runs from its published images, tag v4.3.0, with their digests recorded.
+
+## Known asymmetries
+
+- free5GC's user plane is a kernel module (`gtp5g` 0.10.3), ours is a program that uses the kernel's sockets and TUN. This is a
+  design difference and is what case 3 shows.
+- Our SBI needs client certificates (mTLS); free5GC's checks the server only.
+- free5GC keeps its state in MongoDB, ours in PostgreSQL and Valkey.
+- Our charging writes records to Doris, free5GC's writes CDR files.
+- The simulator has a speed limit of its own. If both systems reach the same figure in case 3, it is the simulator's, and is
+  reported as such.
+
+## What makes a run invalid
+
+A phone that is not registered or has no session, a restart of a program, an error in an SBI answer, or another load on the
+machine (more than 5 % CPU before the start).
