@@ -98,6 +98,9 @@ Trio spawn_all() {
     // ADR-0383: UDM reads authentication data from the UDR over Nudr.
     nf_test::SpawnedProcess udr(UDR_PATH);
     nf_test::wait_tcp_listening(7781);
+    // The AUSF needs a token for the UDM, and the UDM one for the UDR.
+    EXPECT_TRUE(nf_test::wait_registered("UDR", "nudr-dr")) << "the UDR never registered";
+    EXPECT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau")) << "the UDM never registered";
     return Trio{std::move(nrf), std::move(udm), std::move(ausf), std::move(udr)};
 }
 

@@ -154,6 +154,7 @@
 #include "TS29537_Npcf_MBSPolicyAuthorization.hpp"
 #include "TS29537_Npcf_MBSPolicyControl.hpp"
 #include "bounded_worker.hpp"
+#include "bsf_bindings.hpp"
 #include "dnn_policy.hpp"
 #include "media_policy.hpp"
 #include "stores.hpp"
@@ -970,12 +971,22 @@ int main() {
             spdlog::warn("pcf: V2X provisioning queue full; UE {} not provisioned", supi);
         }
     };
-    std::mutex bindings_mutex;
-    std::map<std::string, std::string> binding_by_sm_policy; // smPolicyId -> BSF bindingId
+    const int bsf_retry_seconds = config.value("bsf_retry_seconds", 5);
+    if (bsf_retry_seconds < 1) {
+        nf_config::fatal("pcf: bsf_retry_seconds must be at least 1");
+    }
+    pcf::BsfBindings bsf_bindings(bsf_base_url,
+                                  std::chrono::seconds(bsf_retry_seconds),
+                                  [&bsf_client, &bsf_oauth](sbi_core::http2::ClientRequest req) {
+                                      if (auto token = bsf_oauth.get_bearer_token()) {
+                                          req.headers.emplace("authorization", "Bearer " + *token);
+                                      }
+                                      return bsf_client.send(req);
+                                  });
     const auto register_binding = [&](const std::string& sm_policy_id,
                                       const sbi_gen::SmPolicyContextData& ctx) {
-        if (bsf_base_url.empty() || !ctx.ipv4Address) {
-            return; // IPv4 PDU sessions only (ADR-0498)
+        if (bsf_base_url.empty() || (!ctx.ipv4Address && !ctx.ipv6AddressPrefix)) {
+            return; // no BSF, or a session without an IP address
         }
         const auto scheme = self_base_url.find("://");
         const auto host =
@@ -990,7 +1001,6 @@ int main() {
             }
         }
         json binding{{"supi", ctx.supi},
-                     {"ipv4Addr", *ctx.ipv4Address},
                      {"dnn", ctx.dnn},
                      {"snssai", json(ctx.sliceInfo)},
                      {"pcfId", pcf_instance_id},
@@ -998,47 +1008,16 @@ int main() {
                       json::array({json{{"ipv4Address", host.substr(0, colon)},
                                         {"transport", "TCP"},
                                         {"port", pcf_port}}})}};
+        if (ctx.ipv4Address) {
+            binding["ipv4Addr"] = *ctx.ipv4Address;
+        }
+        if (ctx.ipv6AddressPrefix) {
+            binding["ipv6Prefix"] = *ctx.ipv6AddressPrefix;
+        }
         if (ctx.gpsi) {
             binding["gpsi"] = *ctx.gpsi;
         }
-        sbi_core::http2::ClientRequest req;
-        req.method = "POST";
-        req.url = bsf_base_url + "/nbsf-management/v1/pcfBindings";
-        req.headers.emplace("content-type", "application/json");
-        if (auto token = bsf_oauth.get_bearer_token()) {
-            req.headers.emplace("authorization", "Bearer " + *token);
-        }
-        req.body = binding.dump();
-        const auto r = bsf_client.send(req);
-        if (r && r->status == 201) {
-            if (const auto loc = r->headers.find("location"); loc != r->headers.end()) {
-                const std::lock_guard<std::mutex> lock(bindings_mutex);
-                binding_by_sm_policy[sm_policy_id] = loc->second.substr(loc->second.rfind('/') + 1);
-            }
-        } else {
-            spdlog::warn("pcf: BSF binding registration for SM policy {} failed ({})",
-                         sm_policy_id,
-                         r ? std::to_string(r->status) : r.error());
-        }
-    };
-    const auto deregister_binding = [&](const std::string& sm_policy_id) {
-        std::string binding_id;
-        {
-            const std::lock_guard<std::mutex> lock(bindings_mutex);
-            const auto it = binding_by_sm_policy.find(sm_policy_id);
-            if (it == binding_by_sm_policy.end()) {
-                return;
-            }
-            binding_id = it->second;
-            binding_by_sm_policy.erase(it);
-        }
-        sbi_core::http2::ClientRequest req;
-        req.method = "DELETE";
-        req.url = bsf_base_url + "/nbsf-management/v1/pcfBindings/" + binding_id;
-        if (auto token = bsf_oauth.get_bearer_token()) {
-            req.headers.emplace("authorization", "Bearer " + *token);
-        }
-        (void)bsf_client.send(req);
+        bsf_bindings.add(sm_policy_id, std::move(binding));
     };
 
     auto meter = sbi_core::get_meter("pcf");
@@ -1413,7 +1392,7 @@ int main() {
          &chf_oauth,
          &chf_base_url,
          &spending_limit_tracking,
-         &deregister_binding,
+         &bsf_bindings,
          &app_sessions,
          &app_bindings,
          &sm_policy_notify_client,
@@ -1428,7 +1407,7 @@ int main() {
                                                          "POLICY_ASSOCIATION_NOT_FOUND");
             }
             sm_delete_counter->Add(1);
-            deregister_binding(sm_policy_id);
+            bsf_bindings.remove(sm_policy_id);
             // ADR-0526, TS 29.514 4.2.5.3: the PDU session is gone, so every AF
             // session bound to it is no longer valid -- the PCF requests its
             // termination at "{notifUri}/terminate" (terminationRequest callback),
@@ -1615,12 +1594,13 @@ int main() {
             }
 
             // ADR-0526, TS 29.514 4.2.2.2 / TS 29.513: session binding to the PDU session's SM
-            // policy -- UE IPv4 address, plus dnn and sliceInfo when given. Failure: 500
-            // PDU_SESSION_NOT_AVAILABLE. Binding on ueIpv6 / ueMac is not implemented (the SMF
-            // allocates IPv4 only, ADR-0525), so such a request fails binding too.
+            // policy -- UE IPv4 or IPv6 address, plus dnn and sliceInfo when given. Failure: 500
+            // PDU_SESSION_NOT_AVAILABLE. Binding on ueMac is not implemented (no Ethernet PDU
+            // sessions), so such a request fails binding too.
             const json asc = *body->ascReqData;
             std::optional<std::string> bound_sm_policy;
-            if (const auto ip = asc.value("ueIpv4", std::string{}); !ip.empty()) {
+            if (const auto ip = asc.value("ueIpv4", asc.value("ueIpv6", std::string{}));
+                !ip.empty()) {
                 bound_sm_policy = sm_policies.find_binding(
                     ip,
                     asc.contains("dnn")

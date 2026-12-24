@@ -25,11 +25,13 @@ struct UpfProfile {
 std::vector<UpfProfile> upfs_from(const nlohmann::json& search_result);
 
 // Whether a UpfInfo serves this session. A null one serves any; without a `tai` the area is not
-// looked at. A TacRange with a `pattern` is not interpreted and matches nothing.
+// looked at. A TacRange with a `pattern` is not interpreted and matches nothing. With a `dnai` it
+// has to be in the data network's dnaiList (ADR-0878).
 bool upf_serves(const nlohmann::json& info,
                 const nlohmann::json& snssai,
                 const std::string& dnn,
-                const nlohmann::json& tai);
+                const nlohmann::json& tai,
+                const std::string& dnai = "");
 
 // Thread-safe. A UPF is known by its address on N4: one that starts again may have another ID,
 // while its old profile is still at the NRF.
@@ -60,7 +62,8 @@ public:
     std::optional<Upf> select(const nlohmann::json& snssai,
                               const std::string& dnn,
                               const nlohmann::json& tai,
-                              const std::vector<std::string>& not_these = {});
+                              const std::vector<std::string>& not_these = {},
+                              const std::string& dnai = "");
 
 private:
     struct Entry {

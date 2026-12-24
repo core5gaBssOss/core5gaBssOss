@@ -1,6 +1,8 @@
 #include "usage_exposure.hpp"
 
 #include <algorithm>
+#include <arpa/inet.h>
+#include <charconv>
 #include <cstdio>
 #include <ctime>
 
@@ -10,29 +12,47 @@ namespace {
 
 using nlohmann::json;
 
-std::optional<Ipv4> parse_ipv4(const std::string& s) {
-    unsigned a = 0;
-    unsigned b = 0;
-    unsigned c = 0;
-    unsigned d = 0;
-    char tail = 0;
-    if (std::sscanf(s.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &tail) != 4 || a > 255 || b > 255 ||
-        c > 255 || d > 255) {
-        return std::nullopt;
-    }
-    return Ipv4{static_cast<std::uint8_t>(a),
-                static_cast<std::uint8_t>(b),
-                static_cast<std::uint8_t>(c),
-                static_cast<std::uint8_t>(d)};
-}
-
-std::string ipv4_string(const Ipv4& a) {
-    return std::to_string(a[0]) + "." + std::to_string(a[1]) + "." + std::to_string(a[2]) + "." +
-           std::to_string(a[3]);
-}
-
 Rejection reject(std::string pointer, std::string reason) {
     return Rejection{"/subscription" + pointer, std::move(reason)};
+}
+
+// An IpAddr of TS29571_CommonData.yaml, exactly one of ipv4Addr, ipv6Addr and ipv6Prefix.
+std::variant<pfcp_core::UeAddresses, Rejection> selected_address(const json& ip) {
+    const auto text = [&ip](const char* name) {
+        const auto it = ip.find(name);
+        return it != ip.end() && it->is_string() ? it->get<std::string>() : std::string{};
+    };
+    pfcp_core::UeAddresses ue;
+    if (const auto v4 = text("ipv4Addr"); !v4.empty()) {
+        if (inet_pton(AF_INET, v4.c_str(), ue.ipv4.emplace().data()) != 1) {
+            return reject("/ueIpAddress/ipv4Addr", "not an IPv4 address");
+        }
+        return ue;
+    }
+    const bool is_prefix = ip.contains("ipv6Prefix");
+    const std::string member = is_prefix ? "ipv6Prefix" : "ipv6Addr";
+    auto v6 = text(member.c_str());
+    if (v6.empty()) {
+        return reject("/ueIpAddress", "this UPF selects the session by the UE's IP address");
+    }
+    if (is_prefix) {
+        const auto slash = v6.find('/');
+        int length = 0;
+        if (slash != std::string::npos) {
+            const char* const end = v6.data() + v6.size();
+            const auto [stop, error] = std::from_chars(v6.data() + slash + 1, end, length);
+            length = error == std::errc{} && stop == end ? length : 0;
+        }
+        if (length < 64 || length > 128) {
+            return reject("/ueIpAddress/ipv6Prefix", "a session has a /64 prefix");
+        }
+        v6.resize(slash);
+    }
+    if (inet_pton(AF_INET6, v6.c_str(), ue.ipv6_prefix.emplace().data()) != 1) {
+        return reject("/ueIpAddress/" + member, "not an IPv6 address");
+    }
+    std::fill(ue.ipv6_prefix->begin() + 8, ue.ipv6_prefix->end(), std::uint8_t{0});
+    return ue;
 }
 
 } // namespace
@@ -86,16 +106,14 @@ PlanResult plan_for(const json& sub) {
         return reject("/anyUe", "this UPF reports one session, selected by ueIpAddress");
     }
     const auto ue_ip = sub.find("ueIpAddress");
-    if (ue_ip == sub.end() || !ue_ip->is_object() || !ue_ip->contains("ipv4Addr") ||
-        !(*ue_ip)["ipv4Addr"].is_string()) {
-        return reject("/ueIpAddress",
-                      "this UPF selects the session by ueIpAddress.ipv4Addr, which is required");
+    if (ue_ip == sub.end() || !ue_ip->is_object()) {
+        return reject("/ueIpAddress", "this UPF selects the session by the UE's IP address");
     }
-    const auto ipv4 = parse_ipv4((*ue_ip)["ipv4Addr"].get<std::string>());
-    if (!ipv4.has_value()) {
-        return reject("/ueIpAddress/ipv4Addr", "not an IPv4 address");
+    auto ue = selected_address(*ue_ip);
+    if (auto* const rejection = std::get_if<Rejection>(&ue); rejection != nullptr) {
+        return std::move(*rejection);
     }
-    plan.ue_ipv4 = *ipv4;
+    plan.ue = std::get<pfcp_core::UeAddresses>(ue);
 
     const auto mode = sub.find("eventReportingMode");
     const std::string trigger = (mode != sub.end() && mode->is_object())
@@ -189,7 +207,6 @@ json notification_item(const Plan& plan,
                        Clock::time_point start) {
     json item{
         {"eventType", kUserDataUsageMeasures},
-        {"ueIpv4Addr", ipv4_string(plan.ue_ipv4)},
         {"timeStamp", date_time(now)},
         {"startTime", date_time(start)},
         {"userDataUsageMeasurements",
@@ -198,6 +215,14 @@ json notification_item(const Plan& plan,
                              {"ulVolume", traffic_volume(volumes.uplink)},
                              {"dlVolume", traffic_volume(volumes.downlink)}}}}})},
     };
+    std::array<char, INET6_ADDRSTRLEN> text{};
+    if (plan.ue.ipv4.has_value()) {
+        inet_ntop(AF_INET, plan.ue.ipv4->data(), text.data(), text.size());
+        item["ueIpv4Addr"] = text.data();
+    } else if (plan.ue.ipv6_prefix.has_value()) {
+        inet_ntop(AF_INET6, plan.ue.ipv6_prefix->data(), text.data(), text.size());
+        item["ueIpv6Prefix"] = std::string(text.data()) + "/64";
+    }
     if (!plan.supi.is_null()) {
         item["supi"] = plan.supi;
     }
@@ -283,28 +308,29 @@ std::size_t Reporter::size() const {
     return entries_.size();
 }
 
-std::uint32_t SessionByUeIp::key(const Ipv4& a) {
-    return (static_cast<std::uint32_t>(a[0]) << 24) | (static_cast<std::uint32_t>(a[1]) << 16) |
-           (static_cast<std::uint32_t>(a[2]) << 8) | a[3];
+void SessionByUeIp::put(const pfcp_core::UeAddresses& ue, std::uint32_t teid) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto& known = addresses_by_teid_[teid];
+    teid_by_address_.remove(known, teid);
+    known = ue;
+    teid_by_address_.put(ue, teid);
 }
 
-void SessionByUeIp::put(const Ipv4& ue_ipv4, std::uint32_t teid) {
+std::optional<std::uint32_t> SessionByUeIp::get(const pfcp_core::UeAddresses& ue) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    teid_by_ip_[key(ue_ipv4)] = teid;
-}
-
-std::optional<std::uint32_t> SessionByUeIp::get(const Ipv4& ue_ipv4) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const auto it = teid_by_ip_.find(key(ue_ipv4));
-    if (it == teid_by_ip_.end()) {
-        return std::nullopt;
+    if (ue.ipv4.has_value()) {
+        return teid_by_address_.find(*ue.ipv4);
     }
-    return it->second;
+    return ue.ipv6_prefix.has_value() ? teid_by_address_.find(*ue.ipv6_prefix) : std::nullopt;
 }
 
 void SessionByUeIp::remove_teid(std::uint32_t teid) {
     std::lock_guard<std::mutex> lock(mutex_);
-    std::erase_if(teid_by_ip_, [teid](const auto& kv) { return kv.second == teid; });
+    const auto it = addresses_by_teid_.find(teid);
+    if (it != addresses_by_teid_.end()) {
+        teid_by_address_.remove(it->second, teid);
+        addresses_by_teid_.erase(it);
+    }
 }
 
 } // namespace upf::usage_exposure

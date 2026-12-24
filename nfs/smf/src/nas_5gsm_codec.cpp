@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 
 namespace smf::nas5gsm {
 
@@ -250,6 +251,7 @@ namespace smf::nas5gsm {
 namespace {
 
 constexpr std::uint8_t kPfIpv4Remote = 0x10;
+constexpr std::uint8_t kPfIpv6Remote = 0x21; // IPv6 remote address/prefix length type
 constexpr std::uint8_t kPfProtocol = 0x30;
 constexpr std::uint8_t kPfSingleLocalPort = 0x40;
 constexpr std::uint8_t kPfLocalPortRange = 0x41;
@@ -286,12 +288,19 @@ bool put_ports(std::vector<std::uint8_t>& out,
 
 std::optional<std::vector<std::uint8_t>> packet_filter_contents(const pfcp_core::IpFilterRule& r) {
     std::vector<std::uint8_t> c;
-    if (!r.source.assigned && r.source.prefix_bits != 0) {
-        c.push_back(kPfIpv4Remote);
-        c.insert(c.end(), r.source.ipv4.begin(), r.source.ipv4.end());
-        for (unsigned i = 0; i < 4; ++i) {
-            const unsigned bits = r.source.prefix_bits > i * 8 ? r.source.prefix_bits - i * 8 : 0;
-            c.push_back(static_cast<std::uint8_t>(bits >= 8 ? 0xFF : (0xFF << (8 - bits)) & 0xFF));
+    if (const auto& remote = r.source.address; remote.has_value() && r.source.prefix_bits != 0) {
+        const auto address = std::span(remote->octets).first(remote->size());
+        c.push_back(remote->v6 ? kPfIpv6Remote : kPfIpv4Remote);
+        c.insert(c.end(), address.begin(), address.end());
+        if (remote->v6) {
+            c.push_back(r.source.prefix_bits);
+        } else {
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned bits =
+                    r.source.prefix_bits > i * 8 ? r.source.prefix_bits - i * 8 : 0;
+                c.push_back(
+                    static_cast<std::uint8_t>(bits >= 8 ? 0xFF : (0xFF << (8 - bits)) & 0xFF));
+            }
         }
     }
     if (r.protocol.has_value()) {
@@ -304,7 +313,7 @@ std::optional<std::vector<std::uint8_t>> packet_filter_contents(const pfcp_core:
     }
     // A destination other than "assigned" (the UE) is not a filter a UE QoS rule can express: the
     // local address of a UE's own packets is always its PDU address.
-    if (!r.destination.assigned && r.destination.prefix_bits != 0) {
+    if (r.destination.address.has_value() && r.destination.prefix_bits != 0) {
         return std::nullopt;
     }
     return c;
@@ -314,14 +323,20 @@ bool put_rate(std::vector<std::uint8_t>& out, std::uint8_t id, std::optional<std
     if (!kbps.has_value()) {
         return true;
     }
-    if (*kbps > 0xFFFF) {
-        return false;
+    // TS 24.501 9.11.4.12: the smallest of these units in which it fits, rounded up.
+    for (const auto& [unit, unit_kbps] : {std::pair{std::uint8_t{0x01}, 1U},             // 1 Kbps
+                                          std::pair{std::uint8_t{0x06}, 1000U},          // 1 Mbps
+                                          std::pair{std::uint8_t{0x09}, 64U * 1000U}}) { // 64 Mbps
+        const std::uint32_t value = *kbps / unit_kbps + (*kbps % unit_kbps != 0 ? 1 : 0);
+        if (value <= 0xFFFF) {
+            out.push_back(id);
+            out.push_back(3); // length of parameter contents
+            out.push_back(unit);
+            put16(out, static_cast<std::uint16_t>(value));
+            return true;
+        }
     }
-    out.push_back(id);
-    out.push_back(3);    // length of parameter contents
-    out.push_back(0x01); // unit: multiples of 1 Kbps
-    put16(out, static_cast<std::uint16_t>(*kbps));
-    return true;
+    return false;
 }
 
 } // namespace
@@ -369,8 +384,9 @@ std::optional<std::vector<std::uint8_t>> encode_qos_flow_description(const QosFl
         count = static_cast<std::uint8_t>(count + (rate.has_value() ? 1 : 0));
     }
     std::vector<std::uint8_t> out;
-    out.push_back(static_cast<std::uint8_t>(d.qfi & 0x3F));          // octet 4: spare | QFI
-    out.push_back(0b001 << 5);                                       // octet 5: create new, spare
+    out.push_back(static_cast<std::uint8_t>(d.qfi & 0x3F)); // octet 4: spare | QFI
+    // Octet 5: create new, or modify existing with all parameters replaced (E=1); spare.
+    out.push_back(static_cast<std::uint8_t>((d.modify ? 0b011 : 0b001) << 5));
     out.push_back(static_cast<std::uint8_t>(0x40 | (count & 0x3F))); // octet 6: spare | E=1 | n
     out.insert(out.end(), params.begin(), params.end());
     return out;

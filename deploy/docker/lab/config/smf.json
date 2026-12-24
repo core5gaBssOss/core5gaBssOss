@@ -45,6 +45,13 @@
     "internet": "10.45.0.0/16",
     "ims": "10.46.0.0/16"
   },
+  "ue_ipv6_prefix_pools": {},
+  "n4u": {
+    "bind_address": "0.0.0.0",
+    "advertised_ipv4": "auto",
+    "link_mtu": 1358,
+    "advertisement_interval_seconds": 21600
+  },
   "pcscf": {
     "dnn": "ims",
     "ipv4_addresses": []

@@ -22,7 +22,8 @@
 // session URR), hand back the PDR's QER QFI for the downlink PDU Session Container, and say when
 // the PDR's QER has the gate of that direction closed (8.2.7 Gate Status: the packet is dropped
 // and not counted -- the SMF closes both gates of a flow charged online without granted units).
-// What it does not do (disclosed in ADR-0745): enforce an SDF QER's MBR, or any GBR; match IPv6
+// ADR-0879: it also has the token buckets of the SDF QERs' Maximum Bitrates.
+// What it does not do (disclosed in ADR-0745): reserve anything for a GBR; match IPv6
 // packets, ToS/traffic class, SPI or flow label; match non-first IP fragments by port.
 
 #include <array>
@@ -39,11 +40,10 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/sdf_filter.hpp"
 #include "pfcp_core/session_ies.hpp"
+#include "rate_limiter.hpp"
 #include "usage_meter.hpp"
 
 namespace upf::sdf {
-
-using Ipv4 = std::array<std::uint8_t, 4>;
 
 // ---- PFCP side ---------------------------------------------------------------------------------
 
@@ -58,16 +58,20 @@ struct ParsedPdr {
     std::optional<pfcp_core::InterfaceValue> source_interface;
     bool f_teid_choose = false;            // CH set: the UP function allocates the F-TEID
     std::optional<std::uint8_t> choose_id; // CHID
-    std::optional<pfcp_core::UeIpAddressIpv4> ue_ip;
+    std::optional<pfcp_core::UeIpAddress> ue_ip;
     std::vector<std::string> flow_descriptions; // one per SDF Filter IE with FD
     std::optional<std::uint8_t> qfi;            // PDI QFI
     std::optional<std::uint32_t> far_id;
     std::optional<std::uint32_t> urr_id; // the first URR ID (one per PDR here)
     std::optional<std::uint32_t> qer_id; // the first QER ID
+    bool more_qers = false;              // ADR-0878: a second one, the session's
 };
 // std::nullopt when the grouped IE does not decode or lacks the mandatory PDR ID, Precedence or
 // PDI (7.5.2.2-1), or an SDF Filter does not decode.
 std::optional<ParsedPdr> parse_create_pdr(const std::vector<std::uint8_t>& value);
+
+// The addresses of a UE IP Address IE.
+pfcp_core::UeAddresses addresses_of(const pfcp_core::UeIpAddress& ue_ip);
 
 struct UrrLimits {
     std::uint32_t urr_id = 0;
@@ -93,16 +97,18 @@ struct QerInfo {
     std::uint32_t qer_id = 0;
     std::optional<std::uint8_t> qfi;
     std::optional<pfcp_core::GateStatus> gate; // 8.2.7
+    std::optional<pfcp_core::Mbr> mbr;         // 8.2.8, 0 is no limit
 };
-// Create QER (7.5.2.5) or Update QER (7.5.4.5): QER ID, QFI and Gate Status; std::nullopt without
-// a QER ID or with a Gate Status that does not decode.
+// Create QER (7.5.2.5) or Update QER (7.5.4.5): QER ID, QFI, Gate Status and Maximum Bitrate;
+// std::nullopt without a QER ID or with a Gate Status or Maximum Bitrate that does not decode.
 std::optional<QerInfo> parse_qer(const std::vector<std::uint8_t>& value);
 
 // ---- Packet side -------------------------------------------------------------------------------
 
-// The 5-tuple of an IPv4 packet (ports for TCP 6 / UDP 17 / SCTP 132 when the packet is the first
-// fragment and long enough, else 0); std::nullopt when it is not an IPv4 packet with a complete
-// header.
+// The 5-tuple of an IPv4 or IPv6 packet (ports for TCP 6 / UDP 17 / SCTP 132 when the packet is the
+// first fragment and long enough, else 0); std::nullopt when it is neither with a complete header.
+// IPv6: the protocol is that of the header after the extension headers of RFC 8200 4 and AH; when
+// they run past the end of the packet, the last one named.
 std::optional<pfcp_core::PacketFiveTuple> five_tuple(std::span<const std::uint8_t> packet);
 
 struct Rule {
@@ -112,6 +118,10 @@ struct Rule {
     std::vector<pfcp_core::IpFilterRule> filters;
     std::optional<std::uint32_t> urr_id;
     std::optional<std::uint32_t> qer_id;
+    std::optional<std::uint32_t> far_id;
+    // ADR-0878: the PDR names the session QER too, so the flow is part of the Session-AMBR (TS
+    // 23.501 5.7.2.6: all but GBR flows are).
+    bool session_qer_too = false;
 };
 // The SDF rule of a parsed PDR: std::nullopt when it has no SDF filter (the session's default
 // PDR), a source interface other than Access/Core, or a flow description outside
@@ -126,6 +136,8 @@ struct Match {
     // ADR-0846: the PDR names a QER of its own, so the session QER's Maximum Bitrate (the
     // Session-AMBR) does not apply to the packet.
     bool own_qer = false;
+    std::optional<std::uint32_t> qer_id; // that QER, for within_mbr
+    std::optional<std::uint32_t> far_id;
 };
 
 struct Crossing {
@@ -146,7 +158,10 @@ public:
     // The session's default PDR precedence: an SDF rule only matches when its precedence value
     // is lower. Without it every SDF rule is considered.
     void set_default_precedence(std::uint32_t teid, std::uint32_t precedence);
-    void set_ue_ipv4(std::uint32_t teid, const Ipv4& ue_ipv4);
+    void set_ue(std::uint32_t teid, const pfcp_core::UeAddresses& ue);
+    // ADR-0881: whether an uplink packet matches the UE IP Address in the session's PDR (TS 29.244
+    // 8.2.62, S/D = 0): its source is the UE's IPv4 address or in its /64. True without addresses.
+    bool from_ue(std::uint32_t teid, std::span<const std::uint8_t> packet) const;
     // Replaces a rule with the same PDR ID.
     void add_rule(std::uint32_t teid, Rule rule);
     // An SDF PDR's QER (Create QER): its QFI and gates (absent Gate Status: both open).
@@ -155,6 +170,13 @@ public:
     // SDF QER.
     bool update_qer(std::uint32_t teid, const QerInfo& qer);
     bool has_qer(std::uint32_t teid, std::uint32_t qer_id) const;
+    // ADR-0879, TS 23.501 5.7.1.8: "The MBR is enforced in the UPF". False when a packet of the
+    // flow is over its QER's Maximum Bitrate. `now_ns` as RateLimiter::allow.
+    bool within_mbr(std::uint32_t teid,
+                    std::uint32_t qer_id,
+                    bool uplink,
+                    std::uint64_t octets,
+                    std::uint64_t now_ns);
     void add_urr(std::uint32_t teid, const UrrLimits& limits);
     // False when the session has no such SDF URR.
     bool update_urr(std::uint32_t teid, const UrrLimits& limits);
@@ -212,7 +234,7 @@ private:
     };
     struct Session {
         std::optional<std::uint32_t> default_precedence;
-        std::optional<Ipv4> ue_ipv4;
+        pfcp_core::UeAddresses ue;
         std::vector<Rule> rules; // ascending precedence value
         std::map<std::uint32_t, QerInfo> qers;
         std::map<std::uint32_t, Urr> urrs;
@@ -222,6 +244,7 @@ private:
     usage::ReportingMode mode_ = usage::ReportingMode::Cumulative;
     std::unordered_map<std::uint32_t, Session> sessions_;
     std::uint64_t (*clock_)() = &usage::now_ms;
+    RateLimiter flow_mbr_; // ADR-0879, by flow_key(TEID, QER ID)
 };
 
 // Applies a Session Modification Request's Remove PDR, Remove QER and Remove URR (7.5.4.6, 7.5.4.9,

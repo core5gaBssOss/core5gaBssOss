@@ -1,5 +1,7 @@
 #include "pfcp_core/sdf_filter.hpp"
 
+#include <algorithm>
+#include <arpa/inet.h>
 #include <charconv>
 #include <sstream>
 
@@ -35,24 +37,14 @@ template <typename T> std::optional<T> parse_number(const std::string& s) {
     return value;
 }
 
-std::optional<std::array<std::uint8_t, 4>> parse_ipv4(const std::string& s) {
-    std::array<std::uint8_t, 4> out{};
-    std::size_t start = 0;
-    for (int i = 0; i < 4; ++i) {
-        const auto dot = s.find('.', start);
-        const bool last = i == 3;
-        if (last != (dot == std::string::npos)) {
-            return std::nullopt;
-        }
-        const auto part = s.substr(start, last ? std::string::npos : dot - start);
-        const auto v = parse_number<unsigned>(part);
-        if (!v.has_value() || *v > 255) {
-            return std::nullopt;
-        }
-        out[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(*v);
-        start = dot + 1;
+std::optional<IpAddress> parse_ip(const std::string& s) {
+    if (std::array<std::uint8_t, 4> v4{}; inet_pton(AF_INET, s.c_str(), v4.data()) == 1) {
+        return IpAddress(v4);
     }
-    return out;
+    if (std::array<std::uint8_t, 16> v6{}; inet_pton(AF_INET6, s.c_str(), v6.data()) == 1) {
+        return IpAddress(v6);
+    }
+    return std::nullopt;
 }
 
 std::optional<std::vector<std::pair<std::uint16_t, std::uint16_t>>>
@@ -76,7 +68,7 @@ parse_ports(const std::string& s) {
     return out;
 }
 
-// Address token: "any", "assigned", "a.b.c.d" or "a.b.c.d/bits".
+// Address token: "any", "assigned", or an IPv4 or IPv6 address with or without "/bits".
 std::optional<IpFilterEndpoint> parse_address(const std::string& s) {
     IpFilterEndpoint ep;
     if (s == "any") {
@@ -87,15 +79,16 @@ std::optional<IpFilterEndpoint> parse_address(const std::string& s) {
         return ep;
     }
     const auto slash = s.find('/');
-    const auto addr = parse_ipv4(s.substr(0, slash));
+    const auto addr = parse_ip(s.substr(0, slash));
     if (!addr.has_value()) {
         return std::nullopt;
     }
-    ep.ipv4 = *addr;
-    ep.prefix_bits = 32;
+    const unsigned width = addr->v6 ? 128 : 32;
+    ep.address = *addr;
+    ep.prefix_bits = static_cast<std::uint8_t>(width);
     if (slash != std::string::npos) {
         const auto bits = parse_number<unsigned>(s.substr(slash + 1));
-        if (!bits.has_value() || *bits > 32) {
+        if (!bits.has_value() || *bits > width) {
             return std::nullopt;
         }
         ep.prefix_bits = static_cast<std::uint8_t>(*bits);
@@ -103,23 +96,25 @@ std::optional<IpFilterEndpoint> parse_address(const std::string& s) {
     return ep;
 }
 
-bool address_matches(const IpFilterEndpoint& ep,
-                     const std::array<std::uint8_t, 4>& addr,
-                     const std::array<std::uint8_t, 4>& ue_ipv4) {
-    const auto& want = ep.assigned ? ue_ipv4 : ep.ipv4;
-    const unsigned bits = ep.assigned ? 32U : ep.prefix_bits;
-    for (unsigned i = 0; i < 4; ++i) {
-        const unsigned remaining = bits > i * 8 ? bits - i * 8 : 0;
-        if (remaining == 0) {
-            break;
-        }
-        const auto mask =
-            static_cast<std::uint8_t>(remaining >= 8 ? 0xFF : (0xFF << (8 - remaining)));
-        if ((addr[i] & mask) != (want[i] & mask)) {
-            return false;
-        }
+bool same_prefix(const IpAddress& a, const IpAddress& b, unsigned bits) {
+    if (a.v6 != b.v6) {
+        return false;
     }
-    return true;
+    const std::size_t whole = bits / 8;
+    if (!std::equal(a.octets.begin(),
+                    a.octets.begin() + static_cast<std::ptrdiff_t>(whole),
+                    b.octets.begin())) {
+        return false;
+    }
+    const unsigned rest = bits % 8;
+    return rest == 0 || ((a.octets[whole] ^ b.octets[whole]) >> (8 - rest)) == 0;
+}
+
+bool address_matches(const IpFilterEndpoint& ep, const IpAddress& addr, const UeAddresses& ue) {
+    if (ep.assigned) {
+        return ue.contains(addr);
+    }
+    return !ep.address.has_value() || same_prefix(*ep.address, addr, ep.prefix_bits);
 }
 
 bool port_matches(const IpFilterEndpoint& ep, std::uint16_t port) {
@@ -135,22 +130,49 @@ bool port_matches(const IpFilterEndpoint& ep, std::uint16_t port) {
 }
 
 bool five_tuple_matches(const IpFilterRule& rule,
-                        const std::array<std::uint8_t, 4>& remote,
+                        const IpAddress& remote,
                         std::uint16_t remote_port,
-                        const std::array<std::uint8_t, 4>& ue_side,
+                        const IpAddress& ue_side,
                         std::uint16_t ue_side_port,
                         std::uint8_t protocol,
-                        const std::array<std::uint8_t, 4>& ue_ipv4) {
+                        const UeAddresses& ue) {
     if (rule.protocol.has_value() && *rule.protocol != protocol) {
         return false;
     }
-    return address_matches(rule.source, remote, ue_ipv4) &&
-           port_matches(rule.source, remote_port) &&
-           address_matches(rule.destination, ue_side, ue_ipv4) &&
+    return address_matches(rule.source, remote, ue) && port_matches(rule.source, remote_port) &&
+           address_matches(rule.destination, ue_side, ue) &&
            port_matches(rule.destination, ue_side_port);
 }
 
 } // namespace
+
+IpAddress::IpAddress(const std::array<std::uint8_t, 4>& ipv4) {
+    std::copy(ipv4.begin(), ipv4.end(), octets.begin());
+}
+
+IpAddress::IpAddress(const std::array<std::uint8_t, 16>& ipv6) : octets(ipv6), v6(true) {}
+
+bool UeAddresses::contains(const IpAddress& address) const {
+    constexpr unsigned kIpv6PrefixBits = 64;
+    return address.v6 ? ipv6_prefix.has_value() &&
+                            same_prefix(IpAddress(*ipv6_prefix), address, kIpv6PrefixBits)
+                      : ipv4.has_value() && same_prefix(IpAddress(*ipv4), address, 32);
+}
+
+std::string to_string(const UeAddresses& ue) {
+    std::array<char, INET6_ADDRSTRLEN> text{};
+    std::string out;
+    if (ue.ipv4.has_value()) {
+        out = inet_ntop(AF_INET, ue.ipv4->data(), text.data(), text.size());
+    }
+    if (ue.ipv6_prefix.has_value()) {
+        auto prefix = *ue.ipv6_prefix;
+        std::fill(prefix.begin() + 8, prefix.end(), std::uint8_t{0});
+        inet_ntop(AF_INET6, prefix.data(), text.data(), text.size());
+        out += (out.empty() ? "" : ", ") + std::string(text.data()) + "/64";
+    }
+    return out;
+}
 
 std::vector<std::uint8_t> encode_sdf_filter(const SdfFilter& filter) {
     std::uint8_t flags = 0;
@@ -288,21 +310,25 @@ std::optional<IpFilterRule> parse_ip_filter_rule(const std::string& flow_descrip
         !endpoint(rule.destination) || i != tok.size()) {
         return std::nullopt;
     }
+    if (rule.source.address.has_value() && rule.destination.address.has_value() &&
+        rule.source.address->v6 != rule.destination.address->v6) {
+        return std::nullopt; // no packet has one address of each family
+    }
     return rule;
 }
 
 bool matches_downlink(const IpFilterRule& rule,
                       const PacketFiveTuple& packet,
-                      const std::array<std::uint8_t, 4>& ue_ipv4) {
+                      const UeAddresses& ue) {
     return five_tuple_matches(
-        rule, packet.src, packet.src_port, packet.dst, packet.dst_port, packet.protocol, ue_ipv4);
+        rule, packet.src, packet.src_port, packet.dst, packet.dst_port, packet.protocol, ue);
 }
 
 bool matches_uplink(const IpFilterRule& rule,
                     const PacketFiveTuple& packet,
-                    const std::array<std::uint8_t, 4>& ue_ipv4) {
+                    const UeAddresses& ue) {
     return five_tuple_matches(
-        rule, packet.dst, packet.dst_port, packet.src, packet.src_port, packet.protocol, ue_ipv4);
+        rule, packet.dst, packet.dst_port, packet.src, packet.src_port, packet.protocol, ue);
 }
 
 } // namespace pfcp_core

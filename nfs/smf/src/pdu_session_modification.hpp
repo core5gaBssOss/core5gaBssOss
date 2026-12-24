@@ -34,6 +34,7 @@
 #include "n2_sm_info.hpp"
 #include "nas_5gsm_codec.hpp"
 #include "pcc_flows.hpp"
+#include "pfcp_core/sdf_filter.hpp"
 
 namespace smf::modification {
 
@@ -72,7 +73,7 @@ std::optional<UeAnswer> decode_ue_answer(const std::vector<std::uint8_t>& bytes)
 struct Plan {
     std::vector<smf::pcc::SdfFlow> added;
     std::vector<smf::pcc::SdfFlow> released;
-    std::vector<std::uint8_t> n1_command;
+    std::vector<std::uint8_t> n1_command; // both empty: nothing for the UE and the AN
     std::vector<std::uint8_t> n2_transfer;
     bool empty() const { return added.empty() && released.empty(); }
 };
@@ -80,11 +81,15 @@ struct Plan {
 // are not given to an added flow in the same message. `candidates` is pcc::sdf_flows_from() over
 // the notification's decision, numbered from zero. No messages when nothing changes; an error when
 // the session would exceed pcc::kMaxFlows, runs out of QFIs, or a message cannot be encoded.
-tl::expected<Plan, std::string> plan_modification(const std::vector<smf::pcc::SdfFlow>& existing,
-                                                  std::vector<smf::pcc::SdfFlow> released,
-                                                  std::vector<smf::pcc::SdfFlow> candidates,
-                                                  std::uint8_t default_qfi,
-                                                  std::uint8_t pdu_session_id);
+// ADR-0879: `new_rates` are flows of `existing` with other bit rates; for the GBR flows among them
+// the messages modify the flow description (operation code 011) and the AN's QoS flow.
+tl::expected<Plan, std::string>
+plan_modification(const std::vector<smf::pcc::SdfFlow>& existing,
+                  std::vector<smf::pcc::SdfFlow> released,
+                  std::vector<smf::pcc::SdfFlow> candidates,
+                  std::uint8_t default_qfi,
+                  std::uint8_t pdu_session_id,
+                  const std::vector<smf::pcc::SdfFlow>& new_rates = {});
 
 // ADR-0837: the N4 Session Modification IEs (TS 29.244 7.5.4.6, 7.5.4.8, 7.5.4.9) that take flows
 // away: Remove PDR for each SDF PDR the flow has (`downlink_installed`: the flows from session
@@ -107,7 +112,7 @@ n4_removal_ies(const std::vector<smf::pcc::SdfFlow>& flows,
 // the follow-up).
 std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
-                    std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                    const pfcp_core::UeAddresses& ue,
                     const std::map<std::int64_t, std::uint64_t>& granted_octets,
                     // ADR-0806: a rating group with a time grant gets a URR too, measuring
                     // duration (smf::pcc::urr_body).

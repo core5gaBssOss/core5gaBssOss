@@ -62,6 +62,7 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
+#include "sbi_core/ip_address.hpp"
 #include "sbi_core/json_body.hpp"
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
@@ -138,16 +139,17 @@ std::optional<std::string> get_string_query_param(const sbi_core::http2::Request
 }
 
 // Real GetPCFBindings filter: every provided query parameter must match the stored PcfBinding's
-// own field exactly. All filters are optional; a GetPCFBindings call with none of them would
-// match the first stored binding found (a real, disclosed corner case the spec itself doesn't
-// forbid -- GetPCFBindings never marks any filter as `required`).
+// own field exactly, except ipv6Prefix: the consumer asks with the UE's address as a /128, the
+// binding has the prefix of the PDU session. All filters are optional; a GetPCFBindings call with
+// none of them would match the first stored binding found (a real, disclosed corner case the spec
+// itself doesn't forbid -- GetPCFBindings never marks any filter as `required`).
 bool matches_pcf_binding_filter(const json& binding, const sbi_core::http2::Request& req) {
     if (auto v = get_string_query_param(req, "ipv4Addr");
         v.has_value() && binding.value("ipv4Addr", "") != *v) {
         return false;
     }
     if (auto v = get_string_query_param(req, "ipv6Prefix");
-        v.has_value() && binding.value("ipv6Prefix", "") != *v) {
+        v.has_value() && !sbi_core::ipv6_prefix_contains(binding.value("ipv6Prefix", ""), *v)) {
         return false;
     }
     if (auto v = get_string_query_param(req, "macAddr48");

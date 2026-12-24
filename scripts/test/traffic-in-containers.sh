@@ -15,8 +15,9 @@ tcp_mb="${TCP_MB:-20}" udp_rate="${UDP_RATE:-20M}" udp_s="${UDP_SECONDS:-3}"
 phone() { docker exec "$id-ran" "$@"; }
 # Downlink user packets as they arrive at the gNB's host on N3, before any program can lose them.
 phone iptables -t raw -A PREROUTING -s "$core" -p udp --dport 2152 -j ACCEPT
-before=$(phone cat /sys/class/net/uesimtun0/statistics/rx_bytes)
-phone ping -q -c 50 -i 0.02 -s 1000 -W 2 -I uesimtun0 "$dn" > "$out/icmp-up.txt" || fail "ICMP from the phone"
+data=$(data_if)
+before=$(phone cat "/sys/class/net/$data/statistics/rx_bytes")
+phone ping -q -c 50 -i 0.02 -s 1000 -W 2 -I "$data" "$dn" > "$out/icmp-up.txt" || fail "ICMP from the phone"
 docker exec "$id-dn" ping -q -c 50 -i 0.02 -s 1000 -W 2 "$ue_ip" > "$out/icmp-down.txt" || fail "ICMP to the phone"
 grep -h 'packets transmitted' "$out"/icmp-*.txt
 grep -L '50 packets transmitted, 50 received' "$out"/icmp-*.txt | grep . && fail "ICMP lost"
@@ -25,7 +26,7 @@ docker exec -d "$id-dn" iperf3 -s
 sleep 0.5
 perf() { # name, iperf3 arguments
     local name="$1"; shift
-    phone timeout 40 iperf3 -c "$dn" --bind-dev uesimtun0 -J "$@" > "$out/$name.json" || fail "$name: $(grep error "$out/$name.json")"
+    phone timeout 40 iperf3 -c "$dn" --bind-dev "$data" -J "$@" > "$out/$name.json" || fail "$name: $(grep error "$out/$name.json")"
     python3 - "$name" "$out/$name.json" <<'EOF'
 import json, sys
 end = json.load(open(sys.argv[2]))["end"]
@@ -47,8 +48,8 @@ for c in core ran; do
 done | tee "$out/udp-drops.txt"
 
 # The phone's interface carries IP packets without a link header: its counters are user octets.
-up=$(phone cat /sys/class/net/uesimtun0/statistics/tx_bytes)
-down=$(phone cat /sys/class/net/uesimtun0/statistics/rx_bytes)
+up=$(phone cat "/sys/class/net/$data/statistics/tx_bytes")
+down=$(phone cat "/sys/class/net/$data/statistics/rx_bytes")
 read -r n3_packets n3_octets < <(phone iptables -t raw -vnxL PREROUTING | awk '/dpt:2152/ {print $1, $2}')
 # Off each: IPv4 20, UDP 8, GTP-U 16 with the PDU Session Container (TS 29.281 5.1, 5.2.1). The packets
 # before the rule was added are the ones the phone had then.

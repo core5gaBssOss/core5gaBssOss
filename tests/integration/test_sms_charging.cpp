@@ -665,6 +665,24 @@ TEST_F(SmsCharging, ALostInitialAnswerLeavesNothingHeld) {
     EXPECT_EQ(spooled(), 0u);
 }
 
+// ADR-0880: the balance is so slow that the SMSF asks again, more than once, while the CHF still
+// works on the first request. The money is held once, not once for each time.
+TEST_F(SmsCharging, ARequestThatComesAgainWhileItIsWorkedOnHoldsTheMoneyOnce) {
+    ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    const auto reservations = peers.reservations.load();
+    peers.balance_delay = 6000ms; // the CHF makes a repeat wait 2 s
+    const auto reply = submit();
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(reply->mti, sms_core::RpMti::ErrorNetworkToMs);
+    peers.balance_delay = 0ms;
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return peers.reservations.load() > reservations; }, 10s));
+    EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
+    EXPECT_TRUE(stays(0.0));
+    EXPECT_EQ(peers.reservations.load(), reservations + 1);
+    EXPECT_EQ(spooled(), 0u);
+}
+
 // The CHF dies while the SMS is delivered, then the SMSF too. Both come back: the SMS is paid once.
 TEST_F(SmsCharging, AnOutcomeSurvivesTheDeathOfTheChfAndTheSmsf) {
     ASSERT_NO_FATAL_FAILURE(start("ECUR"));

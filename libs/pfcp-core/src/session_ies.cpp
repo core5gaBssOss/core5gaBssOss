@@ -658,6 +658,13 @@ std::optional<Mbr> decode_mbr(const std::vector<std::uint8_t>& value) {
     return out;
 }
 
+std::vector<std::uint8_t> encode_gbr(const Mbr& v) {
+    return encode_mbr(v);
+}
+std::optional<Mbr> decode_gbr(const std::vector<std::uint8_t>& value) {
+    return decode_mbr(value);
+}
+
 namespace {
 // TS 29.244 §8.2.56 Table 8.2.56-1: octet 5 bit 1 = "GTP-U/UDP/IPv4" -- this project's only real
 // encapsulation choice, same real bit-position convention encode_f_teid_allocated_ipv4's own

@@ -14,7 +14,7 @@ namespace upf {
 
 struct N6Config {
     int mtu = 1500;
-    std::vector<std::string> ue_pools; // IPv4 prefixes, e.g. "10.45.0.0/16"
+    std::vector<std::string> ue_pools; // e.g. "10.45.0.0/16", "2001:db8:45::/48"
 };
 
 tl::expected<N6Config, std::string> parse_n6_config(const nlohmann::json& config);

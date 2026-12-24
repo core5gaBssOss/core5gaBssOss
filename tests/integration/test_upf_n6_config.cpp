@@ -18,10 +18,11 @@ TEST(UpfN6Config, DefaultsApplyWithoutTheSetting) {
 
 TEST(UpfN6Config, MtuAndPoolsAreRead) {
     const auto n6 = upf::parse_n6_config(
-        {{"n6", {{"mtu", 1400}, {"ue_pools", {"10.45.0.0/16", "100.64.0.0/10"}}}}});
+        {{"n6",
+          {{"mtu", 1400}, {"ue_pools", {"10.45.0.0/16", "100.64.0.0/10", "2001:db8:45::/48"}}}}});
     ASSERT_TRUE(n6.has_value()) << n6.error();
     EXPECT_EQ(n6->mtu, 1400);
-    EXPECT_EQ(n6->ue_pools.size(), 2u);
+    EXPECT_EQ(n6->ue_pools.size(), 3u);
 }
 
 TEST(UpfN6Config, UnusableValuesAreRefused) {
@@ -35,6 +36,9 @@ TEST(UpfN6Config, UnusableValuesAreRefused) {
                              "10.45.0.0/16 dev eth0",
                              "10.45.0.0/16;id",
                              "$(id)/16",
+                             "2001:db8:45::1/48",
+                             "2001:db8:45:1::/65",
+                             "::/0",
                              ""}) {
         EXPECT_FALSE(upf::parse_n6_config({{"n6", {{"ue_pools", {pool}}}}}).has_value()) << pool;
     }

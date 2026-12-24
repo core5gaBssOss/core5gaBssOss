@@ -37,6 +37,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "n2_sm_info.hpp"
 #include "nas_5gsm_codec.hpp"
+#include "pfcp_core/sdf_filter.hpp"
 
 namespace smf::pcc {
 
@@ -49,10 +50,13 @@ inline constexpr std::uint32_t kFirstQerId = 10;
 inline constexpr std::uint32_t kFirstUrrId = 10;
 inline constexpr std::uint32_t kUplinkFarId = 1;   // the session's uplink FAR (main.cpp)
 inline constexpr std::uint32_t kDownlinkFarId = 2; // downlink_rule.hpp kDlFarId
+inline constexpr std::uint32_t kLocalFarId = 3;    // to N6 at an uplink classifier (ADR-0878)
+inline constexpr std::uint32_t kSessionQerId = 1;  // the session's QER (main.cpp kQerId)
 inline constexpr std::size_t kMaxFlows = 8;
 
 struct SdfFlow {
     std::string pcc_rule_id;
+    std::string qos_id; // of the rule's QosData (refQosData)
     std::uint8_t precedence = 0;
     std::vector<std::string> flow_descriptions; // as received, for the SDF Filter IEs
     std::uint8_t direction = 3;                 // TS 24.501: 1 DL, 2 UL, 3 bidirectional
@@ -65,6 +69,10 @@ struct SdfFlow {
     std::uint16_t downlink_pdr_id = 0;
     std::uint32_t qer_id = 0;
     std::uint32_t urr_id = 0;
+    // ADR-0878: the DNAIs of the rule's TrafficControlData.routeToLocs (TS 29.512 5.6.2.10), and
+    // whether the flow leaves at the session's uplink classifier and not at its anchor UPF.
+    std::vector<std::string> dnais;
+    bool local = false;
 };
 
 // TS 29.571 BitRate ("^\d+(\.\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$") in bits per second.
@@ -88,6 +96,21 @@ std::uint8_t nas_qos_rule_id(std::size_t index);
 // True when two flows of one PCC rule id authorise the same thing. The ids and the QFI the SMF
 // chose do not count.
 bool same_authorization(const SdfFlow& a, const SdfFlow& b);
+
+// ADR-0879: true when `b` differs from `a` in the values of its bit rates only. Such a flow stays
+// as it is, and its rules get the new rates.
+bool only_rates_differ(const SdfFlow& a, const SdfFlow& b);
+// `installed` with the bit rates of `authorized`.
+SdfFlow with_rates_of(SdfFlow installed, const SdfFlow& authorized);
+// The flows whose QosData the decision changes without naming their PCC rules (TS 29.512 4.2.6.1:
+// what an update does not have is unchanged), as it now authorises them. One whose QosData cannot
+// be used is left out.
+std::vector<SdfFlow> flows_with_new_qos(const std::vector<SdfFlow>& flows,
+                                        const sbi_gen::SmPolicyDecision& decision);
+// The Maximum and Guaranteed Bitrate (TS 29.244 8.2.8, 8.2.9) of a flow's QER, those it has.
+void append_bit_rates(std::vector<std::uint8_t>& qer, const SdfFlow& flow);
+// An Update QER with the bit rates for each flow (Table 7.5.4.5-1).
+std::vector<std::uint8_t> rate_update_ies(const std::vector<SdfFlow>& flows);
 
 // TS 24.501 9.11.4.13 QoS rule (rule id 2 + index; rule 1 is the default rule) and 9.11.4.12 QoS
 // flow description of a flow, for the PDU Session Establishment Accept.
@@ -121,17 +144,20 @@ std::vector<std::uint8_t> urr_body(std::uint32_t urr_id,
 
 // For the N4 Session Establishment Request (Table 7.5.2.1-1): per flow Create PDR (uplink),
 // Create QER, and Create URR when `granted_octets` (or, ADR-0806, `time_grants`) has the flow's
-// rating group. `ue_ipv4` is the session's address when it has one.
+// rating group. `ue` is the session's address when it has one. The PDRs of non-GBR flows also
+// name the session QER, so that the Session-AMBR is for them too (TS 23.501 5.7.2.6);
+// `session_qer` false: the session does not have one yet.
 void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               const std::vector<SdfFlow>& flows,
-                              std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                              const pfcp_core::UeAddresses& ue,
                               const std::map<std::int64_t, std::uint64_t>& granted_octets,
-                              const TimeGrants& time_grants = {});
+                              const TimeGrants& time_grants = {},
+                              bool session_qer = true);
 // For the Session Modification Request that installs the downlink FAR: per flow Create PDR
 // (downlink) to FAR kDownlinkFarId with the flow's QER and URR.
 void append_downlink_ies(std::vector<std::uint8_t>& ies,
                          const std::vector<SdfFlow>& flows,
-                         std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                         const pfcp_core::UeAddresses& ue,
                          const std::map<std::int64_t, std::uint64_t>& granted_octets,
                          const TimeGrants& time_grants = {});
 
@@ -142,6 +168,9 @@ std::uint32_t time_threshold(std::uint32_t granted_seconds);
 
 // The SM context keeps the flows (and the granted volume per rating group) between establishment
 // and the downlink install.
+// ADR-0878: the flows whose rules are at the uplink classifier (`local`), or at the anchor UPF.
+std::vector<SdfFlow> flows_at(const std::vector<SdfFlow>& flows, bool local);
+
 nlohmann::json to_json(const std::vector<SdfFlow>& flows);
 std::vector<SdfFlow> flows_from_json(const nlohmann::json& stored);
 

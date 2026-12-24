@@ -47,9 +47,10 @@ public:
     bool put(const std::string& sm_policy_id, nlohmann::json sm_policy_control);
     bool remove(const std::string& sm_policy_id);
     // ADR-0526, TS 29.513 / TS 29.514 4.2.2.2 session binding: the SM policy whose context has
-    // `ipv4Address` == ue_ipv4 and, when given, the same `dnn` and `sliceInfo` ("all attributes
-    // must match, if provided"). std::nullopt when none (or more than one) matches.
-    std::optional<std::string> find_binding(const std::string& ue_ipv4,
+    // the UE address `ue_ip` (its ipv4Address, or in its ipv6AddressPrefix) and, when given, the
+    // same `dnn` and `sliceInfo` ("all attributes must match, if provided"). std::nullopt when none
+    // (or more than one) matches.
+    std::optional<std::string> find_binding(const std::string& ue_ip,
                                             const std::optional<std::string>& dnn,
                                             const std::optional<nlohmann::json>& slice);
 

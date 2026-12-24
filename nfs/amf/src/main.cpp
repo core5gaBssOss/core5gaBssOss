@@ -382,6 +382,9 @@ int main() {
     // ADR-0871: the slices this AMF serves, and who may use them (TS 23.501 5.15.5.2.1).
     peers.supported_slices = amf::nssai_from_json(
         config.value("supported_slices", json::array({json{{"sst", 1}, {"sd", "000001"}}})));
+    // ADR-0877: a resource limit, not a 3GPP value.
+    peers.ngap_workers =
+        static_cast<std::size_t>(std::clamp(config.value("ngap_workers", 64), 1, 1024));
     peers.default_dnn =
         nf_config::optional<std::string>(config, "default_dnn", "AMF_DEFAULT_DNN").value_or("");
     if (peers.supported_slices.empty()) {
@@ -815,7 +818,7 @@ int main() {
             }
             const auto supi = req.path_params.at("supi");
             const auto psi = req.path_params.at("pduSessionId");
-            auto ctx = ue_contexts.get(supi);
+            const auto ctx = ue_contexts.get(supi);
             if (!ctx.has_value() || !ctx->contains("smContextRefs") ||
                 !ctx->at("smContextRefs").contains(psi)) {
                 return problem_response(404,
@@ -824,8 +827,7 @@ int main() {
                                         "CONTEXT_NOT_FOUND");
             }
             if (body->statusInfo.resourceStatus.value == sbi_gen::ResourceStatus::RELEASED) {
-                (*ctx)["smContextRefs"].erase(psi);
-                ue_contexts.put(supi, *ctx);
+                ue_contexts.change(supi, [&psi](json& c) { c["smContextRefs"].erase(psi); });
                 spdlog::info("amf: SMF released PDU session {} of {}", psi, supi);
             }
             sbi_core::http2::Response resp;

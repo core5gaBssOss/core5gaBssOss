@@ -43,10 +43,11 @@ struct SetupRequestTransferInput {
     // known.
     std::optional<std::uint64_t> ambr_dl_bps;
     std::optional<std::uint64_t> ambr_ul_bps;
+    // PDU Session Type (M): a PDUSessionType of the generated NGAP code, here ipv4.
+    long pdu_session_type = 0;
 };
 
-// Aligned-PER bytes of the transfer, or empty on an encoding failure. PDU Session Type is IPv4:
-// this build allocates only IPv4 UE addresses (ADR-0525).
+// Aligned-PER bytes of the transfer, or empty on an encoding failure.
 std::vector<std::uint8_t> encode_setup_request_transfer(const SetupRequestTransferInput& in);
 
 } // namespace smf::n2

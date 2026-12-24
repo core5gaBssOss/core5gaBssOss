@@ -11,6 +11,7 @@ add_library(pfcp_core STATIC
     src/session_ies.cpp
     src/pfd_ies.cpp
     src/sdf_filter.cpp
+    src/gtpu.cpp
 )
 
 target_include_directories(pfcp_core PUBLIC

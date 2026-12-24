@@ -556,6 +556,14 @@ target_compile_definitions(sms_charging_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sms_charging_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0880: repeated charging requests, with a real Valkey.
+add_executable(chf_repeated_requests_tests test_chf_repeated_requests.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/repeated_requests.cpp)
+target_include_directories(chf_repeated_requests_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(chf_repeated_requests_tests PRIVATE
+    nf_config sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+gtest_discover_tests(chf_repeated_requests_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0849: the bill made from a data session's Release CDR, through the real nrf and chf.
 add_executable(release_cdr_amount_tests test_release_cdr_amount.cpp)
 target_link_libraries(release_cdr_amount_tests PRIVATE sbi_core cap_core tcap_core ss7_core tbcd_core
@@ -827,6 +835,7 @@ add_executable(upf_datapath_internal_tests test_upf_datapath_internal.cpp test_u
     test_upf_usage_exposure.cpp test_upf_rate_limiter.cpp test_upf_n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_exposure.cpp)
@@ -1085,3 +1094,18 @@ target_include_directories(state_recovery_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/
 target_link_libraries(state_recovery_tests PRIVATE sbi_core pfcp_core nf_config
     redis++::redis++_static GTest::gtest GTest::gtest_main)
 gtest_discover_tests(state_recovery_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0878, ADR-0881: the SMF's rules for an uplink classifier and for IPv6, read by the UPF's own
+# code.
+add_executable(uplink_classifier_tests test_uplink_classifier.cpp test_ipv6_session.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp)
+target_include_directories(uplink_classifier_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src ${CMAKE_SOURCE_DIR}/nfs/upf/src)
+target_link_libraries(uplink_classifier_tests PRIVATE
+    sbi_generated pfcp_core spdlog::spdlog nlohmann_json::nlohmann_json GTest::gtest
+    GTest::gtest_main)
+gtest_discover_tests(uplink_classifier_tests PROPERTIES TIMEOUT 60)

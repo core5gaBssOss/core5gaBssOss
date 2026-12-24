@@ -70,6 +70,7 @@
     }
   ],
   "bsf_base_url": "https://bsf:7789",
+  "bsf_retry_seconds": 5,
   "oauth2_required": true,
   "amf_base_url": "https://amf:7778",
   "udm_base_url": "https://udm:7780",

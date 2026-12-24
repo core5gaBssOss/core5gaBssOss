@@ -80,6 +80,7 @@ enum class IeType : std::uint16_t {
     RemoveQer = 18,  // Table 7.5.4.9-1
     GateStatus = 25, // §8.2.7
     Mbr = 26,        // §8.2.8
+    Gbr = 27,        // §8.2.9
     CreateBar = 85,  // Table 7.5.2.6-1
     // Real, confirmed asymmetry: "Update BAR" has TWO distinct real type numbers depending on
     // message direction -- 86 when it's a CP->UP component of Sx Session Modification Request

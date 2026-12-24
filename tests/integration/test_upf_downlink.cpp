@@ -70,15 +70,17 @@ TEST(UpfDownlink, QfiIsSixBits) {
     EXPECT_EQ(g[14], 0x3F);
 }
 
-TEST(UpfDownlink, OnlyACompleteIpv4HeaderHasADestination) {
-    EXPECT_EQ(upf::downlink::ipv4_destination(ipv4_packet(kUe)), std::optional<Ipv4>(kUe));
-    auto v6 = ipv4_packet(kUe);
+TEST(UpfDownlink, OnlyACompleteHeaderHasADestination) {
+    const auto to = upf::downlink::destination_of(ipv4_packet(kUe));
+    ASSERT_TRUE(to.has_value());
+    EXPECT_TRUE(!to->v6 && std::equal(kUe.begin(), kUe.end(), to->octets.begin()));
+    auto v6 = ipv4_packet(kUe); // too short for an IPv6 header
     v6[0] = 0x60;
-    EXPECT_FALSE(upf::downlink::ipv4_destination(v6).has_value());
-    EXPECT_FALSE(upf::downlink::ipv4_destination(std::vector<std::uint8_t>(19, 0x45)).has_value());
+    EXPECT_FALSE(upf::downlink::destination_of(v6).has_value());
+    EXPECT_FALSE(upf::downlink::destination_of(std::vector<std::uint8_t>(19, 0x45)).has_value());
     auto bad_ihl = ipv4_packet(kUe);
     bad_ihl[0] = 0x44;
-    EXPECT_FALSE(upf::downlink::ipv4_destination(bad_ihl).has_value());
+    EXPECT_FALSE(upf::downlink::destination_of(bad_ihl).has_value());
 }
 
 TEST(UpfDownlink, PacketForTheUeIpGoesToTheGnbTunnelWithTheSessionQfi) {
@@ -97,7 +99,7 @@ TEST(UpfDownlink, PacketForTheUeIpGoesToTheGnbTunnelWithTheSessionQfi) {
 TEST(UpfDownlink, NothingIsSentWithoutAMatchingRuleOrWithTheGateClosed) {
     upf::downlink::RuleTable rules;
     std::optional<upf::downlink::Forward> fwd;
-    EXPECT_EQ(rules.route(std::vector<std::uint8_t>{0x60, 0, 0, 0}, fwd), Outcome::NotIpv4);
+    EXPECT_EQ(rules.route(std::vector<std::uint8_t>{0x60, 0, 0, 0}, fwd), Outcome::NotIp);
     EXPECT_EQ(rules.route(ipv4_packet(kUe), fwd), Outcome::NoRule);
     rules.set_target(kSessionTeid, kUe, kGnbTeid, kGnb);
     EXPECT_EQ(rules.route(ipv4_packet(Ipv4{10, 45, 0, 3}), fwd), Outcome::NoRule);

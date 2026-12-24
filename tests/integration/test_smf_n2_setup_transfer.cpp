@@ -267,6 +267,12 @@ TEST(SmfN2SetupTransfer, EncodesTheMandatoryIesAndTheGivenQosFlow) {
     ASSERT_TRUE(without_ambr.has_value());
     EXPECT_FALSE(without_ambr->ambr_dl_bps.has_value());
     EXPECT_EQ(without_ambr->qfi, 5);
+
+    // ADR-0881: the gNB is told the type that the session has.
+    in.pdu_session_type = PDUSessionType_ipv4v6;
+    const auto dual = decode_transfer(smf::n2::encode_setup_request_transfer(in));
+    ASSERT_TRUE(dual.has_value());
+    EXPECT_EQ(dual->pdu_session_type, PDUSessionType_ipv4v6);
 }
 
 TEST(SmfN2SetupTransfer, EstablishmentN1N2CarriesN2SmInfoMatchingTheHandoverTransfer) {

@@ -66,7 +66,7 @@ std::optional<ParsedPdr> parse_create_pdr(const std::vector<std::uint8_t>& value
         out.choose_id = pfcp_core::decode_f_teid_choose_id(ie->value);
     }
     if (const auto* ie = find(*pdi, pfcp_core::IeType::UeIpAddress); ie != nullptr) {
-        out.ue_ip = pfcp_core::decode_ue_ip_address_ipv4(ie->value);
+        out.ue_ip = pfcp_core::decode_ue_ip_address(ie->value);
     }
     for (const auto* ie : find_all(*pdi, pfcp_core::IeType::SdfFilter)) {
         const auto filter = pfcp_core::decode_sdf_filter(ie->value);
@@ -88,6 +88,7 @@ std::optional<ParsedPdr> parse_create_pdr(const std::vector<std::uint8_t>& value
     }
     if (const auto* ie = find(*ies, pfcp_core::IeType::QerId); ie != nullptr) {
         out.qer_id = pfcp_core::decode_qer_id(ie->value);
+        out.more_qers = find_all(*ies, pfcp_core::IeType::QerId).size() > 1;
     }
     return out;
 }
@@ -166,10 +167,81 @@ std::optional<QerInfo> parse_qer(const std::vector<std::uint8_t>& value) {
             return std::nullopt;
         }
     }
+    if (const auto* ie = find(*ies, pfcp_core::IeType::Mbr); ie != nullptr) {
+        out.mbr = pfcp_core::decode_mbr(ie->value);
+        if (!out.mbr.has_value()) {
+            return std::nullopt;
+        }
+    }
     return out;
 }
 
+namespace {
+
+void read_ports(std::span<const std::uint8_t> packet,
+                std::size_t at,
+                pfcp_core::PacketFiveTuple& tuple) {
+    const bool has_ports = tuple.protocol == 6 || tuple.protocol == 17 || tuple.protocol == 132;
+    if (has_ports && packet.size() >= at + 4) {
+        tuple.src_port = be16(packet.data() + at);
+        tuple.dst_port = be16(packet.data() + at + 2);
+    }
+}
+
+std::optional<pfcp_core::PacketFiveTuple> ipv6_five_tuple(std::span<const std::uint8_t> packet) {
+    constexpr std::size_t kHeader = 40; // RFC 8200 3
+    if (packet.size() < kHeader) {
+        return std::nullopt;
+    }
+    std::array<std::uint8_t, 16> src{};
+    std::array<std::uint8_t, 16> dst{};
+    std::copy_n(packet.begin() + 8, 16, src.begin());
+    std::copy_n(packet.begin() + 24, 16, dst.begin());
+    pfcp_core::PacketFiveTuple t;
+    t.src = src;
+    t.dst = dst;
+    t.protocol = packet[6];
+    std::size_t at = kHeader;
+    bool first_fragment = true;
+    while (packet.size() >= at + 8) {
+        std::size_t length = 0;
+        switch (t.protocol) {
+            case 0:  // Hop-by-Hop Options, RFC 8200 4.3
+            case 43: // Routing, 4.4
+            case 60: // Destination Options, 4.6
+                length = (static_cast<std::size_t>(packet[at + 1]) + 1) * 8;
+                break;
+            case 44: // Fragment, 4.5
+                length = 8;
+                first_fragment = first_fragment && (be16(packet.data() + at + 2) & 0xFFF8) == 0;
+                break;
+            case 51: // Authentication Header, RFC 4302 2.2
+                length = (static_cast<std::size_t>(packet[at + 1]) + 2) * 4;
+                break;
+            default:
+                break;
+        }
+        if (length == 0) {
+            break;
+        }
+        t.protocol = packet[at];
+        at += length;
+        if (!first_fragment) {
+            break; // what follows is the middle of a payload
+        }
+    }
+    if (first_fragment) {
+        read_ports(packet, at, t);
+    }
+    return t;
+}
+
+} // namespace
+
 std::optional<pfcp_core::PacketFiveTuple> five_tuple(std::span<const std::uint8_t> packet) {
+    if (!packet.empty() && (packet[0] >> 4) == 6) {
+        return ipv6_five_tuple(packet);
+    }
     // RFC 791 3.1: version 4, IHL >= 5 words, Total Length, Flags/Fragment Offset, Protocol.
     if (packet.size() < 20 || (packet[0] >> 4) != 4) {
         return std::nullopt;
@@ -180,15 +252,16 @@ std::optional<pfcp_core::PacketFiveTuple> five_tuple(std::span<const std::uint8_
     }
     pfcp_core::PacketFiveTuple t;
     t.protocol = packet[9];
-    std::copy_n(packet.begin() + 12, 4, t.src.begin());
-    std::copy_n(packet.begin() + 16, 4, t.dst.begin());
-    const bool first_fragment = (be16(packet.data() + 6) & 0x1FFF) == 0;
-    const bool has_ports = t.protocol == 6 || t.protocol == 17 || t.protocol == 132;
-    if (has_ports && first_fragment && packet.size() >= ihl + 4) {
-        t.src_port = be16(packet.data() + ihl);
-        t.dst_port = be16(packet.data() + ihl + 2);
+    t.src = std::array<std::uint8_t, 4>{packet[12], packet[13], packet[14], packet[15]};
+    t.dst = std::array<std::uint8_t, 4>{packet[16], packet[17], packet[18], packet[19]};
+    if ((be16(packet.data() + 6) & 0x1FFF) == 0) { // the first fragment
+        read_ports(packet, ihl, t);
     }
     return t;
+}
+
+pfcp_core::UeAddresses addresses_of(const pfcp_core::UeIpAddress& ue_ip) {
+    return {ue_ip.ipv4, ue_ip.ipv6};
 }
 
 std::optional<Rule> rule_from(const ParsedPdr& pdr) {
@@ -214,6 +287,8 @@ std::optional<Rule> rule_from(const ParsedPdr& pdr) {
     rule.precedence = pdr.precedence;
     rule.urr_id = pdr.urr_id;
     rule.qer_id = pdr.qer_id;
+    rule.far_id = pdr.far_id;
+    rule.session_qer_too = pdr.more_qers;
     return rule;
 }
 
@@ -222,9 +297,19 @@ void Classifier::set_default_precedence(std::uint32_t teid, std::uint32_t preced
     sessions_[teid].default_precedence = precedence;
 }
 
-void Classifier::set_ue_ipv4(std::uint32_t teid, const Ipv4& ue_ipv4) {
+void Classifier::set_ue(std::uint32_t teid, const pfcp_core::UeAddresses& ue) {
     std::lock_guard lock(mutex_);
-    sessions_[teid].ue_ipv4 = ue_ipv4;
+    sessions_[teid].ue = ue;
+}
+
+bool Classifier::from_ue(std::uint32_t teid, std::span<const std::uint8_t> packet) const {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    if (s == sessions_.end() || s->second.ue.empty()) {
+        return true;
+    }
+    const auto tuple = five_tuple(packet);
+    return tuple.has_value() && s->second.ue.contains(tuple->src);
 }
 
 void Classifier::add_rule(std::uint32_t teid, Rule rule) {
@@ -238,9 +323,29 @@ void Classifier::add_rule(std::uint32_t teid, Rule rule) {
     rules.insert(at, std::move(rule));
 }
 
+namespace {
+std::uint64_t flow_key(std::uint32_t teid, std::uint32_t qer_id) {
+    return (static_cast<std::uint64_t>(teid) << 32) | qer_id;
+}
+} // namespace
+
 void Classifier::set_qer(std::uint32_t teid, const QerInfo& qer) {
     std::lock_guard lock(mutex_);
     sessions_[teid].qers[qer.qer_id] = qer;
+    const auto mbr = qer.mbr.value_or(pfcp_core::Mbr{});
+    flow_mbr_.set(flow_key(teid, qer.qer_id), mbr.ul_kbps, mbr.dl_kbps);
+}
+
+bool Classifier::within_mbr(std::uint32_t teid,
+                            std::uint32_t qer_id,
+                            bool uplink,
+                            std::uint64_t octets,
+                            std::uint64_t now_ns) {
+    return flow_mbr_.allow(flow_key(teid, qer_id),
+                           uplink ? RateLimiter::Direction::Uplink
+                                  : RateLimiter::Direction::Downlink,
+                           octets,
+                           now_ns);
 }
 
 bool Classifier::update_qer(std::uint32_t teid, const QerInfo& qer) {
@@ -258,6 +363,10 @@ bool Classifier::update_qer(std::uint32_t teid, const QerInfo& qer) {
     }
     if (qer.gate.has_value()) {
         q->second.gate = qer.gate;
+    }
+    if (qer.mbr.has_value()) {
+        q->second.mbr = qer.mbr;
+        flow_mbr_.update(flow_key(teid, qer.qer_id), qer.mbr->ul_kbps, qer.mbr->dl_kbps);
     }
     return true;
 }
@@ -364,7 +473,16 @@ Classifier::classify(std::uint32_t teid, std::span<const std::uint8_t> packet, b
     }
     const Session& session = s->second;
     // "assigned" is the UE's address; without one on record, take the packet's UE side.
-    const Ipv4 ue = session.ue_ipv4.value_or(uplink ? tuple->src : tuple->dst);
+    auto ue = session.ue;
+    if (ue.empty()) {
+        const auto& side = uplink ? tuple->src : tuple->dst;
+        if (side.v6) {
+            ue.ipv6_prefix = side.octets;
+        } else {
+            ue.ipv4.emplace();
+            std::copy_n(side.octets.begin(), 4, ue.ipv4->begin());
+        }
+    }
     for (const auto& rule : session.rules) {
         if (session.default_precedence.has_value() &&
             rule.precedence >= *session.default_precedence) {
@@ -382,12 +500,14 @@ Classifier::classify(std::uint32_t teid, std::span<const std::uint8_t> packet, b
         }
         Match m;
         m.pdr_id = rule.pdr_id;
+        m.far_id = rule.far_id;
         if (rule.urr_id.has_value() && session.urrs.contains(*rule.urr_id)) {
             m.urr_id = rule.urr_id;
         }
         if (rule.qer_id.has_value()) {
             if (const auto q = session.qers.find(*rule.qer_id); q != session.qers.end()) {
-                m.own_qer = true;
+                m.own_qer = !rule.session_qer_too;
+                m.qer_id = rule.qer_id;
                 m.qfi = q->second.qfi;
                 if (q->second.gate.has_value()) {
                     m.gate_closed = uplink ? q->second.gate->ul_closed : q->second.gate->dl_closed;
@@ -515,6 +635,7 @@ bool Classifier::remove_rule(std::uint32_t teid, std::uint16_t pdr_id) {
 bool Classifier::remove_qer(std::uint32_t teid, std::uint32_t qer_id) {
     std::lock_guard lock(mutex_);
     const auto s = sessions_.find(teid);
+    flow_mbr_.remove(flow_key(teid, qer_id));
     return s != sessions_.end() && s->second.qers.erase(qer_id) > 0;
 }
 
@@ -545,6 +666,9 @@ std::vector<std::pair<std::uint32_t, usage::Volumes>> Classifier::remove(std::ui
     for (const auto& [id, urr] : s->second.urrs) {
         const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
         out.emplace_back(id, urr.reporting.final_usage(v, mode_));
+    }
+    for (const auto& [id, qer] : s->second.qers) {
+        flow_mbr_.remove(flow_key(teid, id));
     }
     sessions_.erase(s);
     return out;

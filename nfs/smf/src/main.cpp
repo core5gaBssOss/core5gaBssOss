@@ -154,6 +154,7 @@
 #include "event_subscription_store.hpp"
 #include "li_poi.hpp"
 #include "n2_sm_info.hpp"
+#include "n4u.hpp"
 #include "nas_5gsm_codec.hpp"
 #include "nf_profile.hpp"
 #include "ngap_core/ngap_codec.hpp"
@@ -172,6 +173,7 @@
 #include "sm_context_store.hpp"
 #include "ue_ip_pool.hpp"
 #include "upf_pool.hpp"
+#include "uplink_classifier.hpp"
 #include "usage_reporting.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
@@ -302,7 +304,11 @@ constexpr const char* kNiddApiRoot = "/nsmf-nidd/v1";
 constexpr std::uint32_t kUrrId = 1;
 // ADR-0308: this session's QER id. Distinct from kUrrId's namespace -- TS 29.244 gives QER, URR
 // and FAR ids their own id spaces, so reusing the value 1 here is correct, not a collision.
-constexpr std::uint32_t kQerId = 1;
+constexpr std::uint32_t kQerId = smf::pcc::kSessionQerId;
+
+// ADR-0878: in an SM context whose UPF on N3 is an uplink classifier, the N4 session at the anchor
+// UPF: upSeid, cpSeid, upfIp, upfId. The keys of the same names beside it are the classifier's.
+constexpr const char* kAnchorKey = "anchor";
 
 // Must match nfs/nrf/src/main.cpp's kNrfInstanceId exactly -- see docs/DECISIONS.md ADR-0018.
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
@@ -763,6 +769,7 @@ struct N4EstablishmentResult {
     // PATH_SWITCH_REQ branch.
     std::optional<std::uint32_t> ul_teid;
     std::optional<std::array<std::uint8_t, 4>> ul_ipv4;
+    std::map<std::uint16_t, smf::ulcl::Tunnel> tunnels; // every allocated F-TEID, by PDR ID
 };
 
 // ADR-0260: rebuild a Cause for an outgoing transfer from a decoded incoming one, so SMF echoes
@@ -840,13 +847,19 @@ std::optional<GtpTunnelEndpoint> read_gtp_tunnel(const UPTransportLayerInformati
 // ADR-0642: the PFCP IEs (downlink PDR, FAR and, when the session has none yet, the session QER)
 // are built by downlink_rule.cpp.
 
-// ADR-0642: what install_downlink_far needs from the SM context: the UE's IPv4 address
-// ("ueIpv4", ADR-0525), the default QoS flow's QFI ("qosFlow.qfi", stored at establishment) and
-// whether the session QER exists yet ("qerInstalled", ADR-0328).
-// A context from before ADR-0642 has no "qosFlow" and gets QFI 1, the value the handover path
-// used to hard-code.
+// ADR-0881: in the SM context, the F-TEIDs of N4-u: the SMF's TEID, and the UPF's TEID and address.
+constexpr const char* kSmfN4uTeidKey = "n4uTeid";
+constexpr const char* kUpfN4uTeidKey = "upfN4uTeid";
+constexpr const char* kUpfN4uIpv4Key = "upfN4uIpv4";
+
+// ADR-0642: what install_downlink_far needs from the SM context: the UE's addresses ("ueIpv4",
+// ADR-0525, and "ueIpv6Prefix"), the default QoS flow's QFI ("qosFlow.qfi", stored at
+// establishment) and whether the session QER exists yet ("qerInstalled", ADR-0328). A context from
+// before ADR-0642 has no "qosFlow" and gets QFI 1, the value the handover path used to hard-code.
 struct DownlinkMatch {
-    std::optional<std::array<std::uint8_t, 4>> ue_ipv4;
+    pfcp_core::UeAddresses ue;
+    // ADR-0881: the UPF has no F-TEID yet for what the SMF sends to the UE.
+    bool needs_n4u = false;
     std::uint8_t qfi = 1;
     bool session_qer_installed = false; // "qerInstalled", ADR-0328
     // ADR-0745: Create PDR (downlink) per SDF flow, sent once with the first downlink FAR install
@@ -886,14 +899,25 @@ std::map<std::uint32_t, std::int64_t> urr_rating_groups_from(const json& ctx) {
     }
     return out;
 }
+pfcp_core::UeAddresses ue_addresses_from(const json& ctx) {
+    return {smf::UeIpPool::parse(ctx.value("ueIpv4", std::string{})),
+            smf::UeIpPool::parse_ipv6_prefix(ctx.value("ueIpv6Prefix", std::string{}))};
+}
 DownlinkMatch downlink_match_from(const json& ctx) {
     DownlinkMatch m;
-    m.ue_ipv4 = smf::UeIpPool::parse(ctx.value("ueIpv4", std::string{}));
+    m.ue = ue_addresses_from(ctx);
+    m.needs_n4u = ctx.contains(kSmfN4uTeidKey) && !ctx.contains(kUpfN4uTeidKey);
     m.session_qer_installed = ctx.value("qerInstalled", false);
     if (!ctx.value("sdfDownlinkInstalled", false) && ctx.contains("sdfFlows")) {
+        // ADR-0878: `ctx` is the N4 session towards the gNB; with an uplink classifier the other
+        // flows are at the anchor UPF.
+        auto flows = smf::pcc::flows_from_json(ctx.at("sdfFlows"));
+        if (ctx.contains(kAnchorKey)) {
+            flows = smf::pcc::flows_at(flows, /*local=*/true);
+        }
         smf::pcc::append_downlink_ies(m.sdf_ies,
-                                      smf::pcc::flows_from_json(ctx.at("sdfFlows")),
-                                      m.ue_ipv4,
+                                      flows,
+                                      m.ue,
                                       granted_by_rg_from(ctx),
                                       time_grants_from(ctx)); // ADR-0806
     }
@@ -901,6 +925,63 @@ DownlinkMatch downlink_match_from(const json& ctx) {
         m.qfi = it->value("qfi", std::uint8_t{1});
     }
     return m;
+}
+
+// By PDR ID, the F-TEIDs that a UPF's response has in its Created PDR IEs (TS 29.244 Table
+// 7.5.3.2-1), in their order.
+std::vector<std::pair<std::uint16_t, smf::ulcl::Tunnel>>
+created_tunnels(const std::vector<pfcp_core::Ie>& ies) {
+    std::vector<std::pair<std::uint16_t, smf::ulcl::Tunnel>> out;
+    for (const auto& ie : ies) {
+        if (ie.type != static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr)) {
+            continue;
+        }
+        const auto created = pfcp_core::decode_ies(ie.value);
+        const auto field = [&created](pfcp_core::IeType type) {
+            return created.has_value()
+                       ? pfcp_core::find_ie(*created, static_cast<std::uint16_t>(type))
+                       : nullptr;
+        };
+        const auto* id_ie = field(pfcp_core::IeType::PdrId);
+        const auto* f_teid_ie = field(pfcp_core::IeType::FTeid);
+        const auto id = id_ie != nullptr ? pfcp_core::decode_pdr_id(id_ie->value) : std::nullopt;
+        const auto allocated = f_teid_ie != nullptr
+                                   ? pfcp_core::decode_f_teid_allocated_ipv4(f_teid_ie->value)
+                                   : std::nullopt;
+        if (id.has_value() && allocated.has_value()) {
+            out.push_back({*id, {allocated->teid, allocated->ipv4}});
+        }
+    }
+    return out;
+}
+
+// ADR-0881: the SMF's end of N4-u; null when no DNN has an IPv6 pool.
+smf::n4u::Endpoint* g_n4u = nullptr;
+
+std::optional<smf::n4u::Session> n4u_session_from(const json& ctx) {
+    const auto prefix = smf::UeIpPool::parse_ipv6_prefix(ctx.value("ueIpv6Prefix", std::string{}));
+    const auto upf = smf::UeIpPool::parse(ctx.value(kUpfN4uIpv4Key, std::string{}));
+    if (!prefix.has_value() || !upf.has_value() || !ctx.contains(kUpfN4uTeidKey) ||
+        !ctx.contains(kSmfN4uTeidKey)) {
+        return std::nullopt;
+    }
+    return smf::n4u::Session{{ctx.at(kUpfN4uTeidKey).get<std::uint32_t>(), *upf}, *prefix};
+}
+
+// TS 23.502 4.3.2.2.1 step 19: the way to the UE is open, so it gets its IPv6 prefix.
+void start_router_advertisements(smf::SmContextStore& store,
+                                 const std::string& sm_context_ref,
+                                 const smf::ulcl::Tunnel& upf) {
+    auto ctx = store.get(sm_context_ref);
+    if (!ctx.has_value() || g_n4u == nullptr) {
+        return;
+    }
+    (*ctx)[kUpfN4uTeidKey] = upf.teid;
+    (*ctx)[kUpfN4uIpv4Key] = smf::UeIpPool::to_string(upf.ipv4);
+    store.update(sm_context_ref, *ctx);
+    if (const auto session = n4u_session_from(*ctx); session.has_value()) {
+        g_n4u->start(ctx->at(kSmfN4uTeidKey).get<std::uint32_t>(), *session);
+    }
 }
 
 // ADR-0642: install_downlink_far created the session QER (with the QFI) because establishment had
@@ -921,13 +1002,19 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
                                                 std::uint32_t gnb_teid,
                                                 const std::array<std::uint8_t, 4>& gnb_ipv4,
                                                 const char* label,
-                                                std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                                                const pfcp_core::UeAddresses& ue,
                                                 std::uint8_t qfi,
                                                 bool session_qer_installed,
-                                                const std::vector<std::uint8_t>& sdf_ies = {}) {
+                                                const std::vector<std::uint8_t>& sdf_ies = {},
+                                                // ADR-0881: asks the UPF for the F-TEID of the
+                                                // SMF's packets to the UE, and gets it.
+                                                std::optional<smf::ulcl::Tunnel>* n4u = nullptr) {
     auto mod_ies = smf::build_downlink_rule_ies(
-        gnb_teid, gnb_ipv4, ue_ipv4, qfi, kQerId, /*create_qer=*/!session_qer_installed);
+        gnb_teid, gnb_ipv4, ue, qfi, kQerId, /*create_qer=*/!session_qer_installed);
     mod_ies.insert(mod_ies.end(), sdf_ies.begin(), sdf_ies.end()); // ADR-0745
+    if (n4u != nullptr) {
+        smf::n4u::append_to_ue_rule(mod_ies);
+    }
 
     pfcp_core::Header mod_header;
     mod_header.has_seid = true;
@@ -964,6 +1051,18 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
                  label,
                  up_seid,
                  gnb_teid);
+    if (n4u != nullptr) {
+        for (const auto& [pdr_id, tunnel] : created_tunnels(*decoded_mod_resp_ies)) {
+            if (pdr_id == smf::n4u::kToUePdrId) {
+                *n4u = tunnel;
+            }
+        }
+        if (!n4u->has_value()) {
+            spdlog::warn("smf: the UPF gave no F-TEID for N4-u (UP F-SEID={:#x}): the UE gets no "
+                         "IPv6 prefix",
+                         up_seid);
+        }
+    }
     return std::nullopt;
 }
 
@@ -1060,6 +1159,14 @@ bool send_n4_modification(smf::PfcpPeer& pfcp_peer,
     return cause.has_value() && *cause == pfcp_core::Cause::RequestAccepted;
 }
 
+PDUSessionType_t ngap_pdu_session_type(const json& ctx) {
+    const auto ue = ue_addresses_from(ctx);
+    if (!ue.ipv6_prefix.has_value()) {
+        return PDUSessionType_ipv4;
+    }
+    return ue.ipv4.has_value() ? PDUSessionType_ipv4v6 : PDUSessionType_ipv6;
+}
+
 // ADR-0660: the PDU Session Resource Setup Request Transfer (TS 38.413 9.3.4.1) for re-activating
 // the user plane, built from the SM context the same way the HANDOVER_REQUIRED branch builds it
 // (UPF N3 F-TEID, the stored QoS flow and Session-AMBR). Empty when the context has no IPv4 N3
@@ -1071,6 +1178,7 @@ std::vector<std::uint8_t> setup_request_transfer_from(const json& ctx) {
     }
     smf::n2::SetupRequestTransferInput n2_in;
     n2_in.ul_teid = ctx.at("ulTeid").get<std::uint32_t>();
+    n2_in.pdu_session_type = ngap_pdu_session_type(ctx);
     std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
     if (const auto it = ctx.find("qosFlow"); it != ctx.end() && it->is_object()) {
         n2_in.flow.qfi = it->value("qfi", std::uint8_t{1});
@@ -1206,6 +1314,118 @@ std::vector<nlohmann::json> fetch_matching_influence_data(sbi_core::http2::Clien
     return matches;
 }
 
+// Sends an N4 Session Establishment Request with these rules to the UPF and reads the answer.
+std::optional<N4EstablishmentResult>
+send_n4_session_establishment(smf::PfcpPeer& pfcp_peer,
+                              const std::string& upf_ip,
+                              std::uint8_t pdu_session_id,
+                              const std::vector<std::uint8_t>& rules,
+                              const std::function<void(std::uint64_t)>& before_send) {
+    const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(upf_ip),
+                                                      g_upf_pfcp_port);
+    const std::uint64_t cp_seid = g_next_cp_seid++;
+    pfcp_core::FSeid cp_f_seid;
+    cp_f_seid.seid = cp_seid;
+    cp_f_seid.ipv4 = g_pfcp_node_ipv4;
+
+    std::vector<std::uint8_t> ies;
+    pfcp_core::encode_ie(ies,
+                         static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
+                         pfcp_core::encode_node_id_ipv4(g_pfcp_node_ipv4));
+    pfcp_core::encode_ie(ies,
+                         static_cast<std::uint16_t>(pfcp_core::IeType::FSeid),
+                         pfcp_core::encode_f_seid_ipv4(cp_f_seid));
+    ies.insert(ies.end(), rules.begin(), rules.end());
+
+    pfcp_core::Header req_header;
+    // Sx Session Establishment Request always has S=1 with SEID=0 -- UP's own SEID for this
+    // session doesn't exist yet (TS 29.244 §7.2.2.4.2's explicit list of when SEID=0 is used).
+    req_header.has_seid = true;
+    req_header.seid = 0;
+    req_header.message_type = pfcp_core::MessageType::SessionEstablishmentRequest;
+    req_header.sequence_number = pfcp_peer.allocate_sequence_number();
+
+    auto pdu = pfcp_core::encode_header(req_header, static_cast<std::uint16_t>(ies.size()));
+    pdu.insert(pdu.end(), ies.begin(), ies.end());
+
+    if (before_send) {
+        before_send(cp_seid);
+    }
+    const auto resp_ie_bytes = pfcp_peer.send_request_and_await_response(
+        upf_endpoint,
+        pdu,
+        pfcp_core::MessageType::SessionEstablishmentResponse,
+        req_header.sequence_number,
+        "Session Establishment");
+    if (!resp_ie_bytes.has_value()) {
+        return std::nullopt;
+    }
+    const auto resp_ies = pfcp_core::decode_ies(*resp_ie_bytes);
+    const auto* cause_ie =
+        resp_ies.has_value()
+            ? pfcp_core::find_ie(*resp_ies, static_cast<std::uint16_t>(pfcp_core::IeType::Cause))
+            : nullptr;
+    const auto cause =
+        cause_ie != nullptr ? pfcp_core::decode_cause(cause_ie->value) : std::nullopt;
+    if (!cause.has_value() || *cause != pfcp_core::Cause::RequestAccepted) {
+        spdlog::warn("smf: UPF rejected N4 Session Establishment for pduSessionId {} (cause={})",
+                     pdu_session_id,
+                     cause.has_value() ? static_cast<int>(*cause) : -1);
+        return std::nullopt;
+    }
+
+    std::optional<pfcp_core::FSeid> up_f_seid;
+    if (const auto* up_f_seid_ie =
+            pfcp_core::find_ie(*resp_ies, static_cast<std::uint16_t>(pfcp_core::IeType::FSeid));
+        up_f_seid_ie != nullptr) {
+        up_f_seid = pfcp_core::decode_f_seid_ipv4(up_f_seid_ie->value);
+    }
+    // By PDR ID; the first is the session's own uplink PDR.
+    std::optional<std::uint32_t> allocated_teid;
+    std::optional<std::array<std::uint8_t, 4>> allocated_ipv4;
+    std::map<std::uint16_t, smf::ulcl::Tunnel> tunnels;
+    for (const auto& [pdr_id, tunnel] : created_tunnels(*resp_ies)) {
+        if (!allocated_teid.has_value()) {
+            allocated_teid = tunnel.teid;
+            allocated_ipv4 = tunnel.ipv4;
+        }
+        tunnels[pdr_id] = tunnel;
+    }
+
+    spdlog::info("smf: N4 Session Establishment succeeded for pduSessionId {}, UPF F-SEID={:#x}, "
+                 "allocated uplink F-TEID={:#x}",
+                 pdu_session_id,
+                 up_f_seid.has_value() ? up_f_seid->seid : 0,
+                 allocated_teid.value_or(0));
+    if (!up_f_seid.has_value()) {
+        // Real spec: a successful (Cause=RequestAccepted) Establishment Response always carries
+        // the UP F-SEID -- this is a malformed-but-accepted response, not a normal outcome.
+        // Establishment itself already succeeded (logged above), but Stage 5's later real Session
+        // Modification has no way to address this session without it -- disclosed as std::nullopt
+        // here rather than fabricating a SEID.
+        spdlog::warn("smf: N4 Session Establishment response for pduSessionId {} had no UP F-SEID, "
+                     "quota re-authorization won't be able to reach UPF for this session",
+                     pdu_session_id);
+        return std::nullopt;
+    }
+    return N4EstablishmentResult{
+        cp_seid, up_f_seid->seid, allocated_teid, allocated_ipv4, std::move(tunnels)};
+}
+
+// The Session-AMBR as a QER's Maximum Bitrate; none when neither rate can be read.
+std::optional<pfcp_core::Mbr> mbr_from(const std::optional<std::string>& uplink,
+                                       const std::optional<std::string>& downlink) {
+    const auto ul = uplink.has_value() ? smf::ambr_to_kbps(*uplink) : std::nullopt;
+    const auto dl = downlink.has_value() ? smf::ambr_to_kbps(*downlink) : std::nullopt;
+    if (!ul.has_value() && !dl.has_value()) {
+        return std::nullopt;
+    }
+    pfcp_core::Mbr mbr{};
+    mbr.ul_kbps = ul.value_or(0);
+    mbr.dl_kbps = dl.value_or(0);
+    return mbr;
+}
+
 std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     smf::PfcpPeer& pfcp_peer,
     const std::string& upf_ip,
@@ -1222,7 +1442,8 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     const std::function<void(std::uint64_t)>& before_send = nullptr,
     // ADR-0525: the UE's IPv4 address, matched as the source of
     // uplink packets (UE IP Address IE in the PDI, TS 29.244 8.2.62).
-    std::optional<std::array<std::uint8_t, 4>> ue_ipv4 = std::nullopt,
+    // ADR-0881: and its /64.
+    const pfcp_core::UeAddresses& ue = {},
     // ADR-0642: the default QoS flow's QFI, put on the session QER (TS 29.244 8.2.89) so the
     // downlink PDR that references it marks downlink packets with this QFI.
     std::uint8_t qfi = 1,
@@ -1236,11 +1457,9 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     // ADR-0806: the default rating group's time grant (seconds), for the session URR, and every
     // rating group's, for the SDF flows' URRs.
     std::optional<std::uint32_t> granted_time_s = std::nullopt,
-    const smf::pcc::TimeGrants& time_grants = {}) {
-    const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(upf_ip),
-                                                      g_upf_pfcp_port);
-
-    const std::uint64_t cp_seid = g_next_cp_seid++;
+    const smf::pcc::TimeGrants& time_grants = {},
+    // ADR-0881: the SMF's end of N4-u, for a session with IPv6.
+    const std::optional<smf::ulcl::Tunnel>& smf_n4u = std::nullopt) {
 
     std::vector<std::uint8_t> pdi;
     pfcp_core::encode_ie(pdi,
@@ -1250,13 +1469,14 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     // 8.2.3), so the voice PDR detects packets on the session's one N3 tunnel.
     pfcp_core::encode_ie(pdi,
                          static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
-                         sdf_flows.empty()
+                         sdf_flows.empty() && !smf_n4u.has_value()
                              ? pfcp_core::encode_f_teid_choose_ipv4()
                              : pfcp_core::encode_f_teid_choose_ipv4(smf::pcc::kChooseId));
-    if (ue_ipv4.has_value()) {
-        pfcp_core::encode_ie(pdi,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::UeIpAddress),
-                             pfcp_core::encode_ue_ip_address_ipv4(*ue_ipv4, /*destination=*/false));
+    if (!ue.empty()) {
+        pfcp_core::encode_ie(
+            pdi,
+            static_cast<std::uint16_t>(pfcp_core::IeType::UeIpAddress),
+            pfcp_core::encode_ue_ip_address({.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix}));
     }
 
     std::vector<std::uint8_t> create_pdr;
@@ -1292,17 +1512,7 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
                          static_cast<std::uint16_t>(pfcp_core::IeType::ForwardingParameters),
                          forwarding_parameters);
 
-    pfcp_core::FSeid cp_f_seid;
-    cp_f_seid.seid = cp_seid;
-    cp_f_seid.ipv4 = g_pfcp_node_ipv4;
-
     std::vector<std::uint8_t> ies;
-    pfcp_core::encode_ie(ies,
-                         static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
-                         pfcp_core::encode_node_id_ipv4(g_pfcp_node_ipv4));
-    pfcp_core::encode_ie(ies,
-                         static_cast<std::uint16_t>(pfcp_core::IeType::FSeid),
-                         pfcp_core::encode_f_seid_ipv4(cp_f_seid));
     pfcp_core::encode_ie(ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatePdr), create_pdr);
     pfcp_core::encode_ie(ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateFar), create_far);
 
@@ -1383,88 +1593,19 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     }
 
     // ADR-0745: per SDF flow, the uplink PDR, its QER and its rating group's URR.
-    smf::pcc::append_establishment_ies(ies, sdf_flows, ue_ipv4, granted_by_rg, time_grants);
+    smf::pcc::append_establishment_ies(ies,
+                                       sdf_flows,
+                                       ue,
+                                       granted_by_rg,
+                                       time_grants,
+                                       session_gate_closed.has_value() ||
+                                           mbr_from(ambr_uplink, ambr_downlink).has_value());
 
-    pfcp_core::Header req_header;
-    // Sx Session Establishment Request always has S=1 with SEID=0 -- UP's own SEID for this
-    // session doesn't exist yet (TS 29.244 §7.2.2.4.2's explicit list of when SEID=0 is used).
-    req_header.has_seid = true;
-    req_header.seid = 0;
-    req_header.message_type = pfcp_core::MessageType::SessionEstablishmentRequest;
-    req_header.sequence_number = pfcp_peer.allocate_sequence_number();
-
-    auto pdu = pfcp_core::encode_header(req_header, static_cast<std::uint16_t>(ies.size()));
-    pdu.insert(pdu.end(), ies.begin(), ies.end());
-
-    if (before_send) {
-        before_send(cp_seid);
-    }
-    const auto resp_ie_bytes = pfcp_peer.send_request_and_await_response(
-        upf_endpoint,
-        pdu,
-        pfcp_core::MessageType::SessionEstablishmentResponse,
-        req_header.sequence_number,
-        "Session Establishment");
-    if (!resp_ie_bytes.has_value()) {
-        return std::nullopt;
-    }
-    const auto resp_ies = pfcp_core::decode_ies(*resp_ie_bytes);
-    const auto* cause_ie =
-        resp_ies.has_value()
-            ? pfcp_core::find_ie(*resp_ies, static_cast<std::uint16_t>(pfcp_core::IeType::Cause))
-            : nullptr;
-    const auto cause =
-        cause_ie != nullptr ? pfcp_core::decode_cause(cause_ie->value) : std::nullopt;
-    if (!cause.has_value() || *cause != pfcp_core::Cause::RequestAccepted) {
-        spdlog::warn("smf: UPF rejected N4 Session Establishment for pduSessionId {} (cause={})",
-                     pdu_session_id,
-                     cause.has_value() ? static_cast<int>(*cause) : -1);
-        return std::nullopt;
+    if (smf_n4u.has_value()) {
+        smf::n4u::append_from_ue_rules(ies, *smf_n4u);
     }
 
-    std::optional<pfcp_core::FSeid> up_f_seid;
-    if (const auto* up_f_seid_ie =
-            pfcp_core::find_ie(*resp_ies, static_cast<std::uint16_t>(pfcp_core::IeType::FSeid));
-        up_f_seid_ie != nullptr) {
-        up_f_seid = pfcp_core::decode_f_seid_ipv4(up_f_seid_ie->value);
-    }
-    std::optional<std::uint32_t> allocated_teid;
-    std::optional<std::array<std::uint8_t, 4>> allocated_ipv4;
-    if (const auto* created_pdr_ie = pfcp_core::find_ie(
-            *resp_ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr));
-        created_pdr_ie != nullptr) {
-        if (const auto created_pdr_ies = pfcp_core::decode_ies(created_pdr_ie->value);
-            created_pdr_ies.has_value()) {
-            if (const auto* f_teid_ie = pfcp_core::find_ie(
-                    *created_pdr_ies, static_cast<std::uint16_t>(pfcp_core::IeType::FTeid));
-                f_teid_ie != nullptr) {
-                if (const auto allocated =
-                        pfcp_core::decode_f_teid_allocated_ipv4(f_teid_ie->value);
-                    allocated.has_value()) {
-                    allocated_teid = allocated->teid;
-                    allocated_ipv4 = allocated->ipv4;
-                }
-            }
-        }
-    }
-
-    spdlog::info("smf: N4 Session Establishment succeeded for pduSessionId {}, UPF F-SEID={:#x}, "
-                 "allocated uplink F-TEID={:#x}",
-                 pdu_session_id,
-                 up_f_seid.has_value() ? up_f_seid->seid : 0,
-                 allocated_teid.value_or(0));
-    if (!up_f_seid.has_value()) {
-        // Real spec: a successful (Cause=RequestAccepted) Establishment Response always carries
-        // the UP F-SEID -- this is a malformed-but-accepted response, not a normal outcome.
-        // Establishment itself already succeeded (logged above), but Stage 5's later real Session
-        // Modification has no way to address this session without it -- disclosed as std::nullopt
-        // here rather than fabricating a SEID.
-        spdlog::warn("smf: N4 Session Establishment response for pduSessionId {} had no UP F-SEID, "
-                     "quota re-authorization won't be able to reach UPF for this session",
-                     pdu_session_id);
-        return std::nullopt;
-    }
-    return N4EstablishmentResult{cp_seid, up_f_seid->seid, allocated_teid, allocated_ipv4};
+    return send_n4_session_establishment(pfcp_peer, upf_ip, pdu_session_id, ies, before_send);
 }
 
 // Real Nchf_ConvergedCharging_Create (TS 32.291, N40, ADR-0044), SMF's side -- see this file's own
@@ -1698,7 +1839,7 @@ bool perform_n40_charging_data_release(
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
         unit_usage.ratingGroup = final_usage.rating_group.value_or(
             rg != urr_rating_groups.end() ? rg->second : kDefaultRatingGroup);
-        unit_usage.uPFID = g_charging_sessions->upf(charging_data_ref);
+        unit_usage.uPFID = g_charging_sessions->upf(charging_data_ref, unit_usage.ratingGroup);
         unit_usage.usedUnitContainer =
             std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used_unit};
         if (!chf_req.multipleUnitUsage.has_value()) {
@@ -1795,7 +1936,7 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
 
     sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging unit_usage{};
     unit_usage.ratingGroup = rating_group;
-    unit_usage.uPFID = g_charging_sessions->upf(charging_data_ref);
+    unit_usage.uPFID = g_charging_sessions->upf(charging_data_ref, rating_group);
     if (used_total_volume_octets.has_value()) {
         sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used_unit{};
         used_unit.localSequenceNumber = local_sequence_number;
@@ -2027,6 +2168,64 @@ N4DeletionResult perform_n4_session_deletion(smf::PfcpPeer& pfcp_peer,
                            " octets"
                      : std::string{});
     return result;
+}
+
+// ADR-0878, TS 23.502 4.3.5.4 steps 3 and 4 during the establishment: the uplink classifier with
+// the way to the anchor UPF, then the anchor with the way back. nullopt: neither UPF has a part of
+// it left, except that the anchor may have the downlink rule.
+std::optional<N4EstablishmentResult>
+insert_uplink_classifier(smf::PfcpPeer& pfcp_peer,
+                         const smf::UpfPool::Upf& anchor_upf,
+                         const N4EstablishmentResult& anchor,
+                         const smf::UpfPool::Upf& classifier_upf,
+                         std::uint8_t pdu_session_id,
+                         smf::ulcl::Session session,
+                         const std::vector<smf::pcc::SdfFlow>& anchor_flows,
+                         bool anchor_qer_installed,
+                         const std::function<void(std::uint64_t)>& before_send) {
+    if (!anchor.ul_teid.has_value() || !anchor.ul_ipv4.has_value()) {
+        return std::nullopt;
+    }
+    session.anchor = {*anchor.ul_teid, *anchor.ul_ipv4};
+    auto classifier = send_n4_session_establishment(pfcp_peer,
+                                                    classifier_upf.ipv4,
+                                                    pdu_session_id,
+                                                    smf::ulcl::establishment_rules(session),
+                                                    before_send);
+    if (!classifier.has_value()) {
+        return std::nullopt;
+    }
+    const auto from_anchor = classifier->tunnels.find(smf::ulcl::kFromAnchorPdrId);
+    std::optional<std::string> error;
+    if (from_anchor == classifier->tunnels.end()) {
+        error = "the UPF gave no F-TEID for N9";
+    } else {
+        std::vector<std::uint8_t> flow_ies;
+        smf::pcc::append_downlink_ies(
+            flow_ies, anchor_flows, session.ue, session.granted_octets, session.time_grants);
+        error = install_downlink_far(pfcp_peer,
+                                     anchor.up_seid,
+                                     anchor_upf.ipv4,
+                                     from_anchor->second.teid,
+                                     from_anchor->second.ipv4,
+                                     "uplink classifier",
+                                     session.ue,
+                                     session.qfi,
+                                     anchor_qer_installed,
+                                     flow_ies);
+    }
+    if (error.has_value()) {
+        spdlog::warn("smf: uplink classifier at {}: {}", classifier_upf.ipv4, *error);
+        perform_n4_session_deletion(pfcp_peer, classifier_upf.ipv4, classifier->up_seid);
+        return std::nullopt;
+    }
+    spdlog::info("smf: pduSessionId {}: uplink classifier at UPF {}, {} flow(s) leave there, the "
+                 "others at UPF {}",
+                 pdu_session_id,
+                 classifier_upf.ipv4,
+                 session.flows.size(),
+                 anchor_upf.ipv4);
+    return classifier;
 }
 
 // ADR-0328: re-authorise the session QER on the user plane after PCF changes its mind.
@@ -2688,6 +2887,18 @@ std::optional<sbi_core::http2::Response> relay_for_live_sessions(EeDeps& d,
     return std::nullopt;
 }
 
+// The CP SEIDs of a session's N4 sessions: one, or two with an uplink classifier (ADR-0878).
+std::vector<std::uint64_t> cp_seids_of(const json& stored) {
+    std::vector<std::uint64_t> seids;
+    const json anchor = stored.value(kAnchorKey, json::object());
+    for (const json* n4 : {&stored, &anchor}) {
+        if (n4->contains("cpSeid")) {
+            seids.push_back(n4->at("cpSeid").get<std::uint64_t>());
+        }
+    }
+    return seids;
+}
+
 struct ReleaseDeps {
     smf::SmContextStore& sm_contexts;
     smf::UeIpPool& ue_ip_pool;
@@ -2744,23 +2955,29 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
                                   sbi_gen::UpCnxState::DEACTIVATED;
     }
     std::vector<FinalUsage> final_usages;
-    bool upf_answered = false;
-    if (stored.contains("upSeid") && stored.contains("upfIp")) {
-        const auto n4 = perform_n4_session_deletion(d.pfcp_peer,
-                                                    stored.at("upfIp").get<std::string>(),
-                                                    stored.at("upSeid").get<std::uint64_t>());
-        if (n4.accepted) {
-            upf_answered = true;
+    bool every_upf_answered = stored.contains("upSeid");
+    // ADR-0878: at an uplink classifier first, then at the anchor UPF.
+    const json anchor = stored.value(kAnchorKey, json::object());
+    for (const json* n4 : {&std::as_const(stored), &anchor}) {
+        if (!n4->contains("upSeid") || !n4->contains("upfIp")) {
+            every_upf_answered = every_upf_answered && (n4 == &anchor && anchor.empty());
+            continue;
+        }
+        const auto deleted = perform_n4_session_deletion(
+            d.pfcp_peer, n4->at("upfIp").get<std::string>(), n4->at("upSeid").get<std::uint64_t>());
+        if (deleted.accepted) {
             d.n4_session_deletion_counter.Add(1);
-            final_usages = n4.final_usages;
+            final_usages.insert(
+                final_usages.end(), deleted.final_usages.begin(), deleted.final_usages.end());
         } else {
-            spdlog::warn("smf: N4 Session Release for smContextRef {} failed -- the UPF may still "
-                         "hold the session",
-                         ref);
+            every_upf_answered = false;
+            spdlog::warn("smf: N4 Session Release for smContextRef {} failed -- the UPF at {} may "
+                         "still hold the session",
+                         ref,
+                         n4->at("upfIp").get<std::string>());
         }
     }
-    if (stored.contains("cpSeid")) {
-        const auto cp_seid = stored.at("cpSeid").get<std::uint64_t>();
+    for (const auto cp_seid : cp_seids_of(stored)) {
         d.cp_seid_sessions.remove(cp_seid);
         d.blocked_flows.forget_session(cp_seid); // ADR-0830
         d.dl_refs.remove(cp_seid);               // ADR-0660
@@ -2778,13 +2995,23 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
                          "anyway",
                          charging_data_ref);
         }
-        if (!upf_answered && !charging_data_ref.empty() &&
+        if (!every_upf_answered && !charging_data_ref.empty() &&
             d.usage_reporting_mode == smf::usage::ReportingMode::Cumulative) {
-            final_usages = d.charging_sessions.last_usage(charging_data_ref);
-            spdlog::warn("smf: no final usage from the UPF for ChargingDataRef={}, releasing with "
+            std::size_t taken = 0;
+            for (const auto& last : d.charging_sessions.last_usage(charging_data_ref)) {
+                const bool has_final =
+                    std::any_of(final_usages.begin(), final_usages.end(), [&](const auto& f) {
+                        return f.urr_id == last.urr_id;
+                    });
+                if (!has_final) {
+                    final_usages.push_back(last);
+                    ++taken;
+                }
+            }
+            spdlog::warn("smf: no final usage from a UPF for ChargingDataRef={}, releasing with "
                          "the last {} figure(s) it reported",
                          charging_data_ref,
-                         final_usages.size());
+                         taken);
         }
         // ADR-0837: cumulative figures of flows that ended earlier. The CHF settles a session on
         // its Release (ADR-0804, release_figure), so a figure only an Update carried is not paid.
@@ -2846,7 +3073,8 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
     if (const auto charged = stored.value("chargingDataRef", std::string{}); !charged.empty()) {
         d.charging_sessions.remove(charged);
     }
-    for (const char* key : {"upSeid", "upfIp", "cpSeid", "chargingDataRef", "endedFlowUsage"}) {
+    for (const char* key :
+         {"upSeid", "upfIp", "cpSeid", kAnchorKey, "chargingDataRef", "endedFlowUsage"}) {
         stored.erase(key);
     }
 }
@@ -2895,6 +3123,9 @@ void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& store
             smf::UeIpPool::parse_ipv6_prefix(stored.value("ueIpv6Prefix", std::string{}));
         prefix.has_value()) {
         d.ue_ip_pool.release_ipv6(stored.value("dnn", std::string{}), *prefix);
+    }
+    if (g_n4u != nullptr && stored.contains(kSmfN4uTeidKey)) {
+        g_n4u->stop(stored.at(kSmfN4uTeidKey).get<std::uint32_t>());
     }
     if (d.li_poi && stored.contains("li")) {
         d.li_poi->report_release(smf::li_session_from_context(stored));
@@ -3074,7 +3305,7 @@ private:
                 half_done.swap(half_done_);
                 ending.swap(ending_);
             }
-            for (auto& ref : release_each(ending, /*upf_gone=*/false, stop)) {
+            for (auto& ref : release_each(ending, /*lost_upf=*/"", stop)) {
                 waiting.emplace_back(std::move(ref),
                                      std::chrono::steady_clock::now() + kAnswerWithin);
             }
@@ -3112,18 +3343,21 @@ private:
         constexpr std::uint8_t kSmCauseReactivationRequested = 39;
         std::vector<Ending> refs;
         for (const auto& [ref, stored] : deps_.sm_contexts.snapshot_with_refs()) {
-            if (stored.value("upfIp", std::string{}) == upf_ip &&
+            const json anchor = stored.value(kAnchorKey, json::object());
+            if ((stored.value("upfIp", std::string{}) == upf_ip ||
+                 anchor.value("upfIp", std::string{}) == upf_ip) &&
                 !stored.value("releasePending", false)) {
                 refs.emplace_back(ref, kSmCauseReactivationRequested);
             }
         }
         spdlog::warn("smf: releasing {} PDU session(s) of the lost UPF at {}", refs.size(), upf_ip);
-        return release_each(refs, /*upf_gone=*/true, stop);
+        return release_each(refs, upf_ip, stop);
     }
 
     // The sessions whose phone was sent the command.
-    std::vector<std::string>
-    release_each(const std::vector<Ending>& refs, bool upf_gone, const std::stop_token& stop) {
+    std::vector<std::string> release_each(const std::vector<Ending>& refs,
+                                          const std::string& lost_upf, // empty: none
+                                          const std::stop_token& stop) {
         std::atomic<std::size_t> next{0};
         std::mutex told_mutex;
         std::vector<std::string> told;
@@ -3133,7 +3367,7 @@ private:
                 threads.emplace_back([&] {
                     for (auto i = next++; i < refs.size() && !stop.stop_requested(); i = next++) {
                         try {
-                            if (release_one(refs[i].first, refs[i].second, upf_gone)) {
+                            if (release_one(refs[i].first, refs[i].second, lost_upf)) {
                                 const std::lock_guard lock(told_mutex);
                                 told.push_back(refs[i].first);
                             }
@@ -3149,13 +3383,18 @@ private:
         return told;
     }
 
-    bool release_one(const std::string& ref, std::uint8_t sm_cause, bool upf_gone) {
+    bool release_one(const std::string& ref, std::uint8_t sm_cause, const std::string& lost_upf) {
         auto stored = deps_.sm_contexts.get(ref);
         if (!stored.has_value() || stored->value("releasePending", false)) {
             return false;
         }
-        if (upf_gone) {
-            stored->erase("upSeid"); // nobody to delete the N4 session at
+        // Nobody to delete the N4 session at.
+        if (!lost_upf.empty() && stored->value("upfIp", std::string{}) == lost_upf) {
+            stored->erase("upSeid");
+        }
+        if (const auto anchor = stored->find(kAnchorKey);
+            anchor != stored->end() && anchor->value("upfIp", std::string{}) == lost_upf) {
+            anchor->erase("upSeid");
         }
         release_user_plane_and_charging(deps_, ref, *stored);
         const auto command = smf::nas5gsm::encode_release_command(
@@ -3387,19 +3626,35 @@ std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
         return unsynced;
     }
     std::vector<FinalUsage> usages;
-    if (!send_n4_modification(d.pfcp_peer,
-                              stored,
-                              smf::modification::n4_removal_ies(
-                                  ended, stored.value("sdfDownlinkInstalled", false), granted),
-                              "Session Modification (ended SDF QoS flows)",
-                              &usages)) {
+    bool removed_all = true;
+    const auto remove_at =
+        [&](const json& n4, const std::vector<smf::pcc::SdfFlow>& flows, bool downlink_installed) {
+            std::vector<FinalUsage> last;
+            if (!flows.empty()) {
+                removed_all = send_n4_modification(d.pfcp_peer,
+                                                   n4,
+                                                   smf::modification::n4_removal_ies(
+                                                       flows, downlink_installed, granted),
+                                                   "Session Modification (ended SDF QoS flows)",
+                                                   &last) &&
+                              removed_all;
+            }
+            usages.insert(usages.end(), last.begin(), last.end());
+        };
+    const bool downlink_installed = stored.value("sdfDownlinkInstalled", false);
+    if (const auto anchor = stored.find(kAnchorKey); anchor != stored.end()) { // ADR-0878
+        remove_at(*anchor, smf::pcc::flows_at(ended, /*local=*/false), true);
+        remove_at(stored, smf::pcc::flows_at(ended, /*local=*/true), downlink_installed);
+    } else {
+        remove_at(stored, ended, downlink_installed);
+    }
+    if (!removed_all) {
         spdlog::warn("smf: the UPF did not accept the removal of {} ended flow(s) of smContextRef "
                      "{} -- it may still hold their rules",
                      ended.size(),
                      ref);
     }
-    if (stored.contains("cpSeid")) {
-        const auto cp_seid = stored.at("cpSeid").get<std::uint64_t>();
+    for (const auto cp_seid : cp_seids_of(stored)) {
         for (const auto& flow : ended) {
             d.cp_seid_sessions.remove_flow_urr(cp_seid, flow.urr_id);
             d.blocked_flows.unblock(cp_seid, flow.urr_id);
@@ -3407,6 +3662,62 @@ std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
     }
     charge_ended_flows(d, ref, stored, ended, stored_flows(stored, "sdfFlows"), usages);
     return unsynced;
+}
+
+// ADR-0879: the flows of the session for which `candidates` has other bit rates and nothing else
+// new. Those at a UPF get an Update QER there; `stored` and the SM context get the new rates.
+// Returns them; a flow whose UPF refuses keeps its old rates and is not among them.
+std::vector<smf::pcc::SdfFlow> apply_new_rates(ReleaseDeps& d,
+                                               const std::string& ref,
+                                               json& stored,
+                                               const std::vector<smf::pcc::SdfFlow>& candidates) {
+    std::vector<smf::pcc::SdfFlow> done;
+    for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
+        const bool at_upf = std::string_view(key) == "sdfFlows";
+        auto flows = stored_flows(stored, key);
+        bool any = false;
+        for (auto& flow : flows) {
+            const auto candidate =
+                std::find_if(candidates.begin(), candidates.end(), [&](const auto& c) {
+                    return c.pcc_rule_id == flow.pcc_rule_id &&
+                           smf::pcc::only_rates_differ(flow, c);
+                });
+            if (candidate == candidates.end()) {
+                continue;
+            }
+            const auto changed = smf::pcc::with_rates_of(flow, *candidate);
+            // ADR-0878: a flow is at the uplink classifier or at the anchor UPF.
+            const json& n4 =
+                stored.contains(kAnchorKey) && !flow.local ? stored.at(kAnchorKey) : stored;
+            if (at_upf && !send_n4_modification(d.pfcp_peer,
+                                                n4,
+                                                smf::pcc::rate_update_ies({changed}),
+                                                "Session Modification (a flow's bit rates)")) {
+                spdlog::warn("smf: the UPF did not take the new bit rates of PCC rule {} of "
+                             "smContextRef {} -- it keeps the old ones",
+                             flow.pcc_rule_id,
+                             ref);
+                continue;
+            }
+            spdlog::info("smf: new bit rates for PCC rule {} (QFI {}) of smContextRef {}: maximum "
+                         "ul={} dl={} bit/s",
+                         flow.pcc_rule_id,
+                         flow.qos.qfi,
+                         ref,
+                         changed.mbr_ul_bps.value_or(0),
+                         changed.mbr_dl_bps.value_or(0));
+            flow = changed;
+            done.push_back(changed);
+            any = true;
+        }
+        if (any) {
+            stored[key] = smf::pcc::to_json(flows);
+        }
+    }
+    if (!done.empty()) {
+        d.sm_contexts.update(ref, stored);
+    }
+    return done;
 }
 
 // Steps 1b-3b: the PCC rules of the PCF's updated decision that the session does not carry yet, and
@@ -3429,19 +3740,25 @@ void start_pcc_modification(ReleaseDeps& d,
         spdlog::warn(
             "smf: PCF's updated PCC rules for smContextRef {} not applied: {}", ref, flows.error());
     }
+    for (const char* key : {"sdfFlows", "pendingSdfFlows"}) { // ADR-0879
+        auto changed = smf::pcc::flows_with_new_qos(stored_flows(*stored, key), decision);
+        std::move(changed.begin(), changed.end(), std::back_inserter(candidates));
+    }
     // A rule the PCF changed (a call's new port) is replaced: its flow ends, and the same command
-    // brings the new one.
+    // brings the new one. With other bit rates only, the flow stays (ADR-0879).
     auto removed = smf::pcc::removed_rule_ids(decision);
     for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
         for (const auto& flow : stored_flows(*stored, key)) {
             for (const auto& candidate : candidates) {
                 if (candidate.pcc_rule_id == flow.pcc_rule_id &&
-                    !smf::pcc::same_authorization(candidate, flow)) {
+                    !smf::pcc::same_authorization(candidate, flow) &&
+                    !smf::pcc::only_rates_differ(flow, candidate)) {
                     removed.insert(flow.pcc_rule_id);
                 }
             }
         }
     }
+    const auto new_rates = apply_new_rates(d, ref, *stored, candidates);
     const auto released = release_sdf_flows(d, ref, *stored, removed);
     // In-flight flows count as installed: a repeated notification must not send them twice.
     auto known = stored_flows(*stored, "sdfFlows");
@@ -3449,14 +3766,14 @@ void start_pcc_modification(ReleaseDeps& d,
     known.insert(known.end(), pending.begin(), pending.end());
     const auto pdu_session_id = static_cast<std::uint8_t>(stored->value("pduSessionId", 0));
     auto plan = smf::modification::plan_modification(
-        known, released, std::move(candidates), default_qfi, pdu_session_id);
+        known, released, std::move(candidates), default_qfi, pdu_session_id, new_rates);
     if (!plan.has_value()) {
         spdlog::warn("smf: new PCC rules for smContextRef {} not installed: {}", ref, plan.error());
         // What ended still has to reach the UE and the AN.
         plan =
             smf::modification::plan_modification(known, released, {}, default_qfi, pdu_session_id);
     }
-    if (!plan.has_value() || plan->empty()) {
+    if (!plan.has_value() || plan->n1_command.empty()) {
         return;
     }
     // Stored before the command goes out: the AN's answer can come in before the AMF's.
@@ -3485,10 +3802,11 @@ void start_pcc_modification(ReleaseDeps& d,
         return;
     }
     spdlog::info("smf: PDU SESSION MODIFICATION COMMAND for smContextRef {} sent via the AMF -- "
-                 "{} new QoS flow(s), {} released",
+                 "{} new QoS flow(s), {} released, {} with new bit rates",
                  ref,
                  plan->added.size(),
-                 plan->released.size());
+                 plan->released.size(),
+                 new_rates.size());
 }
 
 // Steps 7-8: the AN accepted (or not) the new QoS flows. The accepted flows' SDF PDRs, QERs and
@@ -3532,12 +3850,13 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
     }
     // ADR-0750: downlink SDF PDRs only, so no N3 uplink F-TEID is needed here.
     const auto granted = granted_by_rg_from(*ctx);
-    const auto ies = smf::modification::n4_modification_ies(
-        accepted,
-        smf::UeIpPool::parse(ctx->value("ueIpv4", std::string{})),
-        granted,
-        time_grants_from(*ctx)); // ADR-0806
-    if (!send_n4_modification(d.pfcp_peer, *ctx, ies, "Session Modification (new SDF QoS flows)")) {
+    const auto ies = smf::modification::n4_modification_ies(accepted,
+                                                            ue_addresses_from(*ctx),
+                                                            granted,
+                                                            time_grants_from(*ctx)); // ADR-0806
+    // ADR-0878: a flow that comes later goes to the anchor UPF, also one with a DNAI.
+    const json n4 = ctx->contains(kAnchorKey) ? ctx->at(kAnchorKey) : *ctx;
+    if (!send_n4_modification(d.pfcp_peer, n4, ies, "Session Modification (new SDF QoS flows)")) {
         d.sm_contexts.update(ref, *ctx);
         return std::string("the UPF did not accept the new SDF flows' PDRs/QERs");
     }
@@ -3549,11 +3868,11 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
     (*ctx)["sdfDownlinkInstalled"] = true;
     d.sm_contexts.update(ref, *ctx);
     // ADR-0837: their usage reports are charged to their own rating groups from now on.
-    if (ctx->contains("cpSeid")) {
+    if (n4.contains("cpSeid")) {
         for (const auto& flow : accepted) {
             if (flow.online && flow.rating_group.has_value() &&
                 granted.contains(*flow.rating_group)) {
-                d.cp_seid_sessions.put_flow_urr(ctx->at("cpSeid").get<std::uint64_t>(),
+                d.cp_seid_sessions.put_flow_urr(n4.at("cpSeid").get<std::uint64_t>(),
                                                 flow.urr_id,
                                                 *flow.rating_group,
                                                 flow.qer_id);
@@ -4519,6 +4838,34 @@ int main() {
             ue_ip_pool.reserve_ipv6(dnn, *prefix);
         }
     }
+    // ADR-0881: the SMF is the IPv6 router of its sessions, over N4-u.
+    std::unique_ptr<smf::n4u::Endpoint> n4u;
+    if (!config.value("ue_ipv6_prefix_pools", std::map<std::string, std::string>{}).empty()) {
+        const auto settings = smf::n4u::parse_settings(config);
+        if (!settings.has_value()) {
+            nf_config::fatal("smf: " + settings.error());
+        }
+        auto address = g_pfcp_node_ipv4;
+        if (settings->advertised_ipv4 != "auto") {
+            const auto own = smf::UeIpPool::parse(settings->advertised_ipv4);
+            if (!own.has_value()) {
+                nf_config::fatal(
+                    "smf: n4u.advertised_ipv4 is neither \"auto\" nor an IPv4 address");
+            }
+            address = *own;
+        }
+        try {
+            n4u = std::make_unique<smf::n4u::Endpoint>(*settings, address);
+        } catch (const std::runtime_error& e) {
+            nf_config::fatal(std::string("smf: ") + e.what());
+        }
+        g_n4u = n4u.get();
+        for (const auto& [ref, stored] : restored_sessions) {
+            if (const auto session = n4u_session_from(stored); session.has_value()) {
+                n4u->restore(stored.at(kSmfN4uTeidKey).get<std::uint32_t>(), *session);
+            }
+        }
+    }
     // ADR-0818: the P-CSCF addresses a UE gets on the IMS DNN (TS 23.501 5.16.3.4).
     const auto pcscf = smf::epco::parse_config(config);
 
@@ -5242,6 +5589,49 @@ int main() {
             // ADR-0872: a UPF that does not take the session is not asked again for it; the next
             // one is.
             std::optional<std::uint64_t> cc_triggered_seid; // ADR-0464
+            // ADR-0464: LI CC-TF, before the request is sent.
+            const auto trigger_cc = [&](std::uint64_t cp_seid) {
+                if (li_poi && li_poi->cc_enabled()) {
+                    smf::LiSession li = smf::li_session_from_create(json(*body));
+                    li.cp_seid = cp_seid;
+                    li.cp_address = smf_node_address();
+                    cc_triggered_seid = cp_seid;
+                    li_poi->cc_begin(li);
+                }
+            };
+            const auto withdraw_cc = [&] {
+                if (cc_triggered_seid.has_value()) {
+                    li_poi->cc_end(*cc_triggered_seid);
+                    cc_triggered_seid.reset();
+                }
+            };
+            // ADR-0878: the UPF where the PCF's rules let traffic leave (their DNAIs). With one,
+            // the session gets an uplink classifier there.
+            std::optional<smf::UpfPool::Upf> local_upf;
+            for (auto& f : sdf_flows) {
+                for (const auto& dnai : f.dnais) {
+                    if (!upf.has_value()) {
+                        break;
+                    }
+                    const auto at = upf_pool.select(snssai, *body->dnn, tai, {}, dnai);
+                    if (at.has_value() && (!local_upf.has_value() || at->ipv4 == local_upf->ipv4)) {
+                        local_upf = at;
+                        f.local = true;
+                        break;
+                    }
+                }
+            }
+            const auto without_classifier = [&] {
+                local_upf.reset();
+                for (auto& f : sdf_flows) {
+                    f.local = false;
+                }
+            };
+            const pfcp_core::UeAddresses ue(ue_ipv4, ue_ip_lease.prefix);
+            // ADR-0881: at the UPF that the gNB's tunnel is with.
+            const auto smf_n4u = ue.ipv6_prefix.has_value() && g_n4u != nullptr
+                                     ? std::optional(g_n4u->allocate())
+                                     : std::nullopt;
             const auto establish_at = [&](const std::string& upf_ip) {
                 return perform_n4_session_establishment(
                     pfcp_peer,
@@ -5250,39 +5640,62 @@ int main() {
                     granted_total_volume_octets,
                     policy_ambr_ul,
                     policy_ambr_dl,
-                    // ADR-0464: LI CC-TF, before the request
-                    // is sent.
-                    [&](std::uint64_t cp_seid) {
-                        if (li_poi && li_poi->cc_enabled()) {
-                            smf::LiSession li = smf::li_session_from_create(json(*body));
-                            li.cp_seid = cp_seid;
-                            li.cp_address = smf_node_address();
-                            cc_triggered_seid = cp_seid;
-                            li_poi->cc_begin(li);
-                        }
-                    },
-                    ue_ipv4, // ADR-0655: none for an IPv6 session (no IPv6 UE IP Address IE yet)
+                    // ADR-0878: the classifier sees every packet for LI.
+                    local_upf.has_value() ? std::function<void(std::uint64_t)>{} : trigger_cc,
+                    ue,
                     flow.qfi,
-                    sdf_flows,
+                    smf::pcc::flows_at(sdf_flows, /*local=*/false),
                     granted_by_rg,
                     no_quota_action == smf::no_quota::Action::Drop
                         ? std::optional<bool>(blocked_at_create)
                         : std::nullopt,
                     session_time_grant,
-                    time_grants);
+                    time_grants,
+                    local_upf.has_value() ? std::nullopt : smf_n4u);
             };
             std::optional<N4EstablishmentResult> n4_result;
+            std::optional<N4EstablishmentResult> classifier; // ADR-0878, n4_result is the anchor
             std::vector<std::string> failed_upfs;
             while (upf.has_value()) {
-                cc_triggered_seid.reset();
+                if (local_upf.has_value() && local_upf->ipv4 == upf->ipv4) {
+                    without_classifier(); // one UPF for both: everything leaves there
+                }
                 n4_result = establish_at(upf->ipv4);
+                if (n4_result.has_value() && local_upf.has_value()) {
+                    classifier = insert_uplink_classifier(
+                        pfcp_peer,
+                        *upf,
+                        *n4_result,
+                        *local_upf,
+                        static_cast<std::uint8_t>(*body->pduSessionId),
+                        {.anchor = {},
+                         .ue = ue,
+                         .smf = smf_n4u,
+                         .qfi = flow.qfi,
+                         .ambr = mbr_from(policy_ambr_ul, policy_ambr_dl),
+                         .flows = smf::pcc::flows_at(sdf_flows, /*local=*/true),
+                         .granted_octets = granted_by_rg,
+                         .time_grants = time_grants},
+                        smf::pcc::flows_at(sdf_flows, /*local=*/false),
+                        no_quota_action == smf::no_quota::Action::Drop ||
+                            mbr_from(policy_ambr_ul, policy_ambr_dl).has_value(),
+                        trigger_cc);
+                    if (!classifier.has_value()) {
+                        spdlog::warn("smf: pduSessionId {} gets no uplink classifier at {}; all "
+                                     "its traffic leaves at {}",
+                                     *body->pduSessionId,
+                                     local_upf->ipv4,
+                                     upf->ipv4);
+                        withdraw_cc();
+                        perform_n4_session_deletion(pfcp_peer, upf->ipv4, n4_result->up_seid);
+                        without_classifier();
+                        n4_result = establish_at(upf->ipv4);
+                    }
+                }
                 if (n4_result.has_value()) {
                     break;
                 }
-                if (cc_triggered_seid.has_value()) {
-                    // The establishment failed after the trigger went out; withdraw it.
-                    li_poi->cc_end(*cc_triggered_seid);
-                }
+                withdraw_cc(); // the establishment failed after the trigger went out
                 failed_upfs.push_back(upf->ipv4);
                 upf = upf_pool.select(snssai, *body->dnn, tai, failed_upfs);
             }
@@ -5326,19 +5739,36 @@ int main() {
                         !granted_total_volume_octets.has_value()) {
                         seid_info.time_only_urrs.insert(kUrrId); // ADR-0806
                     }
+                    // ADR-0878: the usage reports of the flows that leave at the classifier.
+                    CpSeidSessionInfo classifier_info = seid_info;
+                    classifier_info.urr_qers.clear();
+                    classifier_info.urr_rating_groups.clear();
+                    classifier_info.time_only_urrs.clear();
+                    std::vector<std::int64_t> local_rating_groups;
                     for (const auto& f : sdf_flows) { // ADR-0745
                         if (!f.rating_group.has_value()) {
                             continue;
                         }
+                        auto& info = f.local ? classifier_info : seid_info;
+                        if (f.local) {
+                            local_rating_groups.push_back(*f.rating_group);
+                        }
                         const bool volume = granted_by_rg.contains(*f.rating_group);
                         const bool time = granted_time_by_rg.contains(*f.rating_group);
                         if (volume || time) {
-                            seid_info.urr_rating_groups[f.urr_id] = *f.rating_group;
-                            seid_info.urr_qers[f.urr_id] = f.qer_id;
+                            info.urr_rating_groups[f.urr_id] = *f.rating_group;
+                            info.urr_qers[f.urr_id] = f.qer_id;
                         }
                         if (time && !volume) {
-                            seid_info.time_only_urrs.insert(f.urr_id); // ADR-0806
+                            info.time_only_urrs.insert(f.urr_id); // ADR-0806
                         }
+                    }
+                    if (classifier.has_value()) {
+                        classifier_info.up_seid = classifier->up_seid;
+                        classifier_info.upf_ip = local_upf->ipv4;
+                        cp_seid_sessions.put(classifier->cp_seid, classifier_info);
+                        charging_sessions.set_local_upf(
+                            charging_data_ref, local_upf->id, local_rating_groups);
                     }
                     cp_seid_sessions.put(n4_result->cp_seid, seid_info);
                     if (blocked_at_create) {
@@ -5353,7 +5783,16 @@ int main() {
                 // Modification back to UPF and build a real uL-NGU-UP-TNLInformation.
                 if (n4_result.has_value()) {
                     if (auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
-                        (*stored)["upSeid"] = n4_result->up_seid;
+                        // ADR-0878: the UPF that the gNB's tunnel is with.
+                        const auto& n3 = classifier.has_value() ? *classifier : *n4_result;
+                        const auto& n3_upf = classifier.has_value() ? *local_upf : *upf;
+                        if (classifier.has_value()) {
+                            (*stored)[kAnchorKey] = {{"upSeid", n4_result->up_seid},
+                                                     {"cpSeid", n4_result->cp_seid},
+                                                     {"upfIp", upf->ipv4},
+                                                     {"upfId", upf->id}};
+                        }
+                        (*stored)["upSeid"] = n3.up_seid;
                         if (!sdf_flows.empty()) { // ADR-0745
                             (*stored)["sdfFlows"] = smf::pcc::to_json(sdf_flows);
                             json grants = json::object();
@@ -5367,28 +5806,32 @@ int main() {
                             }
                             (*stored)["grantedTimeByRg"] = time_grants_json;
                         }
-                        (*stored)["cpSeid"] = n4_result->cp_seid;        // ADR-0464: LI CC-TF
-                        dl_refs.put(n4_result->cp_seid, sm_context_ref); // ADR-0660
+                        (*stored)["cpSeid"] = n3.cp_seid;        // ADR-0464: LI CC-TF
+                        dl_refs.put(n3.cp_seid, sm_context_ref); // ADR-0660
                         (*stored)["cpAddress"] = smf_node_address();
-                        (*stored)["upfIp"] = *upf_ip;
-                        (*stored)["upfId"] = upf->id;
+                        if (smf_n4u.has_value()) {
+                            (*stored)[kSmfN4uTeidKey] = smf_n4u->teid;
+                        }
+                        (*stored)["upfIp"] = n3_upf.ipv4;
+                        (*stored)["upfId"] = n3_upf.id;
                         // ADR-0328: whether establishment actually installed the session QER.
                         // It does so only when PCF's authSessAmbr parsed, so a later
                         // re-authorisation has to know which of Update QER / Create QER is the
                         // valid message -- an Update against a QER that was never created is
                         // rejected by UPF.
                         (*stored)["qerInstalled"] =
+                            classifier.has_value() ||
                             no_quota_action == smf::no_quota::Action::Drop || // ADR-0830
                             (policy_ambr_ul.has_value() &&
                              smf::ambr_to_kbps(*policy_ambr_ul).has_value()) ||
                             (policy_ambr_dl.has_value() &&
                              smf::ambr_to_kbps(*policy_ambr_dl).has_value());
-                        if (n4_result->ul_teid.has_value()) {
-                            (*stored)["ulTeid"] = *n4_result->ul_teid;
+                        if (n3.ul_teid.has_value()) {
+                            (*stored)["ulTeid"] = *n3.ul_teid;
                         }
-                        if (n4_result->ul_ipv4.has_value()) {
-                            (*stored)["ulIpv4"] = std::vector<std::uint8_t>(
-                                n4_result->ul_ipv4->begin(), n4_result->ul_ipv4->end());
+                        if (n3.ul_ipv4.has_value()) {
+                            (*stored)["ulIpv4"] =
+                                std::vector<std::uint8_t>(n3.ul_ipv4->begin(), n3.ul_ipv4->end());
                         }
                         sm_contexts.update(sm_context_ref, *stored);
                     }
@@ -5544,6 +5987,7 @@ int main() {
                             if (stored->contains("ulTeid") && ul_ipv4.size() == 4) {
                                 smf::n2::SetupRequestTransferInput n2_in;
                                 n2_in.ul_teid = stored->at("ulTeid").get<std::uint32_t>();
+                                n2_in.pdu_session_type = ngap_pdu_session_type(*stored);
                                 std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
                                 n2_in.flow = flow;
                                 for (const auto& f : sdf_flows) { // ADR-0745
@@ -5704,6 +6148,10 @@ int main() {
         if (at_upf) {
             upf_pool.restored(
                 {stored.value("upfId", std::string{}), stored.at("upfIp").get<std::string>()});
+            if (const auto anchor = stored.find(kAnchorKey); anchor != stored.end()) {
+                upf_pool.restored({anchor->value("upfId", std::string{}),
+                                   anchor->at("upfIp").get<std::string>()});
+            }
         }
         if (stored.value("releasePending", false) || (!at_upf && require_upf)) {
             network_releases.finish(ref);
@@ -6029,16 +6477,23 @@ int main() {
                     mbr.ul_kbps = ul_kbps.value_or(0);
                     mbr.dl_kbps = dl_kbps.value_or(0);
                     const bool create_instead = !updated.value("qerInstalled", false);
-                    const bool applied = perform_n4_session_modification_update_qer(
-                        pfcp_peer,
-                        updated.at("upfIp").get<std::string>(),
-                        updated.at("upSeid").get<std::uint64_t>(),
-                        kQerId,
-                        mbr,
-                        create_instead,
-                        updated.contains("cpSeid") &&
-                            blocked_flows.contains(updated.at("cpSeid").get<std::uint64_t>(),
-                                                   kUrrId));
+                    const auto set_rate = [&](const json& at) { // one N4 session
+                        return perform_n4_session_modification_update_qer(
+                            pfcp_peer,
+                            at.at("upfIp").get<std::string>(),
+                            at.at("upSeid").get<std::uint64_t>(),
+                            kQerId,
+                            mbr,
+                            create_instead,
+                            at.contains("cpSeid") &&
+                                blocked_flows.contains(at.at("cpSeid").get<std::uint64_t>(),
+                                                       kUrrId));
+                    };
+                    bool applied = set_rate(updated);
+                    // TS 23.501 5.7.1.8: the anchor behind an uplink classifier has it too.
+                    if (applied && updated.contains(kAnchorKey)) {
+                        applied = set_rate(updated.at(kAnchorKey));
+                    }
                     if (applied) {
                         updated["qerInstalled"] = true;
                         // What was actually pushed to the user plane, which is not always what
@@ -6068,7 +6523,8 @@ int main() {
 
                 // ADR-0745 phase 2: new PCC rules (e.g. a call's, from an N5 AF session) start a
                 // network-requested PDU session modification (TS 23.502 4.3.3.2 step 1b on).
-                if (body->smPolicyDecision->pccRules.has_value()) {
+                if (body->smPolicyDecision->pccRules.has_value() ||
+                    body->smPolicyDecision->qosDecs.has_value()) {
                     start_pcc_modification(release_deps, ref, *body->smPolicyDecision);
                 }
             } else {
@@ -6454,6 +6910,7 @@ int main() {
                 // old QFI 1 / 5QI 9 defaults.
                 smf::n2::SetupRequestTransferInput n2_in;
                 n2_in.ul_teid = ul_teid;
+                n2_in.pdu_session_type = ngap_pdu_session_type(*stored_ctx);
                 std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
                 if (const auto it = stored_ctx->find("qosFlow");
                     it != stored_ctx->end() && it->is_object()) {
@@ -6588,6 +7045,7 @@ int main() {
                 // now lives in install_downlink_far -- identical behaviour, one implementation
                 // shared with the N2SmInfoType values added below, rather than five copies.
                 const auto dl_match = downlink_match_from(*stored_ctx);
+                std::optional<smf::ulcl::Tunnel> upf_n4u;
                 const auto dl_far_error =
                     install_downlink_far(pfcp_peer,
                                          up_seid,
@@ -6595,16 +7053,20 @@ int main() {
                                          gnb_teid,
                                          gnb_ipv4,
                                          is_path_switch ? "PATH_SWITCH_REQ" : "HANDOVER_REQ_ACK",
-                                         dl_match.ue_ipv4,
+                                         dl_match.ue,
                                          dl_match.qfi,
                                          dl_match.session_qer_installed,
-                                         dl_match.sdf_ies);
+                                         dl_match.sdf_ies,
+                                         dl_match.needs_n4u ? &upf_n4u : nullptr);
                 if (dl_far_error.has_value()) {
                     return sbi_core::http2::problem_response(
                         500, "Internal Server Error", *dl_far_error, "SYSTEM_FAILURE");
                 }
                 if (!dl_match.session_qer_installed || !dl_match.sdf_ies.empty()) {
                     record_session_qer_installed(sm_contexts, sm_context_ref);
+                }
+                if (upf_n4u.has_value()) {
+                    start_router_advertisements(sm_contexts, sm_context_ref, *upf_n4u);
                 }
 
                 // Real PathSwitchRequestAcknowledgeTransfer (§9.3.4.9): uL-NGU-UP-TNLInformation
@@ -6854,6 +7316,8 @@ int main() {
                             "Modification",
                             "SYSTEM_FAILURE");
                     }
+                    const auto dl_match = downlink_match_from(*stored_ctx);
+                    std::optional<smf::ulcl::Tunnel> upf_n4u;
                     const auto error = install_downlink_far(
                         pfcp_peer,
                         stored_ctx->at("upSeid").get<std::uint64_t>(),
@@ -6862,17 +7326,20 @@ int main() {
                         dl_endpoint->ipv4,
                         is_setup_rsp ? "PDU_RES_SETUP_RSP"
                                      : (is_mod_rsp ? "PDU_RES_MOD_RSP" : "PDU_RES_MOD_IND"),
-                        downlink_match_from(*stored_ctx).ue_ipv4,
-                        downlink_match_from(*stored_ctx).qfi,
-                        downlink_match_from(*stored_ctx).session_qer_installed,
-                        downlink_match_from(*stored_ctx).sdf_ies);
+                        dl_match.ue,
+                        dl_match.qfi,
+                        dl_match.session_qer_installed,
+                        dl_match.sdf_ies,
+                        dl_match.needs_n4u ? &upf_n4u : nullptr);
                     if (error.has_value()) {
                         return sbi_core::http2::problem_response(
                             500, "Internal Server Error", *error, "SYSTEM_FAILURE");
                     }
-                    if (!downlink_match_from(*stored_ctx).session_qer_installed ||
-                        !downlink_match_from(*stored_ctx).sdf_ies.empty()) {
+                    if (!dl_match.session_qer_installed || !dl_match.sdf_ies.empty()) {
                         record_session_qer_installed(sm_contexts, sm_context_ref);
+                    }
+                    if (upf_n4u.has_value()) {
+                        start_router_advertisements(sm_contexts, sm_context_ref, *upf_n4u);
                     }
                     // ADR-0660: the downlink FAR forwards again; the user plane is active.
                     if (auto ctx = sm_contexts.get(sm_context_ref);

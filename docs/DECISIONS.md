@@ -765,6 +765,11 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0874](decisions/ADR-0874-a-clean-installation-upgrade-and-rollback-that-anyone-can.md) A clean installation, upgrade and rollback that anyone can repeat
 - [0875](decisions/ADR-0875-certificates-cas-and-token-keys-change-without-a-restart.md) Certificates, CAs and token keys change without a restart
 - [0876](decisions/ADR-0876-orders-change-a-customer-product-suspend-resume-end.md) Orders change a customer: product, suspend, resume, end
+- [0877](decisions/ADR-0877-the-amf-handles-the-messages-of-each-ue-in-a-queue-of-its.md) The AMF handles the messages of each UE in a queue of its own
+- [0878](decisions/ADR-0878-n9-and-local-breakout-an-uplink-classifier-at-a-upf-near.md) N9 and local breakout: an uplink classifier at a UPF near the gNB (SLI-03)
+- [0879](decisions/ADR-0879-the-upf-enforces-the-bit-rates-of-each-service-data-flow.md) The UPF enforces the bit rates of each service data flow (QOS-01)
+- [0880](decisions/ADR-0880-a-charging-request-that-comes-again-is-never-done-twice.md) A charging request that comes again is never done twice
+- [0881](decisions/ADR-0881-ipv6-and-ipv4v6-sessions-the-smf-announces-the-prefix-the.md) IPv6 and IPv4v6 sessions: the SMF announces the prefix, the UPF carries both
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

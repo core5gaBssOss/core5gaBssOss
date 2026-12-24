@@ -35,3 +35,7 @@ whole `chf` program under charging load.
 
 **Rejected alternatives.** Requiring the event bus (ADR-0355): a Kafka cluster only for this. PostgreSQL as an
 outbox: one more transaction for every CDR on the database that holds the balances.
+
+**Update 2026-12-24.** With a buffer smaller than ten batches, a burst pushed the oldest rows out of the memory although Doris
+worked: later stored from the journal, lost without one. Rows now leave the memory only while Doris is away; otherwise the
+writer waits for Doris. `CdrDorisOutage.ABurstPastTheBufferLosesNothingWhileDorisWorks` fails with the code of before.

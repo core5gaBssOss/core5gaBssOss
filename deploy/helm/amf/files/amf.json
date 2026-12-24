@@ -26,6 +26,7 @@
   "redis_pool_size": 8,
   "ngap_bind_address": "0.0.0.0",
   "ngap_bind_port": 38412,
+  "ngap_workers": 64,
   "amf_region_id": 0,
   "amf_set_id": 0,
   "amf_pointer": 0,

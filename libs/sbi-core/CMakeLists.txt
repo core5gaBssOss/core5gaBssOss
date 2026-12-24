@@ -32,6 +32,7 @@ add_library(sbi_core STATIC
     src/authorizer.cpp
     src/api_catalog.cpp
     src/advertised_address.cpp
+    src/ip_address.cpp
     src/tls_material.cpp
 )
 

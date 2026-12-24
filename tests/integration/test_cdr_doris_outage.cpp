@@ -422,6 +422,23 @@ TEST(CdrJournal, CdrsOfAChfKilledDuringAnOutageAreStoredByTheNextOne) {
     EXPECT_TRUE(next.detect_gaps(subscriber).empty());
 }
 
+// ADR-0861: a burst larger than the outage buffer, while Doris works. The buffer bounds what is
+// held during an outage; it is no reason to lose a record when there is none.
+TEST(CdrDorisOutage, ABurstPastTheBufferLosesNothingWhileDorisWorks) {
+    auto options = doris_options();
+    options.batch_size = 4;
+    options.flush_interval_ms = 200;
+    options.outage_buffer_rows = 6;
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable; CI has one";
+    }
+    const auto subscriber = "burst-" + std::to_string(::getpid());
+    write_releases(writer, subscriber, 1, 60);
+    writer.flush();
+    EXPECT_EQ(releases_in_doris(writer, subscriber), 60u);
+}
+
 // The outage of CdrDorisOutage.PastTheBufferTheOldestCdrsAreLost, with the journal: none is lost.
 TEST(CdrJournal, PastTheBufferNoCdrIsLost) {
     const TempDir dir;

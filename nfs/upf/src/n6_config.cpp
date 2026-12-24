@@ -1,6 +1,7 @@
 #include "n6_config.hpp"
 
 #include <arpa/inet.h>
+#include <array>
 #include <charconv>
 
 namespace upf {
@@ -10,24 +11,33 @@ namespace {
 constexpr int kMinMtu = 1280; // the smallest an IPv6 link may have (RFC 8200 5)
 constexpr int kMaxMtu = 9000;
 
-bool is_ipv4_prefix(const std::string& text) {
+// `ip route` refuses a network with host bits set, so this does too.
+bool is_network(const std::string& text) {
     const auto slash = text.find('/');
     if (slash == std::string::npos) {
         return false;
     }
-    in_addr address{};
-    if (inet_pton(AF_INET, text.substr(0, slash).c_str(), &address) != 1) {
+    const std::string host = text.substr(0, slash);
+    std::array<std::uint8_t, 16> address{};
+    const bool v6 = inet_pton(AF_INET6, host.c_str(), address.data()) == 1;
+    if (!v6 && inet_pton(AF_INET, host.c_str(), address.data()) != 1) {
         return false;
     }
+    const int shortest = v6 ? 16 : 8;
+    const int longest = v6 ? 64 : 32; // a UE has a /64
     int length = -1;
     const char* const begin = text.data() + slash + 1;
     const char* const end = text.data() + text.size();
     const auto [stop, error] = std::from_chars(begin, end, length);
-    if (error != std::errc{} || stop != end || length < 8 || length > 32) {
+    if (error != std::errc{} || stop != end || length < shortest || length > longest) {
         return false;
     }
-    const std::uint32_t host_bits = length == 32 ? 0 : 0xFFFFFFFFU >> length;
-    return (ntohl(address.s_addr) & host_bits) == 0; // `ip route` refuses anything else
+    for (int bit = length; bit < (v6 ? 128 : 32); ++bit) {
+        if ((address[static_cast<std::size_t>(bit / 8)] & (0x80 >> (bit % 8))) != 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -49,9 +59,9 @@ tl::expected<N6Config, std::string> parse_n6_config(const nlohmann::json& config
                               std::to_string(kMaxMtu));
     }
     for (const auto& pool : out.ue_pools) {
-        if (!is_ipv4_prefix(pool)) {
+        if (!is_network(pool)) {
             return tl::unexpected("n6.ue_pools: '" + pool +
-                                  "' is not an IPv4 network (a.b.c.d/8-32)");
+                                  "' is not a network (IPv4 /8 to /32, IPv6 /16 to /64)");
         }
     }
     return out;

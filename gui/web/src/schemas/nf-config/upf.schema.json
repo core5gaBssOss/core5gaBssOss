@@ -86,6 +86,14 @@
               "type": "string"
             },
             "minItems": 1
+          },
+          "dnais": {
+            "type": "array",
+            "title": "Places where traffic can leave here (DNAI), as the PCF's rules name them",
+            "items": {
+              "type": "string",
+              "x-yaml": "TS29571_CommonData.yaml#/components/schemas/Dnai"
+            }
           }
         }
       },
@@ -150,7 +158,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}/([89]|[12]\\d|3[0-2])$"
+            "pattern": "^(\\d{1,3}(\\.\\d{1,3}){3}/([89]|[12]\\d|3[0-2])|[0-9A-Fa-f:]+/(1[6-9]|[2-5]\\d|6[0-4]))$"
           }
         }
       },

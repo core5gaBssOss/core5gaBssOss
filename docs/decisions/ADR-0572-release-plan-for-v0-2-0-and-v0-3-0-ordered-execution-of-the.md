@@ -511,3 +511,13 @@ Update 2026-12-24: ADR-0874 (installation, upgrade and rollback of the lab, gap 
 Update 2026-12-24: ADR-0875 (certificates and token keys change without a restart, gap SEC-02) goes into v0.4.0.
 
 Update 2026-12-24: ADR-0876 (orders change, suspend and end a customer, gap BSS-05) goes into v0.4.0.
+
+Update 2026-12-24: ADR-0877 (the AMF handles UEs at the same time) goes into v0.4.0.
+
+Update 2026-12-24: ADR-0878 (N9 and local breakout, gap SLI-03) goes into v0.4.0.
+
+Update 2026-12-24: ADR-0879 (bit rates per flow, gap QOS-01) goes into v0.4.0.
+
+Update 2026-12-24: ADR-0880 (repeated charging requests) goes into v0.4.0.
+
+Update 2026-12-24: ADR-0881 (IPv6 and IPv4v6 sessions, gap IPV-01) goes into v0.4.0.

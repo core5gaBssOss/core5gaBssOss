@@ -1,5 +1,7 @@
 #include "stores.hpp"
 
+#include "sbi_core/ip_address.hpp"
+
 #include "media_policy.hpp"
 
 namespace pcf {
@@ -51,7 +53,7 @@ std::optional<nlohmann::json> SmPolicyStore::get(const std::string& sm_policy_id
     return std::make_optional(it->second);
 }
 
-std::optional<std::string> SmPolicyStore::find_binding(const std::string& ue_ipv4,
+std::optional<std::string> SmPolicyStore::find_binding(const std::string& ue_ip,
                                                        const std::optional<std::string>& dnn,
                                                        const std::optional<nlohmann::json>& slice) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -61,7 +63,8 @@ std::optional<std::string> SmPolicyStore::find_binding(const std::string& ue_ipv
             continue;
         }
         const auto& c = policy.at("context");
-        if (c.value("ipv4Address", std::string{}) != ue_ipv4) {
+        if (!sbi_core::same_ip(c.value("ipv4Address", std::string{}), ue_ip) &&
+            !sbi_core::ipv6_prefix_contains(c.value("ipv6AddressPrefix", std::string{}), ue_ip)) {
             continue;
         }
         if (dnn.has_value() && c.value("dnn", std::string{}) != *dnn) {

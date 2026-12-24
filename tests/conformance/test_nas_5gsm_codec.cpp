@@ -210,3 +210,20 @@ TEST(Nas5gsmVoiceQos, AcceptCarriesTheDefaultRuleThenTheVoiceRuleAndTheFlowDescr
     EXPECT_TRUE(std::equal(desc.begin(), desc.end(), ie + 3));
     EXPECT_EQ(ie + 3 + static_cast<std::ptrdiff_t>(desc.size()), voice->end());
 }
+
+// ADR-0881, TS 24.501 9.11.4.13: component 21H, sixteen address octets and one prefix length octet.
+TEST(Nas5gsmVoiceQos, AnIpv6RemoteAddressGoesIntoTheRuleWithItsPrefixLength) {
+    smf::nas5gsm::QosRule rule;
+    rule.id = 3;
+    rule.qfi = 2;
+    rule.direction = 2;
+    rule.filters.push_back(
+        *pfcp_core::parse_ip_filter_rule("permit out 17 from 2001:db8:5::/48 to assigned"));
+    const auto bytes = smf::nas5gsm::encode_qos_rule(rule);
+    ASSERT_TRUE(bytes.has_value());
+    const std::vector<std::uint8_t> contents = {0x21, 0x20, 0x01, 0x0d, 0xb8, 0, 5, 0,  0,    0,
+                                                0,    0,    0,    0,    0,    0, 0, 48, 0x30, 0x11};
+    ASSERT_GE(bytes->size(), 6 + contents.size());
+    EXPECT_EQ((*bytes)[5], contents.size());
+    EXPECT_TRUE(std::equal(contents.begin(), contents.end(), bytes->begin() + 6));
+}

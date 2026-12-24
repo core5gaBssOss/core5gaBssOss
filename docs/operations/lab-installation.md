@@ -38,6 +38,13 @@ The last line must be `PASS: the charging record has <n> octets`. The phone regi
 received packets, and its charging record has exactly the octets that the phone counted. The first
 time it also creates test prices and a test balance.
 
+## IPv6 (optional, off by default)
+
+In `config/smf.json` set `"ue_ipv6_prefix_pools": {"internet": "2001:db8:45::/48"}`, in `config/upf.json` add the
+same network to `n6.ue_pools`, and give the UPF's service in the Compose file the sysctl
+`net.ipv6.conf.all.forwarding: 1`. Then `make lab-config`. Use a network of your own; the data network must route it to the UPF.
+This was tested with programs in containers (`scripts/test/dual-stack-in-containers.sh`), not with the Compose lab.
+
 ## Upgrade
 
 Work in the folder the lab was started from: `certs/` belongs to it. Keep the old version in a second

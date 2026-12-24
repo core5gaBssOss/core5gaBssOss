@@ -206,17 +206,14 @@ void put(std::vector<std::uint8_t>& out,
     pfcp_core::encode_ie(out, static_cast<std::uint16_t>(type), value);
 }
 
-std::uint64_t kbps(std::uint64_t bps) {
-    return bps / 1000; // pcc_flows.cpp's rounding, so establishment and modification QERs agree
-}
-
 } // namespace
 
 tl::expected<Plan, std::string> plan_modification(const std::vector<smf::pcc::SdfFlow>& existing,
                                                   std::vector<smf::pcc::SdfFlow> released,
                                                   std::vector<smf::pcc::SdfFlow> candidates,
                                                   std::uint8_t default_qfi,
-                                                  std::uint8_t pdu_session_id) {
+                                                  std::uint8_t pdu_session_id,
+                                                  const std::vector<smf::pcc::SdfFlow>& new_rates) {
     Plan plan;
     std::set<std::string> installed;
     std::set<std::uint8_t> used_qfi{default_qfi};
@@ -264,12 +261,19 @@ tl::expected<Plan, std::string> plan_modification(const std::vector<smf::pcc::Sd
         installed.insert(flow.pcc_rule_id);
         plan.added.push_back(std::move(flow));
     }
-    if (plan.empty()) {
-        return plan;
-    }
     std::vector<smf::nas5gsm::QosRule> rules;
     std::vector<smf::nas5gsm::QosFlowDescription> descriptions;
     std::vector<smf::n2::QosFlowSetup> n2_flows;
+    for (const auto& flow : new_rates) {
+        if (flow.qos.gbr.has_value()) { // the UE and the AN have only the rates of a GBR flow
+            descriptions.push_back(smf::pcc::nas_qos_flow_description(flow));
+            descriptions.back().modify = true;
+            n2_flows.push_back(flow.qos);
+        }
+    }
+    if (plan.empty() && descriptions.empty()) {
+        return plan;
+    }
     for (const auto& flow : plan.added) {
         rules.push_back(smf::pcc::nas_qos_rule(flow, smf::pcc::flow_index(flow)));
         descriptions.push_back(smf::pcc::nas_qos_flow_description(flow));
@@ -328,7 +332,7 @@ n4_removal_ies(const std::vector<smf::pcc::SdfFlow>& flows,
 
 std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
-                    std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                    const pfcp_core::UeAddresses& ue,
                     const std::map<std::int64_t, std::uint64_t>& granted_octets,
                     const smf::pcc::TimeGrants& time_grants) {
     std::vector<std::uint8_t> ies;
@@ -341,10 +345,11 @@ n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
                 pfcp_core::IeType::SourceInterface,
                 pfcp_core::encode_source_interface(uplink ? pfcp_core::InterfaceValue::Access
                                                           : pfcp_core::InterfaceValue::Core));
-            if (ue_ipv4.has_value()) {
+            if (!ue.empty()) {
                 put(pdi,
                     pfcp_core::IeType::UeIpAddress,
-                    pfcp_core::encode_ue_ip_address_ipv4(*ue_ipv4, /*destination=*/!uplink));
+                    pfcp_core::encode_ue_ip_address(
+                        {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = !uplink}));
             }
             for (const auto& description : flow.flow_descriptions) {
                 pfcp_core::SdfFilter filter;
@@ -368,17 +373,17 @@ n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
                 put(pdr, pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(flow.urr_id));
             }
             put(pdr, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));
+            if (!flow.qos.gbr.has_value()) { // in the Session-AMBR (TS 23.501 5.7.2.6)
+                put(pdr,
+                    pfcp_core::IeType::QerId,
+                    pfcp_core::encode_qer_id(smf::pcc::kSessionQerId));
+            }
             put(ies, pfcp_core::IeType::CreatePdr, pdr);
         }
         std::vector<std::uint8_t> qer;
         put(qer, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));
         put(qer, pfcp_core::IeType::GateStatus, pfcp_core::encode_gate_status({}));
-        if (flow.mbr_ul_bps.has_value() || flow.mbr_dl_bps.has_value()) {
-            pfcp_core::Mbr mbr{};
-            mbr.ul_kbps = kbps(flow.mbr_ul_bps.value_or(0));
-            mbr.dl_kbps = kbps(flow.mbr_dl_bps.value_or(0));
-            put(qer, pfcp_core::IeType::Mbr, pfcp_core::encode_mbr(mbr));
-        }
+        smf::pcc::append_bit_rates(qer, flow);
         put(qer, pfcp_core::IeType::Qfi, pfcp_core::encode_qfi(flow.qos.qfi));
         put(ies, pfcp_core::IeType::CreateQer, qer);
         if (with_urr) {

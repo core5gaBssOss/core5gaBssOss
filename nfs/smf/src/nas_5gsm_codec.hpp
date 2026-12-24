@@ -176,11 +176,12 @@ struct QosFlowDescription {
     std::optional<std::uint32_t> gfbr_dl_kbps;
     std::optional<std::uint32_t> mfbr_ul_kbps;
     std::optional<std::uint32_t> mfbr_dl_kbps;
+    bool modify = false; // ADR-0879: "modify existing" and not "create new"
 };
 
 // The bytes of one QoS rule, or std::nullopt when it cannot be expressed: more than 15 filters, a
 // filter with more than one port range on one side (one component of each type per filter), or
-// a rate above 65535 Kbps (beyond one unit-1 value; not needed by this build's voice rule).
+// a rate above 65535 times 64 Mbps.
 std::optional<std::vector<std::uint8_t>> encode_qos_rule(const QosRule& rule);
 std::optional<std::vector<std::uint8_t>> encode_qos_flow_description(const QosFlowDescription& d);
 

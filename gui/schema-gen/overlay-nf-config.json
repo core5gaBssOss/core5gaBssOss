@@ -167,6 +167,12 @@
          "additionalProperties": {
           "$yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/ChargingData"
          }
+        },
+        "traffContDecs": {
+         "type": "object",
+         "additionalProperties": {
+          "$yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/TrafficControlData"
+         }
         }
        }
       }
@@ -281,6 +287,47 @@
   }
  },
  "smf": {
+  "ue_ipv6_prefix_pools": {
+   "source": "nfs/smf/src/ue_ip_pool.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": {
+     "type": "string",
+     "pattern": "^[0-9A-Fa-f:]+/(1[6-9]|[2-5]\\d|6[0-4])$"
+    },
+    "title": "IPv6: pool per data network, each PDU session gets a /64 of it (empty: IPv4 only)"
+   }
+  },
+  "n4u": {
+   "source": "nfs/smf/src/n4u.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "bind_address": {
+      "type": "string",
+      "format": "ipv4"
+     },
+     "advertised_ipv4": {
+      "type": "string",
+      "minLength": 1,
+      "title": "address the UPF sends to, or auto"
+     },
+     "link_mtu": {
+      "type": "integer",
+      "minimum": 1280,
+      "maximum": 9216
+     },
+     "advertisement_interval_seconds": {
+      "type": "integer",
+      "minimum": 4,
+      "maximum": 65535
+     }
+    },
+    "title": "N4-u: Router Advertisements to phones with IPv6, through the UPF"
+   }
+  },
   "ue_ipv4_pools": {
    "source": "nfs/smf/src/ue_ip_pool.cpp",
    "schema": {
@@ -481,6 +528,15 @@
      "configured",
      "nrf"
     ]
+   }
+  },
+  "ngap_workers": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "title": "Messages of different UEs handled at the same time",
+    "minimum": 1,
+    "maximum": 1024
    }
   },
   "slice_admission": {
@@ -1150,7 +1206,7 @@
       "type": "array",
       "items": {
        "type": "string",
-       "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}/([89]|[12]\\d|3[0-2])$"
+       "pattern": "^(\\d{1,3}(\\.\\d{1,3}){3}/([89]|[12]\\d|3[0-2])|[0-9A-Fa-f:]+/(1[6-9]|[2-5]\\d|6[0-4]))$"
       }
      }
     },
@@ -1228,6 +1284,13 @@
         "type": "string"
        },
        "minItems": 1
+      },
+      "dnais": {
+       "type": "array",
+       "title": "Places where traffic can leave here (DNAI), as the PCF's rules name them",
+       "items": {
+        "$yaml": "TS29571_CommonData.yaml#/components/schemas/Dnai"
+       }
       }
      }
     }
