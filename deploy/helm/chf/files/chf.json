@@ -5,6 +5,7 @@
   "metrics_bind_address": "0.0.0.0:9472",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
+  "sbi_alternatives": [],
   "product_catalog_base_url": "https://product-catalog:7785",
   "balance_management_base_url": "https://balance-management:7786",
   "subscriber_management_base_url": "https://subscriber-management:7787",

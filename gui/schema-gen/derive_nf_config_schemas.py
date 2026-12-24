@@ -209,7 +209,9 @@ def apply_overlay(repo: Path, nf: str, props: dict, review: list[str]) -> None:
     it>"}. Each replaces a subtree the deriver could only guess from the current file values."""
     if not OVERLAY.is_file():
         return
-    for path, ref in json.loads(OVERLAY.read_text()).get(nf, {}).items():
+    overlay = json.loads(OVERLAY.read_text())
+    shared = {path: ref for path, ref in overlay.get("*", {}).items() if path in props}  # every NF that has it
+    for path, ref in {**shared, **overlay.get(nf, {})}.items():
         *parents, leaf = path.split(".")
         container = {"properties": props}
         for part in parents:

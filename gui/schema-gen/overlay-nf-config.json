@@ -1,4 +1,39 @@
 {
+ "*": {
+  "sbi_alternatives": {
+   "source": "libs/sbi-core/src/alternatives.cpp",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "api_root",
+      "alternatives"
+     ],
+     "properties": {
+      "api_root": {
+       "type": "string",
+       "pattern": "^https://[^/ ]+(/[^ ]*)?$"
+      },
+      "alternatives": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "pattern": "^https://[^/ ]+(/[^ ]*)?$"
+       }
+      },
+      "answer_timeout_ms": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 60000
+      }
+     }
+    }
+   }
+  }
+ },
  "chf": {
   "policy_counters": {
    "source": "nfs/chf/src/policy_counter.cpp",

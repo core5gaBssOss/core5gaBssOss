@@ -4,6 +4,7 @@
   "metrics_bind_address": "0.0.0.0:9465",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
+  "sbi_alternatives": [],
   "ausf_base_url": "https://ausf:7782",
   "pcf_base_url": "https://pcf:7783",
   "smf_base_url": "https://smf:7779",

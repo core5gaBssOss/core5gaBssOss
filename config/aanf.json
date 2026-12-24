@@ -5,6 +5,7 @@
   "metrics_bind_address": "0.0.0.0:9496",
   "nrf_base_url": "https://127.0.0.1:7777",
   "scp_base_url": "",
+  "sbi_alternatives": [],
   "redis_url": "tcp://127.0.0.1:6379",
   "kaf_lifetime_seconds": 3600,
   "supi_to_af_without_token": false,
