@@ -42,6 +42,74 @@
       "x-env-override": "AMF_SMF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "smf_selection": {
+      "type": "string",
+      "title": "How the SMF of a session is chosen: the configured one, or by slice and DNN",
+      "enum": [
+        "configured",
+        "nrf"
+      ],
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "nssf_base_url": {
+      "type": "string",
+      "x-env-override": "AMF_NSSF_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
+    "udm_base_url": {
+      "type": "string",
+      "x-env-override": "AMF_UDM_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
+    "slice_admission": {
+      "type": "string",
+      "title": "Slices a phone may use: those of its subscription, or all that are served",
+      "enum": [
+        "subscription",
+        "all"
+      ],
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "default_dnn": {
+      "type": "string",
+      "title": "N1: data network for a session request that names none; empty: such a request is refused",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "keep_ue_contexts": {
+      "type": "boolean",
+      "title": "Keep registered UEs and their sessions over a restart of the AMF",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "state_name": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Name of the kept state; must begin with \"amf\", and two running AMFs must not share one",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "supported_slices": {
+      "type": "array",
+      "title": "Slices this AMF serves (told to every gNB)",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "sst": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "sd": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{6}$"
+          }
+        },
+        "required": [
+          "sst"
+        ],
+        "x-yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "nsacf_base_url": {
       "type": "string",
       "x-env-override": "AMF_NSACF_BASE_URL",
@@ -217,7 +285,8 @@
     "redis_url",
     "sbi_bind_address",
     "smf_base_url",
-    "smsf_base_url"
+    "smsf_base_url",
+    "udm_base_url"
   ],
   "x-config-file": "config/amf.json",
   "x-source": [

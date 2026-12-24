@@ -64,6 +64,8 @@ enum class IeType : std::uint16_t {
     VolumeQuota = 73,
     TimeQuota = 74, // 8.2.51 (ADR-0806)
     CpFunctionFeatures = 89,
+    SessionRetentionInformation = 183, // grouped, Table 7.4.4.1-2 (ADR-0873)
+    PfcpAsRspFlags = 184,              // 8.2.134 (ADR-0873)
     RecoveryTimeStamp = 96,
     UrSeqn = 104,
     FarId = 108,

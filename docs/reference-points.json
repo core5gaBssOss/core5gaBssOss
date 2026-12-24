@@ -44,7 +44,8 @@
      "ngap_bind_port",
      "amf_region_id",
      "amf_set_id",
-     "amf_pointer"
+     "amf_pointer",
+     "supported_slices"
     ]
    }
   },
@@ -92,13 +93,21 @@
      "pfcp_bind_port",
      "pfcp_advertised_ipv4",
      "usage_reporting_mode",
-     "usage_inactivity_detection_time_s"
+     "usage_inactivity_detection_time_s",
+     "upf_heartbeat_seconds",
+     "require_upf",
+     "state_name"
     ],
     "upf": [
      "pfcp_bind_address",
      "pfcp_bind_port",
      "usage_reporting_mode",
-     "dl_buffering"
+     "dl_buffering",
+     "served_slices",
+     "served_tais",
+     "priority",
+     "report_retry_seconds",
+     "report_retries"
     ]
    }
   },
@@ -187,9 +196,8 @@
    "between": "AMF ↔ UDM",
    "protocol": "Nudm_UECM / SDM",
    "spec": "TS 29.503",
-   "state": "one side",
-   "note": "the UDM serves it; the AMF never calls it",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "the AMF reads the subscribed slices at registration (SDM); it does not register itself at the UDM (UECM) yet",
    "evidence": [
     {
      "in": "nfs/udm/src",
@@ -198,14 +206,18 @@
     {
      "in": "nfs/udm/src",
      "pattern": "/nudm-sdm/v2"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "nudm-(uecm|sdm)"
+     "pattern": "/nudm-sdm/v2"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "udm_base_url",
+     "slice_admission"
+    ]
+   }
   },
   {
    "id": "N9",
@@ -250,7 +262,7 @@
    "note": "",
    "evidence": [
     {
-     "in": "nfs/amf/src/ngap_task.cpp",
+     "in": "nfs/amf/src",
      "pattern": "/nsmf-pdusession/v1/sm-contexts"
     },
     {
@@ -264,10 +276,12 @@
    ],
    "settings": {
     "amf": [
-     "smf_base_url"
+     "smf_base_url",
+     "smf_selection"
     ],
     "smf": [
      "amf_base_url",
+     "served_slices",
      "ue_ipv4_pools",
      "pcscf"
     ]
@@ -510,21 +524,27 @@
    "between": "AMF ↔ NSSF",
    "protocol": "Nnssf_NSSelection",
    "spec": "TS 29.531",
-   "state": "one side",
-   "note": "the NSSF serves it; the AMF uses a configured slice",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "the AMF asks for the NRF of a session's slice when smf_selection is nrf; not yet at registration",
    "evidence": [
     {
      "in": "nfs/nssf/src",
      "pattern": "/nnssf-nsselection/v2"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "nnssf-"
+     "pattern": "/nnssf-nsselection/v2"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "nssf_base_url",
+     "smf_selection"
+    ],
+    "nssf": [
+     "network_slices"
+    ]
+   }
   },
   {
    "id": "N23",

@@ -4,5 +4,11 @@
   "metrics_bind_address": "0.0.0.0:9464",
   "access_token_authorization": true,
   "oauth2_required": true,
-  "heartbeat_sweep_interval_seconds": 5
+  "heartbeat_sweep_interval_seconds": 5,
+  "redis_url": "",
+  "redis_mode": "single",
+  "redis_pool_size": 8,
+  "state_name": "nrf",
+  "redis_user": "nrf",
+  "redis_password_file": "/build/certs/nrf/valkey.password"
 }

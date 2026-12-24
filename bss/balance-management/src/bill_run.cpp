@@ -2,6 +2,8 @@
 
 #include <optional>
 
+#include "bss_sid/money_exact.hpp"
+
 namespace billing {
 namespace {
 
@@ -14,7 +16,7 @@ std::optional<bss_sid::Money>
 sum_money(const std::vector<const bss_sid::AppliedCustomerBillingRate*>& items,
           const std::optional<bss_sid::Money> bss_sid::AppliedCustomerBillingRate::*field) {
     std::optional<std::string> currency;
-    double total = 0.0;
+    bss_sid::Micros total; // ADR-0867: exact, so that the total is the sum of its lines
     bool any = false;
     for (const auto* item : items) {
         const auto& money = item->*field;
@@ -28,14 +30,14 @@ sum_money(const std::vector<const bss_sid::AppliedCustomerBillingRate*>& items,
                 return std::nullopt; // mixed currencies -- see this function's own comment
             }
         }
-        total += money->value.value_or(0.0);
+        total = total + bss_sid::Micros::from_double_rounded(money->value.value_or(0.0));
         any = true;
     }
     if (!any) {
         return std::nullopt;
     }
     bss_sid::Money out{};
-    out.value = total;
+    out.value = total.to_double();
     out.unit = currency;
     return out;
 }

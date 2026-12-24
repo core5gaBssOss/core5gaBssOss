@@ -74,7 +74,7 @@ having actually read the cited source.
    timer object) -- live-verified end-to-end, including that a `PATCH` heartbeat genuinely resets
    the expiry window, not just that expiry fires at all.
 
-3. **Subscription `subscrCond` filtering is ignored.** open5GS validates and applies
+3. **Subscription `subscrCond` filtering is ignored.** (Closed 2026-12-23, ADR-0868.) open5GS validates and applies
    `subscrCond` (an `nfType`-or-`serviceName` XOR filter, `src/nrf/nnrf-handler.c:481-603`, citing
    its own real upstream bug fix, issue #2630: "must be `oneOf`"). This project's own code already
    self-discloses this exact deferred item (`nfs/nrf/src/main.cpp:18`: "Subscription notification fan-out

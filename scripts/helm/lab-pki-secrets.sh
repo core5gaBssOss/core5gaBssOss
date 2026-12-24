@@ -39,7 +39,7 @@ fi
 b64() { base64 -w0 <"$1"; }
 need() { [ -f "$1" ] || { echo "lab-pki-secrets.sh: missing $1" >&2; exit 1; }; }
 # The NFs on the lab Valkey; must match VALKEY_NFS in scripts/gen-lab-pki.sh.
-is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf | capif) return 0 ;; esac; return 1; }
+is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf | capif | smf | nrf) return 0 ;; esac; return 1; }
 
 for nf in "${NFS[@]}"; do
     cat <<EOF

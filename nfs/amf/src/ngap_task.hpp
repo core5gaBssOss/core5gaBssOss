@@ -57,7 +57,17 @@ public:
         aka_crypto::NasIntKey knas_int{};
         aka_crypto::NasEncKey knas_enc{};
         std::uint32_t next_downlink_count = 0;
+        std::uint32_t tmsi = 0;                    // names the stored security context
+        std::uint32_t reserved_downlink_count = 0; // set by the registry
     };
+
+    // ADR-0873: how far ahead of the used NAS COUNTs the stored one is kept. An AMF that is killed
+    // then goes on above every COUNT it used; a lower one is a replay to the UE (TS 24.501
+    // 4.4.3.2). Below 256, so that the UE's estimate from the sequence number stays right.
+    static constexpr std::uint32_t kReservedCounts = 32;
+    using Reserve = std::function<void(std::uint32_t tmsi, std::uint32_t next)>;
+
+    explicit NgapUeRegistry(Reserve reserve = {}) : reserve_(std::move(reserve)) {}
 
     void register_ue(const std::string& supi, Entry entry);
     // ADR-0754: returns the removed entry's next downlink COUNT, so the caller can persist it.
@@ -79,9 +89,11 @@ public:
     // Encodes (amf::nas::encode_dl_nas_transport) and sends a secured DlNasTransport carrying
     // n1_sm_container over the registered UE's live association, incrementing its downlink_count.
     // Returns false if no live association is registered for this SUPI.
+    // `mm_cause`: the 5GMM cause when the container is the UE's own message sent back (ADR-0870).
     bool send_dl_nas_transport(const std::string& supi,
                                std::uint8_t pdu_session_id,
-                               const std::vector<std::uint8_t>& n1_sm_container);
+                               const std::vector<std::uint8_t>& n1_sm_container,
+                               std::optional<std::uint8_t> mm_cause = {});
 
     // ADR-0643, TS 23.502 4.3.2.2.1 step 12: the N2 PDU Session Request. The same secured
     // DlNasTransport (and downlink_count increment) as send_dl_nas_transport, carried as the
@@ -104,6 +116,13 @@ public:
                                                   std::uint8_t pdu_session_id,
                                                   const std::vector<std::uint8_t>& n1_sm_container,
                                                   const std::vector<std::uint8_t>& n2_sm_transfer);
+
+    // ADR-0872, TS 23.502 4.3.4.2 step 4: the PDU SESSION RESOURCE RELEASE COMMAND with the SMF's
+    // transfer and, when there is one, its NAS message.
+    bool send_pdu_session_resource_release_command(const std::string& supi,
+                                                   std::uint8_t pdu_session_id,
+                                                   const std::vector<std::uint8_t>& n1_sm_container,
+                                                   const std::vector<std::uint8_t>& n2_sm_transfer);
 
     // ADR-0486: same, for an SMS payload (DL NAS TRANSPORT, payload container type SMS) -- the
     // SMSF's CP-ACK / CP-DATA arriving as N1N2MessageTransfer n1MessageClass SMS.
@@ -128,6 +147,10 @@ public:
     bool send_raw(const std::string& supi, const std::vector<std::uint8_t>& pdu_bytes);
 
 private:
+    void used_downlink_count(Entry& entry);
+    void reserve_downlink_counts(Entry& entry);
+
+    Reserve reserve_;
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> entries_;
 };

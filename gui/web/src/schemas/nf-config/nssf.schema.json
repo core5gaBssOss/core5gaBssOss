@@ -34,6 +34,47 @@
       "type": "boolean",
       "x-env-override": "NSSF_OAUTH2_REQUIRED",
       "x-cpp-type": "bool"
+    },
+    "network_slices": {
+      "type": "array",
+      "title": "Slices of this network",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sNssai"
+        ],
+        "properties": {
+          "sNssai": {
+            "type": "object",
+            "properties": {
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$"
+              }
+            },
+            "required": [
+              "sst"
+            ],
+            "x-yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+          },
+          "nsi_id": {
+            "type": "string",
+            "title": "Network slice instance (NSI ID)"
+          },
+          "nrf_disc_uri": {
+            "type": "string",
+            "format": "uri",
+            "title": "Discovery API of the slice's NRF (empty: this network's NRF)"
+          }
+        }
+      },
+      "x-parsed-by": "nfs/nssf/src/main.cpp"
     }
   },
   "required": [

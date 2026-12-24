@@ -5,5 +5,11 @@
   "metrics_bind_address": "0.0.0.0:9486",
   "nrf_base_url": "https://127.0.0.1:7777",
   "self_base_url": "https://127.0.0.1:7801",
-  "oauth2_required": true
+  "oauth2_required": true,
+  "network_slices": [
+    {"sNssai": {"sst": 1}},
+    {"sNssai": {"sst": 2}},
+    {"sNssai": {"sst": 1, "sd": "000001"}},
+    {"sNssai": {"sst": 2, "sd": "000001"}}
+  ]
 }

@@ -7,6 +7,7 @@
 #include <iterator>
 
 #include "aka_crypto/nas_security.hpp"
+#include "slice_admission.hpp"
 
 namespace amf {
 
@@ -55,6 +56,7 @@ void UeSecurityContextStore::put(std::uint32_t tmsi, const UeSecurityContext& co
         r.hset(key, "ue_sec_cap", to_hex(context.ue_security_capability));
         r.hset(key, "nea", std::to_string(context.nas_algorithms.ciphering));
         r.hset(key, "nia", std::to_string(context.nas_algorithms.integrity));
+        r.hset(key, "allowed_nssai", to_string(context.allowed_nssai));
     });
 }
 
@@ -63,10 +65,17 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
     std::vector<sw::redis::OptionalString> values;
     redis_.with_idempotent([&](auto& r) {
         values.clear();
-        r.hmget(
-            key,
-            {"supi", "kamf", "ngksi", "uplink_count", "downlink_count", "ue_sec_cap", "nea", "nia"},
-            std::back_inserter(values));
+        r.hmget(key,
+                {"supi",
+                 "kamf",
+                 "ngksi",
+                 "uplink_count",
+                 "downlink_count",
+                 "ue_sec_cap",
+                 "nea",
+                 "nia",
+                 "allowed_nssai"},
+                std::back_inserter(values));
     });
     // sw::redis::Optional<T> is redis-plus-plus's own pre-C++17 Optional (`explicit operator
     // bool()`), not std::optional -- same real API confirmed via compilation this project's own
@@ -98,6 +107,10 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
         return std::nullopt;
     }
     context.nas_algorithms = {static_cast<std::uint8_t>(nea), static_cast<std::uint8_t>(nia)};
+    if (values[8]) {
+        context.allowed_nssai =
+            nssai_from_json(nlohmann::json::parse(*values[8], nullptr, /*allow_exceptions=*/false));
+    }
     return context;
 }
 
@@ -129,6 +142,15 @@ void UeSecurityContextStore::advance_downlink_count(std::uint32_t tmsi, std::uin
     redis_.with_idempotent([&](auto& r) {
         const auto current = r.hget(key, "downlink_count");
         if (current && std::stoul(*current) < next) {
+            r.hset(key, "downlink_count", std::to_string(next));
+        }
+    });
+}
+
+void UeSecurityContextStore::settle_downlink_count(std::uint32_t tmsi, std::uint32_t next) {
+    const auto key = context_key(redis_, tmsi);
+    redis_.with_idempotent([&](auto& r) {
+        if (r.hexists(key, "downlink_count")) {
             r.hset(key, "downlink_count", std::to_string(next));
         }
     });

@@ -109,6 +109,7 @@
 #include "pfcp_core/pfd_ies.hpp"
 #include "pfcp_core/session_ies.hpp"
 #include "pfcp_sequence.hpp"
+#include "report_sender.hpp"
 #include "sdf_classifier.hpp"
 #include "usage_exposure.hpp"
 
@@ -135,14 +136,6 @@ constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 // api roots (ADR-0203), confirmed via each YAML's own `servers:` block.
 constexpr const char* kEeApiRoot = "/nupf-ee/v1";
 constexpr const char* kGueipApiRoot = "/nupf-gueip/v1";
-
-// This project's only configured S-NSSAI/DNN combination throughout (simulators/ransim/config/
-// gnb.yaml's sst=1/sd=1, SMF's own dnn="internet" default) -- reused here so UPF's advertised
-// upfInfo genuinely matches what Stage 3's real N4 Session Establishment will ask for, not an
-// arbitrary placeholder.
-constexpr std::int64_t kSst = 1;
-constexpr const char* kSd = "000001";
-constexpr const char* kDnn = "internet";
 
 // ADR-0050 Stage 2: what UPF needs to remember, per allocated uplink TEID, to address a real
 // unsolicited Sx Session Report Request back to SMF once a Volume Threshold/Quota crossing fires.
@@ -247,6 +240,11 @@ public:
         return it->second;
     }
 
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> all() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return {seid_to_teid_.begin(), seid_to_teid_.end()};
+    }
+
     // ADR-0071: same real Session Deletion cleanup rationale as TeidSessionStore::remove above.
     void remove(std::uint64_t seid) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -294,33 +292,6 @@ private:
     std::unordered_map<std::string, std::vector<pfcp_core::PfdContents>> pfds_by_app_id_;
 };
 
-// ADR-0050 Stage 2: a small, dedicated UDP socket the usage report handler uses (from Datapath's
-// own polling thread) to fire-and-forget a Session Report Request to SMF. Deliberately separate
-// from run_pfcp_lifecycle's own receive socket -- that one is only ever touched by the main
-// thread; giving the datapath thread its own socket avoids needing to reason about concurrent
-// send/receive on one boost::asio::ip::udp::socket from two threads at once.
-class ReportSender {
-public:
-    ReportSender() : socket_(ioc_, boost::asio::ip::udp::endpoint(boost::asio::ip::udp::v4(), 0)) {}
-
-    void send(const boost::asio::ip::udp::endpoint& target,
-              const std::vector<std::uint8_t>& bytes) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        boost::system::error_code ec;
-        socket_.send_to(boost::asio::buffer(bytes), target, 0, ec);
-        if (ec) {
-            spdlog::warn("upf: failed to send unsolicited PFCP message to {}: {}",
-                         target.address().to_string(),
-                         ec.message());
-        }
-    }
-
-private:
-    boost::asio::io_context ioc_;
-    boost::asio::ip::udp::socket socket_;
-    std::mutex mutex_;
-};
-
 // Same pattern as every other NF's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019), with
 // one real difference: UPF has no HTTP2 server of its own to advertise (see file header) -- this
 // is purely an outbound SBI client role.
@@ -343,7 +314,32 @@ json upf_service(const char* name,
 // The thread is a std::jthread that main() stops and joins before it returns, as the UDR's
 // (ADR-0757): detached, it could still be inside OpenSSL while the exit handlers freed OpenSSL's
 // locks.
+// ADR-0872: what this UPF serves, for the SMF's choice (config/upf.json).
+struct Serving {
+    json slices = json::array(); // [{sNssai, dnns}]; empty: any session
+    json tais = json::array();   // [Tai]; empty: everywhere
+    int priority = 0;            // the lowest is used first
+};
+
+// UpfInfo of TS29510_Nnrf_NFManagement.yaml.
+json upf_info(const Serving& serving) {
+    json items = json::array();
+    for (const auto& served : serving.slices) {
+        json dnns = json::array();
+        for (const auto& dnn : served.at("dnns")) {
+            dnns.push_back({{"dnn", dnn}});
+        }
+        items.push_back({{"sNssai", served.at("sNssai")}, {"dnnUpfInfoList", std::move(dnns)}});
+    }
+    json info{{"sNssaiUpfInfoList", std::move(items)}};
+    if (!serving.tais.empty()) {
+        info["taiList"] = serving.tais;
+    }
+    return info;
+}
+
 void run_nrf_lifecycle(const std::stop_token& stop,
+                       const Serving& serving,
                        const std::string& upf_instance_id,
                        const std::string& nrf_base,
                        const std::string& advertised_ipv4,
@@ -374,30 +370,22 @@ void run_nrf_lifecycle(const std::stop_token& stop,
 
     constexpr int kHeartbeatSeconds = 30;
 
-    sbi_gen::ExtSnssai snssai{};
-    snssai.sst = kSst;
-    snssai.sd = kSd;
-    sbi_gen::DnnUpfInfoItem dnn_info{};
-    dnn_info.dnn = kDnn;
-    sbi_gen::SnssaiUpfInfoItem snssai_upf_info{};
-    snssai_upf_info.sNssai = snssai;
-    snssai_upf_info.dnnUpfInfoList = std::vector<sbi_gen::DnnUpfInfoItem>{dnn_info};
-    sbi_gen::UpfInfo upf_info{};
-    upf_info.sNssaiUpfInfoList = std::vector<sbi_gen::SnssaiUpfInfoItem>{snssai_upf_info};
-
     json profile{
         {"nfInstanceId", upf_instance_id},
         {"nfType", kNfType},
         {"nfStatus", "REGISTERED"},
         {"ipv4Addresses", json::array({advertised_ipv4})}, // ADR-0466: not 127.0.0.1
         {"heartBeatTimer", kHeartbeatSeconds},
-        {"upfInfo", json(upf_info)},
         // ADR-0661: the UPF's own SBI services, so a consumer (the SMF, TS 23.502 4.15.4.5.2 step
         // 4) can discover where Nupf_EventExposure is. apiFullVersion is each YAML's info.version.
         {"nfServices",
          json::array({upf_service("nupf-ee", "1.2.1", advertised_ipv4, sbi_port),
                       upf_service("nupf-gueip", "1.1.1", advertised_ipv4, sbi_port)})},
+        {"priority", serving.priority},
     };
+    if (!serving.slices.empty()) {
+        profile["upfInfo"] = upf_info(serving);
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -721,9 +709,8 @@ std::vector<std::uint8_t> encode_up_function_features_ftup_only() {
     return {kFtupBit, 0x00};
 }
 
-std::vector<std::uint8_t>
-build_association_setup_response_ies(std::time_t start_time,
-                                     std::array<std::uint8_t, 4> node_ipv4) {
+std::vector<std::uint8_t> build_association_setup_response_ies(
+    std::time_t start_time, std::array<std::uint8_t, 4> node_ipv4, bool sessions_retained) {
     std::vector<std::uint8_t> ies;
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
@@ -737,6 +724,11 @@ build_association_setup_response_ies(std::time_t start_time,
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures),
                          encode_up_function_features_ftup_only());
+    if (sessions_retained) {
+        pfcp_core::encode_ie(ies,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::PfcpAsRspFlags),
+                             pfcp_core::encode_sessions_retained());
+    }
     return ies;
 }
 
@@ -2204,6 +2196,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
                         SeidToTeidStore& seid_to_teid_store,
                         upf::UpfLiPoi* li_poi,
                         upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip,
+                        upf::ReportSender& report_sender,
                         std::uint16_t pfcp_bind_port,
                         const std::string& pfcp_bind_address,
                         const sbi_core::Ipv4& node_ipv4) {
@@ -2260,6 +2253,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
     std::uint64_t next_seid = 1;
     std::uint32_t next_teid = 1;
     PfdStore pfd_store;
+    std::set<boost::asio::ip::udp::endpoint> associations; // the CP functions (ADR-0873)
 
     std::vector<std::uint8_t> recv_buf(2048);
     while (!stop_requested.load()) {
@@ -2300,13 +2294,45 @@ void run_pfcp_lifecycle(std::time_t start_time,
         if (header->message_type == pfcp_core::MessageType::HeartbeatRequest) {
             resp_header.message_type = pfcp_core::MessageType::HeartbeatResponse;
             resp_ies = build_heartbeat_response_ies(start_time);
-            spdlog::info("upf: replying to Heartbeat Request from {}",
-                         sender.address().to_string());
+            spdlog::debug("upf: replying to Heartbeat Request from {}",
+                          sender.address().to_string());
         } else if (header->message_type == pfcp_core::MessageType::AssociationSetupRequest) {
             resp_header.message_type = pfcp_core::MessageType::AssociationSetupResponse;
-            resp_ies = build_association_setup_response_ies(start_time, kNodeIpv4);
-            spdlog::info("upf: Sx Association Setup accepted from {}",
-                         sender.address().to_string());
+            // TS 29.244 6.2.6.2.2: a new association of a CP function that had one ends the
+            // sessions of the old one (ADR-0872), unless the request asks to keep them (ADR-0873).
+            // The CP function is known here by the address and port it sends from. Which of its
+            // addresses to keep (CP PFCP Entity IP Address) is not looked at: it has one here.
+            const auto request_ies = pfcp_core::decode_ies(ie_bytes);
+            const bool known = !associations.insert(sender).second;
+            const bool retain =
+                known && request_ies.has_value() &&
+                pfcp_core::find_ie(*request_ies,
+                                   static_cast<std::uint16_t>(
+                                       pfcp_core::IeType::SessionRetentionInformation)) != nullptr;
+            resp_ies = build_association_setup_response_ies(start_time, kNodeIpv4, retain);
+            if (retain) {
+                spdlog::info("upf: Sx Association Setup accepted from {}, its sessions are kept",
+                             sender.address().to_string());
+                report_sender.repeat_for(sender);
+            } else {
+                report_sender.forget(sender);
+            }
+            std::size_t ended = 0;
+            for (const auto& [seid, teid] : seid_to_teid_store.all()) {
+                const auto peer = teid_session_store.peer(teid);
+                if (retain || !peer.has_value() || peer->first != sender) {
+                    continue;
+                }
+                build_session_deletion_response_ies(
+                    seid, seid_to_teid_store, teid_session_store, datapath, sessions_by_ue_ip);
+                if (li_poi != nullptr) {
+                    li_poi->on_session_deleted(seid);
+                }
+                ++ended;
+            }
+            spdlog::info("upf: Sx Association Setup accepted from {}, {} earlier session(s) ended",
+                         sender.address().to_string(),
+                         ended);
         } else if (header->message_type == pfcp_core::MessageType::SessionEstablishmentRequest) {
             n4_estab_req_counter->Add(1);
             const auto result = build_session_establishment_response_ies(
@@ -2540,7 +2566,18 @@ int main() {
     // "outlives everything that could touch it" reasoning, not because it's actually shared with
     // the datapath thread the way teid_session_store is.
     SeidToTeidStore seid_to_teid_store;
-    ReportSender report_sender;
+    // ADR-0873, TS 29.244 6.4: T1 and N1 of the Session Reports. The default covers 60 seconds
+    // without the SMF.
+    const auto report_retry_seconds =
+        nf_config::optional<int>(config, "report_retry_seconds", "UPF_REPORT_RETRY_SECONDS")
+            .value_or(3);
+    const auto report_retries =
+        nf_config::optional<int>(config, "report_retries", "UPF_REPORT_RETRIES").value_or(20);
+    if (report_retry_seconds < 1 || report_retries < 0) {
+        nf_config::fatal("upf: report_retry_seconds must be above 0 and report_retries not below");
+    }
+    upf::ReportSender report_sender(std::chrono::seconds(report_retry_seconds),
+                                    static_cast<unsigned>(report_retries));
     // Real PFCP header Sequence Number (TS 29.244 §7.2.2.1) for messages UPF itself originates --
     // a real, node-level counter, deliberately NOT the same value as UR-SEQN (TeidSessionStore's
     // per-URR counter): the two are different real fields with different scopes/lifetimes in the
@@ -2616,7 +2653,7 @@ int main() {
 
         auto bytes = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
         bytes.insert(bytes.end(), ies.begin(), ies.end());
-        report_sender.send(session.smf_endpoint, bytes);
+        report_sender.send(session.smf_endpoint, header.sequence_number, std::move(bytes));
         spdlog::info("upf: sent Sx Session Report Request to {} for TEID {:#x}: total={} octets "
                      "(uplink={}, downlink={}), duration={}, trigger={}{}{}{}",
                      session.smf_endpoint.address().to_string(),
@@ -2661,7 +2698,7 @@ int main() {
             header.sequence_number = upf::allocate_pfcp_sequence_number(next_pfcp_sequence_number);
             auto bytes = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
             bytes.insert(bytes.end(), ies.begin(), ies.end());
-            report_sender.send(peer->first, bytes);
+            report_sender.send(peer->first, header.sequence_number, std::move(bytes));
             spdlog::info("upf: downlink data for idle TEID {:#x} (PDR {}), reported to {}",
                          teid,
                          pdr_id,
@@ -2804,8 +2841,19 @@ int main() {
     }
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(
-        run_nrf_lifecycle, upf_instance_id, nrf_base_url, advertised_ipv4_str, sbi_port);
+    const Serving serving{.slices = config.value("served_slices", json::array()),
+                          .tais = config.value("served_tais", json::array()),
+                          .priority = config.value("priority", 0)};
+    if (serving.slices.empty() && !serving.tais.empty()) {
+        spdlog::critical("upf: served_tais needs served_slices (UpfInfo requires its slices)");
+        return 1;
+    }
+    std::jthread nrf_lifecycle(run_nrf_lifecycle,
+                               std::cref(serving),
+                               upf_instance_id,
+                               nrf_base_url,
+                               advertised_ipv4_str,
+                               sbi_port);
     // ADR-0394 (extended): NOT detached -- run_sbi_server holds a reference to event_subs, which
     // main() destructs on return; a detached copy of this exact bug (an unjoined thread using a
     // soon-to-be-destructed local) is what caused a real, reproduced crash in NSACF's own
@@ -2842,6 +2890,7 @@ int main() {
         seid_to_teid_store,
         li_poi.get(),
         sessions_by_ue_ip,
+        report_sender,
         nf_config::require<std::uint16_t>(config, "pfcp_bind_port", "UPF_PFCP_BIND_PORT"),
         nf_config::require<std::string>(config, "pfcp_bind_address", "UPF_PFCP_BIND_ADDRESS"),
         *advertised_ipv4); // blocks forever

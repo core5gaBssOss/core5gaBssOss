@@ -753,7 +753,14 @@
   "ADR-0863-the-upf-buffers-downlink-packets-for-an-idle-phone-and.md",
   "ADR-0864-128-nea1-and-128-nia1-snow-3g-in-c-and-nas-algorithms.md",
   "ADR-0865-the-amf-pages-an-idle-phone-for-downlink-data-without-a-nas.md",
-  "ADR-0866-the-upf-receive-buffer-on-n3-is-a-setting-and-its-losses.md"
+  "ADR-0866-the-upf-receive-buffer-on-n3-is-a-setting-and-its-losses.md",
+  "ADR-0867-one-amount-for-a-session-on-the-balance-the-record-and-the.md",
+  "ADR-0868-nrf-notifications-follow-the-subscription.md",
+  "ADR-0869-smf-discovery-by-slice-dnn-and-tracking-area.md",
+  "ADR-0870-the-amf-chooses-the-smf-by-slice-and-data-network.md",
+  "ADR-0871-a-phone-registers-only-on-the-slices-of-its-subscription.md",
+  "ADR-0872-the-smf-chooses-the-upf-by-data-network-slice-and-area.md",
+  "ADR-0873-the-session-management-repository-and-access-functions-keep.md"
  ],
  "split_commit": "0530e4f"
 }

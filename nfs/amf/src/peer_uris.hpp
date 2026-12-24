@@ -41,4 +41,11 @@ inline std::string sm_context_status_callback(std::string_view self_base,
            sbi_core::uri::encode_path_segment(supi) + "/" + std::to_string(pdu_session_id);
 }
 
+// Nudm_SDM_Get of the Slice Selection Subscription Data: GET {apiRoot}/nudm-sdm/v2/{supi}/nssai
+// (TS29503_Nudm_SDM.yaml path `/{supi}/nssai`).
+inline std::string udm_nssai(std::string_view udm_base, std::string_view supi) {
+    return std::string(udm_base) + "/nudm-sdm/v2/" + sbi_core::uri::encode_path_segment(supi) +
+           "/nssai";
+}
+
 } // namespace amf::peer_uris

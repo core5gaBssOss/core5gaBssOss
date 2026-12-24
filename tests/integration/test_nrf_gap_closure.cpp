@@ -5,12 +5,17 @@
 // real signed OAuth2 token.
 
 #include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
 
+#include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
 #include <chrono>
 #include <csignal>
 #include <fstream>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <sstream>
 #include <sys/wait.h>
 #include <thread>
@@ -405,4 +410,95 @@ TEST(NrfNfUpdateIntegration, PatchHeartBeatDeregisterAndSubscriptionUpdate) {
     ASSERT_TRUE(r.has_value());
     EXPECT_EQ(r->status, 404) << r->body;
     EXPECT_EQ(json::parse(r->body).value("cause", ""), "SUBSCRIPTION_NOT_FOUND");
+}
+
+// ADR-0868: NFStatusNotify follows the subscription, over the real NRF binary and TLS. The NRF
+// notifies before it answers the request that caused it, so no waiting is needed.
+TEST(NrfNotificationIntegration, EachSubscriberGetsOnlyItsEvents) {
+    std::mutex mutex;
+    std::map<std::string, std::vector<json>> got;
+    boost::asio::io_context ioc;
+    sbi_core::http2::Server receiver(
+        ioc,
+        "127.0.0.1",
+        0,
+        sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                   .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                   .ca_path = CERTS_DIR "/ca/ca.crt"});
+    receiver.add_route("POST", "/{who}", [&](const sbi_core::http2::Request& req) {
+        const std::lock_guard lock(mutex);
+        got[req.path_params.at("who")].push_back(json::parse(req.body));
+        sbi_core::http2::Response resp;
+        resp.status = 204;
+        return resp;
+    });
+    receiver.start();
+    std::jthread thread([&] { ioc.run(); });
+    const std::shared_ptr<void> stop(nullptr, [&](void*) { ioc.stop(); });
+    const std::string base = "https://127.0.0.1:" + std::to_string(receiver.local_port()) + "/";
+
+    auto s = spawn_nrf();
+    auto client = make_client();
+    ASSERT_TRUE(
+        wait_reachable(client, "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances/nonexistent", 200))
+        << "nrf never became reachable";
+    const std::string token = fetch_token(client, "nnrf-nfm");
+    ASSERT_FALSE(token.empty());
+
+    const auto subscribe = [&](const std::string& who, json data) {
+        data["nfStatusNotificationUri"] = base + who;
+        auto req = nfm_request("POST", "/subscriptions", token);
+        req.headers.emplace("content-type", "application/json");
+        req.body = data.dump();
+        const auto r = client.send(req);
+        return r.has_value() ? r->status : 0;
+    };
+    ASSERT_EQ(subscribe("amfs", {{"subscrCond", {{"nfType", "AMF"}}}}), 201);
+    ASSERT_EQ(subscribe("smfs", {{"subscrCond", {{"nfType", "SMF"}}}}), 201);
+    ASSERT_EQ(subscribe("slice2", {{"subscrCond", {{"snssaiList", {{{"sst", 2}}}}}}}), 201);
+    ASSERT_EQ(subscribe("gone", {{"reqNotifEvents", {"NF_DEREGISTERED"}}}), 201);
+    ASSERT_EQ(subscribe("ended", {{"validityTime", "2026-01-01T00:00:00Z"}}), 201);
+    EXPECT_EQ(subscribe("bad", {{"subscrCond", json::object()}}), 400);
+    EXPECT_EQ(subscribe("bad",
+                        {{"subscrCond", {{"conditionType", "NEF_COND"}, {"pfdData", {{"a", 1}}}}}}),
+              501);
+
+    const std::string item = std::string("/nf-instances/") + kUpdId;
+    auto put = nfm_request("PUT", item, "");
+    put.headers.emplace("content-type", "application/json");
+    put.body = json{{"nfInstanceId", kUpdId},
+                    {"nfType", "AMF"},
+                    {"nfStatus", "REGISTERED"},
+                    {"sNssais", {{{"sst", 1}}}}}
+                   .dump();
+    auto r = client.send(put);
+    ASSERT_TRUE(r.has_value()) << r.error();
+    ASSERT_EQ(r->status, 201) << r->body;
+    r = client.send(
+        json_patch(item, token, {{{"op", "replace"}, {"path", "/sNssais/0/sst"}, {"value", 2}}}));
+    ASSERT_TRUE(r.has_value()) << r.error();
+    ASSERT_EQ(r->status, 204) << r->body;
+    r = client.send(nfm_request("DELETE", item, token));
+    ASSERT_TRUE(r.has_value()) << r.error();
+    ASSERT_EQ(r->status, 204) << r->body;
+
+    const auto events = [&](const std::string& who) {
+        const std::lock_guard lock(mutex);
+        std::vector<std::string> names;
+        for (const auto& body : got[who]) {
+            names.push_back(body.at("event").get<std::string>());
+        }
+        return names;
+    };
+    using Names = std::vector<std::string>;
+    EXPECT_EQ(events("amfs"), (Names{"NF_REGISTERED", "NF_PROFILE_CHANGED", "NF_DEREGISTERED"}));
+    EXPECT_EQ(events("smfs"), Names{});
+    EXPECT_EQ(events("slice2"), (Names{"NF_PROFILE_CHANGED", "NF_DEREGISTERED"}));
+    EXPECT_EQ(events("gone"), Names{"NF_DEREGISTERED"});
+    EXPECT_EQ(events("ended"), Names{});
+    EXPECT_EQ(events("bad"), Names{});
+    const std::lock_guard lock(mutex);
+    ASSERT_FALSE(got["slice2"].empty());
+    EXPECT_EQ(got["slice2"][0].value("conditionEvent", ""), "NF_ADDED");
+    EXPECT_EQ(got["slice2"][0].value("nfInstanceUri", ""), std::string(kNfm) + item);
 }

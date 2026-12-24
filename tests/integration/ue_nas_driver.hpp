@@ -96,8 +96,11 @@ bool security_mode_command_is_valid(const NasKeys& keys,
 // SecurityModeComplete, integrity protected AND ciphered with the new security context
 // (TS 24.501 §8.2.26, security header type 0x04). `uplink_count` is 0 for this first secured
 // uplink message -- AMF verifies against exactly that.
-std::vector<std::uint8_t> build_security_mode_complete(const NasKeys& keys,
-                                                       std::uint32_t uplink_count);
+// `registration_request`: the whole REGISTRATION REQUEST, for the NAS message container (4.4.6).
+std::vector<std::uint8_t>
+build_security_mode_complete(const NasKeys& keys,
+                             std::uint32_t uplink_count,
+                             const std::vector<std::uint8_t>& registration_request = {});
 
 // ADR-0267: the rest of the registration procedure, and this project's only post-registration NAS
 // procedure -- PDU Session Establishment (TS 23.502 §4.3.2.2.1).

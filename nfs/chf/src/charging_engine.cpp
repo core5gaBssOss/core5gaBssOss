@@ -233,6 +233,17 @@ struct MatchAttempt {
     std::optional<RatingResult> result;
 };
 
+// The one quantity a grant has: octets, seconds or service units.
+double granted_units(const sbi_gen::GrantedUnit& grant) {
+    if (grant.totalVolume.has_value()) {
+        return static_cast<double>(*grant.totalVolume);
+    }
+    if (grant.time.has_value()) {
+        return static_cast<double>(*grant.time);
+    }
+    return static_cast<double>(grant.serviceSpecificUnits.value_or(0));
+}
+
 MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
                               const bss_sid::ProductOfferingPrice& price,
                               std::int64_t rating_group,
@@ -327,6 +338,8 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
     result.tariffVersion = price.version;
     result.offeringName = offering.name;
     result.priceName = price.name;
+    result.unitPrice = price.price.has_value() ? price.price->value.value_or(0.0) : 0.0;
+    result.unitSize = granted_units(grant);
 
     if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "validityTime");
         v.has_value() && v->is_number_integer()) {
@@ -951,6 +964,9 @@ void write_rating_decision(chf::RatingDecisionStore& rating_decision_store,
         {"offeringName", rating.offeringName.value_or("")},
         {"priceName", rating.priceName.value_or("")},
         {"reserved", reserved},
+        {"unitPrice", rating.unitPrice},
+        {"unitSize", rating.unitSize},
+        {"grantedUnits", rating.grant.has_value() ? granted_units(*rating.grant) : 0.0},
         {"timestamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
     };
     if (reserved && rating.cost.has_value()) {

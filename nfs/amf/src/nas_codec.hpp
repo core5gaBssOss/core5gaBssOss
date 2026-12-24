@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "aka_crypto/kdf.hpp"
+#include "nssai.hpp"
 
 // Minimal NAS-5GS (TS 24.501) codec -- Stage 2+ of docs/DECISIONS.md's staged NGAP/NAS plan.
 // Hand-rolled: NAS-5GS is TLV-encoded, not ASN.1, so no codegen tool applies the way NGAP's PER
@@ -100,6 +101,7 @@ struct GutiRegistrationRequestInfo {
     std::optional<std::uint16_t> uplink_data_status; // TS 24.501 9.11.3.57, IEI 0x40
     std::optional<std::uint16_t> pdu_session_status; // TS 24.501 9.11.3.44, IEI 0x50
     std::vector<std::uint8_t> ue_security_capability;
+    std::optional<Nssai> requested_nssai; // TS 24.501 9.11.3.37, IEI 0x2F
     bool nas_message_container_present = false;
 };
 
@@ -133,6 +135,10 @@ struct RegistrationAcceptExtras {
     // PDU session reactivation result, IEI 0x26 (9.11.3.42): bit PSI(N)=1 means the UE asked for
     // the user plane of PDU session N in its Uplink data status and it was not re-established.
     std::optional<std::uint16_t> pdu_session_reactivation_result;
+    // ADR-0871: IEI 0x15, 0x11 and 0x31 (9.11.3.37, 9.11.3.46). An empty one is left out.
+    Nssai allowed_nssai;
+    Nssai rejected_nssai;
+    Nssai configured_nssai;
 };
 
 // ngksi: 0-6, a fresh key set identifier this AMF is allocating for this authentication run (no
@@ -213,6 +219,9 @@ struct SecurityModeCompleteOutcome {
     // ADR-0749: the uplink NAS COUNT estimated from the message's sequence number (TS 24.501
     // 4.4.3.1); after a valid MAC the caller stores uplink_count + 1 as its next expected COUNT.
     std::uint32_t uplink_count = 0;
+    // ADR-0871: the requested NSSAI of the whole REGISTRATION REQUEST in the NAS message container.
+    // It is no cleartext IE (TS 24.501 4.4.6), so a UE without a security context sends it here.
+    std::optional<Nssai> requested_nssai;
 };
 
 // Verifies MAC (128-NIA2) and deciphers (128-NEA2) a NAS-PDU carried in UplinkNASTransport,
@@ -277,12 +286,15 @@ std::vector<std::uint8_t> encode_registration_reject_plain(std::uint8_t mm_cause
 // simulators/ransim/vendor/UERANSIM/src/lib/nas/enums.hpp's EMmCause, the same real source this
 // file's other cause values cite.
 //
+// rejected_nssai: IEI 0x69, with cause #62 "No network slices available" (5.5.1.2.5, ADR-0871).
+//
 // downlink_count: 1 -- it replaces RegistrationAccept, which is this association's second secured
 // downlink message (SecurityModeCommand was 0). A rejected UE never receives both.
 std::vector<std::uint8_t> encode_registration_reject(const aka_crypto::NasIntKey& knas_int,
                                                      const aka_crypto::NasEncKey& knas_enc,
                                                      std::uint32_t downlink_count,
-                                                     std::uint8_t mm_cause);
+                                                     std::uint8_t mm_cause,
+                                                     const Nssai& rejected_nssai = {});
 
 struct RegistrationCompleteOutcome {
     // Same split as SecurityModeCompleteOutcome::mac_valid -- see that struct's own comment.
@@ -394,7 +406,8 @@ std::vector<std::uint8_t> encode_dl_nas_transport(const aka_crypto::NasIntKey& k
                                                   const aka_crypto::NasEncKey& knas_enc,
                                                   std::uint32_t downlink_count,
                                                   std::uint8_t pdu_session_id,
-                                                  const std::vector<std::uint8_t>& n1_sm_container);
+                                                  const std::vector<std::uint8_t>& n1_sm_container,
+                                                  std::optional<std::uint8_t> mm_cause = {});
 
 // ADR-0486: a secured DlNasTransport (TS 24.501 §8.2.9) carrying an SMS payload container
 // (payload container type 2, §9.11.3.40) -- the SMSF's CP-ACK / CP-DATA arriving over
@@ -421,6 +434,9 @@ std::vector<std::uint8_t> encode_dl_nas_transport_sms(const aka_crypto::NasIntKe
 // ServiceRequest's own shape (wrong EPD/security-header-type/message-type) -- no MAC is checked
 // yet, so this alone must never be treated as authenticating the UE.
 std::optional<std::uint32_t> peek_service_request_tmsi(const std::vector<std::uint8_t>& nas_pdu);
+
+// A SERVICE REQUEST without security protection: there is nothing to verify.
+bool is_plain_service_request(const std::vector<std::uint8_t>& nas_pdu);
 
 struct ServiceRequestInfo {
     // False means the MAC genuinely didn't verify against the security context the caller looked
@@ -471,14 +487,15 @@ std::optional<ServiceRequestInfo> decode_service_request(const aka_crypto::NasIn
 // context is already confirmed valid, the same "normal secured message" case RegistrationAccept
 // uses). Encoded optional IEs: PDU session status (0x50) and, ADR-0755, PDU session reactivation
 // result (0x26); the reactivation result error cause, EAP message and the rest of table
-// 8.2.17.1.1 are not, disclosed. pdu_session_status: the bitmap the UE sent, echoed.
+// 8.2.17.1.1 are not, disclosed. pdu_session_status: the sessions this AMF has, when the
+// SERVICE REQUEST carried the IE.
 // ADR-0755: pdu_session_reactivation_result (9.11.3.42, IEI 0x26) is sent when set -- TS 24.501
 // V19.8.0 8.2.17.3 requires it whenever the SERVICE REQUEST carried an Uplink data status.
 std::vector<std::uint8_t>
 encode_service_accept(const aka_crypto::NasIntKey& knas_int,
                       const aka_crypto::NasEncKey& knas_enc,
                       std::uint32_t downlink_count,
-                      std::uint16_t pdu_session_status,
+                      std::optional<std::uint16_t> pdu_session_status,
                       std::optional<std::uint16_t> pdu_session_reactivation_result = std::nullopt);
 
 // Encodes a PLAIN (unprotected) ServiceReject (TS 24.501 §8.2.21, network->UE) -- real, disclosed

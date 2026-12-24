@@ -46,7 +46,7 @@ struct InitialContextSetupInput {
     std::uint8_t amf_region_id = 0;
     std::uint16_t amf_set_id = 0;
     std::uint8_t amf_pointer = 0;
-    SNssaiBytes allowed_s_nssai;
+    Nssai allowed_nssai; // 1 to 8 S-NSSAIs (9.3.1.31)
     UeSecurityCapabilityBits security_capabilities;
     // Security Key (9.3.1.87): KgNB, 256 bits.
     std::array<std::uint8_t, 32> kgnb{};

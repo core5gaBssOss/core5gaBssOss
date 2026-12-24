@@ -31,6 +31,10 @@ services:
     depends_on:
       pki-init:
         condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    environment:
+      NRF_REDIS_URL: tcp://valkey:6379   # ADR-0873: its state survives a restart
     volumes:
       - certs_data:/build/certs
       # ADR-0453: nrf.Dockerfile's runtime stage never copied config/nrf.json (confirmed: neither
@@ -86,6 +90,10 @@ services:
         condition: service_completed_successfully
       nrf:
         condition: service_started
+      valkey:
+        condition: service_healthy
+    environment:
+      SMF_REDIS_URL: tcp://valkey:6379   # ADR-0873: its state survives a restart
     volumes:
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
@@ -1378,8 +1386,11 @@ services:
     depends_on:
       pki-init:
         condition: service_completed_successfully
-    command: ["valkey-server", "--aclfile", "/etc/valkey/users.acl"]
+    # ADR-0873: on disk, at most one second behind, so a restart of the whole site keeps the
+    # registered UEs, the PDU sessions and the open charging sessions.
+    command: ["valkey-server", "--aclfile", "/etc/valkey/users.acl", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
+      - valkey_data:/data
       - type: volume
         source: certs_data
         target: /etc/valkey
@@ -1708,6 +1719,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  valkey_data: # ADR-0873
   certs_data:
   smsf_state:  # ADR-0862: SMS outcomes the CHF has not taken yet
   chf_state:   # ADR-0861: the CHF's CDR journal; holds charging records Doris has not taken

@@ -7,6 +7,19 @@
   "ausf_base_url": "https://ausf:7782",
   "pcf_base_url": "https://pcf:7783",
   "smf_base_url": "https://smf:7779",
+  "smf_selection": "configured",
+  "nssf_base_url": "https://nssf:7801",
+  "udm_base_url": "https://udm:7780",
+  "slice_admission": "subscription",
+  "default_dnn": "internet",
+  "keep_ue_contexts": true,
+  "state_name": "amf",
+  "supported_slices": [
+    {
+      "sst": 1,
+      "sd": "000001"
+    }
+  ],
   "nsacf_base_url": "https://nsacf:7797",
   "smsf_base_url": "https://smsf:7793",
   "redis_url": "tcp://valkey:6379",

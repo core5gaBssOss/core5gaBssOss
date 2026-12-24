@@ -115,9 +115,13 @@ add_executable(integration_tests
     test_smf_dl_data_paging.cpp
     test_smf_n4_identity.cpp
     test_smf_voice_sdf_flow.cpp
-    test_amf_ngap_handover.cpp
+    test_smf_upf_pool.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/upf_pool.cpp
+    test_amf_ngap_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/smf_selection.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/nf_profile.cpp
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
     test_amf_pdu_session_resource_modify.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_modify.cpp
+    test_amf_pdu_session_resource_release.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_release.cpp
     test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
     test_amf_deregistration.cpp
@@ -138,7 +142,7 @@ add_executable(integration_tests
     test_nwdaf_phase_c.cpp
     test_nwdaf_ue_mobility_collection.cpp
     test_nwdaf_ue_communication_collection.cpp
-    test_proportional_debit.cpp
+    test_proportional_debit.cpp test_rating_evidence.cpp
     test_chf_usage_settlement.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/usage_settlement.cpp
     test_charging_scope.cpp
@@ -163,6 +167,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/proportional_debit.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/rating_evidence.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_scope.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/unit_pooling.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/protocol_attributes.cpp
@@ -222,10 +227,14 @@ set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
 set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
+set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
+    COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
 # ADR-0745 phase 2: the AMF's PDU Session Resource Modify codec (nfs/amf/src/pdu_session_resource_modify.*).
 set_source_files_properties(test_amf_pdu_session_resource_modify.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+set_source_files_properties(test_amf_pdu_session_resource_release.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
 # ADR-0665: the AMF's Initial Context Setup codec (nfs/amf/src/initial_context_setup.*).
 set_source_files_properties(test_amf_initial_context_setup.cpp PROPERTIES
@@ -693,12 +702,14 @@ gtest_discover_tests(li_cc_chain_integration_tests)
 # ADR-0477: NRF discovery authorization filter (allowedNfTypes/Plmns/Nssais); ADR-0574: NFUpdate /
 # UpdateSubscription checks and the registry's atomic update. Pure logic, no ports.
 add_executable(nrf_discovery_authz_tests test_nrf_discovery_authz.cpp test_nrf_token_authz.cpp
-    test_nrf_nf_update.cpp test_nrf_aiot_discovery.cpp
+    test_nrf_nf_update.cpp test_nrf_aiot_discovery.cpp test_nrf_profile_filter.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/profile_filter.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/nf_profile.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/aiot_discovery.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/discovery_authz.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/token_authz.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/nf_update.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp)
 target_include_directories(nrf_discovery_authz_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nrf/src)
-target_link_libraries(nrf_discovery_authz_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_link_libraries(nrf_discovery_authz_tests PRIVATE sbi_core nf_config GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nrf_discovery_authz_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0506: the NF's NRF heart-beat re-registers after an NRF restart. In-process NRF stand-in on
@@ -910,7 +921,7 @@ gtest_discover_tests(capif_integration_tests PROPERTIES TIMEOUT 120)
 # Its own small target: pure logic, no ports, no generated code.
 add_executable(smf_usage_reporting_tests test_smf_usage_reporting.cpp)
 target_include_directories(smf_usage_reporting_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
-target_link_libraries(smf_usage_reporting_tests PRIVATE GTest::gtest GTest::gtest_main)
+target_link_libraries(smf_usage_reporting_tests PRIVATE nf_config GTest::gtest GTest::gtest_main)
 gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
 # ADR-0829: the CHF's CdrWriter through a Doris outage. Its own binary, so it builds without
 # integration_tests.
@@ -1053,3 +1064,16 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
 gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0873: what the NFs keep for their next start, and the UPF's repeated Session Reports. The two
+# ValkeyState tests need the Valkey of the AMF tests.
+add_executable(state_recovery_tests test_state_recovery.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/charging_sessions.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/ue_context_store.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/report_sender.cpp)
+target_include_directories(state_recovery_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src ${CMAKE_SOURCE_DIR}/nfs/amf/src ${CMAKE_SOURCE_DIR}/nfs/upf/src)
+target_link_libraries(state_recovery_tests PRIVATE sbi_core pfcp_core nf_config
+    redis++::redis++_static GTest::gtest GTest::gtest_main)
+gtest_discover_tests(state_recovery_tests PROPERTIES TIMEOUT 60)

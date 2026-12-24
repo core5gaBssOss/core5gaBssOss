@@ -2654,17 +2654,10 @@ int main() {
     } else if (collect_via_dccf) {
         json nrf_sub{{"nfStatusNotificationUri",
                       self_base + kInboundPrefix + "/notifications/" + kNrfSource}};
-        if (!collect_nrf_nf_types.empty()) {
-            // TS 29.510 SubscriptionData.subscrCond: one NF type per subscription; the first
-            // configured type is subscribed here, the rest are disclosed as not applied (this
-            // project's NRF fans every status change out regardless, ADR-0079).
+        // TS 29.510 SubscrCond has no list of NF types: one type is a filter at the NRF, several
+        // need the subscription to all NFs (ADR-0868).
+        if (collect_nrf_nf_types.size() == 1) {
             nrf_sub["subscrCond"] = json{{"nfType", collect_nrf_nf_types.front()}};
-            if (collect_nrf_nf_types.size() > 1) {
-                spdlog::warn("nwdaf: data_collection.nrf_status_nf_types names {} types; one NRF "
-                             "subscription carries one subscrCond -- subscribing {} only",
-                             collect_nrf_nf_types.size(),
-                             collect_nrf_nf_types.front());
-            }
         }
         collectors.emplace_back(
             run_collection,

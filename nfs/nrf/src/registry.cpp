@@ -1,13 +1,32 @@
 #include "registry.hpp"
 
+#include "sbi_core/datetime.hpp"
+
 namespace nrf {
 
-bool NfRegistry::put(const std::string& nf_instance_id, nlohmann::json profile) {
+NfRegistry::NfRegistry(nf_config::StateMap* state) : state_(state) {
+    if (state_ == nullptr) {
+        return;
+    }
+    for (const auto& [id, text] : state_->load()) {
+        profiles_.emplace(id, nlohmann::json::parse(text));
+        last_heartbeat_[id] = std::chrono::steady_clock::now();
+    }
+}
+
+std::optional<nlohmann::json> NfRegistry::put(const std::string& nf_instance_id,
+                                              nlohmann::json profile) {
     std::lock_guard<std::mutex> lock(mutex_);
-    const bool is_new = !profiles_.contains(nf_instance_id);
+    std::optional<nlohmann::json> replaced;
+    if (const auto it = profiles_.find(nf_instance_id); it != profiles_.end()) {
+        replaced.emplace(std::move(it->second));
+    }
+    if (state_ != nullptr) {
+        state_->put(nf_instance_id, profile.dump());
+    }
     profiles_[nf_instance_id] = std::move(profile);
     last_heartbeat_[nf_instance_id] = std::chrono::steady_clock::now();
-    return is_new;
+    return replaced;
 }
 
 std::optional<nlohmann::json> NfRegistry::get(const std::string& nf_instance_id) {
@@ -28,16 +47,29 @@ NfRegistry::update(const std::string& nf_instance_id, const ProfileEdit& edit) {
     }
     auto edited = edit(it->second);
     if (edited) {
+        if (state_ != nullptr && it->second != *edited) { // a heart-beat changes nothing
+            state_->put(nf_instance_id, edited->dump());
+        }
         it->second = *edited;
         last_heartbeat_[nf_instance_id] = std::chrono::steady_clock::now();
     }
     return edited;
 }
 
-bool NfRegistry::remove(const std::string& nf_instance_id) {
+std::optional<nlohmann::json> NfRegistry::remove(const std::string& nf_instance_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     last_heartbeat_.erase(nf_instance_id);
-    return profiles_.erase(nf_instance_id) > 0;
+    const auto it = profiles_.find(nf_instance_id);
+    if (it == profiles_.end()) {
+        return std::nullopt;
+    }
+    std::optional<nlohmann::json> removed;
+    removed.emplace(std::move(it->second));
+    profiles_.erase(it);
+    if (state_ != nullptr) {
+        state_->remove(nf_instance_id);
+    }
+    return removed;
 }
 
 std::vector<nlohmann::json> NfRegistry::list_all() {
@@ -66,10 +98,11 @@ void NfRegistry::touch_heartbeat(const std::string& nf_instance_id) {
     last_heartbeat_[nf_instance_id] = std::chrono::steady_clock::now();
 }
 
-std::vector<std::string> NfRegistry::sweep_expired(std::chrono::seconds margin) {
+std::vector<std::pair<std::string, nlohmann::json>>
+NfRegistry::sweep_expired(std::chrono::seconds margin) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto now = std::chrono::steady_clock::now();
-    std::vector<std::string> expired;
+    std::vector<std::pair<std::string, nlohmann::json>> expired;
     for (auto it = profiles_.begin(); it != profiles_.end();) {
         const auto& profile = it->second;
         if (!profile.contains("heartBeatTimer") || !profile.at("heartBeatTimer").is_number()) {
@@ -81,8 +114,11 @@ std::vector<std::string> NfRegistry::sweep_expired(std::chrono::seconds margin) 
         const auto last_it = last_heartbeat_.find(it->first);
         const auto last = (last_it != last_heartbeat_.end()) ? last_it->second : now;
         if (now - last > heartbeat_timer + margin) {
-            expired.push_back(it->first);
             last_heartbeat_.erase(it->first);
+            if (state_ != nullptr) {
+                state_->remove(it->first);
+            }
+            expired.emplace_back(it->first, std::move(it->second));
             it = profiles_.erase(it);
         } else {
             ++it;
@@ -91,11 +127,32 @@ std::vector<std::string> NfRegistry::sweep_expired(std::chrono::seconds margin) 
     return expired;
 }
 
-nlohmann::json SubscriptionRegistry::create(nlohmann::json subscription_data) {
+SubscriptionRegistry::SubscriptionRegistry(nf_config::StateMap* state, std::uint64_t first_id)
+    : next_id_(first_id), state_(state) {
+    if (state_ == nullptr) {
+        return;
+    }
+    for (const auto& [id, text] : state_->load()) {
+        const auto saved = nlohmann::json::parse(text);
+        subscriptions_.emplace(
+            id, Subscriber{saved.at("data"), saved.at("apiRoot").get<std::string>()});
+    }
+}
+
+void SubscriptionRegistry::save(const std::string& id, const Subscriber& subscriber) {
+    if (state_ != nullptr) {
+        state_->put(
+            id, nlohmann::json{{"data", subscriber.data}, {"apiRoot", subscriber.api_root}}.dump());
+    }
+}
+
+nlohmann::json SubscriptionRegistry::create(nlohmann::json subscription_data,
+                                            std::string api_root) {
     std::lock_guard<std::mutex> lock(mutex_);
     const std::string id = std::to_string(next_id_++);
     subscription_data["subscriptionId"] = id;
-    subscriptions_[id] = subscription_data;
+    subscriptions_[id] = Subscriber{subscription_data, std::move(api_root)};
+    save(id, subscriptions_[id]);
     return subscription_data;
 }
 
@@ -106,25 +163,41 @@ bool SubscriptionRegistry::set_validity_time(const std::string& subscription_id,
     if (it == subscriptions_.end()) {
         return false;
     }
-    it->second["validityTime"] = validity_time;
+    it->second.data["validityTime"] = validity_time;
+    save(subscription_id, it->second);
     return true;
 }
 
 bool SubscriptionRegistry::remove(const std::string& subscription_id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return subscriptions_.erase(subscription_id) > 0;
+    const bool known = subscriptions_.erase(subscription_id) > 0;
+    if (known && state_ != nullptr) {
+        state_->remove(subscription_id);
+    }
+    return known;
 }
 
-std::vector<std::string> SubscriptionRegistry::all_notification_uris() {
+std::vector<SubscriptionRegistry::Subscriber> SubscriptionRegistry::active(std::time_t now) {
     std::lock_guard<std::mutex> lock(mutex_);
-    std::vector<std::string> uris;
-    uris.reserve(subscriptions_.size());
-    for (const auto& [id, sub] : subscriptions_) {
-        if (sub.contains("nfStatusNotificationUri")) {
-            uris.push_back(sub.at("nfStatusNotificationUri").get<std::string>());
+    std::vector<Subscriber> result;
+    result.reserve(subscriptions_.size());
+    for (auto it = subscriptions_.begin(); it != subscriptions_.end();) {
+        const auto& data = it->second.data;
+        if (data.contains("validityTime") && data.at("validityTime").is_string()) {
+            const auto until =
+                sbi_core::parse_rfc3339_to_time_t(data.at("validityTime").get<std::string>());
+            if (until.has_value() && *until <= now) {
+                if (state_ != nullptr) {
+                    state_->remove(it->first);
+                }
+                it = subscriptions_.erase(it);
+                continue;
+            }
         }
+        result.push_back(it->second);
+        ++it;
     }
-    return uris;
+    return result;
 }
 
 std::string StoredSearchStore::put(nlohmann::json nf_instances) {

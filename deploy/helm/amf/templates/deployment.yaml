@@ -10,6 +10,9 @@ spec:
   # nfs/amf/src/main.cpp's file header) has no shared state across pods -- scaling this deployment
   # would give each replica a different, inconsistent view. Same rationale as nrf's chart.
   replicas: 1
+  # ADR-0873: the old pod ends before the new one reads its state from the Valkey.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: amf

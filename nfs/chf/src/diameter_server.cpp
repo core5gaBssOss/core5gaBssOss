@@ -10,6 +10,7 @@
 #include "diameter_core/dictionary.hpp"
 #include "diameter_core/header.hpp"
 #include "protocol_attributes.hpp"
+#include "rating_evidence.hpp"
 
 namespace chf {
 
@@ -1678,13 +1679,13 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             }
             // Gy reports octets only -- no service-unit counterpart is decoded on this path, so
             // that dimension is passed as zero-used rather than invented.
-            const auto amount_to_debit = chf::proportional_debit(reserved_total,
-                                                                 granted_volume,
-                                                                 used_volume,
-                                                                 granted_service_units,
-                                                                 0.0,
-                                                                 granted_time,
-                                                                 used_time);
+            const chf::SettlementInputs settlement{.reserved = reserved_total,
+                                                   .granted_volume = granted_volume,
+                                                   .granted_service_units = granted_service_units,
+                                                   .granted_time = granted_time,
+                                                   .used_volume = used_volume,
+                                                   .used_time = used_time};
+            const auto amount_to_debit = chf::settlement_amount(settlement);
             if (supi.has_value() && !supi->empty()) {
                 spdlog::info("chf: {} CCR-T finalize for {} -- reserved {}, debiting {} (used {} "
                              "of {} octets, {} of {} s)",
@@ -1703,6 +1704,14 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                                  node_name + " CCR-Termination " + ref,
                                                  ref,
                                                  charging_data_store_.is_postpaid(ref));
+            }
+            if (reserved_total > 0.0) { // ADR-0867
+                rating_decision_store_.record(
+                    chf::settlement_decision(ref,
+                                             supi.value_or(""),
+                                             settlement,
+                                             amount_to_debit,
+                                             charging_data_store_.get_reserved_currency(ref)));
             }
             charging_data_store_.release(ref); // after the settlement is safe (ADR-0862)
             // ADR-0192: CdrWriter::write() catches every real Doris error surface internally and

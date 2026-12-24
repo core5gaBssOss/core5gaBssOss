@@ -70,6 +70,10 @@ struct RatingResult {
     std::optional<std::string> tariffVersion;
     std::optional<std::string> offeringName;
     std::optional<std::string> priceName;
+    // ADR-0867: the catalogue's price and the octets, seconds or service units it is for, as they
+    // were before any quota sizing. For calculating the charge again.
+    double unitPrice = 0.0;
+    double unitSize = 0.0;
     // ADR-0072 (gap-closure: real N40 product-configurability). Real TS 32.291
     // MultipleUnitInformation quota-policy fields (§ struct MultipleUnitInformation), populated
     // from the matched ProductOfferingPrice's own real `prodSpecCharValueUse` characteristics (see

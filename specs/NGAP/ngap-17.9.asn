@@ -1454,7 +1454,7 @@ PDUSessionResourceSetupResponseIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 PDUSessionResourceReleaseCommand ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PDUSessionResourceReleaseCommandIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PDUSessionResourceReleaseCommandIEs below, ADR-0031/ADR-0872
 	...
 }
 
@@ -1474,7 +1474,7 @@ PDUSessionResourceReleaseCommandIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 PDUSessionResourceReleaseResponse ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PDUSessionResourceReleaseResponseIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PDUSessionResourceReleaseResponseIEs below, ADR-0031/ADR-0872
 	...
 }
 

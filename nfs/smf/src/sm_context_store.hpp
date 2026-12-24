@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "nf_config/state_map.hpp"
+
 // Private to nfs/smf -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
 // private headers" rule.
 //
@@ -24,6 +26,10 @@ namespace smf {
 
 class SmContextStore {
 public:
+    // With a StateMap the entries survive a restart (ADR-0873). `first_id` is then above every
+    // earlier one, so an old ID never names a new entry.
+    explicit SmContextStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1);
+
     // Assigns and returns a new smContextRef, stores context under it.
     std::string create(nlohmann::json context);
 
@@ -43,7 +49,8 @@ public:
 private:
     std::mutex mutex_;
     std::unordered_map<std::string, nlohmann::json> contexts_;
-    std::uint64_t next_id_ = 1;
+    std::uint64_t next_id_;
+    nf_config::StateMap* state_;
 };
 
 } // namespace smf

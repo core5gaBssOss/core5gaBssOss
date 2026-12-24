@@ -56,14 +56,16 @@ bool wait_reachable(sbi_core::http2::Client& client,
     return false;
 }
 
-std::string fetch_token(sbi_core::http2::Client& client, const std::string& scope) {
+std::string fetch_token(sbi_core::http2::Client& client,
+                        const std::string& scope,
+                        const std::string& target_nf_type = "SMF") {
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
     req.url = "https://127.0.0.1:7777/oauth2/token";
     req.headers.emplace("content-type", "application/x-www-form-urlencoded");
     req.body =
         "grant_type=client_credentials&nfInstanceId=" + std::string(nf_test::kTestAfInstanceId) +
-        "&scope=" + scope + "&targetNfType=SMF";
+        "&scope=" + scope + "&targetNfType=" + target_nf_type;
     auto resp = nf_test::send_token_request(req);
     if (!resp.has_value() || resp->status != 200) {
         return "";
@@ -267,7 +269,7 @@ TEST(SmfNiddIntegration, DeliverMissingContextIs404ThenRealContextIs204) {
     EXPECT_EQ(missing_resp->status, 404);
 
     ASSERT_TRUE(wait_pcf_registered(100)) << "the PCF never registered with the NRF";
-    const std::string pcf_token = fetch_token(client, "npcf-smpolicycontrol");
+    const std::string pcf_token = fetch_token(client, "npcf-smpolicycontrol", "PCF");
     ASSERT_FALSE(pcf_token.empty()) << "failed to obtain OAuth2 token for pcf scope";
     const std::string smf_token = fetch_token(client, "nsmf-pdusession");
     ASSERT_FALSE(smf_token.empty()) << "failed to obtain OAuth2 token for smf scope";

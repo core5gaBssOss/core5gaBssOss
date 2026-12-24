@@ -22,11 +22,16 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <netinet/in.h>
 #include <string>
@@ -36,6 +41,9 @@
 #include <vector>
 
 #include "../../nfs/amf/src/paging.hpp"
+#include "../../nfs/amf/src/slice_admission.hpp"
+#include "../../nfs/amf/src/smf_selection.hpp"
+#include "../../nfs/smf/src/nf_profile.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "location_path.hpp"
 #include "ngap_test_gnb.hpp"
@@ -148,9 +156,16 @@ struct RegisteredUe {
     nf_test::NasKeys keys;
     // ADR-0755: the 5G-GUTI value from the RegistrationAccept, for a later SERVICE REQUEST.
     std::vector<std::uint8_t> guti_value;
+    // ADR-0871: the plain REGISTRATION ACCEPT or REGISTRATION REJECT.
+    std::vector<std::uint8_t> answer;
 };
 
-void register_ue(NgapTestGnb& gnb, std::uint32_t ran_ue_id, RegisteredUe& out) {
+// `requested_nssai` is the value part of the Requested NSSAI (TS 24.501 9.11.3.37).
+void register_ue(NgapTestGnb& gnb,
+                 std::uint32_t ran_ue_id,
+                 RegisteredUe& out,
+                 const std::vector<std::uint8_t>& requested_nssai = {},
+                 std::uint8_t expected_answer = 0x42) {
     const auto registration = nf_test::build_registration_request(nf_test::kTestSupi);
     ASSERT_FALSE(registration.empty());
     gnb.send_raw(gnb.build_initial_ue_message(ran_ue_id, registration));
@@ -192,10 +207,17 @@ void register_ue(NgapTestGnb& gnb, std::uint32_t ran_ue_id, RegisteredUe& out) {
     // "SecurityModeComplete MAC verification FAILED" and answers nothing.
     out.amf_ue_id = challenge_nas.amf_ue_id;
     out.keys = nf_test::derive_nas_keys(*challenge, nf_test::kTestSupi, kServingNetworkName);
+    std::vector<std::uint8_t> whole_request;
+    if (!requested_nssai.empty()) {
+        whole_request = registration;
+        whole_request.push_back(0x2F);
+        whole_request.push_back(static_cast<std::uint8_t>(requested_nssai.size()));
+        whole_request.insert(whole_request.end(), requested_nssai.begin(), requested_nssai.end());
+    }
     gnb.send_raw(gnb.build_uplink_nas_transport(
         challenge_nas.amf_ue_id,
         ran_ue_id,
-        nf_test::build_security_mode_complete(out.keys, /*uplink_count=*/0)));
+        nf_test::build_security_mode_complete(out.keys, /*uplink_count=*/0, whole_request)));
 
     const auto accept_pdu = gnb.receive_raw();
     ASSERT_FALSE(accept_pdu.empty())
@@ -219,7 +241,8 @@ void register_ue(NgapTestGnb& gnb, std::uint32_t ran_ue_id, RegisteredUe& out) {
     ASSERT_TRUE(accept_plain.has_value())
         << "RegistrationAccept's MAC did not verify against the UE's own KNASint";
     ASSERT_GE(accept_plain->size(), 3u);
-    ASSERT_EQ((*accept_plain)[2], 0x42) << "deciphered downlink was not a RegistrationAccept";
+    out.answer = *accept_plain;
+    ASSERT_EQ((*accept_plain)[2], expected_answer) << "not the expected answer to the registration";
     if (const auto guti = nf_test::extract_guti_from_registration_accept(*accept_plain)) {
         out.guti_value = *guti;
     }
@@ -1719,4 +1742,359 @@ TEST(AmfNgapTestGnb, N2InformationAloneAnIdleUeIsPagedForSetsUpItsSession) {
     EXPECT_EQ(direct->status, 200) << direct->body;
     ASSERT_TRUE(NgapTestGnb::parse_pdu_session_resource_setup_request(gnb.receive_raw(), resumed));
     EXPECT_TRUE(resumed.pdu_session_nas_pdu.empty());
+}
+
+namespace {
+
+// Stands in for an SMF: registers itself as one that serves `served_slices`, creates every SM
+// context it is asked for, and keeps what it was sent.
+class RecordingSmf {
+public:
+    RecordingSmf(std::string name, std::string instance_id, const nlohmann::json& served_slices)
+        : name_(std::move(name)), instance_id_(std::move(instance_id)),
+          server_(ioc_,
+                  "127.0.0.1",
+                  0,
+                  sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                             .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                             .ca_path = CERTS_DIR "/ca/ca.crt"}) {
+        const std::string contexts = "/nsmf-pdusession/v1/sm-contexts";
+        server_.add_route("POST", contexts, [this](const sbi_core::http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            created_.push_back(req.body);
+            sbi_core::http2::Response resp;
+            resp.status = 201;
+            resp.headers.emplace("location", "/nsmf-pdusession/v1/sm-contexts/" + name_);
+            return resp;
+        });
+        server_.add_route(
+            "POST", contexts + "/{ref}/modify", [this](const sbi_core::http2::Request& req) {
+                const std::lock_guard lock(mutex_);
+                modified_.push_back(req.path_params.at("ref"));
+                sbi_core::http2::Response resp;
+                resp.status = 204;
+                return resp;
+            });
+        server_.start();
+        thread_ = std::jthread([this] { ioc_.run(); });
+
+        sbi_core::http2::ClientRequest put;
+        put.method = "PUT";
+        put.url = "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances/" + instance_id_;
+        put.headers.emplace("content-type", "application/json");
+        put.body =
+            smf::nf_profile(instance_id_, "127.0.0.1", server_.local_port(), 3600, served_slices)
+                .dump();
+        const auto resp = make_client().send(put);
+        registered_ = resp.has_value() && resp->status == 201;
+    }
+
+    ~RecordingSmf() { ioc_.stop(); }
+
+    RecordingSmf(const RecordingSmf&) = delete;
+    RecordingSmf& operator=(const RecordingSmf&) = delete;
+
+    bool registered() const { return registered_; }
+
+    std::vector<std::string> created() {
+        const std::lock_guard lock(mutex_);
+        return created_;
+    }
+
+    std::vector<std::string> modified() {
+        const std::lock_guard lock(mutex_);
+        return modified_;
+    }
+
+private:
+    std::string name_;
+    std::string instance_id_;
+    boost::asio::io_context ioc_;
+    sbi_core::http2::Server server_;
+    std::mutex mutex_;
+    std::vector<std::string> created_;
+    std::vector<std::string> modified_;
+    bool registered_ = false;
+    std::jthread thread_; // last: ends before what it uses
+};
+
+// Stands in for the UDM's Nudm_SDM, answering what the test sets for the subscriber's slices. The
+// real UDM still authenticates the UE.
+class SliceUdm {
+public:
+    SliceUdm()
+        : server_(ioc_,
+                  "127.0.0.1",
+                  0,
+                  sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                             .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                             .ca_path = CERTS_DIR "/ca/ca.crt"}) {
+        server_.add_route(
+            "GET", "/nudm-sdm/v2/{supi}/nssai", [this](const sbi_core::http2::Request&) {
+                const std::lock_guard lock(mutex_);
+                return sbi_core::http2::Response::json(status_, body_.dump());
+            });
+        server_.start();
+        thread_ = std::jthread([this] { ioc_.run(); });
+    }
+    ~SliceUdm() { ioc_.stop(); }
+    SliceUdm(const SliceUdm&) = delete;
+    SliceUdm& operator=(const SliceUdm&) = delete;
+
+    std::string base() const { return "https://127.0.0.1:" + std::to_string(server_.local_port()); }
+
+    void answer(int status, nlohmann::json body) {
+        const std::lock_guard lock(mutex_);
+        status_ = status;
+        body_ = std::move(body);
+    }
+
+private:
+    boost::asio::io_context ioc_;
+    sbi_core::http2::Server server_;
+    std::mutex mutex_;
+    int status_ = 404;
+    nlohmann::json body_ = nlohmann::json::object();
+    std::jthread thread_; // last: ends before what it uses
+};
+
+// An AMF whose configuration is config/amf.json with `changes`, and whose slices come from `udm`.
+class AmfSettings {
+public:
+    AmfSettings(const nlohmann::json& changes, const std::string& udm) {
+        auto config = nlohmann::json::parse(std::ifstream(CONFIG_DIR "/amf.json"));
+        config.update(changes);
+        config["udm_base_url"] = udm;
+        std::ofstream(path_) << config.dump();
+        ::setenv("AMF_CONFIG_FILE", path_.c_str(), 1);
+    }
+    ~AmfSettings() {
+        ::unsetenv("AMF_CONFIG_FILE");
+        std::filesystem::remove(path_);
+    }
+    AmfSettings(const AmfSettings&) = delete;
+    AmfSettings& operator=(const AmfSettings&) = delete;
+
+private:
+    const std::filesystem::path path_ = std::filesystem::temp_directory_path() /
+                                        ("amf-slices-" + std::to_string(::getpid()) + ".json");
+};
+
+nlohmann::json slice_list(const std::vector<int>& ssts) {
+    auto out = nlohmann::json::array();
+    for (const int sst : ssts) {
+        out.push_back({{"sst", sst}, {"sd", "000001"}});
+    }
+    return out;
+}
+
+// {sst, SD 000001} as an S-NSSAI value (TS 24.501 9.11.3.37), one after the other.
+std::vector<std::uint8_t> nssai_value(const std::vector<std::uint8_t>& ssts) {
+    std::vector<std::uint8_t> out;
+    for (const auto sst : ssts) {
+        out.insert(out.end(), {0x04, sst, 0x00, 0x00, 0x01});
+    }
+    return out;
+}
+
+bool has_bytes(const std::vector<std::uint8_t>& in, const std::vector<std::uint8_t>& what) {
+    return std::search(in.begin(), in.end(), what.begin(), what.end()) != in.end();
+}
+
+bool wait_for(const std::function<bool()>& done) {
+    return nf_test::wait_until_ready(done, std::chrono::seconds(5), std::chrono::milliseconds(20));
+}
+
+} // namespace
+
+// ADR-0870, TS 23.502 4.3.2.2.3.2: real AMF, NSSF and NRF. Two slices reach their own SMF, later
+// messages of a session go to the SMF that has it, and a session without an SMF is refused with the
+// 5GMM cause of TS 24.501 5.4.5.3.1 case e.
+TEST(AmfNgapTestGnb, EachSliceReachesItsSmfAndAnUnservedOneIsRefused) {
+    SliceUdm slices;
+    slices.answer(200,
+                  {{"defaultSingleNssais", slice_list({1})}, {"singleNssais", slice_list({2, 3})}});
+    const AmfSettings settings(
+        {{"smf_selection", "nrf"}, {"supported_slices", slice_list({1, 2, 3, 4})}}, slices.base());
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    nf_test::SpawnedProcess pcf(PCF_PATH);
+    nf_test::SpawnedProcess nssf(NSSF_PATH);
+    nf_test::SpawnedProcess amf(AMF_PATH);
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers(
+        {kUdrProbe,
+         kUdmProbe,
+         kAusfProbe,
+         kPcfProbe,
+         "https://127.0.0.1:7801/nnssf-nsselection/v2/network-slice-information"}));
+
+    RecordingSmf office("office",
+                        "4947a69a-f61b-4bc1-b9da-47c9c5d14b01",
+                        {{{"sNssai", {{"sst", 1}, {"sd", "000001"}}}, {"dnns", {"internet"}}}});
+    RecordingSmf factory("factory",
+                         "4947a69a-f61b-4bc1-b9da-47c9c5d14b02",
+                         {{{"sNssai", {{"sst", 2}, {"sd", "000001"}}}, {"dnns", {"machines"}}}});
+    ASSERT_TRUE(office.registered());
+    ASSERT_TRUE(factory.registered());
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kSourceGnbId));
+    constexpr std::uint32_t kUeRanId = 1;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kUeRanId, ue, nssai_value({1, 2, 3, 4})));
+    // Slice 4 is served here, but this customer has not subscribed to it.
+    EXPECT_TRUE(has_bytes(ue.answer, {0x15, 15, 4, 1, 0, 0, 1, 4, 2, 0, 0, 1, 4, 3, 0, 0, 1}));
+    EXPECT_TRUE(has_bytes(ue.answer, {0x11, 5, 0x40, 4, 0, 0, 1}));
+    EXPECT_TRUE(has_bytes(ue.answer, {0x31, 15, 4, 1, 0, 0, 1, 4, 2, 0, 0, 1, 4, 3, 0, 0, 1}));
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        ue.amf_ue_id, kUeRanId, nf_test::build_registration_complete(ue.keys, 1)));
+    const auto ask =
+        [&](std::uint32_t count, std::uint8_t session, std::uint8_t sst, const std::string& dnn) {
+            gnb.send_raw(gnb.build_uplink_nas_transport(
+                ue.amf_ue_id,
+                kUeRanId,
+                nf_test::build_pdu_session_establishment_request(
+                    ue.keys, count, session, /*pti=*/session, dnn, sst, /*sd=*/1)));
+        };
+
+    ask(2, 5, 1, "internet");
+    ask(3, 6, 2, "machines");
+    ASSERT_TRUE(wait_for([&] {
+        return office.created().size() == 1 && factory.created().size() == 1;
+    })) << "office got "
+        << office.created().size() << ", factory " << factory.created().size();
+    EXPECT_NE(office.created()[0].find("\"dnn\":\"internet\""), std::string::npos);
+    EXPECT_NE(factory.created()[0].find("\"dnn\":\"machines\""), std::string::npos);
+
+    // Neither SMF answers over N1, so the next two downlinks are the refusals.
+    const auto refusal = [&](std::uint32_t downlink_count, std::uint8_t session) -> int {
+        NgapTestGnb::DownlinkNas dl;
+        if (!NgapTestGnb::extract_downlink_nas(gnb.receive_raw(), dl)) {
+            return -1;
+        }
+        const auto plain = nf_test::open_secured_downlink(ue.keys, downlink_count, dl.nas_pdu);
+        if (!plain.has_value()) {
+            return -2;
+        }
+        const auto sm = nf_test::extract_dl_nas_payload_container(*plain);
+        // The UE's own request comes back: PDU session, PTI, type 0xC1 (establishment request).
+        if (!sm.has_value() || sm->size() < 4 || (*sm)[1] != session || (*sm)[3] != 0xC1) {
+            return -3;
+        }
+        return (*plain)[plain->size() - 2] == 0x58 ? plain->back() : -4;
+    };
+    ask(4, 7, 1, "machines");
+    EXPECT_EQ(refusal(2, 7), 91) << "the slice has an SMF, but not for this DNN";
+    ask(5, 8, 3, "internet");
+    EXPECT_EQ(refusal(3, 8), 90) << "the NSSF does not know the slice";
+    ask(6, 9, 4, "internet");
+    EXPECT_EQ(refusal(4, 9), 90) << "the slice is not in the allowed NSSAI";
+    EXPECT_EQ(office.created().size(), 1u);
+    EXPECT_EQ(factory.created().size(), 1u);
+
+    // The radio is released: each session's user plane is deactivated at its own SMF.
+    gnb.send_raw(NgapTestGnb::build_ue_context_release_request(
+        ue.amf_ue_id, kUeRanId, NgapTestGnb::kCauseRadioConnectionWithUeLost));
+    ASSERT_FALSE(gnb.receive_raw().empty());
+    gnb.send_raw(gnb.build_ue_context_release_complete(ue.amf_ue_id, kUeRanId));
+    EXPECT_TRUE(
+        wait_for([&] { return office.modified().size() == 1 && factory.modified().size() == 1; }));
+    EXPECT_EQ(office.modified(), std::vector<std::string>{"office"});
+    EXPECT_EQ(factory.modified(), std::vector<std::string>{"factory"});
+}
+
+TEST(AmfSmfSelection, TheOrderAndTheAddressOfTheSmfsFound) {
+    const auto smf_at = [](const char* ip, nlohmann::json more) {
+        auto profile = smf::nf_profile("id", ip, 7779, 30, nlohmann::json::array());
+        profile.update(more);
+        return profile;
+    };
+    auto named = smf_at("10.0.0.4", {{"priority", 3}});
+    named["nfServices"][0]["fqdn"] = "smf.example.net";
+    const nlohmann::json result{{"nfInstances",
+                                 {smf_at("10.0.0.1", {{"priority", 2}, {"load", 10}}),
+                                  smf_at("10.0.0.2", {{"priority", 2}, {"load", 5}}),
+                                  smf_at("10.0.0.3", {{"priority", 1}, {"nfStatus", "SUSPENDED"}}),
+                                  named,
+                                  {{"nfStatus", "REGISTERED"}},
+                                  7}}};
+    EXPECT_EQ(amf::smf_api_roots(result),
+              (std::vector<std::string>{"https://10.0.0.2:7779",
+                                        "https://10.0.0.1:7779",
+                                        "https://smf.example.net:7779"}));
+    EXPECT_TRUE(amf::smf_api_roots(nlohmann::json::object()).empty());
+}
+
+// ADR-0871, TS 24.501 5.5.1.2.5: a phone with no slice left is refused with cause #62 and its own
+// list; one that asks for a wrong slice but has a default one is accepted on that.
+TEST(AmfNgapTestGnb, APhoneRegistersOnlyOnSlicesOfItsSubscription) {
+    SliceUdm slices;
+    const AmfSettings settings({{"supported_slices", slice_list({1, 2})}}, slices.base());
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    nf_test::SpawnedProcess amf(AMF_PATH);
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kSourceGnbId));
+
+    constexpr std::uint8_t kReject = 0x44;
+    RegisteredUe ue;
+    slices.answer(200, {{"defaultSingleNssais", slice_list({3})}});
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 1, ue, nssai_value({1}), kReject));
+    EXPECT_EQ(ue.answer,
+              (std::vector<std::uint8_t>{0x7E, 0x00, kReject, 62, 0x69, 5, 0x40, 1, 0, 0, 1}));
+
+    slices.answer(404, {{"cause", "USER_NOT_FOUND"}});
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 2, ue, {}, kReject));
+    EXPECT_EQ(ue.answer, (std::vector<std::uint8_t>{0x7E, 0x00, kReject, 62}));
+
+    slices.answer(500, nlohmann::json::object());
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 3, ue, nssai_value({1}), kReject));
+    EXPECT_EQ(ue.answer, (std::vector<std::uint8_t>{0x7E, 0x00, kReject, 111}));
+
+    slices.answer(200, {{"defaultSingleNssais", slice_list({2})}});
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 4, ue, nssai_value({1})));
+    EXPECT_TRUE(has_bytes(ue.answer, {0x15, 5, 4, 2, 0, 0, 1, 0x11, 5, 0x40, 1, 0, 0, 1, 0x31}));
+}
+
+TEST(AmfSliceAdmission, AllowedRejectedAndConfiguredSlices) {
+    using Slices = amf::Nssai;
+    const amf::ngap::SNssaiBytes one{1, std::array<std::uint8_t, 3>{0, 0, 1}};
+    const amf::ngap::SNssaiBytes one_plain{1, std::nullopt};
+    const amf::ngap::SNssaiBytes two{2, std::nullopt};
+    const amf::ngap::SNssaiBytes three{3, std::nullopt};
+    const amf::SubscribedNssai customer{.defaults = {two}, .others = {one, three}};
+
+    auto d = amf::decide_slices(Slices{one, two}, customer, {one, two});
+    EXPECT_EQ(d.allowed, (Slices{two, one})) << "the default slice comes first";
+    EXPECT_TRUE(d.rejected.empty());
+    EXPECT_TRUE(d.configured.empty()) << "nothing new to tell";
+
+    d = amf::decide_slices(std::nullopt, customer, {one, two});
+    EXPECT_EQ(d.allowed, Slices{two});
+    EXPECT_EQ(d.configured, (Slices{two, one}));
+
+    d = amf::decide_slices(Slices{three, one_plain, one}, customer, {one, two});
+    EXPECT_EQ(d.allowed, Slices{one});
+    EXPECT_EQ(d.rejected, (Slices{three, one_plain})) << "not served here; another SD";
+
+    d = amf::decide_slices(Slices{one}, {.defaults = {three}, .others = {}}, {one, two});
+    EXPECT_TRUE(d.allowed.empty());
+    EXPECT_EQ(d.rejected, Slices{one});
+
+    EXPECT_EQ(amf::session_slice(std::nullopt, {two, one}), two);
+    EXPECT_EQ(amf::session_slice(one, {two, one}), one);
+    EXPECT_EQ(amf::session_slice(three, {two, one}), std::nullopt);
+    EXPECT_EQ(amf::session_slice(std::nullopt, {}), std::nullopt);
+
+    EXPECT_EQ(amf::nssai_from_json(nlohmann::json::parse(amf::to_string({one, two}))),
+              (Slices{one, two}));
+    EXPECT_FALSE(amf::slice_from_json({{"sst", 256}}).has_value());
+    EXPECT_FALSE(amf::slice_from_json({{"sst", 1}, {"sd", "xyz"}}).has_value());
 }

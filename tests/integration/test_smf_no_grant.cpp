@@ -80,6 +80,13 @@ public:
             updates_.push_back(json::parse(req.body));
             return answer(req, next_);
         });
+        server_.add_route("POST", api + "/{ref}/release", [this](const http2::Request& req) {
+            const std::scoped_lock lock(mutex_);
+            releases_.push_back(json::parse(req.body));
+            http2::Response r;
+            r.status = 204;
+            return r;
+        });
         server_.start();
         thread_.emplace(ioc_);
     }
@@ -94,6 +101,10 @@ public:
     std::vector<json> updates() {
         const std::scoped_lock lock(mutex_);
         return updates_;
+    }
+    std::vector<json> releases() {
+        const std::scoped_lock lock(mutex_);
+        return releases_;
     }
 
 private:
@@ -118,6 +129,7 @@ private:
     json next_ = json::object();
     std::vector<json> creates_;
     std::vector<json> updates_;
+    std::vector<json> releases_;
     std::optional<ServerThread> thread_;
 };
 
@@ -218,7 +230,11 @@ public:
     explicit Lab(const json& create) : chf(create), amf_(amf_ioc_, "127.0.0.1", 7778, test_tls()) {
         amf_.add_route("POST",
                        "/namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages",
-                       [](const http2::Request&) {
+                       [this](const http2::Request& req) {
+                           {
+                               const std::scoped_lock lock(amf_mutex_);
+                               to_phone_.push_back(req);
+                           }
                            return http2::Response::json(
                                200, json{{"cause", "N1_N2_TRANSFER_INITIATED"}}.dump());
                        });
@@ -273,10 +289,18 @@ public:
         return limits;
     }
 
+    // The N1N2MessageTransfers the SMF sent.
+    std::vector<http2::Request> to_phone() {
+        const std::scoped_lock lock(amf_mutex_);
+        return to_phone_;
+    }
+
     ScriptedChf chf;
     nf_test::ScriptedUpf upf;
 
 private:
+    std::mutex amf_mutex_;
+    std::vector<http2::Request> to_phone_;
     boost::asio::io_context amf_ioc_;
     http2::Server amf_;
     std::optional<ServerThread> amf_thread_;
@@ -478,3 +502,80 @@ TEST_P(SmfNoGrantVoice, AVoiceFlowWithoutAGrantAtCreateKeepsItsGateClosed) {
 INSTANTIATE_TEST_SUITE_P(Answers,
                          SmfNoGrantVoice,
                          ::testing::Values("{}", R"({"grantedUnit": {"totalVolume": 0}})"));
+
+// ADR-0872: a UPF that is gone (true: silent, false: started again). Its sessions are released with
+// "reactivation requested", and charged with the last figure it reported.
+class SmfLostUpf : public ::testing::TestWithParam<bool> {
+protected:
+    void SetUp() override { ::setenv("SMF_UPF_HEARTBEAT_SECONDS", "1", 1); }
+    void TearDown() override { ::unsetenv("SMF_UPF_HEARTBEAT_SECONDS"); }
+};
+
+TEST_P(SmfLostUpf, ItsSessionsAreChargedAndSetUpAgainByThePhone) {
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    lab.chf.next({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_TRUE(lab.report(9'000).has_value());
+    ASSERT_TRUE(lab.report(18'000).has_value());
+    ASSERT_TRUE(lab.chf.releases().empty());
+    const auto before = lab.to_phone().size();
+
+    if (GetParam()) {
+        lab.upf.fall_silent();
+    } else {
+        lab.upf.start_again();
+    }
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return lab.to_phone().size() > before; },
+                                          std::chrono::seconds(20)));
+    ASSERT_EQ(lab.chf.releases().size(), 1u);
+    const auto released = lab.chf.releases().front();
+    EXPECT_EQ(
+        released.at("multipleUnitUsage").at(0).at("usedUnitContainer").at(0).at("totalVolume"),
+        18'000);
+    EXPECT_EQ(lab.upf.deletions(), 0u) << "that UPF has no such session";
+
+    const auto transfer = lab.to_phone().at(before);
+    const auto parts =
+        sbi_core::multipart::parse(transfer.headers.find("content-type")->second, transfer.body);
+    ASSERT_TRUE(parts.has_value());
+    // TS 23.502 4.3.4.2 step 3b: the user plane was active, so the gNB is told as well.
+    ASSERT_EQ(parts->size(), 3u);
+    EXPECT_EQ(json::parse(parts->at(0).body)
+                  .at("n2InfoContainer")
+                  .at("smInfo")
+                  .at("n2InfoContent")
+                  .at("ngapIeType"),
+              "PDU_RES_REL_CMD");
+    EXPECT_EQ(parts->at(2).body, std::string("\x10")) << "cause: nas, normal release";
+    EXPECT_FALSE(json::parse(parts->at(0).body).contains("skipInd"))
+        << "TS 24.501 6.3.3.2: not with cause #39";
+    // PDU SESSION RELEASE COMMAND (0xD3), session 5, 5GSM cause #39.
+    EXPECT_EQ(parts->at(1).body, std::string("\x2E\x05\x00\xD3\x27", 5));
+}
+
+INSTANTIATE_TEST_SUITE_P(Ways, SmfLostUpf, ::testing::Bool());
+
+TEST(SmfNoUpf, ASessionWithoutOneIsRefusedWithACause) {
+    ::setenv("SMF_REQUIRE_UPF", "true", 1);
+    ::setenv("SMF_UPF_HEARTBEAT_SECONDS", "1", 1);
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    lab.start();
+    ::unsetenv("SMF_REQUIRE_UPF");
+    ::unsetenv("SMF_UPF_HEARTBEAT_SECONDS");
+    ASSERT_FALSE(HasFatalFailure());
+    const auto before = lab.to_phone().size();
+    lab.upf.fall_silent();
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return lab.to_phone().size() > before; },
+                                          std::chrono::seconds(20)));
+    http2::Client client(test_tls());
+    const auto creates = lab.chf.creates().size();
+    const auto resp = client.send(create_session(smf_token(), "internet"));
+    ASSERT_TRUE(resp.has_value());
+    EXPECT_EQ(resp->status, 403);
+    const auto parts =
+        sbi_core::multipart::parse(resp->headers.find("content-type")->second, resp->body);
+    ASSERT_TRUE(parts.has_value());
+    // PDU SESSION ESTABLISHMENT REJECT (0xC3), 5GSM cause #26.
+    EXPECT_EQ(parts->at(1).body, std::string("\x2E\x05\x01\xC3\x1A", 5));
+    EXPECT_EQ(lab.chf.creates().size(), creates) << "nothing was opened at the CHF";
+}

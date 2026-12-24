@@ -103,6 +103,12 @@ public:
                     }
                 }
             }
+            // ADR-0872: most tests of an SMF have no UPF. One that is about it sets this itself.
+            setenv("SMF_REQUIRE_UPF", "false", /*overwrite=*/0);
+            // ADR-0873: a test must not find the state of the test before.
+            setenv("SMF_REDIS_URL", "", /*overwrite=*/0);
+            setenv("NRF_REDIS_URL", "", /*overwrite=*/0);
+            setenv("AMF_KEEP_UE_CONTEXTS", "false", /*overwrite=*/0);
             execl(path, path, static_cast<char*>(nullptr));
             _exit(127); // only reached if execl fails
         }

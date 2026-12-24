@@ -1,6 +1,12 @@
 {
   "port": 7779,
   "upf_pfcp_port": 8805,
+  "upf_heartbeat_seconds": 10,
+  "require_upf": true,
+  "redis_url": "",
+  "redis_mode": "single",
+  "redis_pool_size": 8,
+  "state_name": "smf",
   "pfcp_bind_address": "0.0.0.0",
   "pfcp_bind_port": 8806,
   "pfcp_advertised_ipv4": "auto",
@@ -32,6 +38,7 @@
       "mnc": "70"
     }
   ],
+  "served_slices": [],
   "ue_ipv4_pools": { "internet": "10.45.0.0/16", "ims": "10.46.0.0/16" },
   "pcscf": { "dnn": "ims", "ipv4_addresses": [] },
   "li_poi": {

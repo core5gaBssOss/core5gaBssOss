@@ -54,6 +54,10 @@ decode_node_id_ipv4(const std::vector<std::uint8_t>& value);
 std::vector<std::uint8_t> encode_up_function_features_none();
 std::vector<std::uint8_t> encode_cp_function_features_none();
 
+// 8.2.134 PFCPASRsp-Flags, PSREI: the sessions of the earlier association are still there.
+std::vector<std::uint8_t> encode_sessions_retained();
+bool decode_sessions_retained(const std::vector<std::uint8_t>& value);
+
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #107, ADR-0087): TS 29.244 §8.2.69 -- a
 // 1-octet flag field. This project's UPF only ever reports one real condition (a User Plane Path
 // Failure), so the struct exposes just that bit, not the full "several bits may be set" union the

@@ -57,6 +57,11 @@ public:
     ScriptedUpf(const ScriptedUpf&) = delete;
     ScriptedUpf& operator=(const ScriptedUpf&) = delete;
 
+    // From here on it answers nothing, as a UPF that lost its power.
+    void fall_silent() { silent_ = true; }
+    // From here on its Recovery Time Stamp says that it started again.
+    void start_again() { started_at_ += 60; }
+
     std::optional<std::uint64_t> cp_seid() {
         std::lock_guard lock(mutex_);
         return cp_seid_;
@@ -167,7 +172,7 @@ private:
             boost::asio::ip::udp::endpoint sender;
             boost::system::error_code ec;
             const auto n = socket_.receive_from(boost::asio::buffer(buffer), sender, 0, ec);
-            if (ec || n == 0) {
+            if (ec || n == 0 || silent_) {
                 continue;
             }
             const std::vector<std::uint8_t> bytes(buffer.begin(), buffer.begin() + n);
@@ -184,6 +189,15 @@ private:
                                  static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
                                  pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
             switch (header->message_type) {
+                case pfcp_core::MessageType::HeartbeatRequest: {
+                    std::vector<std::uint8_t> ies;
+                    pfcp_core::encode_ie(
+                        ies,
+                        static_cast<std::uint16_t>(pfcp_core::IeType::RecoveryTimeStamp),
+                        pfcp_core::encode_recovery_time_stamp(started_at_));
+                    reply(sender, *header, pfcp_core::MessageType::HeartbeatResponse, ies, 0);
+                    break;
+                }
                 case pfcp_core::MessageType::AssociationSetupRequest: {
                     if (const auto ies_in = pfcp_core::decode_ies(ie_bytes); ies_in.has_value()) {
                         if (const auto* node = pfcp_core::find_ie(
@@ -200,7 +214,7 @@ private:
                     pfcp_core::encode_ie(
                         ies,
                         static_cast<std::uint16_t>(pfcp_core::IeType::RecoveryTimeStamp),
-                        pfcp_core::encode_recovery_time_stamp(std::time(nullptr)));
+                        pfcp_core::encode_recovery_time_stamp(started_at_));
                     reply(
                         sender, *header, pfcp_core::MessageType::AssociationSetupResponse, ies, 0);
                     break;
@@ -295,6 +309,8 @@ private:
     }
 
     boost::asio::io_context ioc_;
+    std::atomic<std::time_t> started_at_ = std::time(nullptr);
+    std::atomic<bool> silent_ = false;
     boost::asio::ip::udp::endpoint smf_;
     boost::asio::ip::udp::socket socket_;
     std::thread thread_;

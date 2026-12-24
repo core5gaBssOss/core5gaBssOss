@@ -45,8 +45,7 @@ TEST(AmfInitialContextSetup, RequestCarriesTheMandatoryIesAndTheNasPdu) {
     in.amf_region_id = 0xCA;
     in.amf_set_id = 0x3FF; // all 10 bits set
     in.amf_pointer = 0x21;
-    in.allowed_s_nssai.sst = 1;
-    in.allowed_s_nssai.sd = std::array<std::uint8_t, 3>{0x00, 0x00, 0x01};
+    in.allowed_nssai = {{1, std::array<std::uint8_t, 3>{0x00, 0x00, 0x01}}};
     in.security_capabilities = *amf::ngap::ngap_security_capabilities({0xE0, 0xE0});
     for (std::size_t i = 0; i < in.kgnb.size(); ++i) {
         in.kgnb[i] = static_cast<std::uint8_t>(i);
@@ -121,8 +120,7 @@ TEST(AmfInitialContextSetup, ReactivatingRequestCarriesTheSessionListAndTheUeAmb
     in.amf_ue_id = 9;
     in.ran_ue_id = 4;
     in.plmn = {0x99, 0xF9, 0x07};
-    in.allowed_s_nssai.sst = 1;
-    in.allowed_s_nssai.sd = std::array<std::uint8_t, 3>{0x00, 0x00, 0x01};
+    in.allowed_nssai = {{1, std::array<std::uint8_t, 3>{0x00, 0x00, 0x01}}};
     in.security_capabilities = *amf::ngap::ngap_security_capabilities({0xE0, 0xE0});
     in.nas_pdu = {0x7E, 0x02, 0x11, 0x22, 0x33, 0x44, 0x05, 0x4E};
 

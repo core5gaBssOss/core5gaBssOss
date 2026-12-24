@@ -244,7 +244,70 @@ struct RegistrationRequestOptionalIes {
     std::optional<std::uint16_t> uplink_data_status;                // IEI 0x40
     std::optional<std::uint16_t> pdu_session_status;                // IEI 0x50
     std::optional<std::vector<std::uint8_t>> nas_message_container; // IEI 0x71, value part
+    std::optional<Nssai> requested_nssai;                           // IEI 0x2F
 };
+
+// NSSAI (9.11.3.37): S-NSSAIs coded as in 9.11.2.8 from its length octet on. The length says what
+// is there: 1 SST; 2 SST, mapped SST; 4 SST, SD; 5 and 8 also a mapped S-NSSAI, which counts only
+// for a roaming UE. nullopt when it is malformed.
+std::optional<Nssai> parse_nssai(const std::uint8_t* value, std::size_t len) {
+    Nssai out;
+    std::size_t off = 0;
+    while (off < len) {
+        const std::size_t item = value[off++];
+        if ((item != 1 && item != 2 && item != 4 && item != 5 && item != 8) || off + item > len) {
+            return std::nullopt;
+        }
+        amf::ngap::SNssaiBytes slice{.sst = value[off], .sd = std::nullopt};
+        if (item >= 4) {
+            slice.sd = std::array{value[off + 1], value[off + 2], value[off + 3]};
+        }
+        if (out.size() < kMaxAllowedNssai) {
+            out.push_back(slice);
+        }
+        off += item;
+    }
+    return out;
+}
+
+void push_s_nssai_value(std::vector<std::uint8_t>& out, const amf::ngap::SNssaiBytes& slice) {
+    out.push_back(slice.sst);
+    if (slice.sd.has_value()) {
+        out.insert(out.end(), slice.sd->begin(), slice.sd->end());
+    }
+}
+
+// An NSSAI information element (9.11.3.37), nothing when it is empty.
+void push_nssai(std::vector<std::uint8_t>& out, std::uint8_t iei, const Nssai& nssai) {
+    if (nssai.empty()) {
+        return;
+    }
+    out.push_back(iei);
+    const auto length_at = out.size();
+    out.push_back(0);
+    for (const auto& slice : nssai) {
+        out.push_back(slice.sd.has_value() ? 4 : 1);
+        push_s_nssai_value(out, slice);
+    }
+    out[length_at] = static_cast<std::uint8_t>(out.size() - length_at - 1);
+}
+
+// A Rejected NSSAI information element (9.11.3.46), nothing when it is empty.
+void push_rejected_nssai(std::vector<std::uint8_t>& out, std::uint8_t iei, const Nssai& nssai) {
+    constexpr std::uint8_t kNotAvailableInCurrentPlmn = 0b0000;
+    if (nssai.empty()) {
+        return;
+    }
+    out.push_back(iei);
+    const auto length_at = out.size();
+    out.push_back(0);
+    for (const auto& slice : nssai) {
+        const std::uint8_t length = slice.sd.has_value() ? 4 : 1;
+        out.push_back(static_cast<std::uint8_t>((length << 4) | kNotAvailableInCurrentPlmn));
+        push_s_nssai_value(out, slice);
+    }
+    out[length_at] = static_cast<std::uint8_t>(out.size() - length_at - 1);
+}
 
 RegistrationRequestOptionalIes
 walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::size_t scan) {
@@ -253,6 +316,7 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
     constexpr std::uint8_t kIeiUplinkDataStatus = 0x40;
     constexpr std::uint8_t kIeiPduSessionStatus = 0x50;
     constexpr std::uint8_t kIeiNasMessageContainer = 0x71;
+    constexpr std::uint8_t kIeiRequestedNssai = 0x2F;
     RegistrationRequestOptionalIes out;
     while (scan < p.size()) {
         const std::uint8_t iei = p[scan];
@@ -292,6 +356,8 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
                 bitmap;
         } else if (iei == kIeiNasMessageContainer) {
             out.nas_message_container = std::vector<std::uint8_t>(value, value + len);
+        } else if (iei == kIeiRequestedNssai) {
+            out.requested_nssai = parse_nssai(value, len);
         }
         scan += header + len;
     }
@@ -496,6 +562,7 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
     out.uplink_data_status = ies.uplink_data_status;
     out.pdu_session_status = ies.pdu_session_status;
     out.ue_security_capability = std::move(ies.ue_security_capability);
+    out.requested_nssai = std::move(ies.requested_nssai);
     return out;
 }
 
@@ -664,6 +731,29 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
     if (plain_inner.size() < 3 || plain_inner[0] != kEpdMobilityManagement ||
         plain_inner[2] != kMessageTypeSecurityModeComplete) {
         out.mac_valid = false;
+        return out;
+    }
+    // Table 8.2.26.1.1: every optional IE of this message is a TLV-E. The container's value is
+    // not ciphered on its own: the message around it already is (4.4.6).
+    for (std::size_t off = 3; off + 3 <= plain_inner.size();) {
+        const std::size_t len =
+            (static_cast<std::size_t>(plain_inner[off + 1]) << 8) | plain_inner[off + 2];
+        if (off + 3 + len > plain_inner.size()) {
+            break;
+        }
+        if (plain_inner[off] == 0x71 /* NAS message container */) {
+            const auto begin = plain_inner.begin() + static_cast<std::ptrdiff_t>(off + 3);
+            const std::vector<std::uint8_t> request(begin,
+                                                    begin + static_cast<std::ptrdiff_t>(len));
+            if (request.size() >= 6 && request[0] == kEpdMobilityManagement &&
+                request[2] == kMessageTypeRegistrationRequest) {
+                const std::size_t identity =
+                    (static_cast<std::size_t>(request[4]) << 8) | request[5];
+                out.requested_nssai =
+                    walk_registration_request_optional_ies(request, 6 + identity).requested_nssai;
+            }
+        }
+        off += 3 + len;
     }
     return out;
 }
@@ -734,6 +824,9 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
         inner.insert(inner.end(), extras.tai->plmn.begin(), extras.tai->plmn.end());
         inner.insert(inner.end(), extras.tai->tac.begin(), extras.tai->tac.end());
     }
+    push_nssai(inner, 0x15, extras.allowed_nssai);
+    push_rejected_nssai(inner, 0x11, extras.rejected_nssai);
+    push_nssai(inner, 0x31, extras.configured_nssai);
     if (extras.ims_vops_3gpp) {
         // 9.11.3.5 octet 3: IMS-VoPS-3GPP is bit 1; every other feature bit stays 0 (not
         // supported).
@@ -768,7 +861,8 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
 std::vector<std::uint8_t> encode_registration_reject(const aka_crypto::NasIntKey& knas_int,
                                                      const aka_crypto::NasEncKey& knas_enc,
                                                      std::uint32_t downlink_count,
-                                                     std::uint8_t mm_cause) {
+                                                     std::uint8_t mm_cause,
+                                                     const Nssai& rejected_nssai) {
     // Inner plaintext message (TS 24.501 §8.2.8): own header, then the ONE mandatory IE --
     // 5GMM cause, a Type-3 single octet with no length prefix, exactly as
     // encode_service_reject_plain already encodes it for ServiceReject. T3346/T3502 are optional
@@ -778,6 +872,7 @@ std::vector<std::uint8_t> encode_registration_reject(const aka_crypto::NasIntKey
     inner.push_back(kSecurityHeaderNotProtected);
     inner.push_back(kMessageTypeRegistrationReject);
     inner.push_back(mm_cause);
+    push_rejected_nssai(inner, 0x69, rejected_nssai);
 
     // SECURED, unlike encode_service_reject_plain. The difference is real, not stylistic: this
     // reject is only ever sent after SecurityModeComplete has succeeded, so a NAS security context
@@ -945,12 +1040,12 @@ std::optional<UlNasTransportInfo> decode_ul_nas_transport(const aka_crypto::NasI
     return out;
 }
 
-std::vector<std::uint8_t>
-encode_dl_nas_transport(const aka_crypto::NasIntKey& knas_int,
-                        const aka_crypto::NasEncKey& knas_enc,
-                        std::uint32_t downlink_count,
-                        std::uint8_t pdu_session_id,
-                        const std::vector<std::uint8_t>& n1_sm_container) {
+std::vector<std::uint8_t> encode_dl_nas_transport(const aka_crypto::NasIntKey& knas_int,
+                                                  const aka_crypto::NasEncKey& knas_enc,
+                                                  std::uint32_t downlink_count,
+                                                  std::uint8_t pdu_session_id,
+                                                  const std::vector<std::uint8_t>& n1_sm_container,
+                                                  std::optional<std::uint8_t> mm_cause) {
     // Inner plaintext message (TS 24.501 §8.2.9): own header, then mandatory
     // payloadContainerType (Type-1, low nibble of its own byte) + payloadContainer (Type-6 LV-E),
     // then optional pduSessionId (Type-3 TV, IEI 0x12 -- confirmed against
@@ -967,6 +1062,10 @@ encode_dl_nas_transport(const aka_crypto::NasIntKey& knas_int,
     inner.insert(inner.end(), n1_sm_container.begin(), n1_sm_container.end());
     inner.push_back(kIeiUlNasPduSessionId);
     inner.push_back(pdu_session_id);
+    if (mm_cause.has_value()) {
+        inner.push_back(0x58); // 5GMM cause, TV (TS 24.501 table 8.2.11.1.1)
+        inner.push_back(*mm_cause);
+    }
 
     return encode_secured_downlink(knas_int,
                                    knas_enc,
@@ -1072,6 +1171,10 @@ parse_service_request_inner(const std::vector<std::uint8_t>& plain_inner) {
 }
 
 } // namespace
+
+bool is_plain_service_request(const std::vector<std::uint8_t>& nas_pdu) {
+    return parse_service_request_inner(nas_pdu).has_value();
+}
 
 std::optional<std::uint32_t> peek_service_request_tmsi(const std::vector<std::uint8_t>& p) {
     // Real, load-bearing property this function relies on (see this section's own header
@@ -1188,7 +1291,7 @@ std::vector<std::uint8_t>
 encode_service_accept(const aka_crypto::NasIntKey& knas_int,
                       const aka_crypto::NasEncKey& knas_enc,
                       std::uint32_t downlink_count,
-                      std::uint16_t pdu_session_status,
+                      std::optional<std::uint16_t> pdu_session_status,
                       std::optional<std::uint16_t> pdu_session_reactivation_result) {
     // Inner plaintext message (TS 24.501 §8.2.19): own header, no mandatory IEs (ServiceAccept
     // has none -- confirmed against
@@ -1200,10 +1303,12 @@ encode_service_accept(const aka_crypto::NasIntKey& knas_int,
     inner.push_back(kEpdMobilityManagement);
     inner.push_back(kSecurityHeaderNotProtected);
     inner.push_back(kMessageTypeServiceAccept);
-    inner.push_back(kIeiServicePduSessionStatus);
-    inner.push_back(0x02); // length
-    inner.push_back(static_cast<std::uint8_t>(pdu_session_status & 0xFF));
-    inner.push_back(static_cast<std::uint8_t>((pdu_session_status >> 8) & 0xFF));
+    if (pdu_session_status.has_value()) {
+        inner.push_back(kIeiServicePduSessionStatus);
+        inner.push_back(0x02); // length
+        inner.push_back(static_cast<std::uint8_t>(*pdu_session_status & 0xFF));
+        inner.push_back(static_cast<std::uint8_t>((*pdu_session_status >> 8) & 0xFF));
+    }
     // ADR-0755, TS 24.501 V19.8.0 8.2.17.3: included when the SERVICE REQUEST carried an Uplink
     // data status (table 8.2.17.1.1, IEI 0x26). 9.11.3.42: a bit set to 1 means user-plane
     // resources of that PDU session were requested but could not be re-established.

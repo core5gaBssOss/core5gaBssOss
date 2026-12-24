@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "ngap_core/ngap_codec.hpp"
+#include "ngap_nssai.hpp"
 
 extern "C" {
 #include <AMF-UE-NGAP-ID.h>
@@ -211,13 +212,7 @@ std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialCont
     }
 
     AllowedNSSAI_t allowed{};
-    auto* item = static_cast<AllowedNSSAI_Item_t*>(std::calloc(1, sizeof(AllowedNSSAI_Item_t)));
-    auto& s_nssai = ::ngap::ensure(item->s_NSSAI);
-    set_octets(s_nssai.sST, &in.allowed_s_nssai.sst, 1);
-    if (in.allowed_s_nssai.sd.has_value()) {
-        set_octets(::ngap::ensure(s_nssai.sD), in.allowed_s_nssai.sd->data(), 3);
-    }
-    ASN_SEQUENCE_ADD(&allowed.list, item);
+    set_allowed_nssai(allowed, in.allowed_nssai);
     ::ngap::add_ie(
         req.protocolIEs,
         ::ngap::make_ie(kIdAllowedNssai, Criticality_reject, &asn_DEF_AllowedNSSAI, &allowed));

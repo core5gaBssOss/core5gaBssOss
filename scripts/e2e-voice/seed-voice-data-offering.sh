@@ -62,7 +62,7 @@ if [[ "${SKIP_CATALOG:-0}" != 1 ]]; then
                                    \"productSpecCharacteristicValue\": [{\"value\": $1}]}${6:+, $6}]
       }" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])'
   }
-  data_price=$(price 1 "Data" 100 MB 1.00)
+  data_price=$(price 1 "Data" "${DATA_MB:-100}" MB 1.00)
   voice_price=$(price 2 "Voice media (volume)" 1 MB 0.10)
   # The CHF rates a Ro CCR only against a price scoped to protocol Ro (ADR-0839).
   ims_price=$(price 12 "IMS voice (Ro, time)" 1 MIN 0.02 \

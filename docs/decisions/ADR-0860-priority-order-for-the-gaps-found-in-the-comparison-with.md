@@ -14,22 +14,22 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 1 | NET-02 | P0 | Routable PFCP identity of the SMF | built, ADR-0859 | another vendor's PFCP peer works across hosts |
 | 2 | BSS-03 | P0 | Charging records survive a CHF crash while Doris is down | built, ADR-0861 | Doris and CHF stopped and restarted: nothing missing or double |
 | 3 | BSS-04 | P0 | SMS charging outcomes survive failures | built, ADR-0862 | a lost answer leaves no money held; duplicates are charged once |
-| 4 | BSS-02 | P0 | Bill what was used, with its currency | built, ADR-0849 and ADR-0853 | reserve 5, use 1: ledger, CDR and invoice agree, also after a repeated release |
-| 5 | BSS-01 | P0 | Rate each customer from their own products | built, ADR-0850, off by default | two customers, same DNN, own prices; an old charge can be rated again as it was |
+| 4 | BSS-02 | P0 | Bill what was used, with its currency | CLOSED 2026-12-23: ADR-0849, ADR-0853, ADR-0867 | reserve 5, use 1: ledger, CDR and invoice agree, also after a repeated release |
+| 5 | BSS-01 | P0 | Rate each customer from their own products | CLOSED 2026-12-23: ADR-0850 (off by default), ADR-0867 | two customers, same DNN, own prices; an old charge can be rated again as it was |
 | 6 | NET-01 | P0 | IPv4 both ways to a real network | works both ways on one host, octets equal (ADR-0866); the run on two hosts is open | ICMP, TCP and UDP both ways on two hosts, octets equal the usage reports |
 | 7 | NET-03 | P0 | The UPF buffers and starts paging | CLOSED 2026-12-23: ADR-0863 (UPF), ADR-0865 (AMF paging), run with a simulated phone | the first downlink packet wakes an idle phone and arrives once |
 | 8 | OPS-01 | P0 | A clean installation anyone can repeat | Compose and Helm exist | a fresh machine carries traffic; a second person repeats it; upgrade and rollback |
-| 9 | OPS-02 | P0 | Recovery of one site | NRF, AMF and SMF state is in memory | restarts under traffic within agreed limits |
+| 9 | OPS-02 | P0 | Recovery of one site | CLOSED 2026-12-23: ADR-0873 | restarts under traffic within agreed limits |
 | 10 | SEC-01 | P0 | 128-NEA1 and 128-NIA1 | built, ADR-0864; checked with the published test sets and a UERANSIM phone | known-answer tests and another vendor's phone |
 | 11 | SEC-02 | P0 | Certificate and token life cycle | mTLS and OAuth2 exist | certificates change under load; a wrong peer is refused |
 | 12 | BSS-05 | P1 | Customer life cycle | activation exists | activate, change, suspend, end: right service and price, also when repeated |
-| 13 | SLI-01 | P1 | AMF and SMF use the NSSF | open, confirmed (no caller) | two slices reach their SMF; refusals carry the right cause |
-| 14 | SLI-02 | P1 | Choose the UPF by DNN, slice and area | open, confirmed (the first UPF found) | two DNNs and slices reach their UPF; a lost UPF is handled |
+| 13 | SLI-01 | P1 | AMF and SMF use the NSSF | CLOSED 2026-12-23: ADR-0869, ADR-0870, ADR-0871 | two slices reach their SMF; refusals carry the right cause |
+| 14 | SLI-02 | P1 | Choose the UPF by DNN, slice and area | CLOSED 2026-12-23: ADR-0872 | two DNNs and slices reach their UPF; a lost UPF is handled |
 | 15 | SLI-03 | P1 | N9 and local breakout | open | both paths carry traffic, each flow counted once |
 | 16 | QOS-01 | P1 | MBR and GBR per flow | Session-AMBR only (ADR-0846) | two flows held to their limits, before and after a change |
 | 17 | IPV-01 | P1 | IPv6 and IPv4v6 traffic | the control plane only | one session carries both |
 | 18 | MOB-01 | P1 | Handover with traffic | N2 signalling tested | N2 and Xn with measured loss and interruption |
-| 19 | SBI-01 | P1 | NRF notifications follow the subscription | open, confirmed (`subscrCond` ignored) | each subscriber gets only its events |
+| 19 | SBI-01 | P1 | NRF notifications follow the subscription | CLOSED 2026-12-23: ADR-0868 | each subscriber gets only its events |
 | 20 | SBI-02 | P1 | SCP, BSF and NEF with real callers | the NFs exist | a real BSF lookup, and a path changed by the NEF |
 | 21 | NWA-01 | P1 | N3IWF (untrusted access) | planned (ADR-0550) | another vendor's phone registers and has traffic |
 | 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | planned (ADR-0550) | the same through a trusted gateway |

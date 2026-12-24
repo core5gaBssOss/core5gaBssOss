@@ -7,6 +7,8 @@
 #include <string>
 #include <unordered_map>
 
+#include "nf_config/state_map.hpp"
+
 // Private to nfs/amf -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
 // private headers" rule.
 //
@@ -32,6 +34,11 @@ namespace amf {
 
 class UeContextStore {
 public:
+    // With a StateMap the contexts survive a restart (ADR-0873). Throws when it cannot be read.
+    explicit UeContextStore(nf_config::StateMap* state = nullptr);
+
+    std::size_t size();
+
     void put(const std::string& ue_context_id, nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& ue_context_id);
     bool remove(const std::string& ue_context_id);
@@ -39,6 +46,7 @@ public:
 private:
     std::mutex mutex_;
     std::unordered_map<std::string, nlohmann::json> contexts_;
+    nf_config::StateMap* state_;
 };
 
 } // namespace amf

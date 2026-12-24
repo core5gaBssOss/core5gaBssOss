@@ -312,6 +312,34 @@
     }
    }
   },
+  "served_slices": {
+   "source": "nfs/smf/src/nf_profile.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices and data networks this SMF serves (none: any)",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sNssai",
+      "dnns"
+     ],
+     "properties": {
+      "sNssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "dnns": {
+       "type": "array",
+       "title": "Data networks (DNN), * for all",
+       "items": {
+        "type": "string"
+       },
+       "minItems": 1
+      }
+     }
+    }
+   }
+  },
   "home_plmns": {
    "source": "nfs/smf/src/main.cpp",
    "schema": {
@@ -320,6 +348,56 @@
     "items": {
      "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
     }
+   }
+  },
+  "upf_heartbeat_seconds": {
+   "source": "nfs/smf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "title": "Seconds between heartbeats to each UPF",
+    "minimum": 1
+   }
+  },
+  "require_upf": {
+   "source": "nfs/smf/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "Refuse a session when no UPF can carry it"
+   }
+  },
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey that keeps this NF's state over a restart; empty: kept in memory only",
+    "pattern": "^$|^(tcp|rediss?)://.+"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"smf\", and two running SMFs must not share one"
    }
   }
  },
@@ -381,6 +459,61 @@
       }
      }
     }
+   }
+  },
+  "smf_selection": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "How the SMF of a session is chosen: the configured one, or by slice and DNN",
+    "enum": [
+     "configured",
+     "nrf"
+    ]
+   }
+  },
+  "slice_admission": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "Slices a phone may use: those of its subscription, or all that are served",
+    "enum": [
+     "subscription",
+     "all"
+    ]
+   }
+  },
+  "supported_slices": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices this AMF serves (told to every gNB)",
+    "minItems": 1,
+    "items": {
+     "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+    }
+   }
+  },
+  "state_name": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"amf\", and two running AMFs must not share one"
+   }
+  },
+  "keep_ue_contexts": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "Keep registered UEs and their sessions over a restart of the AMF"
+   }
+  },
+  "default_dnn": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "N1: data network for a session request that names none; empty: such a request is refused"
    }
   }
  },
@@ -1060,6 +1193,69 @@
     "title": "Fixed NF instance ID (UUID) that prices per UPF name; empty: a new one at each start",
     "pattern": "^([0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})?$"
    }
+  },
+  "served_slices": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices and data networks this UPF serves (none: any)",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sNssai",
+      "dnns"
+     ],
+     "properties": {
+      "sNssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "dnns": {
+       "type": "array",
+       "title": "Data networks (DNN), * for all",
+       "items": {
+        "type": "string"
+       },
+       "minItems": 1
+      }
+     }
+    }
+   }
+  },
+  "served_tais": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Tracking areas this UPF serves (none: all; needs served_slices)",
+    "items": {
+     "$yaml": "TS29571_CommonData.yaml#/components/schemas/Tai"
+    }
+   }
+  },
+  "priority": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "title": "Order in the SMF's choice, the lowest first",
+    "minimum": 0,
+    "maximum": 65535
+   }
+  },
+  "report_retry_seconds": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "N4: seconds before a usage report without an answer is sent again"
+   }
+  },
+  "report_retries": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "N4: how often a usage report is sent again"
+   }
   }
  },
  "provisioning": {
@@ -1125,6 +1321,73 @@
       }
      }
     }
+   }
+  }
+ },
+ "nssf": {
+  "network_slices": {
+   "source": "nfs/nssf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices of this network",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sNssai"
+     ],
+     "properties": {
+      "sNssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "nsi_id": {
+       "type": "string",
+       "title": "Network slice instance (NSI ID)"
+      },
+      "nrf_disc_uri": {
+       "type": "string",
+       "format": "uri",
+       "title": "Discovery API of the slice's NRF (empty: this network's NRF)"
+      }
+     }
+    }
+   }
+  }
+ },
+ "nrf": {
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey that keeps this NF's state over a restart; empty: kept in memory only",
+    "pattern": "^$|^(tcp|rediss?)://.+"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"nrf\", and two running NRFs must not share one"
    }
   }
  }

@@ -67,6 +67,14 @@ std::vector<std::uint8_t> encode_cp_function_features_none() {
     return {0x00};
 }
 
+std::vector<std::uint8_t> encode_sessions_retained() {
+    return {0x01};
+}
+
+bool decode_sessions_retained(const std::vector<std::uint8_t>& value) {
+    return !value.empty() && (value[0] & 0x01) != 0;
+}
+
 std::vector<std::uint8_t> encode_node_report_type(const NodeReportType& type) {
     constexpr std::uint8_t kUpfrBit = 0x01;
     std::uint8_t octet = 0;

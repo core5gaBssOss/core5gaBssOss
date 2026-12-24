@@ -44,6 +44,12 @@ TEST(BillRun, TheTotalIsTheSumOfItsLineItems) {
     EXPECT_EQ(result.billed_items.size(), 3u);
 }
 
+// ADR-0867: these three added as doubles give 4.703701000000001.
+TEST(BillRun, TheTotalHasNoRoundingErrorOfItsOwn) {
+    const auto result = run({charge(1.0), charge(1.234567), charge(2.469134)});
+    EXPECT_EQ(result.bill.amountDue->value.value_or(0.0), 4.703701);
+}
+
 TEST(BillRun, NothingIsPaidYetSoTheWholeAmountRemains) {
     const auto result = run({charge(42.00)});
     ASSERT_TRUE(result.bill.remainingAmount.has_value());
