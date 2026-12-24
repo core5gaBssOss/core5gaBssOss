@@ -133,3 +133,16 @@ TEST(SmfUpfPool, ChoiceByPriorityLoadAndTurn) {
     pool.discovered(smf::upfs_from({{"nfInstances", {profile("b", "10.0.0.9", 1, nullptr)}}}));
     EXPECT_EQ(office(), "none");
 }
+
+// ADR-0883: whether the classifier a session has is a way to a location too.
+TEST(SmfUpfPool, AUpfIsAWayToItsOwnLocationsOnly) {
+    auto local = info(kOffice, "internet");
+    local["sNssaiUpfInfoList"][0]["dnnUpfInfoList"][0]["dnaiList"] = {"site-1"};
+    smf::UpfPool pool;
+    pool.discovered(smf::upfs_from({{"nfInstances", {profile("a", "10.0.0.1", 1, local)}}}));
+    pool.associated("10.0.0.1", 1000, /*traffic_endpoints=*/true);
+    EXPECT_TRUE(pool.reaches("10.0.0.1", kOffice, "internet", nullptr, "site-1"));
+    EXPECT_FALSE(pool.reaches("10.0.0.1", kOffice, "internet", nullptr, "site-2"));
+    EXPECT_FALSE(pool.reaches("10.0.0.2", kOffice, "internet", nullptr, "site-1"));
+    EXPECT_TRUE(pool.select(kOffice, "internet", nullptr, {}, "site-1")->traffic_endpoints);
+}

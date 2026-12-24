@@ -124,6 +124,17 @@ TEST(PduSessionModification, ModifyRequestTransferReleasesAFlowWithNormalRelease
               from_hex("00000100890003000480"));
 }
 
+// ADR-0883. Derived by hand from TS 38.413's ASN.1 (aligned PER): IE 140, criticality reject, 20
+// octets: one item (2-bit count - 1), then twice a GTP tunnel: a 32-bit address and its TEID.
+TEST(PduSessionModification, ModifyRequestTransferGivesTheGnbANewUplinkTunnel) {
+    const smf::modification::TunnelChange change{.uplink = {0x01020304, {10, 0, 0, 2}},
+                                                 .gnb = {0x0a0b0c0d, {10, 0, 0, 9}}};
+    EXPECT_EQ(smf::modification::encode_modify_request_transfer({}, {}, change),
+              from_hex("000001008c0014"
+                       "001f0a00000201020304"
+                       "01f00a0000090a0b0c0d"));
+}
+
 namespace {
 
 smf::pcc::SdfFlow sdf_flow(const std::string& id, std::uint8_t qfi, std::size_t index = 0) {

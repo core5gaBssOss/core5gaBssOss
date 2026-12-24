@@ -161,6 +161,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/billing_items.cpp
     test_udm_map_server.cpp
     test_nef_af_traffic_influence.cpp
+    test_influence_over_scp.cpp
     test_cdr_retention.cpp
     # ADR-0283: the retention test drives CHF's REAL CdrWriter against a real Doris, so its
     # translation units are compiled in rather than the behaviour being re-implemented in a
@@ -265,6 +266,7 @@ target_compile_definitions(integration_tests PRIVATE
     AUSF_PATH="$<TARGET_FILE:ausf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
     CHF_PATH="$<TARGET_FILE:chf>"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
     # ADR-0353: the CAP scoping test needs the charging backends running, not just CHF --
     # a rating decision cannot be made without a catalog to rate against and a balance to
@@ -1104,7 +1106,8 @@ add_executable(uplink_classifier_tests test_uplink_classifier.cpp test_ipv6_sess
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp)
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/traffic_endpoint.cpp)
 target_include_directories(uplink_classifier_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/nfs/smf/src ${CMAKE_SOURCE_DIR}/nfs/upf/src)
 target_link_libraries(uplink_classifier_tests PRIVATE

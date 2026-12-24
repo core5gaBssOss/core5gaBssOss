@@ -27,6 +27,10 @@ idle. Delete `vendor/UERANSIM` and run the script again. New gNB commands: `nr-c
 <target-nci> [--xn <address>] [--direct] [--no-forwarding] [--prepare-only]"` and `handover-cancel <ue-id>`. The link
 between two gNBs is a format of this simulator, not XnAP.
 
+**Update 2026-12-24 (ADR-0883):** the script now fetches `306389f6` (same branch): the gNB takes a new uplink tunnel from a
+PDU Session Resource Modify Request, which the SMF sends when a UPF near the gNB joins or leaves the session. Delete
+`vendor/UERANSIM` and run the script again.
+
 **License: AGPL-3.0** (dual-licensed with a commercial option by its author). We run it
 **unmodified**, as its own separate process, talking standard protocols (NGAP/SCTP, NAS, GTP-U)
 to our NFs over the wire -- never linked into any binary in `libs/` or `nfs/`. Do not vendor its
