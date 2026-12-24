@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Gap NWA-01 of ADR-0860: a phone without a 3GPP radio, over an untrusted network. The N3IWF and the
-# phone are free5GC's, built from their own sources (Apache-2.0) and not part of this repository; the
-# IPsec is the Linux kernel's. The phone registers, gets a PDU session and has traffic both ways, all
+# Gap NWA-01 of ADR-0860: a phone without a 3GPP radio, over an untrusted network. The phone is
+# free5GC's, built from its own sources (Apache-2.0) and not part of this repository; the N3IWF is ours
+# (ADR-0887), or free5GC's with GATEWAY=free5gc; the IPsec is the Linux kernel's. The phone registers, gets a PDU session and has traffic both ways, all
 # of it encrypted between the phone and the N3IWF; then its access breaks, shortly and for long.
 #
 #   scripts/test/build-n3iwf-peers.sh <directory>          # needs Docker and the internet
-#   cmake --build build --target nrf udr udm ausf pcf amf smf upf chf product-catalog balance-management
+#   cmake --build build --target nrf udr udm ausf pcf amf smf upf chf product-catalog balance-management n3iwf
 #   scripts/test/n3iwf-in-containers.sh <build directory> <directory of the peers> [output dir]
 set -euo pipefail
 # shellcheck disable=SC2034 # for the sourced script
 charging=1 phone=0 radio=0
 peers="$(cd "$2" && pwd)"
+gateway="${GATEWAY:-own}"
 for p in n3iwf n3iwue; do [ -x "$peers/$p" ] || { echo "no $p in $peers"; exit 2; }; done
 imsi="imsi-999700000000001"
 change_configs() {
@@ -33,6 +34,21 @@ trap 'docker rm -f "$id-ue" >/dev/null 2>&1 || true; cleanup' EXIT
 ue=$(ip_of ue)
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=n3iwf.test" -addext "subjectAltName=DNS:n3iwf.test" \
     -keyout "$out/n3iwf.key" -out "$out/n3iwf.pem" 2>/dev/null
+if [ "$gateway" = own ]; then
+    # What this phone offers, and nothing else: AES-CBC, HMAC-SHA1, group 14.
+    python3 - "$out" "$core" "$n3iwf" "$src/config/n3iwf.json" <<'EOF'
+import json, sys
+_, out, core, own, path = sys.argv
+c = json.load(open(path))
+c.update(n3iwf_id=135, node_name="n3iwf-test", amf_hosts=[core], ike_address=own, n3_address=own,
+         ike_identity="n3iwf.test", narrow_traffic_selectors=True, gre_protocol_type=True, certificate_path="/out/n3iwf.pem", private_key_path="/out/n3iwf.key",
+         supported_areas=[{"tac": "000001", "slices": [{"sst": 1, "sd": "000001"}]}],
+         ike_algorithms={"encryption": ["aes256-cbc"], "integrity": ["sha1"], "prf": ["sha1"], "groups": ["modp2048"]},
+         esp_algorithms={"encryption": ["aes256-cbc"], "integrity": ["sha1"]},
+         inner_network="10.0.0.0/24", max_phones=200, liveness_seconds=10, retransmissions=2)
+json.dump(c, open(out + "/n3iwf.json", "w"), indent=1)
+EOF
+fi
 cat > "$out/n3iwf.yaml" <<EOF
 info: {version: 1.0.5}
 configuration:
@@ -89,8 +105,13 @@ configuration:
       OPC: cd63cb71954a9f4e48a5994e37a02baf
 logger: {N3UE: {debugLevel: debug, ReportCaller: false}}
 EOF
-docker cp -q "$peers/n3iwf" "$id-ran:/usr/local/bin/n3iwf"
-docker exec -d "$id-ran" sh -c 'cd /tmp && exec n3iwf -c /out/n3iwf.yaml > /out/n3iwf.log 2>&1'
+if [ "$gateway" = own ]; then
+    docker cp -q "$build/nfs/n3iwf/n3iwf" "$id-ran:/usr/local/bin/n3iwf"
+    docker exec -d "$id-ran" sh -c 'N3IWF_CONFIG_FILE=/out/n3iwf.json exec n3iwf > /out/n3iwf.log 2>&1'
+else
+    docker cp -q "$peers/n3iwf" "$id-ran:/usr/local/bin/n3iwf"
+    docker exec -d "$id-ran" sh -c 'cd /tmp && exec n3iwf -c /out/n3iwf.yaml > /out/n3iwf.log 2>&1'
+fi
 wait_for 20 "$out/amf.log" 'N3IWF 0087: untrusted non-3GPP access'
 docker exec "$id-dn" ip route add 10.45.0.0/16 via "$core"
 

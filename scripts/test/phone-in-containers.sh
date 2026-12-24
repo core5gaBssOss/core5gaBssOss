@@ -38,7 +38,8 @@ cleanup() {
     docker network rm "$id" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-fail() { echo "FAIL: $*"; echo "logs: $out"; exit 1; }
+# HOLD=60: after a failure the containers stay for that many seconds.
+fail() { echo "FAIL: $*"; echo "logs: $out"; sleep "${HOLD:-0}"; exit 1; }
 wait_for() { # seconds, file, pattern
     for _ in $(seq $(($1 * 5))); do grep -qE "$3" "$2" 2>/dev/null && return 0; sleep 0.2; done
     fail "no '$3' in $(basename "$2") after $1 s"

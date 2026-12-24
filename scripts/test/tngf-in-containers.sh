@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Gap NWA-02 of ADR-0860: a phone on trusted Wi-Fi. The TNGF and the phone are free5GC's, built from
-# their own sources and not part of this repository; the access points are hostapd, the radio is the
+# Gap NWA-02 of ADR-0860: a phone on trusted Wi-Fi. The phone is free5GC's, built from its own
+# sources and not part of this repository; the TNGF is ours (ADR-0887), or free5GC's with GATEWAY=free5gc; the access points are hostapd, the radio is the
 # Linux kernel's simulated one. The phone signs on to the Wi-Fi with its 5G subscription (EAP-5G, the
 # Wi-Fi key comes from the core's), registers, gets a PDU session and has traffic both ways; then its
 # access point goes away and it comes back at another one of the same network.
 #
 #   sudo modprobe mac80211_hwsim radios=0                 # once after each start of the machine
 #   scripts/test/build-tngf-peers.sh <directory>          # needs Docker and the internet
-#   cmake --build build --target nrf udr udm ausf pcf amf smf upf chf product-catalog balance-management
+#   cmake --build build --target nrf udr udm ausf pcf amf smf upf chf product-catalog balance-management tngf
 #   scripts/test/tngf-in-containers.sh <build directory> <directory of the peers> [output dir]
 set -euo pipefail
 # shellcheck disable=SC2034 # for the sourced script
 charging=1 phone=0 radio=0
 peers="$(cd "$2" && pwd)"
+gateway="${GATEWAY:-own}"
 for p in tngf tngfue; do [ -x "$peers/$p" ] || { echo "no $p in $peers"; exit 2; }; done
 [ -d /sys/module/mac80211_hwsim ] || { echo "no simulated Wi-Fi: sudo modprobe mac80211_hwsim radios=0"; exit 2; }
 imsi="imsi-999700000000001"
@@ -113,9 +114,30 @@ configuration:
   RadiusSecret: for-this-test-only
 logger: {enable: true, level: debug, reportCaller: false}
 EOF
-docker cp -q "$peers/tngf" "$id-ran:/usr/local/bin/tngf"
+if [ "$gateway" = own ]; then
+    # This phone offers HMAC-SHA1 and group 14 only.
+    python3 - "$out" "$core" "$tngf" "$(ip_of ap)" "$src/config/tngf.json" <<'EOF'
+import json, sys
+_, out, core, own, ap, path = sys.argv
+c = json.load(open(path))
+c.update(tngf_id=135, node_name="tngf-test", amf_hosts=[core], ike_address=own, n3_address=own,
+         ike_identity="tngf.test", narrow_traffic_selectors=True, gre_protocol_type=True,
+         radius_bind_address=own, access_points=[{"address": ap, "secret_path": "/out/radius-secret"}],
+         supported_areas=[{"tac": "000001", "slices": [{"sst": 1, "sd": "010203"}]}],
+         ike_algorithms={"encryption": ["null"], "integrity": ["sha1"], "prf": ["sha1"], "groups": ["modp2048"]},
+         esp_algorithms={"encryption": ["null"], "integrity": ["sha1"]},
+         inner_network="10.0.0.0/24", max_phones=200, liveness_seconds=10, retransmissions=2)
+json.dump(c, open(out + "/tngf.json", "w"), indent=1)
+open(out + "/radius-secret", "w").write("for-this-test-only\n")
+EOF
+    docker cp -q "$build/nfs/tngf/tngf" "$id-ran:/usr/local/bin/tngf"
+    start_tngf='TNGF_CONFIG_FILE=/out/tngf.json exec tngf > /out/tngf.log 2>&1'
+else
+    docker cp -q "$peers/tngf" "$id-ran:/usr/local/bin/tngf"
+    start_tngf='cd /tmp && exec tngf -c /out/tngf.yaml > /out/tngf.log 2>&1'
+fi
 docker exec "$id-ran" ip route add 192.168.48.0/21 via "$(ip_of ap)"
-docker exec -d "$id-ran" sh -c 'cd /tmp && exec tngf -c /out/tngf.yaml > /out/tngf.log 2>&1'
+docker exec -d "$id-ran" sh -c "$start_tngf"
 wait_for 20 "$out/amf.log" 'TNGF [0-9a-f]+: trusted non-3GPP access'
 docker exec "$id-dn" ip route add 10.45.0.0/16 via "$core"
 
