@@ -166,3 +166,9 @@ add_executable(sbi02_tests test_indirect_communication.cpp test_traffic_influenc
 find_package(CURL REQUIRED)
 target_link_libraries(sbi02_tests PRIVATE sbi_core sbi_generated CURL::libcurl GTest::gtest GTest::gtest_main)
 gtest_discover_tests(sbi02_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0887: the N3IWF and the TNGF without sockets. A program of its own: it needs the NGAP codec.
+find_package(OpenSSL 3 REQUIRED)
+add_executable(non3gpp_gateway_tests test_non3gpp_gateway.cpp)
+target_link_libraries(non3gpp_gateway_tests PRIVATE non3gpp_gateway ngap_core ngap_generated OpenSSL::Crypto GTest::gtest GTest::gtest_main)
+gtest_discover_tests(non3gpp_gateway_tests PROPERTIES TIMEOUT 60)

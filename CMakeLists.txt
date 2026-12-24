@@ -86,6 +86,8 @@ add_subdirectory(libs/sms-core) # ADR-0486
 add_subdirectory(libs/ims-sip) # ADR-0823: after aka-crypto, which it links
 add_subdirectory(libs/tap3-core)
 add_subdirectory(libs/event-bus)
+add_subdirectory(libs/ike-core) # ADR-0887
+add_subdirectory(libs/non3gpp-gateway)
 add_subdirectory(nfs/nrf)
 add_subdirectory(nfs/amf)
 add_subdirectory(nfs/smf)
@@ -119,6 +121,8 @@ add_subdirectory(nfs/tsctsf)
 add_subdirectory(nfs/hss)
 add_subdirectory(nfs/scscf)
 add_subdirectory(nfs/imsgwf)
+add_subdirectory(nfs/n3iwf)
+add_subdirectory(nfs/tngf)
 add_subdirectory(nfs/smsc)
 add_subdirectory(nfs/icscf)
 add_subdirectory(nfs/pcscf)
