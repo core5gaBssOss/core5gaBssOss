@@ -111,6 +111,7 @@
 #include "pfcp_sequence.hpp"
 #include "report_sender.hpp"
 #include "sdf_classifier.hpp"
+#include "traffic_endpoint.hpp"
 #include "usage_exposure.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
@@ -710,7 +711,8 @@ std::vector<std::uint8_t> build_heartbeat_response_ies(std::time_t start_time) {
 std::vector<std::uint8_t> encode_up_function_features() {
     constexpr std::uint8_t kFtupBit = 0x10; // octet 5, bit 5
     constexpr std::uint8_t kEmpuBit = 0x01; // octet 6, bit 1: sends End Markers (ADR-0882)
-    return {kFtupBit, kEmpuBit};
+    constexpr std::uint8_t kPdiuBit = 0x02; // octet 6, bit 2: Traffic Endpoints (ADR-0883)
+    return {kFtupBit, kEmpuBit | kPdiuBit};
 }
 
 std::vector<std::uint8_t> build_association_setup_response_ies(
@@ -1044,26 +1046,34 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
             continue;
         }
         if (rule->uplink) {
+            // ADR-0883: a PDR in a later request names the F-TEID by its Traffic Endpoint, and
+            // no Created PDR answers it.
+            const bool of_known_endpoint =
+                pdr.traffic_endpoint.has_value() &&
+                (classifier == nullptr || classifier->has_endpoint(teid, *pdr.traffic_endpoint));
             const bool shares_session_teid = pdr.f_teid_choose && pdr.choose_id.has_value() &&
                                              session_pdr.has_value() &&
                                              session_pdr->choose_id == pdr.choose_id &&
                                              node_ipv4.has_value() && ies_out != nullptr;
-            if (!shares_session_teid) {
-                spdlog::warn("upf: uplink SDF PDR {} not installed: only an F-TEID CH request "
-                             "with the session PDR's CHOOSE ID is supported (TS 29.244 8.2.3)",
+            if (!shares_session_teid && !of_known_endpoint) {
+                spdlog::warn("upf: uplink SDF PDR {} not installed: it needs the session's Traffic "
+                             "Endpoint or an F-TEID CH request with the session PDR's CHOOSE ID",
                              pdr.pdr_id);
                 ++skipped;
                 continue;
             }
-            std::vector<std::uint8_t> created_pdr;
-            pfcp_core::encode_ie(created_pdr,
-                                 static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
-                                 pfcp_core::encode_pdr_id(pdr.pdr_id));
-            pfcp_core::encode_ie(created_pdr,
-                                 static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
-                                 pfcp_core::encode_f_teid_allocated_ipv4(teid, *node_ipv4));
-            pfcp_core::encode_ie(
-                *ies_out, static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr), created_pdr);
+            if (shares_session_teid) {
+                std::vector<std::uint8_t> created_pdr;
+                pfcp_core::encode_ie(created_pdr,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                                     pfcp_core::encode_pdr_id(pdr.pdr_id));
+                pfcp_core::encode_ie(created_pdr,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
+                                     pfcp_core::encode_f_teid_allocated_ipv4(teid, *node_ipv4));
+                pfcp_core::encode_ie(*ies_out,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr),
+                                     created_pdr);
+            }
         }
         if (classifier != nullptr) {
             classifier->add_rule(teid, *rule);
@@ -1138,11 +1148,18 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
 // safe as plain (non-atomic) locals since this function only ever runs on run_pfcp_lifecycle's
 // single thread.
 std::optional<SessionEstablishmentResult>
-build_session_establishment_response_ies(const std::vector<std::uint8_t>& request_ies,
+build_session_establishment_response_ies(const std::vector<std::uint8_t>& received_ies,
                                          std::array<std::uint8_t, 4> node_ipv4,
                                          std::uint64_t& next_seid,
                                          std::uint32_t& next_teid,
                                          upf::Datapath* datapath) {
+    const auto expanded = upf::endpoint::expand(received_ies); // ADR-0883
+    if (!expanded.has_value()) {
+        spdlog::warn("upf: Session Establishment Request with a Traffic Endpoint that cannot be "
+                     "used, or not decodable");
+        return std::nullopt;
+    }
+    const auto& request_ies = expanded->ies;
     const auto ies = pfcp_core::decode_ies(request_ies);
     if (!ies.has_value()) {
         return std::nullopt;
@@ -1411,6 +1428,11 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                 datapath->sdf_classifier().set_ue(allocated_teid,
                                                   upf::sdf::addresses_of(*session_pdr->ue_ip));
             }
+            for (const auto& [endpoint_id, pdr_ids] : expanded->pdrs) {
+                if (datapath != nullptr && pdr_ids.contains(*pdr_id)) {
+                    datapath->sdf_classifier().set_endpoint(allocated_teid, endpoint_id);
+                }
+            }
             // ADR-0881: the UE's Router Solicitations and the like go to the SMF.
             if (const auto smf = upf::n9::smf_tunnel_from(request_ies);
                 smf.has_value() && datapath != nullptr) {
@@ -1431,7 +1453,7 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
         }
     }
 
-    result.ies = std::move(ies_out);
+    result.ies = upf::endpoint::with_created_endpoints(ies_out, expanded->pdrs);
     result.response_header_seid = cp_f_seid->seid;
     result.cp_address =
         std::to_string(cp_f_seid->ipv4[0]) + "." + std::to_string(cp_f_seid->ipv4[1]) + "." +
@@ -1829,6 +1851,9 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
         for (const auto& error : removed.errors) {
             spdlog::warn("upf: TEID {:#x}: {}", *teid, error);
             failed = true;
+        }
+        if (removed.packet_still_under_way) {
+            spdlog::warn("upf: TEID {:#x}: the final Usage Report may lack a packet", *teid);
         }
         for (const auto& [urr_id, usage] : removed.usage) {
             const auto report_info = teid_session_store.get_and_advance_seqn(*teid);

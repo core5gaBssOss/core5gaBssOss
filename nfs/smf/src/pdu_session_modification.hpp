@@ -35,6 +35,7 @@
 #include "nas_5gsm_codec.hpp"
 #include "pcc_flows.hpp"
 #include "pfcp_core/sdf_filter.hpp"
+#include "uplink_classifier.hpp"
 
 namespace smf::modification {
 
@@ -52,11 +53,19 @@ encode_command(std::uint8_t pdu_session_id,
                const std::vector<std::uint8_t>& deleted_rule_ids = {},
                const std::vector<std::uint8_t>& deleted_qfis = {});
 
+// ADR-0883, TS 38.413 9.3.4.3 UL NG-U UP TNL Modify List: the session's uplink packets go to
+// `uplink` from now on. The gNB's own tunnel says which of its bearers is meant (8.2.3.2).
+struct TunnelChange {
+    smf::ulcl::Tunnel uplink;
+    smf::ulcl::Tunnel gnb;
+};
+
 // The PDU Session Resource Modify Request Transfer adding `flows` and releasing `released_qfis`;
 // empty when there is neither, and on an encoding failure.
 std::vector<std::uint8_t>
 encode_modify_request_transfer(const std::vector<smf::n2::QosFlowSetup>& flows,
-                               const std::vector<std::uint8_t>& released_qfis = {});
+                               const std::vector<std::uint8_t>& released_qfis = {},
+                               const std::optional<TunnelChange>& tunnel = std::nullopt);
 
 struct UeAnswer {
     std::uint8_t pdu_session_id = 0;
@@ -75,6 +84,9 @@ struct Plan {
     std::vector<smf::pcc::SdfFlow> released;
     std::vector<std::uint8_t> n1_command; // both empty: nothing for the UE and the AN
     std::vector<std::uint8_t> n2_transfer;
+    // What n2_transfer was made from, to make it again with a TunnelChange.
+    std::vector<smf::n2::QosFlowSetup> n2_flows;
+    std::vector<std::uint8_t> n2_released;
     bool empty() const { return added.empty() && released.empty(); }
 };
 // `existing` are the flows that stay, `released` the ones that end; a released flow's ids and QFI

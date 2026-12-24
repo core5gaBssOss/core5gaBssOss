@@ -174,11 +174,14 @@ std::vector<UpfPool::Upf> UpfPool::with_association() {
     return out;
 }
 
-void UpfPool::associated(const std::string& ipv4, std::optional<std::time_t> recovery) {
+void UpfPool::associated(const std::string& ipv4,
+                         std::optional<std::time_t> recovery,
+                         bool traffic_endpoints) {
     const std::lock_guard lock(mutex_);
     if (const auto it = upfs_.find(ipv4); it != upfs_.end()) {
         it->second.associated = true;
         it->second.recovery = recovery;
+        it->second.traffic_endpoints = traffic_endpoints;
     }
 }
 
@@ -247,7 +250,17 @@ std::optional<UpfPool::Upf> UpfPool::select(const json& snssai,
         return std::nullopt;
     }
     ++best->chosen;
-    return Upf{best->profile.id, best->profile.ipv4};
+    return Upf{best->profile.id, best->profile.ipv4, best->traffic_endpoints};
+}
+
+bool UpfPool::reaches(const std::string& ipv4,
+                      const json& snssai,
+                      const std::string& dnn,
+                      const json& tai,
+                      const std::string& dnai) {
+    const std::lock_guard lock(mutex_);
+    const auto it = upfs_.find(ipv4);
+    return it != upfs_.end() && upf_serves(it->second.profile.info, snssai, dnn, tai, dnai);
 }
 
 } // namespace smf

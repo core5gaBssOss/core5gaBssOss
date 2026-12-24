@@ -635,6 +635,7 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/bounded_worker.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -642,6 +643,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -658,6 +660,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
@@ -700,6 +703,7 @@
 #include "TS29369_Nadm_DM.hpp"
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/milenage.hpp"
+#include "influence.hpp"
 #include "oam_provisioning.hpp"
 #include "provisioned_guard.hpp"
 #include "stores.hpp"
@@ -909,6 +913,45 @@ void notify_provisioning_change(udr::SubsToNotifyStore& subs_to_notify,
     }
 }
 
+// ADR-0883, TS 29.519 6.3.3: the Influence Data Update Notifications of one change, off the
+// request's thread and in the order of the changes. A consumer that does not answer after three
+// tries misses the change; it gets the whole state again when it renews its subscription (immRep).
+void post_influence_notifications(sbi_core::BoundedWorker& worker,
+                                  sbi_core::http2::Client& client,
+                                  std::vector<udr::influence::Notification> notifications) {
+    for (auto& n : notifications) {
+        const auto uri = n.uri;
+        const bool queued = worker.try_post([&client, n = std::move(n)] {
+            sbi_core::http2::ClientRequest req;
+            req.method = "POST";
+            req.url = n.uri;
+            req.headers.emplace(sbi_core::headers::kCallback,
+                                "Nudr_DataRepository_trafficInfluenceDataChangeNotification");
+            req.headers.emplace("content-type", "application/json");
+            req.body = n.body.dump();
+            constexpr int kAttempts = 3;
+            for (int attempt = 1; attempt <= kAttempts; ++attempt) {
+                const auto resp = client.send(req);
+                if (resp.has_value() && resp->status / 100 == 2) {
+                    return;
+                }
+                spdlog::warn("udr: change of influence data not delivered to {} (attempt {} of "
+                             "{}): {}",
+                             n.uri,
+                             attempt,
+                             kAttempts,
+                             resp.has_value() ? std::to_string(resp->status) : resp.error());
+                if (attempt < kAttempts) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                }
+            }
+        });
+        if (!queued) {
+            spdlog::error("udr: too many influence data notifications waiting; {} not told", uri);
+        }
+    }
+}
+
 // Real `ChangeItem` (`TS29571_CommonData.yaml`) constructors for the three real write shapes
 // every route in this file uses -- PUT (create-or-replace), RFC 6902/7396 PATCH, DELETE. Real,
 // disclosed: PUT/DELETE always describe a single, whole-resource `REPLACE`/`REMOVE` at the real
@@ -978,6 +1021,7 @@ void notify_group_id_map_change(udr::NfGroupIdSubscriptionStore& nf_group_id_sub
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
         req.url = sub.at("notificationUri").get<std::string>();
+        req.headers.emplace(sbi_core::headers::kCallback, "Nudr_GroupIDmap_onGroupIdMapChange");
         req.headers.emplace("content-type", "application/json");
         req.body = notify_body.dump();
         if (auto resp = notify_client.send(req); !resp.has_value() || resp->status != 204) {
@@ -998,7 +1042,8 @@ void notify_group_id_map_change(udr::NfGroupIdSubscriptionStore& nf_group_id_sub
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& udr_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       std::uint16_t port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/udr/cert.pem",
         .key_path = CERTS_DIR "/udr/key.pem",
@@ -1031,6 +1076,13 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here (the NRF grants a token only for a service in the list), with
+    // info.version of its YAML: an SCP finds this NF by it (ADR-0883).
+    for (const auto& [name, version, full] :
+         {std::array{"nudr-dr", "v2", "2.4.1"}, std::array{"nudr-group-id-map", "v1", "1.2.1"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -2203,7 +2255,13 @@ int main() {
         .key_path = CERTS_DIR "/udr/key.pem",
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
-    sbi_core::http2::Client notify_client(std::move(notify_client_tls));
+    sbi_core::http2::Client notify_client(notify_client_tls);
+    // ADR-0883: its own client, so that a slow consumer of influence data delays nobody else.
+    sbi_core::http2::Client influence_client(std::move(notify_client_tls));
+    influence_client.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
+    sbi_core::BoundedWorker influence_worker(1024);
+    // Held from reading the old data to queueing the notification: consumers see one order.
+    std::mutex influence_order;
 
     // Real onGroupIdMapChange delivery (ADR-0180, gap-closure task #106) for the seed data above
     // (nf_group_ids.seed(...), the only real mutation this project's own NfGroupIdStore ever
@@ -8890,7 +8948,8 @@ int main() {
                      });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, udr_instance_id, nrf_base_url, profile_ipv4);
+    std::jthread nrf_lifecycle(
+        run_nrf_lifecycle, udr_instance_id, nrf_base_url, profile_ipv4, port);
 
     // --- ADR-0253: Nudr_DataRepository `application-data` traffic-influence family ---
     // Paths taken from TS29504_Nudr_DR.yaml (which $refs TS29519_Application_Data.yaml, where the
@@ -8904,65 +8963,80 @@ int main() {
     const std::string influence_subs_item_path =
         std::string(kApiRoot) + "/application-data/influenceData/subs-to-notify/{subscriptionId}";
 
-    // GET collection. Real, disclosed scope: the YAML defines 8 query parameters
-    // (influence-Ids, dnns, snssais, internal-Group-Ids, internal-group-ids-Add,
-    // subscriber-categories, supis, supp-feat). Only `influence-Ids` is honoured here -- it is the
-    // one that filters on a field this store actually keys on. The others filter on fields inside
-    // the stored TrafficInfluData document that this build does not index; applying them by
-    // scanning would be possible but is NOT done, and an unhonoured filter returns the unfiltered
-    // set rather than silently pretending to have filtered. Stated here rather than discovered.
-    routes.add_route("GET",
-                     influence_collection_path,
-                     [&traffic_influence_data](const sbi_core::http2::Request& req) {
-                         // ADR-0302 fix: filter on the resource KEY, not on a document field.
-                         //
-                         // This previously matched `doc["influenceId"]`, a field the stored
-                         // documents never contain -- `influenceId` is the id in the URL path, not
-                         // part of the real TrafficInfluData schema (confirmed by direct read of
-                         // the generated DTO). So the one filter this route honours silently
-                         // returned an EMPTY list for every request that used it, while an
-                         // unfiltered request worked. Found by ADR-0302's NEF broker test, which
-                         // asked UDR for the record it had just successfully written.
-                         auto rows = traffic_influence_data.list_with_ids();
-                         const auto it = req.query_params.find("influence-Ids");
-                         std::vector<nlohmann::json> all;
-                         if (it != req.query_params.end() && !it->second.empty()) {
-                             std::vector<std::string> wanted;
-                             std::string cur;
-                             for (const char c : it->second) {
-                                 if (c == ',') {
-                                     if (!cur.empty())
-                                         wanted.push_back(cur);
-                                     cur.clear();
-                                 } else {
-                                     cur.push_back(c);
-                                 }
-                             }
-                             if (!cur.empty())
-                                 wanted.push_back(cur);
-                             for (const auto& [id, doc] : rows) {
-                                 if (std::find(wanted.begin(), wanted.end(), id) != wanted.end()) {
-                                     all.push_back(doc);
-                                 }
-                             }
-                         } else {
-                             all.reserve(rows.size());
-                             for (auto& [id, doc] : rows) {
-                                 (void)id;
-                                 all.push_back(std::move(doc));
-                             }
-                         }
-                         sbi_core::http2::Response resp;
-                         resp.status = 200;
-                         resp.headers.emplace("content-type", "application/json");
-                         resp.body = nlohmann::json(all).dump();
-                         return resp;
-                     });
+    // ADR-0883, TS 23.502 4.3.6.2 step 4: tells the subscribed PCFs about the change.
+    const auto influence_changed = [&influence_worker,
+                                    &influence_client,
+                                    &traffic_influence_subs,
+                                    influence_item_path](const std::string& id,
+                                                         const std::optional<json>& before,
+                                                         const std::optional<json>& after) {
+        post_influence_notifications(
+            influence_worker,
+            influence_client,
+            udr::influence::notifications(
+                traffic_influence_subs.list(),
+                resolved_location(influence_item_path, {{"influenceId", id}}),
+                before,
+                after));
+    };
+    // ADR-0883: what a new or renewed subscription gets in its answer besides itself.
+    const auto influence_sub_answer = [&traffic_influence_data,
+                                       influence_item_path](json subscription) {
+        std::vector<std::pair<std::string, json>> rows;
+        for (auto& [id, doc] : traffic_influence_data.list_with_ids()) {
+            rows.emplace_back(resolved_location(influence_item_path, {{"influenceId", id}}),
+                              std::move(doc));
+        }
+        if (auto reports = udr::influence::immediate_reports(subscription, rows);
+            !reports.empty()) {
+            subscription["immReports"] = std::move(reports);
+        }
+        return subscription.dump();
+    };
+
+    // GET collection with all its query filters (ADR-0883; before it only `influence-Ids`).
+    // `influence-Ids` is about the resource key, which is not part of TrafficInfluData (ADR-0302).
+    routes.add_route(
+        "GET",
+        influence_collection_path,
+        [&traffic_influence_data, influence_item_path](const sbi_core::http2::Request& req) {
+            const auto filter = udr::influence::filter_of_query(req.query_params);
+            if (!filter.has_value()) {
+                return sbi_core::http2::problem_response(400,
+                                                         "Bad Request",
+                                                         "query parameter " + filter.error() +
+                                                             " is not what TS 29.519 defines",
+                                                         "OPTIONAL_QUERY_PARAM_INCORRECT");
+            }
+            std::vector<std::string> ids;
+            if (const auto it = req.query_params.find("influence-Ids");
+                it != req.query_params.end()) {
+                ids = sbi_core::http2::split_form_array(it->second);
+            }
+            const auto features = req.query_params.find("supp-feat");
+            const bool with_uri =
+                features != req.query_params.end() &&
+                udr::influence::has_feature(features->second,
+                                            udr::influence::kEnhancedInfluDataNotification);
+            json out = json::array();
+            for (auto& [id, doc] : traffic_influence_data.list_with_ids()) {
+                if ((!ids.empty() && std::find(ids.begin(), ids.end(), id) == ids.end()) ||
+                    !udr::influence::matches(*filter, doc, udr::influence::ListRule::Includes)) {
+                    continue;
+                }
+                if (with_uri) { // table 6.4.2.2-1: resUri only in the GET response
+                    doc["resUri"] = resolved_location(influence_item_path, {{"influenceId", id}});
+                }
+                out.push_back(std::move(doc));
+            }
+            return sbi_core::http2::Response::json(200, out.dump());
+        });
 
     routes.add_route(
         "PUT",
         influence_item_path,
-        [&traffic_influence_data, influence_item_path](const sbi_core::http2::Request& req) {
+        [&traffic_influence_data, influence_item_path, influence_changed, &influence_order](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::TrafficInfluData>(req, err);
             if (!body.has_value()) {
@@ -8970,7 +9044,10 @@ int main() {
             }
             const auto influence_id = req.path_params.at("influenceId");
             nlohmann::json j = *body;
+            const std::lock_guard order(influence_order);
+            const auto before = traffic_influence_data.get(influence_id);
             const bool is_new = traffic_influence_data.put(influence_id, j);
+            influence_changed(influence_id, before, j);
             sbi_core::http2::Response resp;
             resp.status = is_new ? 201 : 200; // real spec draws both, see the YAML
             resp.headers.emplace("content-type", "application/json");
@@ -8985,7 +9062,8 @@ int main() {
     routes.add_route(
         "PATCH",
         influence_item_path,
-        [&traffic_influence_data](const sbi_core::http2::Request& req) {
+        [&traffic_influence_data, influence_changed, &influence_order](
+            const sbi_core::http2::Request& req) {
             // Real RFC 7396 merge patch -- the YAML's request content type here is
             // application/merge-patch+json, confirmed directly rather than assumed
             // from other UDR resources (some of which are RFC 6902 instead).
@@ -8997,11 +9075,14 @@ int main() {
                     400, "Bad Request", e.what(), "UNSPECIFIED_MSG_FAILURE");
             }
             const auto influence_id = req.path_params.at("influenceId");
+            const std::lock_guard order(influence_order);
+            const auto before = traffic_influence_data.get(influence_id);
             auto updated = traffic_influence_data.merge_patch(influence_id, patch);
             if (!updated.has_value()) {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "No influenceData with id " + influence_id, "DATA_NOT_FOUND");
             }
+            influence_changed(influence_id, before, updated);
             sbi_core::http2::Response resp;
             resp.status = 200;
             resp.headers.emplace("content-type", "application/json");
@@ -9012,12 +9093,16 @@ int main() {
     routes.add_route(
         "DELETE",
         influence_item_path,
-        [&traffic_influence_data](const sbi_core::http2::Request& req) {
+        [&traffic_influence_data, influence_changed, &influence_order](
+            const sbi_core::http2::Request& req) {
             const auto influence_id = req.path_params.at("influenceId");
+            const std::lock_guard order(influence_order);
+            const auto before = traffic_influence_data.get(influence_id);
             if (!traffic_influence_data.remove(influence_id)) {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "No influenceData with id " + influence_id, "DATA_NOT_FOUND");
             }
+            influence_changed(influence_id, before, std::nullopt);
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
@@ -9039,8 +9124,11 @@ int main() {
     routes.add_route(
         "POST",
         influence_subs_collection_path,
-        [&traffic_influence_subs, influence_subs_item_path, subscription_max_lifetime](
-            const sbi_core::http2::Request& req) {
+        [&traffic_influence_subs,
+         &influence_order,
+         influence_sub_answer,
+         influence_subs_item_path,
+         subscription_max_lifetime](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::TrafficInfluSub_Application_Data>(
                 req, err);
@@ -9049,12 +9137,18 @@ int main() {
             }
             const std::string subscription_id = sbi_core::generate_uuid_v4();
             nlohmann::json j = *body;
+            j.erase("immReports"); // only ever in an answer
+            if (body->supportedFeatures.has_value()) {
+                j["supportedFeatures"] = udr::influence::common_features(*body->supportedFeatures);
+            }
             udr::Clock::time_point expires_at;
             try {
                 expires_at = sbi_core::confirm_expiry_in(j, expiry_at(), subscription_max_lifetime);
             } catch (const std::invalid_argument& e) {
                 return expiry_problem(e, expiry_at());
             }
+            // Nothing changes between the entries of the answer and the first notification.
+            const std::lock_guard order(influence_order);
             if (const auto stored =
                     traffic_influence_subs.put(subscription_id, j, expires_at, req.token_sub);
                 !stored) {
@@ -9065,7 +9159,7 @@ int main() {
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
             resp.headers.emplace("location", resolved_location(influence_subs_item_path, params));
-            resp.body = j.dump();
+            resp.body = influence_sub_answer(j);
             return resp;
         });
 
@@ -9091,7 +9185,10 @@ int main() {
     routes.add_route(
         "PUT",
         influence_subs_item_path,
-        [&traffic_influence_subs, subscription_max_lifetime](const sbi_core::http2::Request& req) {
+        [&traffic_influence_subs,
+         &influence_order,
+         influence_sub_answer,
+         subscription_max_lifetime](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::TrafficInfluSub_Application_Data>(
                 req, err);
@@ -9100,12 +9197,18 @@ int main() {
             }
             const auto subscription_id = req.path_params.at("subscriptionId");
             nlohmann::json j = *body;
+            j.erase("immReports"); // only ever in an answer
+            if (body->supportedFeatures.has_value()) {
+                j["supportedFeatures"] = udr::influence::common_features(*body->supportedFeatures);
+            }
             udr::Clock::time_point expires_at;
             try {
                 expires_at = sbi_core::confirm_expiry_in(j, expiry_at(), subscription_max_lifetime);
             } catch (const std::invalid_argument& e) {
                 return expiry_problem(e, expiry_at());
             }
+            // Nothing changes between the entries of the answer and the first notification.
+            const std::lock_guard order(influence_order);
             if (const auto stored =
                     traffic_influence_subs.put(subscription_id, j, expires_at, req.token_sub);
                 !stored) {
@@ -9114,7 +9217,7 @@ int main() {
             sbi_core::http2::Response resp;
             resp.status = 200;
             resp.headers.emplace("content-type", "application/json");
-            resp.body = j.dump();
+            resp.body = influence_sub_answer(j);
             return resp;
         });
 

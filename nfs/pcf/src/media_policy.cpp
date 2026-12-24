@@ -86,10 +86,12 @@ std::string normalize_flow_description(const std::string& description, const std
 
 tl::expected<nlohmann::json, std::string> decision_for(const Templates& templates,
                                                        const std::string& app_session_id,
-                                                       const nlohmann::json& asc_req_data) {
+                                                       const nlohmann::json& asc_req_data,
+                                                       const influence::Policy* routing) {
     nlohmann::json decision = nlohmann::json::object();
     const auto components = asc_req_data.find("medComponents");
-    if (templates.empty() || components == asc_req_data.end() || !components->is_object()) {
+    if ((templates.empty() && routing == nullptr) || components == asc_req_data.end() ||
+        !components->is_object()) {
         return decision;
     }
     const auto ue_ip = asc_req_data.value("ueIpv4", asc_req_data.value("ueIpv6", std::string{}));
@@ -99,9 +101,17 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
         }
         const auto med_type = component.value("medType", std::string{});
         const auto t = templates.find(med_type);
-        if (t == templates.end()) {
+        // ADR-0883: the component's own routing requirement, else the AF session's.
+        const auto routes = influence::routes_for(asc_req_data, component);
+        const bool routed = !routes.is_null() && routing != nullptr;
+        if (t == templates.end() && !routed) {
             continue;
         }
+        const auto rule_data =
+            t != templates.end()
+                ? t->second
+                : Template{
+                      routing->precedence, "BIDIRECTIONAL", routing->qos_data, routing->charging};
         const auto number = component.contains("medCompN")
                                 ? std::to_string(component.at("medCompN").get<long long>())
                                 : key;
@@ -124,7 +134,7 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
                     const nlohmann::json info{
                         {"flowDescription",
                          normalize_flow_description(d.get<std::string>(), ue_ip)},
-                        {"flowDirection", t->second.flow_direction},
+                        {"flowDirection", rule_data.flow_direction},
                         {"packetFilterUsage", true}}; // the UE needs it for its uplink
                     // An uplink/downlink pair of one flow normalizes to one filter.
                     if (std::find(flow_infos.begin(), flow_infos.end(), info) == flow_infos.end()) {
@@ -137,18 +147,28 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
             return tl::unexpected("media component " + number + " (" + med_type +
                                   ") carries no fDescs -- no service data flow to authorize");
         }
-        auto qos = t->second.qos_data;
+        auto qos = rule_data.qos_data;
         qos["qosId"] = rule_id + "-qos";
         nlohmann::json rule{{"pccRuleId", rule_id},
-                            {"precedence", t->second.precedence},
+                            {"precedence", rule_data.precedence},
                             {"flowInfos", flow_infos},
                             {"refQosData", nlohmann::json::array({rule_id + "-qos"})}};
         decision["qosDecs"][rule_id + "-qos"] = qos;
-        if (!t->second.charging.is_null()) {
-            auto chg = t->second.charging;
+        if (!rule_data.charging.is_null()) {
+            auto chg = rule_data.charging;
             chg["chgId"] = rule_id + "-chg";
             rule["refChgData"] = nlohmann::json::array({rule_id + "-chg"});
             decision["chgDecs"][rule_id + "-chg"] = chg;
+        }
+        if (routed) {
+            const auto allowed = influence::allowed_routes(*routing, routes);
+            if (allowed.empty()) {
+                return tl::unexpected("media component " + number +
+                                      " asks for a location that is not allowed");
+            }
+            rule["refTcData"] = nlohmann::json::array({rule_id + "-tc"});
+            decision["traffContDecs"][rule_id + "-tc"] = {{"tcId", rule_id + "-tc"},
+                                                          {"routeToLocs", allowed}};
         }
         decision["pccRules"][rule_id] = rule;
     }
@@ -201,7 +221,7 @@ Change change_rules(const nlohmann::json& installed,
         }
     }
     Change change{nlohmann::json::object(), wanted};
-    for (const char* map : {"pccRules", "qosDecs", "chgDecs"}) {
+    for (const char* map : {"pccRules", "qosDecs", "chgDecs", "traffContDecs"}) {
         if (wanted.contains(map)) {
             for (const auto& [id, value] : wanted.at(map).items()) {
                 const auto* before = entry(installed, map, id);
@@ -226,12 +246,13 @@ Change change_rules(const nlohmann::json& installed,
                 return entry(change.update, map, data_id) != nullptr;
             };
             if (!touched("pccRules", id) && !touched("qosDecs", id + "-qos") &&
-                !touched("chgDecs", id + "-chg")) {
+                !touched("chgDecs", id + "-chg") && !touched("traffContDecs", id + "-tc")) {
                 continue;
             }
             change.update["pccRules"][id] = rule;
-            for (const auto& [map, suffix] :
-                 {std::pair{"qosDecs", "-qos"}, std::pair{"chgDecs", "-chg"}}) {
+            for (const auto& [map, suffix] : {std::pair{"qosDecs", "-qos"},
+                                              std::pair{"chgDecs", "-chg"},
+                                              std::pair{"traffContDecs", "-tc"}}) {
                 if (const auto* data = entry(wanted, map, id + suffix); data != nullptr) {
                     change.update[map][id + suffix] = *data;
                 }

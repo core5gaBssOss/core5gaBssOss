@@ -13,6 +13,7 @@ extern "C" {
 #include <AllocationAndRetentionPriority.h>
 #include <Cause.h>
 #include <GBR-QosInformation.h>
+#include <GTPTunnel.h>
 #include <NonDynamic5QIDescriptor.h>
 #include <PDUSessionResourceModifyRequestTransfer.h>
 #include <QosCharacteristics.h>
@@ -21,6 +22,9 @@ extern "C" {
 #include <QosFlowLevelQosParameters.h>
 #include <QosFlowListWithCause.h>
 #include <QosFlowWithCauseItem.h>
+#include <UL-NGU-UP-TNLModifyItem.h>
+#include <UL-NGU-UP-TNLModifyList.h>
+#include <UPTransportLayerInformation.h>
 }
 
 namespace smf::modification {
@@ -32,6 +36,7 @@ constexpr std::uint8_t kIeiAuthorizedQosRules = 0x7A;
 constexpr std::uint8_t kIeiAuthorizedQosFlowDescriptions = 0x79;
 constexpr long kIdQosFlowAddOrModifyRequestList = 135; // specs/NGAP/ngap-17.9.asn
 constexpr long kIdQosFlowToReleaseList = 137;
+constexpr long kIdUlNguUpTnlModifyList = 140;
 
 bool put_tlv_e(std::vector<std::uint8_t>& out,
                std::uint8_t iei,
@@ -76,6 +81,20 @@ bool fill_qos_parameters(QosFlowLevelQosParameters_t& params, const smf::n2::Qos
                              static_cast<unsigned long>(flow.gbr->gfbr_dl_bps)) == 0 &&
            asn_ulong2INTEGER(&gbr->guaranteedFlowBitRateUL,
                              static_cast<unsigned long>(flow.gbr->gfbr_ul_bps)) == 0;
+}
+
+void fill_tunnel(UPTransportLayerInformation_t& info, const smf::ulcl::Tunnel& tunnel) {
+    auto* gtp = static_cast<GTPTunnel_t*>(std::calloc(1, sizeof(GTPTunnel_t)));
+    gtp->gTP_TEID.buf = static_cast<std::uint8_t*>(std::malloc(4));
+    gtp->gTP_TEID.size = 4;
+    for (int i = 0; i < 4; ++i) {
+        gtp->gTP_TEID.buf[i] = static_cast<std::uint8_t>(tunnel.teid >> (24 - 8 * i));
+    }
+    gtp->transportLayerAddress.buf = static_cast<std::uint8_t*>(std::malloc(4));
+    gtp->transportLayerAddress.size = 4;
+    std::copy_n(tunnel.ipv4.begin(), 4, gtp->transportLayerAddress.buf);
+    info.present = UPTransportLayerInformation_PR_gTPTunnel;
+    info.choice.gTPTunnel = gtp;
 }
 
 } // namespace
@@ -131,11 +150,26 @@ encode_command(std::uint8_t pdu_session_id,
 
 std::vector<std::uint8_t>
 encode_modify_request_transfer(const std::vector<smf::n2::QosFlowSetup>& flows,
-                               const std::vector<std::uint8_t>& released_qfis) {
-    if (flows.empty() && released_qfis.empty()) {
+                               const std::vector<std::uint8_t>& released_qfis,
+                               const std::optional<TunnelChange>& tunnel) {
+    if (flows.empty() && released_qfis.empty() && !tunnel.has_value()) {
         return {};
     }
     PDUSessionResourceModifyRequestTransfer_t transfer{};
+    if (tunnel.has_value()) {
+        UL_NGU_UP_TNLModifyList_t list{};
+        auto* item = static_cast<UL_NGU_UP_TNLModifyItem_t*>(
+            std::calloc(1, sizeof(UL_NGU_UP_TNLModifyItem_t)));
+        fill_tunnel(::ngap::ensure(item->uL_NGU_UP_TNLInformation), tunnel->uplink);
+        fill_tunnel(::ngap::ensure(item->dL_NGU_UP_TNLInformation), tunnel->gnb);
+        ASN_SEQUENCE_ADD(&list.list, item);
+        ::ngap::add_ie(transfer.protocolIEs,
+                       ::ngap::make_ie(kIdUlNguUpTnlModifyList,
+                                       Criticality_reject,
+                                       &asn_DEF_UL_NGU_UP_TNLModifyList,
+                                       &list));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UL_NGU_UP_TNLModifyList, &list);
+    }
     if (!flows.empty()) {
         QosFlowAddOrModifyRequestList_t list{};
         bool encoded = true;
@@ -254,7 +288,10 @@ tl::expected<Plan, std::string> plan_modification(const std::vector<smf::pcc::Sd
         used_qfi.insert(qfi);
         used_index.insert(index);
         flow.qos.qfi = qfi;
-        flow.uplink_pdr_id = 0; // ADR-0750: a flow added later has a downlink PDR only
+        // ADR-0750: at the anchor UPF a flow added later has a downlink PDR only. At a classifier
+        // it needs both (ADR-0883).
+        flow.uplink_pdr_id =
+            flow.local ? static_cast<std::uint16_t>(smf::pcc::kFirstUplinkPdrId + index) : 0;
         flow.downlink_pdr_id = static_cast<std::uint16_t>(smf::pcc::kFirstDownlinkPdrId + index);
         flow.qer_id = static_cast<std::uint32_t>(smf::pcc::kFirstQerId + index);
         flow.urr_id = static_cast<std::uint32_t>(smf::pcc::kFirstUrrId + index);
@@ -287,6 +324,8 @@ tl::expected<Plan, std::string> plan_modification(const std::vector<smf::pcc::Sd
     }
     plan.n1_command = std::move(*command);
     plan.n2_transfer = encode_modify_request_transfer(n2_flows, deleted_qfis);
+    plan.n2_flows = std::move(n2_flows);
+    plan.n2_released = std::move(deleted_qfis);
     if (plan.n2_transfer.empty()) {
         return tl::unexpected(
             std::string("the PDU Session Resource Modify Request Transfer did not encode"));
@@ -338,6 +377,11 @@ n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
     std::vector<std::uint8_t> ies;
     for (const auto& flow : flows) {
         const bool with_urr = smf::pcc::granted(flow, granted_octets, time_grants);
+        if (flow.local) { // ADR-0883
+            put(ies,
+                pfcp_core::IeType::CreatePdr,
+                smf::pcc::uplink_pdr_at_endpoint(flow, with_urr));
+        }
         // ADR-0750: downlink only -- see the declaration.
         for (const bool uplink : {false}) {
             std::vector<std::uint8_t> pdi;
@@ -382,7 +426,12 @@ n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
         }
         std::vector<std::uint8_t> qer;
         put(qer, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));
-        put(qer, pfcp_core::IeType::GateStatus, pfcp_core::encode_gate_status({}));
+        // ADR-0745: charged online without units: its packets are dropped, not let through
+        // uncounted.
+        pfcp_core::GateStatus gate{};
+        gate.ul_closed = flow.online && !with_urr;
+        gate.dl_closed = gate.ul_closed;
+        put(qer, pfcp_core::IeType::GateStatus, pfcp_core::encode_gate_status(gate));
         smf::pcc::append_bit_rates(qer, flow);
         put(qer, pfcp_core::IeType::Qfi, pfcp_core::encode_qfi(flow.qos.qfi));
         put(ies, pfcp_core::IeType::CreateQer, qer);

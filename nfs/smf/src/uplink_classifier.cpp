@@ -38,15 +38,20 @@ Bytes pdr(std::uint16_t id,
           std::uint8_t choose_id,
           const pfcp_core::UeAddresses& ue,
           bool downlink,
-          std::uint32_t far_id) {
+          std::uint32_t far_id,
+          bool traffic_endpoint = false) {
     constexpr std::uint32_t kPrecedence = 100; // the session's default rule, as without an UL CL
     Bytes pdi;
     put(pdi, IeType::SourceInterface, pfcp_core::encode_source_interface(from));
-    put(pdi, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(choose_id));
-    put(pdi,
-        IeType::UeIpAddress,
-        pfcp_core::encode_ue_ip_address(
-            {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = downlink}));
+    if (traffic_endpoint) {
+        put(pdi, IeType::TrafficEndpointId, {pcc::kN3EndpointId});
+    } else {
+        put(pdi, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(choose_id));
+        put(pdi,
+            IeType::UeIpAddress,
+            pfcp_core::encode_ue_ip_address(
+                {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = downlink}));
+    }
     Bytes out;
     put(out, IeType::PdrId, pfcp_core::encode_pdr_id(id));
     put(out, IeType::Precedence, pfcp_core::encode_precedence(kPrecedence));
@@ -63,7 +68,13 @@ std::vector<std::uint8_t> establishment_rules(const Session& session) {
     Bytes ies;
     put(ies,
         IeType::CreatePdr,
-        pdr(1, InterfaceValue::Access, pcc::kChooseId, session.ue, false, pcc::kUplinkFarId));
+        pdr(1,
+            InterfaceValue::Access,
+            pcc::kChooseId,
+            session.ue,
+            false,
+            pcc::kUplinkFarId,
+            session.traffic_endpoint));
     put(ies,
         IeType::CreatePdr,
         pdr(kFromAnchorPdrId, InterfaceValue::Core, kN9ChooseId, session.ue, true, kDlFarId));
@@ -89,8 +100,23 @@ std::vector<std::uint8_t> establishment_rules(const Session& session) {
     put(qer, IeType::Qfi, pfcp_core::encode_qfi(session.qfi));
     put(ies, IeType::CreateQer, qer);
 
-    pcc::append_establishment_ies(
-        ies, session.flows, session.ue, session.granted_octets, session.time_grants);
+    pcc::append_establishment_ies(ies,
+                                  session.flows,
+                                  session.ue,
+                                  session.granted_octets,
+                                  session.time_grants,
+                                  /*session_qer=*/true,
+                                  session.traffic_endpoint);
+    if (session.traffic_endpoint) { // Table 7.5.2.7-1
+        Bytes endpoint;
+        put(endpoint, IeType::TrafficEndpointId, {pcc::kN3EndpointId});
+        put(endpoint, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(pcc::kChooseId));
+        put(endpoint,
+            IeType::UeIpAddress,
+            pfcp_core::encode_ue_ip_address(
+                {.ipv4 = session.ue.ipv4, .ipv6 = session.ue.ipv6_prefix, .destination = false}));
+        put(ies, IeType::CreateTrafficEndpoint, endpoint);
+    }
     if (session.smf.has_value()) {
         n4u::append_from_ue_rules(ies, *session.smf);
     }
