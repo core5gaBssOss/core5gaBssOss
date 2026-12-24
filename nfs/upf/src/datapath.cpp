@@ -355,6 +355,7 @@ struct Datapath::Impl {
             if (n <= 0) {
                 continue;
             }
+            const auto under_way = sdf.packets().begin(PacketsUnderWay::Path::Uplink);
             const std::span<const std::uint8_t> datagram(buf.data(), static_cast<std::size_t>(n));
             const auto outcome = uplink_sessions.route(datagram, msg);
             if (outcome == uplink::Outcome::UnknownTeid &&
@@ -600,6 +601,7 @@ struct Datapath::Impl {
                 downlink::Forward next;
                 while (!stop_downlink.load() &&
                        downlink_rules.next_released(released, next, now_ms())) {
+                    const auto under_way = sdf.packets().begin(PacketsUnderWay::Path::Downlink);
                     send_downlink(next, released, /*buffer=*/false);
                 }
             }
@@ -610,6 +612,7 @@ struct Datapath::Impl {
             if (n <= 0) {
                 continue;
             }
+            const auto under_way = sdf.packets().begin(PacketsUnderWay::Path::Downlink);
             measurements.n6_received(static_cast<std::size_t>(n)); // TS 28.552 5.4.2.1
 
             const std::span<const std::uint8_t> packet(buf.data(), static_cast<std::size_t>(n));
@@ -740,6 +743,7 @@ struct Datapath::Impl {
             return 0;
         }
         const auto& rec = *static_cast<const TpduRecord*>(data);
+        const auto under_way = impl->sdf.packets().begin(PacketsUnderWay::Path::Kernel);
         // ADR-0654: the XDP program accepted this G-PDU (only E/S/PN=0 G-PDUs reach the ring
         // buffer), so it is an incoming N3 data PDU of 8 header octets plus the T-PDU.
         if (rec.length <= sizeof(rec.data)) {
@@ -1160,11 +1164,12 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     // ADR-0646: the uplink from the kernel, the downlink from the meter. The downlink entry goes
     // first, so a T-PDU the downlink thread forwards after this point is not counted.
     impl_->downlink_rules.remove(teid);
-    impl_->uplink_sessions.remove(teid); // ADR-0647
-    impl_->n9_sessions.remove(teid);     // ADR-0878
-    impl_->n4u_sessions.remove(teid);    // ADR-0881
-    impl_->forwarding.remove(teid);      // ADR-0882
-    impl_->session_ambr.remove(teid);    // ADR-0846
+    impl_->uplink_sessions.remove(teid);            // ADR-0647
+    impl_->n9_sessions.remove(teid);                // ADR-0878
+    impl_->n4u_sessions.remove(teid);               // ADR-0881
+    impl_->forwarding.remove(teid);                 // ADR-0882
+    impl_->session_ambr.remove(teid);               // ADR-0846
+    static_cast<void>(impl_->sdf.packets().wait()); // ADR-0883
     // ADR-0803: the meter reports the session URR's final usage in the configured mode -- the
     // whole session's usage, or the usage since the last Usage Report (TS 29.244 5.2.2.3.1).
     if (bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) == 0) {

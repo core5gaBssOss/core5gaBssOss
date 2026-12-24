@@ -65,6 +65,10 @@ std::optional<ParsedPdr> parse_create_pdr(const std::vector<std::uint8_t>& value
         out.f_teid_choose = pfcp_core::decode_f_teid_is_choose_request(ie->value);
         out.choose_id = pfcp_core::decode_f_teid_choose_id(ie->value);
     }
+    if (const auto* ie = find(*pdi, pfcp_core::IeType::TrafficEndpointId);
+        ie != nullptr && !ie->value.empty()) {
+        out.traffic_endpoint = ie->value.front();
+    }
     if (const auto* ie = find(*pdi, pfcp_core::IeType::UeIpAddress); ie != nullptr) {
         out.ue_ip = pfcp_core::decode_ue_ip_address(ie->value);
     }
@@ -300,6 +304,17 @@ void Classifier::set_default_precedence(std::uint32_t teid, std::uint32_t preced
 void Classifier::set_ue(std::uint32_t teid, const pfcp_core::UeAddresses& ue) {
     std::lock_guard lock(mutex_);
     sessions_[teid].ue = ue;
+}
+
+void Classifier::set_endpoint(std::uint32_t teid, std::uint8_t endpoint_id) {
+    std::lock_guard lock(mutex_);
+    sessions_[teid].endpoints.insert(endpoint_id);
+}
+
+bool Classifier::has_endpoint(std::uint32_t teid, std::uint8_t endpoint_id) const {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    return s != sessions_.end() && s->second.endpoints.contains(endpoint_id);
 }
 
 bool Classifier::from_ue(std::uint32_t teid, std::span<const std::uint8_t> packet) const {
@@ -700,7 +715,9 @@ RemovedFlowRules remove_flow_rules(const std::vector<pfcp_core::Ie>& ies,
                                  ": no such service data flow PDR");
         }
     }
-    for (const auto* ie : find_all(ies, pfcp_core::IeType::RemoveUrr)) {
+    const auto urrs = find_all(ies, pfcp_core::IeType::RemoveUrr);
+    out.packet_still_under_way = !urrs.empty() && !classifier.packets().wait();
+    for (const auto* ie : urrs) {
         const auto value = id_value(*ie, pfcp_core::IeType::UrrId);
         const auto id = value.has_value() ? pfcp_core::decode_urr_id(*value) : std::nullopt;
         const auto seconds = id.has_value() ? classifier.final_duration(teid, *id) : std::nullopt;
