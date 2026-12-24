@@ -36,6 +36,12 @@ namespace amf {
 // Stage 4 already calls), not separately persisted, so there is exactly one real root-of-trust
 // value stored per UE, matching TS 33.501's own key hierarchy rather than inventing a second,
 // parallel one.
+// ADR-0882: the {NH, NCC} pair for the next change of gNB (TS 33.501 6.9.2.1.1).
+struct AsKeys {
+    aka_crypto::NextHopKey nh{};
+    std::uint8_t ncc = 0; // 3 bits
+};
+
 struct UeSecurityContext {
     std::string supi;
     aka_crypto::Kamf kamf{};
@@ -65,6 +71,7 @@ struct UeSecurityContext {
     NasAlgorithms nas_algorithms{.ciphering = 2, .integrity = 2};
     // ADR-0871: the UE's allowed NSSAI. Empty in a context stored before that.
     Nssai allowed_nssai;
+    std::optional<AsKeys> as_keys; // ADR-0882: absent in a context stored before that
 };
 
 // docs/DECISIONS.md ADR-0444: Redis-cluster-capable, same real routing UDSF's own store already
@@ -100,6 +107,13 @@ public:
     // ADR-0873: the exact next value, known from the registry, in place of the reserved one.
     void settle_downlink_count(std::uint32_t tmsi, std::uint32_t next);
 
+    // ADR-0882, TS 33.501 6.9.2.1.1: a gNB gets a new KgNB, derived from this uplink NAS COUNT. The
+    // NH for NCC 1 starts the chain; it is never handed out itself (6.9.2.3.3 NOTE).
+    void start_as_keys(std::uint32_t tmsi, const aka_crypto::Kamf& kamf, std::uint32_t count);
+    // 6.9.2.3.2, 6.9.2.3.3: the fresh {NH, NCC} for a HANDOVER REQUIRED or PATH SWITCH REQUEST.
+    // `context` is the UE's, just read. One change of gNB per UE at a time (its queue).
+    AsKeys next_as_keys(std::uint32_t tmsi, const UeSecurityContext& context);
+
     void remove(std::uint32_t tmsi);
 
     // Real, atomic (Redis INCR) fresh-5G-TMSI allocation -- unique across this AMF instance's own
@@ -111,6 +125,8 @@ public:
     std::uint32_t allocate_tmsi();
 
 private:
+    void save_as_keys(std::uint32_t tmsi, const AsKeys& keys);
+
     nf_config::RedisRouter redis_;
 };
 

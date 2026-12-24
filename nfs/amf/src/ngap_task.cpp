@@ -8,6 +8,7 @@
 #include "sbi_core/tls_config.hpp"
 #include "sbi_core/uuid.hpp"
 
+#include <boost/asio/steady_timer.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -29,6 +30,7 @@
 #include "amf_ue_id_index_store.hpp"
 #include "event_exposure.hpp"
 #include "gnb_association_registry.hpp"
+#include "handover_messages.hpp"
 #include "initial_context_setup.hpp"
 #include "li_location.hpp"
 #include "li_poi.hpp"
@@ -449,6 +451,9 @@ struct UeAuthState {
         Done,
     };
     Phase phase = Phase::AwaitingAuthenticationResponse;
+    // ADR-0882: the UE is at another association now, or never came to this one. Set on the queue,
+    // read by the association's receive loop.
+    std::shared_ptr<std::atomic<bool>> left = std::make_shared<std::atomic<bool>>(false);
 };
 
 // TS 33.501 Annex A.7's SUPI input for KAMF derivation is the bare identity digits, NOT the
@@ -1341,6 +1346,7 @@ void handle_service_request(const PeerEndpoints& peers,
                                                std::move(activation.sessions),
                                                auth_state.allowed_nssai);
     if (!ics_bytes.empty()) {
+        ue_security_contexts.start_as_keys(*tmsi, ctx->kamf, info->uplink_count);
         assoc.send(ics_bytes);
     } else {
         activated.clear();
@@ -1579,6 +1585,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                                      std::move(activation.sessions),
                                                      auth_state.allowed_nssai);
     if (!ics_bytes.empty()) {
+        ue_security_contexts.start_as_keys(new_tmsi, ctx->kamf, info->uplink_count);
         assoc.send(ics_bytes);
     } else {
         activated.clear();
@@ -1820,282 +1827,46 @@ void handle_ue_context_release_complete(const ngap_core::SctpSocket& assoc,
     auth_state.queue = std::move(queue);
 }
 
-// Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0090): real NGAP PathSwitchRequest
-// (TS 38.413 §8.4.4) -- the AMF-facing tail end of an Xn-based inter-gNB handover (TS 23.502
-// §4.9.1.2.2): after the source and target gNBs complete their own direct Xn handshake (entirely
-// outside AMF's own visibility -- this project has no gNB-to-gNB Xn simulation either way), the
-// TARGET gNB sends PathSwitchRequest to tell the AMF the UE has moved. Arrives on a BRAND NEW SCTP
-// association (from the target gNB), with NO prior UeAuthState for it -- see
-// amf_ue_id_index_store.hpp's own comment for why a real cross-association
-// amf_ue_ngap_id -> tmsi index was a genuine, previously-missing architectural prerequisite this
-// needed (every earlier NGAP procedure this project built runs on the SAME association a UE's
-// context already lives on).
-//
-// Real, disclosed scope narrowing: PDUSessionResourceToBeSwitchedDLList is structurally parsed
-// (real PDU session IDs, real mandatory-IE presence checks) but NOT acted on -- no SMF/UPF call
-// updates real GTP-U forwarding for the new gNB; that is task #101's own explicit, separate,
-// not-yet-built scope (SMF UpdateSMContext real N2SmInfo dispatch). The PDUSessionResourceSwitched
-// List sent back echoes each PDU session ID with an all-OPTIONAL-fields-empty
-// PathSwitchRequestAcknowledgeTransfer -- a real, spec-valid encoding (uL-NGU-UP-TNLInformation is
-// genuinely OPTIONAL per the ASN.1 module), not a fabricated tunnel endpoint.
-// UserLocationInformation/UESecurityCapabilities are checked for mandatory presence only, not
-// decoded -- same "mandatory but log-only" precedent Cause already set in
-// handle_ue_context_release_request above. AllowedNSSAI is the one the UE got at registration.
-//
-// Real vertical key derivation (TS 33.501 Annex A.9/A.10, aka_crypto::derive_kgnb/derive_nh) for
-// the mandatory SecurityContext IE -- see kdf.hpp's own header comment for this project's
-// disclosed real scope: since no InitialContextSetup/prior AS security context has ever been
-// established for any UE in this project, every call always derives chain position 0
-// (NCC=0, SYNC-input=freshly-derived KgNB), never a later position.
-//
-// Real, load-bearing side effect on success: re-points ue_ngap_registry's entry for this UE's
-// SUPI to the NEW association/RAN-UE-NGAP-ID -- without this, a later Namf_Communication
-// N1N2MessageTransfer (ADR-0038) would still try to deliver to the stale source-gNB association.
-// The stale source association itself is not force-closed (this project has no way to reach into
-// a different association's own thread) -- a real, disclosed simplification, not a new regression.
-//
-// If SourceAMF-UE-NGAP-ID doesn't match any persisted context, replies with a real ErrorIndication
-// (TS 38.413's generic, all-optional-fields error procedure, id-ErrorIndication) carrying
-// Cause=radioNetwork/unknown-local-UE-NGAP-ID (the real, precise cited value, not PathSwitchRequest
-// Failure -- that procedure's own PDUSessionResourceReleasedListPSFail IE is mandatory with a
-// SIZE(1..) real ASN.1 constraint this project has no real PDU session IDs to populate for a
-// wholly-unrecognized UE).
-void handle_path_switch_request(const PeerEndpoints& peers,
-                                ngap_core::SctpSocket& assoc,
-                                UeSecurityContextStore& ue_security_contexts,
-                                AmfUeIdIndexStore& amf_ue_id_index,
-                                NgapUeRegistry& ue_ngap_registry,
-                                const InitiatingMessage_t& msg) {
-    const auto& container = msg.value.choice.PathSwitchRequest.protocolIEs;
-
-    const auto* ran_ue_id_ie = ::ngap::find_ie(container, 85 /* id-RAN-UE-NGAP-ID */);
-    const auto* source_amf_ue_id_ie = ::ngap::find_ie(container, 100 /* id-SourceAMF-UE-NGAP-ID */);
-    const auto* dl_list_ie =
-        ::ngap::find_ie(container, 76 /* id-PDUSessionResourceToBeSwitchedDLList */);
-    const bool has_ul_info =
-        ::ngap::find_ie(container, 121 /* id-UserLocationInformation */) != nullptr;
-    const bool has_ue_sec_cap =
-        ::ngap::find_ie(container, 119 /* id-UESecurityCapabilities */) != nullptr;
-    if (ran_ue_id_ie == nullptr || source_amf_ue_id_ie == nullptr || dl_list_ie == nullptr ||
-        !has_ul_info || !has_ue_sec_cap) {
-        spdlog::warn("amf-ngap: PathSwitchRequest missing one or more mandatory IEs, ignoring");
-        return;
+// ADR-0882: a UE has come to this association from another gNB. What its old association knew of it
+// goes on here; after a restart of the AMF nothing did, and the stored context has to do.
+void take_over(const std::shared_ptr<UeAuthState>& state,
+               const ArrivedUe& ue,
+               std::uint8_t amf_region_id,
+               std::uint16_t amf_set_id,
+               std::uint8_t amf_pointer) {
+    const auto queue = state->queue;
+    const auto left = state->left;
+    if (const auto source = std::static_pointer_cast<UeAuthState>(queue->ue_state.lock());
+        source != nullptr && source != state && source->amf_ue_id == ue.amf_ue_id) {
+        *state = *source;
+        *source->left = true;
+    } else {
+        const auto& context = ue.context;
+        state->supi = context.supi;
+        state->ue_security_capability = context.ue_security_capability;
+        state->nas_algorithms = context.nas_algorithms;
+        state->allowed_nssai = context.allowed_nssai;
+        state->kamf = context.kamf;
+        state->knas_int =
+            aka_crypto::derive_knas_int(context.kamf, context.nas_algorithms.integrity);
+        state->knas_enc =
+            aka_crypto::derive_knas_enc(context.kamf, context.nas_algorithms.ciphering);
+        state->next_uplink_count = context.uplink_count;
+        GutiParts guti;
+        guti.mcc = kMcc;
+        guti.mnc = kMnc;
+        guti.amf_region_id = amf_region_id;
+        guti.amf_set_id = amf_set_id;
+        guti.amf_pointer = amf_pointer;
+        guti.five_g_tmsi = ue.tmsi;
+        state->guti = guti;
+        state->phase = UeAuthState::Phase::Done;
     }
-
-    auto* new_ran_ue_id = static_cast<RAN_UE_NGAP_ID_t*>(
-        ::ngap::decode_ie_value(&asn_DEF_RAN_UE_NGAP_ID, *ran_ue_id_ie));
-    auto* source_amf_ue_id = static_cast<AMF_UE_NGAP_ID_t*>(
-        ::ngap::decode_ie_value(&asn_DEF_AMF_UE_NGAP_ID, *source_amf_ue_id_ie));
-    auto* dl_list = static_cast<PDUSessionResourceToBeSwitchedDLList_t*>(
-        ::ngap::decode_ie_value(&asn_DEF_PDUSessionResourceToBeSwitchedDLList, *dl_list_ie));
-    if (new_ran_ue_id == nullptr || source_amf_ue_id == nullptr || dl_list == nullptr) {
-        spdlog::warn("amf-ngap: PathSwitchRequest's mandatory IEs failed to PER-decode, ignoring");
-        if (new_ran_ue_id != nullptr)
-            ASN_STRUCT_FREE(asn_DEF_RAN_UE_NGAP_ID, new_ran_ue_id);
-        if (source_amf_ue_id != nullptr)
-            ASN_STRUCT_FREE(asn_DEF_AMF_UE_NGAP_ID, source_amf_ue_id);
-        if (dl_list != nullptr)
-            ASN_STRUCT_FREE(asn_DEF_PDUSessionResourceToBeSwitchedDLList, dl_list);
-        return;
-    }
-
-    long source_amf_ue_id_value = 0;
-    asn_INTEGER2long(source_amf_ue_id, &source_amf_ue_id_value);
-    const unsigned long new_ran_ue_id_value = *new_ran_ue_id;
-
-    spdlog::info("amf-ngap: PathSwitchRequest for SourceAMF-UE-NGAP-ID={}, new RAN-UE-NGAP-ID={}, "
-                 "{} PDU session(s) to switch",
-                 source_amf_ue_id_value,
-                 new_ran_ue_id_value,
-                 dl_list->list.count);
-
-    const auto tmsi_opt = amf_ue_id_index.get(static_cast<unsigned long>(source_amf_ue_id_value));
-    std::optional<UeSecurityContext> ctx;
-    if (tmsi_opt.has_value()) {
-        ctx = ue_security_contexts.get(*tmsi_opt);
-    }
-    if (!ctx.has_value()) {
-        spdlog::warn(
-            "amf-ngap: PathSwitchRequest referenced an unrecognized SourceAMF-UE-NGAP-ID={} -- "
-            "no persisted UE security context, sending ErrorIndication",
-            source_amf_ue_id_value);
-
-        ErrorIndication_t err{};
-        ::ngap::add_ie(err.protocolIEs,
-                       ::ngap::make_ie(85 /* id-RAN-UE-NGAP-ID */,
-                                       Criticality_ignore,
-                                       &asn_DEF_RAN_UE_NGAP_ID,
-                                       new_ran_ue_id));
-        Cause_t cause{};
-        cause.present = Cause_PR_radioNetwork;
-        cause.choice.radioNetwork = CauseRadioNetwork_unknown_local_UE_NGAP_ID;
-        ::ngap::add_ie(
-            err.protocolIEs,
-            ::ngap::make_ie(15 /* id-Cause */, Criticality_ignore, &asn_DEF_Cause, &cause));
-
-        NGAP_PDU_t err_pdu{};
-        err_pdu.present = NGAP_PDU_PR_initiatingMessage;
-        err_pdu.choice.initiatingMessage =
-            static_cast<InitiatingMessage_t*>(std::calloc(1, sizeof(InitiatingMessage_t)));
-        err_pdu.choice.initiatingMessage->procedureCode = 9 /* id-ErrorIndication */;
-        err_pdu.choice.initiatingMessage->criticality = Criticality_ignore;
-        err_pdu.choice.initiatingMessage->value.present =
-            InitiatingMessage__value_PR_ErrorIndication;
-        err_pdu.choice.initiatingMessage->value.choice.ErrorIndication = err;
-
-        const auto err_bytes = ::ngap::encode_pdu(err_pdu);
-        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &err_pdu);
-        if (!err_bytes.empty()) {
-            assoc.send(err_bytes);
-            spdlog::info("amf-ngap: sent ErrorIndication ({} bytes) for unrecognized "
-                         "SourceAMF-UE-NGAP-ID={}",
-                         err_bytes.size(),
-                         source_amf_ue_id_value);
-        }
-
-        ASN_STRUCT_FREE(asn_DEF_RAN_UE_NGAP_ID, new_ran_ue_id);
-        ASN_STRUCT_FREE(asn_DEF_AMF_UE_NGAP_ID, source_amf_ue_id);
-        ASN_STRUCT_FREE(asn_DEF_PDUSessionResourceToBeSwitchedDLList, dl_list);
-        return;
-    }
-
-    const auto kgnb =
-        aka_crypto::derive_kgnb(ctx->kamf, ctx->uplink_count, aka_crypto::kAccessType3gpp);
-    const auto nh = aka_crypto::derive_nh(ctx->kamf, kgnb);
-
-    PathSwitchRequestAcknowledge_t ack{};
-    ::ngap::add_ie(ack.protocolIEs,
-                   ::ngap::make_ie(10 /* id-AMF-UE-NGAP-ID */,
-                                   Criticality_ignore,
-                                   &asn_DEF_AMF_UE_NGAP_ID,
-                                   source_amf_ue_id));
-    ::ngap::add_ie(ack.protocolIEs,
-                   ::ngap::make_ie(85 /* id-RAN-UE-NGAP-ID */,
-                                   Criticality_ignore,
-                                   &asn_DEF_RAN_UE_NGAP_ID,
-                                   new_ran_ue_id));
-
-    SecurityContext_t sec_ctx{};
-    sec_ctx.nextHopChainingCount = 0;
-    sec_ctx.nextHopNH.buf = static_cast<std::uint8_t*>(std::malloc(nh.size()));
-    std::memcpy(sec_ctx.nextHopNH.buf, nh.data(), nh.size());
-    sec_ctx.nextHopNH.size = nh.size();
-    sec_ctx.nextHopNH.bits_unused = 0;
-    ::ngap::add_ie(
-        ack.protocolIEs,
-        ::ngap::make_ie(
-            93 /* id-SecurityContext */, Criticality_reject, &asn_DEF_SecurityContext, &sec_ctx));
-    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_SecurityContext, &sec_ctx);
-
-    PDUSessionResourceSwitchedList_t switched_list{};
-    const PathSwitchRequestAcknowledgeTransfer_t empty_transfer{};
-    const auto empty_transfer_bytes =
-        ::ngap::encode_value(&asn_DEF_PathSwitchRequestAcknowledgeTransfer, &empty_transfer);
-    for (int i = 0; i < dl_list->list.count; ++i) {
-        auto* item = static_cast<PDUSessionResourceSwitchedItem_t*>(
-            std::calloc(1, sizeof(PDUSessionResourceSwitchedItem_t)));
-        item->pDUSessionID = dl_list->list.array[i]->pDUSessionID;
-        item->pathSwitchRequestAcknowledgeTransfer.buf =
-            static_cast<std::uint8_t*>(std::malloc(empty_transfer_bytes.size()));
-        std::memcpy(item->pathSwitchRequestAcknowledgeTransfer.buf,
-                    empty_transfer_bytes.data(),
-                    empty_transfer_bytes.size());
-        item->pathSwitchRequestAcknowledgeTransfer.size = empty_transfer_bytes.size();
-        ASN_SEQUENCE_ADD(&switched_list.list, item);
-    }
-    ::ngap::add_ie(ack.protocolIEs,
-                   ::ngap::make_ie(77 /* id-PDUSessionResourceSwitchedList */,
-                                   Criticality_ignore,
-                                   &asn_DEF_PDUSessionResourceSwitchedList,
-                                   &switched_list));
-    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PDUSessionResourceSwitchedList, &switched_list);
-
-    AllowedNSSAI_t allowed_nssai{};
-    set_allowed_nssai(allowed_nssai,
-                      ctx->allowed_nssai.empty() ? Nssai{peers.supported_slices.front()}
-                                                 : ctx->allowed_nssai);
-    ::ngap::add_ie(
-        ack.protocolIEs,
-        ::ngap::make_ie(
-            0 /* id-AllowedNSSAI */, Criticality_reject, &asn_DEF_AllowedNSSAI, &allowed_nssai));
-    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_AllowedNSSAI, &allowed_nssai);
-
-    NGAP_PDU_t pdu{};
-    pdu.present = NGAP_PDU_PR_successfulOutcome;
-    pdu.choice.successfulOutcome =
-        static_cast<SuccessfulOutcome_t*>(std::calloc(1, sizeof(SuccessfulOutcome_t)));
-    pdu.choice.successfulOutcome->procedureCode = 25 /* id-PathSwitchRequest */;
-    pdu.choice.successfulOutcome->criticality = Criticality_reject;
-    pdu.choice.successfulOutcome->value.present =
-        SuccessfulOutcome__value_PR_PathSwitchRequestAcknowledge;
-    pdu.choice.successfulOutcome->value.choice.PathSwitchRequestAcknowledge = ack;
-
-    const auto bytes = ::ngap::encode_pdu(pdu);
-    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
-    if (bytes.empty()) {
-        spdlog::error("amf-ngap: failed to PER-encode PathSwitchRequestAcknowledge");
-        ASN_STRUCT_FREE(asn_DEF_RAN_UE_NGAP_ID, new_ran_ue_id);
-        ASN_STRUCT_FREE(asn_DEF_AMF_UE_NGAP_ID, source_amf_ue_id);
-        ASN_STRUCT_FREE(asn_DEF_PDUSessionResourceToBeSwitchedDLList, dl_list);
-        return;
-    }
-    assoc.send(bytes);
-    spdlog::info("amf-ngap: sent PathSwitchRequestAcknowledge ({} bytes), AMF-UE-NGAP-ID={}, new "
-                 "RAN-UE-NGAP-ID={}, NCC=0",
-                 bytes.size(),
-                 source_amf_ue_id_value,
-                 new_ran_ue_id_value);
-
-    if (!ctx->supi.empty()) {
-        NgapUeRegistry::Entry entry;
-        entry.socket = &assoc;
-        entry.amf_ue_id = static_cast<std::uint32_t>(source_amf_ue_id_value);
-        entry.ran_ue_id = static_cast<std::uint32_t>(new_ran_ue_id_value);
-        entry.knas_int = aka_crypto::derive_knas_int(ctx->kamf, ctx->nas_algorithms.integrity);
-        entry.knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, ctx->nas_algorithms.ciphering);
-        entry.next_downlink_count = ctx->downlink_count;
-        entry.tmsi = *tmsi_opt;
-        ue_ngap_registry.register_ue(ctx->supi, entry);
-        spdlog::info(
-            "amf-ngap: re-pointed NGAP registry entry for SUPI {} to the new association after "
-            "PathSwitchRequest",
-            ctx->supi);
-
-        // LI IRI-POI hook, TS 33.128 6.2.2.2.4 (ADR-0440): "The UE mobility events resulting in
-        // generation of an AMFLocationUpdate xIRI include the N2 Path Switch Request (Xn based
-        // inter NG-RAN handover procedure described in TS 23.502 [4] clause 4.9.1.2)". Fired only
-        // on the success path (the switch was acknowledged); the location is the request's own
-        // mandatory UserLocationInformation, i.e. the target cell.
-        if (g_li_poi != nullptr) {
-            // ADR-0461: keep the POI's last-known location current for every UE.
-            if (const auto location = user_location_from_ies(container)) {
-                g_li_poi->note_location(ctx->supi, *location);
-            }
-        }
-        // ADR-0656: the TAI paging uses.
-        if (g_paging != nullptr) {
-            if (const auto tai = paging::nr_tai_from_ies(container)) {
-                g_paging->note_location(ctx->supi, *tai);
-            }
-        }
-        // ADR-0651: Namf_EventExposure LOCATION_REPORT, the target cell after the path switch.
-        if (g_event_notifier != nullptr) {
-            notify_ue_event(
-                UeEvent::Kind::LocationChanged, ctx->supi, user_location_from_ies(container));
-        }
-        if (g_li_poi != nullptr && g_li_poi->is_target(ctx->supi)) {
-            if (const auto location = user_location_from_ies(container)) {
-                g_li_poi->report_location_update(ctx->supi, *location);
-            } else {
-                spdlog::warn("amf-li-poi: PathSwitchRequest UserLocationInformation is an "
-                             "unmodelled branch -- AMFLocationUpdate not emitted");
-            }
-        }
-    }
-
-    ASN_STRUCT_FREE(asn_DEF_RAN_UE_NGAP_ID, new_ran_ue_id);
-    ASN_STRUCT_FREE(asn_DEF_AMF_UE_NGAP_ID, source_amf_ue_id);
-    ASN_STRUCT_FREE(asn_DEF_PDUSessionResourceToBeSwitchedDLList, dl_list);
+    state->queue = queue;
+    state->left = left;
+    state->amf_ue_id = static_cast<unsigned long>(ue.amf_ue_id);
+    state->ran_ue_id = ue.ran_ue_id;
+    state->tmsi = ue.tmsi;
 }
 
 // The initial registration of a UE that names itself with a SUCI, in its first message or, after a
@@ -2866,6 +2637,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     ctx.nas_algorithms = auth_state.nas_algorithms;
     ctx.allowed_nssai = auth_state.allowed_nssai;
     ue_security_contexts.put(tmsi, ctx);
+    ue_security_contexts.start_as_keys(tmsi, ctx.kamf, /*count=*/0);
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0090): real cross-association
     // index -- see amf_ue_id_index_store.hpp's own comment for why PathSwitchRequest (arriving on
@@ -4143,6 +3915,12 @@ UeMessageKey ue_message_key(const NGAP_PDU_t& pdu) {
             case InitiatingMessage__value_PR_UEContextReleaseRequest:
                 ie = ::ngap::find_ie(v.choice.UEContextReleaseRequest.protocolIEs, 85);
                 break;
+            case InitiatingMessage__value_PR_HandoverNotify:
+                ie = ::ngap::find_ie(v.choice.HandoverNotify.protocolIEs, 85);
+                break;
+            case InitiatingMessage__value_PR_PathSwitchRequest:
+                ie = ::ngap::find_ie(v.choice.PathSwitchRequest.protocolIEs, 85);
+                break;
             default:
                 return {};
         }
@@ -4209,6 +3987,13 @@ bool waits_for_its_session_only(const NGAP_PDU_t& pdu) {
                code == 28; // id-PDUSessionResourceSetup, Modify, Release
     }
     return false;
+}
+
+// ADR-0882: HANDOVER NOTIFY and PATH SWITCH REQUEST bring a UE to this association.
+bool arrival_of(const NGAP_PDU_t& pdu) {
+    return pdu.present == NGAP_PDU_PR_initiatingMessage &&
+           (pdu.choice.initiatingMessage->procedureCode == 11 /* id-HandoverNotification */ ||
+            pdu.choice.initiatingMessage->procedureCode == 25 /* id-PathSwitchRequest */);
 }
 
 // The RAN-UE-NGAP-ID at the source gNB, of HANDOVER REQUIRED and HANDOVER CANCEL.
@@ -4331,6 +4116,7 @@ void handle_association(const PeerEndpoints& peers,
     // UE's phase and dropped.
     // ADR-0877: a UE's state is used by its queue only.
     std::map<unsigned long, std::shared_ptr<UeAuthState>> ues;
+    std::size_t forget_left_at = 1024;
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0095): this association's own
     // real gNB identity, captured at NGSetupRequest -- registered into gnb_associations so a real
     // N2 handover elsewhere can route a HandoverRequest onto THIS association, unregistered when
@@ -4343,55 +4129,58 @@ void handle_association(const PeerEndpoints& peers,
         work.post_from_work(ue_queues.sessions().get_executor(), std::move(request));
     };
 
+    // ADR-0882.
+    HandoverServices handover{
+        .peers = peers,
+        .smf_client = smf_client,
+        .smf_oauth = smf_oauth,
+        .ue_contexts = ue_contexts,
+        .ue_ngap_registry = ue_ngap_registry,
+        .ue_security_contexts = ue_security_contexts,
+        .amf_ue_id_index = amf_ue_id_index,
+        .gnb_associations = gnb_associations,
+        .plmn = {},
+        .amf_region_id = amf_region_id,
+        .amf_set_id = amf_set_id,
+        .amf_pointer = amf_pointer,
+        .run_after =
+            [&ue_queues](std::chrono::milliseconds delay, std::function<void()> later) {
+                const auto timer = std::make_shared<boost::asio::steady_timer>(
+                    ue_queues.sessions().get_executor(), delay);
+                timer->async_wait([timer, later = std::move(later)](const auto& error) {
+                    if (error) {
+                        return;
+                    }
+                    try {
+                        later();
+                    } catch (const std::exception& e) {
+                        spdlog::warn("amf-ngap: delayed work failed: {}", e.what());
+                    }
+                });
+            },
+    };
+    encode_plmn_identity(kMcc, kMnc, handover.plmn.data());
+
     // One message, on the queue of its UE.
     const auto handle = [&](const NGAP_PDU_t* pdu,
                             const std::vector<std::uint8_t>& bytes,
-                            UeAuthState* ue_state) {
+                            const std::shared_ptr<UeAuthState>& ue_state) {
         if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
             pdu->choice.initiatingMessage->procedureCode == 12 /* id-HandoverPreparation */) {
-            // Real HandoverRequired -- runs on the SOURCE association's own thread. Real, cold
-            // lookup via amf_ue_id_index (same as PathSwitchRequest), NOT this association's
-            // own auth_state -- see handle_handover_required's own header comment for why.
-            handle_handover_required(assoc,
-                                     peers,
-                                     smf_client,
-                                     smf_oauth,
-                                     ue_contexts,
-                                     ue_security_contexts,
-                                     amf_ue_id_index,
-                                     gnb_associations,
-                                     amf_region_id,
-                                     amf_set_id,
-                                     amf_pointer,
-                                     *pdu->choice.initiatingMessage);
+            handle_handover_required(handover, assoc, this_gnb_id, *pdu->choice.initiatingMessage);
         } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                    pdu->choice.initiatingMessage->procedureCode == 10 /* id-HandoverCancel */) {
-            // ADR-0261: the source gNB abandoning a handover it already prepared. Runs on the
-            // SOURCE association's own thread, same cold-lookup discipline as
-            // handle_handover_required.
-            handle_handover_cancel(assoc,
-                                   peers,
-                                   smf_client,
-                                   smf_oauth,
-                                   ue_contexts,
-                                   ue_security_contexts,
-                                   amf_ue_id_index,
-                                   gnb_associations,
-                                   *pdu->choice.initiatingMessage);
-        } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
-                   pdu->choice.initiatingMessage->procedureCode ==
-                       11 /* id-HandoverNotification */) {
-            // Real HandoverNotify -- arrives on the TARGET association's own thread. See
-            // handle_handover_notify's own header comment.
-            handle_handover_notify(assoc,
-                                   peers,
-                                   smf_client,
-                                   smf_oauth,
-                                   ue_contexts,
-                                   ue_ngap_registry,
-                                   ue_security_contexts,
-                                   amf_ue_id_index,
-                                   *pdu->choice.initiatingMessage);
+            handle_handover_cancel(handover, assoc, *pdu->choice.initiatingMessage);
+        } else if (arrival_of(*pdu)) {
+            const auto& message = *pdu->choice.initiatingMessage;
+            const auto arrived = message.procedureCode == 25 /* id-PathSwitchRequest */
+                                     ? handle_path_switch_request(handover, assoc, message)
+                                     : handle_handover_notify(handover, assoc, message);
+            if (arrived.has_value()) {
+                take_over(ue_state, *arrived, amf_region_id, amf_set_id, amf_pointer);
+            } else {
+                *ue_state->left = true;
+            }
         } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                    pdu->choice.initiatingMessage->procedureCode == 15 /* id-InitialUEMessage */) {
             handle_initial_ue_message(peers,
@@ -4584,16 +4373,6 @@ void handle_association(const PeerEndpoints& peers,
                                                amf_ue_id_index,
                                                *ue_state,
                                                *pdu->choice.successfulOutcome);
-        } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
-                   pdu->choice.initiatingMessage->procedureCode == 25 /* id-PathSwitchRequest */) {
-            // Arrives on a brand new association (the target gNB), not this association's own
-            // auth_state -- see handle_path_switch_request's own header comment.
-            handle_path_switch_request(peers,
-                                       assoc,
-                                       ue_security_contexts,
-                                       amf_ue_id_index,
-                                       ue_ngap_registry,
-                                       *pdu->choice.initiatingMessage);
         } else {
             spdlog::warn("amf-ngap: received NGAP PDU (present={}) with no handler yet, ignoring",
                          static_cast<int>(pdu->present));
@@ -4625,7 +4404,7 @@ void handle_association(const PeerEndpoints& peers,
                 }
             }
             if (this_gnb_id.has_value()) {
-                gnb_associations.unregister_gnb(*this_gnb_id);
+                gnb_associations.unregister_gnb(*this_gnb_id, &assoc);
             }
             return;
         }
@@ -4662,17 +4441,23 @@ void handle_association(const PeerEndpoints& peers,
             const bool initial_ue =
                 pdu->present == NGAP_PDU_PR_initiatingMessage &&
                 pdu->choice.initiatingMessage->procedureCode == 15 /* id-InitialUEMessage */;
-            if (initial_ue) {
+            if (initial_ue || arrival_of(*pdu)) {
+                if (ues.size() >= forget_left_at) { // ADR-0882
+                    std::erase_if(ues, [](const auto& ue) { return ue.second->left->load(); });
+                    forget_left_at = std::max<std::size_t>(1024, 2 * ues.size());
+                }
                 if (!ues.contains(*ran_ue_id) && ues.size() >= kMaxUesPerAssociation) {
                     spdlog::error("amf-ngap: {} UE contexts on this association, the limit; "
-                                  "InitialUEMessage RAN-UE-NGAP-ID={} ignored",
+                                  "RAN-UE-NGAP-ID={} ignored",
                                   ues.size(),
                                   *ran_ue_id);
                     continue;
                 }
                 auto& known = ues[*ran_ue_id];
-                // The queue it has, here or on the connection it comes from (ADR-0877).
-                auto queue = known != nullptr ? known->queue : queue_of_known_ue(ue_queues, *pdu);
+                // The queue it has, on the connection it comes from (ADR-0877) or, for a first
+                // message, here.
+                auto queue = known != nullptr && initial_ue ? known->queue
+                                                            : queue_of_known_ue(ue_queues, *pdu);
                 known = std::make_shared<UeAuthState>();
                 known->ran_ue_id = *ran_ue_id;
                 known->queue = queue != nullptr ? std::move(queue) : ue_queues.make();
@@ -4711,17 +4496,13 @@ void handle_association(const PeerEndpoints& peers,
                 (pdu->present == NGAP_PDU_PR_unsuccessfulOutcome &&
                  pdu->choice.unsuccessfulOutcome->procedureCode ==
                      13 /* id-HandoverResourceAllocation */)) {
-                // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0096): a real
-                // HandoverRequestAcknowledge/HandoverFailure -- if handle_handover_required
-                // (running on a DIFFERENT association's thread, the source) is blocked awaiting a
-                // reply for THIS gNB, hand it over via the registry instead of a normal handler;
-                // otherwise this is an unexpected/unsolicited reply, logged and dropped.
-                const bool delivered =
-                    this_gnb_id.has_value() &&
-                    gnb_associations.deliver_reply_if_pending(*this_gnb_id, bytes);
-                if (!delivered) {
-                    spdlog::warn("amf-ngap: received a HandoverRequestAcknowledge/HandoverFailure "
-                                 "with no outstanding relay for this gNB, ignoring");
+                // ADR-0096: the answer a HANDOVER REQUIRED at the source gNB waits for.
+                const auto reply = parse_handover_reply(bytes);
+                if (!this_gnb_id.has_value() || !reply.has_value() ||
+                    !gnb_associations.deliver_reply_if_pending(
+                        *this_gnb_id, reply->amf_ue_id, bytes)) {
+                    spdlog::warn("amf-ngap: answer to a HandoverRequest that no one waits for, "
+                                 "ignoring");
                 }
                 continue;
             }
@@ -4748,8 +4529,9 @@ void handle_association(const PeerEndpoints& peers,
                 if (!session_message) {
                     queue->starting.wait_all();
                 }
-                handle(pdu.get(), bytes, ue_state.get());
-                if (ue_state != nullptr) {
+                handle(pdu.get(), bytes, ue_state);
+                if (ue_state != nullptr && !*ue_state->left) {
+                    queue->ue_state = ue_state;
                     ue_queues.remember(ue_state->amf_ue_id, ue_state->tmsi, queue);
                 }
             });

@@ -43,11 +43,13 @@
 #include "../../nfs/amf/src/paging.hpp"
 #include "../../nfs/amf/src/slice_admission.hpp"
 #include "../../nfs/amf/src/smf_selection.hpp"
+#include "../../nfs/smf/src/handover.hpp"
 #include "../../nfs/smf/src/nf_profile.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "location_path.hpp"
 #include "ngap_test_gnb.hpp"
 #include "oauth2_enforcement.hpp"
+#include "scripted_upf.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 #include "ue_nas_driver.hpp"
@@ -2097,4 +2099,244 @@ TEST(AmfSliceAdmission, AllowedRejectedAndConfiguredSlices) {
               (Slices{one, two}));
     EXPECT_FALSE(amf::slice_from_json({{"sst", 256}}).has_value());
     EXPECT_FALSE(amf::slice_from_json({{"sst", 1}, {"sd", "xyz"}}).has_value());
+}
+
+// --- ADR-0882 ---------------------------------------------------------------------------------
+
+namespace {
+
+// A UE with a PDU session at a source gNB, a target gNB beside it, and a UPF that writes down what
+// the SMF tells it.
+class ChangeOfGnb : public ::testing::Test {
+protected:
+    static constexpr std::uint32_t kUeRanId = 1;
+    static constexpr std::uint8_t kSession = 5;
+    static constexpr std::uint32_t kSourceDlTeid = 0x00001001;
+
+    void SetUp() override {
+        const auto path = std::filesystem::path(::testing::TempDir()) / "adr0882_amf.json";
+        std::ifstream in(CONFIG_DIR "/amf.json");
+        auto config = nlohmann::json::parse(in);
+        config["handover"]["source_release_milliseconds"] = 700;
+        std::ofstream(path) << config.dump();
+        nrf.emplace(NRF_PATH);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        nf_test::register_test_nf("00000000-0000-4000-8000-0000000066f0", "UPF");
+        udr.emplace(UDR_PATH);
+        udm.emplace(UDM_PATH);
+        ausf.emplace(AUSF_PATH);
+        pcf.emplace(PCF_PATH);
+        smf.emplace(SMF_PATH);
+        ::setenv("AMF_CONFIG_FILE", path.c_str(), 1);
+        amf.emplace(AMF_PATH);
+        ::unsetenv("AMF_CONFIG_FILE");
+        ASSERT_NO_FATAL_FAILURE(
+            wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+        ASSERT_NO_FATAL_FAILURE(wait_for_upf_sx_association());
+        ASSERT_TRUE(source.connect(kAmfNgapAddress, kAmfNgapPort));
+        ASSERT_TRUE(source.ng_setup(kSourceGnbId));
+        ASSERT_TRUE(target.connect(kAmfNgapAddress, kAmfNgapPort));
+        ASSERT_TRUE(target.ng_setup(kTargetGnbId));
+        ASSERT_NO_FATAL_FAILURE(register_ue(source, kUeRanId, ue));
+        ASSERT_NO_FATAL_FAILURE(establish_pdu_session(source, ue, kUeRanId, kSession, /*pti=*/1));
+        const auto before = upf.modifications().size();
+        source.send_raw(source.build_pdu_session_resource_setup_response(
+            ue.amf_ue_id,
+            kUeRanId,
+            kSession,
+            NgapTestGnb::encode_setup_response_transfer(kSourceDlTeid, {127, 0, 0, 21}, 1)));
+        ASSERT_TRUE(wait([&] { return upf.modifications().size() > before; }))
+            << "the source gNB's tunnel never reached the UPF";
+        seen = upf.modifications().size();
+    }
+
+    static bool wait(const std::function<bool()>& done,
+                     std::chrono::milliseconds limit = std::chrono::seconds(5)) {
+        const auto until = std::chrono::steady_clock::now() + limit;
+        while (!done()) {
+            if (std::chrono::steady_clock::now() > until) {
+                return false;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        return true;
+    }
+
+    // What the SMF has asked of the UPF since the last call.
+    std::vector<std::vector<std::uint8_t>> new_modifications() {
+        auto all = upf.modifications();
+        std::vector<std::vector<std::uint8_t>> out(all.begin() + static_cast<std::ptrdiff_t>(seen),
+                                                   all.end());
+        seen = all.size();
+        return out;
+    }
+
+    // HANDOVER REQUIRED to HANDOVER COMMAND. The target takes packets the source forwards.
+    std::vector<std::uint8_t> prepare(bool direct_path, bool refuse = false) {
+        std::thread answer([&] {
+            const auto request = target.receive_raw();
+            EXPECT_TRUE(NgapTestGnb::parse_handover_request(request, requested));
+            target.send_raw(
+                refuse ? target.build_handover_failure(requested.amf_ue_id)
+                       : target.build_handover_request_acknowledge(requested.amf_ue_id,
+                                                                   kTargetRanUeId,
+                                                                   requested.pdu_session_ids,
+                                                                   /*takes_forwarded=*/true));
+        });
+        source.send_raw(source.build_handover_required(
+            ue.amf_ue_id, kUeRanId, kTargetGnbId, kSession, direct_path));
+        auto reply = source.receive_raw();
+        answer.join();
+        return reply;
+    }
+
+    static nf_test::NgapTestGnb::Outcome outcome(const std::vector<std::uint8_t>& pdu) {
+        return NgapTestGnb::summarize(pdu).outcome;
+    }
+
+    // The UE is served by the association it is at now: the AMF answers its DEREGISTRATION REQUEST.
+    static void expect_served(NgapTestGnb& gnb, const RegisteredUe& ue, std::uint32_t ran_ue_id) {
+        gnb.send_raw(gnb.build_uplink_nas_transport(
+            ue.amf_ue_id,
+            ran_ue_id,
+            nf_test::build_deregistration_request(ue.keys, /*uplink_count=*/3, ue.guti_value)));
+        NgapTestGnb::DownlinkNas answer;
+        const auto pdu = gnb.receive_raw();
+        ASSERT_FALSE(pdu.empty()) << "the AMF does not know the UE at its new gNB";
+        ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(pdu, answer));
+        const auto plain =
+            nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/3, answer.nas_pdu);
+        ASSERT_TRUE(plain.has_value()) << "not at the UE's next downlink NAS COUNT";
+        EXPECT_EQ(plain->at(2), 0x46) << "not a DEREGISTRATION ACCEPT";
+    }
+
+    // TS 33.501 6.9.2.1.1, A.10: the UE's own calculation of the n-th fresh NH (NCC 2 is the
+    // first).
+    aka_crypto::NextHopKey next_hop(int ncc) const {
+        const auto kgnb = aka_crypto::derive_kgnb(ue.keys.kamf, 0, aka_crypto::kAccessType3gpp);
+        auto nh = aka_crypto::derive_nh(ue.keys.kamf, kgnb);
+        for (int i = 1; i < ncc; ++i) {
+            nh = aka_crypto::derive_nh(ue.keys.kamf, nh);
+        }
+        return nh;
+    }
+    void expect_keys(long ncc, const std::vector<std::uint8_t>& nh, int expected_ncc) const {
+        EXPECT_EQ(ncc, expected_ncc);
+        const auto expected = next_hop(expected_ncc);
+        EXPECT_EQ(nh, std::vector<std::uint8_t>(expected.begin(), expected.end()));
+    }
+
+    nf_test::ScriptedUpf upf;
+    std::optional<nf_test::SpawnedProcess> nrf, udr, udm, ausf, pcf, smf, amf;
+    NgapTestGnb source;
+    NgapTestGnb target;
+    RegisteredUe ue;
+    NgapTestGnb::HandoverRequestInfo requested;
+    std::size_t seen = 0;
+};
+
+const smf::handover::Tunnel kTargetTunnel{NgapTestGnb::kTargetDlTeid, NgapTestGnb::kTargetIpv4};
+const smf::handover::Tunnel kTargetForwarding{NgapTestGnb::kTargetForwardingTeid,
+                                              NgapTestGnb::kTargetIpv4};
+using Modifications = std::vector<std::vector<std::uint8_t>>;
+
+} // namespace
+
+TEST_F(ChangeOfGnb, OverN2TheDownlinkMovesWhenTheUeHasArrived) {
+    const auto command = prepare(/*direct_path=*/false);
+    ASSERT_EQ(outcome(command), NgapTestGnb::Outcome::Successful);
+    expect_keys(requested.ncc, requested.nh, 2);
+    // Prepared: the UPF got the forwarding tunnel and nothing else; the source is told its end.
+    EXPECT_EQ(new_modifications(),
+              Modifications{smf::handover::build_forwarding_ies(kTargetForwarding)});
+    EXPECT_EQ(NgapTestGnb::handover_command_forwarding_teid(command), nf_test::kForwardingTeid);
+
+    target.send_raw(target.build_handover_notify(ue.amf_ue_id, kTargetRanUeId));
+    const auto arrived = std::chrono::steady_clock::now();
+    ASSERT_TRUE(wait([&] { return upf.modifications().size() > seen; }));
+    EXPECT_EQ(new_modifications(),
+              Modifications{smf::handover::build_switch_ies(kTargetTunnel, true)});
+
+    // The source keeps the UE context for as long as the setting says.
+    const auto release = source.receive_raw();
+    EXPECT_GE(std::chrono::steady_clock::now() - arrived, std::chrono::milliseconds(600));
+    EXPECT_EQ(NgapTestGnb::summarize(release).procedure_code, NgapTestGnb::kProcUeContextRelease);
+    source.send_raw(source.build_ue_context_release_complete(ue.amf_ue_id, kUeRanId));
+    // The forwarding tunnel goes; the user plane at the target stays.
+    ASSERT_TRUE(wait([&] { return upf.modifications().size() > seen; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(new_modifications(), Modifications{smf::handover::build_forwarding_removal_ies()});
+    expect_served(target, ue, kTargetRanUeId);
+}
+
+TEST_F(ChangeOfGnb, OverN2WithADirectPathTheUpfForwardsNothing) {
+    const auto command = prepare(/*direct_path=*/true);
+    ASSERT_EQ(outcome(command), NgapTestGnb::Outcome::Successful);
+    EXPECT_EQ(new_modifications(), Modifications{});
+    EXPECT_EQ(NgapTestGnb::handover_command_forwarding_teid(command),
+              NgapTestGnb::kTargetForwardingTeid);
+}
+
+TEST_F(ChangeOfGnb, ACancelledHandoverLeavesTheUeWhereItIs) {
+    ASSERT_EQ(outcome(prepare(/*direct_path=*/false)), NgapTestGnb::Outcome::Successful);
+    new_modifications();
+    source.send_raw(source.build_handover_cancel(ue.amf_ue_id, kUeRanId));
+    const auto acknowledge = source.receive_raw();
+    EXPECT_EQ(NgapTestGnb::summarize(acknowledge).procedure_code, NgapTestGnb::kProcHandoverCancel);
+    EXPECT_EQ(NgapTestGnb::summarize(target.receive_raw()).procedure_code,
+              NgapTestGnb::kProcUeContextRelease)
+        << "the target keeps what it had reserved";
+    ASSERT_TRUE(wait([&] { return upf.modifications().size() > seen; }));
+    EXPECT_EQ(new_modifications(), Modifications{smf::handover::build_forwarding_removal_ies()});
+
+    // A HANDOVER NOTIFY after that changes nothing.
+    target.send_raw(target.build_handover_notify(ue.amf_ue_id, kTargetRanUeId));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_EQ(new_modifications(), Modifications{});
+    expect_served(source, ue, kUeRanId);
+}
+
+TEST_F(ChangeOfGnb, ARefusedHandoverLeavesTheUeWhereItIsAndTheNextOneWorks) {
+    ASSERT_EQ(outcome(prepare(/*direct_path=*/false, /*refuse=*/true)),
+              NgapTestGnb::Outcome::Unsuccessful);
+    EXPECT_EQ(new_modifications(), Modifications{});
+    ASSERT_EQ(outcome(prepare(/*direct_path=*/false)), NgapTestGnb::Outcome::Successful);
+    expect_keys(requested.ncc, requested.nh, 3); // a fresh pair for each attempt
+    expect_served(source, ue, kUeRanId);
+}
+
+TEST_F(ChangeOfGnb, OverXnThePathIsSwitchedAtTheUpf) {
+    constexpr std::uint32_t kFirstTeid = 0x2002;
+    constexpr std::uint32_t kSecondTeid = 0x3003;
+    const std::array<std::uint8_t, 4> gnb{127, 0, 0, 22};
+    target.send_raw(NgapTestGnb::build_path_switch_request(
+        ue.amf_ue_id, kTargetRanUeId, kSession, kFirstTeid, gnb));
+    auto acknowledge = NgapTestGnb::parse_path_switch_acknowledge(target.receive_raw());
+    ASSERT_TRUE(acknowledge.has_value());
+    EXPECT_EQ(acknowledge->ran_ue_id, kTargetRanUeId);
+    EXPECT_EQ(acknowledge->switched, std::vector<std::uint8_t>{kSession});
+    EXPECT_NE(acknowledge->ul_teid, 0u);
+    expect_keys(acknowledge->ncc, acknowledge->nh, 2);
+    EXPECT_EQ(new_modifications(),
+              Modifications{smf::handover::build_switch_ies({kFirstTeid, gnb}, true)});
+
+    // And back.
+    source.send_raw(NgapTestGnb::build_path_switch_request(
+        ue.amf_ue_id, kUeRanId + 1, kSession, kSecondTeid, {127, 0, 0, 21}));
+    acknowledge = NgapTestGnb::parse_path_switch_acknowledge(source.receive_raw());
+    ASSERT_TRUE(acknowledge.has_value());
+    expect_keys(acknowledge->ncc, acknowledge->nh, 3);
+    EXPECT_EQ(new_modifications(),
+              Modifications{smf::handover::build_switch_ies({kSecondTeid, {127, 0, 0, 21}}, true)});
+    expect_served(source, ue, kUeRanId + 1);
+}
+
+TEST_F(ChangeOfGnb, APathSwitchWithoutAnySessionFails) {
+    target.send_raw(NgapTestGnb::build_path_switch_request(
+        ue.amf_ue_id, kTargetRanUeId, /*pdu_session_id=*/9, 0x2002, {127, 0, 0, 22}));
+    const auto answer = target.receive_raw();
+    EXPECT_EQ(outcome(answer), NgapTestGnb::Outcome::Unsuccessful);
+    EXPECT_EQ(NgapTestGnb::summarize(answer).procedure_code, NgapTestGnb::kProcPathSwitchRequest);
+    EXPECT_EQ(new_modifications(), Modifications{});
+    expect_served(source, ue, kUeRanId);
 }

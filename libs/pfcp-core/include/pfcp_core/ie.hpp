@@ -55,6 +55,7 @@ enum class IeType : std::uint16_t {
     UsageReport = 80,
     UrrId = 81,
     DownlinkDataReport = 83, // Table 7.5.8.2-1 (grouped, in Session Report Request)
+    PfcpSmReqFlags = 49,     // 8.2.31 (ADR-0882)
     FSeid = 57,
     NodeId = 60,
     MeasurementMethod = 62,
@@ -76,6 +77,7 @@ enum class IeType : std::uint16_t {
     CreateQer = 7,   // Table 7.5.2.5-1
     UpdateQer = 14,  // Table 7.5.4.5-1
     RemovePdr = 15,  // Table 7.5.4.6-1
+    RemoveFar = 16,  // Table 7.5.4.7-1
     RemoveUrr = 17,  // Table 7.5.4.8-1
     RemoveQer = 18,  // Table 7.5.4.9-1
     GateStatus = 25, // §8.2.7

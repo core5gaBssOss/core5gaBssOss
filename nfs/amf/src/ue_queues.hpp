@@ -38,6 +38,9 @@ struct UeQueue {
     explicit UeQueue(boost::asio::thread_pool& pool) : strand(pool.get_executor()) {}
     boost::asio::strand<boost::asio::thread_pool::executor_type> strand;
     StartingSessions starting;
+    // ADR-0882: what the association with the UE knows of it. The association it goes to in a
+    // handover takes it from here. Used on the strand only.
+    std::weak_ptr<void> ue_state;
 };
 
 // For the whole AMF: a UE keeps its queue when it comes back on another NGAP connection or gNB, as

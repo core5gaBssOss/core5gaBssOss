@@ -29,6 +29,7 @@ namespace upf::uplink {
 using pfcp_core::gtpu::echo_response;
 using pfcp_core::gtpu::kEchoRequest;
 using pfcp_core::gtpu::kEchoResponse;
+using pfcp_core::gtpu::kEndMarker;
 using pfcp_core::gtpu::kGpdu;
 using pfcp_core::gtpu::Message;
 using pfcp_core::gtpu::Parse;

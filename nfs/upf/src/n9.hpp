@@ -41,6 +41,49 @@ private:
     std::unordered_map<std::uint32_t, std::uint32_t> session_by_tunnel_;
 };
 
+// ADR-0882, indirect data forwarding in a handover (TS 23.502 4.9.1.3.2 step 11): what the source
+// gNB sends to a tunnel of this UPF goes to the target gNB as it is, and is counted nowhere: it was
+// counted on its way to the source. Per session by its uplink TEID on N3. Thread-safe.
+class ForwardingTable {
+public:
+    struct Target {
+        std::uint32_t teid = 0;
+        std::array<std::uint8_t, 4> ipv4{};
+    };
+    void add(std::uint32_t session_teid,
+             std::uint16_t pdr_id,
+             std::uint32_t tunnel_teid,
+             const Target& target);
+    std::optional<Target> target_of(std::uint32_t tunnel_teid) const;
+    bool remove(std::uint32_t session_teid, std::uint16_t pdr_id); // false: no such PDR
+    void remove(std::uint32_t session_teid);
+
+private:
+    mutable std::mutex mutex_;
+    std::unordered_map<std::uint32_t, Target> target_by_tunnel_;
+    std::unordered_map<std::uint32_t, std::unordered_map<std::uint16_t, std::uint32_t>>
+        tunnel_by_pdr_;
+};
+
+// The PDRs of a Session Modification Request for that: Source Interface "Access", an F-TEID to
+// choose, and a FAR back to "Access" with an Outer Header Creation (TS 29.244 8.2.2 NOTE 2).
+struct ForwardingRequest {
+    std::uint16_t pdr_id = 0;
+    std::uint32_t far_id = 0;
+    ForwardingTable::Target target;
+};
+std::vector<ForwardingRequest>
+forwarding_requests_from(const std::vector<std::uint8_t>& modification_ies);
+
+// The value of an Update Forwarding Parameters IE that changes the tunnel. nullopt when it changes
+// anything else.
+struct NewTunnel {
+    std::uint32_t teid = 0;
+    std::array<std::uint8_t, 4> ipv4{};
+    bool send_end_marker = false; // PFCPSMReq-Flags SNDEM
+};
+std::optional<NewTunnel> new_tunnel_from(const std::vector<std::uint8_t>& update_parameters);
+
 // What a Session Establishment Request asks for on N9; empty for a session without it.
 struct Request {
     std::optional<Anchor> anchor;               // the uplink FAR has an Outer Header Creation

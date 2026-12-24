@@ -328,9 +328,10 @@ struct Datapath::Impl {
     }
     // ADR-0647: userspace N3 uplink, UDP 2152 on the advertised address to the TUN device.
     uplink::SessionTable uplink_sessions;
-    n9::Table n9_sessions;    // ADR-0878
-    n9::Table n4u_sessions;   // ADR-0881: tunnels to and from the SMF
-    RateLimiter session_ambr; // ADR-0846: both userspace paths
+    n9::Table n9_sessions;          // ADR-0878
+    n9::Table n4u_sessions;         // ADR-0881: tunnels to and from the SMF
+    n9::ForwardingTable forwarding; // ADR-0882
+    RateLimiter session_ambr;       // ADR-0846: both userspace paths
     // ADR-0654: TS 28.552 5.4.1.1-5.4.1.4 and 5.4.2.1-5.4.2.2, counted on these threads.
     meas::Counters measurements;
     int n3_rx_fd = -1;
@@ -359,6 +360,14 @@ struct Datapath::Impl {
             if (outcome == uplink::Outcome::UnknownTeid &&
                 (from_anchor(datagram, msg) || from_smf(datagram, msg))) {
                 continue; // ADR-0878, ADR-0881: N9 or N4-u, not N3
+            }
+            if (outcome == uplink::Outcome::UnknownTeid ||
+                (outcome == uplink::Outcome::NotGpdu && msg.type == uplink::kEndMarker)) {
+                if (const auto target = forwarding.target_of(msg.teid); target.has_value()) {
+                    static_cast<void>(send_gtpu(
+                        target->ipv4, pfcp_core::gtpu::with_teid(datagram, msg, target->teid)));
+                    continue; // ADR-0882
+                }
             }
             if (meas::counts_as_n3_data_pdu(outcome)) {
                 // TS 28.552 5.4.1.1/5.4.1.3: the GTP-U message, header to the end of the T-PDU.
@@ -584,6 +593,10 @@ struct Datapath::Impl {
             if ((pfds[1].revents & POLLIN) != 0) {
                 std::uint64_t count = 0;
                 static_cast<void>(read(wake_fd, &count, sizeof(count)));
+                // ADR-0882: from this thread, so behind the last packet from N6 on the old tunnel.
+                while (const auto old = downlink_rules.next_end_marker()) {
+                    static_cast<void>(send_gtpu(old->ipv4, pfcp_core::gtpu::end_marker(old->teid)));
+                }
                 downlink::Forward next;
                 while (!stop_downlink.load() &&
                        downlink_rules.next_released(released, next, now_ms())) {
@@ -1150,6 +1163,7 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     impl_->uplink_sessions.remove(teid); // ADR-0647
     impl_->n9_sessions.remove(teid);     // ADR-0878
     impl_->n4u_sessions.remove(teid);    // ADR-0881
+    impl_->forwarding.remove(teid);      // ADR-0882
     impl_->session_ambr.remove(teid);    // ADR-0846
     // ADR-0803: the meter reports the session URR's final usage in the configured mode -- the
     // whole session's usage, or the usage since the last Usage Report (TS 29.244 5.2.2.3.1).
@@ -1333,6 +1347,20 @@ bool Datapath::set_downlink_action(std::uint32_t teid,
     const bool known = impl_->downlink_rules.set_action(teid, far_id, action, notify);
     impl_->wake_downlink();
     return known;
+}
+
+bool Datapath::retarget_downlink(std::uint32_t teid,
+                                 std::uint32_t far_id,
+                                 std::uint32_t gnb_teid,
+                                 std::array<std::uint8_t, 4> gnb_ipv4,
+                                 bool end_marker) {
+    const bool known = impl_->downlink_rules.retarget(teid, far_id, gnb_teid, gnb_ipv4, end_marker);
+    impl_->wake_downlink();
+    return known;
+}
+
+n9::ForwardingTable& Datapath::forwarding() {
+    return impl_->forwarding;
 }
 
 void Datapath::set_downlink_buffering(const downlink::BufferLimits& limits,

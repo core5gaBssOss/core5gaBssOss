@@ -13,6 +13,7 @@ namespace pfcp_core::gtpu {
 inline constexpr std::uint16_t kPort = 2152;     // 4.4.2.3
 inline constexpr std::uint8_t kEchoRequest = 1;  // TS 29.281 Table 6.1-1
 inline constexpr std::uint8_t kEchoResponse = 2; // TS 29.281 Table 6.1-1
+inline constexpr std::uint8_t kEndMarker = 254;  // TS 29.281 Table 6.1-1
 inline constexpr std::uint8_t kGpdu = 255;       // TS 29.281 Table 6.1-1
 
 enum class Parse {
@@ -44,5 +45,13 @@ std::vector<std::uint8_t> echo_response(std::uint16_t sequence);
 
 // A G-PDU with the 8-octet header of 5.1 and no extension header.
 std::vector<std::uint8_t> g_pdu(std::uint32_t teid, std::span<const std::uint8_t> tpdu);
+
+// 7.3.2: the last message on the tunnel `teid`; no information element.
+std::vector<std::uint8_t> end_marker(std::uint32_t teid);
+
+// ADR-0882: the same message for another tunnel, as the forwarding of handover data needs it: the
+// octets after 8 + Length are cut off. `datagram` was parsed Ok.
+std::vector<std::uint8_t>
+with_teid(std::span<const std::uint8_t> datagram, const Message& msg, std::uint32_t teid);
 
 } // namespace pfcp_core::gtpu

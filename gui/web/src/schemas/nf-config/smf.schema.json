@@ -254,6 +254,25 @@
       "title": "IPv6: pool per data network, each PDU session gets a /64 of it (empty: IPv4 only)",
       "x-parsed-by": "nfs/smf/src/ue_ip_pool.cpp"
     },
+    "handover": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "indirect_forwarding": {
+          "type": "boolean",
+          "title": "The UPF forwards what still reaches the old base station, when the two have no path of their own"
+        },
+        "forwarding_release_milliseconds": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000,
+          "title": "How long that forwarding goes on after the phone has arrived"
+        }
+      },
+      "title": "A phone changes its base station",
+      "x-parsed-by": "nfs/smf/src/handover.cpp"
+    },
     "n4u": {
       "type": "object",
       "additionalProperties": false,

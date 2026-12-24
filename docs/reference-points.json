@@ -45,7 +45,8 @@
      "amf_region_id",
      "amf_set_id",
      "amf_pointer",
-     "supported_slices"
+     "supported_slices",
+     "handover"
     ]
    }
   },
@@ -97,7 +98,8 @@
      "upf_heartbeat_seconds",
      "require_upf",
      "state_name",
-     "n4u"
+     "n4u",
+     "handover"
     ],
     "upf": [
      "pfcp_bind_address",

@@ -298,6 +298,27 @@
     "title": "IPv6: pool per data network, each PDU session gets a /64 of it (empty: IPv4 only)"
    }
   },
+  "handover": {
+   "source": "nfs/smf/src/handover.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "indirect_forwarding": {
+      "type": "boolean",
+      "title": "The UPF forwards what still reaches the old base station, when the two have no path of their own"
+     },
+     "forwarding_release_milliseconds": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 60000,
+      "title": "How long that forwarding goes on after the phone has arrived"
+     }
+    },
+    "title": "A phone changes its base station"
+   }
+  },
   "n4u": {
    "source": "nfs/smf/src/n4u.cpp",
    "schema": {
@@ -528,6 +549,23 @@
      "configured",
      "nrf"
     ]
+   }
+  },
+  "handover": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "source_release_milliseconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60000,
+      "title": "How long the old base station keeps the phone's context after an N2 handover"
+     }
+    },
+    "title": "A phone changes its base station"
    }
   },
   "ngap_workers": {

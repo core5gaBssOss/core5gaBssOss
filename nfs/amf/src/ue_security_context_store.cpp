@@ -57,6 +57,10 @@ void UeSecurityContextStore::put(std::uint32_t tmsi, const UeSecurityContext& co
         r.hset(key, "nea", std::to_string(context.nas_algorithms.ciphering));
         r.hset(key, "nia", std::to_string(context.nas_algorithms.integrity));
         r.hset(key, "allowed_nssai", to_string(context.allowed_nssai));
+        if (context.as_keys.has_value()) {
+            r.hset(key, "as_nh", to_hex({context.as_keys->nh.begin(), context.as_keys->nh.end()}));
+            r.hset(key, "as_ncc", std::to_string(context.as_keys->ncc));
+        }
     });
 }
 
@@ -74,7 +78,9 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
                  "ue_sec_cap",
                  "nea",
                  "nia",
-                 "allowed_nssai"},
+                 "allowed_nssai",
+                 "as_nh",
+                 "as_ncc"},
                 std::back_inserter(values));
     });
     // sw::redis::Optional<T> is redis-plus-plus's own pre-C++17 Optional (`explicit operator
@@ -110,6 +116,15 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
     if (values[8]) {
         context.allowed_nssai =
             nssai_from_json(nlohmann::json::parse(*values[8], nullptr, /*allow_exceptions=*/false));
+    }
+    if (values[9] && values[10]) {
+        const auto nh = from_hex(*values[9]);
+        AsKeys keys;
+        if (nh.size() == keys.nh.size()) {
+            std::copy(nh.begin(), nh.end(), keys.nh.begin());
+            keys.ncc = static_cast<std::uint8_t>(std::stoul(*values[10]) & 0x07);
+            context.as_keys = keys;
+        }
     }
     return context;
 }
@@ -154,6 +169,36 @@ void UeSecurityContextStore::settle_downlink_count(std::uint32_t tmsi, std::uint
             r.hset(key, "downlink_count", std::to_string(next));
         }
     });
+}
+
+void UeSecurityContextStore::save_as_keys(std::uint32_t tmsi, const AsKeys& keys) {
+    const auto key = context_key(redis_, tmsi);
+    redis_.with_idempotent([&](auto& r) {
+        r.hset(key, "as_nh", to_hex({keys.nh.begin(), keys.nh.end()}));
+        r.hset(key, "as_ncc", std::to_string(keys.ncc));
+    });
+}
+
+void UeSecurityContextStore::start_as_keys(std::uint32_t tmsi,
+                                           const aka_crypto::Kamf& kamf,
+                                           std::uint32_t count) {
+    const auto kgnb = aka_crypto::derive_kgnb(kamf, count, aka_crypto::kAccessType3gpp);
+    save_as_keys(tmsi, {aka_crypto::derive_nh(kamf, kgnb), 1});
+}
+
+AsKeys UeSecurityContextStore::next_as_keys(std::uint32_t tmsi, const UeSecurityContext& context) {
+    AsKeys keys;
+    if (context.as_keys.has_value()) {
+        keys = *context.as_keys;
+    } else { // stored by an AMF before ADR-0882: the KgNB is not known, this is the likely one
+        const auto count = context.uplink_count == 0 ? 0 : context.uplink_count - 1;
+        const auto kgnb = aka_crypto::derive_kgnb(context.kamf, count, aka_crypto::kAccessType3gpp);
+        keys = {aka_crypto::derive_nh(context.kamf, kgnb), 1};
+    }
+    keys.nh = aka_crypto::derive_nh(context.kamf, keys.nh);
+    keys.ncc = static_cast<std::uint8_t>((keys.ncc + 1) & 0x07);
+    save_as_keys(tmsi, keys);
+    return keys;
 }
 
 void UeSecurityContextStore::remove(std::uint32_t tmsi) {

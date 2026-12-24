@@ -31,6 +31,8 @@ struct UeSecurityCapabilityBits {
     std::array<std::uint8_t, 2> nr_integrity{};
     std::array<std::uint8_t, 2> eutra_encryption{};
     std::array<std::uint8_t, 2> eutra_integrity{};
+
+    bool operator==(const UeSecurityCapabilityBits&) const = default;
 };
 // nullopt when the NAS value has fewer than the two mandatory octets. Octets 5-6 (E-UTRA) are
 // optional in NAS; absent, the E-UTRA bitmaps are all zero.

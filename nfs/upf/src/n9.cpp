@@ -41,6 +41,53 @@ void Table::remove(std::uint32_t session_teid) {
     sessions_.erase(it);
 }
 
+void ForwardingTable::add(std::uint32_t session_teid,
+                          std::uint16_t pdr_id,
+                          std::uint32_t tunnel_teid,
+                          const Target& target) {
+    const std::lock_guard lock(mutex_);
+    auto& tunnel = tunnel_by_pdr_[session_teid][pdr_id];
+    target_by_tunnel_.erase(tunnel);
+    tunnel = tunnel_teid;
+    target_by_tunnel_[tunnel_teid] = target;
+}
+
+std::optional<ForwardingTable::Target> ForwardingTable::target_of(std::uint32_t tunnel_teid) const {
+    const std::lock_guard lock(mutex_);
+    const auto it = target_by_tunnel_.find(tunnel_teid);
+    return it == target_by_tunnel_.end() ? std::nullopt : std::optional(it->second);
+}
+
+bool ForwardingTable::remove(std::uint32_t session_teid, std::uint16_t pdr_id) {
+    const std::lock_guard lock(mutex_);
+    const auto session = tunnel_by_pdr_.find(session_teid);
+    if (session == tunnel_by_pdr_.end()) {
+        return false;
+    }
+    const auto it = session->second.find(pdr_id);
+    if (it == session->second.end()) {
+        return false;
+    }
+    target_by_tunnel_.erase(it->second);
+    session->second.erase(it);
+    if (session->second.empty()) {
+        tunnel_by_pdr_.erase(session);
+    }
+    return true;
+}
+
+void ForwardingTable::remove(std::uint32_t session_teid) {
+    const std::lock_guard lock(mutex_);
+    const auto session = tunnel_by_pdr_.find(session_teid);
+    if (session == tunnel_by_pdr_.end()) {
+        return;
+    }
+    for (const auto& [pdr_id, tunnel] : session->second) {
+        target_by_tunnel_.erase(tunnel);
+    }
+    tunnel_by_pdr_.erase(session);
+}
+
 namespace {
 
 using pfcp_core::IeType;
@@ -97,6 +144,60 @@ std::optional<Anchor> smf_tunnel_from(const std::vector<std::uint8_t>& establish
         }
     }
     return std::nullopt;
+}
+
+std::optional<NewTunnel> new_tunnel_from(const std::vector<std::uint8_t>& update_parameters) {
+    const auto ies = pfcp_core::decode_ies(update_parameters);
+    if (!ies.has_value()) {
+        return std::nullopt;
+    }
+    std::optional<NewTunnel> out;
+    bool send_end_marker = false;
+    for (const auto& ie : *ies) {
+        if (ie.type == static_cast<std::uint16_t>(IeType::OuterHeaderCreation)) {
+            const auto header = pfcp_core::decode_outer_header_creation_gtpu_ipv4(ie.value);
+            if (!header.has_value()) {
+                return std::nullopt;
+            }
+            out = NewTunnel{header->teid, header->ipv4};
+        } else if (ie.type == static_cast<std::uint16_t>(IeType::PfcpSmReqFlags)) {
+            constexpr std::uint8_t kSndem = 0x02;
+            send_end_marker = !ie.value.empty() && (ie.value[0] & kSndem) != 0;
+        } else if (ie.type != static_cast<std::uint16_t>(IeType::DestinationInterface) ||
+                   pfcp_core::decode_interface_value(ie.value) !=
+                       pfcp_core::InterfaceValue::Access) {
+            return std::nullopt;
+        }
+    }
+    if (out.has_value()) {
+        out->send_end_marker = send_end_marker;
+    }
+    return out;
+}
+
+std::vector<ForwardingRequest>
+forwarding_requests_from(const std::vector<std::uint8_t>& modification_ies) {
+    std::vector<ForwardingRequest> out;
+    const auto ies = pfcp_core::decode_ies(modification_ies);
+    if (!ies.has_value()) {
+        return out;
+    }
+    const auto fars = forwarding_fars(*ies);
+    for (const auto* ie : sdf::find_all(*ies, IeType::CreatePdr)) {
+        const auto pdr = sdf::parse_create_pdr(ie->value);
+        if (!pdr.has_value() || !pdr->f_teid_choose || !pdr->flow_descriptions.empty() ||
+            pdr->source_interface != pfcp_core::InterfaceValue::Access) {
+            continue;
+        }
+        for (const auto& far : fars) {
+            if (far.id == pdr->far_id && far.outer_header.has_value() &&
+                far.destination == pfcp_core::InterfaceValue::Access) {
+                out.push_back(
+                    {pdr->pdr_id, far.id, {far.outer_header->teid, far.outer_header->ipv4}});
+            }
+        }
+    }
+    return out;
 }
 
 Request request_from(const std::vector<std::uint8_t>& establishment_ies,
