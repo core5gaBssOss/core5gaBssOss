@@ -306,6 +306,10 @@ Client::transfer(const ClientRequest& request, const std::optional<std::string>&
         to.url = group.api_roots[*slow] + match->rest;
         to.timeout = request.timeout;
         response = route(to, bearer);
+        if (!response && never_sent(response.error())) {
+            // It is gone now, but it had the request before (ADR-0889).
+            return tl::unexpected(std::string(curl_easy_strerror(CURLE_OPERATION_TIMEDOUT)));
+        }
     }
     return response;
 }

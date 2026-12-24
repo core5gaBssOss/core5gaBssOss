@@ -12,8 +12,8 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | Order | ID | Pri | Gap to close | Now | Closed when |
 |---|---|---|---|---|---|
 | 1 | NET-02 | P0 | Routable PFCP identity of the SMF | built, ADR-0859 | another vendor's PFCP peer works across hosts |
-| 2 | BSS-03 | P0 | Charging records survive a CHF crash while Doris is down | built, ADR-0861 | Doris and CHF stopped and restarted: nothing missing or double |
-| 3 | BSS-04 | P0 | SMS charging outcomes survive failures | built, ADR-0862 | a lost answer leaves no money held; duplicates are charged once |
+| 2 | BSS-03 | P0 | Charging records survive a CHF crash while Doris is down | closed 2026-12-25, ADR-0861, ADR-0889 | Doris and CHF stopped and restarted: nothing missing or double |
+| 3 | BSS-04 | P0 | SMS charging outcomes survive failures | closed 2026-12-25, ADR-0862 | a lost answer leaves no money held; duplicates are charged once |
 | 4 | BSS-02 | P0 | Bill what was used, with its currency | CLOSED 2026-12-23: ADR-0849, ADR-0853, ADR-0867 | reserve 5, use 1: ledger, CDR and invoice agree, also after a repeated release |
 | 5 | BSS-01 | P0 | Rate each customer from their own products | CLOSED 2026-12-23: ADR-0850 (off by default), ADR-0867 | two customers, same DNN, own prices; an old charge can be rated again as it was |
 | 6 | NET-01 | P0 | IPv4 both ways to a real network | works both ways on one host, octets equal (ADR-0866); the run on two hosts is open | ICMP, TCP and UDP both ways on two hosts, octets equal the usage reports |

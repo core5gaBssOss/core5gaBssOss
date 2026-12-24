@@ -17,6 +17,10 @@ journal on disk before that, so the wait gained nothing.
    `scripts/benchmark/free5gc`, and all runs, the first look included, are in `docs/results/free5gc-v4.3.0`.
 4. Our fork of the simulator got two fixes, for both systems: phones that hear a cell at the same time use it at the same
    time, and the gNB's table of phones has a lock. Without the lock the gNB crashed in about one of three runs.
+5. The SMF uses an `invocationSequenceNumber` again when the request with it never reached a CHF. Before, each usage report
+   given up during an outage left a hole in the numbers, and the CHF raised its alarm for a lost record that never was. If a
+   CHF may have had the request, the number stays used. The SBI client no longer says "could not connect" when an instance took
+   the request first and died later.
 
 **Result (2026-12-25, medians of three runs, 100 phones at once; times in ms).**
 
@@ -33,6 +37,8 @@ Memory of the programs after the registrations: ours 350 MiB, free5GC 243 and 19
 
 - free5GC's sessions and the speed of data (cases 2 to 4) wait for its kernel module on the test machine. `traffic.sh` is
   written and was not run. PERF-01 stays open until then.
+- **Data used above the granted volume is not billed.** While no CHF answers, the phones' traffic goes on. In the test below
+  they used 170.5 MB and paid for 160. The records show the full volume. This was so before; whether to bill it is open.
 - One machine, 100 phones, one slice. Nothing here says how either system does with 100,000.
 - A host that loses power can lose about the last second of CDRs, as ADR-0861 says. Before this change a CDR was in Doris when
   the charging answer left. `cdr_batch_size` 1 brings that back.
@@ -42,6 +48,12 @@ Memory of the programs after the registrations: ours 350 MiB, free5GC 243 and 19
 the change (2.0 s against 0.17 s for 20 CDRs). The 18 CDR tests pass. With phones: `billing`, `restarts`, `lifecycle` and
 `failover` (CHF killed, and stopped for 12 s) pass; the octets charged equal those of the UPF. The failover test now waits for
 its reports in the place of 6 s: with the change they come in step, and it counted just before the second ones.
+
+Gap BSS-03 of ADR-0860: `scripts/test/journal-in-containers.sh`, 16 phones with traffic, Doris killed, 80 usage reports charged
+without it, the CHF killed, both started again. The 128 records that only the journal had went to Doris. In the end 208 records,
+208 different ones, none missing in the numbering, octets equal to the UPF's, no money held, no alarm. The first run, before
+point 5, had 60 numbers missing. `ChargingSessions.ANumberThatNoChfGotIsUsedAgain` and
+`Alternatives.AnInstanceThatDiesLaterMayHaveHadTheRequest` pass.
 
 **Rejected alternatives.** Batches without a journal: a killed CHF would lose CDRs. More connections to Doris: it is not made for
 single rows, and each charging answer would still wait. Leaving the first look out of the results: it is what found this.

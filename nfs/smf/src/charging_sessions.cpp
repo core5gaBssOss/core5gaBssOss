@@ -149,6 +149,15 @@ std::int64_t ChargingSessions::next_invocation(const std::string& ref) {
     return invocation;
 }
 
+void ChargingSessions::never_arrived(const std::string& ref, std::int64_t invocation) {
+    const std::lock_guard lock(mutex_);
+    const auto it = sessions_.find(ref);
+    if (it != sessions_.end() && it->second.next_invocation == invocation + 1) {
+        it->second.next_invocation = invocation;
+        save(ref, it->second);
+    }
+}
+
 void ChargingSessions::set_upf(const std::string& ref, std::string upf_id) {
     const std::lock_guard lock(mutex_);
     auto& s = sessions_[ref];

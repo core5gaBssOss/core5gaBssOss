@@ -110,6 +110,25 @@ TEST(ChargingSessions, EachRatingGroupNamesTheUpfThatCountsItAlsoAfterARestart) 
     EXPECT_FALSE(sessions.upf("gone", 2).has_value());
 }
 
+// ADR-0889: the numbers of the requests that a CHF got have no hole, also after it was away.
+TEST(ChargingSessions, ANumberThatNoChfGotIsUsedAgain) {
+    MemoryMap saved;
+    {
+        smf::ChargingSessions sessions(&saved);
+        sessions.created("ref");
+        ASSERT_TRUE(sessions.accept("ref", 7, figure(1, 18000), true));
+        ASSERT_EQ(sessions.begin_update("ref", figure(1, 18000), false)->invocation, 2);
+        sessions.not_charged("ref", figure(1, 18000), false);
+        sessions.never_arrived("ref", 2);
+        sessions.never_arrived("gone", 2);
+    }
+    smf::ChargingSessions sessions(&saved);
+    EXPECT_EQ(sessions.next_invocation("ref"), 2);
+    EXPECT_EQ(sessions.next_invocation("ref"), 3);
+    sessions.never_arrived("ref", 2); // 3 is out already
+    EXPECT_EQ(sessions.next_invocation("ref"), 4);
+}
+
 // ADR-0803: usage that no request carried goes with the next one, once.
 TEST(ChargingSessions, AnUnchargedIntervalIsCarriedOnceToTheSessionsNextRequest) {
     MemoryMap saved;

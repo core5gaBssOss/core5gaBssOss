@@ -59,3 +59,9 @@ in the same run, and a CHF killed on Gy or CAP.
 are enough once they can be repeated. Reading the open reservations from the balance's database at start: the CHF
 would need another service's tables. Charging an SMS whose outcome is unknown: a customer could pay for an SMS that
 never arrived.
+
+**Update 2026-12-25: gap BSS-04 is closed.** `scripts/test/sms-charging-in-containers.sh`, with the real CHF, balance
+management, PostgreSQL, Valkey and Doris: 200 SMS from ten subscribers, 8 to 12 answers lost, the CHF and the balance management
+killed ten times by turns. Seven runs of seven: the 150 delivered SMS paid once each (7.50 EUR), the 50 others nothing, no money
+held, 200 Release records and none twice. The requests come from a script that repeats them as the SMSF does; the SMSF's own part
+is what `SmsCharging` tests. The two short moments named above under "Not done" remain; no run hit one of them.

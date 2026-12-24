@@ -2049,7 +2049,9 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     // ADR-0837: the last usage of a rating group whose last service data flow ended.
     bool rating_group_ended = false,
     // ADR-0806: the report's Duration Measurement, sent as UsedUnitContainer.time.
-    std::optional<std::uint32_t> used_time_s = std::nullopt) {
+    std::optional<std::uint32_t> used_time_s = std::nullopt,
+    // ADR-0889: set when a CHF may have got the request, whatever became of the answer.
+    bool* may_have_arrived = nullptr) {
     auto token = chf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
@@ -2122,7 +2124,13 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
                      "ChargingDataRef={}: {}",
                      charging_data_ref,
                      chf_resp.error());
+        if (may_have_arrived != nullptr && !sbi_core::http2::Client::never_sent(chf_resp.error())) {
+            *may_have_arrived = true;
+        }
         return std::nullopt;
+    }
+    if (may_have_arrived != nullptr) {
+        *may_have_arrived = true;
     }
     if (chf_resp->status != 200) {
         spdlog::warn("smf: CHF Nchf_ConvergedCharging_Update returned unexpected status {} for "
@@ -4913,6 +4921,7 @@ int main() {
         }
         const bool time_only = info.time_only_urrs.contains(report_urr);
         std::optional<ChargingDataUpdateResult> update_result;
+        bool may_have_arrived = update->repeated;
         for (int attempt = 0; attempt <= charging_update_retries; ++attempt) {
             if (attempt > 0) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(500) * (1 << (attempt - 1)));
@@ -4931,7 +4940,8 @@ int main() {
                                                  info.pdu_charging,
                                                  /*retransmission=*/update->repeated || attempt > 0,
                                                  /*rating_group_ended=*/false,
-                                                 update->seconds);
+                                                 update->seconds,
+                                                 &may_have_arrived);
             if (update_result.has_value()) {
                 break;
             }
@@ -4949,6 +4959,9 @@ int main() {
                           info.charging_data_ref,
                           charging_update_retries + 1);
             charging_sessions.not_charged(info.charging_data_ref, report, carries);
+            if (!may_have_arrived) {
+                charging_sessions.never_arrived(info.charging_data_ref, update->invocation);
+            }
             // ADR-0806: a URR with a volume grant is re-armed on volume as before; one that
             // measures duration on time too (one second on); a time-only URR on time only,
             // so it gets no volume threshold it never had.
@@ -5356,19 +5369,28 @@ int main() {
         if (!blocked_flows.contains(flow.cp_seid, flow.urr_id)) {
             return;
         }
-        const auto answer = perform_n40_charging_data_update(
-            chf_report_client,
-            chf_report_oauth,
-            chf_base_url,
-            smf_instance_id,
-            info->supi,
-            info->charging_data_ref,
-            charging_sessions.next_invocation(info->charging_data_ref),
-            info->urr_rating_groups.at(flow.urr_id),
-            /*local_sequence_number=*/0,
-            std::nullopt,
-            info->pdu_charging);
+        const auto invocation = charging_sessions.next_invocation(info->charging_data_ref);
+        bool may_have_arrived = false;
+        const auto answer =
+            perform_n40_charging_data_update(chf_report_client,
+                                             chf_report_oauth,
+                                             chf_base_url,
+                                             smf_instance_id,
+                                             info->supi,
+                                             info->charging_data_ref,
+                                             invocation,
+                                             info->urr_rating_groups.at(flow.urr_id),
+                                             /*local_sequence_number=*/0,
+                                             std::nullopt,
+                                             info->pdu_charging,
+                                             /*retransmission=*/false,
+                                             /*rating_group_ended=*/false,
+                                             /*used_time_s=*/std::nullopt,
+                                             &may_have_arrived);
         if (!answer.has_value()) {
+            if (!may_have_arrived) {
+                charging_sessions.never_arrived(info->charging_data_ref, invocation);
+            }
             return; // asked again at the next turn
         }
         const auto& granted = answer->granted_total_volume_octets;
