@@ -81,7 +81,10 @@ Three runs of each case, each from a fresh start and with empty stores. Median a
 - One machine, one after the other, nothing else running. CI is off the machine during a run.
 - The same simulator (our fork of UERANSIM at the pinned commit), the same number of phones, 5G-AKA, null-scheme SUCI,
   128-NEA2 and 128-NIA2, one slice, one data network, one PDR pair and one rate limit that is not reached.
-- Every program in a container on one Docker network. SBI over TLS with OAuth2 in both.
+- Every program in a container on one Docker network.
+- SBI security: ours always has TLS with client certificates and OAuth2. free5GC v4.3.0 cannot have both: with `https` and
+  `oauth: true` its NRF asks for client certificates, which its other programs do not send (found when setting it up, before
+  any measurement). So it is measured twice, as it comes (`http`, OAuth2) and with `https` without OAuth2.
 - Charging on in both: usage reports at the same volume.
 - Ours is a Release build; free5GC runs from its published images, tag v4.3.0, with their digests recorded.
 
@@ -89,7 +92,7 @@ Three runs of each case, each from a fresh start and with empty stores. Median a
 
 - free5GC's user plane is a kernel module (`gtp5g` 0.10.3), ours is a program that uses the kernel's sockets and TUN. This is a
   design difference and is what case 3 shows.
-- Our SBI needs client certificates (mTLS); free5GC's checks the server only.
+- free5GC's programs do not check the server's certificate; ours do.
 - free5GC keeps its state in MongoDB, ours in PostgreSQL and Valkey.
 - Our charging writes records to Doris, free5GC's writes CDR files.
 - The simulator has a speed limit of its own. If both systems reach the same figure in case 3, it is the simulator's, and is
