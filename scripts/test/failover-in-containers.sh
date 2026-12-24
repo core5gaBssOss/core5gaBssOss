@@ -77,8 +77,8 @@ while time.time() < end:
 }
 # shellcheck disable=SC2046 # one argument for each address
 load 24 "$ue_ip" $(up "$out/more.log")
-sleep 6
 updates() { count "$out/smf.log" 'Nchf_ConvergedCharging_Update succeeded'; }
+for _ in $(seq 60); do [ "$(updates)" -gt 20 ] && break; sleep 0.2; done
 before=$(updates)
 [ "$before" -gt 20 ] || fail "only $before usage reports before the fault"
 [ "$(count "$out/chf2.log" 'rating engine granted')" = 0 ] || fail "the second CHF was used before the fault"

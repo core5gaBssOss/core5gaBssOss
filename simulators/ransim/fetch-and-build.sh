@@ -11,7 +11,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENDOR_DIR="${SCRIPT_DIR}/vendor/UERANSIM"
 REPO_URL="https://github.com/core5gaBssOss/UERANSIM.git"
-PINNED_COMMIT="1f2b58877ddf942a9ea485c88327f9fa8f503894"  # v3.4.0 (29cfa89) + the patches above
+PINNED_COMMIT="2f342002dc5aa44fd7bfe69157c36c6d92e5fbe7"  # v3.4.0 (29cfa89) + the patches above
 UPSTREAM_BASE="29cfa8914d2db011ae7573fa09d06271928ccb95"  # aligungr/UERANSIM tag v3.4.0
 
 if [ -d "${VENDOR_DIR}" ]; then

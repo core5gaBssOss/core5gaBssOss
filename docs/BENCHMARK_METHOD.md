@@ -104,6 +104,17 @@ Three runs of each case, each from a fresh start and with empty stores. Median a
 - Ours also runs its BSF and its NSACF, and asks both for each session, as `make lab-up` does. free5GC has neither here. The
   usage analytics (NWDAF) are off at ours, free5GC v4.3.0 in this set-up has none.
 
+## Changed after the first look, on 2026-12-25
+
+The first rounds are published too (`first-look`). They showed two things, and all rounds were then done again:
+
+- **Ours needed 6.2 to 6.6 s for 100 sessions at once.** The CHF sent each charging record to Doris by itself and the session
+  waited for it, although the record was already in the journal on disk. Records now go in batches when there is a journal
+  (ADR-0889). This is a change of the product and its default setting, not of the test. No figure of free5GC's sessions was
+  known at that time.
+- **The simulator's gNB crashed in about one of three runs**, and sometimes lost a phone's first message: two threads used one
+  table without a lock. It is fixed in our fork, for both systems.
+
 ## Known asymmetries
 
 - free5GC's user plane is a kernel module (`gtp5g` 0.10.3), ours is a program that uses the kernel's sockets and TUN. This is a
