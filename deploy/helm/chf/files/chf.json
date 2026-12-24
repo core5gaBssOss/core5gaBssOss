@@ -18,6 +18,7 @@
   "sms_session_timeout_seconds": 3600,
   "idempotency_wait_poll_ms": 20,
   "idempotency_wait_max_ms": 2000,
+  "idempotency_claim_seconds": 10,
   "redis_url": "tcp://valkey:6379",
   "redis_mode": "single",
   "redis_pool_size": 8,

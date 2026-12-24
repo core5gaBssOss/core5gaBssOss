@@ -768,6 +768,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0877](decisions/ADR-0877-the-amf-handles-the-messages-of-each-ue-in-a-queue-of-its.md) The AMF handles the messages of each UE in a queue of its own
 - [0878](decisions/ADR-0878-n9-and-local-breakout-an-uplink-classifier-at-a-upf-near.md) N9 and local breakout: an uplink classifier at a UPF near the gNB (SLI-03)
 - [0879](decisions/ADR-0879-the-upf-enforces-the-bit-rates-of-each-service-data-flow.md) The UPF enforces the bit rates of each service data flow (QOS-01)
+- [0880](decisions/ADR-0880-a-charging-request-that-comes-again-is-never-done-twice.md) A charging request that comes again is never done twice
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

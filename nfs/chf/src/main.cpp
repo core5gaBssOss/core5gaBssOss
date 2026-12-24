@@ -158,6 +158,7 @@
 #include "one_time_event.hpp"
 #include "rating_decision_store.hpp"
 #include "rating_evidence.hpp"
+#include "repeated_requests.hpp"
 #include "spending_counters.hpp"
 #include "ss7_core/m3ua_dictionary.hpp"
 #include "stores.hpp"
@@ -231,17 +232,56 @@ std::optional<std::string> idempotency_key_of(const sbi_core::http2::Request& re
     return std::nullopt;
 }
 
-// Replay the answer the ORIGINAL request got. Clause 5.2.8's own words: "produce a proper response
-// based on the current state of the resource/session context considering the original request has
-// been processed."
-sbi_core::http2::Response replay_idempotent(const chf::IdempotentResponse& remembered) {
-    sbi_core::http2::Response resp;
-    resp.status = remembered.status;
-    if (!remembered.location.empty()) {
-        resp.headers.emplace("location", remembered.location);
+// ADR-0880, TS 29.500 5.2.8: claims the request's key. Returns what to answer when it is a repeat:
+// the first one's answer, or "ask again" while the first one is still being worked on. Otherwise
+// the request has to be done, and `claim` is held meanwhile.
+std::optional<sbi_core::http2::Response>
+answer_to_repeat(chf::RepeatedRequests& repeats,
+                 const sbi_core::http2::Request& req,
+                 std::unique_ptr<chf::RepeatedRequests::Claim>& claim) {
+    const auto key = idempotency_key_of(req).value_or("");
+    auto arrival = repeats.arrive(key);
+    if (arrival.claim) {
+        claim = std::move(arrival.claim);
+        return std::nullopt;
     }
+    if (!arrival.answer) {
+        spdlog::warn("chf: request {} came again while the first one is still being worked on",
+                     key);
+        auto resp = sbi_core::http2::problem_response(503,
+                                                      "Service Unavailable",
+                                                      "the same request is still being worked on",
+                                                      "NF_CONGESTION");
+        resp.headers.emplace("retry-after", "1");
+        return resp;
+    }
+    spdlog::info("chf: request {} came again, it gets the first one's answer ({})",
+                 key,
+                 arrival.answer->status);
+    sbi_core::http2::Response resp;
+    resp.status = arrival.answer->status;
+    if (!arrival.answer->location.empty()) {
+        resp.headers.emplace("location", arrival.answer->location);
+    }
+    if (!arrival.answer->content_type.empty()) {
+        resp.headers.emplace("content-type", arrival.answer->content_type);
+    }
+    resp.body = arrival.answer->body;
     return resp;
 }
+
+// Keeps the answer for a repeat of the request.
+void keep_answer(chf::RepeatedRequests::Claim& claim, const sbi_core::http2::Response& resp) {
+    const auto header = [&](const char* name) {
+        const auto it = resp.headers.find(name);
+        return it == resp.headers.end() ? std::string() : it->second;
+    };
+    claim.answered(chf::IdempotentResponse{.status = resp.status,
+                                           .location = header("location"),
+                                           .content_type = header("content-type"),
+                                           .body = resp.body});
+}
+
 // Real basePath confirmed directly from TS32291_Nchf_OfflineOnlyCharging.yaml's own `servers`
 // block (ADR-0055) -- P4.2.
 constexpr const char* kOfflineApiRoot = "/nchf-offlineonlycharging/v1";
@@ -571,14 +611,16 @@ int main() {
     // ADR-0848: the rating group of a single SMS, whose request carries none (one_time_event.hpp).
     const auto sms_rating_group =
         nf_config::require<std::int64_t>(config, "sms_rating_group", "CHF_SMS_RATING_GROUP");
-    chf::IdempotencyStore idempotency_store(
+    chf::RepeatedRequests repeated_requests(
         redis,
-        idempotency_key_ttl_seconds,
-        nf_config::require<int>(config, "idempotency_wait_poll_ms", "CHF_IDEMPOTENCY_WAIT_POLL_MS"),
-        nf_config::require<int>(config, "idempotency_wait_max_ms", "CHF_IDEMPOTENCY_WAIT_MAX_MS"));
-    spdlog::info("chf: TS 29.500 clause 5.2.8 duplicate-request detection {} (idempotency-key TTL "
-                 "{}s)",
-                 idempotency_store.enabled() ? "ENABLED" : "disabled",
+        {.remember = std::chrono::seconds(idempotency_key_ttl_seconds),
+         .poll = std::chrono::milliseconds(nf_config::require<int>(
+             config, "idempotency_wait_poll_ms", "CHF_IDEMPOTENCY_WAIT_POLL_MS")),
+         .wait = std::chrono::milliseconds(nf_config::require<int>(
+             config, "idempotency_wait_max_ms", "CHF_IDEMPOTENCY_WAIT_MAX_MS")),
+         .claim = std::chrono::seconds(config.value("idempotency_claim_seconds", 10))});
+    spdlog::info("chf: detection of repeated requests (TS 29.500 5.2.8) {}, answers are kept {} s",
+                 repeated_requests.enabled() ? "on" : "off",
                  idempotency_key_ttl_seconds);
     chf::OfflineChargingDataStore offline_charging_data_store(redis);
     chf::SpendingLimitSubscriptionStore spending_limit_store(redis);
@@ -1377,7 +1419,7 @@ int main() {
         std::string(kApiRoot) + "/chargingdata",
         [&li_poi,
          &charging_data_store,
-         &idempotency_store,
+         &repeated_requests,
          &create_counter,
          &catalog_client,
          &catalog_snapshot,
@@ -1395,26 +1437,9 @@ int main() {
             if (li_poi) {
                 li_poi->report_charging_data_request(req.body, /*offline=*/false);
             }
-            // TS 29.500 clause 5.2.8. The key is CLAIMED before any processing happens, so a
-            // retransmission that arrives while the original is still executing is still caught --
-            // a completion-only cache misses exactly that case, and it is the common one.
-            const auto idem_key = idempotency_key_of(req);
-            if (idem_key.has_value() &&
-                idempotency_store.claim(*idem_key) == chf::Claim::Duplicate) {
-                if (const auto seen = idempotency_store.await_response(*idem_key);
-                    seen.has_value()) {
-                    spdlog::info("chf: duplicate request detected (idempotency-key={}), replaying "
-                                 "the original {} response per TS 29.500 clause 5.2.8",
-                                 *idem_key,
-                                 seen->status);
-                    return replay_idempotent(*seen);
-                }
-                // The owner never published within the wait. Processing normally is the honest
-                // fallback: it is precisely the behaviour of a CHF without duplicate detection,
-                // which the clause permits, rather than a fabricated answer.
-                spdlog::warn("chf: duplicate idempotency-key={} but the original did not publish a "
-                             "response in time -- processing normally",
-                             *idem_key);
+            std::unique_ptr<chf::RepeatedRequests::Claim> claim;
+            if (auto repeat = answer_to_repeat(repeated_requests, req, claim)) {
+                return *std::move(repeat);
             }
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<
@@ -1576,16 +1601,7 @@ int main() {
             resp.headers.emplace("location", std::string(kApiRoot) + "/chargingdata/" + ref);
             json j = response;
             resp.body = j.dump();
-            // TS 29.500 clause 5.2.8: remember what this request answered, so a
-            // retransmission of it gets the same answer rather than being processed again.
-            if (idem_key.has_value()) {
-                std::string location;
-                if (const auto loc = resp.headers.find("location"); loc != resp.headers.end()) {
-                    location = loc->second;
-                }
-                idempotency_store.remember(*idem_key,
-                                           chf::IdempotentResponse{resp.status, location});
-            }
+            keep_answer(*claim, resp);
             return resp;
         });
 
@@ -1594,7 +1610,7 @@ int main() {
         std::string(kApiRoot) + "/chargingdata/{ChargingDataRef}/update",
         [&li_poi,
          &charging_data_store,
-         &idempotency_store,
+         &repeated_requests,
          &update_counter,
          &catalog_client,
          &catalog_snapshot,
@@ -1613,26 +1629,9 @@ int main() {
             if (li_poi) {
                 li_poi->report_charging_data_request(req.body, /*offline=*/false);
             }
-            // TS 29.500 clause 5.2.8. The key is CLAIMED before any processing happens, so a
-            // retransmission that arrives while the original is still executing is still caught --
-            // a completion-only cache misses exactly that case, and it is the common one.
-            const auto idem_key = idempotency_key_of(req);
-            if (idem_key.has_value() &&
-                idempotency_store.claim(*idem_key) == chf::Claim::Duplicate) {
-                if (const auto seen = idempotency_store.await_response(*idem_key);
-                    seen.has_value()) {
-                    spdlog::info("chf: duplicate request detected (idempotency-key={}), replaying "
-                                 "the original {} response per TS 29.500 clause 5.2.8",
-                                 *idem_key,
-                                 seen->status);
-                    return replay_idempotent(*seen);
-                }
-                // The owner never published within the wait. Processing normally is the honest
-                // fallback: it is precisely the behaviour of a CHF without duplicate detection,
-                // which the clause permits, rather than a fabricated answer.
-                spdlog::warn("chf: duplicate idempotency-key={} but the original did not publish a "
-                             "response in time -- processing normally",
-                             *idem_key);
+            std::unique_ptr<chf::RepeatedRequests::Claim> claim;
+            if (auto repeat = answer_to_repeat(repeated_requests, req, claim)) {
+                return *std::move(repeat);
             }
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<
@@ -1761,16 +1760,7 @@ int main() {
             resp.headers.emplace("content-type", "application/json");
             json j = response;
             resp.body = j.dump();
-            // TS 29.500 clause 5.2.8: remember what this request answered, so a
-            // retransmission of it gets the same answer rather than being processed again.
-            if (idem_key.has_value()) {
-                std::string location;
-                if (const auto loc = resp.headers.find("location"); loc != resp.headers.end()) {
-                    location = loc->second;
-                }
-                idempotency_store.remember(*idem_key,
-                                           chf::IdempotentResponse{resp.status, location});
-            }
+            keep_answer(*claim, resp);
             return resp;
         });
 
@@ -1779,7 +1769,7 @@ int main() {
         std::string(kApiRoot) + "/chargingdata/{ChargingDataRef}/release",
         [&li_poi,
          &charging_data_store,
-         &idempotency_store,
+         &repeated_requests,
          &release_counter,
          &balance_client,
          &cdr_writer,
@@ -1794,26 +1784,9 @@ int main() {
             if (li_poi) {
                 li_poi->report_charging_data_request(req.body, /*offline=*/false);
             }
-            // TS 29.500 clause 5.2.8. The key is CLAIMED before any processing happens, so a
-            // retransmission that arrives while the original is still executing is still caught --
-            // a completion-only cache misses exactly that case, and it is the common one.
-            const auto idem_key = idempotency_key_of(req);
-            if (idem_key.has_value() &&
-                idempotency_store.claim(*idem_key) == chf::Claim::Duplicate) {
-                if (const auto seen = idempotency_store.await_response(*idem_key);
-                    seen.has_value()) {
-                    spdlog::info("chf: duplicate request detected (idempotency-key={}), replaying "
-                                 "the original {} response per TS 29.500 clause 5.2.8",
-                                 *idem_key,
-                                 seen->status);
-                    return replay_idempotent(*seen);
-                }
-                // The owner never published within the wait. Processing normally is the honest
-                // fallback: it is precisely the behaviour of a CHF without duplicate detection,
-                // which the clause permits, rather than a fabricated answer.
-                spdlog::warn("chf: duplicate idempotency-key={} but the original did not publish a "
-                             "response in time -- processing normally",
-                             *idem_key);
+            std::unique_ptr<chf::RepeatedRequests::Claim> claim;
+            if (auto repeat = answer_to_repeat(repeated_requests, req, claim)) {
+                return *std::move(repeat);
             }
             // Real spec shape (requestBody required: true, schema ChargingDataRequest) -- parsed
             // for validation/mandatory-field-checking parity with Create.
@@ -1977,16 +1950,7 @@ int main() {
 
             sbi_core::http2::Response resp;
             resp.status = 204;
-            // TS 29.500 clause 5.2.8: remember what this request answered, so a
-            // retransmission of it gets the same answer rather than being processed again.
-            if (idem_key.has_value()) {
-                std::string location;
-                if (const auto loc = resp.headers.find("location"); loc != resp.headers.end()) {
-                    location = loc->second;
-                }
-                idempotency_store.remember(*idem_key,
-                                           chf::IdempotentResponse{resp.status, location});
-            }
+            keep_answer(*claim, resp);
             return resp;
         });
 

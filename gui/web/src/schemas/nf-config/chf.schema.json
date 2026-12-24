@@ -102,6 +102,9 @@
       "x-env-override": "CHF_IDEMPOTENCY_WAIT_MAX_MS",
       "x-cpp-type": "int"
     },
+    "idempotency_claim_seconds": {
+      "type": "integer"
+    },
     "redis_url": {
       "type": "string",
       "x-env-override": "CHF_REDIS_URL",

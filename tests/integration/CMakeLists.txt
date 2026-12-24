@@ -556,6 +556,14 @@ target_compile_definitions(sms_charging_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sms_charging_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0880: repeated charging requests, with a real Valkey.
+add_executable(chf_repeated_requests_tests test_chf_repeated_requests.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/repeated_requests.cpp)
+target_include_directories(chf_repeated_requests_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(chf_repeated_requests_tests PRIVATE
+    nf_config sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+gtest_discover_tests(chf_repeated_requests_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0849: the bill made from a data session's Release CDR, through the real nrf and chf.
 add_executable(release_cdr_amount_tests test_release_cdr_amount.cpp)
 target_link_libraries(release_cdr_amount_tests PRIVATE sbi_core cap_core tcap_core ss7_core tbcd_core

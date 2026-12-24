@@ -766,7 +766,8 @@
   "ADR-0876-orders-change-a-customer-product-suspend-resume-end.md",
   "ADR-0877-the-amf-handles-the-messages-of-each-ue-in-a-queue-of-its.md",
   "ADR-0878-n9-and-local-breakout-an-uplink-classifier-at-a-upf-near.md",
-  "ADR-0879-the-upf-enforces-the-bit-rates-of-each-service-data-flow.md"
+  "ADR-0879-the-upf-enforces-the-bit-rates-of-each-service-data-flow.md",
+  "ADR-0880-a-charging-request-that-comes-again-is-never-done-twice.md"
  ],
  "split_commit": "0530e4f"
 }
