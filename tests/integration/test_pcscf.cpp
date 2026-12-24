@@ -83,6 +83,11 @@ public:
         for (const auto port : ports) {
             EXPECT_TRUE(nf_test::wait_tcp_listening(port)) << port;
         }
+        if (qos) {
+            // The PCF needs a token for the BSF when the PDU session starts.
+            EXPECT_TRUE(nf_test::wait_registered("BSF", "nbsf-management"))
+                << "the BSF never registered";
+        }
     }
 
 private:
