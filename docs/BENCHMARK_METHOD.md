@@ -115,6 +115,12 @@ The first rounds are published too (`first-look`). They showed two things, and a
 - **The simulator's gNB crashed in about one of three runs**, and sometimes lost a phone's first message: two threads used one
   table without a lock. It is fixed in our fork, for both systems.
 
+## How cases 3 and 4 are run
+
+- UDP is offered at 300 Mbit/s for all phones together, in packets of 1300 bytes. TCP takes what it gets.
+- The CPU time is given twice: of the user plane's container, and of the whole machine. free5GC's user plane works in the
+  kernel, so its container shows almost nothing; the machine's figure has the simulator and iperf3 in it, at both.
+
 ## Known asymmetries
 
 - free5GC's user plane is a kernel module (`gtp5g` 0.10.3), ours is a program that uses the kernel's sockets and TUN. This is a

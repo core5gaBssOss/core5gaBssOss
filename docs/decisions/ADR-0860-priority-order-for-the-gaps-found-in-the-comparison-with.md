@@ -34,7 +34,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 21 | NWA-01 | P1 | N3IWF (untrusted access) | CLOSED 2026-12-24: ADR-0884 | another vendor's phone registers and has traffic |
 | 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | built 2026-12-24: ADR-0886, ADR-0887; the run over simulated Wi-Fi is open | the same through a trusted gateway |
 | 23 | OPS-03 | P2 | Failover between replicas | CLOSED 2026-12-24: ADR-0888, for the CHF | an instance killed under load, nothing charged twice |
-| 24 | PERF-01 | P2 | A benchmark against free5GC v4.3.0 | the old one used v3.4.4 | same load and machine, raw results published |
+| 24 | PERF-01 | P2 | A benchmark against free5GC v4.3.0 | registrations measured (ADR-0889); sessions and data at free5GC are missing | same load and machine, raw results published |
 | 25 | ADV-01 | P2 | NWDAF with real inputs | CLOSED 2026-12-24: ADR-0885 | real data changes a real decision |
 | 26 | ADV-02 | P2 | Paid voice and SMS end to end | built; only our own peers | another vendor's peers, media, ledger and bill agree |
 

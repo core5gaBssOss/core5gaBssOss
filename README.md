@@ -284,6 +284,7 @@ and a simulated phone or peer behind it, on one machine; its ADR says what is mi
 | Phones on Wi-Fi | through another vendor's N3IWF, tried with free5GC's | [ADR-0884](docs/decisions/ADR-0884-a-phone-registers-over-an-untrusted-network-through-another.md) |
 | Own Wi-Fi gateways | `n3iwf` for untrusted Wi-Fi, tried with free5GC's phone; `tngf` for trusted Wi-Fi, not tried with a phone yet; no rekeying yet | [ADR-0887](docs/decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md) |
 | A second CHF takes over | killed under load: nothing charged twice; Valkey and PostgreSQL are still single | [ADR-0888](docs/decisions/ADR-0888-a-second-instance-takes-over-and-nothing-is-charged-twice.md) |
+| Against free5GC v4.3.0 | 100 phones register at once in about 0.23 s, at free5GC in 0.60 to 0.66 s; ours needs more memory; sessions and data speed not compared yet | [ADR-0889](docs/decisions/ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md) |
 | IPv6 | one session carries IPv4 and IPv6, with one limit and one bill | [ADR-0881](docs/decisions/ADR-0881-ipv6-and-ipv4v6-sessions-the-smf-announces-the-prefix-the.md) |
 | Local breakout | traffic that a rule names leaves near the gNB, the rest over N9 | [ADR-0878](docs/decisions/ADR-0878-n9-and-local-breakout-an-uplink-classifier-at-a-upf-near.md) |
 | An application moves its traffic | request at the NEF, new path in the running session | [ADR-0883](docs/decisions/ADR-0883-an-application-moves-its-traffic-and-network-functions-talk.md) |

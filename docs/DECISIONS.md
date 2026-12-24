@@ -777,6 +777,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0886](decisions/ADR-0886-the-amf-serves-a-tngf-phones-on-trusted-wi-fi.md) The AMF serves a TNGF: phones on trusted Wi-Fi
 - [0887](decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md) Our own N3IWF and TNGF in C++
 - [0888](decisions/ADR-0888-a-second-instance-takes-over-and-nothing-is-charged-twice.md) A second instance takes over, and nothing is charged twice
+- [0889](decisions/ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md) Charging answers do not wait for Doris, and the core measured against free5GC v4.3.0
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

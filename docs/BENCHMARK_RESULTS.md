@@ -67,3 +67,50 @@ work (P11) would move it toward free5GC's design, and would cost some of this ma
   connections carrying ~10258 requests each, not a handshake per request.
 - **All-200 enforced.** One intermediate run recorded 12358 req/s of 401s after a token expired --
   a good-looking number measuring the rejection path. The guard refused it.
+
+# The whole core against free5GC v4.3.0, first part
+
+2026-12-25, gap PERF-01, [ADR-0889](decisions/ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md). The rules are in
+[`BENCHMARK_METHOD.md`](BENCHMARK_METHOD.md), every run is in [`results/free5gc-v4.3.0`](results/free5gc-v4.3.0), the scripts are
+in `scripts/benchmark/free5gc`.
+
+## 100 phones register at once
+
+Milliseconds. Three runs each; each figure is run 1 / 2 / 3.
+
+| | until the last one | per phone, median | per phone, 95 % |
+|---|---|---|---|
+| ours: TLS with client certificates, OAuth2 | 230 / 233 / 225 | 185 / 179 / 174 | 207 / 206 / 203 |
+| free5GC: `http`, OAuth2 (as it comes) | 722 / 582 / 655 | 528 / 499 / 572 | 595 / 558 / 639 |
+| free5GC: `https`, no OAuth2 | 621 / 603 / 596 | 447 / 431 / 420 | 491 / 479 / 460 |
+
+## The same, and each sets up an IPv4 session
+
+| | all registered | all sessions | per session, median | per session, 95 % |
+|---|---|---|---|---|
+| ours | 236 / 245 / 213 | 296 / 323 / 291 | 182 / 212 / 184 | 264 / 291 / 261 |
+| free5GC | not measured yet | not measured yet | | |
+
+Before ADR-0889 ours needed 6588 and 6445 ms for all sessions (`first-look`).
+
+## Memory, MiB
+
+| | programs at rest | after 100 registrations | databases after |
+|---|---|---|---|
+| ours | 307 / 246 / 251 | 419 / 350 / 347 | 3098 / 2455 / 2437 |
+| free5GC `http` | 270 / 111 / 161 | 376 / 211 / 243 | 178 / 90 / 128 |
+| free5GC `https` | 111 / 109 / 110 | 204 / 196 / 194 | 91 / 90 / 90 |
+
+Ours includes a BSF, an NSACF, the product catalogue and the balances, which free5GC does not have here, and its databases
+include Doris. The first run of a kind is higher where the programs' files were not in the disk cache yet. Docker counts a part
+of that cache.
+
+## Conditions
+
+Intel Core Ultra 9 275HX, 30 GiB, Linux 7.0.0-56. Release build of ours; free5GC's published images, digests in each run's
+`programs.txt`. No CI job on the machine, less than 2 % CPU before each run. No run of these rounds was invalid.
+
+## What this does not say
+
+free5GC's sessions and the speed of data are not measured yet: they need its kernel module. 100 phones are few, and all came
+from one simulated gNB.
