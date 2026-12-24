@@ -59,6 +59,7 @@ Parse parse(std::span<const std::uint8_t> d, Message& out) {
                 out.qfi = qfi;
             } else if ((d[offset + 1] >> 4) == 0) { // DL PDU SESSION INFORMATION, 5.5.2.1
                 out.dl_qfi = qfi;
+                out.rqi = (d[offset + 2] & 0x40) != 0; // Figure 5.5.2.1-1
             }
         } else if ((next & 0x80) != 0) {
             // Figure 5.2.1-2: bit 8 set means comprehension is required by the endpoint receiver
