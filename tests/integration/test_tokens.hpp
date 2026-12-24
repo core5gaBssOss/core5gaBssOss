@@ -82,22 +82,26 @@ send_token_request(const sbi_core::http2::ClientRequest& req) {
     return resp;
 }
 
-// ADR-0499: until an NF's own NFRegister lands the NRF refuses its token requests, so a UE driven
-// through an AMF that already listens on N2 can still fail at the first SBI call. True once an AMF
-// is registered: only then does the NRF issue a token for the AMF's service.
-inline bool wait_amf_registered() {
+// ADR-0499: until an NF's own NFRegister lands the NRF gives nobody a token for its services, so a
+// request that needs it fails although it already listens. True once the NRF issues a token for
+// `scope` of an `nf_type`.
+inline bool wait_registered(const std::string& nf_type, const std::string& scope) {
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
     req.url = std::string(kTestNrfBase) + "/oauth2/token";
     req.headers.emplace("content-type", "application/x-www-form-urlencoded");
     req.body = "grant_type=client_credentials&nfInstanceId=" + std::string(kTestAfInstanceId) +
-               "&scope=namf-comm&targetNfType=AMF";
+               "&scope=" + scope + "&targetNfType=" + nf_type;
     return wait_until_ready(
         [&] {
             const auto resp = send_token_request(req);
             return resp.has_value() && resp->status == 200;
         },
         std::chrono::seconds(15));
+}
+
+inline bool wait_amf_registered() {
+    return wait_registered("AMF", "namf-comm");
 }
 
 // Sends an AccessTokenReq form as another instance of the lab AF (for tests that tell consumers
