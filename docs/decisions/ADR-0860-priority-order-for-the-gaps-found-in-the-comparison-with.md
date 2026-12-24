@@ -30,7 +30,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 17 | IPV-01 | P1 | IPv6 and IPv4v6 traffic | CLOSED 2026-12-24: ADR-0881 | one session carries both |
 | 18 | MOB-01 | P1 | Handover with traffic | CLOSED 2026-12-24: ADR-0882 | N2 and Xn with measured loss and interruption |
 | 19 | SBI-01 | P1 | NRF notifications follow the subscription | CLOSED 2026-12-23: ADR-0868 | each subscriber gets only its events |
-| 20 | SBI-02 | P1 | SCP, BSF and NEF with real callers | the NFs exist | a real BSF lookup, and a path changed by the NEF |
+| 20 | SBI-02 | P1 | SCP, BSF and NEF with real callers | CLOSED 2026-12-24: ADR-0883 | a real BSF lookup, and a path changed by the NEF |
 | 21 | NWA-01 | P1 | N3IWF (untrusted access) | planned (ADR-0550) | another vendor's phone registers and has traffic |
 | 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | planned (ADR-0550) | the same through a trusted gateway |
 | 23 | OPS-03 | P2 | Failover between replicas | two NSSF replicas tried | an instance killed under load, nothing charged twice |

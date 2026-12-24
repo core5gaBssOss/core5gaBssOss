@@ -771,6 +771,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0880](decisions/ADR-0880-a-charging-request-that-comes-again-is-never-done-twice.md) A charging request that comes again is never done twice
 - [0881](decisions/ADR-0881-ipv6-and-ipv4v6-sessions-the-smf-announces-the-prefix-the.md) IPv6 and IPv4v6 sessions: the SMF announces the prefix, the UPF carries both
 - [0882](decisions/ADR-0882-handover-moves-the-traffic-over-n2-and-with-a-path-switch.md) Handover moves the traffic, over N2 and with a path switch (MOB-01)
+- [0883](decisions/ADR-0883-an-application-moves-its-traffic-and-network-functions-talk.md) An application moves its traffic, and network functions talk over the SCP
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

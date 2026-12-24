@@ -78,6 +78,11 @@ inline nlohmann::json load(const std::string& service_name, const std::string& c
     if (j.contains("tls_crl_path") && j.at("tls_crl_path").is_string()) {
         ::setenv("SBI_TLS_CRL_PATH", j.at("tls_crl_path").get<std::string>().c_str(), 0);
     }
+    // ADR-0883: the SCP that this NF sends its SBI requests through (TS 29.500 6.10); absent or
+    // empty: it sends them to their targets itself.
+    if (j.contains("scp_base_url") && j.at("scp_base_url").is_string()) {
+        ::setenv("SBI_SCP_API_ROOT", j.at("scp_base_url").get<std::string>().c_str(), 0);
+    }
     // ADR-0490: TS 29.500 5.2.2.2 -- every SBI request "should" carry a User-Agent starting with
     // the requester's TS 29.510 NFType. Set only for a service whose name IS an NFType (eir is the
     // NFType 5G_EIR); hello-nf, li-* and the BSS services are not NFs and send none rather than an

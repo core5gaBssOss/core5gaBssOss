@@ -523,3 +523,5 @@ Update 2026-12-24: ADR-0880 (repeated charging requests) goes into v0.4.0.
 Update 2026-12-24: ADR-0881 (IPv6 and IPv4v6 sessions, gap IPV-01) goes into v0.4.0.
 
 Update 2026-12-24: ADR-0882 (handover with traffic, gap MOB-01) goes into v0.4.0.
+
+Update 2026-12-24: ADR-0883 (traffic influence and the SCP, gap SBI-02) goes into v0.4.0.
