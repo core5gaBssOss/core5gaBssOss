@@ -1101,11 +1101,15 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
             qer = closed;
         }
         classifier->set_qer(teid, *qer);
-        spdlog::info("upf: SDF QER {} on TEID {:#x}: ul_gate={} dl_gate={}",
+        const auto mbr = qer->mbr.value_or(pfcp_core::Mbr{});
+        spdlog::info("upf: SDF QER {} on TEID {:#x}: ul_gate={} dl_gate={} mbr_ul_kbps={} "
+                     "mbr_dl_kbps={}",
                      qer->qer_id,
                      teid,
                      qer->gate->ul_closed ? "CLOSED" : "OPEN",
-                     qer->gate->dl_closed ? "CLOSED" : "OPEN");
+                     qer->gate->dl_closed ? "CLOSED" : "OPEN",
+                     mbr.ul_kbps,
+                     mbr.dl_kbps);
     }
     for (const auto* ie : upf::sdf::find_all(ies, pfcp_core::IeType::CreateUrr)) {
         const auto id = grouped_rule_id(*ie, pfcp_core::IeType::UrrId);
@@ -1865,13 +1869,17 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                     spdlog::warn("upf: failed to apply Update QER {} for TEID {:#x}", *id, *teid);
                     failed = true;
                 } else {
-                    spdlog::info("upf: applied Update QER {} for TEID {:#x}{}",
+                    spdlog::info("upf: applied Update QER {} for TEID {:#x}{}{}",
                                  *id,
                                  *teid,
                                  qer->gate.has_value()
                                      ? std::string(": ul_gate=") +
                                            (qer->gate->ul_closed ? "CLOSED" : "OPEN") +
                                            " dl_gate=" + (qer->gate->dl_closed ? "CLOSED" : "OPEN")
+                                     : std::string(),
+                                 qer->mbr.has_value()
+                                     ? " mbr_ul_kbps=" + std::to_string(qer->mbr->ul_kbps) +
+                                           " mbr_dl_kbps=" + std::to_string(qer->mbr->dl_kbps)
                                      : std::string());
                 }
             } else if (update_qer_ie == nullptr) {

@@ -484,3 +484,36 @@ TEST(UpfSdf, ARemovedVoiceFlowReportsItsSeconds) {
     EXPECT_LE(removed.durations[0].second, 97U) << "95 s of media, at most the 2 s IDT after";
     EXPECT_FALSE(c.final_duration(kTeid, 11).has_value()) << "gone with its URR";
 }
+
+// ADR-0879 (TS 23.501 5.7.1.8): each flow has the Maximum Bitrate of its own QER.
+TEST(UpfSdf, AFlowIsHeldToTheMaximumBitrateOfItsQerAlsoAfterAnUpdate) {
+    upf::sdf::Classifier c;
+    voice_session(c);
+    const auto with_mbr = [](std::uint64_t ul, std::uint64_t dl) {
+        std::vector<std::uint8_t> qer;
+        put(qer, IeType::QerId, pfcp_core::encode_qer_id(10));
+        put(qer, IeType::Mbr, pfcp_core::encode_mbr({ul, dl}));
+        return upf::sdf::parse_qer(qer).value();
+    };
+    // Octets of `kbps` offered in 1200-octet packets that pass in the ten seconds from `from_s`.
+    const auto passed_kbps = [&](bool uplink, std::uint64_t kbps, std::uint64_t from_s) {
+        std::uint64_t octets = 0;
+        const std::uint64_t packets = kbps * 125 * 10 / 1200;
+        for (std::uint64_t i = 0; i < packets; ++i) {
+            const auto now = from_s * 1000000000ULL + i * 10000000000ULL / packets;
+            octets += c.within_mbr(kTeid, 10, uplink, 1200, now) ? 1200 : 0;
+        }
+        return static_cast<double>(octets) / 1250.0;
+    };
+    EXPECT_NEAR(passed_kbps(true, 8000, 1), 8000, 10) << "the QER has no Maximum Bitrate";
+    ASSERT_TRUE(c.update_qer(kTeid, with_mbr(2000, 1000)));
+    EXPECT_NEAR(passed_kbps(true, 8000, 20), 2200, 30); // and the bucket of one second
+    EXPECT_NEAR(passed_kbps(false, 8000, 20), 1100, 30);
+    ASSERT_TRUE(c.update_qer(kTeid, with_mbr(500, 1000)));
+    EXPECT_NEAR(passed_kbps(true, 8000, 40), 550, 30);
+    const auto match = c.classify(kTeid, udp(kUe, 50000, kServer, 5004, 160), /*uplink=*/true);
+    ASSERT_TRUE(match.has_value());
+    EXPECT_EQ(match->qer_id, std::optional<std::uint32_t>(10));
+    c.remove(kTeid);
+    EXPECT_NEAR(passed_kbps(true, 8000, 60), 8000, 10) << "the limit outlived the session";
+}

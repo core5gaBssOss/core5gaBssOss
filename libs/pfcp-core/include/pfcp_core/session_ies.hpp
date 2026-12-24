@@ -314,6 +314,9 @@ struct Mbr {
 };
 std::vector<std::uint8_t> encode_mbr(const Mbr& v);
 std::optional<Mbr> decode_mbr(const std::vector<std::uint8_t>& value);
+// TS 29.244 8.2.9 GBR: the layout and unit of the MBR.
+std::vector<std::uint8_t> encode_gbr(const Mbr& v);
+std::optional<Mbr> decode_gbr(const std::vector<std::uint8_t>& value);
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #101, ADR-0092): real TS 29.244 §8.2.56 Outer
 // Header Creation -- the IE a downlink FAR's own Forwarding Parameters uses to instruct UPF to

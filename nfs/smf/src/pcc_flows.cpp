@@ -59,7 +59,8 @@ std::uint32_t kbps(std::uint64_t bps) {
 std::vector<std::uint8_t> create_pdr(const SdfFlow& flow,
                                      bool uplink,
                                      std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                                     bool with_urr) {
+                                     bool with_urr,
+                                     bool session_qer) {
     std::vector<std::uint8_t> pdi;
     put(pdi,
         pfcp_core::IeType::SourceInterface,
@@ -97,7 +98,7 @@ std::vector<std::uint8_t> create_pdr(const SdfFlow& flow,
         put(pdr, pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(flow.urr_id));
     }
     put(pdr, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));
-    if (flow.local && !flow.qos.gbr.has_value()) {
+    if (session_qer && !flow.qos.gbr.has_value()) {
         // The Session-AMBR is for all non-GBR flows together (TS 23.501 5.7.2.6).
         put(pdr, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(kSessionQerId));
     }
@@ -152,6 +153,52 @@ std::optional<std::uint64_t> bit_rate_bps(const std::string& rate) {
     }
     return static_cast<std::uint64_t>(bps);
 }
+
+namespace {
+
+// The 5QI, ARP and bit rates of `data`, the QosData of PCC rule `key`.
+tl::expected<void, std::string> apply_qos(SdfFlow& flow, const json& data, const std::string& key) {
+    sbi_gen::QosData qos;
+    try {
+        qos = data.get<sbi_gen::QosData>();
+    } catch (const json::exception& e) {
+        return tl::make_unexpected("QosData of " + key + " does not parse: " + e.what());
+    }
+    if (!qos.n5qi.has_value() || *qos.n5qi < 1 || *qos.n5qi > 255) {
+        return tl::make_unexpected("QosData of " + key + " has no usable 5qi");
+    }
+    flow.qos.five_qi = static_cast<long>(*qos.n5qi);
+    if (qos.arp.has_value()) {
+        flow.qos.arp_priority_level = static_cast<long>(qos.arp->priorityLevel);
+        flow.qos.arp_may_trigger_pre_emption =
+            qos.arp->preemptCap.value == sbi_gen::PreemptionCapability::MAY_PREEMPT;
+        flow.qos.arp_pre_emptable =
+            qos.arp->preemptVuln.value == sbi_gen::PreemptionVulnerability::PREEMPTABLE;
+    }
+    bool bad_rate = false;
+    const auto gbr_ul = optional_rate(qos.gbrUl, bad_rate);
+    const auto gbr_dl = optional_rate(qos.gbrDl, bad_rate);
+    flow.mbr_ul_bps = optional_rate(qos.maxbrUl, bad_rate);
+    flow.mbr_dl_bps = optional_rate(qos.maxbrDl, bad_rate);
+    if (bad_rate) {
+        return tl::make_unexpected("QosData of " + key +
+                                   " has a bit rate that is not a "
+                                   "TS 29.571 BitRate");
+    }
+    if (gbr_ul.has_value() || gbr_dl.has_value()) {
+        if (!gbr_ul.has_value() || !gbr_dl.has_value() || !flow.mbr_ul_bps.has_value() ||
+            !flow.mbr_dl_bps.has_value()) {
+            return tl::make_unexpected("QosData of " + key +
+                                       " is GBR but lacks one of "
+                                       "gbrUl, gbrDl, maxbrUl, maxbrDl");
+        }
+        flow.qos.gbr =
+            smf::n2::QosFlowSetup::Gbr{*flow.mbr_dl_bps, *flow.mbr_ul_bps, *gbr_dl, *gbr_ul};
+    }
+    return {};
+}
+
+} // namespace
 
 tl::expected<std::vector<SdfFlow>, std::string>
 sdf_flows_from(const sbi_gen::SmPolicyDecision& decision, std::uint8_t default_qfi) {
@@ -214,44 +261,11 @@ sdf_flows_from(const sbi_gen::SmPolicyDecision& decision, std::uint8_t default_q
             !qos_decs.contains(rule.refQosData->front())) {
             return tl::make_unexpected("PCC rule " + key + " needs exactly one known refQosData");
         }
-        sbi_gen::QosData qos;
-        try {
-            qos = qos_decs.at(rule.refQosData->front()).get<sbi_gen::QosData>();
-        } catch (const json::exception& e) {
-            return tl::make_unexpected("QosData of " + key + " does not parse: " + e.what());
+        flow.qos_id = rule.refQosData->front();
+        if (auto applied = apply_qos(flow, qos_decs.at(flow.qos_id), key); !applied) {
+            return tl::make_unexpected(applied.error());
         }
-        if (!qos.n5qi.has_value() || *qos.n5qi < 1 || *qos.n5qi > 255) {
-            return tl::make_unexpected("QosData of " + key + " has no usable 5qi");
-        }
-        flow.qos.five_qi = static_cast<long>(*qos.n5qi);
-        if (qos.arp.has_value()) {
-            flow.qos.arp_priority_level = static_cast<long>(qos.arp->priorityLevel);
-            flow.qos.arp_may_trigger_pre_emption =
-                qos.arp->preemptCap.value == sbi_gen::PreemptionCapability::MAY_PREEMPT;
-            flow.qos.arp_pre_emptable =
-                qos.arp->preemptVuln.value == sbi_gen::PreemptionVulnerability::PREEMPTABLE;
-        }
-        bool bad_rate = false;
-        const auto gbr_ul = optional_rate(qos.gbrUl, bad_rate);
-        const auto gbr_dl = optional_rate(qos.gbrDl, bad_rate);
-        flow.mbr_ul_bps = optional_rate(qos.maxbrUl, bad_rate);
-        flow.mbr_dl_bps = optional_rate(qos.maxbrDl, bad_rate);
-        if (bad_rate) {
-            return tl::make_unexpected("QosData of " + key +
-                                       " has a bit rate that is not a "
-                                       "TS 29.571 BitRate");
-        }
-        if (gbr_ul.has_value() || gbr_dl.has_value()) {
-            if (!gbr_ul.has_value() || !gbr_dl.has_value() || !flow.mbr_ul_bps.has_value() ||
-                !flow.mbr_dl_bps.has_value()) {
-                return tl::make_unexpected("QosData of " + key +
-                                           " is GBR but lacks one of "
-                                           "gbrUl, gbrDl, maxbrUl, maxbrDl");
-            }
-            flow.qos.gbr =
-                smf::n2::QosFlowSetup::Gbr{*flow.mbr_dl_bps, *flow.mbr_ul_bps, *gbr_dl, *gbr_ul};
-        }
-        std::uint8_t qfi = static_cast<std::uint8_t>(*qos.n5qi & 0x3F);
+        std::uint8_t qfi = static_cast<std::uint8_t>(flow.qos.five_qi & 0x3F);
         for (std::uint8_t candidate = 1; qfi == 0 || used_qfi.contains(qfi); ++candidate) {
             if (candidate > 63) {
                 return tl::make_unexpected(std::string("no free QFI"));
@@ -338,6 +352,62 @@ bool same_authorization(const SdfFlow& a, const SdfFlow& b) {
            a.rating_group == b.rating_group && a.online == b.online && a.dnais == b.dnais;
 }
 
+SdfFlow with_rates_of(SdfFlow installed, const SdfFlow& authorized) {
+    installed.qos.gbr = authorized.qos.gbr;
+    installed.mbr_ul_bps = authorized.mbr_ul_bps;
+    installed.mbr_dl_bps = authorized.mbr_dl_bps;
+    return installed;
+}
+
+bool only_rates_differ(const SdfFlow& a, const SdfFlow& b) {
+    return a.qos.gbr.has_value() == b.qos.gbr.has_value() &&
+           a.mbr_ul_bps.has_value() == b.mbr_ul_bps.has_value() &&
+           a.mbr_dl_bps.has_value() == b.mbr_dl_bps.has_value() && !same_authorization(a, b) &&
+           same_authorization(with_rates_of(a, b), b);
+}
+
+std::vector<SdfFlow> flows_with_new_qos(const std::vector<SdfFlow>& flows,
+                                        const sbi_gen::SmPolicyDecision& decision) {
+    std::vector<SdfFlow> out;
+    const json qos_decs = decision.qosDecs.value_or(json::object());
+    const json pcc_rules = decision.pccRules.value_or(json::object());
+    for (auto flow : flows) {
+        if (!qos_decs.contains(flow.qos_id) || pcc_rules.contains(flow.pcc_rule_id)) {
+            continue;
+        }
+        flow.qos.gbr.reset();
+        if (apply_qos(flow, qos_decs.at(flow.qos_id), flow.pcc_rule_id)) {
+            out.push_back(std::move(flow));
+        }
+    }
+    return out;
+}
+
+void append_bit_rates(std::vector<std::uint8_t>& qer, const SdfFlow& flow) {
+    if (flow.mbr_ul_bps.has_value() || flow.mbr_dl_bps.has_value()) {
+        put(qer,
+            pfcp_core::IeType::Mbr,
+            pfcp_core::encode_mbr(
+                {kbps(flow.mbr_ul_bps.value_or(0)), kbps(flow.mbr_dl_bps.value_or(0))}));
+    }
+    if (const auto& gbr = flow.qos.gbr; gbr.has_value()) {
+        put(qer,
+            pfcp_core::IeType::Gbr,
+            pfcp_core::encode_gbr({kbps(gbr->gfbr_ul_bps), kbps(gbr->gfbr_dl_bps)}));
+    }
+}
+
+std::vector<std::uint8_t> rate_update_ies(const std::vector<SdfFlow>& flows) {
+    std::vector<std::uint8_t> ies;
+    for (const auto& flow : flows) {
+        std::vector<std::uint8_t> qer;
+        put(qer, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));
+        append_bit_rates(qer, flow);
+        put(ies, pfcp_core::IeType::UpdateQer, qer);
+    }
+    return ies;
+}
+
 smf::nas5gsm::QosRule nas_qos_rule(const SdfFlow& flow, std::size_t index) {
     smf::nas5gsm::QosRule rule;
     rule.id = nas_qos_rule_id(index);
@@ -411,12 +481,13 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               const std::vector<SdfFlow>& flows,
                               std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
                               const std::map<std::int64_t, std::uint64_t>& granted_octets,
-                              const TimeGrants& time_grants) {
+                              const TimeGrants& time_grants,
+                              bool session_qer) {
     for (const auto& flow : flows) {
         const bool with_urr = granted(flow, granted_octets, time_grants);
         put(ies,
             pfcp_core::IeType::CreatePdr,
-            create_pdr(flow, /*uplink=*/true, ue_ipv4, with_urr));
+            create_pdr(flow, /*uplink=*/true, ue_ipv4, with_urr, session_qer));
 
         std::vector<std::uint8_t> qer;
         put(qer, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));
@@ -427,12 +498,7 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
         gate.ul_closed = flow.online && !with_urr;
         gate.dl_closed = gate.ul_closed;
         put(qer, pfcp_core::IeType::GateStatus, pfcp_core::encode_gate_status(gate));
-        if (flow.mbr_ul_bps.has_value() || flow.mbr_dl_bps.has_value()) {
-            pfcp_core::Mbr mbr{};
-            mbr.ul_kbps = kbps(flow.mbr_ul_bps.value_or(0));
-            mbr.dl_kbps = kbps(flow.mbr_dl_bps.value_or(0));
-            put(qer, pfcp_core::IeType::Mbr, pfcp_core::encode_mbr(mbr));
-        }
+        append_bit_rates(qer, flow);
         put(qer, pfcp_core::IeType::Qfi, pfcp_core::encode_qfi(flow.qos.qfi));
         put(ies, pfcp_core::IeType::CreateQer, qer);
 
@@ -460,8 +526,11 @@ void append_downlink_ies(std::vector<std::uint8_t>& ies,
     for (const auto& flow : flows) {
         put(ies,
             pfcp_core::IeType::CreatePdr,
-            create_pdr(
-                flow, /*uplink=*/false, ue_ipv4, granted(flow, granted_octets, time_grants)));
+            create_pdr(flow,
+                       /*uplink=*/false,
+                       ue_ipv4,
+                       granted(flow, granted_octets, time_grants),
+                       /*session_qer=*/true));
     }
 }
 
@@ -477,6 +546,7 @@ json to_json(const std::vector<SdfFlow>& flows) {
     json out = json::array();
     for (const auto& f : flows) {
         json j{{"pccRuleId", f.pcc_rule_id},
+               {"qosId", f.qos_id},
                {"precedence", f.precedence},
                {"flowDescriptions", f.flow_descriptions},
                {"direction", f.direction},
@@ -520,6 +590,7 @@ std::vector<SdfFlow> flows_from_json(const json& stored) {
     for (const auto& j : stored) {
         SdfFlow f;
         f.pcc_rule_id = j.value("pccRuleId", std::string{});
+        f.qos_id = j.value("qosId", std::string{});
         f.precedence = j.value("precedence", std::uint8_t{255});
         f.flow_descriptions = j.value("flowDescriptions", std::vector<std::string>{});
         f.direction = j.value("direction", std::uint8_t{3});

@@ -314,14 +314,20 @@ bool put_rate(std::vector<std::uint8_t>& out, std::uint8_t id, std::optional<std
     if (!kbps.has_value()) {
         return true;
     }
-    if (*kbps > 0xFFFF) {
-        return false;
+    // TS 24.501 9.11.4.12: the smallest of these units in which it fits, rounded up.
+    for (const auto& [unit, unit_kbps] : {std::pair{std::uint8_t{0x01}, 1U},             // 1 Kbps
+                                          std::pair{std::uint8_t{0x06}, 1000U},          // 1 Mbps
+                                          std::pair{std::uint8_t{0x09}, 64U * 1000U}}) { // 64 Mbps
+        const std::uint32_t value = *kbps / unit_kbps + (*kbps % unit_kbps != 0 ? 1 : 0);
+        if (value <= 0xFFFF) {
+            out.push_back(id);
+            out.push_back(3); // length of parameter contents
+            out.push_back(unit);
+            put16(out, static_cast<std::uint16_t>(value));
+            return true;
+        }
     }
-    out.push_back(id);
-    out.push_back(3);    // length of parameter contents
-    out.push_back(0x01); // unit: multiples of 1 Kbps
-    put16(out, static_cast<std::uint16_t>(*kbps));
-    return true;
+    return false;
 }
 
 } // namespace
@@ -369,8 +375,9 @@ std::optional<std::vector<std::uint8_t>> encode_qos_flow_description(const QosFl
         count = static_cast<std::uint8_t>(count + (rate.has_value() ? 1 : 0));
     }
     std::vector<std::uint8_t> out;
-    out.push_back(static_cast<std::uint8_t>(d.qfi & 0x3F));          // octet 4: spare | QFI
-    out.push_back(0b001 << 5);                                       // octet 5: create new, spare
+    out.push_back(static_cast<std::uint8_t>(d.qfi & 0x3F)); // octet 4: spare | QFI
+    // Octet 5: create new, or modify existing with all parameters replaced (E=1); spare.
+    out.push_back(static_cast<std::uint8_t>((d.modify ? 0b011 : 0b001) << 5));
     out.push_back(static_cast<std::uint8_t>(0x40 | (count & 0x3F))); // octet 6: spare | E=1 | n
     out.insert(out.end(), params.begin(), params.end());
     return out;

@@ -22,7 +22,8 @@
 // session URR), hand back the PDR's QER QFI for the downlink PDU Session Container, and say when
 // the PDR's QER has the gate of that direction closed (8.2.7 Gate Status: the packet is dropped
 // and not counted -- the SMF closes both gates of a flow charged online without granted units).
-// What it does not do (disclosed in ADR-0745): enforce an SDF QER's MBR, or any GBR; match IPv6
+// ADR-0879: it also has the token buckets of the SDF QERs' Maximum Bitrates.
+// What it does not do (disclosed in ADR-0745): reserve anything for a GBR; match IPv6
 // packets, ToS/traffic class, SPI or flow label; match non-first IP fragments by port.
 
 #include <array>
@@ -39,6 +40,7 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/sdf_filter.hpp"
 #include "pfcp_core/session_ies.hpp"
+#include "rate_limiter.hpp"
 #include "usage_meter.hpp"
 
 namespace upf::sdf {
@@ -94,9 +96,10 @@ struct QerInfo {
     std::uint32_t qer_id = 0;
     std::optional<std::uint8_t> qfi;
     std::optional<pfcp_core::GateStatus> gate; // 8.2.7
+    std::optional<pfcp_core::Mbr> mbr;         // 8.2.8, 0 is no limit
 };
-// Create QER (7.5.2.5) or Update QER (7.5.4.5): QER ID, QFI and Gate Status; std::nullopt without
-// a QER ID or with a Gate Status that does not decode.
+// Create QER (7.5.2.5) or Update QER (7.5.4.5): QER ID, QFI, Gate Status and Maximum Bitrate;
+// std::nullopt without a QER ID or with a Gate Status or Maximum Bitrate that does not decode.
 std::optional<QerInfo> parse_qer(const std::vector<std::uint8_t>& value);
 
 // ---- Packet side -------------------------------------------------------------------------------
@@ -131,6 +134,7 @@ struct Match {
     // ADR-0846: the PDR names a QER of its own, so the session QER's Maximum Bitrate (the
     // Session-AMBR) does not apply to the packet.
     bool own_qer = false;
+    std::optional<std::uint32_t> qer_id; // that QER, for within_mbr
     std::optional<std::uint32_t> far_id;
 };
 
@@ -161,6 +165,13 @@ public:
     // SDF QER.
     bool update_qer(std::uint32_t teid, const QerInfo& qer);
     bool has_qer(std::uint32_t teid, std::uint32_t qer_id) const;
+    // ADR-0879, TS 23.501 5.7.1.8: "The MBR is enforced in the UPF". False when a packet of the
+    // flow is over its QER's Maximum Bitrate. `now_ns` as RateLimiter::allow.
+    bool within_mbr(std::uint32_t teid,
+                    std::uint32_t qer_id,
+                    bool uplink,
+                    std::uint64_t octets,
+                    std::uint64_t now_ns);
     void add_urr(std::uint32_t teid, const UrrLimits& limits);
     // False when the session has no such SDF URR.
     bool update_urr(std::uint32_t teid, const UrrLimits& limits);
@@ -228,6 +239,7 @@ private:
     usage::ReportingMode mode_ = usage::ReportingMode::Cumulative;
     std::unordered_map<std::uint32_t, Session> sessions_;
     std::uint64_t (*clock_)() = &usage::now_ms;
+    RateLimiter flow_mbr_; // ADR-0879, by flow_key(TEID, QER ID)
 };
 
 // Applies a Session Modification Request's Remove PDR, Remove QER and Remove URR (7.5.4.6, 7.5.4.9,

@@ -290,6 +290,31 @@ TEST(PduSessionModification, N4IesAddOnlyTheDownlinkSdfPdrAndAUrrOnlyForAGranted
               nullptr);
 }
 
+// ADR-0879: TS 24.501 9.11.4.12 operation code 011 with all parameters (E=1), and the AN's list.
+TEST(PduSessionModification, NewBitRatesOfAGbrFlowReachTheUeAndTheAnThoseOfAnotherDoNot) {
+    auto flow = sdf_flow("call-1", 2);
+    flow.qos.gbr = smf::n2::QosFlowSetup::Gbr{100000000, 100000000, 256000, 256000};
+    const auto plan = smf::modification::plan_modification({flow}, {}, {flow}, 1, 5, {flow});
+    ASSERT_TRUE(plan.has_value()) << plan.error();
+    EXPECT_TRUE(plan->empty());
+    ASSERT_GT(plan->n1_command.size(), 10u);
+    EXPECT_EQ(plan->n1_command[4], 0x79) << "no QoS rule changes";
+    EXPECT_EQ(plan->n1_command[7], flow.qos.qfi);
+    EXPECT_EQ(plan->n1_command[8], 0b011 << 5);
+    EXPECT_EQ(plan->n1_command[9], 0x40 | 5); // 5QI and four rates
+    // 100 Mbit/s does not fit in units of 1 Kbps: 100 times 1 Mbps.
+    const std::vector<std::uint8_t> mfbr_ul{0x04, 0x03, 0x06, 0x00, 0x64};
+    EXPECT_NE(std::search(
+                  plan->n1_command.begin(), plan->n1_command.end(), mfbr_ul.begin(), mfbr_ul.end()),
+              plan->n1_command.end());
+    EXPECT_FALSE(plan->n2_transfer.empty());
+
+    flow.qos.gbr.reset();
+    const auto quiet = smf::modification::plan_modification({flow}, {}, {flow}, 1, 5, {flow});
+    ASSERT_TRUE(quiet.has_value());
+    EXPECT_TRUE(quiet->n1_command.empty() && quiet->n2_transfer.empty());
+}
+
 TEST(PduSessionModification, UeAnswersCompleteOrRejectWithCause) {
     const auto complete = smf::modification::decode_ue_answer({0x2E, 0x05, 0x00, 0xCC});
     ASSERT_TRUE(complete.has_value());

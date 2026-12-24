@@ -167,6 +167,12 @@ std::optional<QerInfo> parse_qer(const std::vector<std::uint8_t>& value) {
             return std::nullopt;
         }
     }
+    if (const auto* ie = find(*ies, pfcp_core::IeType::Mbr); ie != nullptr) {
+        out.mbr = pfcp_core::decode_mbr(ie->value);
+        if (!out.mbr.has_value()) {
+            return std::nullopt;
+        }
+    }
     return out;
 }
 
@@ -241,9 +247,29 @@ void Classifier::add_rule(std::uint32_t teid, Rule rule) {
     rules.insert(at, std::move(rule));
 }
 
+namespace {
+std::uint64_t flow_key(std::uint32_t teid, std::uint32_t qer_id) {
+    return (static_cast<std::uint64_t>(teid) << 32) | qer_id;
+}
+} // namespace
+
 void Classifier::set_qer(std::uint32_t teid, const QerInfo& qer) {
     std::lock_guard lock(mutex_);
     sessions_[teid].qers[qer.qer_id] = qer;
+    const auto mbr = qer.mbr.value_or(pfcp_core::Mbr{});
+    flow_mbr_.set(flow_key(teid, qer.qer_id), mbr.ul_kbps, mbr.dl_kbps);
+}
+
+bool Classifier::within_mbr(std::uint32_t teid,
+                            std::uint32_t qer_id,
+                            bool uplink,
+                            std::uint64_t octets,
+                            std::uint64_t now_ns) {
+    return flow_mbr_.allow(flow_key(teid, qer_id),
+                           uplink ? RateLimiter::Direction::Uplink
+                                  : RateLimiter::Direction::Downlink,
+                           octets,
+                           now_ns);
 }
 
 bool Classifier::update_qer(std::uint32_t teid, const QerInfo& qer) {
@@ -261,6 +287,10 @@ bool Classifier::update_qer(std::uint32_t teid, const QerInfo& qer) {
     }
     if (qer.gate.has_value()) {
         q->second.gate = qer.gate;
+    }
+    if (qer.mbr.has_value()) {
+        q->second.mbr = qer.mbr;
+        flow_mbr_.update(flow_key(teid, qer.qer_id), qer.mbr->ul_kbps, qer.mbr->dl_kbps);
     }
     return true;
 }
@@ -392,6 +422,7 @@ Classifier::classify(std::uint32_t teid, std::span<const std::uint8_t> packet, b
         if (rule.qer_id.has_value()) {
             if (const auto q = session.qers.find(*rule.qer_id); q != session.qers.end()) {
                 m.own_qer = !rule.session_qer_too;
+                m.qer_id = rule.qer_id;
                 m.qfi = q->second.qfi;
                 if (q->second.gate.has_value()) {
                     m.gate_closed = uplink ? q->second.gate->ul_closed : q->second.gate->dl_closed;
@@ -519,6 +550,7 @@ bool Classifier::remove_rule(std::uint32_t teid, std::uint16_t pdr_id) {
 bool Classifier::remove_qer(std::uint32_t teid, std::uint32_t qer_id) {
     std::lock_guard lock(mutex_);
     const auto s = sessions_.find(teid);
+    flow_mbr_.remove(flow_key(teid, qer_id));
     return s != sessions_.end() && s->second.qers.erase(qer_id) > 0;
 }
 
@@ -549,6 +581,9 @@ std::vector<std::pair<std::uint32_t, usage::Volumes>> Classifier::remove(std::ui
     for (const auto& [id, urr] : s->second.urrs) {
         const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
         out.emplace_back(id, urr.reporting.final_usage(v, mode_));
+    }
+    for (const auto& [id, qer] : s->second.qers) {
+        flow_mbr_.remove(flow_key(teid, id));
     }
     sessions_.erase(s);
     return out;

@@ -767,6 +767,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0876](decisions/ADR-0876-orders-change-a-customer-product-suspend-resume-end.md) Orders change a customer: product, suspend, resume, end
 - [0877](decisions/ADR-0877-the-amf-handles-the-messages-of-each-ue-in-a-queue-of-its.md) The AMF handles the messages of each UE in a queue of its own
 - [0878](decisions/ADR-0878-n9-and-local-breakout-an-uplink-classifier-at-a-upf-near.md) N9 and local breakout: an uplink classifier at a UPF near the gNB (SLI-03)
+- [0879](decisions/ADR-0879-the-upf-enforces-the-bit-rates-of-each-service-data-flow.md) The UPF enforces the bit rates of each service data flow (QOS-01)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

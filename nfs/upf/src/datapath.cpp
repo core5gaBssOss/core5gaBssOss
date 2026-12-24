@@ -386,9 +386,8 @@ struct Datapath::Impl {
             if (sdf_match.has_value() && sdf_match->gate_closed) {
                 continue;
             }
-            if (over_session_ambr(
-                    msg.teid, RateLimiter::Direction::Uplink, sdf_match, tpdu.size())) {
-                continue; // ADR-0846: over the UL Session-AMBR; dropped, not counted
+            if (over_bit_rate(msg.teid, RateLimiter::Direction::Uplink, sdf_match, tpdu.size())) {
+                continue; // over the flow's MBR or the UL Session-AMBR; dropped, not counted
             }
             const auto anchor = anchor_for(msg.teid, sdf_match);
             const ssize_t written = anchor.has_value()
@@ -483,22 +482,38 @@ struct Datapath::Impl {
         return true;
     }
 
-    // ADR-0846: whether the session QER's Maximum Bitrate drops this packet. A packet of a service
-    // data flow with a QER of its own (IMS voice media) is outside it (TS 23.501 5.7.2.6).
-    bool over_session_ambr(std::uint32_t teid,
-                           RateLimiter::Direction direction,
-                           const std::optional<sdf::Match>& sdf_match,
-                           std::uint64_t octets) {
+    // Whether a Maximum Bitrate drops this packet: that of its flow's QER (ADR-0879), or the
+    // session QER's (ADR-0846), which does not apply to a GBR flow, one with only a QER of its own
+    // (TS 23.501 5.7.2.6).
+    bool over_bit_rate(std::uint32_t teid,
+                       RateLimiter::Direction direction,
+                       const std::optional<sdf::Match>& sdf_match,
+                       std::uint64_t octets) {
+        if (over_flow_mbr(teid, direction, sdf_match, octets)) {
+            return true;
+        }
         if (sdf_match.has_value() && sdf_match->own_qer) {
             return false;
         }
-        const auto now = std::chrono::steady_clock::now().time_since_epoch();
-        return !session_ambr.allow(
-            teid,
-            direction,
-            octets,
-            static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()));
+        return !session_ambr.allow(teid, direction, octets, now_ns());
+    }
+
+    bool over_flow_mbr(std::uint32_t teid,
+                       RateLimiter::Direction direction,
+                       const std::optional<sdf::Match>& sdf_match,
+                       std::uint64_t octets) {
+        return sdf_match.has_value() && sdf_match->qer_id.has_value() &&
+               !sdf.within_mbr(teid,
+                               *sdf_match->qer_id,
+                               direction == RateLimiter::Direction::Uplink,
+                               octets,
+                               now_ns());
+    }
+
+    static std::uint64_t now_ns() {
+        return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                              std::chrono::steady_clock::now().time_since_epoch())
+                                              .count());
     }
 
     static std::uint64_t now_ms() {
@@ -583,9 +598,9 @@ struct Datapath::Impl {
             }
             return;
         }
-        if (over_session_ambr(
+        if (over_bit_rate(
                 fwd.session_teid, RateLimiter::Direction::Downlink, sdf_match, packet.size())) {
-            return; // ADR-0846: over the DL Session-AMBR; dropped, not counted
+            return; // over the flow's MBR or the DL Session-AMBR; dropped, not counted
         }
         if (sdf_match.has_value() && sdf_match->qfi.has_value() && *sdf_match->qfi != fwd.qfi) {
             fwd.gtpu = downlink::encapsulate(fwd.gnb_teid, *sdf_match->qfi, packet);
@@ -680,7 +695,9 @@ struct Datapath::Impl {
             sdf_match = impl->sdf.classify(
                 rec.teid, std::span<const std::uint8_t>(rec.data, rec.length), /*uplink=*/true);
         }
-        if (sdf_match.has_value() && sdf_match->gate_closed) {
+        // ADR-0879: the kernel checked the session's bit rate, the flow's is checked here.
+        if ((sdf_match.has_value() && sdf_match->gate_closed) ||
+            impl->over_flow_mbr(rec.teid, RateLimiter::Direction::Uplink, sdf_match, rec.length)) {
             impl->sdf.kernel_uplink_dropped(rec.teid, rec.length);
             return 0;
         }

@@ -337,3 +337,59 @@ TEST(SmfPccFlows, ANewPortIsAChangedAuthorizationAndTheSmfsOwnNumbersAreNot) {
     changed.flow_descriptions = {"permit out 17 from any 6004 to assigned"};
     EXPECT_FALSE(smf::pcc::same_authorization(flow, changed));
 }
+
+// ADR-0879: a non-GBR flow is part of the Session-AMBR (TS 23.501 5.7.2.6), a GBR flow is not.
+TEST(SmfPccFlows, OnlyTheRulesOfANonGbrFlowNameTheSessionQer) {
+    auto decision = voice_decision();
+    const auto qers_of = [&](bool session_qer) {
+        const auto flows = smf::pcc::sdf_flows_from(decision, 9).value();
+        std::vector<std::uint8_t> ies;
+        smf::pcc::append_establishment_ies(ies, flows, std::nullopt, {}, {}, session_qer);
+        std::vector<std::uint32_t> ids;
+        for (const auto& ie :
+             pfcp_core::decode_ies(ies_of(ies, pfcp_core::IeType::CreatePdr)[0]).value()) {
+            if (ie.type == static_cast<std::uint16_t>(pfcp_core::IeType::QerId)) {
+                ids.push_back(pfcp_core::decode_qer_id(ie.value).value());
+            }
+        }
+        return ids;
+    };
+    using Ids = std::vector<std::uint32_t>;
+    EXPECT_EQ(qers_of(true), Ids{smf::pcc::kFirstQerId});
+    decision.qosDecs = json::parse(
+        R"({"qos-voice": {"qosId": "qos-voice", "5qi": 8, "maxbrUl": "5 Mbps", "maxbrDl": "5 Mbps"}})");
+    EXPECT_EQ(qers_of(true), (Ids{smf::pcc::kFirstQerId, smf::pcc::kSessionQerId}));
+    EXPECT_EQ(qers_of(false), Ids{smf::pcc::kFirstQerId}) << "the session has no QER to name";
+}
+
+TEST(SmfPccFlows, OtherBitRatesAreAnUpdateOfTheFlowsQer) {
+    const auto flow = smf::pcc::sdf_flows_from(voice_decision(), 9).value().front();
+    // The PCF sends the QosData only (TS 29.512 4.2.6.1), here as an operator's action does.
+    const auto update = [](const char* qos) {
+        return json{{"qosDecs", {{"qos-voice", json::parse(qos)}}}}
+            .get<sbi_gen::SmPolicyDecision>();
+    };
+    const auto faster = smf::pcc::flows_with_new_qos({flow}, update(R"({"qosId": "qos-voice",
+        "5qi": 1, "gbrUl": "256 Kbps", "gbrDl": "256 Kbps", "maxbrUl": "1 Mbps", "maxbrDl": "2 Mbps",
+        "arp": {"priorityLevel": 2, "preemptCap": "MAY_PREEMPT", "preemptVuln": "NOT_PREEMPTABLE"}})"));
+    ASSERT_EQ(faster.size(), 1u);
+    EXPECT_TRUE(smf::pcc::only_rates_differ(flow, faster[0]));
+    EXPECT_FALSE(smf::pcc::only_rates_differ(flow, flow));
+    const auto ies = ies_of(smf::pcc::rate_update_ies(faster), pfcp_core::IeType::UpdateQer);
+    ASSERT_EQ(ies.size(), 1u);
+    const auto qer = pfcp_core::decode_ies(ies[0]).value();
+    EXPECT_EQ(find(qer, pfcp_core::IeType::GateStatus), nullptr) << "it could open a closed gate";
+    EXPECT_EQ(pfcp_core::decode_qer_id(*find(qer, pfcp_core::IeType::QerId)), flow.qer_id);
+    const auto mbr = pfcp_core::decode_mbr(*find(qer, pfcp_core::IeType::Mbr)).value();
+    EXPECT_EQ(mbr.ul_kbps, 1000u);
+    EXPECT_EQ(mbr.dl_kbps, 2000u);
+    const auto gbr = pfcp_core::decode_gbr(*find(qer, pfcp_core::IeType::Gbr)).value();
+    EXPECT_EQ(gbr.ul_kbps, 256u);
+    EXPECT_EQ(gbr.dl_kbps, 256u);
+    // Another 5QI, or no guarantee any more: another QoS flow.
+    const auto best_effort = smf::pcc::flows_with_new_qos(
+        {flow},
+        update(R"({"qosId": "qos-voice", "5qi": 9, "maxbrUl": "1 Mbps", "maxbrDl": "1 Mbps"})"));
+    ASSERT_EQ(best_effort.size(), 1u);
+    EXPECT_FALSE(smf::pcc::only_rates_differ(flow, best_effort[0]));
+}

@@ -1336,6 +1336,20 @@ send_n4_session_establishment(smf::PfcpPeer& pfcp_peer,
         cp_seid, up_f_seid->seid, allocated_teid, allocated_ipv4, std::move(tunnels)};
 }
 
+// The Session-AMBR as a QER's Maximum Bitrate; none when neither rate can be read.
+std::optional<pfcp_core::Mbr> mbr_from(const std::optional<std::string>& uplink,
+                                       const std::optional<std::string>& downlink) {
+    const auto ul = uplink.has_value() ? smf::ambr_to_kbps(*uplink) : std::nullopt;
+    const auto dl = downlink.has_value() ? smf::ambr_to_kbps(*downlink) : std::nullopt;
+    if (!ul.has_value() && !dl.has_value()) {
+        return std::nullopt;
+    }
+    pfcp_core::Mbr mbr{};
+    mbr.ul_kbps = ul.value_or(0);
+    mbr.dl_kbps = dl.value_or(0);
+    return mbr;
+}
+
 std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     smf::PfcpPeer& pfcp_peer,
     const std::string& upf_ip,
@@ -1499,7 +1513,13 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     }
 
     // ADR-0745: per SDF flow, the uplink PDR, its QER and its rating group's URR.
-    smf::pcc::append_establishment_ies(ies, sdf_flows, ue_ipv4, granted_by_rg, time_grants);
+    smf::pcc::append_establishment_ies(ies,
+                                       sdf_flows,
+                                       ue_ipv4,
+                                       granted_by_rg,
+                                       time_grants,
+                                       session_gate_closed.has_value() ||
+                                           mbr_from(ambr_uplink, ambr_downlink).has_value());
 
     return send_n4_session_establishment(pfcp_peer, upf_ip, pdu_session_id, ies, before_send);
 }
@@ -2064,20 +2084,6 @@ N4DeletionResult perform_n4_session_deletion(smf::PfcpPeer& pfcp_peer,
                            " octets"
                      : std::string{});
     return result;
-}
-
-// The Session-AMBR as a QER's Maximum Bitrate; none when neither rate can be read.
-std::optional<pfcp_core::Mbr> mbr_from(const std::optional<std::string>& uplink,
-                                       const std::optional<std::string>& downlink) {
-    const auto ul = uplink.has_value() ? smf::ambr_to_kbps(*uplink) : std::nullopt;
-    const auto dl = downlink.has_value() ? smf::ambr_to_kbps(*downlink) : std::nullopt;
-    if (!ul.has_value() && !dl.has_value()) {
-        return std::nullopt;
-    }
-    pfcp_core::Mbr mbr{};
-    mbr.ul_kbps = ul.value_or(0);
-    mbr.dl_kbps = dl.value_or(0);
-    return mbr;
 }
 
 // ADR-0878, TS 23.502 4.3.5.4 steps 3 and 4 during the establishment: the uplink classifier with
@@ -3571,6 +3577,62 @@ std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
     return unsynced;
 }
 
+// ADR-0879: the flows of the session for which `candidates` has other bit rates and nothing else
+// new. Those at a UPF get an Update QER there; `stored` and the SM context get the new rates.
+// Returns them; a flow whose UPF refuses keeps its old rates and is not among them.
+std::vector<smf::pcc::SdfFlow> apply_new_rates(ReleaseDeps& d,
+                                               const std::string& ref,
+                                               json& stored,
+                                               const std::vector<smf::pcc::SdfFlow>& candidates) {
+    std::vector<smf::pcc::SdfFlow> done;
+    for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
+        const bool at_upf = std::string_view(key) == "sdfFlows";
+        auto flows = stored_flows(stored, key);
+        bool any = false;
+        for (auto& flow : flows) {
+            const auto candidate =
+                std::find_if(candidates.begin(), candidates.end(), [&](const auto& c) {
+                    return c.pcc_rule_id == flow.pcc_rule_id &&
+                           smf::pcc::only_rates_differ(flow, c);
+                });
+            if (candidate == candidates.end()) {
+                continue;
+            }
+            const auto changed = smf::pcc::with_rates_of(flow, *candidate);
+            // ADR-0878: a flow is at the uplink classifier or at the anchor UPF.
+            const json& n4 =
+                stored.contains(kAnchorKey) && !flow.local ? stored.at(kAnchorKey) : stored;
+            if (at_upf && !send_n4_modification(d.pfcp_peer,
+                                                n4,
+                                                smf::pcc::rate_update_ies({changed}),
+                                                "Session Modification (a flow's bit rates)")) {
+                spdlog::warn("smf: the UPF did not take the new bit rates of PCC rule {} of "
+                             "smContextRef {} -- it keeps the old ones",
+                             flow.pcc_rule_id,
+                             ref);
+                continue;
+            }
+            spdlog::info("smf: new bit rates for PCC rule {} (QFI {}) of smContextRef {}: maximum "
+                         "ul={} dl={} bit/s",
+                         flow.pcc_rule_id,
+                         flow.qos.qfi,
+                         ref,
+                         changed.mbr_ul_bps.value_or(0),
+                         changed.mbr_dl_bps.value_or(0));
+            flow = changed;
+            done.push_back(changed);
+            any = true;
+        }
+        if (any) {
+            stored[key] = smf::pcc::to_json(flows);
+        }
+    }
+    if (!done.empty()) {
+        d.sm_contexts.update(ref, stored);
+    }
+    return done;
+}
+
 // Steps 1b-3b: the PCC rules of the PCF's updated decision that the session does not carry yet, and
 // (ADR-0837) the ones the decision removes.
 void start_pcc_modification(ReleaseDeps& d,
@@ -3591,19 +3653,25 @@ void start_pcc_modification(ReleaseDeps& d,
         spdlog::warn(
             "smf: PCF's updated PCC rules for smContextRef {} not applied: {}", ref, flows.error());
     }
+    for (const char* key : {"sdfFlows", "pendingSdfFlows"}) { // ADR-0879
+        auto changed = smf::pcc::flows_with_new_qos(stored_flows(*stored, key), decision);
+        std::move(changed.begin(), changed.end(), std::back_inserter(candidates));
+    }
     // A rule the PCF changed (a call's new port) is replaced: its flow ends, and the same command
-    // brings the new one.
+    // brings the new one. With other bit rates only, the flow stays (ADR-0879).
     auto removed = smf::pcc::removed_rule_ids(decision);
     for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
         for (const auto& flow : stored_flows(*stored, key)) {
             for (const auto& candidate : candidates) {
                 if (candidate.pcc_rule_id == flow.pcc_rule_id &&
-                    !smf::pcc::same_authorization(candidate, flow)) {
+                    !smf::pcc::same_authorization(candidate, flow) &&
+                    !smf::pcc::only_rates_differ(flow, candidate)) {
                     removed.insert(flow.pcc_rule_id);
                 }
             }
         }
     }
+    const auto new_rates = apply_new_rates(d, ref, *stored, candidates);
     const auto released = release_sdf_flows(d, ref, *stored, removed);
     // In-flight flows count as installed: a repeated notification must not send them twice.
     auto known = stored_flows(*stored, "sdfFlows");
@@ -3611,14 +3679,14 @@ void start_pcc_modification(ReleaseDeps& d,
     known.insert(known.end(), pending.begin(), pending.end());
     const auto pdu_session_id = static_cast<std::uint8_t>(stored->value("pduSessionId", 0));
     auto plan = smf::modification::plan_modification(
-        known, released, std::move(candidates), default_qfi, pdu_session_id);
+        known, released, std::move(candidates), default_qfi, pdu_session_id, new_rates);
     if (!plan.has_value()) {
         spdlog::warn("smf: new PCC rules for smContextRef {} not installed: {}", ref, plan.error());
         // What ended still has to reach the UE and the AN.
         plan =
             smf::modification::plan_modification(known, released, {}, default_qfi, pdu_session_id);
     }
-    if (!plan.has_value() || plan->empty()) {
+    if (!plan.has_value() || plan->n1_command.empty()) {
         return;
     }
     // Stored before the command goes out: the AN's answer can come in before the AMF's.
@@ -3647,10 +3715,11 @@ void start_pcc_modification(ReleaseDeps& d,
         return;
     }
     spdlog::info("smf: PDU SESSION MODIFICATION COMMAND for smContextRef {} sent via the AMF -- "
-                 "{} new QoS flow(s), {} released",
+                 "{} new QoS flow(s), {} released, {} with new bit rates",
                  ref,
                  plan->added.size(),
-                 plan->released.size());
+                 plan->released.size(),
+                 new_rates.size());
 }
 
 // Steps 7-8: the AN accepted (or not) the new QoS flows. The accepted flows' SDF PDRs, QERs and
@@ -6329,7 +6398,8 @@ int main() {
 
                 // ADR-0745 phase 2: new PCC rules (e.g. a call's, from an N5 AF session) start a
                 // network-requested PDU session modification (TS 23.502 4.3.3.2 step 1b on).
-                if (body->smPolicyDecision->pccRules.has_value()) {
+                if (body->smPolicyDecision->pccRules.has_value() ||
+                    body->smPolicyDecision->qosDecs.has_value()) {
                     start_pcc_modification(release_deps, ref, *body->smPolicyDecision);
                 }
             } else {
