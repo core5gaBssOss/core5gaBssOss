@@ -251,7 +251,8 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
                                           const std::string& supi,
                                           const bss_sid::Money& cost,
                                           const std::string& description,
-                                          const std::string& charging_data_ref);
+                                          const std::string& charging_data_ref,
+                                          const std::string& key);
 
 // P4.3 (ADR-0057): Release-time finalization -- unreserves everything this session held and turns
 // `amount_to_debit` of it into a real, permanent debit. See charging_engine.cpp's own comment for

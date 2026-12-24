@@ -583,6 +583,17 @@ target_link_libraries(chf_repeated_requests_tests PRIVATE
     nf_config sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
 gtest_discover_tests(chf_repeated_requests_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0888: a second CHF takes over in the middle of a request.
+add_executable(chf_failover_tests test_chf_failover.cpp)
+target_link_libraries(chf_failover_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(chf_failover_tests nrf chf)
+target_compile_definitions(chf_failover_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(chf_failover_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0849: the bill made from a data session's Release CDR, through the real nrf and chf.
 add_executable(release_cdr_amount_tests test_release_cdr_amount.cpp)
 target_link_libraries(release_cdr_amount_tests PRIVATE sbi_core cap_core tcap_core ss7_core tbcd_core

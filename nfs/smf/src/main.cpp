@@ -1726,6 +1726,35 @@ struct ChargingDataCreateResult {
     std::map<std::int64_t, std::uint32_t> granted_time_by_rg; // ADR-0806: GrantedUnit.time
 };
 
+// ADR-0888, TS 29.500 5.2.8: with an idempotency key the CHF, or the one that takes over from it,
+// knows a request that comes again. While the first one is still being worked on it says so with
+// 503 and Retry-After; when its CHF has died that ends with the claim (idempotency_claim_seconds of
+// the CHF, 10 by default).
+tl::expected<sbi_core::http2::ClientResponse, std::string>
+send_to_chf(sbi_core::http2::Client& client,
+            sbi_core::http2::ClientRequest request,
+            const std::string& idempotency_key) {
+    constexpr int kAsksAgain = 15;
+    request.headers.emplace(std::string(sbi_core::headers::kRequestInfo),
+                            "idempotency-key=" + idempotency_key);
+    for (int again = 0;; ++again) {
+        auto response = client.send(request);
+        if (!response || response->status != 503 || again == kAsksAgain ||
+            std::ranges::none_of(response->headers, [](const auto& h) {
+                return strcasecmp(h.first.c_str(), "retry-after") == 0;
+            })) {
+            return response;
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+}
+
+std::string charging_request_key(const std::string& smf_instance_id,
+                                 const std::string& charging_data_ref,
+                                 std::int64_t invocation) {
+    return smf_instance_id + "-" + charging_data_ref + "-" + std::to_string(invocation);
+}
+
 std::optional<ChargingDataCreateResult>
 perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
                                  sbi_core::OAuth2Client& chf_oauth,
@@ -1788,7 +1817,7 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
     chf_http_req.headers.emplace("authorization", "Bearer " + *token);
     chf_http_req.body = json(chf_req).dump();
 
-    auto chf_resp = chf_client.send(chf_http_req);
+    auto chf_resp = send_to_chf(chf_client, chf_http_req, sbi_core::generate_uuid_v4());
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Create, pduSessionId "
                      "{}: {}",
@@ -1954,7 +1983,10 @@ bool perform_n40_charging_data_release(
     chf_http_req.headers.emplace("authorization", "Bearer " + *token);
     chf_http_req.body = json(chf_req).dump();
 
-    auto chf_resp = chf_client.send(chf_http_req);
+    auto chf_resp = send_to_chf(
+        chf_client,
+        chf_http_req,
+        charging_request_key(smf_instance_id, charging_data_ref, invocation_sequence_number));
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Release, "
                      "ChargingDataRef={}: {}",
@@ -2081,7 +2113,10 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     chf_http_req.headers.emplace("authorization", "Bearer " + *token);
     chf_http_req.body = json(chf_req).dump();
 
-    auto chf_resp = chf_client.send(chf_http_req);
+    auto chf_resp = send_to_chf(
+        chf_client,
+        chf_http_req,
+        charging_request_key(smf_instance_id, charging_data_ref, invocation_sequence_number));
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Update, "
                      "ChargingDataRef={}: {}",

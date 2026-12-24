@@ -52,11 +52,16 @@ public:
     // ADR-0056/0057), and the running total already reserved against that bucket for this
     // session. Extended from the earlier active-ref-only shape (ADR-0055) since Update/Release now
     // need this real content, not just whether the ref exists.
-    std::string create(const std::string& supi);
+    // ADR-0888: with the idempotency key of the request, one that is done again (its CHF died) gets
+    // the session of the first time.
+    std::string create(const std::string& supi, const std::string& request_key = "");
 
     // Returns false (and leaves state unchanged) if ref isn't currently active -- an unknown or
     // already-released ChargingDataRef, per TS 32.291's real 404 case for Update/Release.
-    bool release(const std::string& ref);
+    // `request_key`: of the request that ends it, for ended_by().
+    bool release(const std::string& ref, const std::string& request_key = "");
+    // ADR-0888: did this request end the session already?
+    bool ended_by(const std::string& ref, const std::string& request_key);
 
     // ADR-0050 Stage 4: Update's real 404 case (TS 32.291: an unknown/already-released
     // ChargingDataRef) needs a non-destructive check -- unlike release(), Update must NOT remove
@@ -65,7 +70,8 @@ public:
 
     // ADR-0862: one request at a time ends a session. The lock goes away by itself after 30 s, so a
     // CHF that died in between does not keep the session open for good.
-    bool lock_for_release(const std::string& ref);
+    // The same request, done again by another CHF, does not wait for that (ADR-0888).
+    bool lock_for_release(const std::string& ref, const std::string& request_key = "");
 
     // ADR-0862: the SMS sessions that wait for their outcome, oldest first.
     void add_open_sms(const std::string& ref);
@@ -78,9 +84,22 @@ public:
     // Update calls on the same ref) tracking how much has been reserved (bss_sid ReserveBalance,
     // ADR-0056) against this session's bucket so far. Release finalizes exactly this total as a
     // real permanent debit (ADR-0057).
-    double add_reserved(const std::string& ref,
-                        double amount,
-                        const std::optional<std::string>& currency = std::nullopt);
+    //
+    // ADR-0888: money and units of one grant are added together, and once per `reservation_key`: a
+    // CHF that does the request of a dead one again finds them added or not, never in part.
+    struct Grant {
+        double amount = 0.0;
+        std::optional<std::string> currency;
+        double octets = 0.0, service_units = 0.0, seconds = 0.0;
+    };
+    // False: it was added before.
+    bool add_grant(const std::string& ref, const std::string& reservation_key, const Grant& grant);
+
+    // ADR-0888: the key of one reservation of the session at the balance system, the same whenever
+    // and wherever it is asked for. `which` names it within the session.
+    std::string reservation_key(const std::string& ref, const std::string& which);
+    // After the reservation was undone: the next try is another one.
+    void forget_reservation(const std::string& ref, const std::string& which);
     double get_reserved_total(const std::string& ref);
     // ADR-0849: the currency of the reservations, for the final CDR of the session.
     std::optional<std::string> get_reserved_currency(const std::string& ref);
@@ -96,7 +115,6 @@ public:
     // dimension against its own grant.
     // ADR-0304: the third dimension. Duration grants (GrantedUnit.time) are what make CAP's
     // ApplyChargingReport -- which reports elapsed TIME -- proportionable at all.
-    void add_granted_time(const std::string& ref, double seconds);
     double get_granted_time(const std::string& ref);
 
     // ADR-0330: the operator's unit-pooling rates for this session, recorded at Create so Release
@@ -112,8 +130,6 @@ public:
     // returns what is recorded.
     bool pin_postpaid(const std::string& ref, bool postpaid);
     bool is_postpaid(const std::string& ref);
-    void add_granted_volume(const std::string& ref, double octets);
-    void add_granted_service_units(const std::string& ref, double units);
     double get_granted_volume(const std::string& ref);
     double get_granted_service_units(const std::string& ref);
 
