@@ -774,6 +774,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0883](decisions/ADR-0883-an-application-moves-its-traffic-and-network-functions-talk.md) An application moves its traffic, and network functions talk over the SCP
 - [0884](decisions/ADR-0884-a-phone-registers-over-an-untrusted-network-through-another.md) A phone registers over an untrusted network through another vendor's N3IWF
 - [0885](decisions/ADR-0885-charging-records-become-usage-features-a-model-and-a-policy.md) Charging records become usage features, a model and a policy: the NWDAF judges a subscriber's usage and the PCF acts on it
+- [0886](decisions/ADR-0886-the-amf-serves-a-tngf-phones-on-trusted-wi-fi.md) The AMF serves a TNGF: phones on trusted Wi-Fi
+- [0887](decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md) Our own N3IWF and TNGF in C++
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -18,7 +18,7 @@
   <a href="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/fuzz-nightly.yml"><img src="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/fuzz-nightly.yml/badge.svg" alt="Fuzz nightly"></a>
   <a href="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/docs-lint.yml"><img src="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/docs-lint.yml/badge.svg" alt="Docs lint"></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/sanitizers-ASan%20%7C%20UBSan%20%7C%20TSan-2ea44f.svg" alt="Sanitizers in CI: ASan, UBSan, TSan"></a>
-  <a href="tests"><img src="https://img.shields.io/badge/test%20cases-2%2C200%2B-2ea44f.svg" alt="Test cases: 2,200+"></a>
+  <a href="tests"><img src="https://img.shields.io/badge/test%20cases-2%2C300%2B-2ea44f.svg" alt="Test cases: 2,300+"></a>
 </td>
 </tr>
 <tr>
@@ -26,7 +26,7 @@
 <td>
   <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-186%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 186 of 472"></a>
   <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-37%20built%20%7C%2013%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 37 built, 13 one side, of 84"></a>
-  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-36-FF6B00.svg" alt="Network functions: 36"></a>
+  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-38-FF6B00.svg" alt="Network functions: 38"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
 </td>
 </tr>
@@ -140,7 +140,7 @@ Every major area of the project, with what is built and what is already in the p
 
 | Area | Built (diagram tiles) | Already in Pipeline (diagram tiles) | ADR | Status |
 |---|---|---|---|---|
-| Access | 2 — gNB (test), UE (test) | 0 | ADR-0550 | ✅ Built (gNB/UE test harness) + 🕒 N3IWF/TNGF Already in Pipeline (ADR-0550, not yet tiled). Update 2026-12-24: phones on Wi-Fi register and have traffic through another vendor's N3IWF (ADR-0884) |
+| Access | 2 — gNB (test), UE (test) | 0 | ADR-0550 | ✅ Built (gNB/UE test harness) + 🕒 N3IWF/TNGF Already in Pipeline (ADR-0550, not yet tiled). Update 2026-12-24: phones on Wi-Fi register and have traffic through another vendor's N3IWF (ADR-0884) and through our own (ADR-0887) |
 | 5GC control plane | 14 — UPF, SMF, PCF, AMF, AUSF, UDM, UDR, NSACF, NSSF, SMSF, 5G-EIR, NEF, UDSF, TSCTSF | 2 — UCMF, SoR·MNPF·EIF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
 | SBI framework | 3 — BSF, NRF, SCP | 0 | — | ✅ Built |
 | Interconnect and data network (N32 · N6) | 2 — SEPP, Roaming | 0 | — | ✅ Built |
@@ -282,6 +282,7 @@ and a simulated phone or peer behind it, on one machine; its ADR says what is mi
 |---|---|---|
 | A phone moves to another gNB and its traffic goes on | nothing lost in the lab, over N2 and Xn | [ADR-0882](docs/decisions/ADR-0882-handover-moves-the-traffic-over-n2-and-with-a-path-switch.md) |
 | Phones on Wi-Fi | through another vendor's N3IWF, tried with free5GC's | [ADR-0884](docs/decisions/ADR-0884-a-phone-registers-over-an-untrusted-network-through-another.md) |
+| Own Wi-Fi gateways | `n3iwf` for untrusted Wi-Fi, tried with free5GC's phone; `tngf` for trusted Wi-Fi, not tried with a phone yet; no rekeying yet | [ADR-0887](docs/decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md) |
 | IPv6 | one session carries IPv4 and IPv6, with one limit and one bill | [ADR-0881](docs/decisions/ADR-0881-ipv6-and-ipv4v6-sessions-the-smf-announces-the-prefix-the.md) |
 | Local breakout | traffic that a rule names leaves near the gNB, the rest over N9 | [ADR-0878](docs/decisions/ADR-0878-n9-and-local-breakout-an-uplink-classifier-at-a-upf-near.md) |
 | An application moves its traffic | request at the NEF, new path in the running session | [ADR-0883](docs/decisions/ADR-0883-an-application-moves-its-traffic-and-network-functions-talk.md) |
@@ -611,7 +612,7 @@ libs/sbi-core/     Shared SBI infrastructure: HTTP/2 server+client, OAuth2 clien
                    ProblemDetails, 3gpp-Sbi-* headers, structured logging, OpenTelemetry tracing.
                    Every NF links this; no NF includes another NF's private headers.
 nfs/<nf>/          One independent binary + library per Network Function: nrf, amf, smf, udm, udr,
-                   ausf, pcf, upf, chf, nssf, bsf, nef, scp, sepp, aanf, tsctsf, hss, scscf, icscf, pcscf, imsgwf, eir, smsf, smsc, gmlc, lmf, nsacf, udsf,
+                   ausf, pcf, upf, chf, nssf, bsf, nef, scp, sepp, aanf, tsctsf, hss, scscf, icscf, pcscf, imsgwf, n3iwf, tngf, eir, smsf, smsc, gmlc, lmf, nsacf, udsf,
                    nwdaf (AnLF/MTLF), dccf, mfaf, adrf, and the Lawful Interception functions
                    li-admf, li-mdf, li-mdf3. nfs/hello-nf is a Phase 0 throwaway, not a real NF.
 bss/<service>/     Standalone TM Forum ODA-layer services (not 3GPP NFs, no NRF registration):

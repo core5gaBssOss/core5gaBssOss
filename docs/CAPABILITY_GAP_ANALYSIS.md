@@ -1241,6 +1241,7 @@ The tables below keep their first wording. Since then these became real, each wi
 |---|---|---|
 | AMF: N2 and Xn handover | the user traffic moves too, nothing lost in the lab | ADR-0882 |
 | AMF: untrusted non-3GPP access | another vendor's N3IWF and phone | ADR-0884 |
+| N3IWF, TNGF: own gateways | free5GC's phone on the N3IWF; the TNGF without a phone so far | ADR-0886, ADR-0887 |
 | AMF: slices | NSSF, NRF and the subscription decide; a wrong slice is refused with its cause | ADR-0869 to ADR-0871 |
 | AMF: many UEs | one queue per UE | ADR-0877 |
 | AMF: 128-NEA1/NIA1 | built | ADR-0864 |

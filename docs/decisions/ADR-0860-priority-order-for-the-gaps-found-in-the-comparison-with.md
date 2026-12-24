@@ -32,7 +32,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 19 | SBI-01 | P1 | NRF notifications follow the subscription | CLOSED 2026-12-23: ADR-0868 | each subscriber gets only its events |
 | 20 | SBI-02 | P1 | SCP, BSF and NEF with real callers | CLOSED 2026-12-24: ADR-0883 | a real BSF lookup, and a path changed by the NEF |
 | 21 | NWA-01 | P1 | N3IWF (untrusted access) | CLOSED 2026-12-24: ADR-0884 | another vendor's phone registers and has traffic |
-| 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | planned (ADR-0550) | the same through a trusted gateway |
+| 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | built 2026-12-24: ADR-0886, ADR-0887; the run over simulated Wi-Fi is open | the same through a trusted gateway |
 | 23 | OPS-03 | P2 | Failover between replicas | two NSSF replicas tried | an instance killed under load, nothing charged twice |
 | 24 | PERF-01 | P2 | A benchmark against free5GC v4.3.0 | the old one used v3.4.4 | same load and machine, raw results published |
 | 25 | ADV-01 | P2 | NWDAF with real inputs | CLOSED 2026-12-24: ADR-0885 | real data changes a real decision |

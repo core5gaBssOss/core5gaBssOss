@@ -1,6 +1,7 @@
 ## ADR-0884: A phone registers over an untrusted network through another vendor's N3IWF
 
 **Date:** 2026-12-24. **Status:** Accepted. Closes gap NWA-01 of ADR-0860. Amends ADR-0031 (one access type).
+**Amended by ADR-0887:** the project has its own N3IWF now.
 
 **Context.** The AMF knew one access, 3GPP. A phone on a Wi-Fi that the operator does not trust reaches the core through an
 N3IWF (TS 23.501 4.2.8.2): IPsec from the phone to the N3IWF, then N2 and N3 as from a gNB. This project has no N3IWF.

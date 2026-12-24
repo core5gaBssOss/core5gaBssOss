@@ -68,7 +68,8 @@ These run and are tested. The diagrams are changed only after the architect has 
 
 | Path | Between | ADR |
 |---|---|---|
-| Untrusted Wi-Fi | phone, another vendor's N3IWF, then N2 to the AMF and N3 to the UPF | ADR-0884 |
+| Untrusted Wi-Fi | phone, `n3iwf` (IPsec) or another vendor's, then N2 to the AMF and N3 to the UPF | ADR-0884, ADR-0887 |
+| Trusted Wi-Fi | phone, access point (RADIUS) and `tngf` (IPsec without encryption), then N2 and N3 | ADR-0886, ADR-0887 |
 | Local breakout | gNB, a UPF near it, and N9 to the central UPF; N4 to both | ADR-0878 |
 | Indirect communication | any NF with `scp_base_url`, SCP, the target NF | ADR-0883 |
 | Traffic influence | AF, NEF (N33), BSF, PCF (N5) or UDR, SMF, UPF | ADR-0883 |
