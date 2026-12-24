@@ -96,7 +96,8 @@
      "usage_inactivity_detection_time_s",
      "upf_heartbeat_seconds",
      "require_upf",
-     "state_name"
+     "state_name",
+     "n4u"
     ],
     "upf": [
      "pfcp_bind_address",
@@ -307,6 +308,7 @@
      "amf_base_url",
      "served_slices",
      "ue_ipv4_pools",
+     "ue_ipv6_prefix_pools",
      "pcscf"
     ]
    }

@@ -58,7 +58,7 @@ std::uint32_t kbps(std::uint64_t bps) {
 
 std::vector<std::uint8_t> create_pdr(const SdfFlow& flow,
                                      bool uplink,
-                                     std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                                     const pfcp_core::UeAddresses& ue,
                                      bool with_urr,
                                      bool session_qer) {
     std::vector<std::uint8_t> pdi;
@@ -69,10 +69,11 @@ std::vector<std::uint8_t> create_pdr(const SdfFlow& flow,
     if (uplink) {
         put(pdi, pfcp_core::IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(kChooseId));
     }
-    if (ue_ipv4.has_value()) {
+    if (!ue.empty()) {
         put(pdi,
             pfcp_core::IeType::UeIpAddress,
-            pfcp_core::encode_ue_ip_address_ipv4(*ue_ipv4, /*destination=*/!uplink));
+            pfcp_core::encode_ue_ip_address(
+                {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = !uplink}));
     }
     for (const auto& description : flow.flow_descriptions) {
         pfcp_core::SdfFilter filter;
@@ -479,7 +480,7 @@ std::vector<std::uint8_t> urr_body(std::uint32_t urr_id,
 
 void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               const std::vector<SdfFlow>& flows,
-                              std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                              const pfcp_core::UeAddresses& ue,
                               const std::map<std::int64_t, std::uint64_t>& granted_octets,
                               const TimeGrants& time_grants,
                               bool session_qer) {
@@ -487,7 +488,7 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
         const bool with_urr = granted(flow, granted_octets, time_grants);
         put(ies,
             pfcp_core::IeType::CreatePdr,
-            create_pdr(flow, /*uplink=*/true, ue_ipv4, with_urr, session_qer));
+            create_pdr(flow, /*uplink=*/true, ue, with_urr, session_qer));
 
         std::vector<std::uint8_t> qer;
         put(qer, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));
@@ -520,7 +521,7 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
 
 void append_downlink_ies(std::vector<std::uint8_t>& ies,
                          const std::vector<SdfFlow>& flows,
-                         std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                         const pfcp_core::UeAddresses& ue,
                          const std::map<std::int64_t, std::uint64_t>& granted_octets,
                          const TimeGrants& time_grants) {
     for (const auto& flow : flows) {
@@ -528,7 +529,7 @@ void append_downlink_ies(std::vector<std::uint8_t>& ies,
             pfcp_core::IeType::CreatePdr,
             create_pdr(flow,
                        /*uplink=*/false,
-                       ue_ipv4,
+                       ue,
                        granted(flow, granted_octets, time_grants),
                        /*session_qer=*/true));
     }

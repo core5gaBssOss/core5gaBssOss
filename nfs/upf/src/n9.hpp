@@ -20,7 +20,8 @@ struct Anchor {
     std::uint32_t far_id = 0;
 };
 
-// Per session, by its uplink TEID on N3. Thread-safe.
+// Per session, by its uplink TEID on N3. Thread-safe. ADR-0881: a second one holds the N4-u tunnels
+// (TS 29.244 5.3), with the SMF in the place of the anchor UPF.
 class Table {
 public:
     void set_anchor(std::uint32_t session_teid, const Anchor& anchor);
@@ -32,7 +33,11 @@ public:
 
 private:
     mutable std::mutex mutex_;
-    std::unordered_map<std::uint32_t, Anchor> anchors_;
+    struct Session {
+        std::optional<Anchor> anchor;
+        std::vector<std::uint32_t> tunnels;
+    };
+    std::unordered_map<std::uint32_t, Session> sessions_;
     std::unordered_map<std::uint32_t, std::uint32_t> session_by_tunnel_;
 };
 
@@ -42,6 +47,9 @@ struct Request {
     std::optional<std::uint16_t> tunnel_pdr_id; // a PDR from Core that needs an F-TEID here
 };
 // `uplink_far_id`: the FAR of the session's default uplink PDR.
+// ADR-0881: the SMF's end of the N4-u tunnel: the Outer Header Creation of an uplink FAR whose
+// Destination Interface is "CP-function".
+std::optional<Anchor> smf_tunnel_from(const std::vector<std::uint8_t>& establishment_ies);
 Request request_from(const std::vector<std::uint8_t>& establishment_ies,
                      std::optional<std::uint32_t> uplink_far_id);
 

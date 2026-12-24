@@ -44,9 +44,10 @@ struct SessionInfo {
     std::string supi;
     int pdu_session_id = 0;
     std::string dnn;
-    nlohmann::json snssai; // null when unknown
-    std::string ue_ipv4;   // empty when the session has none
-    std::string upf_ip;    // the N4 peer, to pick the UPF instance; empty when unknown
+    nlohmann::json snssai;      // null when unknown
+    std::string ue_ipv4;        // empty when the session has none
+    std::string ue_ipv6_prefix; // the same
+    std::string upf_ip;         // the N4 peer, to pick the UPF instance; empty when unknown
 };
 SessionInfo session_info(const std::string& sm_context_ref, const nlohmann::json& sm_context);
 

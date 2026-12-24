@@ -172,8 +172,7 @@ TEST(SmfPccFlows, ATimeGrantGivesTheFlowADurationMeasuringUrr) {
     const auto flows = smf::pcc::sdf_flows_from(voice_decision(), 9);
     ASSERT_TRUE(flows.has_value());
     std::vector<std::uint8_t> ies;
-    smf::pcc::append_establishment_ies(
-        ies, *flows, std::nullopt, {}, smf::pcc::TimeGrants{{{2, 6000}}, 2});
+    smf::pcc::append_establishment_ies(ies, *flows, {}, {}, smf::pcc::TimeGrants{{{2, 6000}}, 2});
     const auto urrs = ies_of(ies, pfcp_core::IeType::CreateUrr);
     ASSERT_EQ(urrs.size(), 1u);
     const auto urr = pfcp_core::decode_ies(urrs[0]);
@@ -225,7 +224,7 @@ TEST(SmfPccFlows, NoGrantForTheRatingGroupMeansNoUrr) {
     const auto flows = smf::pcc::sdf_flows_from(voice_decision(), 9);
     ASSERT_TRUE(flows.has_value());
     std::vector<std::uint8_t> ies;
-    smf::pcc::append_establishment_ies(ies, *flows, std::nullopt, {{1, 5000}});
+    smf::pcc::append_establishment_ies(ies, *flows, {}, {{1, 5000}});
     EXPECT_TRUE(ies_of(ies, pfcp_core::IeType::CreateUrr).empty());
     const auto pdr = pfcp_core::decode_ies(ies_of(ies, pfcp_core::IeType::CreatePdr).at(0));
     EXPECT_EQ(find(*pdr, pfcp_core::IeType::UrrId), nullptr);
@@ -266,8 +265,8 @@ TEST(SmfPccFlows, StoredFlowsRoundTrip) {
     const auto back = smf::pcc::flows_from_json(smf::pcc::to_json(*flows));
     ASSERT_EQ(back.size(), 1u);
     std::vector<std::uint8_t> a, b;
-    smf::pcc::append_establishment_ies(a, *flows, std::nullopt, {{2, 7}});
-    smf::pcc::append_establishment_ies(b, back, std::nullopt, {{2, 7}});
+    smf::pcc::append_establishment_ies(a, *flows, {}, {{2, 7}});
+    smf::pcc::append_establishment_ies(b, back, {}, {{2, 7}});
     EXPECT_EQ(a, b);
     EXPECT_EQ(back[0].rating_group, std::optional<std::int64_t>(2));
 }
@@ -280,10 +279,10 @@ TEST(SmfPccFlows, RulesTheSmfCannotInstallAreRefusedNotGuessed) {
     auto no_flows = d;
     no_flows["pccRules"]["ims-voice-media"].erase("flowInfos");
     EXPECT_TRUE(refused(no_flows));
-    auto ipv6 = d;
-    ipv6["pccRules"]["ims-voice-media"]["flowInfos"][0]["flowDescription"] =
-        "permit out 17 from 2001:db8::1 to assigned";
-    EXPECT_TRUE(refused(ipv6));
+    auto mixed = d;
+    mixed["pccRules"]["ims-voice-media"]["flowInfos"][0]["flowDescription"] =
+        "permit out 17 from 2001:db8::1 to 10.45.0.7";
+    EXPECT_TRUE(refused(mixed));
     auto unknown_qos = d;
     unknown_qos["pccRules"]["ims-voice-media"]["refQosData"] = json::array({"nope"});
     EXPECT_TRUE(refused(unknown_qos));
@@ -344,7 +343,7 @@ TEST(SmfPccFlows, OnlyTheRulesOfANonGbrFlowNameTheSessionQer) {
     const auto qers_of = [&](bool session_qer) {
         const auto flows = smf::pcc::sdf_flows_from(decision, 9).value();
         std::vector<std::uint8_t> ies;
-        smf::pcc::append_establishment_ies(ies, flows, std::nullopt, {}, {}, session_qer);
+        smf::pcc::append_establishment_ies(ies, flows, {}, {}, {}, session_qer);
         std::vector<std::uint32_t> ids;
         for (const auto& ie :
              pfcp_core::decode_ies(ies_of(ies, pfcp_core::IeType::CreatePdr)[0]).value()) {

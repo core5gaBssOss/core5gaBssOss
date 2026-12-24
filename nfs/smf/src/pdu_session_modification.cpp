@@ -332,7 +332,7 @@ n4_removal_ies(const std::vector<smf::pcc::SdfFlow>& flows,
 
 std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
-                    std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                    const pfcp_core::UeAddresses& ue,
                     const std::map<std::int64_t, std::uint64_t>& granted_octets,
                     const smf::pcc::TimeGrants& time_grants) {
     std::vector<std::uint8_t> ies;
@@ -345,10 +345,11 @@ n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
                 pfcp_core::IeType::SourceInterface,
                 pfcp_core::encode_source_interface(uplink ? pfcp_core::InterfaceValue::Access
                                                           : pfcp_core::InterfaceValue::Core));
-            if (ue_ipv4.has_value()) {
+            if (!ue.empty()) {
                 put(pdi,
                     pfcp_core::IeType::UeIpAddress,
-                    pfcp_core::encode_ue_ip_address_ipv4(*ue_ipv4, /*destination=*/!uplink));
+                    pfcp_core::encode_ue_ip_address(
+                        {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = !uplink}));
             }
             for (const auto& description : flow.flow_descriptions) {
                 pfcp_core::SdfFilter filter;

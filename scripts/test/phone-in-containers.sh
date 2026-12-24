@@ -18,8 +18,9 @@ ransim="$(cd "$2" && pwd)"
 for p in nr-gnb nr-ue nr-cli; do [ -x "$ransim/$p" ] || { echo "no $p in $ransim"; exit 2; }; done
 out="${3:-$(mktemp -d)}"
 mkdir -p "$out"
+# ipv6=1: the network, the core and the phone have IPv6 too; $core6 and $dn6 are their addresses.
 # keep_state=1: the NRF and the SMF keep their state in the Valkey, as the AMF does (ADR-0873).
-charging="${charging:-0}" bss="${bss:-0}" phone="${phone:-1}" keep_state="${keep_state:-0}"
+charging="${charging:-0}" bss="${bss:-0}" phone="${phone:-1}" keep_state="${keep_state:-0}" ipv6="${ipv6:-0}"
 out="$(cd "$out" && pwd)"
 home="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")" # paths compiled in
 id="phone-$$"
@@ -52,10 +53,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && mkdir -p /etc/iproute2 && { cp -n /usr/share/iproute2/rt_tables /etc/iproute2/ || true; }
 EOD
 
-docker network create "$id" >/dev/null
+ipv6_net=() ipv6_core=() ipv6_host=()
+# No IPv6 at the phone: its own router solicitations would wake it, and the idle test would prove nothing.
+ipv6_ran=(--sysctl net.ipv6.conf.default.disable_ipv6=1 --sysctl net.ipv6.conf.all.disable_ipv6=1)
+if [ "$ipv6" = 1 ]; then
+    ipv6_net=(--ipv6 --subnet "$(printf 'fd00:5:%x::/64' $(($$ % 65536)))")
+    ipv6_host=(--sysctl net.ipv6.conf.default.disable_ipv6=0 --sysctl net.ipv6.conf.all.disable_ipv6=0)
+    ipv6_core=("${ipv6_host[@]}" --sysctl net.ipv6.conf.all.forwarding=1) ipv6_ran=("${ipv6_host[@]}")
+fi
+docker network create "${ipv6_net[@]}" "$id" >/dev/null
 docker run -d --init --name "$id-core" --network "$id" \
     --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add BPF --cap-add PERFMON \
-    --device /dev/net/tun \
+    --device /dev/net/tun "${ipv6_core[@]}" \
     -v "$home:$home:ro" -v "$build/nfs:$build/nfs:ro" -v "$build/libs:$build/libs:ro" -v "$build/bss:$build/bss:ro" -v "$out:/out" \
     ${certs:+-v "$certs:$home/certs"} \
     "$image" sleep infinity >/dev/null
@@ -74,14 +83,16 @@ if [ "$charging" = 1 ]; then
         -e POSTGRES_HOST_AUTH_METHOD=trust -v "$src/deploy/db:/domain-ddl:ro" "$chf_db_image" \
         postgres -c max_connections=300 >/dev/null
 fi
-# No IPv6 at the phone: its own router solicitations would wake it, and the test would prove nothing.
 docker run -d --init --name "$id-ran" --network "$id" --cap-add NET_ADMIN --device /dev/net/tun \
-    --sysctl net.ipv6.conf.default.disable_ipv6=1 --sysctl net.ipv6.conf.all.disable_ipv6=1 \
+    "${ipv6_ran[@]}" \
     -v "$ransim:/ransim:ro" -v "$out:/out" "$image" sleep infinity >/dev/null
-docker run -d --init --name "$id-dn" --network "$id" --cap-add NET_ADMIN -v "$out:/out" \
+docker run -d --init --name "$id-dn" --network "$id" --cap-add NET_ADMIN "${ipv6_host[@]}" -v "$out:/out" \
     "$image" sleep infinity >/dev/null
 ip_of() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id-$1"; }
 core=$(ip_of core); ran=$(ip_of ran); dn=$(ip_of dn)
+ip6_of() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.GlobalIPv6Address}}{{end}}' "$id-$1"; }
+# shellcheck disable=SC2034 # for the caller
+core6=$(ip6_of core) dn6=$(ip6_of dn)
 
 sed "s/\"ngap_bind_address\": *\"[^\"]*\"/\"ngap_bind_address\": \"$core\"/" "$home/config/amf.json" \
     > "$out/amf.json"

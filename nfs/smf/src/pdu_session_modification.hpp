@@ -34,6 +34,7 @@
 #include "n2_sm_info.hpp"
 #include "nas_5gsm_codec.hpp"
 #include "pcc_flows.hpp"
+#include "pfcp_core/sdf_filter.hpp"
 
 namespace smf::modification {
 
@@ -111,7 +112,7 @@ n4_removal_ies(const std::vector<smf::pcc::SdfFlow>& flows,
 // the follow-up).
 std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
-                    std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                    const pfcp_core::UeAddresses& ue,
                     const std::map<std::int64_t, std::uint64_t>& granted_octets,
                     // ADR-0806: a rating group with a time grant gets a URR too, measuring
                     // duration (smf::pcc::urr_body).

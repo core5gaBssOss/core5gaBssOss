@@ -5,21 +5,21 @@
 
 namespace smf {
 
-std::vector<std::uint8_t>
-build_downlink_rule_ies(std::uint32_t gnb_teid,
-                        const std::array<std::uint8_t, 4>& gnb_ipv4,
-                        std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                        std::uint8_t qfi,
-                        std::uint32_t qer_id,
-                        bool create_qer) {
+std::vector<std::uint8_t> build_downlink_rule_ies(std::uint32_t gnb_teid,
+                                                  const std::array<std::uint8_t, 4>& gnb_ipv4,
+                                                  const pfcp_core::UeAddresses& ue,
+                                                  std::uint8_t qfi,
+                                                  std::uint32_t qer_id,
+                                                  bool create_qer) {
     std::vector<std::uint8_t> dl_pdi;
     pfcp_core::encode_ie(dl_pdi,
                          static_cast<std::uint16_t>(pfcp_core::IeType::SourceInterface),
                          pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Core));
-    if (ue_ipv4.has_value()) {
+    if (!ue.empty()) {
         pfcp_core::encode_ie(dl_pdi,
                              static_cast<std::uint16_t>(pfcp_core::IeType::UeIpAddress),
-                             pfcp_core::encode_ue_ip_address_ipv4(*ue_ipv4, /*destination=*/true));
+                             pfcp_core::encode_ue_ip_address(
+                                 {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = true}));
     }
 
     std::vector<std::uint8_t> dl_create_pdr;

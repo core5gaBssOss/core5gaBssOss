@@ -154,6 +154,7 @@
 #include "event_subscription_store.hpp"
 #include "li_poi.hpp"
 #include "n2_sm_info.hpp"
+#include "n4u.hpp"
 #include "nas_5gsm_codec.hpp"
 #include "nf_profile.hpp"
 #include "ngap_core/ngap_codec.hpp"
@@ -846,13 +847,19 @@ std::optional<GtpTunnelEndpoint> read_gtp_tunnel(const UPTransportLayerInformati
 // ADR-0642: the PFCP IEs (downlink PDR, FAR and, when the session has none yet, the session QER)
 // are built by downlink_rule.cpp.
 
-// ADR-0642: what install_downlink_far needs from the SM context: the UE's IPv4 address
-// ("ueIpv4", ADR-0525), the default QoS flow's QFI ("qosFlow.qfi", stored at establishment) and
-// whether the session QER exists yet ("qerInstalled", ADR-0328).
-// A context from before ADR-0642 has no "qosFlow" and gets QFI 1, the value the handover path
-// used to hard-code.
+// ADR-0881: in the SM context, the F-TEIDs of N4-u: the SMF's TEID, and the UPF's TEID and address.
+constexpr const char* kSmfN4uTeidKey = "n4uTeid";
+constexpr const char* kUpfN4uTeidKey = "upfN4uTeid";
+constexpr const char* kUpfN4uIpv4Key = "upfN4uIpv4";
+
+// ADR-0642: what install_downlink_far needs from the SM context: the UE's addresses ("ueIpv4",
+// ADR-0525, and "ueIpv6Prefix"), the default QoS flow's QFI ("qosFlow.qfi", stored at
+// establishment) and whether the session QER exists yet ("qerInstalled", ADR-0328). A context from
+// before ADR-0642 has no "qosFlow" and gets QFI 1, the value the handover path used to hard-code.
 struct DownlinkMatch {
-    std::optional<std::array<std::uint8_t, 4>> ue_ipv4;
+    pfcp_core::UeAddresses ue;
+    // ADR-0881: the UPF has no F-TEID yet for what the SMF sends to the UE.
+    bool needs_n4u = false;
     std::uint8_t qfi = 1;
     bool session_qer_installed = false; // "qerInstalled", ADR-0328
     // ADR-0745: Create PDR (downlink) per SDF flow, sent once with the first downlink FAR install
@@ -892,9 +899,14 @@ std::map<std::uint32_t, std::int64_t> urr_rating_groups_from(const json& ctx) {
     }
     return out;
 }
+pfcp_core::UeAddresses ue_addresses_from(const json& ctx) {
+    return {smf::UeIpPool::parse(ctx.value("ueIpv4", std::string{})),
+            smf::UeIpPool::parse_ipv6_prefix(ctx.value("ueIpv6Prefix", std::string{}))};
+}
 DownlinkMatch downlink_match_from(const json& ctx) {
     DownlinkMatch m;
-    m.ue_ipv4 = smf::UeIpPool::parse(ctx.value("ueIpv4", std::string{}));
+    m.ue = ue_addresses_from(ctx);
+    m.needs_n4u = ctx.contains(kSmfN4uTeidKey) && !ctx.contains(kUpfN4uTeidKey);
     m.session_qer_installed = ctx.value("qerInstalled", false);
     if (!ctx.value("sdfDownlinkInstalled", false) && ctx.contains("sdfFlows")) {
         // ADR-0878: `ctx` is the N4 session towards the gNB; with an uplink classifier the other
@@ -905,7 +917,7 @@ DownlinkMatch downlink_match_from(const json& ctx) {
         }
         smf::pcc::append_downlink_ies(m.sdf_ies,
                                       flows,
-                                      m.ue_ipv4,
+                                      m.ue,
                                       granted_by_rg_from(ctx),
                                       time_grants_from(ctx)); // ADR-0806
     }
@@ -913,6 +925,63 @@ DownlinkMatch downlink_match_from(const json& ctx) {
         m.qfi = it->value("qfi", std::uint8_t{1});
     }
     return m;
+}
+
+// By PDR ID, the F-TEIDs that a UPF's response has in its Created PDR IEs (TS 29.244 Table
+// 7.5.3.2-1), in their order.
+std::vector<std::pair<std::uint16_t, smf::ulcl::Tunnel>>
+created_tunnels(const std::vector<pfcp_core::Ie>& ies) {
+    std::vector<std::pair<std::uint16_t, smf::ulcl::Tunnel>> out;
+    for (const auto& ie : ies) {
+        if (ie.type != static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr)) {
+            continue;
+        }
+        const auto created = pfcp_core::decode_ies(ie.value);
+        const auto field = [&created](pfcp_core::IeType type) {
+            return created.has_value()
+                       ? pfcp_core::find_ie(*created, static_cast<std::uint16_t>(type))
+                       : nullptr;
+        };
+        const auto* id_ie = field(pfcp_core::IeType::PdrId);
+        const auto* f_teid_ie = field(pfcp_core::IeType::FTeid);
+        const auto id = id_ie != nullptr ? pfcp_core::decode_pdr_id(id_ie->value) : std::nullopt;
+        const auto allocated = f_teid_ie != nullptr
+                                   ? pfcp_core::decode_f_teid_allocated_ipv4(f_teid_ie->value)
+                                   : std::nullopt;
+        if (id.has_value() && allocated.has_value()) {
+            out.push_back({*id, {allocated->teid, allocated->ipv4}});
+        }
+    }
+    return out;
+}
+
+// ADR-0881: the SMF's end of N4-u; null when no DNN has an IPv6 pool.
+smf::n4u::Endpoint* g_n4u = nullptr;
+
+std::optional<smf::n4u::Session> n4u_session_from(const json& ctx) {
+    const auto prefix = smf::UeIpPool::parse_ipv6_prefix(ctx.value("ueIpv6Prefix", std::string{}));
+    const auto upf = smf::UeIpPool::parse(ctx.value(kUpfN4uIpv4Key, std::string{}));
+    if (!prefix.has_value() || !upf.has_value() || !ctx.contains(kUpfN4uTeidKey) ||
+        !ctx.contains(kSmfN4uTeidKey)) {
+        return std::nullopt;
+    }
+    return smf::n4u::Session{{ctx.at(kUpfN4uTeidKey).get<std::uint32_t>(), *upf}, *prefix};
+}
+
+// TS 23.502 4.3.2.2.1 step 19: the way to the UE is open, so it gets its IPv6 prefix.
+void start_router_advertisements(smf::SmContextStore& store,
+                                 const std::string& sm_context_ref,
+                                 const smf::ulcl::Tunnel& upf) {
+    auto ctx = store.get(sm_context_ref);
+    if (!ctx.has_value() || g_n4u == nullptr) {
+        return;
+    }
+    (*ctx)[kUpfN4uTeidKey] = upf.teid;
+    (*ctx)[kUpfN4uIpv4Key] = smf::UeIpPool::to_string(upf.ipv4);
+    store.update(sm_context_ref, *ctx);
+    if (const auto session = n4u_session_from(*ctx); session.has_value()) {
+        g_n4u->start(ctx->at(kSmfN4uTeidKey).get<std::uint32_t>(), *session);
+    }
 }
 
 // ADR-0642: install_downlink_far created the session QER (with the QFI) because establishment had
@@ -933,13 +1002,19 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
                                                 std::uint32_t gnb_teid,
                                                 const std::array<std::uint8_t, 4>& gnb_ipv4,
                                                 const char* label,
-                                                std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                                                const pfcp_core::UeAddresses& ue,
                                                 std::uint8_t qfi,
                                                 bool session_qer_installed,
-                                                const std::vector<std::uint8_t>& sdf_ies = {}) {
+                                                const std::vector<std::uint8_t>& sdf_ies = {},
+                                                // ADR-0881: asks the UPF for the F-TEID of the
+                                                // SMF's packets to the UE, and gets it.
+                                                std::optional<smf::ulcl::Tunnel>* n4u = nullptr) {
     auto mod_ies = smf::build_downlink_rule_ies(
-        gnb_teid, gnb_ipv4, ue_ipv4, qfi, kQerId, /*create_qer=*/!session_qer_installed);
+        gnb_teid, gnb_ipv4, ue, qfi, kQerId, /*create_qer=*/!session_qer_installed);
     mod_ies.insert(mod_ies.end(), sdf_ies.begin(), sdf_ies.end()); // ADR-0745
+    if (n4u != nullptr) {
+        smf::n4u::append_to_ue_rule(mod_ies);
+    }
 
     pfcp_core::Header mod_header;
     mod_header.has_seid = true;
@@ -976,6 +1051,18 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
                  label,
                  up_seid,
                  gnb_teid);
+    if (n4u != nullptr) {
+        for (const auto& [pdr_id, tunnel] : created_tunnels(*decoded_mod_resp_ies)) {
+            if (pdr_id == smf::n4u::kToUePdrId) {
+                *n4u = tunnel;
+            }
+        }
+        if (!n4u->has_value()) {
+            spdlog::warn("smf: the UPF gave no F-TEID for N4-u (UP F-SEID={:#x}): the UE gets no "
+                         "IPv6 prefix",
+                         up_seid);
+        }
+    }
     return std::nullopt;
 }
 
@@ -1072,6 +1159,14 @@ bool send_n4_modification(smf::PfcpPeer& pfcp_peer,
     return cause.has_value() && *cause == pfcp_core::Cause::RequestAccepted;
 }
 
+PDUSessionType_t ngap_pdu_session_type(const json& ctx) {
+    const auto ue = ue_addresses_from(ctx);
+    if (!ue.ipv6_prefix.has_value()) {
+        return PDUSessionType_ipv4;
+    }
+    return ue.ipv4.has_value() ? PDUSessionType_ipv4v6 : PDUSessionType_ipv6;
+}
+
 // ADR-0660: the PDU Session Resource Setup Request Transfer (TS 38.413 9.3.4.1) for re-activating
 // the user plane, built from the SM context the same way the HANDOVER_REQUIRED branch builds it
 // (UPF N3 F-TEID, the stored QoS flow and Session-AMBR). Empty when the context has no IPv4 N3
@@ -1083,6 +1178,7 @@ std::vector<std::uint8_t> setup_request_transfer_from(const json& ctx) {
     }
     smf::n2::SetupRequestTransferInput n2_in;
     n2_in.ul_teid = ctx.at("ulTeid").get<std::uint32_t>();
+    n2_in.pdu_session_type = ngap_pdu_session_type(ctx);
     std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
     if (const auto it = ctx.find("qosFlow"); it != ctx.end() && it->is_object()) {
         n2_in.flow.qfi = it->value("qfi", std::uint8_t{1});
@@ -1288,32 +1384,12 @@ send_n4_session_establishment(smf::PfcpPeer& pfcp_peer,
     std::optional<std::uint32_t> allocated_teid;
     std::optional<std::array<std::uint8_t, 4>> allocated_ipv4;
     std::map<std::uint16_t, smf::ulcl::Tunnel> tunnels;
-    for (const auto& ie : *resp_ies) {
-        if (ie.type != static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr)) {
-            continue;
-        }
-        const auto created = pfcp_core::decode_ies(ie.value);
-        const auto field = [&created](pfcp_core::IeType type) {
-            return created.has_value()
-                       ? pfcp_core::find_ie(*created, static_cast<std::uint16_t>(type))
-                       : nullptr;
-        };
-        const auto* id_ie = field(pfcp_core::IeType::PdrId);
-        const auto* f_teid_ie = field(pfcp_core::IeType::FTeid);
-        const auto id = id_ie != nullptr ? pfcp_core::decode_pdr_id(id_ie->value) : std::nullopt;
-        const auto allocated = f_teid_ie != nullptr
-                                   ? pfcp_core::decode_f_teid_allocated_ipv4(f_teid_ie->value)
-                                   : std::nullopt;
-        if (!allocated.has_value()) {
-            continue;
-        }
+    for (const auto& [pdr_id, tunnel] : created_tunnels(*resp_ies)) {
         if (!allocated_teid.has_value()) {
-            allocated_teid = allocated->teid;
-            allocated_ipv4 = allocated->ipv4;
+            allocated_teid = tunnel.teid;
+            allocated_ipv4 = tunnel.ipv4;
         }
-        if (id.has_value()) {
-            tunnels[*id] = {allocated->teid, allocated->ipv4};
-        }
+        tunnels[pdr_id] = tunnel;
     }
 
     spdlog::info("smf: N4 Session Establishment succeeded for pduSessionId {}, UPF F-SEID={:#x}, "
@@ -1366,7 +1442,8 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     const std::function<void(std::uint64_t)>& before_send = nullptr,
     // ADR-0525: the UE's IPv4 address, matched as the source of
     // uplink packets (UE IP Address IE in the PDI, TS 29.244 8.2.62).
-    std::optional<std::array<std::uint8_t, 4>> ue_ipv4 = std::nullopt,
+    // ADR-0881: and its /64.
+    const pfcp_core::UeAddresses& ue = {},
     // ADR-0642: the default QoS flow's QFI, put on the session QER (TS 29.244 8.2.89) so the
     // downlink PDR that references it marks downlink packets with this QFI.
     std::uint8_t qfi = 1,
@@ -1380,7 +1457,9 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     // ADR-0806: the default rating group's time grant (seconds), for the session URR, and every
     // rating group's, for the SDF flows' URRs.
     std::optional<std::uint32_t> granted_time_s = std::nullopt,
-    const smf::pcc::TimeGrants& time_grants = {}) {
+    const smf::pcc::TimeGrants& time_grants = {},
+    // ADR-0881: the SMF's end of N4-u, for a session with IPv6.
+    const std::optional<smf::ulcl::Tunnel>& smf_n4u = std::nullopt) {
 
     std::vector<std::uint8_t> pdi;
     pfcp_core::encode_ie(pdi,
@@ -1390,13 +1469,14 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     // 8.2.3), so the voice PDR detects packets on the session's one N3 tunnel.
     pfcp_core::encode_ie(pdi,
                          static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
-                         sdf_flows.empty()
+                         sdf_flows.empty() && !smf_n4u.has_value()
                              ? pfcp_core::encode_f_teid_choose_ipv4()
                              : pfcp_core::encode_f_teid_choose_ipv4(smf::pcc::kChooseId));
-    if (ue_ipv4.has_value()) {
-        pfcp_core::encode_ie(pdi,
-                             static_cast<std::uint16_t>(pfcp_core::IeType::UeIpAddress),
-                             pfcp_core::encode_ue_ip_address_ipv4(*ue_ipv4, /*destination=*/false));
+    if (!ue.empty()) {
+        pfcp_core::encode_ie(
+            pdi,
+            static_cast<std::uint16_t>(pfcp_core::IeType::UeIpAddress),
+            pfcp_core::encode_ue_ip_address({.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix}));
     }
 
     std::vector<std::uint8_t> create_pdr;
@@ -1515,11 +1595,15 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     // ADR-0745: per SDF flow, the uplink PDR, its QER and its rating group's URR.
     smf::pcc::append_establishment_ies(ies,
                                        sdf_flows,
-                                       ue_ipv4,
+                                       ue,
                                        granted_by_rg,
                                        time_grants,
                                        session_gate_closed.has_value() ||
                                            mbr_from(ambr_uplink, ambr_downlink).has_value());
+
+    if (smf_n4u.has_value()) {
+        smf::n4u::append_from_ue_rules(ies, *smf_n4u);
+    }
 
     return send_n4_session_establishment(pfcp_peer, upf_ip, pdu_session_id, ies, before_send);
 }
@@ -2118,14 +2202,14 @@ insert_uplink_classifier(smf::PfcpPeer& pfcp_peer,
     } else {
         std::vector<std::uint8_t> flow_ies;
         smf::pcc::append_downlink_ies(
-            flow_ies, anchor_flows, session.ue_ipv4, session.granted_octets, session.time_grants);
+            flow_ies, anchor_flows, session.ue, session.granted_octets, session.time_grants);
         error = install_downlink_far(pfcp_peer,
                                      anchor.up_seid,
                                      anchor_upf.ipv4,
                                      from_anchor->second.teid,
                                      from_anchor->second.ipv4,
                                      "uplink classifier",
-                                     session.ue_ipv4,
+                                     session.ue,
                                      session.qfi,
                                      anchor_qer_installed,
                                      flow_ies);
@@ -3040,6 +3124,9 @@ void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& store
         prefix.has_value()) {
         d.ue_ip_pool.release_ipv6(stored.value("dnn", std::string{}), *prefix);
     }
+    if (g_n4u != nullptr && stored.contains(kSmfN4uTeidKey)) {
+        g_n4u->stop(stored.at(kSmfN4uTeidKey).get<std::uint32_t>());
+    }
     if (d.li_poi && stored.contains("li")) {
         d.li_poi->report_release(smf::li_session_from_context(stored));
     }
@@ -3763,11 +3850,10 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
     }
     // ADR-0750: downlink SDF PDRs only, so no N3 uplink F-TEID is needed here.
     const auto granted = granted_by_rg_from(*ctx);
-    const auto ies = smf::modification::n4_modification_ies(
-        accepted,
-        smf::UeIpPool::parse(ctx->value("ueIpv4", std::string{})),
-        granted,
-        time_grants_from(*ctx)); // ADR-0806
+    const auto ies = smf::modification::n4_modification_ies(accepted,
+                                                            ue_addresses_from(*ctx),
+                                                            granted,
+                                                            time_grants_from(*ctx)); // ADR-0806
     // ADR-0878: a flow that comes later goes to the anchor UPF, also one with a DNAI.
     const json n4 = ctx->contains(kAnchorKey) ? ctx->at(kAnchorKey) : *ctx;
     if (!send_n4_modification(d.pfcp_peer, n4, ies, "Session Modification (new SDF QoS flows)")) {
@@ -4752,6 +4838,34 @@ int main() {
             ue_ip_pool.reserve_ipv6(dnn, *prefix);
         }
     }
+    // ADR-0881: the SMF is the IPv6 router of its sessions, over N4-u.
+    std::unique_ptr<smf::n4u::Endpoint> n4u;
+    if (!config.value("ue_ipv6_prefix_pools", std::map<std::string, std::string>{}).empty()) {
+        const auto settings = smf::n4u::parse_settings(config);
+        if (!settings.has_value()) {
+            nf_config::fatal("smf: " + settings.error());
+        }
+        auto address = g_pfcp_node_ipv4;
+        if (settings->advertised_ipv4 != "auto") {
+            const auto own = smf::UeIpPool::parse(settings->advertised_ipv4);
+            if (!own.has_value()) {
+                nf_config::fatal(
+                    "smf: n4u.advertised_ipv4 is neither \"auto\" nor an IPv4 address");
+            }
+            address = *own;
+        }
+        try {
+            n4u = std::make_unique<smf::n4u::Endpoint>(*settings, address);
+        } catch (const std::runtime_error& e) {
+            nf_config::fatal(std::string("smf: ") + e.what());
+        }
+        g_n4u = n4u.get();
+        for (const auto& [ref, stored] : restored_sessions) {
+            if (const auto session = n4u_session_from(stored); session.has_value()) {
+                n4u->restore(stored.at(kSmfN4uTeidKey).get<std::uint32_t>(), *session);
+            }
+        }
+    }
     // ADR-0818: the P-CSCF addresses a UE gets on the IMS DNN (TS 23.501 5.16.3.4).
     const auto pcscf = smf::epco::parse_config(config);
 
@@ -5496,7 +5610,7 @@ int main() {
             std::optional<smf::UpfPool::Upf> local_upf;
             for (auto& f : sdf_flows) {
                 for (const auto& dnai : f.dnais) {
-                    if (!upf.has_value() || !ue_ipv4.has_value()) {
+                    if (!upf.has_value()) {
                         break;
                     }
                     const auto at = upf_pool.select(snssai, *body->dnn, tai, {}, dnai);
@@ -5513,6 +5627,11 @@ int main() {
                     f.local = false;
                 }
             };
+            const pfcp_core::UeAddresses ue(ue_ipv4, ue_ip_lease.prefix);
+            // ADR-0881: at the UPF that the gNB's tunnel is with.
+            const auto smf_n4u = ue.ipv6_prefix.has_value() && g_n4u != nullptr
+                                     ? std::optional(g_n4u->allocate())
+                                     : std::nullopt;
             const auto establish_at = [&](const std::string& upf_ip) {
                 return perform_n4_session_establishment(
                     pfcp_peer,
@@ -5523,7 +5642,7 @@ int main() {
                     policy_ambr_dl,
                     // ADR-0878: the classifier sees every packet for LI.
                     local_upf.has_value() ? std::function<void(std::uint64_t)>{} : trigger_cc,
-                    ue_ipv4, // ADR-0655: none for an IPv6 session (no IPv6 UE IP Address IE yet)
+                    ue,
                     flow.qfi,
                     smf::pcc::flows_at(sdf_flows, /*local=*/false),
                     granted_by_rg,
@@ -5531,7 +5650,8 @@ int main() {
                         ? std::optional<bool>(blocked_at_create)
                         : std::nullopt,
                     session_time_grant,
-                    time_grants);
+                    time_grants,
+                    local_upf.has_value() ? std::nullopt : smf_n4u);
             };
             std::optional<N4EstablishmentResult> n4_result;
             std::optional<N4EstablishmentResult> classifier; // ADR-0878, n4_result is the anchor
@@ -5549,7 +5669,8 @@ int main() {
                         *local_upf,
                         static_cast<std::uint8_t>(*body->pduSessionId),
                         {.anchor = {},
-                         .ue_ipv4 = *ue_ipv4,
+                         .ue = ue,
+                         .smf = smf_n4u,
                          .qfi = flow.qfi,
                          .ambr = mbr_from(policy_ambr_ul, policy_ambr_dl),
                          .flows = smf::pcc::flows_at(sdf_flows, /*local=*/true),
@@ -5688,6 +5809,9 @@ int main() {
                         (*stored)["cpSeid"] = n3.cp_seid;        // ADR-0464: LI CC-TF
                         dl_refs.put(n3.cp_seid, sm_context_ref); // ADR-0660
                         (*stored)["cpAddress"] = smf_node_address();
+                        if (smf_n4u.has_value()) {
+                            (*stored)[kSmfN4uTeidKey] = smf_n4u->teid;
+                        }
                         (*stored)["upfIp"] = n3_upf.ipv4;
                         (*stored)["upfId"] = n3_upf.id;
                         // ADR-0328: whether establishment actually installed the session QER.
@@ -5863,6 +5987,7 @@ int main() {
                             if (stored->contains("ulTeid") && ul_ipv4.size() == 4) {
                                 smf::n2::SetupRequestTransferInput n2_in;
                                 n2_in.ul_teid = stored->at("ulTeid").get<std::uint32_t>();
+                                n2_in.pdu_session_type = ngap_pdu_session_type(*stored);
                                 std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
                                 n2_in.flow = flow;
                                 for (const auto& f : sdf_flows) { // ADR-0745
@@ -6785,6 +6910,7 @@ int main() {
                 // old QFI 1 / 5QI 9 defaults.
                 smf::n2::SetupRequestTransferInput n2_in;
                 n2_in.ul_teid = ul_teid;
+                n2_in.pdu_session_type = ngap_pdu_session_type(*stored_ctx);
                 std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
                 if (const auto it = stored_ctx->find("qosFlow");
                     it != stored_ctx->end() && it->is_object()) {
@@ -6919,6 +7045,7 @@ int main() {
                 // now lives in install_downlink_far -- identical behaviour, one implementation
                 // shared with the N2SmInfoType values added below, rather than five copies.
                 const auto dl_match = downlink_match_from(*stored_ctx);
+                std::optional<smf::ulcl::Tunnel> upf_n4u;
                 const auto dl_far_error =
                     install_downlink_far(pfcp_peer,
                                          up_seid,
@@ -6926,16 +7053,20 @@ int main() {
                                          gnb_teid,
                                          gnb_ipv4,
                                          is_path_switch ? "PATH_SWITCH_REQ" : "HANDOVER_REQ_ACK",
-                                         dl_match.ue_ipv4,
+                                         dl_match.ue,
                                          dl_match.qfi,
                                          dl_match.session_qer_installed,
-                                         dl_match.sdf_ies);
+                                         dl_match.sdf_ies,
+                                         dl_match.needs_n4u ? &upf_n4u : nullptr);
                 if (dl_far_error.has_value()) {
                     return sbi_core::http2::problem_response(
                         500, "Internal Server Error", *dl_far_error, "SYSTEM_FAILURE");
                 }
                 if (!dl_match.session_qer_installed || !dl_match.sdf_ies.empty()) {
                     record_session_qer_installed(sm_contexts, sm_context_ref);
+                }
+                if (upf_n4u.has_value()) {
+                    start_router_advertisements(sm_contexts, sm_context_ref, *upf_n4u);
                 }
 
                 // Real PathSwitchRequestAcknowledgeTransfer (§9.3.4.9): uL-NGU-UP-TNLInformation
@@ -7185,6 +7316,8 @@ int main() {
                             "Modification",
                             "SYSTEM_FAILURE");
                     }
+                    const auto dl_match = downlink_match_from(*stored_ctx);
+                    std::optional<smf::ulcl::Tunnel> upf_n4u;
                     const auto error = install_downlink_far(
                         pfcp_peer,
                         stored_ctx->at("upSeid").get<std::uint64_t>(),
@@ -7193,17 +7326,20 @@ int main() {
                         dl_endpoint->ipv4,
                         is_setup_rsp ? "PDU_RES_SETUP_RSP"
                                      : (is_mod_rsp ? "PDU_RES_MOD_RSP" : "PDU_RES_MOD_IND"),
-                        downlink_match_from(*stored_ctx).ue_ipv4,
-                        downlink_match_from(*stored_ctx).qfi,
-                        downlink_match_from(*stored_ctx).session_qer_installed,
-                        downlink_match_from(*stored_ctx).sdf_ies);
+                        dl_match.ue,
+                        dl_match.qfi,
+                        dl_match.session_qer_installed,
+                        dl_match.sdf_ies,
+                        dl_match.needs_n4u ? &upf_n4u : nullptr);
                     if (error.has_value()) {
                         return sbi_core::http2::problem_response(
                             500, "Internal Server Error", *error, "SYSTEM_FAILURE");
                     }
-                    if (!downlink_match_from(*stored_ctx).session_qer_installed ||
-                        !downlink_match_from(*stored_ctx).sdf_ies.empty()) {
+                    if (!dl_match.session_qer_installed || !dl_match.sdf_ies.empty()) {
                         record_session_qer_installed(sm_contexts, sm_context_ref);
+                    }
+                    if (upf_n4u.has_value()) {
+                        start_router_advertisements(sm_contexts, sm_context_ref, *upf_n4u);
                     }
                     // ADR-0660: the downlink FAR forwards again; the user plane is active.
                     if (auto ctx = sm_contexts.get(sm_context_ref);

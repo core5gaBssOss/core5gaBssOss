@@ -87,6 +87,36 @@ TEST(BsfExistingBinding, ASecondPduSessionBindingIs403ExistingBindingInfoFound) 
     EXPECT_EQ(problem.value("pcfSmFqdn", ""), "pcf-a.example.com") << second->body;
 }
 
+// ADR-0881, TS 29.521 table 5.2.2.3.2-1: the consumer asks with the UE's address as a /128.
+TEST(BsfExistingBinding, ABindingIsFoundByAnyAddressInItsIpv6Prefix) {
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_GT(nrf.pid(), 0);
+    nf_test::SpawnedProcess bsf(BSF_PATH);
+    ASSERT_GT(bsf.pid(), 0);
+    auto client = make_client();
+    nf_test::attach_test_tokens(client);
+    const std::string url = std::string(kBsfBase) + "/pcfBindings";
+    ASSERT_TRUE(wait_reachable(client, url, 200)) << "bsf never reachable";
+    const auto first = client.send(post(url,
+                                        {{"supi", "imsi-001010000000102"},
+                                         {"dnn", "internet"},
+                                         {"snssai", {{"sst", 1}, {"sd", "000001"}}},
+                                         {"ipv6Prefix", "2001:db8:45:1::/64"},
+                                         {"pcfSmFqdn", "pcf-a.example.com"}}));
+    ASSERT_TRUE(first.has_value());
+    ASSERT_EQ(first->status, 201) << first->body;
+    const auto find = [&](const std::string& address) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "GET";
+        req.url = url + "?ipv6Prefix=" + address + "%2F128";
+        const auto r = client.send(req);
+        return r.has_value() ? r->status : 0;
+    };
+    EXPECT_EQ(find("2001:db8:45:1:a:b:c:d"), 200);
+    EXPECT_EQ(find("2001:0DB8:45:1::9"), 200) << "another spelling";
+    EXPECT_EQ(find("2001:db8:45:2::9"), 204);
+}
+
 TEST(BsfExistingBinding, ASecondMbsSessionBindingIs403ExistingBindingInfoFound) {
     nf_test::SpawnedProcess nrf(NRF_PATH);
     ASSERT_GT(nrf.pid(), 0);

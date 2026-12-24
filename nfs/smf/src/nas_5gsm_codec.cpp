@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 
 namespace smf::nas5gsm {
 
@@ -250,6 +251,7 @@ namespace smf::nas5gsm {
 namespace {
 
 constexpr std::uint8_t kPfIpv4Remote = 0x10;
+constexpr std::uint8_t kPfIpv6Remote = 0x21; // IPv6 remote address/prefix length type
 constexpr std::uint8_t kPfProtocol = 0x30;
 constexpr std::uint8_t kPfSingleLocalPort = 0x40;
 constexpr std::uint8_t kPfLocalPortRange = 0x41;
@@ -286,12 +288,19 @@ bool put_ports(std::vector<std::uint8_t>& out,
 
 std::optional<std::vector<std::uint8_t>> packet_filter_contents(const pfcp_core::IpFilterRule& r) {
     std::vector<std::uint8_t> c;
-    if (!r.source.assigned && r.source.prefix_bits != 0) {
-        c.push_back(kPfIpv4Remote);
-        c.insert(c.end(), r.source.ipv4.begin(), r.source.ipv4.end());
-        for (unsigned i = 0; i < 4; ++i) {
-            const unsigned bits = r.source.prefix_bits > i * 8 ? r.source.prefix_bits - i * 8 : 0;
-            c.push_back(static_cast<std::uint8_t>(bits >= 8 ? 0xFF : (0xFF << (8 - bits)) & 0xFF));
+    if (const auto& remote = r.source.address; remote.has_value() && r.source.prefix_bits != 0) {
+        const auto address = std::span(remote->octets).first(remote->size());
+        c.push_back(remote->v6 ? kPfIpv6Remote : kPfIpv4Remote);
+        c.insert(c.end(), address.begin(), address.end());
+        if (remote->v6) {
+            c.push_back(r.source.prefix_bits);
+        } else {
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned bits =
+                    r.source.prefix_bits > i * 8 ? r.source.prefix_bits - i * 8 : 0;
+                c.push_back(
+                    static_cast<std::uint8_t>(bits >= 8 ? 0xFF : (0xFF << (8 - bits)) & 0xFF));
+            }
         }
     }
     if (r.protocol.has_value()) {
@@ -304,7 +313,7 @@ std::optional<std::vector<std::uint8_t>> packet_filter_contents(const pfcp_core:
     }
     // A destination other than "assigned" (the UE) is not a filter a UE QoS rule can express: the
     // local address of a UE's own packets is always its PDU address.
-    if (!r.destination.assigned && r.destination.prefix_bits != 0) {
+    if (r.destination.address.has_value() && r.destination.prefix_bits != 0) {
         return std::nullopt;
     }
     return c;

@@ -45,8 +45,6 @@
 
 namespace upf::sdf {
 
-using Ipv4 = std::array<std::uint8_t, 4>;
-
 // ---- PFCP side ---------------------------------------------------------------------------------
 
 // Every IE of `type` at this level, in order (Create PDR, Create URR and Create QER repeat).
@@ -60,7 +58,7 @@ struct ParsedPdr {
     std::optional<pfcp_core::InterfaceValue> source_interface;
     bool f_teid_choose = false;            // CH set: the UP function allocates the F-TEID
     std::optional<std::uint8_t> choose_id; // CHID
-    std::optional<pfcp_core::UeIpAddressIpv4> ue_ip;
+    std::optional<pfcp_core::UeIpAddress> ue_ip;
     std::vector<std::string> flow_descriptions; // one per SDF Filter IE with FD
     std::optional<std::uint8_t> qfi;            // PDI QFI
     std::optional<std::uint32_t> far_id;
@@ -71,6 +69,9 @@ struct ParsedPdr {
 // std::nullopt when the grouped IE does not decode or lacks the mandatory PDR ID, Precedence or
 // PDI (7.5.2.2-1), or an SDF Filter does not decode.
 std::optional<ParsedPdr> parse_create_pdr(const std::vector<std::uint8_t>& value);
+
+// The addresses of a UE IP Address IE.
+pfcp_core::UeAddresses addresses_of(const pfcp_core::UeIpAddress& ue_ip);
 
 struct UrrLimits {
     std::uint32_t urr_id = 0;
@@ -104,9 +105,10 @@ std::optional<QerInfo> parse_qer(const std::vector<std::uint8_t>& value);
 
 // ---- Packet side -------------------------------------------------------------------------------
 
-// The 5-tuple of an IPv4 packet (ports for TCP 6 / UDP 17 / SCTP 132 when the packet is the first
-// fragment and long enough, else 0); std::nullopt when it is not an IPv4 packet with a complete
-// header.
+// The 5-tuple of an IPv4 or IPv6 packet (ports for TCP 6 / UDP 17 / SCTP 132 when the packet is the
+// first fragment and long enough, else 0); std::nullopt when it is neither with a complete header.
+// IPv6: the protocol is that of the header after the extension headers of RFC 8200 4 and AH; when
+// they run past the end of the packet, the last one named.
 std::optional<pfcp_core::PacketFiveTuple> five_tuple(std::span<const std::uint8_t> packet);
 
 struct Rule {
@@ -156,7 +158,10 @@ public:
     // The session's default PDR precedence: an SDF rule only matches when its precedence value
     // is lower. Without it every SDF rule is considered.
     void set_default_precedence(std::uint32_t teid, std::uint32_t precedence);
-    void set_ue_ipv4(std::uint32_t teid, const Ipv4& ue_ipv4);
+    void set_ue(std::uint32_t teid, const pfcp_core::UeAddresses& ue);
+    // ADR-0881: whether an uplink packet matches the UE IP Address in the session's PDR (TS 29.244
+    // 8.2.62, S/D = 0): its source is the UE's IPv4 address or in its /64. True without addresses.
+    bool from_ue(std::uint32_t teid, std::span<const std::uint8_t> packet) const;
     // Replaces a rule with the same PDR ID.
     void add_rule(std::uint32_t teid, Rule rule);
     // An SDF PDR's QER (Create QER): its QFI and gates (absent Gate Status: both open).
@@ -229,7 +234,7 @@ private:
     };
     struct Session {
         std::optional<std::uint32_t> default_precedence;
-        std::optional<Ipv4> ue_ipv4;
+        pfcp_core::UeAddresses ue;
         std::vector<Rule> rules; // ascending precedence value
         std::map<std::uint32_t, QerInfo> qers;
         std::map<std::uint32_t, Urr> urrs;

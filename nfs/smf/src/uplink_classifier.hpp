@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pcc_flows.hpp"
+#include "pfcp_core/sdf_filter.hpp"
 #include "pfcp_core/session_ies.hpp"
 
 // ADR-0878: a PDU session with an uplink classifier (TS 23.501 5.6.4.2, TS 23.502 4.3.5.4) that is
@@ -25,7 +26,8 @@ struct Tunnel {
 
 struct Session {
     Tunnel anchor; // the anchor UPF's F-TEID for uplink packets
-    std::array<std::uint8_t, 4> ue_ipv4{};
+    pfcp_core::UeAddresses ue;
+    std::optional<Tunnel> smf;          // ADR-0881: the SMF's end of N4-u, for IPv6
     std::uint8_t qfi = 1;               // the default QoS flow
     std::optional<pfcp_core::Mbr> ambr; // the Session-AMBR is enforced here, for both ways
     std::vector<pcc::SdfFlow> flows;    // those that leave here (SdfFlow::local)

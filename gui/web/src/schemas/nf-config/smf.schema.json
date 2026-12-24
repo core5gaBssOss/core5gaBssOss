@@ -245,6 +245,43 @@
       },
       "x-parsed-by": "nfs/smf/src/ue_ip_pool.cpp"
     },
+    "ue_ipv6_prefix_pools": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9A-Fa-f:]+/(1[6-9]|[2-5]\\d|6[0-4])$"
+      },
+      "title": "IPv6: pool per data network, each PDU session gets a /64 of it (empty: IPv4 only)",
+      "x-parsed-by": "nfs/smf/src/ue_ip_pool.cpp"
+    },
+    "n4u": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "bind_address": {
+          "type": "string",
+          "format": "ipv4"
+        },
+        "advertised_ipv4": {
+          "type": "string",
+          "minLength": 1,
+          "title": "address the UPF sends to, or auto"
+        },
+        "link_mtu": {
+          "type": "integer",
+          "minimum": 1280,
+          "maximum": 9216
+        },
+        "advertisement_interval_seconds": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 65535
+        }
+      },
+      "title": "N4-u: Router Advertisements to phones with IPv6, through the UPF",
+      "x-parsed-by": "nfs/smf/src/n4u.cpp"
+    },
     "pcscf": {
       "type": "object",
       "additionalProperties": false,

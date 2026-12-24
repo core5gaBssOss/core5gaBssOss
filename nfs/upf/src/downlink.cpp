@@ -1,18 +1,77 @@
 #include "downlink.hpp"
 
+#include <algorithm>
 #include <iterator>
 #include <utility>
 
 namespace upf::downlink {
 
-std::optional<Ipv4> ipv4_destination(std::span<const std::uint8_t> packet) {
-    // RFC 791 3.1: version in the high nibble of octet 0, IHL (32-bit words) in the low nibble,
-    // destination address at octets 16-19.
-    constexpr std::size_t kMinHeader = 20;
-    if (packet.size() < kMinHeader || (packet[0] >> 4) != 4 || (packet[0] & 0x0F) < 5) {
-        return std::nullopt;
+namespace {
+
+std::uint32_t ipv4_key(const pfcp_core::IpAddress& a) {
+    return (static_cast<std::uint32_t>(a.octets[0]) << 24) |
+           (static_cast<std::uint32_t>(a.octets[1]) << 16) |
+           (static_cast<std::uint32_t>(a.octets[2]) << 8) | a.octets[3];
+}
+
+std::uint64_t prefix_key(const pfcp_core::IpAddress& a) {
+    std::uint64_t key = 0;
+    for (std::size_t i = 0; i < 8; ++i) {
+        key = (key << 8) | a.octets[i];
     }
-    return Ipv4{packet[16], packet[17], packet[18], packet[19]};
+    return key;
+}
+
+template <typename Map, typename Key>
+void erase_own(Map& map, const Key& key, std::uint32_t session_teid) {
+    const auto it = map.find(key);
+    if (it != map.end() && it->second == session_teid) {
+        map.erase(it);
+    }
+}
+
+} // namespace
+
+std::optional<pfcp_core::IpAddress> destination_of(std::span<const std::uint8_t> packet) {
+    // Both have the version in the high nibble of octet 0. IPv4: header length in 32-bit words in
+    // the low nibble, destination at octets 16-19. IPv6: 40 octets, destination at 24-39.
+    constexpr std::size_t kIpv4Header = 20;
+    constexpr std::size_t kIpv6Header = 40;
+    if (packet.size() >= kIpv4Header && (packet[0] >> 4) == 4 && (packet[0] & 0x0F) >= 5) {
+        return pfcp_core::IpAddress(Ipv4{packet[16], packet[17], packet[18], packet[19]});
+    }
+    if (packet.size() >= kIpv6Header && (packet[0] >> 4) == 6) {
+        std::array<std::uint8_t, 16> destination{};
+        std::copy_n(packet.begin() + 24, destination.size(), destination.begin());
+        return pfcp_core::IpAddress(destination);
+    }
+    return std::nullopt;
+}
+
+void SessionByAddress::put(const pfcp_core::UeAddresses& ue, std::uint32_t session_teid) {
+    if (ue.ipv4.has_value()) {
+        by_ipv4_[ipv4_key(*ue.ipv4)] = session_teid;
+    }
+    if (ue.ipv6_prefix.has_value()) {
+        by_prefix_[prefix_key(*ue.ipv6_prefix)] = session_teid;
+    }
+}
+
+std::optional<std::uint32_t> SessionByAddress::find(const pfcp_core::IpAddress& address) const {
+    const auto look = [](const auto& map, auto key) {
+        const auto it = map.find(key);
+        return it == map.end() ? std::nullopt : std::optional<std::uint32_t>(it->second);
+    };
+    return address.v6 ? look(by_prefix_, prefix_key(address)) : look(by_ipv4_, ipv4_key(address));
+}
+
+void SessionByAddress::remove(const pfcp_core::UeAddresses& ue, std::uint32_t session_teid) {
+    if (ue.ipv4.has_value()) {
+        erase_own(by_ipv4_, ipv4_key(*ue.ipv4), session_teid);
+    }
+    if (ue.ipv6_prefix.has_value()) {
+        erase_own(by_prefix_, prefix_key(*ue.ipv6_prefix), session_teid);
+    }
 }
 
 std::vector<std::uint8_t>
@@ -50,24 +109,19 @@ encapsulate(std::uint32_t teid, std::uint8_t qfi, std::span<const std::uint8_t> 
     return out;
 }
 
-std::uint32_t RuleTable::key(const Ipv4& a) {
-    return (static_cast<std::uint32_t>(a[0]) << 24) | (static_cast<std::uint32_t>(a[1]) << 16) |
-           (static_cast<std::uint32_t>(a[2]) << 8) | static_cast<std::uint32_t>(a[3]);
-}
-
 void RuleTable::set_target(std::uint32_t session_teid,
-                           Ipv4 ue_ipv4,
+                           const pfcp_core::UeAddresses& ue,
                            std::uint32_t gnb_teid,
                            Ipv4 gnb_ipv4) {
     std::lock_guard lock(mutex_);
     auto& s = sessions_[session_teid];
     if (s.target.has_value()) {
-        session_by_ue_ip_.erase(key(s.target->ue_ipv4));
+        session_by_address_.remove(s.target->ue, session_teid);
     }
-    s.target = Target{ue_ipv4, gnb_teid, gnb_ipv4};
+    s.target = Target{ue, gnb_teid, gnb_ipv4};
     s.action = Action::Forward;
     s.reported_ms.reset();
-    session_by_ue_ip_[key(ue_ipv4)] = session_teid;
+    session_by_address_.put(ue, session_teid);
 }
 
 void RuleTable::set_qfi(std::uint32_t session_teid, std::uint8_t qfi) {
@@ -87,10 +141,7 @@ void RuleTable::remove(std::uint32_t session_teid) {
         return;
     }
     if (it->second.target.has_value()) {
-        const auto ip = session_by_ue_ip_.find(key(it->second.target->ue_ipv4));
-        if (ip != session_by_ue_ip_.end() && ip->second == session_teid) {
-            session_by_ue_ip_.erase(ip);
-        }
+        session_by_address_.remove(it->second.target->ue, session_teid);
     }
     discard_locked(it->second);
     with_waiting_.erase(session_teid);
@@ -152,7 +203,8 @@ void RuleTable::discard_old_locked(Session& s, std::uint64_t now_ms) {
 std::optional<std::uint16_t> RuleTable::buffer(std::uint32_t session_teid,
                                                std::span<const std::uint8_t> packet,
                                                std::uint64_t now_ms,
-                                               std::optional<std::uint8_t> anchor_qfi) {
+                                               std::optional<std::uint8_t> anchor_qfi,
+                                               bool from_smf) {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(session_teid);
     if (it == sessions_.end() || it->second.action == Action::Drop) {
@@ -164,7 +216,7 @@ std::optional<std::uint16_t> RuleTable::buffer(std::uint32_t session_teid,
         stats_.octets + packet.size() > limits_.total_octets) {
         ++stats_.discarded;
     } else {
-        s.waiting.push_back({now_ms, {packet.begin(), packet.end()}, anchor_qfi});
+        s.waiting.push_back({now_ms, {packet.begin(), packet.end()}, anchor_qfi, from_smf});
         with_waiting_.insert(session_teid);
         stats_.octets += packet.size();
         ++stats_.buffered;
@@ -197,6 +249,7 @@ bool RuleTable::next_released(std::vector<std::uint8_t>& packet,
         }
         packet = std::move(s.waiting.front().packet);
         const auto anchor_qfi = s.waiting.front().anchor_qfi;
+        const bool from_smf = s.waiting.front().from_smf;
         const auto qfi = anchor_qfi.value_or(s.qfi);
         s.waiting.pop_front();
         stats_.octets -= packet.size();
@@ -205,7 +258,8 @@ bool RuleTable::next_released(std::vector<std::uint8_t>& packet,
                       *teid,
                       s.target->gnb_teid,
                       qfi,
-                      anchor_qfi.has_value()};
+                      anchor_qfi.has_value(),
+                      from_smf};
         if (s.waiting.empty()) {
             with_waiting_.erase(teid);
         }
@@ -230,16 +284,27 @@ RuleTable::BufferStats RuleTable::buffer_stats() const {
 
 Outcome RuleTable::route(std::span<const std::uint8_t> packet, std::optional<Forward>& out) const {
     out.reset();
-    const auto dst = ipv4_destination(packet);
+    const auto dst = destination_of(packet);
     if (!dst.has_value()) {
-        return Outcome::NotIpv4;
+        return Outcome::NotIp;
     }
     std::lock_guard lock(mutex_);
-    const auto by_ip = session_by_ue_ip_.find(key(*dst));
-    if (by_ip == session_by_ue_ip_.end()) {
-        return Outcome::NoRule;
-    }
-    const auto s = sessions_.find(by_ip->second);
+    const auto session_teid = session_by_address_.find(*dst);
+    return session_teid.has_value() ? route_locked(*session_teid, packet, out) : Outcome::NoRule;
+}
+
+Outcome RuleTable::route_session(std::uint32_t session_teid,
+                                 std::span<const std::uint8_t> packet,
+                                 std::optional<Forward>& out) const {
+    out.reset();
+    std::lock_guard lock(mutex_);
+    return route_locked(session_teid, packet, out);
+}
+
+Outcome RuleTable::route_locked(std::uint32_t session_teid,
+                                std::span<const std::uint8_t> packet,
+                                std::optional<Forward>& out) const {
+    const auto s = sessions_.find(session_teid);
     if (s == sessions_.end() || !s->second.target.has_value()) {
         return Outcome::NoTarget;
     }
@@ -251,7 +316,7 @@ Outcome RuleTable::route(std::span<const std::uint8_t> packet, std::optional<For
     }
     out = Forward{s->second.target->gnb_ipv4,
                   encapsulate(s->second.target->gnb_teid, s->second.qfi, packet),
-                  by_ip->second,
+                  session_teid,
                   s->second.target->gnb_teid,
                   s->second.qfi};
     // Behind the packets that still wait, or the UE gets them in the wrong order.

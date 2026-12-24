@@ -441,7 +441,7 @@ std::optional<upf::usage::Volumes>
 usage_for(const upf::usage_exposure::Plan& plan,
           const upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip,
           const upf::Datapath* datapath) {
-    const auto teid = sessions_by_ue_ip.get(plan.ue_ipv4);
+    const auto teid = sessions_by_ue_ip.get(plan.ue);
     if (!teid.has_value() || datapath == nullptr) {
         return std::nullopt;
     }
@@ -1028,9 +1028,6 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
     upf::sdf::Classifier* classifier = datapath != nullptr ? &datapath->sdf_classifier() : nullptr;
     if (classifier != nullptr && session_pdr.has_value()) {
         classifier->set_default_precedence(teid, session_pdr->precedence);
-        if (session_pdr->ue_ip.has_value()) {
-            classifier->set_ue_ipv4(teid, session_pdr->ue_ip->ipv4);
-        }
     }
     for (const auto& pdr : plan.pdrs) {
         const auto rule = upf::sdf::rule_from(pdr);
@@ -1064,9 +1061,6 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
                 *ies_out, static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr), created_pdr);
         }
         if (classifier != nullptr) {
-            if (!session_pdr.has_value() && pdr.ue_ip.has_value()) {
-                classifier->set_ue_ipv4(teid, pdr.ue_ip->ipv4);
-            }
             classifier->add_rule(teid, *rule);
         }
         spdlog::info("upf: SDF PDR {} ({}, precedence {}, {} filter(s), URR {}, QER {}) on TEID "
@@ -1407,15 +1401,20 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                              n9.anchor->teid,
                              n9_teid);
             }
+            const auto session_pdr = upf::sdf::parse_create_pdr(create_pdr_ie->value);
+            if (datapath != nullptr && session_pdr.has_value() && session_pdr->ue_ip.has_value()) {
+                datapath->sdf_classifier().set_ue(allocated_teid,
+                                                  upf::sdf::addresses_of(*session_pdr->ue_ip));
+            }
+            // ADR-0881: the UE's Router Solicitations and the like go to the SMF.
+            if (const auto smf = upf::n9::smf_tunnel_from(request_ies);
+                smf.has_value() && datapath != nullptr) {
+                datapath->set_smf_tunnel(allocated_teid, *smf);
+            }
             // ADR-0745: the SDF PDRs ride on this session's F-TEID (same CHOOSE ID).
             if (!sdf_plan.pdrs.empty()) {
-                install_sdf_pdrs(*ies,
-                                 sdf_plan,
-                                 upf::sdf::parse_create_pdr(create_pdr_ie->value),
-                                 allocated_teid,
-                                 node_ipv4,
-                                 &ies_out,
-                                 datapath);
+                install_sdf_pdrs(
+                    *ies, sdf_plan, session_pdr, allocated_teid, node_ipv4, &ies_out, datapath);
             }
             // ADR-0071: unconditional -- see this field's own header comment on the real bug this
             // fixes (SEID resolution must work for every session with an allocated F-TEID).
@@ -1467,6 +1466,8 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                                         std::uint64_t request_seid,
                                         SeidToTeidStore& seid_to_teid_store,
                                         TeidSessionStore& teid_session_store,
+                                        std::array<std::uint8_t, 4> node_ipv4,
+                                        std::uint32_t& next_teid,
                                         upf::Datapath* datapath,
                                         upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip) {
     SessionModificationResult result;
@@ -1578,6 +1579,38 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     if (mod_create_pdr_ie != nullptr && mod_sdf_plan.pdr_ies.contains(mod_create_pdr_ie)) {
         mod_create_pdr_ie = nullptr; // only SDF PDRs in this request
     }
+    // ADR-0881: a PDR for what the SMF sends to the UE over N4-u gets an F-TEID here (TS 29.244
+    // 5.3.1) and a Created PDR in the response (Table 7.5.5.1-1).
+    std::vector<std::vector<std::uint8_t>> created_pdrs;
+    if (const auto pdr = mod_create_pdr_ie != nullptr
+                             ? upf::sdf::parse_create_pdr(mod_create_pdr_ie->value)
+                             : std::nullopt;
+        pdr.has_value() && pdr->source_interface == pfcp_core::InterfaceValue::CpFunction) {
+        mod_create_pdr_ie = nullptr;
+    }
+    for (const auto* ie : ies.has_value() ? upf::sdf::find_all(*ies, pfcp_core::IeType::CreatePdr)
+                                          : std::vector<const pfcp_core::Ie*>{}) {
+        const auto pdr = upf::sdf::parse_create_pdr(ie->value);
+        if (!pdr.has_value() || !pdr->f_teid_choose ||
+            pdr->source_interface != pfcp_core::InterfaceValue::CpFunction) {
+            continue;
+        }
+        const std::uint32_t n4u_teid = next_teid++;
+        auto& created = created_pdrs.emplace_back();
+        pfcp_core::encode_ie(created,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                             pfcp_core::encode_pdr_id(pdr->pdr_id));
+        pfcp_core::encode_ie(created,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
+                             pfcp_core::encode_f_teid_allocated_ipv4(n4u_teid, node_ipv4));
+        if (datapath != nullptr) {
+            datapath->add_n4u_tunnel(*teid, n4u_teid);
+        }
+        spdlog::info("upf: PDR {} of TEID {:#x}: packets of the SMF arrive on TEID {:#x}",
+                     pdr->pdr_id,
+                     *teid,
+                     n4u_teid);
+    }
     const auto* mod_create_far_ie =
         ies.has_value()
             ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreateFar))
@@ -1585,7 +1618,7 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
     if (mod_create_pdr_ie != nullptr || mod_create_far_ie != nullptr) {
         std::optional<std::uint32_t> new_pdr_id;
         std::optional<std::uint32_t> new_far_id_from_pdr;
-        std::optional<pfcp_core::UeIpAddressIpv4> new_ue_ip; // ADR-0645: the PDI's UE IP Address
+        std::optional<pfcp_core::UeIpAddress> new_ue_ip; // ADR-0645: the PDI's UE IP Address
         if (mod_create_pdr_ie != nullptr) {
             const auto new_pdr_ies = pfcp_core::decode_ies(mod_create_pdr_ie->value);
             if (const auto* pdi_ie =
@@ -1601,7 +1634,7 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                               *pdi_ies, static_cast<std::uint16_t>(pfcp_core::IeType::UeIpAddress))
                         : nullptr;
                 if (ue_ip_ie != nullptr) {
-                    new_ue_ip = pfcp_core::decode_ue_ip_address_ipv4(ue_ip_ie->value);
+                    new_ue_ip = pfcp_core::decode_ue_ip_address(ue_ip_ie->value);
                 }
             }
             const auto* pdr_id_ie =
@@ -1668,7 +1701,10 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                          new_ohc->ipv4[1],
                          new_ohc->ipv4[2],
                          new_ohc->ipv4[3]);
-            if (!new_ue_ip.has_value() || !new_ue_ip->destination) {
+            const auto new_ue = new_ue_ip.has_value() && new_ue_ip->destination
+                                    ? upf::sdf::addresses_of(*new_ue_ip)
+                                    : pfcp_core::UeAddresses{};
+            if (new_ue.empty()) {
                 // ADR-0645: the userspace downlink matches on the PDR's destination UE IP
                 // (TS 29.244 8.2.62, S/D = 1). Without one the rule is acknowledged, as before
                 // ADR-0645, but no packet can be matched to it.
@@ -1677,7 +1713,7 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                              *new_pdr_id,
                              *new_far_id,
                              *teid);
-            } else if (sessions_by_ue_ip.put(new_ue_ip->ipv4, *teid); datapath == nullptr) {
+            } else if (sessions_by_ue_ip.put(new_ue, *teid); datapath == nullptr) {
                 // ADR-0661: the UE IP names the session for Nupf_EventExposure, with or without a
                 // datapath.
                 spdlog::warn(
@@ -1688,20 +1724,17 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                     *teid);
             } else {
                 datapath->set_downlink_target(*teid,
-                                              new_ue_ip->ipv4,
+                                              new_ue,
                                               new_ohc->teid,
                                               new_ohc->ipv4,
                                               static_cast<std::uint16_t>(*new_pdr_id),
                                               *new_far_id);
                 spdlog::info("upf: downlink Create PDR {} / Create FAR {} for TEID {:#x}: UE "
-                             "{}.{}.{}.{} -> GTP-U TEID {:#x} at {}.{}.{}.{}",
+                             "{} -> GTP-U TEID {:#x} at {}.{}.{}.{}",
                              *new_pdr_id,
                              *new_far_id,
                              *teid,
-                             new_ue_ip->ipv4[0],
-                             new_ue_ip->ipv4[1],
-                             new_ue_ip->ipv4[2],
-                             new_ue_ip->ipv4[3],
+                             pfcp_core::to_string(new_ue),
                              new_ohc->teid,
                              new_ohc->ipv4[0],
                              new_ohc->ipv4[1],
@@ -2067,6 +2100,10 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                          static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
                          pfcp_core::encode_cause(failed ? pfcp_core::Cause::RequestRejected
                                                         : pfcp_core::Cause::RequestAccepted));
+    for (const auto& created : created_pdrs) {
+        pfcp_core::encode_ie(
+            result.ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr), created);
+    }
     for (const auto& report : removed_usage) {
         pfcp_core::encode_ie(
             result.ies,
@@ -2412,6 +2449,8 @@ void run_pfcp_lifecycle(std::time_t start_time,
                                                                         header->seid,
                                                                         seid_to_teid_store,
                                                                         teid_session_store,
+                                                                        kNodeIpv4,
+                                                                        next_teid,
                                                                         datapath,
                                                                         sessions_by_ue_ip);
             if (!result.has_value()) {

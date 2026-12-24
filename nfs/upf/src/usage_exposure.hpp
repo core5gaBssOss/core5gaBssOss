@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "downlink.hpp"
 #include "usage_meter.hpp"
 
 // ADR-0661: the UPF's USER_DATA_USAGE_MEASURES event (TS29564_Nupf_EventExposure.yaml), the
@@ -20,8 +21,9 @@
 // what the NotificationData carries. main.cpp reads the counters and sends the POST.
 //
 // Disclosed scope:
-// - one session, selected by the subscription's `ueIpAddress.ipv4Addr` (the UE IP of the
-//   session's downlink PDR, ADR-0645); no `anyUe`, no IPv6 prefix, no selection by SUPI alone
+// - one session, selected by the subscription's `ueIpAddress`: its `ipv4Addr` (the UE IP of the
+//   session's downlink PDR, ADR-0645), or its `ipv6Addr` or `ipv6Prefix` (ADR-0881, a /64 or
+//   longer); no `anyUe`, no selection by SUPI alone
 //   (the UPF is not told the SUPI over N4);
 // - `measurementTypes` VOLUME_MEASUREMENT only and `granularityOfMeasurement` PER_SESSION only:
 //   no per-application or per-flow measurement, no throughput, no packet counts (the URR
@@ -34,7 +36,6 @@
 // - `expiry` is read only as a UTC DateTime (Z or +00:00); another offset is refused.
 namespace upf::usage_exposure {
 
-using Ipv4 = std::array<std::uint8_t, 4>;
 using Clock = std::chrono::system_clock;
 
 inline constexpr const char* kUserDataUsageMeasures = "USER_DATA_USAGE_MEASURES";
@@ -44,7 +45,7 @@ enum class Trigger { kOneTime, kPeriodic };
 struct Plan {
     std::string notify_uri;
     std::string correlation_id;
-    Ipv4 ue_ipv4{};
+    pfcp_core::UeAddresses ue; // one of the two
     Trigger trigger = Trigger::kOneTime;
     std::chrono::seconds rep_period{0};
     bool immediate = false;
@@ -76,8 +77,8 @@ std::string traffic_volume(std::uint64_t octets);
 std::string date_time(Clock::time_point t);
 std::optional<Clock::time_point> parse_date_time(const std::string& s);
 
-// One NotificationItem (eventType, ueIpv4Addr, timeStamp, startTime, userDataUsageMeasurements
-// with one PER_SESSION volumeMeasurement).
+// One NotificationItem (eventType, ueIpv4Addr or ueIpv6Prefix, timeStamp, startTime,
+// userDataUsageMeasurements with one PER_SESSION volumeMeasurement).
 nlohmann::json notification_item(const Plan& plan,
                                  const usage::Volumes& volumes,
                                  Clock::time_point now,
@@ -121,18 +122,18 @@ private:
     std::unordered_map<std::string, Entry> entries_;
 };
 
-// UE IPv4 -> the session's uplink TEID (the key of every Datapath per-session operation). Filled
+// UE address -> the session's uplink TEID (the key of every Datapath per-session operation). Filled
 // from the downlink Create PDR's UE IP (ADR-0645), emptied at Session Deletion. Thread-safe.
 class SessionByUeIp {
 public:
-    void put(const Ipv4& ue_ipv4, std::uint32_t teid);
-    std::optional<std::uint32_t> get(const Ipv4& ue_ipv4) const;
+    void put(const pfcp_core::UeAddresses& ue, std::uint32_t teid);
+    std::optional<std::uint32_t> get(const pfcp_core::UeAddresses& ue) const;
     void remove_teid(std::uint32_t teid);
 
 private:
-    static std::uint32_t key(const Ipv4& a);
     mutable std::mutex mutex_;
-    std::unordered_map<std::uint32_t, std::uint32_t> teid_by_ip_;
+    downlink::SessionByAddress teid_by_address_;
+    std::unordered_map<std::uint32_t, pfcp_core::UeAddresses> addresses_by_teid_;
 };
 
 } // namespace upf::usage_exposure

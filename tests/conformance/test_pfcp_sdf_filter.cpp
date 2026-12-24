@@ -89,7 +89,8 @@ TEST(PfcpIpFilterRule, FormsOutsideTheSupportedSubsetAreRefusedNotGuessed) {
     for (const char* bad : {"deny out 17 from any to assigned",
                             "permit in 17 from any to assigned",
                             "permit out 17 from !192.0.2.1 to assigned",
-                            "permit out 17 from 2001:db8::1 to assigned",
+                            "permit out 17 from 2001:db8::1 to 192.0.2.1",
+                            "permit out 17 from 2001:db8::/129 to assigned",
                             "permit out 6 from any to assigned established",
                             "permit out 17 from any to assigned 70000",
                             "permit out 17 from any to assigned 10-5",
@@ -130,4 +131,36 @@ TEST(PfcpIpFilterRule, PrefixMaskAndAnyMatchAsTheyShould) {
     auto icmp = udp(kUe, 0, {8, 8, 8, 8}, 0);
     icmp.protocol = 1;
     EXPECT_TRUE(pfcp_core::matches_uplink(*any, icmp, kUe));
+}
+
+TEST(PfcpIpFilterRule, Ipv6AddressesAndPrefixesMatchOnlyIpv6) {
+    const auto v6 = [](std::uint8_t subnet, std::uint8_t host) {
+        std::array<std::uint8_t, 16> a{0x20, 0x01, 0x0d, 0xb8, 0, subnet};
+        a[15] = host;
+        return a;
+    };
+    const pfcp_core::UeAddresses ue{kUe, v6(0x45, 0)};
+    const auto r =
+        pfcp_core::parse_ip_filter_rule("permit out 6 from 2001:db8:5::/47 443 to assigned");
+    ASSERT_TRUE(r.has_value());
+    EXPECT_EQ(r->source.prefix_bits, 47);
+    PacketFiveTuple p;
+    p.protocol = 6;
+    p.src_port = 443;
+    p.dst = v6(0x45, 9); // any address in the UE's /64
+    for (const auto& [subnet, matches] : {std::pair{5, true}, {4, true}, {6, false}}) {
+        p.src = v6(static_cast<std::uint8_t>(subnet), 1);
+        EXPECT_EQ(pfcp_core::matches_downlink(*r, p, ue), matches) << subnet;
+    }
+    p.src = v6(5, 1);
+    p.dst = v6(0x46, 9);
+    EXPECT_FALSE(pfcp_core::matches_downlink(*r, p, ue)) << "another UE";
+    // "assigned" is either address, 0.0.0.0/0 is IPv4 only and "any" is both.
+    const auto any = pfcp_core::parse_ip_filter_rule("permit out ip from any to assigned");
+    p.dst = v6(0x45, 9);
+    EXPECT_TRUE(pfcp_core::matches_downlink(*any, p, ue));
+    EXPECT_TRUE(pfcp_core::matches_downlink(*any, udp({8, 8, 8, 8}, 1, kUe, 2), ue));
+    const auto all4 = pfcp_core::parse_ip_filter_rule("permit out ip from 0.0.0.0/0 to assigned");
+    EXPECT_FALSE(pfcp_core::matches_downlink(*all4, p, ue));
+    EXPECT_TRUE(pfcp_core::matches_downlink(*all4, udp({8, 8, 8, 8}, 1, kUe, 2), ue));
 }

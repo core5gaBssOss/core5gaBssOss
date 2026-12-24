@@ -64,6 +64,6 @@ std::set<int> precedences(const nlohmann::json& decision);
 // "assigned". A filter written for the uplink (source = `ue_ipv4`) is flipped, so an AF's
 // uplink/downlink pair of one flow becomes one filter (deduplicated in decision_for). A filter
 // with neither end at `ue_ipv4` is returned unchanged (and the SMF will refuse it).
-std::string normalize_flow_description(const std::string& description, const std::string& ue_ipv4);
+std::string normalize_flow_description(const std::string& description, const std::string& ue_ip);
 
 } // namespace pcf::media_policy

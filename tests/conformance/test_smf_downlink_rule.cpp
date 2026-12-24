@@ -88,7 +88,7 @@ TEST(SmfDownlinkRule, CreatesTheSessionQerWithTheQfiWhenEstablishmentDidNot) {
 
 TEST(SmfDownlinkRule, WithoutAUeAddressThePdiMatchesSourceInterfaceOnly) {
     const auto ies = pfcp_core::decode_ies(
-        smf::build_downlink_rule_ies(0x11223344, kGnb, std::nullopt, 1, 1, false));
+        smf::build_downlink_rule_ies(0x11223344, kGnb, pfcp_core::UeAddresses{}, 1, 1, false));
     ASSERT_TRUE(ies.has_value());
     const auto pdr = decode_group(child(*ies, pfcp_core::IeType::CreatePdr));
     const auto pdi = decode_group(child(pdr, pfcp_core::IeType::Pdi));

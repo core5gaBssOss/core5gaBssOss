@@ -1,5 +1,7 @@
 #include "media_policy.hpp"
 
+#include "sbi_core/ip_address.hpp"
+
 #include <algorithm>
 #include <sstream>
 #include <vector>
@@ -36,8 +38,8 @@ tl::expected<Templates, std::string> parse(const nlohmann::json& config) {
     return out;
 }
 
-std::string normalize_flow_description(const std::string& description, const std::string& ue_ipv4) {
-    if (ue_ipv4.empty()) {
+std::string normalize_flow_description(const std::string& description, const std::string& ue_ip) {
+    if (ue_ip.empty()) {
         return description;
     }
     // "permit out <proto> from <addr> [ports] to <addr> [ports]" (TS 29.214 / IPFilterRule).
@@ -53,17 +55,17 @@ std::string normalize_flow_description(const std::string& description, const std
     }
     std::vector<std::string> source(from + 1, to);
     std::vector<std::string> destination(to + 1, tokens.end());
+    const auto is_ue = [&](const std::string& a) { return sbi_core::same_ip(a, ue_ip); };
     // "in" is the uplink (RFC 6733 4.3.1); an "out" rule from the UE is taken as written for the
     // uplink too, unless it also goes to the UE.
-    const bool uplink =
-        tokens[1] == "in" || (source.front() == ue_ipv4 && destination.front() != ue_ipv4);
+    const bool uplink = tokens[1] == "in" || (is_ue(source.front()) && !is_ue(destination.front()));
     if (uplink) {
         // Written for the uplink (UE -> remote): flip to the downlink form. An AF writes it as
         // "permit in" (RFC 6733 4.3.1), N7 and N4 know "permit out" only.
         std::swap(source, destination);
         std::replace(tokens.begin(), from, std::string("in"), std::string("out"));
     }
-    if (destination.front() != ue_ipv4) {
+    if (!is_ue(destination.front())) {
         return description;
     }
     destination.front() = "assigned";
@@ -90,7 +92,7 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
     if (templates.empty() || components == asc_req_data.end() || !components->is_object()) {
         return decision;
     }
-    const auto ue_ipv4 = asc_req_data.value("ueIpv4", std::string{});
+    const auto ue_ip = asc_req_data.value("ueIpv4", asc_req_data.value("ueIpv6", std::string{}));
     for (const auto& [key, component] : components->items()) {
         if (component.value("fStatus", std::string{}) == "REMOVED") {
             continue;
@@ -121,7 +123,7 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
                     }
                     const nlohmann::json info{
                         {"flowDescription",
-                         normalize_flow_description(d.get<std::string>(), ue_ipv4)},
+                         normalize_flow_description(d.get<std::string>(), ue_ip)},
                         {"flowDirection", t->second.flow_direction},
                         {"packetFilterUsage", true}}; // the UE needs it for its uplink
                     // An uplink/downlink pair of one flow normalizes to one filter.

@@ -66,7 +66,7 @@ std::optional<ParsedPdr> parse_create_pdr(const std::vector<std::uint8_t>& value
         out.choose_id = pfcp_core::decode_f_teid_choose_id(ie->value);
     }
     if (const auto* ie = find(*pdi, pfcp_core::IeType::UeIpAddress); ie != nullptr) {
-        out.ue_ip = pfcp_core::decode_ue_ip_address_ipv4(ie->value);
+        out.ue_ip = pfcp_core::decode_ue_ip_address(ie->value);
     }
     for (const auto* ie : find_all(*pdi, pfcp_core::IeType::SdfFilter)) {
         const auto filter = pfcp_core::decode_sdf_filter(ie->value);
@@ -176,7 +176,72 @@ std::optional<QerInfo> parse_qer(const std::vector<std::uint8_t>& value) {
     return out;
 }
 
+namespace {
+
+void read_ports(std::span<const std::uint8_t> packet,
+                std::size_t at,
+                pfcp_core::PacketFiveTuple& tuple) {
+    const bool has_ports = tuple.protocol == 6 || tuple.protocol == 17 || tuple.protocol == 132;
+    if (has_ports && packet.size() >= at + 4) {
+        tuple.src_port = be16(packet.data() + at);
+        tuple.dst_port = be16(packet.data() + at + 2);
+    }
+}
+
+std::optional<pfcp_core::PacketFiveTuple> ipv6_five_tuple(std::span<const std::uint8_t> packet) {
+    constexpr std::size_t kHeader = 40; // RFC 8200 3
+    if (packet.size() < kHeader) {
+        return std::nullopt;
+    }
+    std::array<std::uint8_t, 16> src{};
+    std::array<std::uint8_t, 16> dst{};
+    std::copy_n(packet.begin() + 8, 16, src.begin());
+    std::copy_n(packet.begin() + 24, 16, dst.begin());
+    pfcp_core::PacketFiveTuple t;
+    t.src = src;
+    t.dst = dst;
+    t.protocol = packet[6];
+    std::size_t at = kHeader;
+    bool first_fragment = true;
+    while (packet.size() >= at + 8) {
+        std::size_t length = 0;
+        switch (t.protocol) {
+            case 0:  // Hop-by-Hop Options, RFC 8200 4.3
+            case 43: // Routing, 4.4
+            case 60: // Destination Options, 4.6
+                length = (static_cast<std::size_t>(packet[at + 1]) + 1) * 8;
+                break;
+            case 44: // Fragment, 4.5
+                length = 8;
+                first_fragment = first_fragment && (be16(packet.data() + at + 2) & 0xFFF8) == 0;
+                break;
+            case 51: // Authentication Header, RFC 4302 2.2
+                length = (static_cast<std::size_t>(packet[at + 1]) + 2) * 4;
+                break;
+            default:
+                break;
+        }
+        if (length == 0) {
+            break;
+        }
+        t.protocol = packet[at];
+        at += length;
+        if (!first_fragment) {
+            break; // what follows is the middle of a payload
+        }
+    }
+    if (first_fragment) {
+        read_ports(packet, at, t);
+    }
+    return t;
+}
+
+} // namespace
+
 std::optional<pfcp_core::PacketFiveTuple> five_tuple(std::span<const std::uint8_t> packet) {
+    if (!packet.empty() && (packet[0] >> 4) == 6) {
+        return ipv6_five_tuple(packet);
+    }
     // RFC 791 3.1: version 4, IHL >= 5 words, Total Length, Flags/Fragment Offset, Protocol.
     if (packet.size() < 20 || (packet[0] >> 4) != 4) {
         return std::nullopt;
@@ -187,15 +252,16 @@ std::optional<pfcp_core::PacketFiveTuple> five_tuple(std::span<const std::uint8_
     }
     pfcp_core::PacketFiveTuple t;
     t.protocol = packet[9];
-    std::copy_n(packet.begin() + 12, 4, t.src.begin());
-    std::copy_n(packet.begin() + 16, 4, t.dst.begin());
-    const bool first_fragment = (be16(packet.data() + 6) & 0x1FFF) == 0;
-    const bool has_ports = t.protocol == 6 || t.protocol == 17 || t.protocol == 132;
-    if (has_ports && first_fragment && packet.size() >= ihl + 4) {
-        t.src_port = be16(packet.data() + ihl);
-        t.dst_port = be16(packet.data() + ihl + 2);
+    t.src = std::array<std::uint8_t, 4>{packet[12], packet[13], packet[14], packet[15]};
+    t.dst = std::array<std::uint8_t, 4>{packet[16], packet[17], packet[18], packet[19]};
+    if ((be16(packet.data() + 6) & 0x1FFF) == 0) { // the first fragment
+        read_ports(packet, ihl, t);
     }
     return t;
+}
+
+pfcp_core::UeAddresses addresses_of(const pfcp_core::UeIpAddress& ue_ip) {
+    return {ue_ip.ipv4, ue_ip.ipv6};
 }
 
 std::optional<Rule> rule_from(const ParsedPdr& pdr) {
@@ -231,9 +297,19 @@ void Classifier::set_default_precedence(std::uint32_t teid, std::uint32_t preced
     sessions_[teid].default_precedence = precedence;
 }
 
-void Classifier::set_ue_ipv4(std::uint32_t teid, const Ipv4& ue_ipv4) {
+void Classifier::set_ue(std::uint32_t teid, const pfcp_core::UeAddresses& ue) {
     std::lock_guard lock(mutex_);
-    sessions_[teid].ue_ipv4 = ue_ipv4;
+    sessions_[teid].ue = ue;
+}
+
+bool Classifier::from_ue(std::uint32_t teid, std::span<const std::uint8_t> packet) const {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    if (s == sessions_.end() || s->second.ue.empty()) {
+        return true;
+    }
+    const auto tuple = five_tuple(packet);
+    return tuple.has_value() && s->second.ue.contains(tuple->src);
 }
 
 void Classifier::add_rule(std::uint32_t teid, Rule rule) {
@@ -397,7 +473,16 @@ Classifier::classify(std::uint32_t teid, std::span<const std::uint8_t> packet, b
     }
     const Session& session = s->second;
     // "assigned" is the UE's address; without one on record, take the packet's UE side.
-    const Ipv4 ue = session.ue_ipv4.value_or(uplink ? tuple->src : tuple->dst);
+    auto ue = session.ue;
+    if (ue.empty()) {
+        const auto& side = uplink ? tuple->src : tuple->dst;
+        if (side.v6) {
+            ue.ipv6_prefix = side.octets;
+        } else {
+            ue.ipv4.emplace();
+            std::copy_n(side.octets.begin(), 4, ue.ipv4->begin());
+        }
+    }
     for (const auto& rule : session.rules) {
         if (session.default_precedence.has_value() &&
             rule.precedence >= *session.default_precedence) {

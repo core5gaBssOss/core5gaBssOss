@@ -56,7 +56,7 @@ smf::ulcl::Session session() {
     flows.front().local = true;
     smf::ulcl::Session s;
     s.anchor = {0xabcd, kAnchor};
-    s.ue_ipv4 = kUe;
+    s.ue = kUe;
     s.qfi = 9;
     s.flows = flows;
     s.granted_octets = {{7, 1000}};
@@ -103,7 +103,7 @@ TEST(UplinkClassifier, OnlyTheFlowLeavesHereAndItIsInTheSessionAmbr) {
     const auto ies = pfcp_core::decode_ies(rules).value();
     upf::sdf::Classifier classifier;
     classifier.set_default_precedence(kTeid, 100);
-    classifier.set_ue_ipv4(kTeid, kUe);
+    classifier.set_ue(kTeid, kUe);
     for (const auto* ie : upf::sdf::find_all(ies, IeType::CreatePdr)) {
         if (const auto rule = upf::sdf::rule_from(upf::sdf::parse_create_pdr(ie->value).value())) {
             classifier.add_rule(kTeid, *rule);

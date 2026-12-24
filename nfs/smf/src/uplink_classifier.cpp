@@ -1,6 +1,7 @@
 #include "uplink_classifier.hpp"
 
 #include "downlink_rule.hpp"
+#include "n4u.hpp"
 #include "pfcp_core/ie.hpp"
 
 namespace smf::ulcl {
@@ -35,14 +36,17 @@ Bytes far(std::uint32_t id,
 Bytes pdr(std::uint16_t id,
           pfcp_core::InterfaceValue from,
           std::uint8_t choose_id,
-          const std::array<std::uint8_t, 4>& ue_ipv4,
+          const pfcp_core::UeAddresses& ue,
           bool downlink,
           std::uint32_t far_id) {
     constexpr std::uint32_t kPrecedence = 100; // the session's default rule, as without an UL CL
     Bytes pdi;
     put(pdi, IeType::SourceInterface, pfcp_core::encode_source_interface(from));
     put(pdi, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(choose_id));
-    put(pdi, IeType::UeIpAddress, pfcp_core::encode_ue_ip_address_ipv4(ue_ipv4, downlink));
+    put(pdi,
+        IeType::UeIpAddress,
+        pfcp_core::encode_ue_ip_address(
+            {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = downlink}));
     Bytes out;
     put(out, IeType::PdrId, pfcp_core::encode_pdr_id(id));
     put(out, IeType::Precedence, pfcp_core::encode_precedence(kPrecedence));
@@ -59,10 +63,10 @@ std::vector<std::uint8_t> establishment_rules(const Session& session) {
     Bytes ies;
     put(ies,
         IeType::CreatePdr,
-        pdr(1, InterfaceValue::Access, pcc::kChooseId, session.ue_ipv4, false, pcc::kUplinkFarId));
+        pdr(1, InterfaceValue::Access, pcc::kChooseId, session.ue, false, pcc::kUplinkFarId));
     put(ies,
         IeType::CreatePdr,
-        pdr(kFromAnchorPdrId, InterfaceValue::Core, kN9ChooseId, session.ue_ipv4, true, kDlFarId));
+        pdr(kFromAnchorPdrId, InterfaceValue::Core, kN9ChooseId, session.ue, true, kDlFarId));
     put(ies,
         IeType::CreateFar,
         far(pcc::kUplinkFarId,
@@ -86,7 +90,10 @@ std::vector<std::uint8_t> establishment_rules(const Session& session) {
     put(ies, IeType::CreateQer, qer);
 
     pcc::append_establishment_ies(
-        ies, session.flows, session.ue_ipv4, session.granted_octets, session.time_grants);
+        ies, session.flows, session.ue, session.granted_octets, session.time_grants);
+    if (session.smf.has_value()) {
+        n4u::append_from_ue_rules(ies, *session.smf);
+    }
     return ies;
 }
 

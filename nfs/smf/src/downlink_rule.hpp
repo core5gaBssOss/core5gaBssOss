@@ -5,6 +5,8 @@
 #include <optional>
 #include <vector>
 
+#include "pfcp_core/sdf_filter.hpp"
+
 namespace smf {
 
 // ADR-0642: the downlink PDR matches the UE's IPv4 address as the destination (TS 29.244 V19.6.0
@@ -27,12 +29,11 @@ inline constexpr std::uint32_t kDlFarId = 2;
 // The IEs of the PFCP Session Modification Request that installs the downlink path towards the
 // gNB's N3 F-TEID (gnb_teid, gnb_ipv4): Create PDR (referencing QER `qer_id`) and Create FAR, plus
 // Create QER `qer_id` (gate open, QFI) when `create_qer` (TS 29.244 Table 7.5.4.1-1).
-std::vector<std::uint8_t>
-build_downlink_rule_ies(std::uint32_t gnb_teid,
-                        const std::array<std::uint8_t, 4>& gnb_ipv4,
-                        std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
-                        std::uint8_t qfi,
-                        std::uint32_t qer_id,
-                        bool create_qer);
+std::vector<std::uint8_t> build_downlink_rule_ies(std::uint32_t gnb_teid,
+                                                  const std::array<std::uint8_t, 4>& gnb_ipv4,
+                                                  const pfcp_core::UeAddresses& ue,
+                                                  std::uint8_t qfi,
+                                                  std::uint32_t qer_id,
+                                                  bool create_qer);
 
 } // namespace smf

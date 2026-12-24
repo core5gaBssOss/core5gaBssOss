@@ -54,7 +54,7 @@ TEST(UpfUsageExposure, PeriodicSubscriptionBecomesAPlan) {
     EXPECT_EQ(plan.rep_period, 10s);
     EXPECT_TRUE(plan.immediate);
     EXPECT_EQ(plan.max_reports, 3);
-    EXPECT_EQ(plan.ue_ipv4, (ue::Ipv4{10, 45, 0, 7}));
+    EXPECT_EQ(plan.ue.ipv4, (std::array<std::uint8_t, 4>{10, 45, 0, 7}));
     EXPECT_EQ(plan.notify_uri, "https://127.0.0.1:9999/notify");
     EXPECT_EQ(plan.correlation_id, "corr-1");
     EXPECT_EQ(plan.supi, "imsi-999700000000001");
@@ -179,9 +179,31 @@ TEST(UpfUsageExposure, ExpiredSubscriptionsEndWithoutAReport) {
 
 TEST(UpfUsageExposure, SessionByUeIpMapsAndForgets) {
     ue::SessionByUeIp m;
-    m.put(ue::Ipv4{10, 45, 0, 7}, 0x1234);
-    EXPECT_EQ(m.get(ue::Ipv4{10, 45, 0, 7}), 0x1234U);
-    EXPECT_FALSE(m.get(ue::Ipv4{10, 45, 0, 8}).has_value());
+    m.put(std::array<std::uint8_t, 4>{10, 45, 0, 7}, 0x1234);
+    EXPECT_EQ(m.get(std::array<std::uint8_t, 4>{10, 45, 0, 7}), 0x1234U);
+    EXPECT_FALSE(m.get(std::array<std::uint8_t, 4>{10, 45, 0, 8}).has_value());
+    const std::array<std::uint8_t, 16> prefix{0x20, 0x01, 0x0d, 0xb8, 0, 0x45, 0, 1};
+    m.put({std::array<std::uint8_t, 4>{10, 45, 0, 9}, prefix}, 0x1235);
+    EXPECT_EQ(m.get({std::nullopt, prefix}), 0x1235U);
+    EXPECT_EQ(m.get(std::array<std::uint8_t, 4>{10, 45, 0, 9}), 0x1235U);
     m.remove_teid(0x1234);
-    EXPECT_FALSE(m.get(ue::Ipv4{10, 45, 0, 7}).has_value());
+    EXPECT_FALSE(m.get(std::array<std::uint8_t, 4>{10, 45, 0, 7}).has_value());
+}
+
+// ADR-0881: a session with IPv6, found by its prefix or by any address in it.
+TEST(UpfUsageExposure, ASessionIsFoundAndReportedByItsIpv6Prefix) {
+    const std::array<std::uint8_t, 16> prefix{0x20, 0x01, 0x0d, 0xb8, 0, 0x45, 0, 1};
+    for (const json& address : {json{{"ipv6Prefix", "2001:db8:45:1::/64"}},
+                                json{{"ipv6Addr", "2001:db8:45:1:a:b:c:d"}}}) {
+        auto sub = subscription(json{{"trigger", "ONE_TIME"}});
+        sub["ueIpAddress"] = address;
+        const auto plan = plan_of(sub);
+        ue::SessionByUeIp sessions;
+        sessions.put({std::nullopt, prefix}, 0x77);
+        EXPECT_EQ(sessions.get(plan.ue), 0x77U) << address;
+        const auto now = ue::Clock::from_time_t(1'800'000'000);
+        const auto item = ue::notification_item(plan, upf::usage::Volumes{3, 1, 2}, now, now);
+        EXPECT_EQ(item.at("ueIpv6Prefix"), "2001:db8:45:1::/64");
+        EXPECT_FALSE(item.contains("ueIpv4Addr"));
+    }
 }

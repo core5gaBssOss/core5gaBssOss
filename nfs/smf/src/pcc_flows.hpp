@@ -37,6 +37,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "n2_sm_info.hpp"
 #include "nas_5gsm_codec.hpp"
+#include "pfcp_core/sdf_filter.hpp"
 
 namespace smf::pcc {
 
@@ -143,12 +144,12 @@ std::vector<std::uint8_t> urr_body(std::uint32_t urr_id,
 
 // For the N4 Session Establishment Request (Table 7.5.2.1-1): per flow Create PDR (uplink),
 // Create QER, and Create URR when `granted_octets` (or, ADR-0806, `time_grants`) has the flow's
-// rating group. `ue_ipv4` is the session's address when it has one. The PDRs of non-GBR flows also
+// rating group. `ue` is the session's address when it has one. The PDRs of non-GBR flows also
 // name the session QER, so that the Session-AMBR is for them too (TS 23.501 5.7.2.6);
 // `session_qer` false: the session does not have one yet.
 void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               const std::vector<SdfFlow>& flows,
-                              std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                              const pfcp_core::UeAddresses& ue,
                               const std::map<std::int64_t, std::uint64_t>& granted_octets,
                               const TimeGrants& time_grants = {},
                               bool session_qer = true);
@@ -156,7 +157,7 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
 // (downlink) to FAR kDownlinkFarId with the flow's QER and URR.
 void append_downlink_ies(std::vector<std::uint8_t>& ies,
                          const std::vector<SdfFlow>& flows,
-                         std::optional<std::array<std::uint8_t, 4>> ue_ipv4,
+                         const pfcp_core::UeAddresses& ue,
                          const std::map<std::int64_t, std::uint64_t>& granted_octets,
                          const TimeGrants& time_grants = {});
 

@@ -168,7 +168,7 @@ public:
     // The downlink Create PDR's UE IP (PDI, S/D = 1) and its FAR's Outer Header Creation (gNB TEID
     // and IPv4) for the session whose uplink TEID is `teid`. A later call replaces both.
     void set_downlink_target(std::uint32_t teid,
-                             std::array<std::uint8_t, 4> ue_ipv4,
+                             const pfcp_core::UeAddresses& ue,
                              std::uint32_t gnb_teid,
                              std::array<std::uint8_t, 4> gnb_ipv4,
                              std::uint16_t pdr_id,
@@ -177,6 +177,11 @@ public:
     // ADR-0878: this UPF is the session's uplink classifier. Uplink packets of the FAR go to the
     // anchor UPF on N9, downlink packets come from it with `n9_teid`.
     void set_anchor(std::uint32_t teid, const n9::Anchor& anchor, std::uint32_t n9_teid);
+
+    // ADR-0881, N4-u (TS 29.244 5.3): uplink packets of the FAR go to the SMF at `smf`; what the
+    // SMF sends to `n4u_teid` goes to the UE.
+    void set_smf_tunnel(std::uint32_t teid, const n9::Anchor& smf);
+    void add_n4u_tunnel(std::uint32_t teid, std::uint32_t n4u_teid);
 
     // ADR-0863: Update FAR with an Apply Action, for the downlink FAR. False when the session has
     // no such FAR.

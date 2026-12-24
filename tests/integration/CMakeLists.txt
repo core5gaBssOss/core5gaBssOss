@@ -1095,8 +1095,10 @@ target_link_libraries(state_recovery_tests PRIVATE sbi_core pfcp_core nf_config
     redis++::redis++_static GTest::gtest GTest::gtest_main)
 gtest_discover_tests(state_recovery_tests PROPERTIES TIMEOUT 60)
 
-# ADR-0878: the SMF's rules for an uplink classifier, read by the UPF's own code.
-add_executable(uplink_classifier_tests test_uplink_classifier.cpp
+# ADR-0878, ADR-0881: the SMF's rules for an uplink classifier and for IPv6, read by the UPF's own
+# code.
+add_executable(uplink_classifier_tests test_uplink_classifier.cpp test_ipv6_session.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
@@ -1104,5 +1106,6 @@ add_executable(uplink_classifier_tests test_uplink_classifier.cpp
 target_include_directories(uplink_classifier_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/nfs/smf/src ${CMAKE_SOURCE_DIR}/nfs/upf/src)
 target_link_libraries(uplink_classifier_tests PRIVATE
-    sbi_generated pfcp_core nlohmann_json::nlohmann_json GTest::gtest GTest::gtest_main)
-gtest_discover_tests(uplink_classifier_tests)
+    sbi_generated pfcp_core spdlog::spdlog nlohmann_json::nlohmann_json GTest::gtest
+    GTest::gtest_main)
+gtest_discover_tests(uplink_classifier_tests PROPERTIES TIMEOUT 60)

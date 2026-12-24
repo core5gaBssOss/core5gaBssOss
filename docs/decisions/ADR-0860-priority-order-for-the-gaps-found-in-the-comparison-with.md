@@ -27,7 +27,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 14 | SLI-02 | P1 | Choose the UPF by DNN, slice and area | CLOSED 2026-12-23: ADR-0872 | two DNNs and slices reach their UPF; a lost UPF is handled |
 | 15 | SLI-03 | P1 | N9 and local breakout | CLOSED 2026-12-24: ADR-0878 | both paths carry traffic, each flow counted once |
 | 16 | QOS-01 | P1 | MBR and GBR per flow | CLOSED 2026-12-24: ADR-0879 | two flows held to their limits, before and after a change |
-| 17 | IPV-01 | P1 | IPv6 and IPv4v6 traffic | the control plane only | one session carries both |
+| 17 | IPV-01 | P1 | IPv6 and IPv4v6 traffic | CLOSED 2026-12-24: ADR-0881 | one session carries both |
 | 18 | MOB-01 | P1 | Handover with traffic | N2 signalling tested | N2 and Xn with measured loss and interruption |
 | 19 | SBI-01 | P1 | NRF notifications follow the subscription | CLOSED 2026-12-23: ADR-0868 | each subscriber gets only its events |
 | 20 | SBI-02 | P1 | SCP, BSF and NEF with real callers | the NFs exist | a real BSF lookup, and a path changed by the NEF |

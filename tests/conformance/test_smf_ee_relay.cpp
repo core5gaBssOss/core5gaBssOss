@@ -92,6 +92,27 @@ TEST(SmfEeRelay, SessionEventsGoToMatchingSubscriptionsOnly) {
               1U);
 }
 
+// ADR-0881: a session with IPv6 only.
+TEST(SmfEeRelay, AnIpv6SessionIsNamedByItsPrefix) {
+    auto s = session();
+    s.ue_ipv4.clear();
+    s.ue_ipv6_prefix = "2001:db8:45:1::/64";
+    const json est{{"notifId", "n-1"},
+                   {"notifUri", "https://c:1/est"},
+                   {"supi", "imsi-999700000000001"},
+                   {"eventSubs", json::array({json{{"event", "PDU_SES_EST"}}})}};
+    const auto out =
+        ee::session_event_notifications({est}, ee::kPduSesEst, s, "2026-12-03T18:00:00Z");
+    ASSERT_EQ(out.size(), 1U);
+    const auto& n = out[0].body.at("eventNotifs").at(0);
+    EXPECT_EQ(n.at("ipv6Prefixes"), json::array({"2001:db8:45:1::/64"}));
+    EXPECT_FALSE(n.contains("ipv4Addr"));
+    const auto bodies = ee::upf_subscription_bodies(usage_sub(), s);
+    ASSERT_EQ(bodies.size(), 1U);
+    EXPECT_EQ(bodies[0].at("subscription").at("ueIpAddress"),
+              (json{{"ipv6Prefix", "2001:db8:45:1::/64"}}));
+}
+
 // TS 23.502 4.15.4.5.2 step 4: the SMF sends the request to the UPF with the consumer's
 // notification address and correlation, the UPF events, and the session as the target.
 TEST(SmfEeRelay, UpfEventBecomesANupfSubscriptionForTheSession) {

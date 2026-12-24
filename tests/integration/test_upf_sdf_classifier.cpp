@@ -13,8 +13,8 @@ namespace {
 using pfcp_core::IeType;
 
 constexpr std::uint32_t kTeid = 0x1001;
-constexpr upf::sdf::Ipv4 kUe{10, 45, 0, 7};
-constexpr upf::sdf::Ipv4 kServer{192, 0, 2, 10};
+constexpr std::array<std::uint8_t, 4> kUe{10, 45, 0, 7};
+constexpr std::array<std::uint8_t, 4> kServer{192, 0, 2, 10};
 const char* const kVoiceFilter = "permit out 17 from any 5004 to assigned";
 
 void put(std::vector<std::uint8_t>& out, IeType type, const std::vector<std::uint8_t>& v) {
@@ -49,9 +49,9 @@ std::vector<std::uint8_t> voice_pdr(std::uint16_t id, bool uplink) {
 }
 
 // An IPv4/UDP packet (header checksums are not checked by the classifier).
-std::vector<std::uint8_t> udp(const upf::sdf::Ipv4& src,
+std::vector<std::uint8_t> udp(const std::array<std::uint8_t, 4>& src,
                               std::uint16_t sport,
-                              const upf::sdf::Ipv4& dst,
+                              const std::array<std::uint8_t, 4>& dst,
                               std::uint16_t dport,
                               std::size_t payload) {
     std::vector<std::uint8_t> p(28 + payload, 0);
@@ -71,7 +71,7 @@ std::vector<std::uint8_t> udp(const upf::sdf::Ipv4& src,
 
 void voice_session(upf::sdf::Classifier& c) {
     c.set_default_precedence(kTeid, 100);
-    c.set_ue_ipv4(kTeid, kUe);
+    c.set_ue(kTeid, kUe);
     for (const bool uplink : {true, false}) {
         const auto parsed = upf::sdf::parse_create_pdr(voice_pdr(uplink ? 10 : 20, uplink));
         EXPECT_TRUE(parsed.has_value());
@@ -148,7 +148,7 @@ TEST(UpfSdf, VoiceMatchesBothWaysOtherTrafficFallsToTheDefaultPdr) {
 TEST(UpfSdf, AnSdfPdrBelowTheDefaultPrecedenceNeverMatches) {
     upf::sdf::Classifier c;
     c.set_default_precedence(kTeid, 5); // default PDR outranks the voice PDR (precedence 10)
-    c.set_ue_ipv4(kTeid, kUe);
+    c.set_ue(kTeid, kUe);
     c.add_rule(kTeid, *upf::sdf::rule_from(*upf::sdf::parse_create_pdr(voice_pdr(10, true))));
     EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 5004, 160), true).has_value());
 }
@@ -210,7 +210,7 @@ TEST(UpfSdf, FiveTupleReadsIpv4UdpAndRefusesTheRest) {
     auto frag = udp(kUe, 50000, kServer, 5004, 8);
     frag[7] = 0x10; // fragment offset != 0: no ports
     EXPECT_EQ(upf::sdf::five_tuple(frag)->dst_port, 0);
-    std::vector<std::uint8_t> v6(40, 0);
+    std::vector<std::uint8_t> v6(39, 0); // one octet short
     v6[0] = 0x60;
     EXPECT_FALSE(upf::sdf::five_tuple(v6).has_value());
     EXPECT_FALSE(upf::sdf::five_tuple(std::vector<std::uint8_t>(10, 0x45)).has_value());

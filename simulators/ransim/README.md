@@ -18,6 +18,9 @@ public AGPL-3.0 fork, https://github.com/core5gaBssOss/UERANSIM, at `34f8db07`: 
 in this repository. A `vendor/UERANSIM` built from upstream v3.3.0 must be deleted and re-fetched
 (the script stops and says so). The paragraph below describes the unmodified setup of ADR-0016.
 
+**Update 2026-12-24 (ADR-0881):** the script now fetches `0b8ae57f` (branch `ipv6-pdu-sessions`): the
+commit above plus IPv6 and IPv4v6 sessions in the UE and the gNB.
+
 **License: AGPL-3.0** (dual-licensed with a commercial option by its author). We run it
 **unmodified**, as its own separate process, talking standard protocols (NGAP/SCTP, NAS, GTP-U)
 to our NFs over the wire -- never linked into any binary in `libs/` or `nfs/`. Do not vendor its

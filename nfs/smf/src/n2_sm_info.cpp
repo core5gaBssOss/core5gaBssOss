@@ -79,7 +79,7 @@ std::vector<std::uint8_t> encode_setup_request_transfer(const SetupRequestTransf
                                    &ul_info));
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UPTransportLayerInformation, &ul_info);
 
-    PDUSessionType_t pdu_type = PDUSessionType_ipv4;
+    PDUSessionType_t pdu_type = in.pdu_session_type;
     ::ngap::add_ie(
         transfer.protocolIEs,
         ::ngap::make_ie(kIdPduSessionType, Criticality_reject, &asn_DEF_PDUSessionType, &pdu_type));

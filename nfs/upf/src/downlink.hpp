@@ -11,6 +11,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "pfcp_core/sdf_filter.hpp"
+
 // v0.3.0 item 1, UPF part (ADR-0645): the userspace downlink datapath's pure logic, kept out of
 // datapath.cpp so it is unit-testable without CAP_NET_ADMIN, a TUN device or a socket.
 //
@@ -21,8 +23,9 @@
 // (8.2.89) and the DL gate (8.2.7). The packet leaves as a G-PDU (TS 29.281 V19.2.0 5.1) carrying
 // a PDU Session Container (5.2.2.7) with DL PDU SESSION INFORMATION (TS 38.415 V19.1.0 5.5.2.1).
 //
-// Scope (disclosed in ADR-0645): one downlink PDR per session, IPv4 only, exact destination match
-// (no SDF filters, no precedence between several PDRs); a session without a downlink target drops.
+// Scope (disclosed in ADR-0645): one downlink PDR per session, matched on the destination: the
+// UE's IPv4 address or, since ADR-0881, its IPv6 /64 (no SDF filters, no precedence between several
+// PDRs); a session without a downlink target drops.
 // ADR-0863: a FAR with Apply Action BUFF keeps its packets for an idle UE (TS 23.501 5.8.3.2) until
 // it forwards again, in order. The URR counts downlink octets since ADR-0646
 // (usage_meter.hpp).
@@ -33,9 +36,22 @@ using Ipv4 = std::array<std::uint8_t, 4>;
 // TS 29.281 V19.2.0 4.4.2.3: "The UDP Destination Port number shall be 2152."
 inline constexpr std::uint16_t kGtpuPort = 2152;
 
-// The destination address of an IPv4 packet (RFC 791 3.1), or std::nullopt when the buffer is not
-// an IPv4 packet with a complete 20-octet header.
-std::optional<Ipv4> ipv4_destination(std::span<const std::uint8_t> packet);
+// The destination address of an IPv4 (RFC 791 3.1) or IPv6 (RFC 8200 3) packet, or std::nullopt
+// when the buffer is neither with a complete header.
+std::optional<pfcp_core::IpAddress> destination_of(std::span<const std::uint8_t> packet);
+
+// Finds the session of an IPv4 address or of an address in an IPv6 /64. Not thread-safe.
+class SessionByAddress {
+public:
+    void put(const pfcp_core::UeAddresses& ue, std::uint32_t session_teid);
+    std::optional<std::uint32_t> find(const pfcp_core::IpAddress& address) const;
+    // Only what still belongs to this session.
+    void remove(const pfcp_core::UeAddresses& ue, std::uint32_t session_teid);
+
+private:
+    std::unordered_map<std::uint32_t, std::uint32_t> by_ipv4_;
+    std::unordered_map<std::uint64_t, std::uint32_t> by_prefix_;
+};
 
 // A G-PDU (TS 29.281 V19.2.0 Figure 5.1-1, message type 255) with E = 1, S = 0, PN = 0 and one
 // extension header: the PDU Session Container (type 0x85, Figure 5.2.2.7-1) holding a DL PDU
@@ -59,11 +75,13 @@ struct Forward {
     std::uint8_t qfi = 0;
     // ADR-0878: the packet came from the session's anchor UPF, which chose the QFI and counted it.
     bool from_anchor = false;
+    // ADR-0881: the packet came from the SMF over N4-u: signalling, neither limited nor counted.
+    bool from_smf = false;
 };
 
 enum class Outcome {
     Forwarded,
-    NotIpv4,    // not an IPv4 packet with a complete header
+    NotIp,      // not an IPv4 or IPv6 packet with a complete header
     NoRule,     // no session has a downlink PDR for the destination address
     NoTarget,   // the session's FAR has no Outer Header Creation yet
     GateClosed, // the session QER's DL gate is closed (TS 29.244 8.2.7)
@@ -92,8 +110,10 @@ class RuleTable {
 public:
     // From the downlink Create PDR / Create FAR: the PDR's UE IP and the FAR's Outer Header
     // Creation. A later call for the same session (e.g. a path switch, ADR-0259) replaces both.
-    void
-    set_target(std::uint32_t session_teid, Ipv4 ue_ipv4, std::uint32_t gnb_teid, Ipv4 gnb_ipv4);
+    void set_target(std::uint32_t session_teid,
+                    const pfcp_core::UeAddresses& ue,
+                    std::uint32_t gnb_teid,
+                    Ipv4 gnb_ipv4);
     // From a Create QER's QFI (Session Establishment or Modification).
     void set_qfi(std::uint32_t session_teid, std::uint8_t qfi);
     // From a Create / Update QER's Gate Status DL bit, and false on Remove QER (no QER, no gate).
@@ -113,7 +133,8 @@ public:
     std::optional<std::uint16_t> buffer(std::uint32_t session_teid,
                                         std::span<const std::uint8_t> packet,
                                         std::uint64_t now_ms,
-                                        std::optional<std::uint8_t> anchor_qfi = std::nullopt);
+                                        std::optional<std::uint8_t> anchor_qfi = std::nullopt,
+                                        bool from_smf = false);
     // The next buffered packet, oldest first, of a session that forwards again; false when none.
     // Too old ones are discarded on the way.
     bool next_released(std::vector<std::uint8_t>& packet, Forward& out, std::uint64_t now_ms);
@@ -129,12 +150,17 @@ public:
 
     // Matches one N6 packet and, when a session forwards or buffers it, builds the G-PDU.
     Outcome route(std::span<const std::uint8_t> packet, std::optional<Forward>& out) const;
+    // The same for a packet of a known session, whatever its destination (ADR-0881: a Router
+    // Advertisement goes to a link-local address).
+    Outcome route_session(std::uint32_t session_teid,
+                          std::span<const std::uint8_t> packet,
+                          std::optional<Forward>& out) const;
 
     std::size_t sessions() const;
 
 private:
     struct Target {
-        Ipv4 ue_ipv4;
+        pfcp_core::UeAddresses ue;
         std::uint32_t gnb_teid;
         Ipv4 gnb_ipv4;
     };
@@ -142,6 +168,7 @@ private:
         std::uint64_t since_ms;
         std::vector<std::uint8_t> packet;
         std::optional<std::uint8_t> anchor_qfi; // set: from the anchor UPF
+        bool from_smf = false;
     };
     struct Session {
         std::optional<Target> target;
@@ -154,13 +181,15 @@ private:
         std::optional<std::uint64_t> reported_ms; // the last Downlink Data Report
         std::deque<Waiting> waiting;
     };
-    static std::uint32_t key(const Ipv4& a);
+    Outcome route_locked(std::uint32_t session_teid,
+                         std::span<const std::uint8_t> packet,
+                         std::optional<Forward>& out) const;
     void discard_locked(Session& s);
     void discard_old_locked(Session& s, std::uint64_t now_ms);
 
     mutable std::mutex mutex_;
     std::unordered_map<std::uint32_t, Session> sessions_;
-    std::unordered_map<std::uint32_t, std::uint32_t> session_by_ue_ip_;
+    SessionByAddress session_by_address_;
     BufferLimits limits_;
     BufferStats stats_;
     std::unordered_set<std::uint32_t> with_waiting_; // sessions with packets in `waiting`

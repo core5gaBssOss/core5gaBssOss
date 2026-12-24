@@ -70,6 +70,7 @@
     }
   ],
   "bsf_base_url": "https://127.0.0.1:7789",
+  "bsf_retry_seconds": 5,
   "oauth2_required": true,
   "amf_base_url": "https://127.0.0.1:7778",
   "udm_base_url": "https://127.0.0.1:7780",

@@ -329,6 +329,7 @@ struct Datapath::Impl {
     // ADR-0647: userspace N3 uplink, UDP 2152 on the advertised address to the TUN device.
     uplink::SessionTable uplink_sessions;
     n9::Table n9_sessions;    // ADR-0878
+    n9::Table n4u_sessions;   // ADR-0881: tunnels to and from the SMF
     RateLimiter session_ambr; // ADR-0846: both userspace paths
     // ADR-0654: TS 28.552 5.4.1.1-5.4.1.4 and 5.4.2.1-5.4.2.2, counted on these threads.
     meas::Counters measurements;
@@ -355,8 +356,9 @@ struct Datapath::Impl {
             }
             const std::span<const std::uint8_t> datagram(buf.data(), static_cast<std::size_t>(n));
             const auto outcome = uplink_sessions.route(datagram, msg);
-            if (outcome == uplink::Outcome::UnknownTeid && from_anchor(datagram, msg)) {
-                continue; // ADR-0878: N9, not N3
+            if (outcome == uplink::Outcome::UnknownTeid &&
+                (from_anchor(datagram, msg) || from_smf(datagram, msg))) {
+                continue; // ADR-0878, ADR-0881: N9 or N4-u, not N3
             }
             if (meas::counts_as_n3_data_pdu(outcome)) {
                 // TS 28.552 5.4.1.1/5.4.1.3: the GTP-U message, header to the end of the T-PDU.
@@ -385,6 +387,13 @@ struct Datapath::Impl {
             const auto sdf_match = sdf.classify(msg.teid, tpdu, /*uplink=*/true);
             if (sdf_match.has_value() && sdf_match->gate_closed) {
                 continue;
+            }
+            if (const auto smf = smf_for(msg.teid, sdf_match); smf.has_value()) {
+                static_cast<void>(send_to_anchor(*smf, msg.qfi.value_or(0), tpdu));
+                continue; // ADR-0881: signalling to the SMF, uncounted
+            }
+            if (!sdf.from_ue(msg.teid, tpdu)) {
+                continue; // ADR-0881: matches no PDR
             }
             if (over_bit_rate(msg.teid, RateLimiter::Direction::Uplink, sdf_match, tpdu.size())) {
                 continue; // over the flow's MBR or the UL Session-AMBR; dropped, not counted
@@ -430,6 +439,16 @@ struct Datapath::Impl {
             return std::nullopt;
         }
         return anchor;
+    }
+
+    // ADR-0881: the SMF's end of N4-u, when that is where this uplink packet's rule sends it.
+    std::optional<n9::Anchor> smf_for(std::uint32_t teid,
+                                      const std::optional<sdf::Match>& sdf_match) const {
+        if (!sdf_match.has_value() || !sdf_match->far_id.has_value()) {
+            return std::nullopt;
+        }
+        const auto smf = n4u_sessions.anchor(teid);
+        return smf.has_value() && smf->far_id == *sdf_match->far_id ? smf : std::nullopt;
     }
 
     // Returns the octets of `tpdu` sent, as write() does.
@@ -478,6 +497,27 @@ struct Datapath::Impl {
             fwd->qfi = *msg.dl_qfi;
             fwd->gtpu = downlink::encapsulate(fwd->gnb_teid, fwd->qfi, packet);
         }
+        send_downlink(*fwd, packet, outcome == downlink::Outcome::Buffering);
+        return true;
+    }
+
+    // ADR-0881: a packet for the UE from the SMF (TS 29.244 5.3.1, a Router Advertisement). False
+    // when the TEID is not one of N4-u.
+    bool from_smf(std::span<const std::uint8_t> datagram, const uplink::Message& msg) {
+        const auto session = n4u_sessions.session_of(msg.teid);
+        if (!session.has_value()) {
+            return false;
+        }
+        const auto packet = datagram.subspan(msg.payload_offset, msg.end - msg.payload_offset);
+        std::optional<downlink::Forward> fwd;
+        const auto outcome = downlink_rules.route_session(*session, packet, fwd);
+        if (outcome != downlink::Outcome::Forwarded && outcome != downlink::Outcome::Buffering) {
+            spdlog::debug("upf-datapath: N4-u packet of {} octets not forwarded ({})",
+                          packet.size(),
+                          static_cast<int>(outcome));
+            return true;
+        }
+        fwd->from_smf = true;
         send_downlink(*fwd, packet, outcome == downlink::Outcome::Buffering);
         return true;
     }
@@ -577,13 +617,13 @@ struct Datapath::Impl {
         // ADR-0745: a packet matching an SDF PDR is sent in that PDR's QoS flow (its QER's QFI
         // in the PDU Session Container) and counted against that PDR's URR.
         // ADR-0878: not for one from the anchor UPF: the rules here are for packets from N6.
-        const auto sdf_match = fwd.from_anchor
+        const auto sdf_match = fwd.from_anchor || fwd.from_smf
                                    ? std::nullopt
                                    : sdf.classify(fwd.session_teid, packet, /*uplink=*/false);
         if (sdf_match.has_value() && sdf_match->gate_closed) {
             return; // TS 29.244 8.2.7: the SDF QER's downlink gate is closed; not counted
         }
-        if (!fwd.from_anchor && !sdf_match.has_value() &&
+        if (!fwd.from_anchor && !fwd.from_smf && !sdf_match.has_value() &&
             n9_sessions.anchor(fwd.session_teid).has_value()) {
             return; // ADR-0878: from N6, but of no flow that leaves here: no PDR, and nobody's bill
         }
@@ -592,13 +632,15 @@ struct Datapath::Impl {
                 downlink_rules.buffer(fwd.session_teid,
                                       packet,
                                       now_ms(),
-                                      fwd.from_anchor ? std::optional(fwd.qfi) : std::nullopt);
+                                      fwd.from_anchor ? std::optional(fwd.qfi) : std::nullopt,
+                                      fwd.from_smf);
             if (pdr.has_value() && on_downlink_data) {
                 on_downlink_data(fwd.session_teid, *pdr);
             }
             return;
         }
-        if (over_bit_rate(
+        if (!fwd.from_smf &&
+            over_bit_rate(
                 fwd.session_teid, RateLimiter::Direction::Downlink, sdf_match, packet.size())) {
             return; // over the flow's MBR or the DL Session-AMBR; dropped, not counted
         }
@@ -610,6 +652,9 @@ struct Datapath::Impl {
             return;
         }
         measurements.n3_sent(fwd.gtpu.size()); // TS 28.552 5.4.1.2/5.4.1.4
+        if (fwd.from_smf) {
+            return;
+        }
         // ADR-0646: the forwarded T-PDU counts toward the session's URR, as the XDP program
         // counts an uplink T-PDU (the IP packet, without the GTP-U encapsulation).
         if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
@@ -700,6 +745,17 @@ struct Datapath::Impl {
             impl->over_flow_mbr(rec.teid, RateLimiter::Direction::Uplink, sdf_match, rec.length)) {
             impl->sdf.kernel_uplink_dropped(rec.teid, rec.length);
             return 0;
+        }
+        if (rec.length <= sizeof(rec.data)) { // ADR-0881, as in run_uplink
+            const std::span<const std::uint8_t> tpdu(rec.data, rec.length);
+            const auto smf = impl->smf_for(rec.teid, sdf_match);
+            if (smf.has_value()) {
+                static_cast<void>(impl->send_to_anchor(*smf, /*qfi=*/0, tpdu));
+            }
+            if (smf.has_value() || !impl->sdf.from_ue(rec.teid, tpdu)) {
+                impl->sdf.kernel_uplink_dropped(rec.teid, rec.length);
+                return 0;
+            }
         }
         if (const auto anchor = impl->anchor_for(rec.teid, sdf_match);
             anchor.has_value() && rec.length <= sizeof(rec.data)) { // ADR-0878
@@ -958,7 +1014,8 @@ bool Datapath::configure_n6(const N6Config& n6) {
     bool ok =
         run_ip_command(std::string("link set ") + kTunIface + " mtu " + std::to_string(n6.mtu));
     for (const auto& pool : n6.ue_pools) {
-        ok = run_ip_command("route replace " + pool + " dev " + kTunIface) && ok;
+        const std::string family = pool.find(':') == std::string::npos ? "" : "-6 ";
+        ok = run_ip_command(family + "route replace " + pool + " dev " + kTunIface) && ok;
     }
     spdlog::info("upf-datapath: N6 on {}: MTU {}, {} UE address pool(s) routed{}",
                  kTunIface,
@@ -1092,6 +1149,7 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     impl_->downlink_rules.remove(teid);
     impl_->uplink_sessions.remove(teid); // ADR-0647
     impl_->n9_sessions.remove(teid);     // ADR-0878
+    impl_->n4u_sessions.remove(teid);    // ADR-0881
     impl_->session_ambr.remove(teid);    // ADR-0846
     // ADR-0803: the meter reports the session URR's final usage in the configured mode -- the
     // whole session's usage, or the usage since the last Usage Report (TS 29.244 5.2.2.3.1).
@@ -1131,6 +1189,14 @@ void Datapath::set_sdf_usage_report_handler(SdfUsageReportHandler handler) {
 void Datapath::set_anchor(std::uint32_t teid, const n9::Anchor& anchor, std::uint32_t n9_teid) {
     impl_->n9_sessions.set_anchor(teid, anchor);
     impl_->n9_sessions.add_tunnel(n9_teid, teid);
+}
+
+void Datapath::set_smf_tunnel(std::uint32_t teid, const n9::Anchor& smf) {
+    impl_->n4u_sessions.set_anchor(teid, smf);
+}
+
+void Datapath::add_n4u_tunnel(std::uint32_t teid, std::uint32_t n4u_teid) {
+    impl_->n4u_sessions.add_tunnel(n4u_teid, teid);
 }
 
 sdf::Classifier& Datapath::sdf_classifier() {
@@ -1250,12 +1316,12 @@ bool Datapath::enable_uplink(std::array<std::uint8_t, 4> n3_ipv4, int receive_bu
 }
 
 void Datapath::set_downlink_target(std::uint32_t teid,
-                                   std::array<std::uint8_t, 4> ue_ipv4,
+                                   const pfcp_core::UeAddresses& ue,
                                    std::uint32_t gnb_teid,
                                    std::array<std::uint8_t, 4> gnb_ipv4,
                                    std::uint16_t pdr_id,
                                    std::uint32_t far_id) {
-    impl_->downlink_rules.set_target(teid, ue_ipv4, gnb_teid, gnb_ipv4);
+    impl_->downlink_rules.set_target(teid, ue, gnb_teid, gnb_ipv4);
     impl_->downlink_rules.set_rule_ids(teid, pdr_id, far_id);
     impl_->wake_downlink();
 }

@@ -4480,6 +4480,9 @@
     "bsf_base_url": {
       "type": "string"
     },
+    "bsf_retry_seconds": {
+      "type": "integer"
+    },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "PCF_OAUTH2_REQUIRED",

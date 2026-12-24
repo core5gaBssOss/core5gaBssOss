@@ -39,6 +39,7 @@ SessionInfo session_info(const std::string& sm_context_ref, const json& ctx) {
         s.snssai = *it;
     }
     s.ue_ipv4 = ctx.value("ueIpv4", std::string{});
+    s.ue_ipv6_prefix = ctx.value("ueIpv6Prefix", std::string{});
     s.upf_ip = ctx.value("upfIp", std::string{});
     return s;
 }
@@ -81,6 +82,9 @@ std::vector<Notification> session_event_notifications(const std::vector<json>& s
         if (!s.ue_ipv4.empty()) {
             n["ipv4Addr"] = s.ue_ipv4;
         }
+        if (!s.ue_ipv6_prefix.empty()) {
+            n["ipv6Prefixes"] = json::array({s.ue_ipv6_prefix});
+        }
         out.push_back(Notification{sub.value("notifUri", std::string{}),
                                    json{{"notifId", sub.value("notifId", std::string{})},
                                         {"eventNotifs", json::array({std::move(n)})}}});
@@ -117,9 +121,12 @@ std::optional<Rejection> check_upf_event_subscription(const json& sub) {
 
 std::vector<json> upf_subscription_bodies(const json& sub, const SessionInfo& s) {
     std::vector<json> out;
-    if (s.ue_ipv4.empty() || !has_upf_event(sub)) {
+    if ((s.ue_ipv4.empty() && s.ue_ipv6_prefix.empty()) || !has_upf_event(sub)) {
         return out;
     }
+    // IpAddr is one address; either finds the session at the UPF.
+    const json ue_ip =
+        s.ue_ipv4.empty() ? json{{"ipv6Prefix", s.ue_ipv6_prefix}} : json{{"ipv4Addr", s.ue_ipv4}};
     json mode{{"trigger", upf_trigger(sub)}};
     if (const auto it = sub.find("repPeriod"); it != sub.end()) {
         mode["repPeriod"] = *it;
@@ -147,7 +154,7 @@ std::vector<json> upf_subscription_bodies(const json& sub, const SessionInfo& s)
                      {"eventNotifyUri", sub.value("notifUri", std::string{})},
                      {"notifyCorrelationId", sub.value("notifId", std::string{})},
                      {"eventReportingMode", mode},
-                     {"ueIpAddress", {{"ipv4Addr", s.ue_ipv4}}},
+                     {"ueIpAddress", ue_ip},
                      {"supi", s.supi},
                      {"dnn", s.dnn}};
         if (const auto it = sub.find("nfId"); it != sub.end()) {
