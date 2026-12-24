@@ -31,6 +31,9 @@ between two gNBs is a format of this simulator, not XnAP.
 PDU Session Resource Modify Request, which the SMF sends when a UPF near the gNB joins or leaves the session. Delete
 `vendor/UERANSIM` and run the script again.
 
+**Update 2026-12-25 (gap PERF-01):** the script now fetches `1f2b5887` (same branch): a phone without a cell searches again as
+soon as it has the cell's system information, not 2.5 s later. Many phones started at once now also register at once.
+
 **License: AGPL-3.0** (dual-licensed with a commercial option by its author). We run it
 **unmodified**, as its own separate process, talking standard protocols (NGAP/SCTP, NAS, GTP-U)
 to our NFs over the wire -- never linked into any binary in `libs/` or `nfs/`. Do not vendor its

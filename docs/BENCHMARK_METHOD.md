@@ -69,7 +69,7 @@ tuned after the first look without saying so.
 | | Case | Figure |
 |---|---|---|
 | 1 | 100 simulated phones register, all at once | time until the last one is registered; median and 95th percentile per phone |
-| 2 | each sets up one IPv4 session | the same, from the request to the accept |
+| 2 | the same, and each sets up one IPv4 session as soon as it is registered | the same for the session, from the request to the accept |
 | 3 | one phone, TCP and UDP, down and up, 60 s each | Mbit/s, loss, CPU seconds of the user plane per gigabyte |
 | 4 | the same with 10 phones | the same |
 | 5 | all programs at rest, and after case 2 | memory |
@@ -87,6 +87,19 @@ Three runs of each case, each from a fresh start and with empty stores. Median a
   any measurement). So it is measured twice, as it comes (`http`, OAuth2) and with `https` without OAuth2.
 - Charging on in both: usage reports at the same volume.
 - Ours is a Release build; free5GC runs from its published images, tag v4.3.0, with their digests recorded.
+
+- The core's programs find each other over the Docker network, not over a loopback interface, at both.
+- Each subscriber starts at the same authentication sequence number (0x23).
+
+## Settled while the scripts were written, before any time was read
+
+- Case 2 was first asked for over the simulator's command line. That stops the phone's radio while it asks, and the first
+  request is lost for 16 s. So the phones ask themselves, as the row above says now.
+- A phone that heard the cell before its system information searched again only 2.5 s later, so the phones began in two
+  groups. The simulator searches again at once now (one change in our fork, the pinned commit is moved to it). A run in which
+  the phones do not all begin within 250 ms does not count.
+- Ours also runs its BSF and its NSACF, and asks both for each session, as `make lab-up` does. free5GC has neither here. The
+  usage analytics (NWDAF) are off at ours, free5GC v4.3.0 in this set-up has none.
 
 ## Known asymmetries
 
