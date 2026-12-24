@@ -368,7 +368,7 @@ void CdrWriter::write(const CdrRecord& record) {
     bool must_flush = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (pending_.size() >= max_held_rows_) { // only while Doris is away
+        while (holding_ && pending_.size() >= max_held_rows_) { // Doris is away
             const auto segment = pending_.front().segment;
             pending_.pop_front();
             if (segment != 0) {
@@ -390,7 +390,7 @@ void CdrWriter::write(const CdrRecord& record) {
         wake = size >= batch || std::chrono::steady_clock::now() - last_flush_ >= flush_interval_;
         // ADR-0829: while Doris is away only the flusher tries, so no CHF request waits for it.
         must_flush = !holding_ && (batch_size_ <= 1 || size >= batch * kBackpressureBatches ||
-                                   !flusher_.joinable());
+                                   size >= max_held_rows_ || !flusher_.joinable());
         wake = wake && !holding_;
     }
     if (must_flush) {
