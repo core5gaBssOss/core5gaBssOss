@@ -1,5 +1,7 @@
 #include "nas_codec.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstring>
 
 #include "aka_crypto/nas_security.hpp"
@@ -108,10 +110,6 @@ constexpr std::uint8_t kPayloadContainerTypeN1SmInformation = 0x01;
 // TS 24.501 §9.11.3.40: "0 0 1 0  SMS" (ADR-0486).
 constexpr std::uint8_t kPayloadContainerTypeSms = 0x02;
 
-// This project's only NAS access type in scope (single gNB, 3GPP access -- see ADR-0031), used as
-// the fixed BEARER input to the NAS algorithms (aka_crypto::nas_cipher/nas_mac). Confirmed against
-// simulators/ransim/vendor/UERANSIM/src/ue/nas/enc.cpp's own `is3gppAccess ? 1 : 2` convention.
-constexpr std::uint8_t kNasBearerId = 1;
 constexpr std::uint8_t kDirectionUplink = 0;
 constexpr std::uint8_t kDirectionDownlink = 1;
 
@@ -150,8 +148,11 @@ std::vector<std::uint8_t> encode_secured_downlink(const aka_crypto::NasIntKey& k
                                                   std::uint32_t downlink_count,
                                                   const std::vector<std::uint8_t>& inner_plain) {
     const std::vector<std::uint8_t> wire_inner =
-        ciphered ? aka_crypto::nas_cipher(
-                       knas_enc, downlink_count, kNasBearerId, kDirectionDownlink, inner_plain)
+        ciphered ? aka_crypto::nas_cipher(knas_enc,
+                                          downlink_count,
+                                          knas_enc.nas_connection,
+                                          kDirectionDownlink,
+                                          inner_plain)
                  : inner_plain;
 
     // TS 24.501's NAS MAC construction prepends the 1-octet NAS sequence number (COUNT's
@@ -168,8 +169,8 @@ std::vector<std::uint8_t> encode_secured_downlink(const aka_crypto::NasIntKey& k
     mac_input.reserve(wire_inner.size() + 1);
     mac_input.push_back(static_cast<std::uint8_t>(downlink_count & 0xff));
     mac_input.insert(mac_input.end(), wire_inner.begin(), wire_inner.end());
-    const auto mac =
-        aka_crypto::nas_mac(knas_int, downlink_count, kNasBearerId, kDirectionDownlink, mac_input);
+    const auto mac = aka_crypto::nas_mac(
+        knas_int, downlink_count, knas_int.nas_connection, kDirectionDownlink, mac_input);
 
     std::vector<std::uint8_t> out;
     out.push_back(kEpdMobilityManagement);
@@ -219,7 +220,7 @@ std::optional<SecuredUplinkResult> decode_secured_uplink(const aka_crypto::NasIn
     mac_input.push_back(received_sqn);
     mac_input.insert(mac_input.end(), wire_inner.begin(), wire_inner.end());
     const auto expected_mac =
-        aka_crypto::nas_mac(knas_int, count, kNasBearerId, kDirectionUplink, mac_input);
+        aka_crypto::nas_mac(knas_int, count, knas_int.nas_connection, kDirectionUplink, mac_input);
 
     SecuredUplinkResult result;
     result.uplink_count = count;
@@ -228,9 +229,9 @@ std::optional<SecuredUplinkResult> decode_secured_uplink(const aka_crypto::NasIn
         return result;
 
     result.plain_inner =
-        ciphered
-            ? aka_crypto::nas_cipher(knas_enc, count, kNasBearerId, kDirectionUplink, wire_inner)
-            : wire_inner;
+        ciphered ? aka_crypto::nas_cipher(
+                       knas_enc, count, knas_enc.nas_connection, kDirectionUplink, wire_inner)
+                 : wire_inner;
     return result;
 }
 
@@ -413,15 +414,15 @@ decode_registration_request(const std::vector<std::uint8_t>& p) {
                                 : std::string{bcd_digit(static_cast<std::uint8_t>(mnc1)),
                                               bcd_digit(static_cast<std::uint8_t>(mnc2))};
 
-    // Routing indicator (TS 24.501 §9.11.3.4, TS 23.003 §2.2A): 1 or 2 BCD-packed octets.
-    // Disclosed limitation -- this project's only real UE config
-    // (simulators/ransim/config/ue.yaml) uses a 4-digit ("0000") routing indicator, i.e. exactly
-    // 2 clean octets with no 0xF padding, the only case decoded here (matching UERANSIM's own
-    // DecodeBcdString(riLen=2,...) path for this exact config). A padded 1-octet (2-digit)
-    // routing indicator is a real, valid TS 24.501 encoding this project does not yet handle --
-    // flagged via the neither-nibble-is-0xF check below, not silently misparsed.
+    // Routing indicator (TS 24.501 table 9.11.3.4.1): two octets for one to four digits, the unused
+    // ones at the end are "1111". Nothing here selects by it; it is only checked.
     std::size_t ri_off = 4;
-    if (((id[ri_off + 1] >> 4) & 0xF) == 0xF || (id[ri_off + 1] & 0xF) == 0xF) {
+    const std::array<int, 4> routing = {
+        id[ri_off] & 0xF, id[ri_off] >> 4, id[ri_off + 1] & 0xF, id[ri_off + 1] >> 4};
+    const auto unused = std::find(routing.begin(), routing.end(), 0xF);
+    if (unused == routing.begin() ||
+        !std::all_of(unused, routing.end(), [](int digit) { return digit == 0xF; }) ||
+        !std::all_of(routing.begin(), unused, [](int digit) { return digit <= 9; })) {
         return std::nullopt;
     }
     ri_off += 2;
@@ -549,7 +550,7 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
         out.nas_message_container_present = true;
         const auto inner = aka_crypto::nas_cipher(knas_enc,
                                                   result->uplink_count,
-                                                  kNasBearerId,
+                                                  knas_enc.nas_connection,
                                                   kDirectionUplink,
                                                   *ies.nas_message_container);
         std::size_t inner_after = 0;
@@ -771,19 +772,17 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
     // registrationResult (Type-4, 1 octet: smsOverNasAllowed bit3 | registrationResult bits0-2,
     // confirmed against
     // simulators/ransim/vendor/UERANSIM/src/lib/nas/ie4.cpp's IE5gsRegistrationResult::Encode).
-    // Fixed to THREEGPP_ACCESS (this project's only access type, ADR-0031). SMS allowed (octet 3
-    // bit 4, TS 24.501 §9.11.3.6) is set only when the SMSF confirmed activation (ADR-0486,
-    // §5.5.1.2.4: "after the SMSF has confirmed that the activation of the SMS service was
-    // successful").
-    constexpr std::uint8_t kRegistrationResultThreeGppAccess = 0b001;
+    // The access of this NAS connection: 9.11.3.6 has the same numbers, 001 and 010. SMS allowed
+    // (octet 3 bit 4, TS 24.501 §9.11.3.6) is set only when the SMSF confirmed activation
+    // (ADR-0486, §5.5.1.2.4: "after the SMSF has confirmed that the activation of the SMS service
+    // was successful").
     const std::uint8_t sms_allowed_bit = sms_allowed ? 1 : 0;
     std::vector<std::uint8_t> inner;
     inner.push_back(kEpdMobilityManagement);
     inner.push_back(kSecurityHeaderNotProtected);
     inner.push_back(kMessageTypeRegistrationAccept);
     inner.push_back(0x01); // registrationResult IE length
-    inner.push_back(
-        static_cast<std::uint8_t>((sms_allowed_bit << 3) | kRegistrationResultThreeGppAccess));
+    inner.push_back(static_cast<std::uint8_t>((sms_allowed_bit << 3) | knas_int.nas_connection));
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100/ADR-0075): real optional 5G-GUTI IE
     // -- see this function's own header comment for why this was a real, load-bearing
@@ -1272,7 +1271,7 @@ std::optional<ServiceRequestInfo> decode_service_request(const aka_crypto::NasIn
         out.nas_message_container_present = true;
         const auto inner = aka_crypto::nas_cipher(knas_enc,
                                                   result->uplink_count,
-                                                  kNasBearerId,
+                                                  knas_enc.nas_connection,
                                                   kDirectionUplink,
                                                   *ies.nas_message_container);
         const auto inner_parsed = parse_service_request_inner(inner);

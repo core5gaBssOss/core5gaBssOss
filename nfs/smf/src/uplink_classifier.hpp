@@ -33,6 +33,8 @@ struct Session {
     std::vector<pcc::SdfFlow> flows;    // those that leave here (SdfFlow::local)
     std::map<std::int64_t, std::uint64_t> granted_octets;
     pcc::TimeGrants time_grants;
+    // ADR-0883: the UPF supports Traffic Endpoints, so that a flow can join the session later.
+    bool traffic_endpoint = false;
 };
 
 // The rules of the N4 Session Establishment Request to the classifier (TS 29.244 Table 7.5.2.1-1),

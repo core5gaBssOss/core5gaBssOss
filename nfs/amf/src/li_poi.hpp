@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "access.hpp"
 #include "li_core/xiri.hpp"
 
 // The AMF's Lawful Interception IRI-POI (TS 33.127 clause 6.2.2, ADR-0377 programme). Private to
@@ -107,7 +108,9 @@ public:
     // task whose gating disables that record type (xiri_record_enabled). Best-effort delivery.
 
     // TS 33.128 clause 6.2.2.2.2: AMFRegistration for a target UE that has just registered.
-    void report_registration(const std::string& supi, const GutiParts& guti);
+    void report_registration(const std::string& supi,
+                             const GutiParts& guti,
+                             Access access = Access::ThreeGpp);
 
     // TS 33.128 clause 6.2.2.2.7: AMFIdentifierAssociation when the AMF sends REGISTRATION ACCEPT
     // (or CONFIGURATION UPDATE COMMAND with a 5G-GUTI) to a target UE -- "regardless of whether
@@ -136,7 +139,8 @@ public:
     void report_deregistration(const std::string& supi,
                                bool switch_off,
                                const std::optional<GutiParts>& guti,
-                               const std::optional<li_core::xiri::UserLocation>& location);
+                               const std::optional<li_core::xiri::UserLocation>& location,
+                               Access access = Access::ThreeGpp);
 
     // TS 33.128 clause 6.2.2.2.7: AMFIdentifierDeassociation "when the IRI-POI ... detects an
     // identifier deassociation without a new association within the same UE context" -- ADR-0440
@@ -160,7 +164,8 @@ public:
     // paths (a tiny window can produce both -- an over-report, never a miss; disclosed).
     void note_registered(const std::string& supi,
                          const GutiParts& guti,
-                         const std::optional<li_core::xiri::UserLocation>& location);
+                         const std::optional<li_core::xiri::UserLocation>& location,
+                         Access access = Access::ThreeGpp);
     void note_location(const std::string& supi, const li_core::xiri::UserLocation& location);
     void note_deregistered(const std::string& supi);
 

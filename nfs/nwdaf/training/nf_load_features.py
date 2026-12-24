@@ -28,3 +28,14 @@ def windows_from_series(series):
             used = True
         instances += 1 if used else 0
     return np.array(xs, dtype=np.float64), np.array(ys, dtype=np.float64), instances
+
+
+def held_out(series):
+    """For each window of windows_from_series, in the same order: whether the observation to predict
+    is marked for judging the model ("test"), as the usage of subscribers is (ADR-0885)."""
+    marks = []
+    for obs in series.values():
+        for i in range(LAGS, len(obs)):
+            if all(o.get("load") is not None for o in obs[i - LAGS:i + 1]):
+                marks.append(bool(obs[i].get("test")))
+    return np.array(marks, dtype=bool)

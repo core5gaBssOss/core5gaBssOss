@@ -4,6 +4,8 @@
   "advertised_ipv4": "172.30.0.22",
   "metrics_bind_address": "0.0.0.0:9480",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
   "self_base_url": "https://eir:7792",
   "oauth2_required": true
 }

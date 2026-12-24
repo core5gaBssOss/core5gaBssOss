@@ -60,6 +60,8 @@ public:
 
     // An F-TEID for a new session.
     Tunnel allocate();
+    // The SMF's end of a session that has this TEID.
+    Tunnel tunnel(std::uint32_t smf_teid) const { return {smf_teid, address_}; }
     // The way to the UE is open: sends the first Router Advertisement now, two more to be safe
     // (RFC 4861 6.2.4) and then one per interval. A session known already only gets the new tunnel.
     void start(std::uint32_t smf_teid, const Session& session);

@@ -4,6 +4,8 @@
   "advertised_ipv4": "auto",
   "metrics_bind_address": "0.0.0.0:9481",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
   "self_base_url": "https://smsf:7793",
   "amf_base_url": "https://amf:7778",
   "udm_base_url": "https://udm:7780",

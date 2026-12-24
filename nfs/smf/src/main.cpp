@@ -134,6 +134,7 @@
 #include <cstring>
 #include <ctime>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -633,7 +634,12 @@ bool associate_upf(smf::PfcpPeer& pfcp_peer,
                      cause.has_value() ? static_cast<int>(*cause) : -1);
         return false;
     }
-    pool.associated(upf.ipv4, recovery_in(*answer_ies));
+    // Table 8.2.25-1: PDIU, octet 6 bit 2.
+    const auto* features = pfcp_core::find_ie(
+        *answer_ies, static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures));
+    const bool traffic_endpoints =
+        features != nullptr && features->value.size() > 1 && (features->value[1] & 0x02) != 0;
+    pool.associated(upf.ipv4, recovery_in(*answer_ies), traffic_endpoints);
     spdlog::info("smf: PFCP Sx Association established with UPF at {} ({})", upf.ipv4, upf.id);
     if (retain) {
         pool.restored_settled(upf.ipv4);
@@ -959,6 +965,9 @@ created_tunnels(const std::vector<pfcp_core::Ie>& ies) {
 // ADR-0881: the SMF's end of N4-u; null when no DNN has an IPv6 pool.
 smf::n4u::Endpoint* g_n4u = nullptr;
 
+// ADR-0883: the gNB's end of the session's N3 tunnel.
+constexpr const char* kGnbTunnelKey = "gnbTunnel";
+
 std::optional<smf::n4u::Session> n4u_session_from(const json& ctx) {
     const auto prefix = smf::UeIpPool::parse_ipv6_prefix(ctx.value("ueIpv6Prefix", std::string{}));
     const auto upf = smf::UeIpPool::parse(ctx.value(kUpfN4uIpv4Key, std::string{}));
@@ -1214,6 +1223,7 @@ std::optional<std::string> point_downlink_at(smf::PfcpPeer& pfcp_peer,
     // ADR-0660: the downlink FAR forwards again; the user plane is active.
     if (auto now = store.get(sm_context_ref); now.has_value()) {
         (*now)[smf::handover::kDownlinkInstalledKey] = true;
+        (*now)[kGnbTunnelKey] = smf::handover::to_json(gnb);
         if (now->contains(smf::dl_paging::kUpCnxStateKey)) {
             (*now)[smf::dl_paging::kUpCnxStateKey] = sbi_gen::UpCnxState::ACTIVATED;
             (*now)[smf::dl_paging::kPagingPendingKey] = false;
@@ -1384,54 +1394,6 @@ smf::dl_paging::AmfAnswer request_paging_via_amf(sbi_core::http2::Client& amf_cl
 // ADR-0308: ambr_to_kbps lives in nfs/smf/src/ambr.{hpp,cpp} so it is testable without
 // linking the whole SMF binary.
 
-// ADR-0320: the AF traffic-influence records that apply to a PDU session.
-//
-// NEF has written `TrafficInfluData` into UDR since ADR-0302 and nothing has ever read it. An
-// influence rule that no SMF consults does not influence anything -- the same shape of gap
-// ADR-0293 found when UDM's MAP client had no caller, and ADR-0311 found when nothing read a CDR
-// back.
-//
-// Matching is done HERE rather than by query filter, deliberately: UDR's own influenceData
-// collection GET honours only `influence-Ids` (ADR-0253 discloses this, and ADR-0302 fixed that
-// one filter after finding it never matched anything). Asking UDR to filter by dnn/snssai would
-// silently return the unfiltered set, so SMF fetches and matches itself rather than trusting a
-// filter that is documented not to work.
-//
-// A record with neither `dnn` nor `snssai` is treated as applying to every session, which is what
-// an unconstrained influence rule means.
-std::vector<nlohmann::json> fetch_matching_influence_data(sbi_core::http2::Client& udr_client,
-                                                          const std::string& udr_base_url,
-                                                          const std::string& dnn,
-                                                          const nlohmann::json& snssai) {
-    std::vector<nlohmann::json> matches;
-    sbi_core::http2::ClientRequest req;
-    req.method = "GET";
-    req.url = udr_base_url + "/nudr-dr/v2/application-data/influenceData";
-    auto resp = udr_client.send(req);
-    if (!resp.has_value() || resp->status != 200) {
-        return matches;
-    }
-    try {
-        const auto all = nlohmann::json::parse(resp->body);
-        if (!all.is_array()) {
-            return matches;
-        }
-        for (const auto& record : all) {
-            const auto record_dnn = record.value("dnn", std::string{});
-            if (!record_dnn.empty() && record_dnn != dnn) {
-                continue;
-            }
-            if (record.contains("snssai") && !snssai.is_null() && record["snssai"] != snssai) {
-                continue;
-            }
-            matches.push_back(record);
-        }
-    } catch (const nlohmann::json::exception& e) {
-        spdlog::warn("smf: malformed influenceData from UDR: {}", e.what());
-    }
-    return matches;
-}
-
 // Sends an N4 Session Establishment Request with these rules to the UPF and reads the answer.
 std::optional<N4EstablishmentResult>
 send_n4_session_establishment(smf::PfcpPeer& pfcp_peer,
@@ -1508,6 +1470,24 @@ send_n4_session_establishment(smf::PfcpPeer& pfcp_peer,
             allocated_ipv4 = tunnel.ipv4;
         }
         tunnels[pdr_id] = tunnel;
+    }
+
+    // ADR-0883: or that of its Traffic Endpoint.
+    if (const auto* created = pfcp_core::find_ie(
+            *resp_ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatedTrafficEndpoint));
+        created != nullptr) {
+        const auto inner = pfcp_core::decode_ies(created->value);
+        const auto* f_teid =
+            inner.has_value()
+                ? pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(pfcp_core::IeType::FTeid))
+                : nullptr;
+        if (const auto allocated = f_teid != nullptr
+                                       ? pfcp_core::decode_f_teid_allocated_ipv4(f_teid->value)
+                                       : std::nullopt;
+            allocated.has_value()) {
+            allocated_teid = allocated->teid;
+            allocated_ipv4 = allocated->ipv4;
+        }
     }
 
     spdlog::info("smf: N4 Session Establishment succeeded for pduSessionId {}, UPF F-SEID={:#x}, "
@@ -1746,6 +1726,35 @@ struct ChargingDataCreateResult {
     std::map<std::int64_t, std::uint32_t> granted_time_by_rg; // ADR-0806: GrantedUnit.time
 };
 
+// ADR-0888, TS 29.500 5.2.8: with an idempotency key the CHF, or the one that takes over from it,
+// knows a request that comes again. While the first one is still being worked on it says so with
+// 503 and Retry-After; when its CHF has died that ends with the claim (idempotency_claim_seconds of
+// the CHF, 10 by default).
+tl::expected<sbi_core::http2::ClientResponse, std::string>
+send_to_chf(sbi_core::http2::Client& client,
+            sbi_core::http2::ClientRequest request,
+            const std::string& idempotency_key) {
+    constexpr int kAsksAgain = 15;
+    request.headers.emplace(std::string(sbi_core::headers::kRequestInfo),
+                            "idempotency-key=" + idempotency_key);
+    for (int again = 0;; ++again) {
+        auto response = client.send(request);
+        if (!response || response->status != 503 || again == kAsksAgain ||
+            std::ranges::none_of(response->headers, [](const auto& h) {
+                return strcasecmp(h.first.c_str(), "retry-after") == 0;
+            })) {
+            return response;
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+}
+
+std::string charging_request_key(const std::string& smf_instance_id,
+                                 const std::string& charging_data_ref,
+                                 std::int64_t invocation) {
+    return smf_instance_id + "-" + charging_data_ref + "-" + std::to_string(invocation);
+}
+
 std::optional<ChargingDataCreateResult>
 perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
                                  sbi_core::OAuth2Client& chf_oauth,
@@ -1808,7 +1817,7 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
     chf_http_req.headers.emplace("authorization", "Bearer " + *token);
     chf_http_req.body = json(chf_req).dump();
 
-    auto chf_resp = chf_client.send(chf_http_req);
+    auto chf_resp = send_to_chf(chf_client, chf_http_req, sbi_core::generate_uuid_v4());
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Create, pduSessionId "
                      "{}: {}",
@@ -1974,7 +1983,10 @@ bool perform_n40_charging_data_release(
     chf_http_req.headers.emplace("authorization", "Bearer " + *token);
     chf_http_req.body = json(chf_req).dump();
 
-    auto chf_resp = chf_client.send(chf_http_req);
+    auto chf_resp = send_to_chf(
+        chf_client,
+        chf_http_req,
+        charging_request_key(smf_instance_id, charging_data_ref, invocation_sequence_number));
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Release, "
                      "ChargingDataRef={}: {}",
@@ -2101,7 +2113,10 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     chf_http_req.headers.emplace("authorization", "Bearer " + *token);
     chf_http_req.body = json(chf_req).dump();
 
-    auto chf_resp = chf_client.send(chf_http_req);
+    auto chf_resp = send_to_chf(
+        chf_client,
+        chf_http_req,
+        charging_request_key(smf_instance_id, charging_data_ref, invocation_sequence_number));
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Update, "
                      "ChargingDataRef={}: {}",
@@ -2640,6 +2655,7 @@ bool admit_pdu_session_with_nsacf(sbi_core::http2::Client& nsacf_client,
                                   const std::string& nsacf_base_url,
                                   const std::string& supi,
                                   std::int32_t pdu_session_id,
+                                  const std::string& an_type,
                                   const sbi_gen::Snssai& snssai) {
     if (nsacf_base_url.empty()) {
         return true;
@@ -2658,7 +2674,7 @@ bool admit_pdu_session_with_nsacf(sbi_core::http2::Client& nsacf_client,
     json request;
     request["pduACRequestInfo"] = json::array(
         {json{{"supi", supi},
-              {"anType", "3GPP_ACCESS"},
+              {"anType", an_type},
               {"pduSessionId", pdu_session_id},
               {"acuOperationList",
                json::array({json{{"updateFlag", "INCREASE"}, {"snssai", snssai_json}}})}}});
@@ -2717,6 +2733,7 @@ void report_pdu_session_to_nsacf(sbi_core::http2::Client& nsacf_client,
                                  const std::string& nsacf_base_url,
                                  const std::string& supi,
                                  std::int64_t pdu_session_id,
+                                 const std::string& an_type,
                                  std::int64_t sst,
                                  const std::optional<std::string>& sd,
                                  bool increase) {
@@ -2737,7 +2754,7 @@ void report_pdu_session_to_nsacf(sbi_core::http2::Client& nsacf_client,
     json request;
     request["pduACRequestInfo"] =
         json::array({json{{"supi", supi},
-                          {"anType", "3GPP_ACCESS"},
+                          {"anType", an_type},
                           {"pduSessionId", pdu_session_id},
                           {"acuOperationList",
                            json::array({json{{"updateFlag", increase ? "INCREASE" : "DECREASE"},
@@ -2825,6 +2842,7 @@ void ee_notify(sbi_core::http2::Client& client, const smf::ee::Notification& n) 
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
     req.url = n.uri;
+    req.headers.emplace(sbi_core::headers::kCallback, "Nsmf_EventExposure_myNotification");
     req.headers.emplace("content-type", "application/json");
     req.body = n.body.dump();
     const auto resp = client.send(req);
@@ -3047,6 +3065,8 @@ struct ReleaseDeps {
     smf::no_quota::BlockedFlows& blocked_flows;     // ADR-0830
     int charging_update_retries;                    // ADR-0668, ADR-0837
     smf::SessionSubscriptions& subscriptions;       // ADR-0876
+    smf::UpfPool& upf_pool;                         // ADR-0883
+    smf::handover::Later* path_changes = nullptr;   // ADR-0883, set after this
 };
 
 // Set when a release starts: the gNB holds resources for the session (ADR-0872).
@@ -3265,6 +3285,7 @@ void notify_sm_context_released(ReleaseDeps& d, const std::string& ref, const js
     sbi_core::http2::ClientRequest r;
     r.method = "POST";
     r.url = uri;
+    r.headers.emplace(sbi_core::headers::kCallback, "Nsmf_PDUSession_smContextStatusNotification");
     r.headers.emplace("content-type", "application/json");
     r.body = json(n).dump();
     const auto resp = d.notify_client.send(r);
@@ -3838,13 +3859,373 @@ std::vector<smf::pcc::SdfFlow> apply_new_rates(ReleaseDeps& d,
     return done;
 }
 
+// ADR-0883: the user plane path of a running session (TS 23.502 4.3.5.4 and 4.3.5.5, started by an
+// AF's traffic influence, 4.3.6.2). In the SM context: "pathChange" while the gNB's answer to the
+// new uplink tunnel is awaited, "waitingDecision" for PCC rules that have to wait until the UE is
+// connected or the change before them is done, "trafficEndpoint" when a flow can join the
+// classifier later.
+constexpr const char* kPathChangeKey = "pathChange";
+constexpr const char* kWaitingDecisionKey = "waitingDecision";
+constexpr const char* kTrafficEndpointKey = "trafficEndpoint";
+constexpr const char* kTaiKey = "tai";
+constexpr std::chrono::seconds kPathChangeTimeout{10};
+constexpr std::array kN4Keys{
+    "upSeid", "cpSeid", "upfIp", "upfId", "ulTeid", "ulIpv4", kUpfN4uTeidKey, kUpfN4uIpv4Key};
+
+std::optional<smf::ulcl::Tunnel> uplink_tunnel_from(const json& n4) {
+    const auto ipv4 = n4.value("ulIpv4", std::vector<std::uint8_t>{});
+    if (!n4.contains("ulTeid") || ipv4.size() != 4) {
+        return std::nullopt;
+    }
+    smf::ulcl::Tunnel out{n4.at("ulTeid").get<std::uint32_t>(), {}};
+    std::copy(ipv4.begin(), ipv4.end(), out.ipv4.begin());
+    return out;
+}
+
+// The gNB has the session, the UE is connected, and no handover or other change is going on.
+bool path_can_change(const json& stored) {
+    const auto handover = stored.value(smf::handover::kStateKey, std::string{});
+    return !stored.contains(kPathChangeKey) && stored.contains(kGnbTunnelKey) &&
+           stored.value(smf::handover::kDownlinkInstalledKey, false) &&
+           stored.value(smf::dl_paging::kUpCnxStateKey,
+                        std::string(sbi_gen::UpCnxState::ACTIVATED)) ==
+               sbi_gen::UpCnxState::ACTIVATED &&
+           handover != sbi_gen::HoState::PREPARING && handover != sbi_gen::HoState::PREPARED &&
+           uplink_tunnel_from(stored).has_value();
+}
+
+// `newer` over `older`, rule by rule: what an update does not name is unchanged (TS 29.512
+// 4.2.6.1).
+json merged_rules(json older, const json& newer) {
+    for (const char* key : {"pccRules", "qosDecs", "chgDecs", "traffContDecs"}) {
+        const auto it = newer.find(key);
+        if (it == newer.end() || !it->is_object()) {
+            continue;
+        }
+        for (const auto& [id, value] : it->items()) {
+            older[key][id] = value;
+        }
+    }
+    return older;
+}
+
+void li_begin(ReleaseDeps& d, const json& stored, std::uint64_t cp_seid) {
+    if (d.li_poi && d.li_poi->cc_enabled() && stored.contains("li")) {
+        auto li = smf::li_session_from_context(stored);
+        li.cp_seid = cp_seid;
+        li.cp_address = smf_node_address();
+        d.li_poi->cc_begin(li);
+    }
+}
+
+// TS 32.255 5.2.1.2: units for the rating groups of these flows that have none yet. In the
+// session's charging queue, so that the CHF gets the requests in their order.
+void request_units(ReleaseDeps& d,
+                   const std::string& ref,
+                   json& stored,
+                   const std::vector<smf::pcc::SdfFlow>& flows) {
+    const auto charging_data_ref = stored.value("chargingDataRef", std::string{});
+    const auto supi = stored.value("supi", std::string{});
+    for (const auto& flow : flows) {
+        if (charging_data_ref.empty() || !flow.online || !flow.rating_group.has_value() ||
+            smf::pcc::granted(flow, granted_by_rg_from(stored), time_grants_from(stored))) {
+            continue;
+        }
+        const auto answer =
+            std::make_shared<std::promise<std::optional<ChargingDataUpdateResult>>>();
+        auto result = answer->get_future();
+        const bool queued = d.charging_update_queue.enqueue(
+            charging_data_ref,
+            [&d,
+             answer,
+             supi,
+             charging_data_ref,
+             rating_group = *flow.rating_group,
+             charging = smf::pdu_session_charging_information_from(stored)] {
+                answer->set_value(perform_n40_charging_data_update(
+                    d.chf_client,
+                    d.chf_oauth,
+                    d.chf_base_url,
+                    d.smf_instance_id,
+                    supi,
+                    charging_data_ref,
+                    d.charging_sessions.next_invocation(charging_data_ref),
+                    rating_group,
+                    /*local_sequence_number=*/0,
+                    /*used_total_volume_octets=*/std::nullopt,
+                    charging));
+            });
+        const bool answered =
+            queued && result.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+        const auto units = answered ? result.get() : std::nullopt;
+        const auto rating_group = std::to_string(*flow.rating_group);
+        if (units.has_value() && units->granted_total_volume_octets.has_value()) {
+            stored["grantedByRg"][rating_group] = *units->granted_total_volume_octets;
+        }
+        if (units.has_value() && units->granted_time_s.has_value()) {
+            stored["grantedTimeByRg"][rating_group] = *units->granted_time_s;
+        }
+        if (!units.has_value() || (!units->granted_total_volume_octets.has_value() &&
+                                   !units->granted_time_s.has_value())) {
+            spdlog::warn("smf: no units from the CHF for rating group {} of smContextRef {}: the "
+                         "packets of PCC rule {} are dropped",
+                         rating_group,
+                         ref,
+                         flow.pcc_rule_id);
+        }
+    }
+}
+
+// The N4 session with the gNB's tunnel is another one now: its reports of downlink data and the
+// Router Advertisements to the UE.
+void n3_moved(ReleaseDeps& d, const std::string& ref, const json& stored) {
+    d.dl_refs.put(stored.at("cpSeid").get<std::uint64_t>(), ref);
+    if (g_n4u != nullptr) {
+        if (const auto session = n4u_session_from(stored); session.has_value()) {
+            g_n4u->start(stored.at(kSmfN4uTeidKey).get<std::uint32_t>(), *session);
+        }
+    }
+}
+
+// 4.3.5.4 steps 2 to 5: an uplink classifier at `upf` for `flows`, with the way to the gNB, and
+// the anchor's downlink through it. The gNB's uplink still goes to the anchor, so nothing is lost
+// before it knows the new tunnel. False: everything is as it was.
+bool insert_classifier(ReleaseDeps& d,
+                       const std::string& ref,
+                       json& stored,
+                       const smf::UpfPool::Upf& upf,
+                       const std::vector<smf::pcc::SdfFlow>& flows) {
+    const auto anchor = uplink_tunnel_from(stored);
+    const auto gnb = smf::handover::tunnel_from(stored, kGnbTunnelKey);
+    if (!anchor.has_value() || !gnb.has_value()) {
+        return false;
+    }
+    smf::ulcl::Session session{.anchor = *anchor, .ue = ue_addresses_from(stored)};
+    if (g_n4u != nullptr && stored.contains(kSmfN4uTeidKey)) {
+        session.smf = g_n4u->tunnel(stored.at(kSmfN4uTeidKey).get<std::uint32_t>());
+    }
+    const json qos = stored.value("qosFlow", json::object());
+    session.qfi = qos.value("qfi", std::uint8_t{1});
+    if (const auto it = stored.find("enforcedAmbrKbps"); it != stored.end()) {
+        session.ambr =
+            pfcp_core::Mbr{it->value("ul", std::uint64_t{0}), it->value("dl", std::uint64_t{0})};
+    } else if (qos.contains("ambrUlBps") && qos.contains("ambrDlBps")) {
+        session.ambr = pfcp_core::Mbr{qos.at("ambrUlBps").get<std::uint64_t>() / 1000,
+                                      qos.at("ambrDlBps").get<std::uint64_t>() / 1000};
+    }
+    session.flows = flows;
+    session.granted_octets = granted_by_rg_from(stored);
+    session.time_grants = time_grants_from(stored);
+    session.traffic_endpoint = upf.traffic_endpoints;
+
+    std::optional<std::uint64_t> intercepted;
+    const auto made =
+        send_n4_session_establishment(d.pfcp_peer,
+                                      upf.ipv4,
+                                      static_cast<std::uint8_t>(stored.value("pduSessionId", 0)),
+                                      smf::ulcl::establishment_rules(session),
+                                      [&](std::uint64_t cp_seid) {
+                                          intercepted = cp_seid;
+                                          li_begin(d, stored, cp_seid);
+                                      });
+    std::optional<std::string> error;
+    std::optional<smf::ulcl::Tunnel> n4u;
+    if (!made.has_value()) {
+        error = "the UPF did not take the session";
+    } else if (const auto n9 = made->tunnels.find(smf::ulcl::kFromAnchorPdrId);
+               n9 == made->tunnels.end() || !made->ul_teid.has_value() ||
+               !made->ul_ipv4.has_value()) {
+        error = "the UPF gave no F-TEID for N3 or N9";
+    } else {
+        std::vector<std::uint8_t> flow_ies;
+        smf::pcc::append_downlink_ies(
+            flow_ies, flows, session.ue, session.granted_octets, session.time_grants);
+        error = install_downlink_far(d.pfcp_peer,
+                                     made->up_seid,
+                                     upf.ipv4,
+                                     gnb->teid,
+                                     gnb->ipv4,
+                                     "uplink classifier",
+                                     session.ue,
+                                     session.qfi,
+                                     /*session_qer_installed=*/true,
+                                     flow_ies,
+                                     session.smf.has_value() ? &n4u : nullptr);
+        if (!error.has_value() &&
+            !send_n4_modification(d.pfcp_peer,
+                                  stored,
+                                  smf::handover::build_switch_ies(n9->second, false),
+                                  "Session Modification (downlink through the classifier)")) {
+            error = "the anchor UPF did not take the way through it";
+        }
+    }
+    if (error.has_value()) {
+        spdlog::warn(
+            "smf: smContextRef {} gets no uplink classifier at {}: {}", ref, upf.ipv4, *error);
+        if (made.has_value()) {
+            perform_n4_session_deletion(d.pfcp_peer, upf.ipv4, made->up_seid);
+        }
+        if (intercepted.has_value() && d.li_poi) {
+            d.li_poi->cc_end(*intercepted);
+        }
+        return false;
+    }
+
+    json before = json::object();
+    for (const char* key : kN4Keys) {
+        if (const auto it = stored.find(key); it != stored.end()) {
+            before[key] = *it;
+            stored.erase(it);
+        }
+    }
+    stored["upSeid"] = made->up_seid;
+    stored["cpSeid"] = made->cp_seid;
+    stored["upfIp"] = upf.ipv4;
+    stored["upfId"] = upf.id;
+    stored["ulTeid"] = *made->ul_teid;
+    stored["ulIpv4"] = std::vector<std::uint8_t>(made->ul_ipv4->begin(), made->ul_ipv4->end());
+    if (n4u.has_value()) {
+        stored[kUpfN4uTeidKey] = n4u->teid;
+        stored[kUpfN4uIpv4Key] = smf::UeIpPool::to_string(n4u->ipv4);
+    }
+    stored[kTrafficEndpointKey] = upf.traffic_endpoints;
+    stored["sdfDownlinkInstalled"] = true;
+    const auto anchor_cp_seid = before.at("cpSeid").get<std::uint64_t>();
+    stored[kAnchorKey] = std::move(before);
+
+    // The usage reports of the flows that leave there (ADR-0878).
+    const auto charging_data_ref = stored.value("chargingDataRef", std::string{});
+    if (!charging_data_ref.empty()) {
+        CpSeidSessionInfo info;
+        info.supi = stored.value("supi", std::string{});
+        info.charging_data_ref = charging_data_ref;
+        info.up_seid = made->up_seid;
+        info.upf_ip = upf.ipv4;
+        info.pdu_charging = smf::pdu_session_charging_information_from(stored);
+        std::vector<std::int64_t> rating_groups;
+        for (const auto& flow : flows) {
+            if (!smf::pcc::granted(flow, session.granted_octets, session.time_grants)) {
+                continue;
+            }
+            rating_groups.push_back(*flow.rating_group);
+            info.urr_rating_groups[flow.urr_id] = *flow.rating_group;
+            info.urr_qers[flow.urr_id] = flow.qer_id;
+            if (!session.granted_octets.contains(*flow.rating_group)) {
+                info.time_only_urrs.insert(flow.urr_id);
+            }
+        }
+        d.cp_seid_sessions.put(made->cp_seid, info);
+        d.charging_sessions.set_local_upf(charging_data_ref, upf.id, rating_groups);
+    }
+    if (intercepted.has_value() && d.li_poi) {
+        d.li_poi->cc_end(anchor_cp_seid); // the classifier sees every packet
+    }
+    n3_moved(d, ref, stored);
+    spdlog::info("smf: smContextRef {}: uplink classifier at UPF {}, {} flow(s) leave there",
+                 ref,
+                 upf.ipv4,
+                 flows.size());
+    return true;
+}
+
+// 4.3.5.5: the anchor's downlink goes to the gNB again and the classifier ends. `flows` are those
+// it still counts. False: the anchor did not take it, and the classifier stays.
+bool remove_classifier(ReleaseDeps& d,
+                       const std::string& ref,
+                       json& stored,
+                       const std::vector<smf::pcc::SdfFlow>& flows) {
+    const auto gnb = smf::handover::tunnel_from(stored, kGnbTunnelKey);
+    const json anchor = stored.at(kAnchorKey);
+    if (!gnb.has_value() ||
+        !send_n4_modification(d.pfcp_peer,
+                              anchor,
+                              smf::handover::build_switch_ies(*gnb, false),
+                              "Session Modification (downlink to the gNB again)")) {
+        spdlog::warn("smf: smContextRef {} keeps its uplink classifier: the anchor UPF did not "
+                     "take the way to the gNB",
+                     ref);
+        return false;
+    }
+    const auto cp_seid = stored.at("cpSeid").get<std::uint64_t>();
+    const auto upf_ip = stored.at("upfIp").get<std::string>();
+    li_begin(d, stored, anchor.at("cpSeid").get<std::uint64_t>());
+    const auto deleted =
+        perform_n4_session_deletion(d.pfcp_peer, upf_ip, stored.at("upSeid").get<std::uint64_t>());
+    if (deleted.accepted) {
+        d.n4_session_deletion_counter.Add(1);
+    } else {
+        spdlog::warn("smf: the UPF at {} may still have the uplink classifier of smContextRef {}",
+                     upf_ip,
+                     ref);
+    }
+    charge_ended_flows(
+        d, ref, stored, flows, stored_flows(stored, "sdfFlows"), deleted.final_usages);
+    d.cp_seid_sessions.remove(cp_seid);
+    d.blocked_flows.forget_session(cp_seid);
+    d.dl_refs.remove(cp_seid);
+    if (d.li_poi) {
+        d.li_poi->cc_end(cp_seid);
+    }
+    for (const char* key : kN4Keys) {
+        stored.erase(key);
+    }
+    stored.update(anchor);
+    stored.erase(kAnchorKey);
+    stored.erase(kTrafficEndpointKey);
+    if (const auto charged = stored.value("chargingDataRef", std::string{}); !charged.empty()) {
+        d.charging_sessions.set_local_upf(charged, "", {});
+    }
+    n3_moved(d, ref, stored);
+    spdlog::info("smf: smContextRef {}: no uplink classifier any more, all traffic leaves at {}",
+                 ref,
+                 stored.value("upfIp", std::string{}));
+    return true;
+}
+
+// The AN's answer to a PDU Session Resource Modify Request; None: there was none in time.
+enum class AnAnswer { Modified, Refused, None };
+
+std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
+                                                   const std::string& ref,
+                                                   const std::vector<long>& accepted_qfis,
+                                                   const std::vector<long>& failed_qfis,
+                                                   const std::optional<smf::ulcl::Tunnel>& uplink,
+                                                   AnAnswer answer);
+void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& update);
+
+// PCC rules that waited go on now. Not in the caller's thread: it may still owe the AMF an answer.
+void run_waiting(ReleaseDeps& d, const std::string& ref) {
+    const auto ctx = d.sm_contexts.get(ref);
+    if (ctx.has_value() && ctx->contains(kWaitingDecisionKey) && path_can_change(*ctx)) {
+        d.path_changes->run_after(std::chrono::milliseconds(20),
+                                  [&d, ref] { start_pcc_modification(d, ref, json::object()); });
+    }
+}
+
 // Steps 1b-3b: the PCC rules of the PCF's updated decision that the session does not carry yet, and
 // (ADR-0837) the ones the decision removes.
-void start_pcc_modification(ReleaseDeps& d,
-                            const std::string& ref,
-                            const sbi_gen::SmPolicyDecision& decision) {
+void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& update) {
     auto stored = d.sm_contexts.get(ref);
-    if (!stored.has_value()) {
+    if (!stored.has_value() || stored->value("releasePending", false)) {
+        return;
+    }
+    // ADR-0883: with what waited, and together with it when it has to wait on.
+    const json rules = merged_rules(stored->value(kWaitingDecisionKey, json::object()), update);
+    const auto wait = [&](const char* reason) {
+        (*stored)[kWaitingDecisionKey] = rules;
+        d.sm_contexts.update(ref, *stored);
+        spdlog::info("smf: PCC rules for smContextRef {} wait: {}", ref, reason);
+    };
+    if (stored->contains(kPathChangeKey)) {
+        wait("the gNB has not answered the last change of the path yet");
+        return;
+    }
+    stored->erase(kWaitingDecisionKey);
+    sbi_gen::SmPolicyDecision decision;
+    try {
+        decision = rules.get<sbi_gen::SmPolicyDecision>();
+    } catch (const json::exception& e) {
+        spdlog::warn("smf: PCF's PCC rules for smContextRef {} not readable: {}", ref, e.what());
         return;
     }
     std::uint8_t default_qfi = 1;
@@ -3876,6 +4257,72 @@ void start_pcc_modification(ReleaseDeps& d,
             }
         }
     }
+    // ADR-0883: which of the new flows leave at a UPF of their own, and which one that is.
+    const bool can_change = path_can_change(*stored);
+    const auto known_already = [&](const std::string& rule_id) {
+        for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
+            for (const auto& flow : stored_flows(*stored, key)) {
+                if (flow.pcc_rule_id == rule_id && !removed.contains(rule_id)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    const auto some_stay_local = [&] {
+        for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
+            for (const auto& flow : stored_flows(*stored, key)) {
+                if (flow.local && !removed.contains(flow.pcc_rule_id)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }();
+    const json snssai = stored->value("sNssai", json());
+    const json tai = stored->value(kTaiKey, json());
+    const auto dnn = stored->value("dnn", std::string{});
+    const auto here = stored->value("upfIp", std::string{});
+    const bool has_classifier = stored->contains(kAnchorKey);
+    std::optional<smf::UpfPool::Upf> new_upf;
+    bool move_again = false;
+    for (auto flow = candidates.begin(); flow != candidates.end();) {
+        bool held = false;
+        if (!known_already(flow->pcc_rule_id)) {
+            for (const auto& dnai : flow->dnais) {
+                if (has_classifier && d.upf_pool.reaches(here, snssai, dnn, tai, dnai)) {
+                    flow->local = stored->value(kTrafficEndpointKey, false);
+                    break;
+                }
+                const auto at = d.upf_pool.select(snssai, dnn, tai, {}, dnai);
+                if (!at.has_value()) {
+                    continue; // no UPF there: it leaves at the anchor
+                }
+                if (has_classifier) {
+                    // Another site. First the way back, then the new one.
+                    held = !some_stay_local;
+                    break;
+                }
+                if (at->ipv4 == here) {
+                    break; // the session's UPF is the one
+                }
+                if (!new_upf.has_value() || new_upf->ipv4 == at->ipv4) {
+                    new_upf = at;
+                    flow->local = true;
+                    break;
+                }
+            }
+        }
+        if ((flow->local || held) && !can_change) {
+            wait("the UE is idle or in a handover");
+            return;
+        }
+        move_again = move_again || held;
+        flow = held ? candidates.erase(flow) : flow + 1;
+    }
+    if (move_again) {
+        (*stored)[kWaitingDecisionKey] = rules;
+    }
     const auto new_rates = apply_new_rates(d, ref, *stored, candidates);
     const auto released = release_sdf_flows(d, ref, *stored, removed);
     // In-flight flows count as installed: a repeated notification must not send them twice.
@@ -3892,7 +4339,50 @@ void start_pcc_modification(ReleaseDeps& d,
             smf::modification::plan_modification(known, released, {}, default_qfi, pdu_session_id);
     }
     if (!plan.has_value() || plan->n1_command.empty()) {
+        d.sm_contexts.update(ref, *stored);
         return;
+    }
+    request_units(d, ref, *stored, plan->added);
+    // ADR-0883: the new path, before the gNB hears of it.
+    bool inserted = false;
+    std::optional<smf::ulcl::Tunnel> new_uplink;
+    if (const auto leave = smf::pcc::flows_at(plan->added, /*local=*/true);
+        !has_classifier && !leave.empty() && new_upf.has_value()) {
+        inserted = insert_classifier(d, ref, *stored, *new_upf, leave);
+        if (inserted) {
+            new_uplink = uplink_tunnel_from(*stored);
+        } else {
+            for (auto& flow : plan->added) { // they leave at the anchor
+                flow.local = false;
+                flow.uplink_pdr_id = 0;
+            }
+        }
+    } else if (has_classifier && !some_stay_local && leave.empty() && can_change) {
+        const json& anchor = stored->at(kAnchorKey);
+        // Without the anchor's way to the SMF the UE would get no Router Advertisement any more.
+        if (!stored->contains(kSmfN4uTeidKey) || anchor.contains(kUpfN4uTeidKey)) {
+            new_uplink = uplink_tunnel_from(anchor);
+        }
+    }
+    const auto gnb = smf::handover::tunnel_from(*stored, kGnbTunnelKey);
+    if (new_uplink.has_value() && gnb.has_value()) {
+        plan->n2_transfer = smf::modification::encode_modify_request_transfer(
+            plan->n2_flows, plan->n2_released, smf::modification::TunnelChange{*new_uplink, *gnb});
+        const auto number = stored->value("pathChanges", std::uint64_t{0}) + 1;
+        (*stored)["pathChanges"] = number;
+        (*stored)[kPathChangeKey] = {{"insert", inserted},
+                                     {"uplink", smf::handover::to_json(*new_uplink)},
+                                     {"gnb", smf::handover::to_json(*gnb)}};
+        d.path_changes->run_after(kPathChangeTimeout, [&d, ref, number] {
+            const auto now = d.sm_contexts.get(ref);
+            if (now.has_value() && now->contains(kPathChangeKey) &&
+                now->value("pathChanges", std::uint64_t{0}) == number) {
+                spdlog::warn("smf: smContextRef {}: no answer from the gNB to the new uplink "
+                             "tunnel",
+                             ref);
+                finish_pcc_modification(d, ref, {}, {}, std::nullopt, AnAnswer::None);
+            }
+        });
     }
     // Stored before the command goes out: the AN's answer can come in before the AMF's.
     const auto set_flows = [](json& ctx, const char* key, const auto& flows) {
@@ -3909,13 +4399,21 @@ void start_pcc_modification(ReleaseDeps& d,
     d.sm_contexts.update(ref, *stored);
     if (!send_modification_via_amf(d, *stored, *plan)) {
         spdlog::warn("smf: the AMF did not take the PDU SESSION MODIFICATION COMMAND for "
-                     "smContextRef {} -- {} PCC rule(s) recorded in the decision but NOT "
-                     "installed, {} ended flow(s) left for the next modification",
+                     "smContextRef {} -- {} PCC rule(s) wait until the UE is connected again, {} "
+                     "ended flow(s) left for the next modification",
                      ref,
                      plan->added.size(),
                      plan->released.size());
         set_flows(*stored, "pendingSdfFlows", pending);
         set_flows(*stored, "unsyncedReleases", plan->released);
+        // ADR-0883: the gNB does not know the new path; the rules come again when the UE is back.
+        stored->erase(kPathChangeKey);
+        if (inserted) {
+            remove_classifier(d, ref, *stored, smf::pcc::flows_at(plan->added, /*local=*/true));
+        }
+        if (!plan->added.empty()) {
+            (*stored)[kWaitingDecisionKey] = rules;
+        }
         d.sm_contexts.update(ref, *stored);
         return;
     }
@@ -3934,25 +4432,33 @@ void start_pcc_modification(ReleaseDeps& d,
 std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
                                                    const std::string& ref,
                                                    const std::vector<long>& accepted_qfis,
-                                                   const std::vector<long>& failed_qfis) {
+                                                   const std::vector<long>& failed_qfis,
+                                                   const std::optional<smf::ulcl::Tunnel>& uplink,
+                                                   AnAnswer answer) {
     auto ctx = d.sm_contexts.get(ref);
-    if (!ctx.has_value() || !ctx->contains("pendingSdfFlows")) {
+    if (!ctx.has_value() || (!ctx->contains("pendingSdfFlows") && !ctx->contains(kPathChangeKey))) {
+        run_waiting(d, ref);
         return std::nullopt;
     }
+    const json change = ctx->value(kPathChangeKey, json());
+    const bool inserting = change.is_object() && change.at("insert").get<bool>();
     const auto in = [](const std::vector<long>& qfis, const smf::pcc::SdfFlow& flow) {
         return std::find(qfis.begin(), qfis.end(), flow.qos.qfi) != qfis.end();
     };
     std::vector<smf::pcc::SdfFlow> accepted;
+    std::vector<smf::pcc::SdfFlow> refused;
     std::vector<smf::pcc::SdfFlow> waiting;
     for (auto& flow : stored_flows(*ctx, "pendingSdfFlows")) {
         if (in(accepted_qfis, flow)) {
             accepted.push_back(std::move(flow));
-        } else if (in(failed_qfis, flow)) {
+        } else if (in(failed_qfis, flow) || answer == AnAnswer::Refused ||
+                   (answer == AnAnswer::None && flow.local)) {
             spdlog::warn("smf: the AN did not accept QFI {} (PCC rule {}) of smContextRef {} -- "
                          "the flow is dropped",
                          flow.qos.qfi,
                          flow.pcc_rule_id,
                          ref);
+            refused.push_back(std::move(flow));
         } else {
             waiting.push_back(std::move(flow));
         }
@@ -3962,33 +4468,64 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
     } else {
         (*ctx)["pendingSdfFlows"] = smf::pcc::to_json(waiting);
     }
-    if (accepted.empty()) {
-        d.sm_contexts.update(ref, *ctx);
-        return std::nullopt;
+    // ADR-0883: whether this answers the change of the path. The gNB may name its new uplink
+    // tunnel (TS 38.413 9.3.4.4).
+    const auto at_classifier = smf::pcc::flows_at(accepted, /*local=*/true);
+    const auto refused_local = smf::pcc::flows_at(refused, /*local=*/true);
+    if (change.is_object()) {
+        const auto expected = smf::handover::tunnel_from(change, "uplink");
+        const bool named = uplink.has_value() && expected.has_value() &&
+                           uplink->teid == expected->teid && uplink->ipv4 == expected->ipv4;
+        const bool this_one = answer != AnAnswer::Modified || named ||
+                              (inserting ? !at_classifier.empty() || !refused_local.empty()
+                                         : !uplink.has_value() && waiting.empty());
+        if (this_one) {
+            ctx->erase(kPathChangeKey);
+            if (inserting && answer == AnAnswer::Refused) {
+                remove_classifier(d, ref, *ctx, refused_local);
+            } else if (inserting && !refused_local.empty()) {
+                // The gNB uses, or may use, the new tunnel: the classifier stays, without them.
+                std::vector<FinalUsage> usages;
+                send_n4_modification(d.pfcp_peer,
+                                     *ctx,
+                                     smf::modification::n4_removal_ies(
+                                         refused_local, true, granted_by_rg_from(*ctx)),
+                                     "Session Modification (flows the gNB did not take)",
+                                     &usages);
+                charge_ended_flows(
+                    d, ref, *ctx, refused_local, stored_flows(*ctx, "sdfFlows"), usages);
+            } else if (!inserting && answer == AnAnswer::Modified) {
+                const auto then = smf::handover::tunnel_from(change, "gnb");
+                const auto now = smf::handover::tunnel_from(*ctx, kGnbTunnelKey);
+                if (then.has_value() && now.has_value() && then->teid == now->teid &&
+                    then->ipv4 == now->ipv4) {
+                    remove_classifier(d, ref, *ctx, {});
+                } // else a handover came first, and the new gNB has the classifier's tunnel
+            }
+        }
     }
-    // ADR-0750: downlink SDF PDRs only, so no N3 uplink F-TEID is needed here.
+    std::vector<smf::pcc::SdfFlow> installed;
     const auto granted = granted_by_rg_from(*ctx);
-    const auto ies = smf::modification::n4_modification_ies(accepted,
-                                                            ue_addresses_from(*ctx),
-                                                            granted,
-                                                            time_grants_from(*ctx)); // ADR-0806
-    // ADR-0878: a flow that comes later goes to the anchor UPF, also one with a DNAI.
-    const json n4 = ctx->contains(kAnchorKey) ? ctx->at(kAnchorKey) : *ctx;
-    if (!send_n4_modification(d.pfcp_peer, n4, ies, "Session Modification (new SDF QoS flows)")) {
-        d.sm_contexts.update(ref, *ctx);
-        return std::string("the UPF did not accept the new SDF flows' PDRs/QERs");
-    }
-    auto installed = stored_flows(*ctx, "sdfFlows");
-    installed.insert(installed.end(), accepted.begin(), accepted.end());
-    (*ctx)["sdfFlows"] = smf::pcc::to_json(installed);
-    // Their downlink PDRs went with this message: a later downlink FAR install (Service Request,
-    // handover) must not create them again (downlink_match_from).
-    (*ctx)["sdfDownlinkInstalled"] = true;
-    d.sm_contexts.update(ref, *ctx);
-    // ADR-0837: their usage reports are charged to their own rating groups from now on.
-    if (n4.contains("cpSeid")) {
-        for (const auto& flow : accepted) {
-            if (flow.online && flow.rating_group.has_value() &&
+    std::optional<std::string> error;
+    const auto install = [&](const json& n4, const std::vector<smf::pcc::SdfFlow>& flows) {
+        if (flows.empty()) {
+            return;
+        }
+        if (!send_n4_modification(
+                d.pfcp_peer,
+                n4,
+                smf::modification::n4_modification_ies(flows,
+                                                       ue_addresses_from(*ctx),
+                                                       granted,
+                                                       time_grants_from(*ctx)), // ADR-0806
+                "Session Modification (new SDF QoS flows)")) {
+            error = "the UPF did not accept the new SDF flows' PDRs/QERs";
+            return;
+        }
+        installed.insert(installed.end(), flows.begin(), flows.end());
+        // ADR-0837: their usage reports are charged to their own rating groups from now on.
+        for (const auto& flow : flows) {
+            if (n4.contains("cpSeid") && flow.online && flow.rating_group.has_value() &&
                 granted.contains(*flow.rating_group)) {
                 d.cp_seid_sessions.put_flow_urr(n4.at("cpSeid").get<std::uint64_t>(),
                                                 flow.urr_id,
@@ -3996,11 +4533,28 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
                                                 flow.qer_id);
             }
         }
+    };
+    const json main_n4 = ctx->contains(kAnchorKey) ? ctx->at(kAnchorKey) : *ctx;
+    install(main_n4, smf::pcc::flows_at(accepted, /*local=*/false));
+    if (inserting) { // they came with the classifier
+        installed.insert(installed.end(), at_classifier.begin(), at_classifier.end());
+    } else {
+        install(*ctx, at_classifier);
     }
-    spdlog::info("smf: {} new SDF QoS flow(s) installed on the UPF for smContextRef {}",
-                 accepted.size(),
-                 ref);
-    return std::nullopt;
+    if (!installed.empty()) {
+        auto flows = stored_flows(*ctx, "sdfFlows");
+        flows.insert(flows.end(), installed.begin(), installed.end());
+        (*ctx)["sdfFlows"] = smf::pcc::to_json(flows);
+        // Their downlink PDRs went with this message: a later downlink FAR install (Service
+        // Request, handover) must not create them again (downlink_match_from).
+        (*ctx)["sdfDownlinkInstalled"] = true;
+        spdlog::info("smf: {} new SDF QoS flow(s) installed on the UPF for smContextRef {}",
+                     installed.size(),
+                     ref);
+    }
+    d.sm_contexts.update(ref, *ctx);
+    run_waiting(d, ref);
+    return error;
 }
 
 // TS 24.501 6.3.3.2 5GSM cause for a PCF-requested release. TS 29.512's SmPolicyAssociationRelease
@@ -4058,11 +4612,6 @@ int main() {
     g_pfcp_node_ipv4 = *pfcp_node;
     const auto self_base_url =
         nf_config::require<std::string>(config, "self_base_url", "SMF_SELF_BASE_URL");
-    // ADR-0320: UDR, for AF traffic-influence data. NEF has been writing TrafficInfluData to UDR
-    // since ADR-0302 and NOTHING has ever read it -- the same "written but never consumed" gap
-    // ADR-0293 found for UDM's MAP client, one component further along.
-    const auto udr_base_url =
-        nf_config::require<std::string>(config, "udr_base_url", "SMF_UDR_BASE_URL");
     const auto pcf_base_url =
         nf_config::require<std::string>(config, "pcf_base_url", "SMF_PCF_BASE_URL");
     // ADR-0277: NSACF, for Network Slice Admission Control on the number of PDU sessions
@@ -4114,12 +4663,6 @@ int main() {
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     sbi_core::http2::Client pcf_client(std::move(pcf_client_tls));
-    sbi_core::http2::TlsConfig udr_client_tls{
-        .cert_path = CERTS_DIR "/smf/cert.pem",
-        .key_path = CERTS_DIR "/smf/key.pem",
-        .ca_path = CERTS_DIR "/ca/ca.crt",
-    };
-    sbi_core::http2::Client udr_client(std::move(udr_client_tls));
     sbi_core::OAuth2Client pcf_oauth(
         pcf_client, nrf_base_url + "/oauth2/token", smf_instance_id, "npcf-smpolicycontrol", "PCF");
 
@@ -5199,8 +5742,6 @@ int main() {
          &pcf_client,
          &pcf_oauth,
          &pcf_base_url,
-         &udr_client,   // ADR-0320
-         &udr_base_url, // ADR-0320
          &self_base_url,
          &pcf_sm_policy_create_counter,
          &amf_client,
@@ -5364,6 +5905,7 @@ int main() {
                                               nsacf_base_url,
                                               *body->supi,
                                               *body->pduSessionId,
+                                              body->anType.value,
                                               *body->sNssai)) {
                 return refuse(kSmCauseInsufficientResourcesForSlice,
                               "Slice admission control refused this PDU session",
@@ -5472,6 +6014,8 @@ int main() {
                     ? sbi_gen::PduSessionType::IPV4V6
                     : sbi_gen::PduSessionType::IPV4;
             pcf_req.dnn = *body->dnn;
+            pcf_req.accessType = body->anType; // ADR-0884
+            pcf_req.ratType = body->ratType;
             if (ue_ipv4.has_value()) {
                 pcf_req.ipv4Address = ue_ipv4_text; // ADR-0525: the PCF binds AF sessions on it
             }
@@ -5536,6 +6080,7 @@ int main() {
             json charging_context{
                 {"pduSessionId", *body->pduSessionId},
                 {"dnn", *body->dnn},
+                {"anType", body->anType.value}, // ADR-0884
                 // ADR-0660: the N2 SM information of a later
                 // downlink-data N1N2MessageTransfer names the S-NSSAI.
                 {"sNssai", json(*body->sNssai)},
@@ -5655,44 +6200,6 @@ int main() {
             // NAS Establishment Accept -- which told the UE its rate limit while UPF enforced
             // nothing. Extracted once here and reused for the NAS message below, so the value the
             // UE is told and the value UPF enforces cannot drift apart.
-            // ADR-0320: consult the AF traffic-influence rules that apply to this session.
-            //
-            // What is APPLIED here is deliberately narrow and stated rather than implied: the
-            // matching records are logged and their DNAI/route targets recorded against the
-            // session. Actually STEERING traffic to a DNAI requires selecting a different UPF for
-            // the session, and this project has one UPF and no re-selection -- so acting on the
-            // routing decision is a real, separate capability (UPF selection by DNAI) that this
-            // does not pretend to have.
-            //
-            // The gap this DOES close: influence data written by an AF is now read by the NF that
-            // is supposed to act on it, instead of accumulating in UDR unread.
-            {
-                const auto influence = fetch_matching_influence_data(
-                    udr_client,
-                    udr_base_url,
-                    body->dnn.value_or(""),
-                    body->sNssai.has_value() ? json(*body->sNssai) : json(nullptr));
-                for (const auto& record : influence) {
-                    std::string routes;
-                    for (const auto& route : record.value("trafficRoutes", json::array())) {
-                        if (!routes.empty()) {
-                            routes += ", ";
-                        }
-                        routes += route.value("dnai", std::string{"<no dnai>"});
-                    }
-                    spdlog::info("smf: AF traffic influence applies to this session (afAppId={}, "
-                                 "dnn={}, routes=[{}]) -- recorded; the UPF is not chosen by DNAI",
-                                 record.value("afAppId", std::string{"<none>"}),
-                                 record.value("dnn", std::string{"<any>"}),
-                                 routes);
-                }
-                if (!influence.empty()) {
-                    spdlog::info("smf: {} AF influence record(s) matched pduSessionId {}",
-                                 influence.size(),
-                                 body->pduSessionId.value_or(0));
-                }
-            }
-
             // ADR-0328: shared with the pcf-notify enforcement path, so a rate decided at
             // establishment and a rate decided later are derived by identical code.
             const auto establishment_ambr = auth_sess_ambr_from(decision);
@@ -5800,7 +6307,8 @@ int main() {
                          .ambr = mbr_from(policy_ambr_ul, policy_ambr_dl),
                          .flows = smf::pcc::flows_at(sdf_flows, /*local=*/true),
                          .granted_octets = granted_by_rg,
-                         .time_grants = time_grants},
+                         .time_grants = time_grants,
+                         .traffic_endpoint = local_upf->traffic_endpoints},
                         smf::pcc::flows_at(sdf_flows, /*local=*/false),
                         no_quota_action == smf::no_quota::Action::Drop ||
                             mbr_from(policy_ambr_ul, policy_ambr_dl).has_value(),
@@ -5916,21 +6424,30 @@ int main() {
                                                      {"cpSeid", n4_result->cp_seid},
                                                      {"upfIp", upf->ipv4},
                                                      {"upfId", upf->id}};
+                            if (n4_result->ul_teid.has_value() && n4_result->ul_ipv4.has_value()) {
+                                (*stored)[kAnchorKey]["ulTeid"] = *n4_result->ul_teid;
+                                (*stored)[kAnchorKey]["ulIpv4"] = *n4_result->ul_ipv4;
+                            }
+                            (*stored)[kTrafficEndpointKey] = local_upf->traffic_endpoints;
+                        }
+                        if (!tai.is_null()) {
+                            (*stored)[kTaiKey] = tai;
                         }
                         (*stored)["upSeid"] = n3.up_seid;
                         if (!sdf_flows.empty()) { // ADR-0745
                             (*stored)["sdfFlows"] = smf::pcc::to_json(sdf_flows);
-                            json grants = json::object();
-                            for (const auto& [rg, octets] : granted_by_rg) {
-                                grants[std::to_string(rg)] = octets;
-                            }
-                            (*stored)["grantedByRg"] = grants;
-                            json time_grants_json = json::object(); // ADR-0806
-                            for (const auto& [rg, seconds] : granted_time_by_rg) {
-                                time_grants_json[std::to_string(rg)] = seconds;
-                            }
-                            (*stored)["grantedTimeByRg"] = time_grants_json;
                         }
+                        // Also for the flows that come later (ADR-0883).
+                        json grants = json::object();
+                        for (const auto& [rg, octets] : granted_by_rg) {
+                            grants[std::to_string(rg)] = octets;
+                        }
+                        (*stored)["grantedByRg"] = grants;
+                        json time_grants_json = json::object(); // ADR-0806
+                        for (const auto& [rg, seconds] : granted_time_by_rg) {
+                            time_grants_json[std::to_string(rg)] = seconds;
+                        }
+                        (*stored)["grantedTimeByRg"] = time_grants_json;
                         (*stored)["cpSeid"] = n3.cp_seid;        // ADR-0464: LI CC-TF
                         dl_refs.put(n3.cp_seid, sm_context_ref); // ADR-0660
                         (*stored)["cpAddress"] = smf_node_address();
@@ -6257,7 +6774,10 @@ int main() {
                              usage_reporting_mode,
                              blocked_flows,
                              charging_update_retries,
-                             subscriptions};
+                             subscriptions,
+                             upf_pool};
+    smf::handover::Later path_changes; // ends before what it uses
+    release_deps.path_changes = &path_changes;
     release_deps_of_create = &release_deps;
     NetworkReleases network_releases(release_deps);
     subscriptions.start([&network_releases](const std::string& ref, std::uint8_t sm_cause) {
@@ -6346,6 +6866,7 @@ int main() {
             std::string supi_for_nsac;
             std::int64_t pdu_session_id_for_nsac = 0;
             std::int64_t sst_for_nsac = 0;
+            std::string an_type_for_nsac = "3GPP_ACCESS";
             std::optional<std::string> sd_for_nsac;
             std::string req_type = "absent";
             std::optional<json> li_body; // the CreateSMContext JSON part, for the LI POI (ADR-0463)
@@ -6388,6 +6909,7 @@ int main() {
                     if (body.contains("sNssai")) {
                         const auto& sn = body.at("sNssai");
                         sst_for_nsac = sn.value("sst", 0);
+                        an_type_for_nsac = body.value("anType", an_type_for_nsac);
                         if (sn.contains("sd")) {
                             sd_for_nsac = sn.at("sd").get<std::string>();
                         }
@@ -6422,6 +6944,7 @@ int main() {
                                             nsacf_base_url,
                                             supi_for_nsac,
                                             pdu_session_id_for_nsac,
+                                            an_type_for_nsac,
                                             sst_for_nsac,
                                             sd_for_nsac,
                                             /*increase=*/true);
@@ -6650,7 +7173,7 @@ int main() {
                 // network-requested PDU session modification (TS 23.502 4.3.3.2 step 1b on).
                 if (body->smPolicyDecision->pccRules.has_value() ||
                     body->smPolicyDecision->qosDecs.has_value()) {
-                    start_pcc_modification(release_deps, ref, *body->smPolicyDecision);
+                    start_pcc_modification(release_deps, ref, json(*body->smPolicyDecision));
                 }
             } else {
                 spdlog::info("smf: PCF notification for smContextRef {} carried no "
@@ -7201,7 +7724,8 @@ int main() {
                 std::optional<GtpTunnelEndpoint> dl_endpoint;
                 std::vector<long> confirmed_qfis;
                 std::vector<long> mod_accepted_qfis;
-                std::vector<long> mod_failed_qfis; // ADR-0837
+                std::vector<long> mod_failed_qfis;           // ADR-0837
+                std::optional<smf::ulcl::Tunnel> mod_uplink; // ADR-0883
                 {
                     PDUSessionResourceSetupResponseTransfer_t* setup_rsp = nullptr;
                     PDUSessionResourceModifyResponseTransfer_t* mod_rsp = nullptr;
@@ -7224,6 +7748,13 @@ int main() {
                         decode_failed = mod_rsp == nullptr;
                         if (mod_rsp != nullptr) {
                             bare_tnl = mod_rsp->dL_NGU_UP_TNLInformation;
+                            if (mod_rsp->uL_NGU_UP_TNLInformation != nullptr) {
+                                if (const auto named =
+                                        read_gtp_tunnel(mod_rsp->uL_NGU_UP_TNLInformation);
+                                    named.has_value()) {
+                                    mod_uplink = smf::ulcl::Tunnel{named->teid, named->ipv4};
+                                }
+                            }
                             // ADR-0745 phase 2: the QoS flows the AN added (TS 38.413 9.3.4.4).
                             const auto* added = mod_rsp->qosFlowAddOrModifyResponseList;
                             for (int i = 0; added != nullptr && i < added->list.count; ++i) {
@@ -7333,8 +7864,12 @@ int main() {
                 // ADR-0745 phase 2, TS 23.502 4.3.3.2 steps 7-8: the SDF flows of a network-
                 // requested modification go to the UPF once the AN has accepted their QFIs.
                 if (is_mod_rsp) {
-                    if (const auto error = finish_pcc_modification(
-                            release_deps, sm_context_ref, mod_accepted_qfis, mod_failed_qfis);
+                    if (const auto error = finish_pcc_modification(release_deps,
+                                                                   sm_context_ref,
+                                                                   mod_accepted_qfis,
+                                                                   mod_failed_qfis,
+                                                                   mod_uplink,
+                                                                   AnAnswer::Modified);
                         error.has_value()) {
                         // ADR-0750: say why, so a 500 here is diagnosable from the SMF log.
                         spdlog::warn("smf: new SDF QoS flows for smContextRef {} not installed: {}",
@@ -7343,6 +7878,8 @@ int main() {
                         return sbi_core::http2::problem_response(
                             500, "Internal Server Error", *error, "SYSTEM_FAILURE");
                     }
+                } else {
+                    run_waiting(release_deps, sm_context_ref); // ADR-0883
                 }
 
                 if (!is_mod_ind) {
@@ -7471,6 +8008,7 @@ int main() {
                 ctx.erase(smf::handover::kDirectPathKey);
                 ctx.erase(smf::handover::kForwardsKey);
                 sm_contexts.update(sm_context_ref, ctx);
+                run_waiting(release_deps, sm_context_ref); // ADR-0883
                 if (stored_ctx->value(smf::handover::kForwardsKey, false)) {
                     const auto tunnel = ctx.value(smf::handover::kForwardingKey, std::uint64_t{0});
                     // After the arrival the source gNB still has packets to forward (step 11).
@@ -7555,6 +8093,10 @@ int main() {
                                  body->n2SmInfoType->value,
                                  entry.transfer_name,
                                  sm_context_ref);
+                    if (body->n2SmInfoType->value == sbi_gen::N2SmInfoType::PDU_RES_MOD_FAIL) {
+                        finish_pcc_modification(
+                            release_deps, sm_context_ref, {}, {}, std::nullopt, AnAnswer::Refused);
+                    }
                     sbi_core::http2::Response resp;
                     resp.status = 204;
                     return resp;
@@ -8084,6 +8626,8 @@ int main() {
                     sbi_core::http2::ClientRequest req;
                     req.method = "POST";
                     req.url = notif.notif_uri;
+                    req.headers.emplace(sbi_core::headers::kCallback,
+                                        "Nsmf_EventExposure_myNotification");
                     req.headers.emplace("content-type", "application/json");
                     req.body = notif.body.dump();
                     if (const auto r = notif_client.send(req); !r) {

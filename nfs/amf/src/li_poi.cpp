@@ -71,6 +71,11 @@ const char* record_name(AmfXiriRecord record) {
     return "AMF xIRI";
 }
 
+li_core::xiri::AmfRegistrationResult xiri_result(Access access) {
+    return access == Access::NonThreeGpp ? li_core::xiri::AmfRegistrationResult::NonThreeGppAccess
+                                         : li_core::xiri::AmfRegistrationResult::ThreeGppAccess;
+}
+
 li_core::xiri::FiveGGuti to_xiri_guti(const GutiParts& guti) {
     li_core::xiri::FiveGGuti g;
     g.mcc = guti.mcc;
@@ -212,6 +217,7 @@ struct LiPoi::Impl {
     // --- registered-UE state + AMFStartOfInterceptionWithRegisteredUE (ADR-0461) ---------------
     struct RegisteredUe {
         GutiParts guti;
+        Access access = Access::ThreeGpp;
         std::optional<li_core::xiri::Location> location;
         std::string time_of_registration; // UTC GeneralizedTime, REGISTRATION ACCEPT sent
     };
@@ -245,8 +251,7 @@ struct LiPoi::Impl {
                 continue; // IdentifierAssociation-only warrant: "No other record types"
             }
             li_core::xiri::AmfStartOfInterceptionWithRegisteredUE soi;
-            // 3GPP access only: this AMF has no N3IWF/TNGF path (disclosed).
-            soi.registration_result = li_core::xiri::AmfRegistrationResult::ThreeGppAccess;
+            soi.registration_result = xiri_result(ue.access);
             soi.supi = xiri_supi(target, bare);
             soi.guti = to_xiri_guti(ue.guti);
             soi.location = ue.location;
@@ -280,8 +285,10 @@ void LiPoi::stop() {
 
 void LiPoi::note_registered(const std::string& supi,
                             const GutiParts& guti,
-                            const std::optional<li_core::xiri::UserLocation>& location) {
+                            const std::optional<li_core::xiri::UserLocation>& location,
+                            Access access) {
     Impl::RegisteredUe ue;
+    ue.access = access;
     ue.guti = guti;
     if (location) {
         ue.location = to_xiri_location(*location);
@@ -308,7 +315,7 @@ bool LiPoi::is_target(const std::string& supi) const {
     return !impl_->matches(supi).empty();
 }
 
-void LiPoi::report_registration(const std::string& supi, const GutiParts& guti) {
+void LiPoi::report_registration(const std::string& supi, const GutiParts& guti, Access access) {
     const std::string bare = bare_identity(supi);
     for (const auto& matched : impl_->matches(supi)) {
         if (!xiri_record_enabled(matched.gating, AmfXiriRecord::Registration)) {
@@ -318,9 +325,9 @@ void LiPoi::report_registration(const std::string& supi, const GutiParts& guti) 
         // TS 33.128 6.2.2.2.2 marks registrationType/Result M. The exact type
         // (initial/mobility/...) comes from the UE's RegistrationRequest; wiring that through the
         // AMF's Stage-2 parse is a refinement, so this reports the lab's case: a successful
-        // initial 3GPP-access registration. Disclosed (ADR-0378 / docs/TRACEABILITY.md).
+        // initial registration. Disclosed (ADR-0378 / docs/TRACEABILITY.md).
         reg.registration_type = li_core::xiri::AmfRegistrationType::Initial;
-        reg.registration_result = li_core::xiri::AmfRegistrationResult::ThreeGppAccess;
+        reg.registration_result = xiri_result(access);
         reg.supi = xiri_supi(matched.target, bare);
         reg.guti = to_xiri_guti(guti);
         // UE-initiated procedure: table 5.3.2-1 sets the direction from the initiator.
@@ -376,7 +383,8 @@ void LiPoi::report_location_update(const std::string& supi,
 void LiPoi::report_deregistration(const std::string& supi,
                                   bool switch_off,
                                   const std::optional<GutiParts>& guti,
-                                  const std::optional<li_core::xiri::UserLocation>& location) {
+                                  const std::optional<li_core::xiri::UserLocation>& location,
+                                  Access access) {
     const std::string bare = bare_identity(supi);
     for (const auto& matched : impl_->matches(supi)) {
         if (!xiri_record_enabled(matched.gating, AmfXiriRecord::Deregistration)) {
@@ -386,7 +394,9 @@ void LiPoi::report_deregistration(const std::string& supi,
         // UE-initiated only in this build (ADR-0393): this AMF implements no network-initiated
         // deregistration procedure, so table 5.3.2-1's direction is always the UE side.
         dereg.deregistration_direction = li_core::xiri::AmfDirection::UeInitiated;
-        dereg.access_type = li_core::xiri::AccessType::ThreeGppAccess;
+        dereg.access_type = access == Access::NonThreeGpp
+                                ? li_core::xiri::AccessType::NonThreeGppAccess
+                                : li_core::xiri::AccessType::ThreeGppAccess;
         dereg.supi = xiri_supi(matched.target, bare);
         if (guti) {
             dereg.guti = to_xiri_guti(*guti);

@@ -65,7 +65,10 @@ public:
                            std::chrono::system_clock::time_point made_at);
     // Judges every pending prediction whose instance has an observation after it; drops the
     // ones older than truth_timeout without one. Returns the number judged.
-    int evaluate(const std::string& event, const std::vector<LoadObservation>& observations);
+    // `tolerance`: instead of the one of all events.
+    int evaluate(const std::string& event,
+                 const std::vector<LoadObservation>& observations,
+                 std::optional<double> tolerance = {});
     // Accuracy over the window for one model (or every model when model_id is 0).
     AccuracySummary summary(const std::string& event, std::int64_t model_id);
 

@@ -1,11 +1,15 @@
 #include "stores.hpp"
 
+#include "sbi_core/uuid.hpp"
+
 #include <nlohmann/json.hpp>
+#include <spdlog/fmt/fmt.h>
 
 #include <chrono>
 #include <ctime>
 #include <iterator>
 #include <thread>
+#include <vector>
 
 #include "reference_numbers.hpp"
 #include "spending_counters.hpp"
@@ -75,37 +79,70 @@ std::string charging_data_content_key(const nf_config::RedisRouter& router,
 
 } // namespace
 
-std::string ChargingDataStore::create(const std::string& supi) {
-    const auto id = next_reference_number(redis_, kChargingDataNextIdKey);
-    auto ref = "chg-" + std::to_string(id);
+std::string ChargingDataStore::create(const std::string& supi, const std::string& request_key) {
+    const auto allocate = [&] {
+        return "chg-" + std::to_string(next_reference_number(redis_, kChargingDataNextIdKey));
+    };
+    std::string ref;
+    if (request_key.empty()) {
+        ref = allocate();
+    } else {
+        // As long as the CHF remembers answers by default (idempotency_key_ttl_seconds).
+        const auto key = "chf:request-ref:" + redis_.tag(request_key);
+        const auto mine = redis_.with([&](auto& r) { return r.get(key); });
+        ref = mine ? *mine : allocate();
+        if (!mine) {
+            redis_.with([&](auto& r) {
+                r.set(key, ref, std::chrono::hours(1), sw::redis::UpdateType::NOT_EXIST);
+                if (const auto kept = r.get(key)) {
+                    ref = *kept;
+                }
+            });
+        }
+    }
     const auto content_key = charging_data_content_key(redis_, ref);
     redis_.with([&](auto& r) {
         r.sadd(kChargingDataActiveSet, ref);
         r.hset(content_key, "supi", supi);
-        r.hset(content_key, "reserved_total", "0");
+        r.hsetnx(content_key, "reserved_total", "0");
     });
     return ref;
 }
 
-bool ChargingDataStore::release(const std::string& ref) {
+bool ChargingDataStore::release(const std::string& ref, const std::string& request_key) {
     // Content (chf:cdr:content:{ref}) is deliberately left behind after release -- a real,
     // disclosed audit trail (which SUPI/how much was reserved for this now-closed session) that
     // the balance-management side's own AdjustBalance/ReserveBalance ledger rows independently
     // corroborate. Only the active-set membership is removed, matching this method's own existing
     // "no longer active" contract.
+    if (!request_key.empty()) {
+        const auto key = charging_data_content_key(redis_, ref);
+        redis_.with([&](auto& r) { r.hset(key, "ended_by", request_key); });
+    }
     return redis_.with([&](auto& r) { return r.srem(kChargingDataActiveSet, ref); }) > 0;
+}
+
+bool ChargingDataStore::ended_by(const std::string& ref, const std::string& request_key) {
+    const auto key = charging_data_content_key(redis_, ref);
+    const auto by = redis_.with([&](auto& r) { return r.hget(key, "ended_by"); });
+    return !request_key.empty() && by && *by == request_key;
 }
 
 bool ChargingDataStore::is_active(const std::string& ref) {
     return redis_.with([&](auto& r) { return r.sismember(kChargingDataActiveSet, ref); });
 }
 
-bool ChargingDataStore::lock_for_release(const std::string& ref) {
+bool ChargingDataStore::lock_for_release(const std::string& ref, const std::string& request_key) {
+    const auto key = "chf:cdr:releasing:" + redis_.tag(ref);
     return redis_.with([&](auto& r) {
-        return r.set("chf:cdr:releasing:" + redis_.tag(ref),
-                     "1",
-                     std::chrono::seconds(30),
-                     sw::redis::UpdateType::NOT_EXIST);
+        if (r.set(key,
+                  request_key.empty() ? "1" : request_key,
+                  std::chrono::seconds(30),
+                  sw::redis::UpdateType::NOT_EXIST)) {
+            return true;
+        }
+        const auto holder = r.get(key);
+        return !request_key.empty() && holder && *holder == request_key;
     });
 }
 
@@ -148,16 +185,44 @@ std::optional<std::string> ChargingDataStore::get_supi(const std::string& ref) {
     return *value;
 }
 
-double ChargingDataStore::add_reserved(const std::string& ref,
-                                       double amount,
-                                       const std::optional<std::string>& currency) {
-    const auto key = charging_data_content_key(redis_, ref);
+bool ChargingDataStore::add_grant(const std::string& ref,
+                                  const std::string& reservation_key,
+                                  const Grant& grant) {
+    // One script: the mark and the figures belong together. One key, so it runs on a cluster too.
+    static const std::string kScript = R"(
+if redis.call('HSETNX', KEYS[1], 'added:' .. ARGV[1], '1') == 0 then return 0 end
+redis.call('HINCRBYFLOAT', KEYS[1], 'reserved_total', ARGV[2])
+if ARGV[3] ~= '' then redis.call('HSET', KEYS[1], 'reserved_currency', ARGV[3]) end
+if ARGV[4] ~= '0' then redis.call('HINCRBYFLOAT', KEYS[1], 'granted_volume', ARGV[4]) end
+if ARGV[5] ~= '0' then redis.call('HINCRBYFLOAT', KEYS[1], 'granted_service_units', ARGV[5]) end
+if ARGV[6] ~= '0' then redis.call('HINCRBYFLOAT', KEYS[1], 'granted_time', ARGV[6]) end
+return 1)";
+    const auto number = [](double v) { return fmt::format("{}", v); }; // shortest exact form
+    const std::vector<std::string> keys{charging_data_content_key(redis_, ref)};
+    const std::vector<std::string> args{reservation_key,
+                                        number(grant.amount),
+                                        grant.currency.value_or(""),
+                                        number(grant.octets),
+                                        number(grant.service_units),
+                                        number(grant.seconds)};
     return redis_.with([&](auto& r) {
-        if (currency.has_value()) {
-            r.hset(key, "reserved_currency", *currency);
-        }
-        return r.hincrbyfloat(key, "reserved_total", amount);
+        return r.template eval<long long>(
+            kScript, keys.begin(), keys.end(), args.begin(), args.end());
+    }) == 1;
+}
+
+std::string ChargingDataStore::reservation_key(const std::string& ref, const std::string& which) {
+    const auto key = charging_data_content_key(redis_, ref);
+    const auto field = "reservation:" + which;
+    return redis_.with([&](auto& r) {
+        r.hsetnx(key, field, sbi_core::generate_uuid_v4());
+        return r.hget(key, field).value();
     });
+}
+
+void ChargingDataStore::forget_reservation(const std::string& ref, const std::string& which) {
+    const auto key = charging_data_content_key(redis_, ref);
+    redis_.with([&](auto& r) { r.hdel(key, "reservation:" + which); });
 }
 
 std::optional<std::string> ChargingDataStore::get_reserved_currency(const std::string& ref) {
@@ -173,12 +238,6 @@ double ChargingDataStore::get_reserved_total(const std::string& ref) {
         return 0.0;
     }
     return std::stod(*value);
-}
-
-// ADR-0304. Same field/key/atomicity discipline as the others.
-void ChargingDataStore::add_granted_time(const std::string& ref, double seconds) {
-    const auto key = charging_data_content_key(redis_, ref);
-    redis_.with([&](auto& r) { r.hincrbyfloat(key, "granted_time", seconds); });
 }
 
 double ChargingDataStore::get_granted_time(const std::string& ref) {
@@ -242,17 +301,6 @@ std::pair<double, double> ChargingDataStore::get_unit_pooling(const std::string&
         }
     };
     return {parse(per_second), parse(per_unit)};
-}
-
-// ADR-0297. Same field/key/atomicity discipline as reserved_total above.
-void ChargingDataStore::add_granted_volume(const std::string& ref, double octets) {
-    const auto key = charging_data_content_key(redis_, ref);
-    redis_.with([&](auto& r) { r.hincrbyfloat(key, "granted_volume", octets); });
-}
-
-void ChargingDataStore::add_granted_service_units(const std::string& ref, double units) {
-    const auto key = charging_data_content_key(redis_, ref);
-    redis_.with([&](auto& r) { r.hincrbyfloat(key, "granted_service_units", units); });
 }
 
 double ChargingDataStore::get_granted_volume(const std::string& ref) {

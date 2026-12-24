@@ -34,13 +34,28 @@
       "type": "boolean",
       "x-env-override": "SCP_OAUTH2_REQUIRED",
       "x-cpp-type": "bool"
+    },
+    "fqdn": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Name of this SCP in the Via and Server headers",
+      "x-parsed-by": "nfs/scp/src/main.cpp"
+    },
+    "relay_threads": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 1024,
+      "title": "Requests of other NFs under way at the same time, plus 8",
+      "x-parsed-by": "nfs/scp/src/main.cpp"
     }
   },
   "required": [
     "advertised_ipv4",
+    "fqdn",
     "metrics_bind_address",
     "nrf_base_url",
     "port",
+    "relay_threads",
     "sbi_bind_address"
   ],
   "x-config-file": "config/scp.json",

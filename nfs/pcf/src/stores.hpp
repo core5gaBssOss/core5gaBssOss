@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -46,6 +47,8 @@ public:
     std::optional<nlohmann::json> get(const std::string& sm_policy_id);
     bool put(const std::string& sm_policy_id, nlohmann::json sm_policy_control);
     bool remove(const std::string& sm_policy_id);
+    std::vector<std::string> ids();                                                   // ADR-0883
+    std::vector<std::string> ids_of(const std::string& supi, const std::string& dnn); // ADR-0885
     // ADR-0526, TS 29.513 / TS 29.514 4.2.2.2 session binding: the SM policy whose context has
     // the UE address `ue_ip` (its ipv4Address, or in its ipv6AddressPrefix) and, when given, the
     // same `dnn` and `sliceInfo` ("all attributes must match, if provided"). std::nullopt when none
@@ -57,6 +60,7 @@ public:
 private:
     std::mutex mutex_;
     std::unordered_map<std::string, nlohmann::json> policies_;
+    std::unordered_map<std::string, std::set<std::string>> ids_by_supi_;
     std::uint64_t next_id_ = 1;
 };
 
@@ -77,16 +81,22 @@ public:
     struct RuleUpdate {
         std::string sm_policy_id;
         nlohmann::json decision;
+        nlohmann::json before; // the app session's rules until now, for restore_rules
     };
     std::optional<std::string> sm_policy_of(const std::string& app_session_id);
     std::optional<RuleUpdate> change_rules(const std::string& app_session_id,
                                            nlohmann::json wanted,
                                            const nlohmann::json& policy_rules);
+    // ADR-0883: the SMF did not take an update; the app session has its rules of before again.
+    void restore_rules(const std::string& app_session_id, nlohmann::json before);
 
 private:
+    void forget(const std::string& app_session_id); // under mutex_
+
     std::mutex mutex_;
     std::unordered_map<std::string, std::string> sm_policy_of_;
-    std::unordered_map<std::string, nlohmann::json> rules_of_; // ADR-0837: by app session
+    std::unordered_map<std::string, std::set<std::string>> apps_of_; // the other way round
+    std::unordered_map<std::string, nlohmann::json> rules_of_;       // ADR-0837: by app session
 };
 
 // ADR-0072 (gap-closure: real N28 end-to-end). Backs PCF's own real subscription lifecycle with

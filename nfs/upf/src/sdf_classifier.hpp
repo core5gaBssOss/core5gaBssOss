@@ -31,12 +31,14 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "packets_under_way.hpp"
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/sdf_filter.hpp"
 #include "pfcp_core/session_ies.hpp"
@@ -56,8 +58,9 @@ struct ParsedPdr {
     std::uint16_t pdr_id = 0;
     std::uint32_t precedence = 0;
     std::optional<pfcp_core::InterfaceValue> source_interface;
-    bool f_teid_choose = false;            // CH set: the UP function allocates the F-TEID
-    std::optional<std::uint8_t> choose_id; // CHID
+    bool f_teid_choose = false;                   // CH set: the UP function allocates the F-TEID
+    std::optional<std::uint8_t> choose_id;        // CHID
+    std::optional<std::uint8_t> traffic_endpoint; // ADR-0883: instead of the F-TEID
     std::optional<pfcp_core::UeIpAddress> ue_ip;
     std::vector<std::string> flow_descriptions; // one per SDF Filter IE with FD
     std::optional<std::uint8_t> qfi;            // PDI QFI
@@ -159,6 +162,9 @@ public:
     // is lower. Without it every SDF rule is considered.
     void set_default_precedence(std::uint32_t teid, std::uint32_t precedence);
     void set_ue(std::uint32_t teid, const pfcp_core::UeAddresses& ue);
+    // ADR-0883: the Traffic Endpoint IDs that mean this F-TEID.
+    void set_endpoint(std::uint32_t teid, std::uint8_t endpoint_id);
+    bool has_endpoint(std::uint32_t teid, std::uint8_t endpoint_id) const;
     // ADR-0881: whether an uplink packet matches the UE IP Address in the session's PDR (TS 29.244
     // 8.2.62, S/D = 0): its source is the UE's IPv4 address or in its /64. True without addresses.
     bool from_ue(std::uint32_t teid, std::span<const std::uint8_t> packet) const;
@@ -177,6 +183,8 @@ public:
                     bool uplink,
                     std::uint64_t octets,
                     std::uint64_t now_ns);
+    // The datapath's threads, around classify() and count() of one packet.
+    PacketsUnderWay& packets() { return packets_; }
     void add_urr(std::uint32_t teid, const UrrLimits& limits);
     // False when the session has no such SDF URR.
     bool update_urr(std::uint32_t teid, const UrrLimits& limits);
@@ -235,6 +243,7 @@ private:
     struct Session {
         std::optional<std::uint32_t> default_precedence;
         pfcp_core::UeAddresses ue;
+        std::set<std::uint8_t> endpoints;
         std::vector<Rule> rules; // ascending precedence value
         std::map<std::uint32_t, QerInfo> qers;
         std::map<std::uint32_t, Urr> urrs;
@@ -245,11 +254,14 @@ private:
     std::unordered_map<std::uint32_t, Session> sessions_;
     std::uint64_t (*clock_)() = &usage::now_ms;
     RateLimiter flow_mbr_; // ADR-0879, by flow_key(TEID, QER ID)
+    PacketsUnderWay packets_;
 };
 
 // Applies a Session Modification Request's Remove PDR, Remove QER and Remove URR (7.5.4.6, 7.5.4.9,
 // 7.5.4.8) to the session's SDF rules.
 struct RemovedFlowRules {
+    // ADR-0883: a datapath thread did not finish its packet in time; the usage may lack it.
+    bool packet_still_under_way = false;
     std::vector<std::pair<std::uint32_t, usage::Volumes>> usage; // final, per removed URR
     // ADR-0806: the final Duration Measurement of each removed URR that measures duration.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> durations;

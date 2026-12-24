@@ -18,9 +18,9 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 5 | BSS-01 | P0 | Rate each customer from their own products | CLOSED 2026-12-23: ADR-0850 (off by default), ADR-0867 | two customers, same DNN, own prices; an old charge can be rated again as it was |
 | 6 | NET-01 | P0 | IPv4 both ways to a real network | works both ways on one host, octets equal (ADR-0866); the run on two hosts is open | ICMP, TCP and UDP both ways on two hosts, octets equal the usage reports |
 | 7 | NET-03 | P0 | The UPF buffers and starts paging | CLOSED 2026-12-23: ADR-0863 (UPF), ADR-0865 (AMF paging), run with a simulated phone | the first downlink packet wakes an idle phone and arrives once |
-| 8 | OPS-01 | P0 | A clean installation anyone can repeat | BUILT 2026-12-24: ADR-0874; the second person is missing | a fresh machine carries traffic; a second person repeats it; upgrade and rollback |
+| 8 | OPS-01 | P0 | A clean installation anyone can repeat | BUILT 2026-12-24: ADR-0874; installed on a second machine from the guide, by a script; a person with upgrade and rollback is missing | a fresh machine carries traffic; a second person repeats it; upgrade and rollback |
 | 9 | OPS-02 | P0 | Recovery of one site | CLOSED 2026-12-23: ADR-0873 | restarts under traffic within agreed limits |
-| 10 | SEC-01 | P0 | 128-NEA1 and 128-NIA1 | built, ADR-0864; checked with the published test sets and a UERANSIM phone | known-answer tests and another vendor's phone |
+| 10 | SEC-01 | P0 | 128-NEA1 and 128-NIA1 | CLOSED 2026-12-24: ADR-0864, published test sets and a UERANSIM phone | known-answer tests and another vendor's phone |
 | 11 | SEC-02 | P0 | Certificate and token life cycle | CLOSED 2026-12-24: ADR-0875 | certificates change under load; a wrong peer is refused |
 | 12 | BSS-05 | P1 | Customer life cycle | CLOSED 2026-12-24: ADR-0876 | activate, change, suspend, end: right service and price, also when repeated |
 | 13 | SLI-01 | P1 | AMF and SMF use the NSSF | CLOSED 2026-12-23: ADR-0869, ADR-0870, ADR-0871 | two slices reach their SMF; refusals carry the right cause |
@@ -30,12 +30,12 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 17 | IPV-01 | P1 | IPv6 and IPv4v6 traffic | CLOSED 2026-12-24: ADR-0881 | one session carries both |
 | 18 | MOB-01 | P1 | Handover with traffic | CLOSED 2026-12-24: ADR-0882 | N2 and Xn with measured loss and interruption |
 | 19 | SBI-01 | P1 | NRF notifications follow the subscription | CLOSED 2026-12-23: ADR-0868 | each subscriber gets only its events |
-| 20 | SBI-02 | P1 | SCP, BSF and NEF with real callers | the NFs exist | a real BSF lookup, and a path changed by the NEF |
-| 21 | NWA-01 | P1 | N3IWF (untrusted access) | planned (ADR-0550) | another vendor's phone registers and has traffic |
-| 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | planned (ADR-0550) | the same through a trusted gateway |
-| 23 | OPS-03 | P2 | Failover between replicas | two NSSF replicas tried | an instance killed under load, nothing charged twice |
+| 20 | SBI-02 | P1 | SCP, BSF and NEF with real callers | CLOSED 2026-12-24: ADR-0883 | a real BSF lookup, and a path changed by the NEF |
+| 21 | NWA-01 | P1 | N3IWF (untrusted access) | CLOSED 2026-12-24: ADR-0884 | another vendor's phone registers and has traffic |
+| 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | built 2026-12-24: ADR-0886, ADR-0887; the run over simulated Wi-Fi is open | the same through a trusted gateway |
+| 23 | OPS-03 | P2 | Failover between replicas | CLOSED 2026-12-24: ADR-0888, for the CHF | an instance killed under load, nothing charged twice |
 | 24 | PERF-01 | P2 | A benchmark against free5GC v4.3.0 | the old one used v3.4.4 | same load and machine, raw results published |
-| 25 | ADV-01 | P2 | NWDAF with real inputs | some inputs simulated | real data changes a real decision |
+| 25 | ADV-01 | P2 | NWDAF with real inputs | CLOSED 2026-12-24: ADR-0885 | real data changes a real decision |
 | 26 | ADV-02 | P2 | Paid voice and SMS end to end | built; only our own peers | another vendor's peers, media, ledger and bill agree |
 
 The billing rows 2 to 5 come before traffic because they need no second host and money errors cannot be repaired

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "downlink.hpp"
@@ -15,6 +16,7 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/session_ies.hpp"
 #include "sdf_classifier.hpp"
+#include "traffic_endpoint.hpp"
 #include "uplink.hpp"
 #include "uplink_classifier.hpp"
 
@@ -169,6 +171,59 @@ TEST(UplinkClassifier, APacketFromTheAnchorWaitsForAnIdleUe) {
     ASSERT_TRUE(rules.next_released(out, to, 1));
     EXPECT_FALSE(to.from_anchor);
     EXPECT_EQ(to.qfi, 9);
+}
+
+// ADR-0883, TS 29.244 5.2.1A.2: with a Traffic Endpoint the UPF makes the same session of the
+// rules, and a flow that comes later names the endpoint.
+TEST(UplinkClassifier, ATrafficEndpointMeansTheSameTunnelAndTakesAFlowLater) {
+    auto s = session();
+    const auto usual = smf::ulcl::establishment_rules(s);
+    s.traffic_endpoint = true;
+    const auto with_endpoint = smf::ulcl::establishment_rules(s);
+    const auto expanded = upf::endpoint::expand(with_endpoint);
+    ASSERT_TRUE(expanded.has_value());
+    const auto pdrs_of = [](const Bytes& rules) {
+        std::vector<upf::sdf::ParsedPdr> out;
+        for (const auto* ie :
+             upf::sdf::find_all(pfcp_core::decode_ies(rules).value(), IeType::CreatePdr)) {
+            out.push_back(upf::sdf::parse_create_pdr(ie->value).value());
+        }
+        return out;
+    };
+    const auto want = pdrs_of(usual);
+    const auto got = pdrs_of(expanded->ies);
+    ASSERT_EQ(got.size(), want.size());
+    for (std::size_t i = 0; i < got.size(); ++i) {
+        EXPECT_EQ(got[i].pdr_id, want[i].pdr_id);
+        EXPECT_EQ(got[i].f_teid_choose, want[i].f_teid_choose);
+        ASSERT_EQ(got[i].ue_ip.has_value(), want[i].ue_ip.has_value());
+        EXPECT_EQ(got[i].ue_ip->ipv4, want[i].ue_ip->ipv4);
+        EXPECT_EQ(got[i].flow_descriptions, want[i].flow_descriptions);
+    }
+    // The two uplink PDRs share one tunnel; the one of N9 has its own.
+    EXPECT_EQ(got[0].choose_id, got[2].choose_id);
+    EXPECT_NE(got[0].choose_id, got[1].choose_id);
+    EXPECT_EQ(expanded->pdrs.at(smf::pcc::kN3EndpointId),
+              (std::set<std::uint16_t>{got[0].pdr_id, got[2].pdr_id}));
+
+    const auto later = smf::pcc::uplink_pdr_at_endpoint(s.flows.front(), true);
+    const auto pdr = upf::sdf::parse_create_pdr(later).value();
+    EXPECT_EQ(pdr.traffic_endpoint, smf::pcc::kN3EndpointId);
+    EXPECT_FALSE(pdr.f_teid_choose);
+    EXPECT_EQ(pdr.far_id, smf::pcc::kLocalFarId);
+}
+
+TEST(UplinkClassifier, AnEndpointThatNobodyCreatesIsRefused) {
+    auto s = session();
+    s.traffic_endpoint = true;
+    const auto ies = pfcp_core::decode_ies(smf::ulcl::establishment_rules(s)).value();
+    Bytes without;
+    for (const auto& ie : ies) {
+        if (ie.type != static_cast<std::uint16_t>(IeType::CreateTrafficEndpoint)) {
+            pfcp_core::encode_ie(without, ie.type, ie.value);
+        }
+    }
+    EXPECT_FALSE(upf::endpoint::expand(without).has_value());
 }
 
 } // namespace

@@ -5,5 +5,7 @@
   "metrics_bind_address": "0.0.0.0:9479",
   "nrf_base_url": "https://127.0.0.1:7777",
   "self_base_url": "https://127.0.0.1:7791",
-  "oauth2_required": true
+  "oauth2_required": true,
+  "fqdn": "scp.5gc.mnc070.mcc999.3gppnetwork.org",
+  "relay_threads": 128
 }

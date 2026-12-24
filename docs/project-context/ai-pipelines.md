@@ -18,3 +18,8 @@ Moved verbatim from CLAUDE.md (section "AI pipelines (NWDAF-centric)"); see `doc
 - Optional agentic layer: an MCP server exposing read-only NF state and
   analytics as tools. Read-only by default; any write/config action
   requires explicit human approval in the loop.
+
+## As built (2026-12-24)
+
+The data plane above names Kafka. The first complete pipeline goes without it: CHF -> charging records in Doris -> usage per
+window (computed by the NWDAF) -> Python sidecar -> ONNX artifact in the ADRF -> ONNX Runtime in the AnLF -> PCF (ADR-0885).

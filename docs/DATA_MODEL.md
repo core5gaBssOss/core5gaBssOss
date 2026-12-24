@@ -288,6 +288,14 @@ a P12 business-level alarm condition, not just a log line).
 
 ---
 
+**Update 2026-12-24, derived tables** (Doris database `chf_features`, `nfs/chf/schema.features.doris.sql`). Neither is a record
+of its own; both can be computed again from the CDRs.
+
+| Table | Key | Holds | Written by |
+|---|---|---|---|
+| `subscriber_usage` | window start, subscriber, DNN, window length | octets used in the window, sessions with a record in it | the NWDAF, `nfs/chf/usage_extract.sql` (ADR-0885) |
+| `subscriber_features` | day, subscriber | usage, spend, kinds of service and roaming per day | the NWDAF, or `tools/chf-features`, with `nfs/chf/feature_extract.sql` (ADR-0350, ADR-0885) |
+
 ## E5. Rating Function (RF)
 
 **Purpose**: online charging (real-time rating for data/voice); offline charging (batch for bulk

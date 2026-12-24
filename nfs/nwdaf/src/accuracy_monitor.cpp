@@ -39,7 +39,8 @@ void AccuracyMonitor::record_prediction(const std::string& event,
 }
 
 int AccuracyMonitor::evaluate(const std::string& event,
-                              const std::vector<LoadObservation>& observations) {
+                              const std::vector<LoadObservation>& observations,
+                              std::optional<double> tolerance) {
     // Observations per instance, time-ordered, so "the next observation after t" is a search.
     std::map<std::string, std::vector<const LoadObservation*>> by_instance;
     for (const auto& o : observations) {
@@ -82,7 +83,7 @@ int AccuracyMonitor::evaluate(const std::string& event,
                      json{{"seq", p.value("seq", std::int64_t(0))},
                           {"model", p.value("model", std::int64_t(0))},
                           {"dev", deviation},
-                          {"ok", deviation <= tolerance_},
+                          {"ok", deviation <= tolerance.value_or(tolerance_)},
                           {"t", epoch_ms(truth->at)}}
                          .dump(),
                      static_cast<double>(epoch_ms(truth->at)));

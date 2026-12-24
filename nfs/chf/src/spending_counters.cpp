@@ -1,5 +1,7 @@
 #include "spending_counters.hpp"
 
+#include "sbi_core/sbi_headers.hpp"
+
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
@@ -129,6 +131,8 @@ void SpendingLimitNotifier::notify(const std::string& supi, const std::stop_toke
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
         req.url = *context.notifUri + "/notify";
+        req.headers.emplace(sbi_core::headers::kCallback,
+                            "Nchf_SpendingLimitControl_statusNotification");
         req.headers.emplace("content-type", "application/json");
         for (int attempt = 1; attempt <= kAttempts && !stop.stop_requested(); ++attempt) {
             req.body = nlohmann::json(build_spending_limit_status(context, statuses_)).dump();

@@ -12,6 +12,10 @@ TEST(BsfAuthorization, NbsfManagementNeedsATokenForTheBsfAndItsService) {
     nf_test::SpawnedProcess bsf(BSF_PATH);
     ASSERT_GT(bsf.pid(), 0) << "failed to fork bsf";
 
+    // The BSF registers its service (ADR-0883), so the NRF gives nobody a token for another service
+    // of a BSF. A second BSF that names no services lets the test have one.
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000089b5", "BSF");
+
     // An empty body: once authorized, the handler's own validation answers 400.
     nf_test::expect_oauth2_enforced({
         .method = "POST",

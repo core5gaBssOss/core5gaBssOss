@@ -5,6 +5,8 @@
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9490",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
   "redis_url": "tcp://valkey:6379",
   "nrf_heartbeat_seconds": 30,
   "dccf_base_url": "https://dccf:7803",

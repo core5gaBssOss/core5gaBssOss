@@ -1,11 +1,15 @@
 #include "sbi_core/http2_client.hpp"
 
+#include "sbi_core/alternatives.hpp"
+#include "sbi_core/indirect.hpp"
 #include "sbi_core/oauth2_client.hpp"
 
 #include <curl/curl.h>
 #include <openssl/ssl.h>
+#include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
@@ -251,6 +255,81 @@ tl::expected<ClientResponse, std::string> Client::send(const ClientRequest& requ
 
 tl::expected<ClientResponse, std::string>
 Client::transfer(const ClientRequest& request, const std::optional<std::string>& bearer) {
+    // ADR-0888: another instance when the one that is asked does not answer.
+    const auto match = alternatives::table().find(request.url);
+    if (!match || !request.resolve.empty() || !request.tls_exports.empty()) {
+        return route(request, bearer);
+    }
+    auto& group = *match->group;
+    const auto count = group.api_roots.size();
+    const auto first = group.current.load();
+    const bool repeatable = alternatives::can_be_repeated(request);
+    auto to = request;
+    tl::expected<ClientResponse, std::string> response;
+    std::optional<std::size_t> slow; // took the connection, did not answer in time
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto index = (first + i) % count;
+        const auto& root = group.api_roots[index];
+        to.url = root + match->rest;
+        if (repeatable && i + 1 < count && !request.timeout) {
+            to.timeout =
+                std::min(group.answer_timeout, std::chrono::milliseconds(total_timeout_ms_));
+        } else {
+            to.timeout = request.timeout;
+        }
+        response = route(to, bearer);
+        // 503: not carried out (RFC 9110 15.6.4). With Retry-After the same one wants to be asked
+        // again.
+        const bool unavailable = response && response->status == 503 &&
+                                 std::ranges::none_of(response->headers, [](const auto& h) {
+                                     return strcasecmp(h.first.c_str(), "retry-after") == 0;
+                                 });
+        if (response && !unavailable) {
+            if (i > 0) {
+                auto expected = first;
+                if (group.current.compare_exchange_strong(expected, index)) {
+                    spdlog::warn(
+                        "sbi: {} does not answer, requests go to {}", group.api_roots[first], root);
+                }
+            }
+            return response;
+        }
+        if (!response && !repeatable && !never_sent(response.error())) {
+            return response; // it may have been carried out
+        }
+        if (!response && !slow && !never_sent(response.error())) {
+            slow = index;
+        }
+    }
+    // No other one is there: the slow one is alive, and perhaps busy with this very request.
+    if (!response && slow && never_sent(response.error())) {
+        to.url = group.api_roots[*slow] + match->rest;
+        to.timeout = request.timeout;
+        response = route(to, bearer);
+    }
+    return response;
+}
+
+tl::expected<ClientResponse, std::string> Client::route(const ClientRequest& request,
+                                                        const std::optional<std::string>& bearer) {
+    // ADR-0883: indirect communication over the SCP, if this NF is set to it.
+    if (const auto routed = indirect::through_scp(request, indirect::settings())) {
+        return transfer_direct(*routed, bearer);
+    }
+    return transfer_direct(request, bearer);
+}
+
+bool Client::never_sent(const std::string& error) {
+    return std::ranges::any_of(
+        std::array{CURLE_COULDNT_RESOLVE_HOST,
+                   CURLE_COULDNT_CONNECT,
+                   CURLE_SSL_CONNECT_ERROR,
+                   CURLE_PEER_FAILED_VERIFICATION},
+        [&error](CURLcode code) { return error == curl_easy_strerror(code); });
+}
+
+tl::expected<ClientResponse, std::string>
+Client::transfer_direct(const ClientRequest& request, const std::optional<std::string>& bearer) {
     const auto files = files_.current();
     if (!files) {
         return tl::unexpected("TLS files not usable: " + files_.error());
@@ -267,7 +346,10 @@ Client::transfer(const ClientRequest& request, const std::optional<std::string>&
 
     curl_easy_setopt(curl, CURLOPT_URL, request.url.c_str());
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connect_timeout_ms_);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, total_timeout_ms_);
+    curl_easy_setopt(curl,
+                     CURLOPT_TIMEOUT_MS,
+                     request.timeout ? static_cast<long>(request.timeout->count())
+                                     : total_timeout_ms_);
     // CURL_HTTP_VERSION_2TLS: negotiate HTTP/2 via ALPN over TLS, as opposed to
     // CURL_HTTP_VERSION_2_PRIOR_KNOWLEDGE (cleartext h2c, no longer used -- see ADR-0011).
     curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);

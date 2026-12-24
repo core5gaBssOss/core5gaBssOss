@@ -4,6 +4,8 @@
   "advertised_ipv4": "127.0.0.1",
   "metrics_bind_address": "0.0.0.0:9470",
   "nrf_base_url": "https://127.0.0.1:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
   "udr_base_url": "https://127.0.0.1:7781",
   "chf_base_url": "https://127.0.0.1:7784",
   "self_base_url": "https://127.0.0.1:7783",
@@ -130,6 +132,42 @@
           }
         }
       }
+    }
+  ],
+  "traffic_influence_resync_seconds": 300,
+  "traffic_influence_policies": [
+    {
+      "dnn": "internet",
+      "dnais": [
+        "site-1"
+      ],
+      "precedence": 50,
+      "qosData": {
+        "5qi": 8,
+        "arp": {
+          "priorityLevel": 8,
+          "preemptCap": "NOT_PREEMPT",
+          "preemptVuln": "PREEMPTABLE"
+        }
+      },
+      "chargingData": {
+        "ratingGroup": 1,
+        "online": true,
+        "meteringMethod": "VOLUME"
+      }
+    }
+  ],
+  "nwdaf_base_url": "https://127.0.0.1:7798",
+  "analytics_resync_seconds": 60,
+  "analytics_actions": [
+    {
+      "excepId": "UNEXPECTED_LARGE_RATE_FLOW",
+      "minLevel": 5,
+      "minConfidence": 70,
+      "dnns": [
+        "internet"
+      ],
+      "holdSeconds": 600
     }
   ],
   "media_component_policies": [

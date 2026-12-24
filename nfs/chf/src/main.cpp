@@ -1458,7 +1458,7 @@ int main() {
                 *body, sms_rating_group, one_time ? chf::SmsPhase::Event : chf::SmsPhase::Initial);
 
             const auto supi = body->subscriberIdentifier.value_or("");
-            const auto ref = charging_data_store.create(supi);
+            const auto ref = charging_data_store.create(supi, idempotency_key_of(req).value_or(""));
             if (single_sms && !one_time) {
                 charging_data_store.add_open_sms(ref); // ADR-0862
             }
@@ -1811,14 +1811,21 @@ int main() {
             const auto granted_volume = charging_data_store.get_granted_volume(ref);
             const auto granted_service_units = charging_data_store.get_granted_service_units(ref);
             const auto granted_time = charging_data_store.get_granted_time(ref); // ADR-0304
+            const auto request_key = idempotency_key_of(req).value_or("");
             if (!charging_data_store.is_active(ref)) {
+                if (charging_data_store.ended_by(ref, request_key)) { // ADR-0888
+                    sbi_core::http2::Response done;
+                    done.status = 204;
+                    keep_answer(*claim, done);
+                    return done;
+                }
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "No active charging data resource " + ref, std::nullopt);
             }
             // ADR-0862: the session ends (release() below) after it is settled and its CDR is
             // written. It was the other way round, and a CHF that died in between left the money
             // held and no final CDR, with nothing to repeat.
-            if (!charging_data_store.lock_for_release(ref)) {
+            if (!charging_data_store.lock_for_release(ref, request_key)) {
                 return sbi_core::http2::problem_response(503,
                                                          "Service Unavailable",
                                                          "another request is ending " + ref,
@@ -1943,7 +1950,7 @@ int main() {
             if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
                 usage_ledger.erase(ref); // settled: the sum is not needed again (ADR-0804)
             }
-            charging_data_store.release(ref);
+            charging_data_store.release(ref, request_key);
             charging_data_store.remove_open_sms(ref);
 
             release_counter->Add(1);
@@ -2225,6 +2232,8 @@ int main() {
                 sbi_core::http2::ClientRequest notify_req;
                 notify_req.method = "POST";
                 notify_req.url = *context.notifUri + "/notify";
+                notify_req.headers.emplace(sbi_core::headers::kCallback,
+                                           "Nchf_SpendingLimitControl_statusNotification");
                 notify_req.headers.emplace("content-type", "application/json");
                 json j = status;
                 notify_req.body = j.dump();
@@ -2288,6 +2297,8 @@ int main() {
                 sbi_core::http2::ClientRequest term;
                 term.method = "POST";
                 term.url = *context.notifUri + "/terminate";
+                term.headers.emplace(sbi_core::headers::kCallback,
+                                     "Nchf_SpendingLimitControl_subscriptionTermination");
                 term.headers.emplace("content-type", "application/json");
                 term.body = json(info).dump();
                 const auto resp = notify_client.send(term);

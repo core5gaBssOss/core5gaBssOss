@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
+#include "access.hpp"
 #include "li_core/xiri.hpp"
 #include "subscriptions.hpp"
 
@@ -52,6 +53,7 @@ struct UeEvent {
     std::string supi;
     std::optional<sbi_gen::UserLocation> location; // NR only, see to_sbi_user_location
     std::chrono::system_clock::time_point at;
+    Access access = Access::ThreeGpp;
 };
 
 // TS 29.571 NrLocation from the NGAP UserLocationInformation the LI code already decodes

@@ -161,6 +161,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/billing_items.cpp
     test_udm_map_server.cpp
     test_nef_af_traffic_influence.cpp
+    test_influence_over_scp.cpp
     test_cdr_retention.cpp
     # ADR-0283: the retention test drives CHF's REAL CdrWriter against a real Doris, so its
     # translation units are compiled in rather than the behaviour being re-implemented in a
@@ -265,6 +266,7 @@ target_compile_definitions(integration_tests PRIVATE
     AUSF_PATH="$<TARGET_FILE:ausf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
     CHF_PATH="$<TARGET_FILE:chf>"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
     # ADR-0353: the CAP scoping test needs the charging backends running, not just CHF --
     # a rating decision cannot be made without a catalog to rate against and a balance to
@@ -306,6 +308,21 @@ target_compile_definitions(nwdaf_mtlf_integration_tests PRIVATE
     NWDAF_TRAINING_DIR="${CMAKE_SOURCE_DIR}/nfs/nwdaf/training"
 )
 gtest_discover_tests(nwdaf_mtlf_integration_tests PROPERTIES TIMEOUT 400)
+
+# ADR-0885: charging records -> usage -> model -> analytics -> policy.
+add_executable(nwdaf_usage_pipeline_tests test_nwdaf_usage_pipeline.cpp)
+target_link_libraries(nwdaf_usage_pipeline_tests PRIVATE redis++::redis++_static
+    unofficial::libmariadb sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+add_dependencies(nwdaf_usage_pipeline_tests nrf adrf nwdaf pcf)
+target_compile_definitions(nwdaf_usage_pipeline_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    ADRF_PATH="$<TARGET_FILE:adrf>"
+    NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    NWDAF_TRAINING_DIR="${CMAKE_SOURCE_DIR}/nfs/nwdaf/training")
+gtest_discover_tests(nwdaf_usage_pipeline_tests PROPERTIES TIMEOUT 400)
 
 # ADR-0471: Nnwdaf_MLModelTraining subscription CRUD (an NWDAF in role mtlf behind a real NRF + Valkey).
 add_executable(nwdaf_ml_training_sub_integration_tests test_nwdaf_ml_training_sub.cpp)
@@ -565,6 +582,17 @@ target_include_directories(chf_repeated_requests_tests PRIVATE ${CMAKE_SOURCE_DI
 target_link_libraries(chf_repeated_requests_tests PRIVATE
     nf_config sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
 gtest_discover_tests(chf_repeated_requests_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0888: a second CHF takes over in the middle of a request.
+add_executable(chf_failover_tests test_chf_failover.cpp)
+target_link_libraries(chf_failover_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(chf_failover_tests nrf chf)
+target_compile_definitions(chf_failover_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(chf_failover_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0849: the bill made from a data session's Release CDR, through the real nrf and chf.
 add_executable(release_cdr_amount_tests test_release_cdr_amount.cpp)
@@ -1104,7 +1132,8 @@ add_executable(uplink_classifier_tests test_uplink_classifier.cpp test_ipv6_sess
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp)
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/traffic_endpoint.cpp)
 target_include_directories(uplink_classifier_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/nfs/smf/src ${CMAKE_SOURCE_DIR}/nfs/upf/src)
 target_link_libraries(uplink_classifier_tests PRIVATE

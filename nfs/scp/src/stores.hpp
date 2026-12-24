@@ -17,8 +17,8 @@ namespace scp {
 // Backs Nscp_EventExposure's `/subscriptions` collection + `/subscriptions/{subscriptionId}`
 // individual resource. Keyed by an SCP-generated subscriptionId. Value is the raw
 // `ScpEventExposureSubscription` (TS29570) as JSON. Real, disclosed (see nfs/scp/src/main.cpp's
-// own top comment): this project's SCP does not perform the real TS 29.500 SS6.10-6.11 message-
-// forwarding role that would generate genuine `ScpSignallingInfo` activity to report on, so this
+// own top comment): the SCP forwards messages (relay.hpp, ADR-0883) but does not report
+// its signalling as `ScpSignallingInfo`, so this
 // store is real, tested CRUD on the subscription resource itself, with no notification ever
 // fired -- same disclosed-gap shape as nfs/nef's own `PfdSubscriptionStore` (ADR-0185).
 class ScpEventSubscriptionStore {

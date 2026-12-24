@@ -43,7 +43,9 @@ namespace smf::pcc {
 
 // PFCP ids of the session's own default rules (main.cpp, downlink_rule.hpp) and the ranges the SDF
 // flows take, so the two never collide.
-inline constexpr std::uint8_t kChooseId = 1;           // shared N3 F-TEID (8.2.3 CHID)
+inline constexpr std::uint8_t kChooseId = 1; // shared N3 F-TEID (8.2.3 CHID)
+// ADR-0883: the Traffic Endpoint (TS 29.244 5.2.1A.2) of an uplink classifier's N3 F-TEID.
+inline constexpr std::uint8_t kN3EndpointId = 1;
 inline constexpr std::uint16_t kFirstUplinkPdrId = 10; // + index
 inline constexpr std::uint16_t kFirstDownlinkPdrId = 20;
 inline constexpr std::uint32_t kFirstQerId = 10;
@@ -152,7 +154,13 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               const pfcp_core::UeAddresses& ue,
                               const std::map<std::int64_t, std::uint64_t>& granted_octets,
                               const TimeGrants& time_grants = {},
-                              bool session_qer = true);
+                              bool session_qer = true,
+                              // ADR-0883: the uplink PDRs name kN3EndpointId.
+                              bool traffic_endpoint = false);
+
+// ADR-0883: the uplink PDR of a flow that leaves at a classifier, for a session that is there
+// already and has the Traffic Endpoint kN3EndpointId.
+std::vector<std::uint8_t> uplink_pdr_at_endpoint(const SdfFlow& flow, bool with_urr);
 // For the Session Modification Request that installs the downlink FAR: per flow Create PDR
 // (downlink) to FAR kDownlinkFarId with the flow's QER and URR.
 void append_downlink_ies(std::vector<std::uint8_t>& ies,

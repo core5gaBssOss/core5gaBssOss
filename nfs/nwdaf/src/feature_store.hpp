@@ -5,8 +5,9 @@
 //
 // A small MySQL-protocol reader of NWDAF's own, not a reuse of CHF's CdrWriter: CLAUDE.md forbids
 // one NF including another's private headers, and the two need different things anyway (CHF
-// writes rows; this reads a day). Connection parameters come from config/nwdaf.json, never from
-// literals (user mandate).
+// writes rows; this reads a day). Since ADR-0885 it also fills the feature tables from the charging
+// records, with the queries of nfs/chf/*_extract.sql. Connection parameters come from
+// config/nwdaf.json, never from literals (user mandate).
 
 #include <cstdint>
 #include <expected>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "analytics.hpp"
+#include "usage_model.hpp"
 
 typedef struct st_mysql MYSQL;
 
@@ -47,10 +49,41 @@ public:
     // still has a real day to compute over. A query error as for read_day.
     std::expected<std::string, std::string> latest_date();
 
+    // ADR-0885. Times are seconds since the epoch, on the database's clock.
+    std::expected<std::int64_t, std::string> now();
+    // One of `count` equal parts of the subscribers.
+    struct Part {
+        int number = 0;
+        int count = 1;
+    };
+    // Charging records -> subscriber_usage, for the windows from `from` on. `cumulative`: the
+    // volume of an Update record is a running total (the SMF's usage_reporting_mode).
+    std::expected<void, std::string>
+    refresh_usage(std::int64_t from, std::int64_t window_seconds, bool cumulative, Part part);
+    // Charging records -> subscriber_features, for the days from that of `from` to today.
+    std::expected<void, std::string> refresh_days(std::int64_t from, bool cumulative, Part part);
+    // The start of the last window there is; 0: none.
+    std::expected<std::int64_t, std::string> last_usage_window(std::int64_t window_seconds);
+    // How many windows of use there are from `from` on.
+    std::expected<std::int64_t, std::string> count_usage(std::int64_t from,
+                                                         std::int64_t window_seconds);
+    // Series with at least `min_octets` in a window from `active_from` on, with their windows from
+    // `from` on. `first_start` looks back to `history_from`. The same `limit` series each time.
+    struct UsageQuery {
+        std::int64_t window_seconds = 0;
+        std::int64_t history_from = 0;
+        std::int64_t from = 0;
+        std::int64_t active_from = 0;
+        double min_octets = 1;
+        std::int64_t limit = 0;
+    };
+    std::expected<std::vector<UsageSeries>, std::string> read_usage(const UsageQuery& wanted);
+
 private:
     void connect();
     // Runs a read; once more on a new connection if the old one was lost.
     bool query(const std::string& sql);
+    std::expected<std::int64_t, std::string> read_number(const std::string& sql);
     void close_if_lost();
 
     FeatureStoreOptions options_;

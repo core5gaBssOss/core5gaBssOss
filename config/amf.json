@@ -4,6 +4,8 @@
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9465",
   "nrf_base_url": "https://127.0.0.1:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
   "ausf_base_url": "https://127.0.0.1:7782",
   "pcf_base_url": "https://127.0.0.1:7783",
   "smf_base_url": "https://127.0.0.1:7779",

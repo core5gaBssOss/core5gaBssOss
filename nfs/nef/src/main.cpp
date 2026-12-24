@@ -138,6 +138,7 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/bounded_worker.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -231,6 +232,7 @@
 #include "TS29591_Nnef_UEId.hpp"
 #include "TS29591_Nnef_VFLInference.hpp"
 #include "TS29591_Nnef_VFLTraining.hpp"
+#include "influence.hpp"
 #include "li_poi.hpp"
 #include "nf_config/nf_config.hpp"
 #include "stores.hpp"
@@ -408,54 +410,16 @@ to_traffic_influ_data(const sbi_gen::TrafficInfluSub_TrafficInfluence& s) {
     d.tempValidities = s.tempValidities;
     d.subscribedEvents = s.subscribedEvents;
     // NOT mapped, each for a real reason rather than an oversight:
-    //   * `gpsi` and `macAddr` identify the target UE in TrafficInfluSub, but TrafficInfluData has
-    //     no counterpart for either -- it identifies by `supi`, which the AF-facing schema does
-    //     not carry (confirmed by direct read: `supi` is not among TrafficInfluSub's properties).
-    //     Translating GPSI to SUPI needs a UDM lookup this route does not perform, so nothing is
-    //     invented; an AF request identified only by GPSI or MAC still creates the NEF-side
-    //     subscription and produces a UDR record without a subscriber key.
-    //   * `externalGroupId` (an External-Group-Id) is NOT assigned to `interGroupId` (an
-    //     Internal-Group-Id) despite the tempting name symmetry -- they are different identifier
-    //     spaces and the external-to-internal mapping is UDM's job (Nudm_SDM GroupIdentifiers).
-    //     Assigning one to the other would put an external id in an internal id field and be
-    //     wrong in a way nothing downstream would detect.
+    //   * `gpsi` and `anyUeInd`: nef::influence::Broker puts the SUPI from the UDM, or "AnyUE",
+    //     in the record (ADR-0883).
+    //   * `externalGroupId` (an External-Group-Id) is not `interGroupId` (an Internal-Group-Id):
+    //     the broker asks the UDM for that one (Nudm_SDM GroupIdentifiers).
     return d;
 }
 
-// PUT the record to UDR, or DELETE it. Best-effort and logged, never fatal to the AF's request:
-// the AF-facing resource genuinely exists at NEF once created, and failing the AF's call because a
-// downstream write failed would misreport whose fault it is. The failure IS logged loudly, because
-// a subscription that never reached UDR is inert and silence about that is what ADR-0294 objected
-// to in the first place.
-bool push_influence_to_udr(sbi_core::http2::Client& udr_client,
-                           const std::string& udr_base_url,
-                           const std::string& influence_id,
-                           const std::optional<sbi_gen::TrafficInfluData>& data) {
-    sbi_core::http2::ClientRequest req;
-    // ADR-0606: influence_id is `{afId}-{subscriptionId}`, built from the decoded request path.
-    req.url = udr_base_url + "/nudr-dr/v2/application-data/influenceData/" +
-              sbi_core::uri::encode_path_segment(influence_id);
-    if (data.has_value()) {
-        req.method = "PUT";
-        req.headers.emplace("content-type", "application/json");
-        req.body = nlohmann::json(*data).dump();
-    } else {
-        req.method = "DELETE";
-    }
-    auto resp = udr_client.send(req);
-    if (!resp.has_value() || resp->status >= 300) {
-        spdlog::warn("nef: traffic-influence {} to UDR failed for influenceId={} (status={}) -- "
-                     "the subscription exists at NEF but no SMF will act on it",
-                     data.has_value() ? "PUT" : "DELETE",
-                     influence_id,
-                     resp.has_value() ? resp->status : 0);
-        return false;
-    }
-    spdlog::info("nef: traffic-influence {} to UDR for influenceId={} (status={})",
-                 data.has_value() ? "PUT" : "DELETE",
-                 influence_id,
-                 resp->status);
-    return true;
+sbi_core::http2::Response no_traffic_influence_subscription() {
+    return sbi_core::http2::problem_response(
+        404, "Not Found", "No such traffic influence subscription", "SUBSCRIPTION_NOT_FOUND");
 }
 
 // ADR-0315: an AF's QoS request becomes a real PCF application session.
@@ -765,6 +729,9 @@ int main() {
     if (config.contains("aanf_base_url")) {
         aanf_base_url = config.at("aanf_base_url").get<std::string>();
     }
+    // ADR-0883: the BSF, which knows the PCF of a UE address (TS 29.522 4.4.7.2); absent = that is
+    // always the PCF of pcf_base_url.
+    const std::string bsf_base_url = config.value("bsf_base_url", std::string{});
     // ADR-0498: the TSCTSF, for AF requested QoS for a UE identified by GPSI only (TS 29.522
     // 4.4.9.3: "No direct interactions between the NEF and the PCF shall take place").
     const std::string tsctsf_base_url = config.value("tsctsf_base_url", std::string{});
@@ -930,6 +897,14 @@ int main() {
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     sbi_core::http2::Client pcf_client(std::move(pcf_client_tls));
+    // ADR-0883: what an AF asks for traffic routing, at the PCF or in the UDR.
+    nef::influence::Broker influence({.bsf_base_url = bsf_base_url,
+                                      .pcf_base_url = pcf_base_url,
+                                      .udr_base_url = udr_base_url,
+                                      .udm_base_url = udm_base_url,
+                                      .self_base_url = self_base_url},
+                                     pcf_client);
+    sbi_core::BoundedWorker influence_worker(1024);
     // ADR-0317: notifications go OUT to Application Functions, which are not NFs in this
     // project's PKI. Its own client, so an AF's TLS behaviour cannot disturb the NF-facing ones.
     sbi_core::http2::TlsConfig af_client_tls{
@@ -8267,62 +8242,33 @@ int main() {
     server.add_route(
         "POST",
         std::string(kAfTrafficInfluenceApiRoot) + "/{afId}/subscriptions",
-        [&af_traffic_influence_subs, &udr_client, udr_base_url](
-            const sbi_core::http2::Request& req) {
+        [&af_traffic_influence_subs, &influence](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::TrafficInfluSub_TrafficInfluence>(
                 req, err);
             if (!body.has_value()) {
                 return err;
             }
-
-            // Real TS29522_TrafficInfluence.yaml constraint 1: exactly one of afAppId /
-            // trafficFilters / ethTrafficFilters / trafficDataSets identifies the traffic.
-            const int traffic_selectors = (body->afAppId.has_value() ? 1 : 0) +
-                                          (body->trafficFilters.has_value() ? 1 : 0) +
-                                          (body->ethTrafficFilters.has_value() ? 1 : 0) +
-                                          (body->trafficDataSets.has_value() ? 1 : 0);
-            if (traffic_selectors != 1) {
+            if (const auto why = nef::influence::invalid(*body)) {
                 return sbi_core::http2::problem_response(
-                    400,
-                    "Invalid request",
-                    "exactly one of afAppId, trafficFilters, ethTrafficFilters or trafficDataSets "
-                    "shall be present",
-                    "UNSPECIFIED_MSG_FAILURE");
+                    400, "Invalid request", *why, "UNSPECIFIED_MSG_FAILURE");
             }
-            // Real constraint 2: exactly one of ipv4Addr / ipv6Addr / macAddr / gpsi /
-            // externalGroupId / anyUeInd identifies the target.
-            const int target_selectors =
-                (body->ipv4Addr.has_value() ? 1 : 0) + (body->ipv6Addr.has_value() ? 1 : 0) +
-                (body->macAddr.has_value() ? 1 : 0) + (body->gpsi.has_value() ? 1 : 0) +
-                (body->externalGroupId.has_value() ? 1 : 0) + (body->anyUeInd.has_value() ? 1 : 0);
-            if (target_selectors != 1) {
-                return sbi_core::http2::problem_response(
-                    400,
-                    "Invalid request",
-                    "exactly one of ipv4Addr, ipv6Addr, macAddr, gpsi, externalGroupId or "
-                    "anyUeInd shall be present",
-                    "UNSPECIFIED_MSG_FAILURE");
-            }
-
             const auto af_id = req.path_params.at("afId");
             json j = *body;
-            const auto sub_id_created = af_traffic_influence_subs.create(af_id, j, req.token_sub);
-            if (!sub_id_created) {
-                return nef_store_refused(req, sub_id_created.error());
+            const auto sub_id = af_traffic_influence_subs.create(af_id, j, req.token_sub);
+            if (!sub_id) {
+                return nef_store_refused(req, sub_id.error());
             }
-            const auto& sub_id = *sub_id_created;
-            // The influenceId is derived from the AF and subscription ids so the UDR record can be
-            // found and deleted again from the AF-facing resource alone.
-            push_influence_to_udr(
-                udr_client, udr_base_url, af_id + "-" + sub_id, to_traffic_influ_data(*body));
-
+            if (auto error = influence.apply(af_id, *sub_id, *body, to_traffic_influ_data(*body))) {
+                af_traffic_influence_subs.remove(af_id, *sub_id);
+                return std::move(*error);
+            }
             sbi_core::http2::Response resp;
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
             resp.headers.emplace("location",
                                  std::string(kAfTrafficInfluenceApiRoot) + "/" + af_id +
-                                     "/subscriptions/" + sub_id);
+                                     "/subscriptions/" + *sub_id);
             resp.body = j.dump();
             return resp;
         });
@@ -8334,44 +8280,59 @@ int main() {
             auto sub = af_traffic_influence_subs.get(req.path_params.at("afId"),
                                                      req.path_params.at("subscriptionId"));
             if (!sub.has_value()) {
-                return sbi_core::http2::problem_response(404,
-                                                         "Not Found",
-                                                         "No such traffic influence subscription",
-                                                         "SUBSCRIPTION_NOT_FOUND");
+                return no_traffic_influence_subscription();
             }
             return sbi_core::http2::Response::json(200, sub->dump());
         });
 
+    // PUT and PATCH: the whole new subscription, to the core first (TS 29.522 4.4.7.2/3).
+    const auto change_influence = [&af_traffic_influence_subs, &influence](
+                                      const sbi_core::http2::Request& req, const json& wanted) {
+        sbi_gen::TrafficInfluSub_TrafficInfluence sub;
+        try {
+            sub = wanted.get<sbi_gen::TrafficInfluSub_TrafficInfluence>();
+        } catch (const json::exception& e) {
+            return sbi_core::http2::problem_response(
+                400, "Invalid request", e.what(), "INVALID_MSG_FORMAT");
+        }
+        if (const auto why = nef::influence::invalid(sub)) {
+            return sbi_core::http2::problem_response(
+                400, "Invalid request", *why, "UNSPECIFIED_MSG_FAILURE");
+        }
+        const auto af_id = req.path_params.at("afId");
+        const auto sub_id = req.path_params.at("subscriptionId");
+        if (auto error = influence.apply(af_id, sub_id, sub, to_traffic_influ_data(sub))) {
+            return std::move(*error);
+        }
+        const json stored = sub;
+        if (!af_traffic_influence_subs.put(af_id, sub_id, stored)) { // deleted meanwhile
+            (void)influence.withdraw(af_id, sub_id);
+            return no_traffic_influence_subscription();
+        }
+        return sbi_core::http2::Response::json(200, stored.dump());
+    };
+
     server.add_route(
         "PUT",
         std::string(kAfTrafficInfluenceApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_traffic_influence_subs, &udr_client, udr_base_url](
-            const sbi_core::http2::Request& req) {
+        [&af_traffic_influence_subs, change_influence](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::TrafficInfluSub_TrafficInfluence>(
                 req, err);
             if (!body.has_value()) {
                 return err;
             }
-            const auto af_id = req.path_params.at("afId");
-            const auto sub_id = req.path_params.at("subscriptionId");
-            json j = *body;
-            if (!af_traffic_influence_subs.put(af_id, sub_id, j)) {
-                return sbi_core::http2::problem_response(404,
-                                                         "Not Found",
-                                                         "No such traffic influence subscription",
-                                                         "SUBSCRIPTION_NOT_FOUND");
+            if (!af_traffic_influence_subs.get(req.path_params.at("afId"),
+                                               req.path_params.at("subscriptionId"))) {
+                return no_traffic_influence_subscription();
             }
-            push_influence_to_udr(
-                udr_client, udr_base_url, af_id + "-" + sub_id, to_traffic_influ_data(*body));
-            return sbi_core::http2::Response::json(200, j.dump());
+            return change_influence(req, json(*body));
         });
 
     server.add_route(
         "PATCH",
         std::string(kAfTrafficInfluenceApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_traffic_influence_subs, &udr_client, udr_base_url](
-            const sbi_core::http2::Request& req) {
+        [&af_traffic_influence_subs, change_influence](const sbi_core::http2::Request& req) {
             // Validate the patch against its own real schema (TrafficInfluSubPatch) before
             // applying it, the same discipline every other merge-patch route in this project uses.
             sbi_core::http2::Response err;
@@ -8380,44 +8341,57 @@ int main() {
             if (!patch_dto.has_value()) {
                 return err;
             }
-            const auto af_id = req.path_params.at("afId");
-            const auto sub_id = req.path_params.at("subscriptionId");
-            auto patched =
-                af_traffic_influence_subs.merge_patch(af_id, sub_id, json::parse(req.body));
-            if (!patched.has_value()) {
-                return sbi_core::http2::problem_response(404,
-                                                         "Not Found",
-                                                         "No such traffic influence subscription",
-                                                         "SUBSCRIPTION_NOT_FOUND");
+            auto sub = af_traffic_influence_subs.get(req.path_params.at("afId"),
+                                                     req.path_params.at("subscriptionId"));
+            if (!sub.has_value()) {
+                return no_traffic_influence_subscription();
             }
-            // Re-push the PATCHED subscription, not the patch: UDR holds a whole record, and
-            // sending only the changed fields would silently erase the rest.
-            const auto merged = patched->get<sbi_gen::TrafficInfluSub_TrafficInfluence>();
-            push_influence_to_udr(
-                udr_client, udr_base_url, af_id + "-" + sub_id, to_traffic_influ_data(merged));
-            return sbi_core::http2::Response::json(200, patched->dump());
+            sub->merge_patch(json::parse(req.body));
+            return change_influence(req, *sub);
         });
 
+    server.add_route("DELETE",
+                     std::string(kAfTrafficInfluenceApiRoot) +
+                         "/{afId}/subscriptions/{subscriptionId}",
+                     [&af_traffic_influence_subs, &influence](const sbi_core::http2::Request& req) {
+                         const auto af_id = req.path_params.at("afId");
+                         const auto sub_id = req.path_params.at("subscriptionId");
+                         if (!af_traffic_influence_subs.get(af_id, sub_id).has_value()) {
+                             return no_traffic_influence_subscription();
+                         }
+                         // A rule left in the core would keep steering traffic for a subscription
+                         // the AF believes it deleted.
+                         if (auto error = influence.withdraw(af_id, sub_id)) {
+                             return std::move(*error);
+                         }
+                         af_traffic_influence_subs.remove(af_id, sub_id);
+                         sbi_core::http2::Response resp;
+                         resp.status = 204;
+                         return resp;
+                     });
+
+    // ADR-0883: from the PCF of an app session of the broker (TS 29.514 5.5.2, 5.5.3).
+    const std::string influence_notify =
+        "/nnef-callback/v1/influence-notify/{afId}/{subscriptionId}";
     server.add_route(
-        "DELETE",
-        std::string(kAfTrafficInfluenceApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_traffic_influence_subs, &udr_client, udr_base_url](
-            const sbi_core::http2::Request& req) {
-            const auto af_id = req.path_params.at("afId");
-            const auto sub_id = req.path_params.at("subscriptionId");
-            if (!af_traffic_influence_subs.remove(af_id, sub_id)) {
-                return sbi_core::http2::problem_response(404,
-                                                         "Not Found",
-                                                         "No such traffic influence subscription",
-                                                         "SUBSCRIPTION_NOT_FOUND");
-            }
-            // The UDR record must go too -- an orphaned influence rule would keep steering
-            // traffic for a subscription the AF believes it deleted.
-            push_influence_to_udr(udr_client, udr_base_url, af_id + "-" + sub_id, std::nullopt);
+        "POST",
+        influence_notify + "/terminate",
+        [&influence, &influence_worker](const sbi_core::http2::Request& req) {
+            // The PCF waits for this answer; the app session is deleted after it.
+            (void)influence_worker.try_post([&influence,
+                                             af_id = req.path_params.at("afId"),
+                                             sub_id = req.path_params.at("subscriptionId")] {
+                if (influence.session_ended(af_id, sub_id)) {
+                    spdlog::info(
+                        "nef: the PDU session of traffic influence {}-{} has ended", af_id, sub_id);
+                }
+            });
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
-        });
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
 
     // --- Nnef_TrafficInfluenceData (ADR-0210, gap-closure task #164, fourth NEF slice) ---
 

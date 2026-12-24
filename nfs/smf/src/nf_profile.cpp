@@ -1,5 +1,7 @@
 #include "nf_profile.hpp"
 
+#include "sbi_core/nf_service.hpp"
+
 namespace smf {
 
 using nlohmann::json;
@@ -16,13 +18,7 @@ json nf_profile(const std::string& nf_instance_id,
     for (const auto& [name, version] : {std::pair{"nsmf-pdusession", "1.4.0"},
                                         std::pair{"nsmf-event-exposure", "1.4.1"},
                                         std::pair{"nsmf-nidd", "1.3.0"}}) {
-        services.push_back(
-            {{"serviceInstanceId", name},
-             {"serviceName", name},
-             {"versions", {{{"apiVersionInUri", "v1"}, {"apiFullVersion", version}}}},
-             {"scheme", "https"},
-             {"nfServiceStatus", "REGISTERED"},
-             {"ipEndPoints", {{{"ipv4Address", ipv4}, {"transport", "TCP"}, {"port", port}}}}});
+        services.push_back(sbi_core::nrf::service_entry(name, "v1", version, ipv4, port));
     }
     json profile{{"nfInstanceId", nf_instance_id},
                  {"nfType", "SMF"},

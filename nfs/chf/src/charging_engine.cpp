@@ -604,7 +604,8 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
                                           const std::string& supi,
                                           const bss_sid::Money& cost,
                                           const std::string& description,
-                                          const std::string& charging_data_ref) {
+                                          const std::string& charging_data_ref,
+                                          const std::string& key) {
     if (!cost.value.has_value() || *cost.value <= 0.0) {
         // A real, valid TMF620 state (price with no monetary value, or a zero-cost promotional
         // price) -- nothing to reserve, not a failure.
@@ -635,7 +636,6 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
     req.headers.emplace("content-type", "application/json");
     // ADR-0445/0446 increment 2: NOT a TMF654 field -- see this function's own header comment.
     req.headers.emplace("x-chf-charging-data-ref", charging_data_ref);
-    const auto key = sbi_core::generate_uuid_v4();
     req.headers.emplace("idempotency-key", key + ":reserve");
     req.body = json(reserve_req).dump();
 
@@ -1046,39 +1046,38 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
         // a balance must be settled on it.
         const bool postpaid =
             charging_data_store.pin_postpaid(ref, customer.has_value() && customer->postpaid);
+        // ADR-0888: the CHF that does this request again, after this one died, asks for the same
+        // reservation and adds it once.
+        const auto which = fmt::format(
+            "{}:{}:{}", invocation_sequence_number, usage.ratingGroup, usage.uPFID.value_or(""));
+        const auto reservation = charging_data_store.reservation_key(ref, which);
         const auto outcome =
             postpaid ? ReserveOutcome::Reserved
                      : reserve_subscriber_balance(balance_client,
                                                   supi,
                                                   *result.rating.cost,
                                                   "Nchf_ConvergedCharging_" + operation + " " + ref,
-                                                  ref);
+                                                  ref,
+                                                  reservation);
+        if (outcome == ReserveOutcome::Failed) {
+            charging_data_store.forget_reservation(ref, which); // it is undone, see there
+        }
         result.reserved = outcome == ReserveOutcome::Reserved;
         result.balance_refused = outcome == ReserveOutcome::Refused;
         if (result.reserved) {
-            charging_data_store.add_reserved(
-                ref, *result.rating.cost->value, result.rating.cost->unit);
-            report_spending(supi, *result.rating.cost->value);
-            // ADR-0297: record what those units WERE, in the same place and at the same moment as
-            // the money. Release cannot compute a consumed fraction from a monetary total alone,
-            // and reconstructing the grant later would mean re-rating against a catalog that may
-            // have changed since -- so it is captured here, at the one point where grant and cost
-            // are known together.
-            if (result.rating.grant.has_value()) {
-                if (result.rating.grant->totalVolume.has_value()) {
-                    charging_data_store.add_granted_volume(
-                        ref, static_cast<double>(*result.rating.grant->totalVolume));
-                }
-                if (result.rating.grant->serviceSpecificUnits.has_value()) {
-                    charging_data_store.add_granted_service_units(
-                        ref, static_cast<double>(*result.rating.grant->serviceSpecificUnits));
-                }
-                // ADR-0304: the time dimension, so a duration grant can be finalized
-                // proportionally the same way volume already is (ADR-0297).
-                if (result.rating.grant->time.has_value()) {
-                    charging_data_store.add_granted_time(
-                        ref, static_cast<double>(*result.rating.grant->time));
-                }
+            // ADR-0297: what those units WERE goes in with the money. Release cannot compute a
+            // consumed fraction from a monetary total alone, and reconstructing the grant later
+            // would mean re-rating against a catalog that may have changed since. ADR-0304: time
+            // too, so a duration grant can be finalized proportionally.
+            ChargingDataStore::Grant grant{.amount = *result.rating.cost->value,
+                                           .currency = result.rating.cost->unit};
+            if (const auto& units = result.rating.grant) {
+                grant.octets = static_cast<double>(units->totalVolume.value_or(0));
+                grant.service_units = static_cast<double>(units->serviceSpecificUnits.value_or(0));
+                grant.seconds = static_cast<double>(units->time.value_or(0));
+            }
+            if (charging_data_store.add_grant(ref, reservation, grant)) {
+                report_spending(supi, grant.amount);
             }
             // ADR-0330: pin the operator's pooling rates to this session. Recorded at reservation
             // rather than looked up again at Release, so a tariff edited mid-session cannot be

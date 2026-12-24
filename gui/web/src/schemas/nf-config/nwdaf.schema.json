@@ -30,6 +30,43 @@
       "x-env-override": "NWDAF_NRF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "scp_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "SCP that this NF sends its requests through (empty: straight to the other NF)",
+      "x-parsed-by": "libs/nf-config/include/nf_config/nf_config.hpp"
+    },
+    "sbi_alternatives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "api_root",
+          "alternatives"
+        ],
+        "properties": {
+          "api_root": {
+            "type": "string",
+            "pattern": "^https://[^/ ]+(/[^ ]*)?$"
+          },
+          "alternatives": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^https://[^/ ]+(/[^ ]*)?$"
+            }
+          },
+          "answer_timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60000
+          }
+        }
+      },
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+    },
     "redis_url": {
       "type": "string",
       "x-env-override": "NWDAF_REDIS_URL",
@@ -73,6 +110,115 @@
     "abnormal_confidence_full_at_sessions": {
       "type": "integer",
       "x-cpp-type": "std::int64_t"
+    },
+    "usage_model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "window_seconds",
+        "refresh_seconds",
+        "lookback_seconds",
+        "history_days",
+        "usage_reporting_mode",
+        "min_samples",
+        "retrain_seconds",
+        "training_max_rows",
+        "accuracy_tolerance",
+        "accuracy_threshold",
+        "min_inferences",
+        "monitored_series",
+        "abnormal_ratio",
+        "floor_octets",
+        "max_reported"
+      ],
+      "title": "From charging records to abnormal usage (N23, ADR-0885)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Judge large usage with a model of each subscriber's own usage"
+        },
+        "window_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Length of one window of usage"
+        },
+        "refresh_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "How often the usage is computed from the charging records"
+        },
+        "lookback_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "How far back it is computed again each time, for records that came late"
+        },
+        "history_days": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "How many days of usage are kept in view and trained on"
+        },
+        "usage_reporting_mode": {
+          "type": "string",
+          "enum": [
+            "cumulative",
+            "since_last_report"
+          ],
+          "title": "What the volume in a charging record means: the same as in the SMF"
+        },
+        "min_samples": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Windows needed before a model is trained"
+        },
+        "retrain_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Shortest time between two trainings"
+        },
+        "training_max_rows": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Most windows to train on"
+        },
+        "accuracy_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "title": "A prediction this near counts as right (levels; 2.4 is twice the amount)"
+        },
+        "accuracy_threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Accuracy below which the model is not used (percent)",
+          "maximum": 100
+        },
+        "min_inferences": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Predictions needed before the measured accuracy counts"
+        },
+        "monitored_series": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Subscribers whose predictions are checked against what they used"
+        },
+        "abnormal_ratio": {
+          "type": "number",
+          "exclusiveMinimum": 1,
+          "title": "Abnormal: this many times the expected usage"
+        },
+        "floor_octets": {
+          "type": "number",
+          "minimum": 0,
+          "title": "Expected usage below this counts as this (octets per window)"
+        },
+        "max_reported": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Most subscribers in one report"
+        }
+      },
+      "x-parsed-by": "nfs/nwdaf/src/usage_pipeline.cpp"
     },
     "energy_static_watts_per_slice": {
       "type": "number",

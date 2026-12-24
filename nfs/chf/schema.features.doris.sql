@@ -76,3 +76,28 @@ PROPERTIES (
     "dynamic_partition.prefix" = "p",
     "dynamic_partition.buckets" = "16"
 );
+
+-- ADR-0885: what a subscriber used per data network in short windows, from nfs/chf/usage_extract.sql.
+-- The NWDAF trains its model of a subscriber's own usage on it and judges the present with it.
+CREATE TABLE IF NOT EXISTS subscriber_usage (
+    window_start                   DATETIME     NOT NULL,
+    subscriber_identifier          VARCHAR(128) NOT NULL,
+    dnn                            VARCHAR(128) NOT NULL, -- '' when the record names none
+    window_seconds                 INT          NOT NULL,
+    used_octets                    BIGINT       DEFAULT 0,
+    session_count                  BIGINT       DEFAULT 0, -- with a record in the window
+    computed_at                    DATETIME     NOT NULL
+)
+UNIQUE KEY(window_start, subscriber_identifier, dnn, window_seconds)
+PARTITION BY RANGE(window_start) ()
+DISTRIBUTED BY HASH(subscriber_identifier) BUCKETS 16
+PROPERTIES (
+    "replication_num" = "1",
+    "dynamic_partition.enable" = "true",
+    "dynamic_partition.time_unit" = "DAY",
+    "dynamic_partition.start" = "-30",
+    "dynamic_partition.create_history_partition" = "true",
+    "dynamic_partition.end" = "3",
+    "dynamic_partition.prefix" = "p",
+    "dynamic_partition.buckets" = "16"
+);

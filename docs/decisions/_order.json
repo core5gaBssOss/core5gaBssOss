@@ -769,7 +769,13 @@
   "ADR-0879-the-upf-enforces-the-bit-rates-of-each-service-data-flow.md",
   "ADR-0880-a-charging-request-that-comes-again-is-never-done-twice.md",
   "ADR-0881-ipv6-and-ipv4v6-sessions-the-smf-announces-the-prefix-the.md",
-  "ADR-0882-handover-moves-the-traffic-over-n2-and-with-a-path-switch.md"
+  "ADR-0882-handover-moves-the-traffic-over-n2-and-with-a-path-switch.md",
+  "ADR-0883-an-application-moves-its-traffic-and-network-functions-talk.md",
+  "ADR-0884-a-phone-registers-over-an-untrusted-network-through-another.md",
+  "ADR-0885-charging-records-become-usage-features-a-model-and-a-policy.md",
+  "ADR-0886-the-amf-serves-a-tngf-phones-on-trusted-wi-fi.md",
+  "ADR-0887-our-own-n3iwf-and-tngf-in-c.md",
+  "ADR-0888-a-second-instance-takes-over-and-nothing-is-charged-twice.md"
  ],
  "split_commit": "0530e4f"
 }

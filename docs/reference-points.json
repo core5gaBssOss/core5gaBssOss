@@ -137,10 +137,12 @@
    ],
    "settings": {
     "pcf": [
-     "media_component_policies"
+     "media_component_policies",
+     "traffic_influence_policies"
     ],
     "nef": [
-     "pcf_base_url"
+     "pcf_base_url",
+     "bsf_base_url"
     ],
     "pcscf": [
      "call_without_qos",
@@ -577,23 +579,30 @@
   {
    "id": "N23",
    "between": "PCF ↔ NWDAF",
-   "protocol": "Nnwdaf_AnalyticsInfo",
+   "protocol": "Nnwdaf_EventsSubscription · Nnwdaf_AnalyticsInfo",
    "spec": "TS 29.520",
-   "state": "one side",
-   "note": "the NWDAF serves it; the PCF never calls it",
-   "planned_step": "8 (the remaining reference points)",
+   "state": "built",
+   "note": "the PCF subscribes to ABNORMAL_BEHAVIOUR for any UE and may lower the session AMBR (ADR-0885); it uses no other analytics",
    "evidence": [
     {
      "in": "nfs/nwdaf/src",
-     "pattern": "nnwdaf-analyticsinfo"
-    }
-   ],
-   "no_caller_yet": [
+     "pattern": "nnwdaf-eventssubscription"
+    },
     {
      "in": "nfs/pcf/src",
-     "pattern": "nnwdaf-"
+     "pattern": "nnwdaf-eventssubscription"
     }
-   ]
+   ],
+   "settings": {
+    "pcf": [
+     "nwdaf_base_url",
+     "analytics_actions",
+     "analytics_resync_seconds"
+    ],
+    "nwdaf": [
+     "usage_model"
+    ]
+   }
   },
   {
    "id": "N24",
@@ -689,10 +698,12 @@
    ],
    "settings": {
     "nef": [
-     "pcf_base_url"
+     "pcf_base_url",
+     "bsf_base_url"
     ],
     "pcf": [
-     "media_component_policies"
+     "media_component_policies",
+     "traffic_influence_policies"
     ]
    }
   },
@@ -814,7 +825,9 @@
    ],
    "settings": {
     "pcf": [
-     "udr_base_url"
+     "udr_base_url",
+     "traffic_influence_policies",
+     "traffic_influence_resync_seconds"
     ],
     "udr": [
      "store_max_entries_per_consumer",

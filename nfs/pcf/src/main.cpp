@@ -120,6 +120,7 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/bounded_worker.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -128,6 +129,7 @@
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/multipart.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -140,6 +142,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -153,9 +156,11 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29537_Npcf_MBSPolicyAuthorization.hpp"
 #include "TS29537_Npcf_MBSPolicyControl.hpp"
-#include "bounded_worker.hpp"
+#include "analytics.hpp"
 #include "bsf_bindings.hpp"
 #include "dnn_policy.hpp"
+#include "influence.hpp"
+#include "influence_service.hpp"
 #include "media_policy.hpp"
 #include "stores.hpp"
 #include "ue_policy_delivery.hpp"
@@ -179,6 +184,9 @@ constexpr const char* kNfType = "PCF";
 constexpr const char* kAmApiRoot = "/npcf-am-policy-control/v1";
 constexpr const char* kSmApiRoot = "/npcf-smpolicycontrol/v1";
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #103, ADR-0080).
+// ADR-0883: the notificationUri this PCF gives the UDR; its own choice (TS 29.519 6.3.3.2).
+constexpr const char* kInfluenceNotifyPath = "/pcf-notify/influence-data";
+constexpr const char* kAnalyticsNotifyPath = "/pcf-notify/analytics";
 constexpr const char* kPolicyAuthApiRoot = "/npcf-policyauthorization/v1";
 // Gap-closure (ADR-0204, task #163). Real api roots confirmed from each YAML's own `servers:`
 // block.
@@ -399,7 +407,8 @@ void unsubscribe_spending_limit(sbi_core::http2::Client& chf_client,
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& pcf_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       std::uint16_t port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/pcf/cert.pem",
         .key_path = CERTS_DIR "/pcf/key.pem",
@@ -432,6 +441,22 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here (the NRF grants a token only for a service in the list), with
+    // info.version of its YAML: an SCP finds this NF by it (ADR-0883).
+    for (const auto& [name, version, full] :
+         {std::array{"npcf-am-policy-control", "v1", "1.4.1"},
+          std::array{"npcf-smpolicycontrol", "v1", "1.4.1"},
+          std::array{"npcf-policyauthorization", "v1", "1.4.1"},
+          std::array{"npcf-ue-policy-control", "v1", "1.4.1"},
+          std::array{"npcf-eventexposure", "v1", "1.4.1"},
+          std::array{"npcf-am-policyauthorization", "v1", "1.2.0"},
+          std::array{"npcf-mbspolicyauth", "v1", "1.2.0"},
+          std::array{"npcf-mbspolicycontrol", "v1", "1.2.0"},
+          std::array{"npcf-pdtq-policy-control", "v1", "1.1.0"},
+          std::array{"npcf-bdtpolicycontrol", "v1", "1.4.0"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -570,6 +595,8 @@ void notify_smf_of_policy_change(sbi_core::http2::Client& client,
             // TS 29.512 4.2.3.2 / SmPolicyUpdateNotification callback: "{notificationUri}/update"
             // (REVIEW-5ae0ef1 SPEC-05, ADR-0521).
             req.url = notification_uri + "/update";
+            req.headers.emplace(sbi_core::headers::kCallback,
+                                "Npcf_SMPolicyControl_SmPolicyUpdateNotification");
             req.headers.emplace("content-type", "application/json");
             req.body = nlohmann::json(notification).dump();
             auto resp = client.send(req);
@@ -619,6 +646,8 @@ bool push_sm_policy_update(sbi_core::http2::Client& client,
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
     req.url = policy->at("context").at("notificationUri").get<std::string>() + "/update";
+    req.headers.emplace(sbi_core::headers::kCallback,
+                        "Npcf_SMPolicyControl_SmPolicyUpdateNotification");
     req.headers.emplace("content-type", "application/json");
     req.body = nlohmann::json(notification).dump();
     const auto resp = client.send(req);
@@ -633,8 +662,9 @@ void apply_media_rules(sbi_core::http2::Client& client,
                        pcf::AppSessionBindings& app_bindings,
                        const pcf::media_policy::Templates& templates,
                        const std::string& app_session_id,
-                       const nlohmann::json& asc_req_data) {
-    auto wanted = pcf::media_policy::decision_for(templates, app_session_id, asc_req_data);
+                       const nlohmann::json& asc_req_data,
+                       const pcf::influence::Policy* routing = nullptr) {
+    auto wanted = pcf::media_policy::decision_for(templates, app_session_id, asc_req_data, routing);
     if (!wanted.has_value()) {
         spdlog::warn("pcf: AF session {}: {}", app_session_id, wanted.error());
         return;
@@ -727,6 +757,29 @@ int main() {
                      med_type,
                      t.precedence);
     }
+    // ADR-0883: which DNNs an AF may steer traffic of, and where to.
+    auto influence_policies = pcf::influence::parse(config);
+    if (!influence_policies) {
+        spdlog::critical("pcf: {}", influence_policies.error());
+        return 1;
+    }
+    const int influence_resync_seconds = config.value("traffic_influence_resync_seconds", 300);
+    if (influence_resync_seconds < 1) {
+        nf_config::fatal("pcf: traffic_influence_resync_seconds must be at least 1");
+    }
+    // ADR-0885: what follows from the NWDAF's analytics.
+    auto analytics_actions = pcf::analytics::parse(config);
+    if (!analytics_actions) {
+        spdlog::critical("pcf: {}", analytics_actions.error());
+        return 1;
+    }
+    const auto nwdaf_base_url =
+        nf_config::optional<std::string>(config, "nwdaf_base_url", "PCF_NWDAF_BASE_URL")
+            .value_or("");
+    const int analytics_resync_seconds = config.value("analytics_resync_seconds", 60);
+    if (analytics_resync_seconds < 1) {
+        nf_config::fatal("pcf: analytics_resync_seconds must be at least 1");
+    }
     // ADR-0555 (P4): the PLMN the V2XP / A2XP section is sent for when the association request
     // carries no servingPlmn (TS 29.525: optional). Absent and no servingPlmn = no N1 delivery.
     std::optional<pcf::updp::Plmn> ue_policy_plmn;
@@ -797,6 +850,16 @@ int main() {
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     sbi_core::http2::Client chf_client(std::move(chf_client_tls));
+    sbi_core::http2::Client nwdaf_client(sbi_core::http2::TlsConfig{
+        .cert_path = CERTS_DIR "/pcf/cert.pem",
+        .key_path = CERTS_DIR "/pcf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    });
+    sbi_core::OAuth2Client nwdaf_oauth(nwdaf_client,
+                                       nrf_base_url + "/oauth2/token",
+                                       pcf_instance_id,
+                                       "nnwdaf-eventssubscription",
+                                       "NWDAF");
     sbi_core::OAuth2Client chf_oauth(chf_client,
                                      nrf_base_url + "/oauth2/token",
                                      pcf_instance_id,
@@ -859,7 +922,7 @@ int main() {
         .self_base_url = self_base_url,
         .nf_instance_id = pcf_instance_id,
     };
-    pcf::BoundedWorker v2x_worker(1024);
+    sbi_core::BoundedWorker v2x_worker(1024);
     // ADR-0563 (P7): TS 23.502 §4.2.4.3 -- after a UE Policy delivery failure the PCF adds the
     // "Connectivity state changes" trigger (CON_STATE_CH) to the UE policy association with the
     // PCF-initiated modification of §4.16.12.2: Npcf_UEPolicyControl_UpdateNotify, POST
@@ -892,6 +955,7 @@ int main() {
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
         req.url = association.request->notificationUri + "/update";
+        req.headers.emplace(sbi_core::headers::kCallback, "Npcf_UEPolicyControl_UpdateNotify");
         req.headers.emplace("content-type", "application/json");
         req.body = json(update).dump();
         auto resp = sm_policy_notify_client.send(req);
@@ -1020,7 +1084,71 @@ int main() {
         bsf_bindings.add(sm_policy_id, std::move(binding));
     };
 
+    // ADR-0883: AF influence on traffic routing.
+    pcf::influence::Service influence(
+        std::move(*influence_policies),
+        {.udr_base_url = udr_base_url,
+         .notification_uri = self_base_url + kInfluenceNotifyPath,
+         .resync = std::chrono::seconds(influence_resync_seconds)},
+        sm_policies,
+        app_bindings,
+        [&udr_client, &udr_oauth](sbi_core::http2::ClientRequest req) {
+            if (auto token = udr_oauth.get_bearer_token()) {
+                req.headers.emplace("authorization", "Bearer " + *token);
+            }
+            return udr_client.send(req);
+        },
+        [&sm_policy_notify_client, &sm_policies](const std::string& sm_policy_id,
+                                                 const json& update) {
+            return push_sm_policy_update(
+                sm_policy_notify_client, sm_policies, sm_policy_id, update);
+        });
+
     auto meter = sbi_core::get_meter("pcf");
+    auto analytics_counter = meter->CreateUInt64Counter(
+        "pcf_analytics_reports_total",
+        "Subscribers on a DNN that an analytics action newly applies to");
+
+    // ADR-0885: limits that follow from network analytics.
+    pcf::analytics::Service analytics(
+        std::move(*analytics_actions),
+        {.nwdaf_base_url = nwdaf_base_url,
+         .notification_uri = self_base_url + kAnalyticsNotifyPath,
+         .resync = std::chrono::seconds(analytics_resync_seconds),
+         .on_limit = [&analytics_counter] { analytics_counter->Add(1); }},
+        [&nwdaf_client, &nwdaf_oauth](sbi_core::http2::ClientRequest req) {
+            if (auto token = nwdaf_oauth.get_bearer_token()) {
+                req.headers.emplace("authorization", "Bearer " + *token);
+            }
+            return nwdaf_client.send(req);
+        },
+        [&sm_policies](const std::string& supi, const std::string& dnn) {
+            return sm_policies.ids_of(supi, dnn);
+        },
+        [&sm_policies, &spending_limit_tracking, &policy_counter_actions](
+            const std::string& sm_policy_id) -> std::optional<json> {
+            // Its own rules, or what a spending limit made of them (ADR-0833).
+            const auto control = sm_policies.get(sm_policy_id);
+            if (!control.has_value()) {
+                return std::nullopt;
+            }
+            const auto spending = spending_limit_tracking.get(sm_policy_id);
+            if (!spending.has_value()) {
+                return control->value("policy", json::object()).value("sessRules", json::object());
+            }
+            json decision{{"sessRules", spending->own_sess_rules}};
+            for (const auto& action :
+                 matching_policy_actions(policy_counter_actions, spending->last_status)) {
+                apply_policy_action(decision, action);
+            }
+            return decision.at("sessRules");
+        },
+        [&sm_policy_notify_client, &sm_policies](const std::string& sm_policy_id,
+                                                 const json& sess_rules) {
+            return push_sm_policy_update(
+                sm_policy_notify_client, sm_policies, sm_policy_id, {{"sessRules", sess_rules}});
+        });
+
     auto am_create_counter = meter->CreateUInt64Counter(
         "pcf_am_policy_create_total", "Total CreateIndividualAMPolicyAssociation calls");
     auto am_update_counter = meter->CreateUInt64Counter(
@@ -1243,6 +1371,8 @@ int main() {
          &policy_counter_actions,
          &spending_limit_subscribe_counter,
          &register_binding,
+         &influence,
+         &analytics,
          &dnn_decisions](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::SmPolicyContextData>(req, err);
@@ -1255,7 +1385,10 @@ int main() {
             sbi_gen::SmPolicyControl control{};
             control.context = *body;
             control.policy = decision;
-            const auto id = sm_policies.create(json(control));
+            json with_influence = control;
+            const auto id = influence.create_sm_policy(with_influence);
+            decision = with_influence.at("policy").get<sbi_gen::SmPolicyDecision>();
+            control.policy = decision;
             sm_create_counter->Add(1);
             register_binding(id, *body);
 
@@ -1326,6 +1459,9 @@ int main() {
             resp.headers.emplace("content-type", "application/json");
             resp.headers.emplace("location", std::string(kSmApiRoot) + "/sm-policies/" + id);
             json j = decision;
+            if (const auto rules = j.find("sessRules"); rules != j.end()) {
+                *rules = analytics.apply(body->supi, body->dnn, *rules);
+            }
             resp.body = j.dump();
             return resp;
         });
@@ -1348,7 +1484,8 @@ int main() {
     server.add_route(
         "POST",
         std::string(kSmApiRoot) + "/sm-policies/{smPolicyId}/update",
-        [&sm_policies, &sm_update_counter, &dnn_decisions](const sbi_core::http2::Request& req) {
+        [&sm_policies, &sm_update_counter, &dnn_decisions, &analytics](
+            const sbi_core::http2::Request& req) {
             // SmPolicyUpdateContextData is an opaque fallback in the generated DTOs
             // (an `allOf` shape tools/sbi-codegen doesn't model -- see
             // nfs/pcf/src/stores.hpp's header), parsed here as raw JSON rather than a
@@ -1380,6 +1517,9 @@ int main() {
             sm_policies.put(sm_policy_id, json(control));
             sm_update_counter->Add(1);
             json j = control.policy;
+            if (const auto rules = j.find("sessRules"); rules != j.end()) {
+                *rules = analytics.apply(control.context.supi, control.context.dnn, *rules);
+            }
             return sbi_core::http2::Response::json(200, j.dump());
         });
 
@@ -1428,6 +1568,8 @@ int main() {
                 sbi_core::http2::ClientRequest term;
                 term.method = "POST";
                 term.url = notif + "/terminate";
+                term.headers.emplace(sbi_core::headers::kCallback,
+                                     "Npcf_PolicyAuthorization_terminationRequest");
                 term.headers.emplace("content-type", "application/json");
                 term.body = json(info).dump();
                 const auto r = sm_policy_notify_client.send(term);
@@ -1472,6 +1614,7 @@ int main() {
          &sm_policy_notify_client,
          &sm_policies,
          &policy_counter_actions,
+         &analytics,
          &policy_update_push_counter](const sbi_core::http2::Request& req) {
             // Real spec: this callback's own security scheme is the subscriber's choice (TS29594
             // `security: [{}, oAuth2ClientCredentials: [nchf-spendinglimitcontrol]]`) -- no bearer
@@ -1531,6 +1674,11 @@ int main() {
                             sm_policy_id,
                             pushed ? "went back to" : "did not reach");
             }
+            if (const auto control = sm_policies.get(sm_policy_id); control.has_value()) {
+                const auto& context = control->at("context");
+                analytics.policy_changed(
+                    sm_policy_id, context.value("supi", ""), context.value("dnn", ""));
+            }
 
             sbi_core::http2::Response resp;
             resp.status = 204;
@@ -1567,12 +1715,62 @@ int main() {
         // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
         sbi_core::http2::RouteAuth::None);
 
+    // ADR-0883, TS 29.519 6.3.3: the UDR tells about new, changed and deleted influence data.
+    server.add_route(
+        "POST",
+        kInfluenceNotifyPath,
+        [&influence](const sbi_core::http2::Request& req) {
+            const auto body = json::parse(req.body, nullptr, false);
+            if (!body.is_array() || body.empty()) {
+                return sbi_core::http2::problem_response(400,
+                                                         "Bad Request",
+                                                         "body is not an array of "
+                                                         "TrafficInfluDataNotif",
+                                                         "INVALID_MSG_FORMAT");
+            }
+            if (!influence.on_notification(body)) {
+                spdlog::info("pcf: influence data for a subscription this PCF does not have");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
+
+    // ADR-0885, TS 29.520 4.2.2.4: the NWDAF reports analytics this PCF subscribed to.
+    server.add_route(
+        "POST",
+        kAnalyticsNotifyPath,
+        [&analytics](const sbi_core::http2::Request& req) {
+            const auto body = json::parse(req.body, nullptr, false);
+            bool known = false;
+            try {
+                if (body.is_discarded() || body.empty()) {
+                    throw std::runtime_error("no NnwdafEventsSubscriptionNotification");
+                }
+                known = analytics.on_notification(body);
+            } catch (const std::exception& e) {
+                return sbi_core::http2::problem_response(
+                    400, "Bad Request", e.what(), "INVALID_MSG_FORMAT");
+            }
+            if (!known) {
+                spdlog::info("pcf: analytics for a subscription this PCF does not have");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
+
     // --- Npcf_PolicyAuthorization (ADR-0080, gap-closure task #103) ---
 
     server.add_route(
         "POST",
         std::string(kPolicyAuthApiRoot) + "/app-sessions",
         [&app_sessions,
+         &influence,
          &policy_auth_create_counter,
          &sm_policies,
          &app_bindings,
@@ -1617,6 +1815,13 @@ int main() {
                     "PDU_SESSION_NOT_AVAILABLE"); // TS 29.514 table 5.7.3-1
             }
 
+            // ADR-0883, TS 29.514 table 5.7.3-1: a routing requirement the operator does not allow.
+            const auto* routing = influence.policy_of(*bound_sm_policy);
+            if (const auto why = pcf::influence::refusal(routing, asc)) {
+                return sbi_core::http2::problem_response(
+                    403, "Forbidden", *why, "REQUESTED_SERVICE_NOT_AUTHORIZED");
+            }
+
             sbi_gen::AppSessionContext ctx{};
             ctx.ascReqData = body->ascReqData;
             // No ServAuthInfo failure code set = the real "authorized" outcome -- see this file's
@@ -1629,8 +1834,13 @@ int main() {
 
             // ADR-0745 phase 2: the media components' PCC rules go to the PDU session's SMF
             // (TS 23.502 4.16.5.2), which starts the PDU session modification (4.3.3.2 step 1b).
-            apply_media_rules(
-                sm_policy_notify_client, sm_policies, app_bindings, *media_templates, id, asc);
+            apply_media_rules(sm_policy_notify_client,
+                              sm_policies,
+                              app_bindings,
+                              *media_templates,
+                              id,
+                              asc,
+                              routing);
 
             sbi_core::http2::Response resp;
             resp.status = 201;
@@ -1660,6 +1870,7 @@ int main() {
         "PATCH",
         std::string(kPolicyAuthApiRoot) + "/app-sessions/{appSessionId}",
         [&app_sessions,
+         &influence,
          &policy_auth_update_counter,
          &sm_policies,
          &app_bindings,
@@ -1702,6 +1913,15 @@ int main() {
                     (*ctx)["ascReqData"] = *upd;
                 }
             }
+            const auto sm_policy_id = app_bindings.sm_policy_of(id);
+            const auto* routing =
+                sm_policy_id.has_value() ? influence.policy_of(*sm_policy_id) : nullptr;
+            if (const auto why =
+                    pcf::influence::refusal(routing, ctx->value("ascReqData", json::object()));
+                why.has_value() && sm_policy_id.has_value()) {
+                return sbi_core::http2::problem_response(
+                    403, "Forbidden", *why, "REQUESTED_SERVICE_NOT_AUTHORIZED");
+            }
             app_sessions.put(id, *ctx);
             policy_auth_update_counter->Add(1);
             // ADR-0837: new, changed and removed media components change the call's QoS flows.
@@ -1711,7 +1931,8 @@ int main() {
                                   app_bindings,
                                   *media_templates,
                                   id,
-                                  ctx->at("ascReqData"));
+                                  ctx->at("ascReqData"),
+                                  routing);
             }
             return sbi_core::http2::Response::json(200, ctx->dump());
         });
@@ -2815,7 +3036,8 @@ int main() {
                      });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, pcf_instance_id, nrf_base_url, profile_ipv4);
+    std::jthread nrf_lifecycle(
+        run_nrf_lifecycle, pcf_instance_id, nrf_base_url, profile_ipv4, port);
 
     server.start();
     spdlog::info("pcf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

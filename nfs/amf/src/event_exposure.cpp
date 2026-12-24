@@ -1,6 +1,7 @@
 #include "event_exposure.hpp"
 
 #include "sbi_core/datetime.hpp"
+#include "sbi_core/sbi_headers.hpp"
 
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
@@ -128,7 +129,7 @@ build_notification(const sbi_gen::AmfEventSubscription& sub,
             rm.rmState.value = event.kind == UeEvent::Kind::Deregistered
                                    ? sbi_gen::RmState::DEREGISTERED
                                    : sbi_gen::RmState::REGISTERED;
-            rm.accessType.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
+            rm.accessType.value = sbi_name(event.access);
             report.rmInfoList = std::vector<sbi_gen::RmInfo>{rm};
         } else {
             report.location = event.location;
@@ -233,6 +234,7 @@ void EventExposureNotifier::deliver_from(AmfEventSubscriptionStore& store, const
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
         req.url = sub.eventNotifyUri;
+        req.headers.emplace(sbi_core::headers::kCallback, "Namf_EventExposure_Notify");
         req.headers.emplace("content-type", "application/json");
         req.body = nlohmann::json(*notification).dump();
         const auto resp = client_.send(req);

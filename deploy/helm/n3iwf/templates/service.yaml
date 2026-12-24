@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The NF's name: what every peer's config and the NF's certificate (DNS:n3iwf) use.
+  name: {{ .Values.service.name | default "n3iwf" }}
+  labels:
+    app.kubernetes.io/name: n3iwf
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: n3iwf
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: ike
+      port: 500
+      targetPort: ike
+      protocol: UDP
+    - name: ike-nat
+      port: 4500
+      targetPort: ike-nat
+      protocol: UDP
+    - name: gtpu
+      port: 2152
+      targetPort: gtpu
+      protocol: UDP
+    - name: metrics
+      port: 9550
+      targetPort: metrics
+      protocol: TCP

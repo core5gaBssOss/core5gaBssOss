@@ -16,6 +16,10 @@ inference. See the "Network-analytics agent" row below for the corrected, still-
 this does not mean every NWDAF-blocked item in this document is now unblocked, only that the
 blanket "no directory yet" premise no longer holds.
 
+**Update 2026-12-24 (ADR-0885).** The NWDAF computes the usage of each subscriber from the charging records, trains a model on
+it and judges large usage with it, and the PCF is a consumer inside the core that can act on it. It follows the rule at the
+end of this document: the model informs, the operator's table decides.
+
 ## What data this platform actually holds
 
 This is the constraint that decides everything else.
@@ -72,7 +76,7 @@ them.
 2. **ARPU / RPU-driven grant and offer selection** -- revenue per subscriber per period is
    computable *today* from `rating_decision.rated_amount` plus TMF678 line items. Enables
    revenue-aware grant sizing and offer eligibility.
-3. **Bill-shock / spend-anomaly detection** -- flag a subscriber whose spend rate departs sharply
+3. **Bill-shock / spend-anomaly detection** (for the volume, not the money: built 2026-12-24, ADR-0885) -- flag a subscriber whose spend rate departs sharply
    from their own history. Purely CDR + rating-decision data. High operator value, low data cost.
 4. **Charging-pattern fraud signals** -- implausible roaming transitions, SIM-box-like volume and
    `serving_plmn` patterns. `is_roaming` and `serving_plmn` are already on every CDR.
@@ -88,6 +92,9 @@ them.
    domain does not yet reach (delivery, dunning and payment are all unbuilt).
 
 ### Blocked on NWDAF
+
+**Update 2026-12-24:** 9, 10 and 11 are built in the NWDAF (ADR-0368, ADR-0369, ADR-0379), 10 with a model since ADR-0885. The
+rest of this paragraph is as first written; the NEF still answers 501 for the analytics.
 
 9. NF load prediction, 10. abnormal-behaviour detection, 11. slice SLA / service-experience
 prediction, 12. energy-efficiency analytics, 13. federated learning. All are NWDAF-resident, and

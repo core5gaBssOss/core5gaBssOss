@@ -1,4 +1,39 @@
 {
+ "*": {
+  "sbi_alternatives": {
+   "source": "libs/sbi-core/src/alternatives.cpp",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "api_root",
+      "alternatives"
+     ],
+     "properties": {
+      "api_root": {
+       "type": "string",
+       "pattern": "^https://[^/ ]+(/[^ ]*)?$"
+      },
+      "alternatives": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "pattern": "^https://[^/ ]+(/[^ ]*)?$"
+       }
+      },
+      "answer_timeout_ms": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 60000
+      }
+     }
+    }
+   }
+  }
+ },
  "chf": {
   "policy_counters": {
    "source": "nfs/chf/src/policy_counter.cpp",
@@ -94,6 +129,14 @@
       "title": "Remember a customer's products for (seconds)"
      }
     }
+   }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  },
@@ -283,6 +326,168 @@
       "pattern": "^\\d{2,3}$"
      }
     }
+   }
+  },
+  "traffic_influence_policies": {
+   "source": "nfs/pcf/src/influence.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Which data networks' traffic an application may move, to which locations, with what QoS and charging",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "dnn",
+      "dnais",
+      "qosData"
+     ],
+     "properties": {
+      "dnn": {
+       "type": "string",
+       "minLength": 1
+      },
+      "sNssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "dnais": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "title": "Locations (DNAI) where the traffic may leave"
+      },
+      "precedence": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 255
+      },
+      "qosData": {
+       "$yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/QosData",
+       "$without": [
+        "qosId"
+       ]
+      },
+      "chargingData": {
+       "$yaml": "TS29512_Npcf_SMPolicyControl.yaml#/components/schemas/ChargingData",
+       "$without": [
+        "chgId"
+       ]
+      }
+     }
+    }
+   }
+  },
+  "traffic_influence_resync_seconds": {
+   "source": "nfs/pcf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often the PCF asks the UDR for all influence data again"
+   }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  },
+  "analytics_actions": {
+   "source": "nfs/pcf/src/analytics.cpp",
+   "schema": {
+    "type": "array",
+    "title": "What the PCF does when the NWDAF reports abnormal behaviour of a subscriber (N23)",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "excepId",
+      "minLevel",
+      "minConfidence",
+      "dnns",
+      "holdSeconds"
+     ],
+     "properties": {
+      "excepId": {
+       "type": "string",
+       "enum": [
+        "UNEXPECTED_UE_LOCATION",
+        "UNEXPECTED_LONG_LIVE_FLOW",
+        "UNEXPECTED_LARGE_RATE_FLOW",
+        "UNEXPECTED_WAKEUP",
+        "SUSPICION_OF_DDOS_ATTACK",
+        "WRONG_DESTINATION_ADDRESS",
+        "TOO_FREQUENT_SERVICE_ACCESS",
+        "UNEXPECTED_RADIO_LINK_FAILURES",
+        "PING_PONG_ACROSS_CELLS"
+       ],
+       "title": "Kind of abnormal behaviour"
+      },
+      "minLevel": {
+       "type": "integer",
+       "minimum": 0,
+       "title": "From this level on (for large usage: how many times the expected amount)"
+      },
+      "minConfidence": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 100,
+       "title": "From this confidence of the analytics on (percent)"
+      },
+      "dnns": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       },
+       "title": "Data networks it holds for"
+      },
+      "holdSeconds": {
+       "type": "integer",
+       "minimum": 1,
+       "title": "How long it lasts after the last report"
+      },
+      "maxSessionAmbr": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "uplink",
+        "downlink"
+       ],
+       "properties": {
+        "uplink": {
+         "type": "string",
+         "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$"
+        },
+        "downlink": {
+         "type": "string",
+         "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$"
+        }
+       },
+       "title": "Highest speed of the session in that time (absent: only logged)"
+      }
+     }
+    }
+   }
+  },
+  "analytics_resync_seconds": {
+   "source": "nfs/pcf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often the PCF renews its subscription at the NWDAF"
+   }
+  },
+  "nwdaf_base_url": {
+   "source": "nfs/pcf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "NWDAF whose analytics the PCF uses (empty: none)"
    }
   }
  },
@@ -478,6 +683,14 @@
     "minLength": 1,
     "title": "Name of the kept state; must begin with \"smf\", and two running SMFs must not share one"
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "amf": {
@@ -620,6 +833,14 @@
     "type": "string",
     "title": "N1: data network for a session request that names none; empty: such a request is refused"
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "nsacf": {
@@ -656,6 +877,14 @@
      }
     }
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "ausf": {
@@ -683,6 +912,14 @@
       "pattern": "^\\d{2,3}$"
      }
     }
+   }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  },
@@ -843,6 +1080,14 @@
      }
     }
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "nef": {
@@ -855,6 +1100,14 @@
      "minLength": 1
     }
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "udm": {
@@ -865,6 +1118,14 @@
     "items": {
      "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
     }
+   }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  },
@@ -887,6 +1148,14 @@
      "type": "string",
      "minLength": 1
     }
+   }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  },
@@ -1464,6 +1733,14 @@
      }
     }
    }
+  },
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
   }
  },
  "nrf": {
@@ -1500,6 +1777,246 @@
     "type": "string",
     "minLength": 1,
     "title": "Name of the kept state; must begin with \"nrf\", and two running NRFs must not share one"
+   }
+  }
+ },
+ "scp": {
+  "relay_threads": {
+   "source": "nfs/scp/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 16,
+    "maximum": 1024,
+    "title": "Requests of other NFs under way at the same time, plus 8"
+   }
+  },
+  "fqdn": {
+   "source": "nfs/scp/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of this SCP in the Via and Server headers"
+   }
+  }
+ },
+ "adrf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "bsf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "dccf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "eir": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "gmlc": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "lmf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "mfaf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "nwdaf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  },
+  "usage_model": {
+   "source": "nfs/nwdaf/src/usage_pipeline.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "enabled",
+     "window_seconds",
+     "refresh_seconds",
+     "lookback_seconds",
+     "history_days",
+     "usage_reporting_mode",
+     "min_samples",
+     "retrain_seconds",
+     "training_max_rows",
+     "accuracy_tolerance",
+     "accuracy_threshold",
+     "min_inferences",
+     "monitored_series",
+     "abnormal_ratio",
+     "floor_octets",
+     "max_reported"
+    ],
+    "title": "From charging records to abnormal usage (N23, ADR-0885)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Judge large usage with a model of each subscriber's own usage"
+     },
+     "window_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Length of one window of usage"
+     },
+     "refresh_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "How often the usage is computed from the charging records"
+     },
+     "lookback_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "How far back it is computed again each time, for records that came late"
+     },
+     "history_days": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "How many days of usage are kept in view and trained on"
+     },
+     "usage_reporting_mode": {
+      "type": "string",
+      "enum": [
+       "cumulative",
+       "since_last_report"
+      ],
+      "title": "What the volume in a charging record means: the same as in the SMF"
+     },
+     "min_samples": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Windows needed before a model is trained"
+     },
+     "retrain_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Shortest time between two trainings"
+     },
+     "training_max_rows": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most windows to train on"
+     },
+     "accuracy_tolerance": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "title": "A prediction this near counts as right (levels; 2.4 is twice the amount)"
+     },
+     "accuracy_threshold": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Accuracy below which the model is not used (percent)",
+      "maximum": 100
+     },
+     "min_inferences": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Predictions needed before the measured accuracy counts"
+     },
+     "monitored_series": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Subscribers whose predictions are checked against what they used"
+     },
+     "abnormal_ratio": {
+      "type": "number",
+      "exclusiveMinimum": 1,
+      "title": "Abnormal: this many times the expected usage"
+     },
+     "floor_octets": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Expected usage below this counts as this (octets per window)"
+     },
+     "max_reported": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most subscribers in one report"
+     }
+    }
+   }
+  }
+ },
+ "tsctsf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "udr": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "udsf": {
+  "scp_base_url": {
+   "source": "libs/nf-config/include/nf_config/nf_config.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   }
  }

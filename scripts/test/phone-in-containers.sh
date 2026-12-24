@@ -15,12 +15,14 @@
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 build="$(cd "$1" && pwd)"
 ransim="$(cd "$2" && pwd)"
-for p in nr-gnb nr-ue nr-cli; do [ -x "$ransim/$p" ] || { echo "no $p in $ransim"; exit 2; }; done
+# radio=0: the caller brings its own access and phone; the second directory is its own too.
+[ "${radio:-1}" = 0 ] || for p in nr-gnb nr-ue nr-cli; do [ -x "$ransim/$p" ] || { echo "no $p in $ransim"; exit 2; }; done
 out="${3:-$(mktemp -d)}"
 mkdir -p "$out"
 # ipv6=1: the network, the core and the phone have IPv6 too; $core6 and $dn6 are their addresses.
+# indirect=1: the NFs send their requests through the SCP (ADR-0883).
 # keep_state=1: the NRF and the SMF keep their state in the Valkey, as the AMF does (ADR-0873).
-charging="${charging:-0}" bss="${bss:-0}" phone="${phone:-1}" keep_state="${keep_state:-0}" ipv6="${ipv6:-0}"
+charging="${charging:-0}" bss="${bss:-0}" phone="${phone:-1}" keep_state="${keep_state:-0}" ipv6="${ipv6:-0}" indirect="${indirect:-0}"
 out="$(cd "$out" && pwd)"
 home="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")" # paths compiled in
 id="phone-$$"
@@ -36,7 +38,8 @@ cleanup() {
     docker network rm "$id" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-fail() { echo "FAIL: $*"; echo "logs: $out"; exit 1; }
+# HOLD=60: after a failure the containers stay for that many seconds.
+fail() { echo "FAIL: $*"; echo "logs: $out"; sleep "${HOLD:-0}"; exit 1; }
 wait_for() { # seconds, file, pattern
     for _ in $(seq $(($1 * 5))); do grep -qE "$3" "$2" 2>/dev/null && return 0; sleep 0.2; done
     fail "no '$3' in $(basename "$2") after $1 s"
@@ -99,7 +102,7 @@ sed "s/\"ngap_bind_address\": *\"[^\"]*\"/\"ngap_bind_address\": \"$core\"/" "$h
 sed "s/\"advertised_ipv4\": *\"auto\"/\"advertised_ipv4\": \"$core\"/" "$home/config/upf.json" > "$out/upf.json"
 sed "s/\"pfcp_advertised_ipv4\": *\"auto\"/\"pfcp_advertised_ipv4\": \"$core\"/" "$home/config/smf.json" \
     > "$out/smf.json"
-cp "$home/config/pcf.json" "$out/pcf.json"
+cp "$home/config/pcf.json" "$home/config/nef.json" "$out/"
 python3 - "$home/config/chf.json" "$out/chf.json" "$bss" <<'EOF'
 import json, sys
 c = json.load(open(sys.argv[1]))
@@ -117,14 +120,18 @@ for _ in $(seq 100); do
     sleep 0.2
 done
 start_nf() { # name, directory
-    local state=""
+    local state="" scp=""
+    [ "$indirect" = 1 ] && scp=https://127.0.0.1:7791
     [ "$keep_state" = 1 ] && state="tcp://127.0.0.1:6379"
-    docker exec -d -e SMF_REDIS_URL="$state" -e NRF_REDIS_URL="$state" -e AMF_CONFIG_FILE=/out/amf.json -e UPF_CONFIG_FILE=/out/upf.json \
+    docker exec -d ${scp:+-e SBI_SCP_API_ROOT=$scp} -e NEF_CONFIG_FILE=/out/nef.json -e SMF_REDIS_URL="$state" -e NRF_REDIS_URL="$state" -e AMF_CONFIG_FILE=/out/amf.json -e UPF_CONFIG_FILE=/out/upf.json \
         -e SMF_CONFIG_FILE=/out/smf.json -e PCF_CONFIG_FILE=/out/pcf.json -e CHF_CONFIG_FILE=/out/chf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" "$id-core" \
         sh -c "exec '$build/${2:-nfs}/$1/$1' > /out/$1.log 2>&1"
 }
 if declare -F change_configs >/dev/null; then change_configs; fi # the caller may edit $out/*.json, gnb.yaml, ue.yaml
 start_nf nrf; wait_for 20 "$out/nrf.log" 'starting'
+if [ "$indirect" = 1 ]; then
+    indirect=0 start_nf scp; wait_for 20 "$out/scp.log" 'registered with NRF \(HTTP 20[01]\)'
+fi
 if [ "$charging" = 1 ]; then
     cdrs() { docker exec "$doris" mysql -h 127.0.0.1 -P 9030 -u root -N -B -e "$1"; }
     db() { docker exec "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 "$@"; }

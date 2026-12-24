@@ -67,6 +67,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -79,6 +80,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -244,6 +246,7 @@ void deliver_bsf_notification(sbi_core::http2::Client& notify_client,
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
         req.url = sub.notifUri;
+        req.headers.emplace(sbi_core::headers::kCallback, "Nbsf_Management_myNotification");
         req.headers.emplace("content-type", "application/json");
         req.body = json(notif).dump();
         if (auto resp = notify_client.send(req); !resp.has_value() || resp->status != 204) {
@@ -263,7 +266,8 @@ void deliver_bsf_notification(sbi_core::http2::Client& notify_client,
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& bsf_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       std::uint16_t port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/bsf/cert.pem",
         .key_path = CERTS_DIR "/bsf/key.pem",
@@ -296,6 +300,12 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here (the NRF grants a token only for a service in the list), with
+    // info.version of its YAML: an SCP finds this NF by it (ADR-0883).
+    for (const auto& [name, version, full] : {std::array{"nbsf-management", "v1", "1.5.0"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -859,7 +869,7 @@ int main() {
         });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, bsf_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, bsf_instance_id, nrf_base, profile_ipv4, port);
 
     server.start();
     spdlog::info("bsf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

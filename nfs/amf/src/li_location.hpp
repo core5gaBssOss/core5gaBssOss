@@ -14,7 +14,9 @@
 // caller then reports no location rather than a fabricated one), a disclosed narrowing.
 
 #include <optional>
+#include <string>
 
+#include "TS26510_CommonData_grp.hpp"
 #include "li_core/xiri.hpp"
 
 // The NGAP CHOICE, forward-declared so this header stays free of the NGAP generated headers (the
@@ -35,5 +37,13 @@ std::optional<li_core::xiri::UserLocation> parse_user_location(const UserLocatio
 // no location-bearing xIRI rather than one with a fabricated location.
 std::optional<li_core::xiri::UserLocation>
 user_location_from_ies(const ConcreteProtocolIE_Container* container);
+
+// ADR-0884: TS 29.571 N3gaLocation from the UserLocationInformationN3IWF (TS 38.413 9.3.1.16) of a
+// message: the UE's address and port as the N3IWF sees them, and the N3IWF's own ID. ADR-0886:
+// or from a UserLocationInformationTNGF, with the access point's identity: TS 38.413 leaves the
+// contents of the TNAP ID open; one of 6 octets is taken for the BSSID, another one is left out.
+// nullopt for a message from a gNB. The optional TAI extension is not read.
+std::optional<sbi_gen::UserLocation>
+n3ga_location_from_ies(const ConcreteProtocolIE_Container* container, const std::string& n3iwf_id);
 
 } // namespace amf

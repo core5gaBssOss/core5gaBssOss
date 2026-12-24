@@ -1,6 +1,7 @@
 // One background thread running queued jobs in order, with a bounded queue (REVIEW-5ae0ef1 SUS-02
-// class: no unbounded threads or queues). Used for the PCF's outbound V2X provisioning calls
-// (ADR-0551) so a slow UDM or AMF never holds an SBI server thread.
+// class: no unbounded threads or queues), for an NF's outbound calls that must not hold an SBI
+// server thread: the PCF's V2X provisioning (ADR-0551) and the UDR's and the PCF's work after a
+// change of traffic influence data (ADR-0883).
 #pragma once
 
 #include <condition_variable>
@@ -12,7 +13,7 @@
 #include <thread>
 #include <utility>
 
-namespace pcf {
+namespace sbi_core {
 
 class BoundedWorker {
 public:
@@ -58,4 +59,4 @@ private:
     std::jthread thread_; // last member: started after, and joined before, the others
 };
 
-} // namespace pcf
+} // namespace sbi_core

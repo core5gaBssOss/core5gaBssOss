@@ -1,9 +1,11 @@
 {
   "port": 7797,
-  "advertised_ipv4": "172.30.0.40",
+  "advertised_ipv4": "172.30.0.41",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9484",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
   "eac_activation_percent": 80,
   "slices": [
     {

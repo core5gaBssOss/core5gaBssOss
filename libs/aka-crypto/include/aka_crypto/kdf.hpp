@@ -110,10 +110,12 @@ using Abba = std::array<uint8_t, 2>;
 // carries that identity: a key can then never be used with another algorithm (ADR-0864). The two
 // are separate types, so they cannot be swapped either.
 struct NasEncKey : std::array<uint8_t, 16> {
-    uint8_t algorithm = 2; // TS 33.501 5.11.1.1: 0 = NEA0, 1 = 128-NEA1, 2 = 128-NEA2
+    uint8_t algorithm = 2;      // TS 33.501 5.11.1.1: 0 = NEA0, 1 = 128-NEA1, 2 = 128-NEA2
+    uint8_t nas_connection = 1; // TS 33.501 6.4.2.2: 1 = 3GPP access, 2 = non-3GPP access
 };
 struct NasIntKey : std::array<uint8_t, 16> {
-    uint8_t algorithm = 2; // TS 33.501 5.11.1.2: 1 = 128-NIA1, 2 = 128-NIA2
+    uint8_t algorithm = 2;      // TS 33.501 5.11.1.2: 1 = 128-NIA1, 2 = 128-NIA2
+    uint8_t nas_connection = 1; // as in NasEncKey
 };
 using ResStar = std::array<uint8_t, 16>;
 using HxresStar = std::array<uint8_t, 16>;
@@ -219,6 +221,7 @@ using NextHopKey = std::array<uint8_t, 32>;
 // TS 33.501 Annex A.9 Table A.9-1 access type distinguisher values (real citation, see this
 // file's own header comment). This project only ever derives the 3GPP-access variant.
 constexpr uint8_t kAccessType3gpp = 0x01;
+constexpr uint8_t kAccessTypeNon3gpp = 0x02;
 
 // TS 33.501 Annex A.9 (real citation). uplink_nas_count is the real, persistent per-UE value
 // (UeSecurityContext::uplink_count in nfs/amf's own store) at the moment this KgNB is derived --

@@ -6,6 +6,14 @@
 
 namespace pcf {
 
+namespace {
+std::string supi_of(const nlohmann::json& sm_policy_control) {
+    const auto context = sm_policy_control.find("context");
+    return context == sm_policy_control.end() ? std::string{}
+                                              : context->value("supi", std::string{});
+}
+} // namespace
+
 std::string AmPolicyStore::create(nlohmann::json policy_association) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "polasso-" + std::to_string(next_id_++);
@@ -40,6 +48,7 @@ bool AmPolicyStore::remove(const std::string& pol_asso_id) {
 std::string SmPolicyStore::create(nlohmann::json sm_policy_control) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "smpolicy-" + std::to_string(next_id_++);
+    ids_by_supi_[supi_of(sm_policy_control)].insert(id);
     policies_.emplace(id, std::move(sm_policy_control));
     return id;
 }
@@ -83,13 +92,34 @@ std::optional<std::string> SmPolicyStore::find_binding(const std::string& ue_ip,
 
 void AppSessionBindings::bind(const std::string& app_session_id, const std::string& sm_policy_id) {
     std::lock_guard<std::mutex> lock(mutex_);
+    forget(app_session_id);
     sm_policy_of_[app_session_id] = sm_policy_id;
+    apps_of_[sm_policy_id].insert(app_session_id);
+}
+
+void AppSessionBindings::forget(const std::string& app_session_id) {
+    if (const auto it = sm_policy_of_.find(app_session_id); it != sm_policy_of_.end()) {
+        if (const auto apps = apps_of_.find(it->second); apps != apps_of_.end()) {
+            apps->second.erase(app_session_id);
+            if (apps->second.empty()) {
+                apps_of_.erase(apps);
+            }
+        }
+        sm_policy_of_.erase(it);
+    }
+    rules_of_.erase(app_session_id);
 }
 
 void AppSessionBindings::unbind_app(const std::string& app_session_id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    sm_policy_of_.erase(app_session_id);
-    rules_of_.erase(app_session_id);
+    forget(app_session_id);
+}
+
+void AppSessionBindings::restore_rules(const std::string& app_session_id, nlohmann::json before) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (sm_policy_of_.contains(app_session_id)) {
+        rules_of_[app_session_id] = std::move(before);
+    }
 }
 
 std::optional<std::string> AppSessionBindings::sm_policy_of(const std::string& app_session_id) {
@@ -106,34 +136,54 @@ std::optional<AppSessionBindings::RuleUpdate> AppSessionBindings::change_rules(
         return std::nullopt;
     }
     auto used = media_policy::precedences(policy_rules);
-    for (const auto& [other, rules] : rules_of_) {
-        const auto it = sm_policy_of_.find(other);
-        if (other != app_session_id && it != sm_policy_of_.end() && it->second == bound->second) {
-            used.merge(media_policy::precedences(rules));
+    if (const auto apps = apps_of_.find(bound->second); apps != apps_of_.end()) {
+        for (const auto& other : apps->second) {
+            if (const auto rules = rules_of_.find(other);
+                other != app_session_id && rules != rules_of_.end()) {
+                used.merge(media_policy::precedences(rules->second));
+            }
         }
     }
     const auto installed = rules_of_.find(app_session_id);
-    auto change = media_policy::change_rules(installed == rules_of_.end() ? nlohmann::json::object()
-                                                                          : installed->second,
-                                             std::move(wanted),
-                                             std::move(used));
+    auto before = installed == rules_of_.end() ? nlohmann::json::object() : installed->second;
+    auto change = media_policy::change_rules(before, std::move(wanted), std::move(used));
     rules_of_[app_session_id] = std::move(change.installed);
     if (change.update.empty()) {
         return std::nullopt;
     }
-    return RuleUpdate{bound->second, std::move(change.update)};
+    return RuleUpdate{bound->second, std::move(change.update), std::move(before)};
 }
 
 std::vector<std::string> AppSessionBindings::unbind_sm_policy(const std::string& sm_policy_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> out;
-    for (auto it = sm_policy_of_.begin(); it != sm_policy_of_.end();) {
-        if (it->second == sm_policy_id) {
-            out.push_back(it->first);
-            rules_of_.erase(it->first);
-            it = sm_policy_of_.erase(it);
-        } else {
-            ++it;
+    if (const auto apps = apps_of_.find(sm_policy_id); apps != apps_of_.end()) {
+        out.assign(apps->second.begin(), apps->second.end());
+    }
+    for (const auto& app : out) {
+        forget(app);
+    }
+    return out;
+}
+
+std::vector<std::string> SmPolicyStore::ids() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::string> out;
+    out.reserve(policies_.size());
+    for (const auto& [id, policy] : policies_) {
+        out.push_back(id);
+    }
+    return out;
+}
+
+std::vector<std::string> SmPolicyStore::ids_of(const std::string& supi, const std::string& dnn) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::string> out;
+    if (const auto ids = ids_by_supi_.find(supi); ids != ids_by_supi_.end()) {
+        for (const auto& id : ids->second) {
+            if (policies_.at(id).at("context").value("dnn", std::string{}) == dnn) {
+                out.push_back(id);
+            }
         }
     }
     return out;
@@ -151,7 +201,18 @@ bool SmPolicyStore::put(const std::string& sm_policy_id, nlohmann::json sm_polic
 
 bool SmPolicyStore::remove(const std::string& sm_policy_id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return policies_.erase(sm_policy_id) > 0;
+    const auto it = policies_.find(sm_policy_id);
+    if (it == policies_.end()) {
+        return false;
+    }
+    if (const auto ids = ids_by_supi_.find(supi_of(it->second)); ids != ids_by_supi_.end()) {
+        ids->second.erase(sm_policy_id);
+        if (ids->second.empty()) {
+            ids_by_supi_.erase(ids);
+        }
+    }
+    policies_.erase(it);
+    return true;
 }
 
 void SpendingLimitTrackingStore::put(const std::string& sm_policy_id, Entry entry) {

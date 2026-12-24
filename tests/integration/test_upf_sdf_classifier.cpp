@@ -2,6 +2,9 @@
 // session's default PDR. TS 29.244 V19.6.0 5.2.1 (highest precedence matching PDR), 8.2.3 (CHID),
 // 8.2.5 (SDF Filter), 7.5.2.2/7.5.2.4/7.5.2.5 (Create PDR/URR/QER). Pure logic, no ports.
 
+#include <chrono>
+#include <future>
+#include <thread>
 #include <vector>
 
 #include "sdf_classifier.hpp"
@@ -361,6 +364,40 @@ TEST(UpfSdf, TheRemoveIesOfAModificationTakeOneFlowAway) {
     EXPECT_EQ(removed.errors.size(), 3U);
     EXPECT_TRUE(removed.other_qer);
     EXPECT_TRUE(removed.usage.empty());
+}
+
+// ADR-0883: matched and sent, not counted yet, when the flow is removed.
+TEST(UpfSdf, APacketUnderWayIsInTheFinalReportOfItsFlow) {
+    upf::sdf::Classifier c;
+    voice_session(c);
+    std::vector<std::uint8_t> request;
+    const auto put_remove = [&request](IeType type, IeType id_type, std::vector<std::uint8_t> id) {
+        std::vector<std::uint8_t> inner;
+        put(inner, id_type, id);
+        put(request, type, inner);
+    };
+    put_remove(IeType::RemovePdr, IeType::PdrId, pfcp_core::encode_pdr_id(10));
+    put_remove(IeType::RemoveUrr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    const auto ies = *pfcp_core::decode_ies(request);
+
+    std::future<upf::sdf::RemovedFlowRules> removed;
+    {
+        const auto packet = c.packets().begin(upf::PacketsUnderWay::Path::Downlink);
+        removed = std::async(std::launch::async,
+                             [&] { return upf::sdf::remove_flow_rules(ies, kTeid, c); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        c.count(kTeid, 10, false, 1028, false);
+    }
+    const auto result = removed.get();
+    ASSERT_EQ(result.usage.size(), 1U);
+    EXPECT_EQ(result.usage.front().second.downlink, 1028U);
+}
+
+TEST(UpfSdf, APathThatHangsDoesNotStopN4) {
+    upf::PacketsUnderWay packets;
+    EXPECT_TRUE(packets.wait()) << "nothing under way";
+    const auto packet = packets.begin(upf::PacketsUnderWay::Path::Uplink);
+    EXPECT_FALSE(packets.wait(std::chrono::milliseconds(5)));
 }
 
 // ---- ADR-0806: an SDF URR that measures duration (the per-minute voice rating group) ----

@@ -31,6 +31,7 @@ The SMSF asks again after a 503 already, with the same key (ADR-0862), and ends 
 - The SMF sends no idempotency key. A repeated Update carries the same `invocationSequenceNumber`, and its usage is counted
   once (ADR-0804), but the CHF reserves for a further grant again. That stays in the same session and is given back at its end.
   A Create without an answer is not repeated by the SMF, and what the CHF held for it is not given back by the SMF.
+  Update 2026-12-24: the SMF sends a key now, also when it asks a second CHF (ADR-0888).
 - When Valkey cannot take the answer, it is not kept, and a repeat after the claim has run out is done again.
 - Answers that a CHF of before kept are not read: a repeat across the upgrade is done again. Update the CHF with no SMS open.
 

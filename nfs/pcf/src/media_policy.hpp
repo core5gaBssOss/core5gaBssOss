@@ -22,6 +22,8 @@
 #include <string>
 #include <tl/expected.hpp>
 
+#include "influence.hpp"
+
 namespace pcf::media_policy {
 
 struct Template {
@@ -39,12 +41,15 @@ tl::expected<Templates, std::string> parse(const nlohmann::json& config);
 // `asc_req_data` whose medType has a template; an empty object when none has. An error when a
 // matching component carries no flow description (an SDF needs one). A component or sub-component
 // whose fStatus is REMOVED (TS 29.514 FlowStatus) gives no rule.
+// ADR-0883: a component with a routing requirement (afRoutReq) gets a rule with the locations that
+// `routing` allows, and with the QoS and charging of `routing` when its medType has no template.
 tl::expected<nlohmann::json, std::string> decision_for(const Templates& templates,
                                                        const std::string& app_session_id,
-                                                       const nlohmann::json& asc_req_data);
+                                                       const nlohmann::json& asc_req_data,
+                                                       const influence::Policy* routing = nullptr);
 
 // ADR-0837: what an AF session's rules become when the AF changes or deletes it. `installed` and
-// `wanted` are {pccRules, qosDecs, chgDecs} fragments (either may be empty).
+// `wanted` are {pccRules, qosDecs, chgDecs, traffContDecs} fragments (either may be empty).
 struct Change {
     nlohmann::json update;    // the SmPolicyDecision to send: new and changed entries, and null for
                               // each one that goes (TS 29.512 4.2.6.1); an empty object for none

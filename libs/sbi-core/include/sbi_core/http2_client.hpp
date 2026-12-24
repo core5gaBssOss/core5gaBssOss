@@ -61,6 +61,8 @@ struct ClientRequest {
     // TLS exporters (label, octets; empty context) to run on the connection this request used,
     // results in ClientResponse::tls_exports (ADR-0493, the SEPP's N32-f master key).
     std::vector<std::pair<std::string, std::size_t>> tls_exports;
+    // Shorter than the Client's own limit for the whole request (ADR-0888). Unset: that one.
+    std::optional<std::chrono::milliseconds> timeout;
 };
 
 struct ClientResponse {
@@ -96,6 +98,10 @@ public:
     // it was relaying, TS 29.500 table 5.2.7.1-1).
     void set_timeouts(std::chrono::milliseconds connect, std::chrono::milliseconds total);
 
+    // ADR-0883: does `error` of send() say that the peer never got the request (no address, no
+    // connection)? Then it may be sent to another one.
+    static bool never_sent(const std::string& error);
+
     [[nodiscard]] const TlsConfig& tls() const { return tls_; }
 
 private:
@@ -123,6 +129,10 @@ private:
     void checkin(void* handle, std::uint64_t generation);
     tl::expected<ClientResponse, std::string> transfer(const ClientRequest& request,
                                                        const std::optional<std::string>& bearer);
+    tl::expected<ClientResponse, std::string> route(const ClientRequest& request,
+                                                    const std::optional<std::string>& bearer);
+    tl::expected<ClientResponse, std::string>
+    transfer_direct(const ClientRequest& request, const std::optional<std::string>& bearer);
 
     TlsConfig tls_;
     TlsFiles files_;

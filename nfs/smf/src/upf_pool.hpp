@@ -40,6 +40,7 @@ public:
     struct Upf {
         std::string id;
         std::string ipv4;
+        bool traffic_endpoints = false; // PDIU of its UP Function Features (ADR-0883)
     };
 
     // The NRF's current list. One that is not on it gets no new sessions; its association stays.
@@ -47,7 +48,9 @@ public:
 
     std::vector<Upf> without_association();
     std::vector<Upf> with_association();
-    void associated(const std::string& ipv4, std::optional<std::time_t> recovery);
+    void associated(const std::string& ipv4,
+                    std::optional<std::time_t> recovery,
+                    bool traffic_endpoints = false);
     void lost(const std::string& ipv4);
     // ADR-0873: a UPF with sessions of this SMF's earlier run. It is in the pool until the SMF
     // knows whether it still has them, also when the NRF does not name it.
@@ -65,6 +68,13 @@ public:
                               const std::vector<std::string>& not_these = {},
                               const std::string& dnai = "");
 
+    // ADR-0883: whether the UPF at this address is a way to this DNAI for the session.
+    bool reaches(const std::string& ipv4,
+                 const nlohmann::json& snssai,
+                 const std::string& dnn,
+                 const nlohmann::json& tai,
+                 const std::string& dnai);
+
 private:
     struct Entry {
         UpfProfile profile;
@@ -73,6 +83,7 @@ private:
         bool restored = false;
         std::optional<std::time_t> recovery;
         std::uint64_t chosen = 0;
+        bool traffic_endpoints = false;
     };
 
     std::mutex mutex_;

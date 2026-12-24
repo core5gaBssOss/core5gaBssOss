@@ -1,0 +1,11 @@
+apiVersion: v2
+name: n3iwf
+description: >
+  N3IWF -- phones on untrusted networks (TS 23.501 6.2.9, TS 24.502, ADR-0887).
+  Lab-grade Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml (ADR-0513). The IPsec
+  is the node kernel's, in the pod's own network namespace. Phones have to reach the Service from
+  outside the cluster on UDP 500 and 4500: set service.type for that. State is held in memory. Not
+  tried in a cluster.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,9 +1,11 @@
 {
   "port": 7830,
-  "advertised_ipv4": "172.30.0.68",
+  "advertised_ipv4": "172.30.0.70",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9530",
   "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
   "nrf_heartbeat_seconds": 30,
   "redis_url": "tcp://valkey:6379",
   "redis_pool_size": 16,

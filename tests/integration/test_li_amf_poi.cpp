@@ -214,7 +214,8 @@ TEST(LiAmfPoi, ProvisionsOverX1AndEmitsRegistrationXiriForATarget) {
     EXPECT_EQ(mdf2.size(), 0u);
 
     // 4. The target's registration emits one AMFRegistration xIRI to the MDF2.
-    poi.report_registration(std::string("imsi-") + kTargetImsi, sample_guti());
+    poi.report_registration(
+        std::string("imsi-") + kTargetImsi, sample_guti(), amf::Access::NonThreeGpp);
     ASSERT_TRUE(mdf2.wait_for(1, 5s)) << "no xIRI reached the MDF2";
 
     const auto received = mdf2.take();
@@ -233,6 +234,7 @@ TEST(LiAmfPoi, ProvisionsOverX1AndEmitsRegistrationXiriForATarget) {
     const auto& reg = std::get<li_core::xiri::AmfRegistration>(decoded->event);
     ASSERT_TRUE(std::holds_alternative<li_core::xiri::Imsi>(reg.supi));
     EXPECT_EQ(std::get<li_core::xiri::Imsi>(reg.supi).digits, kTargetImsi);
+    EXPECT_EQ(reg.registration_result, li_core::xiri::AmfRegistrationResult::NonThreeGppAccess);
     EXPECT_EQ(reg.guti.mcc, "999");
     EXPECT_EQ(reg.guti.mnc, "70");
     EXPECT_EQ(reg.guti.amf_region_id, 1);

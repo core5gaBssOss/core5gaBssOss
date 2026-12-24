@@ -8,6 +8,7 @@
 #   nrf-jwt-private.pem (nrf only) signs them            -> nrf-jwt/private.pem
 #   valkey.password     (Valkey NFs) its ACL password    -> <nf>/valkey.password  (ADR-0514)
 #   kakma.kek           (aanf only) seals KAKMA at rest  -> aanf/kakma.kek        (ADR-0514)
+#   radius-secret       (tngf only) for the access points -> tngf/radius-secret       (ADR-0887)
 #   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
 #   capif-ca.crt / capif-ca.key -> capif-ca/ca.{crt,key} (the CA that signs API invoker and API
 #   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem
@@ -58,6 +59,10 @@ data:
   key.pem: $(b64 "${CERTS_DIR}/${nf}/key.pem")
   nrf-jwt-public.pem: $(b64 "${CERTS_DIR}/nrf-jwt/public.pem")
 EOF
+    if [ "${nf}" = "tngf" ]; then # ADR-0887: shared with the access points
+        need "${CERTS_DIR}/tngf/radius-secret"
+        echo "  radius-secret: $(b64 "${CERTS_DIR}/tngf/radius-secret")"
+    fi
     if [ "${nf}" = "nrf" ]; then
         echo "  nrf-jwt-private.pem: $(b64 "${CERTS_DIR}/nrf-jwt/private.pem")"
     fi
