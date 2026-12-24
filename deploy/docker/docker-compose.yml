@@ -22,7 +22,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf tsctsf oam-pm capif hss scscf icscf pcscf imsgwf smsc"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf tsctsf oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf"
 
   nrf:
     build:
@@ -508,6 +508,56 @@ services:
       - "6070:6070/udp"   # SIP (ISC)
       - "6070:6070/tcp"
       - "9504:9504"   # Prometheus /metrics
+
+  # ADR-0887: the N3IWF, for phones on a network that the operator does not trust (TS 24.502).
+  # The IPsec is the kernel's, in the container's own network namespace. IKE (UDP 500, 4500) is not
+  # published: a host with an IKE service of its own has the ports in use. Phones reach the gateway
+  # in the compose network; publish them where they come from outside.
+  n3iwf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/n3iwf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      amf:
+        condition: service_started
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun
+    volumes:
+      - certs_data:/build/certs
+      # ADR-0453 (mandatory, DoD item 7): config/n3iwf.json is not in the image.
+      - ../../config:/build/config:ro
+    ports:
+      - "9550:9550"   # Prometheus /metrics
+
+  # ADR-0887: the TNGF, for phones on Wi-Fi that the operator trusts (TS 24.502 7.3A).
+  # The IPsec is the kernel's, in the container's own network namespace. IKE (UDP 500, 4500) is not
+  # published: a host with an IKE service of its own has the ports in use. Phones reach the gateway
+  # in the compose network; publish them where they come from outside.
+  tngf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/tngf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      amf:
+        condition: service_started
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun
+    volumes:
+      - certs_data:/build/certs
+      # ADR-0453 (mandatory, DoD item 7): config/tngf.json is not in the image.
+      - ../../config:/build/config:ro
+    ports:
+      - "9551:9551"   # Prometheus /metrics
 
   # ADR-0825: the I-CSCF, entry of the home IMS for registrations and calls (TS 24.229 5.3).
   icscf:

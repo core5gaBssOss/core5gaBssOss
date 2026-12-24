@@ -45,6 +45,7 @@ INFRA = {
 }
 # Host-only keys whose value is a bare address, not a URL.
 HOST_KEYS = {
+    'amf_hosts': 'amf',  # ADR-0887
     'doris_host': 'doris', 'feature_store_host': 'doris', 'host': 'doris',
     'mdf2_host': 'li-mdf', 'mdf3_host': 'li-mdf3', 'chf_diameter_host': 'chf',
 }

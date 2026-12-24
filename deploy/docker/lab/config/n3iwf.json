@@ -1,0 +1,65 @@
+{
+  "metrics_bind_address": "0.0.0.0:9550",
+  "n3iwf_id": 1,
+  "node_name": "n3iwf-1",
+  "mcc": "999",
+  "mnc": "70",
+  "amf_hosts": [
+    "amf"
+  ],
+  "amf_port": 38412,
+  "amf_reconnect_seconds": 5,
+  "supported_areas": [
+    {
+      "tac": "000001",
+      "slices": [
+        {
+          "sst": 1
+        }
+      ]
+    }
+  ],
+  "ike_address": "auto",
+  "ike_identity": "auto",
+  "ike_algorithms": {
+    "encryption": [
+      "aes128-gcm",
+      "aes256-gcm"
+    ],
+    "integrity": [
+      "sha256"
+    ],
+    "prf": [
+      "sha256",
+      "sha384"
+    ],
+    "groups": [
+      "ecp256",
+      "ecp384"
+    ]
+  },
+  "esp_algorithms": {
+    "encryption": [
+      "aes128-gcm",
+      "aes256-gcm"
+    ],
+    "integrity": [
+      "sha256"
+    ]
+  },
+  "narrow_traffic_selectors": false,
+  "gre_protocol_type": false,
+  "certificate_path": "certs/n3iwf/cert.pem",
+  "private_key_path": "certs/n3iwf/key.pem",
+  "inner_network": "10.200.0.0/18",
+  "inner_interface": "n3iwf0",
+  "nas_tcp_port": 20000,
+  "n3_address": "auto",
+  "receive_buffer_kilobytes": 4096,
+  "max_phones": 10000,
+  "cookie_threshold": 100,
+  "retransmit_ms": 1000,
+  "retransmissions": 5,
+  "establishment_seconds": 30,
+  "liveness_seconds": 60
+}

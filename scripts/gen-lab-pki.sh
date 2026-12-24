@@ -88,6 +88,11 @@ lacks_extra_sans() {
 for nf in "${NF_NAMES[@]}"; do
     nf_dir="${CERTS_DIR}/${nf}"
     mkdir -p "${nf_dir}"
+    if [ "${nf}" = "tngf" ] && [ ! -s "${nf_dir}/radius-secret" ]; then
+        # ADR-0887: what the TNGF and the Wi-Fi access points share (RFC 2865 3).
+        (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")
+        echo "  generated ${nf_dir}/radius-secret"
+    fi
 
     if [ -f "${nf_dir}/key.pem" ] && lacks_extra_sans "${nf}"; then
         echo "== ${nf}: cert lacks a name in extra_sans, regenerating =="

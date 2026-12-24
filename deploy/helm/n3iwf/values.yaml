@@ -1,0 +1,28 @@
+image:
+  repository: 5gc-n3iwf
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+
+# For the kernel's IPsec, the interface with the inner addresses and the GRE sockets.
+securityContext:
+  capabilities:
+    add: [NET_ADMIN, NET_RAW]
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Overrides merged over the generated files/n3iwf.json (tools/lab/gen_helm_config.py), e.g.
+#   configOverrides: {amf_hosts: ["amf.5gc.svc.cluster.local"]}
+configOverrides: {}
+
+certs:
+  # Secret holding ca.crt, cert.pem, key.pem; default "n3iwf-certs".
+  secretName: ""
