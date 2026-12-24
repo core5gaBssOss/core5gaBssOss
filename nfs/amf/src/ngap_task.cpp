@@ -22,9 +22,11 @@
 #include <map>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29509_Nausf_UEAuthentication.hpp"
+#include "access.hpp"
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "amf_ue_id_index_store.hpp"
@@ -35,6 +37,7 @@
 #include "li_location.hpp"
 #include "li_poi.hpp"
 #include "nas_codec.hpp"
+#include "nas_keys.hpp"
 #include "ngap_core/ngap_codec.hpp"
 #include "ngap_core/sctp_socket.hpp"
 #include "ngap_handover.hpp"
@@ -67,6 +70,7 @@ extern "C" {
 #include <GTPTunnel.h>
 #include <GUAMI.h>
 #include <GlobalGNB-ID.h>
+#include <GlobalN3IWF-ID.h>
 #include <GlobalRANNodeID.h>
 #include <HandoverCommand.h>
 #include <HandoverFailure.h>
@@ -80,6 +84,7 @@ extern "C" {
 #include <HandoverType.h>
 #include <InitialUEMessage.h>
 #include <InitiatingMessage.h>
+#include <N3IWF-ID.h>
 #include <NAS-PDU.h>
 #include <NGAP-PDU.h>
 #include <NGSetupRequest.h>
@@ -255,13 +260,15 @@ void deliver_paged_transfer(NgapUeRegistry& ue_ngap_registry,
 // UserLocationInformation, if any (only an NR location is reported).
 void notify_ue_event(UeEvent::Kind kind,
                      const std::string& supi,
-                     const std::optional<li_core::xiri::UserLocation>& uli) {
+                     const std::optional<li_core::xiri::UserLocation>& uli,
+                     amf::Access access) {
     if (g_event_notifier == nullptr || supi.empty()) {
         return;
     }
     UeEvent event;
     event.kind = kind;
     event.supi = supi;
+    event.access = access;
     event.at = std::chrono::system_clock::now();
     if (uli.has_value()) {
         event.location = to_sbi_user_location(*uli);
@@ -356,6 +363,12 @@ private:
 struct UeAuthState {
     std::shared_ptr<UeQueue> queue; // ADR-0877
     std::string supi;
+    // ADR-0884: of the association the UE is on. Set before each message is handled.
+    amf::Access access = amf::Access::ThreeGpp;
+    std::string n3iwf_id;
+    // The NAS answer that goes out once the N3IWF has the UE's context: until then the UE has no
+    // IPsec SA to get it on (TS 33.501 7.2.1 steps 12 to 17).
+    std::vector<std::uint8_t> nas_after_context_setup;
     // Full path AUSF returned in UEAuthenticationCtx._links["5g-aka"]["href"] (already includes
     // the auth context id) -- not reconstructed from parts, since AUSF owns that ID's format.
     std::string confirmation_path;
@@ -601,55 +614,68 @@ NGAP_PDU_t wrap_successful_outcome_ng_setup(NGSetupResponse_t response) {
     return pdu;
 }
 
-// Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0095): real GlobalRANNodeID
-// extraction (TS 38.413 §9.3.1.6, id-GlobalRANNodeID=27) -- the real gNB identity
-// GnbAssociationRegistry needs to route a later HandoverRequest onto THIS gNB's own live
-// association during a real N2 handover. This lab's own real, disclosed scope: only the
-// `globalGNB-ID` CHOICE arm (this project's only real RAN node type, gNB via UERANSIM) is
-// supported -- `globalNgENB-ID`/`globalN3IWF-ID`/the TNGF/TWIF/W-AGF extension IEs are real ASN.1
-// CHOICE alternatives this project has no access network for, and are rejected (nullopt), not
-// silently misparsed as a gNB. Returns the real PER-encoded GlobalGNB-ID bytes (PLMNIdentity +
-// GNB-ID bit string) as a stable, spec-derived identity key -- not an invented label.
-std::optional<std::vector<std::uint8_t>> extract_global_gnb_id(const InitiatingMessage_t& msg) {
+// Who set up this association: GlobalRANNodeID (TS 38.413 9.3.1.6, id-GlobalRANNodeID=27).
+struct RanNode {
+    amf::Access access = amf::Access::ThreeGpp;
+    // The PER-encoded GlobalGNB-ID (PLMN and gNB ID): the key under which a handover finds this
+    // gNB's association (ADR-0095). An N3IWF has none: nobody is paged or handed over there.
+    std::optional<std::vector<std::uint8_t>> gnb_id;
+    std::string n3iwf_id; // ADR-0884: the 16 bits of 9.3.1.57 as TS 29.571 n3IwfId writes them
+};
+
+// nullopt for a node that is neither a gNB nor an N3IWF: an ng-eNB, or a TNGF, TWIF or W-AGF (the
+// extensions of the CHOICE).
+std::optional<RanNode> ran_node_of(const InitiatingMessage_t& msg) {
     const auto& container = msg.value.choice.NGSetupRequest.protocolIEs;
     const auto* id_ie = ::ngap::find_ie(container, 27 /* id-GlobalRANNodeID */);
     if (id_ie == nullptr) {
         spdlog::warn("amf-ngap: NGSetupRequest missing mandatory GlobalRANNodeID IE");
         return std::nullopt;
     }
-    auto* global_id =
-        static_cast<GlobalRANNodeID_t*>(::ngap::decode_ie_value(&asn_DEF_GlobalRANNodeID, *id_ie));
-    if (global_id == nullptr) {
+    const std::shared_ptr<GlobalRANNodeID_t> id(
+        static_cast<GlobalRANNodeID_t*>(::ngap::decode_ie_value(&asn_DEF_GlobalRANNodeID, *id_ie)),
+        [](GlobalRANNodeID_t* p) {
+            if (p != nullptr) {
+                ASN_STRUCT_FREE(asn_DEF_GlobalRANNodeID, p);
+            }
+        });
+    if (id == nullptr) {
         spdlog::warn("amf-ngap: NGSetupRequest's GlobalRANNodeID failed to PER-decode");
         return std::nullopt;
     }
-    if (global_id->present != GlobalRANNodeID_PR_globalGNB_ID) {
-        spdlog::warn("amf-ngap: NGSetupRequest's GlobalRANNodeID is not a real globalGNB-ID "
-                     "(present={}) -- this lab has no other real RAN node type, rejecting",
-                     static_cast<int>(global_id->present));
-        ASN_STRUCT_FREE(asn_DEF_GlobalRANNodeID, global_id);
-        return std::nullopt;
+    RanNode node;
+    if (id->present == GlobalRANNodeID_PR_globalGNB_ID) {
+        node.gnb_id = ::ngap::encode_value(&asn_DEF_GlobalGNB_ID, id->choice.globalGNB_ID);
+        if (node.gnb_id->empty()) {
+            spdlog::warn("amf-ngap: failed to re-encode GlobalGNB-ID as a registry key");
+            return std::nullopt;
+        }
+        return node;
     }
-    const auto gnb_id_bytes =
-        ::ngap::encode_value(&asn_DEF_GlobalGNB_ID, global_id->choice.globalGNB_ID);
-    ASN_STRUCT_FREE(asn_DEF_GlobalRANNodeID, global_id);
-    if (gnb_id_bytes.empty()) {
-        spdlog::warn("amf-ngap: failed to re-encode GlobalGNB-ID as a registry key");
-        return std::nullopt;
+    if (id->present == GlobalRANNodeID_PR_globalN3IWF_ID &&
+        id->choice.globalN3IWF_ID->n3IWF_ID != nullptr &&
+        id->choice.globalN3IWF_ID->n3IWF_ID->present == N3IWF_ID_PR_n3IWF_ID) {
+        node.access = amf::Access::NonThreeGpp;
+        const auto& bits = id->choice.globalN3IWF_ID->n3IWF_ID->choice.n3IWF_ID;
+        for (std::size_t i = 0; i < bits.size; ++i) {
+            node.n3iwf_id += fmt::format("{:02x}", bits.buf[i]);
+        }
+        spdlog::info("amf-ngap: N3IWF {}: untrusted non-3GPP access", node.n3iwf_id);
+        return node;
     }
-    return gnb_id_bytes;
+    spdlog::warn("amf-ngap: NGSetupRequest from a RAN node that is neither a gNB nor an N3IWF "
+                 "(present={})",
+                 static_cast<int>(id->present));
+    return std::nullopt;
 }
 
-// Returns this gNB's real GlobalGNB-ID bytes on success (for GnbAssociationRegistry
-// registration), or nullopt if the mandatory IE was missing/unparseable/not a real gNB -- the
-// NGSetupResponse is still sent either way (this lab's own established "log and continue" style
-// for optional-to-this-lab data, matching every other handler's mandatory-but-log-only IEs), but
-// a gNB whose identity couldn't be captured cannot later be a real HandoverRequest target.
-std::optional<std::vector<std::uint8_t>> handle_ng_setup_request(ngap_core::SctpSocket& assoc,
-                                                                 const Nssai& supported_slices,
-                                                                 const InitiatingMessage_t& msg) {
+// The NGSetupResponse is sent whatever the node is; of an unknown one the UEs are treated as on
+// 3GPP access, as before.
+std::optional<RanNode> handle_ng_setup_request(ngap_core::SctpSocket& assoc,
+                                               const Nssai& supported_slices,
+                                               const InitiatingMessage_t& msg) {
     spdlog::info("amf-ngap: received NGSetupRequest, sending NGSetupResponse");
-    auto gnb_id = extract_global_gnb_id(msg);
+    auto node = ran_node_of(msg);
 
     NGSetupResponse_t response = build_ng_setup_response(supported_slices);
     NGAP_PDU_t pdu = wrap_successful_outcome_ng_setup(response);
@@ -671,7 +697,7 @@ std::optional<std::vector<std::uint8_t>> handle_ng_setup_request(ngap_core::Sctp
     }
     assoc.send(bytes);
     spdlog::info("amf-ngap: sent NGSetupResponse ({} bytes)", bytes.size());
-    return gnb_id;
+    return node;
 }
 
 NGAP_PDU_t wrap_initiating_downlink_nas_transport(DownlinkNASTransport_t msg) {
@@ -863,6 +889,7 @@ UserPlaneActivation activate_user_planes(const PeerEndpoints& peers,
                                          sbi_core::OAuth2Client& smf_oauth,
                                          UeContextStore& ue_contexts,
                                          const std::string& supi,
+                                         amf::Access access,
                                          std::uint16_t requested) {
     UserPlaneActivation out;
     const auto ctx = ue_contexts.get(supi);
@@ -886,7 +913,7 @@ UserPlaneActivation activate_user_planes(const PeerEndpoints& peers,
         update.upCnxState = sbi_gen::UpCnxState{};
         update.upCnxState->value = sbi_gen::UpCnxState::ACTIVATING;
         update.anType = sbi_gen::AccessType_CommonData{};
-        update.anType->value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
+        update.anType->value = amf::sbi_name(access);
         const auto resp =
             post_sm_context_update(peers, smf_client, smf_oauth, sm_context_ref, update);
 
@@ -961,7 +988,8 @@ void deactivate_user_planes(const PeerEndpoints& peers,
                             sbi_core::http2::Client& smf_client,
                             sbi_core::OAuth2Client& smf_oauth,
                             UeContextStore& ue_contexts,
-                            const std::string& supi) {
+                            const std::string& supi,
+                            amf::Access access) {
     const auto ctx = ue_contexts.get(supi);
     if (!ctx.has_value() || !ctx->contains("smContextRefs")) {
         return;
@@ -971,7 +999,7 @@ void deactivate_user_planes(const PeerEndpoints& peers,
         update.upCnxState = sbi_gen::UpCnxState{};
         update.upCnxState->value = sbi_gen::UpCnxState::DEACTIVATED;
         update.anType = sbi_gen::AccessType_CommonData{};
-        update.anType->value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
+        update.anType->value = amf::sbi_name(access);
         const auto sm_context_ref = ref.get<std::string>();
         const auto resp =
             post_sm_context_update(peers, smf_client, smf_oauth, sm_context_ref, update);
@@ -992,6 +1020,17 @@ void deactivate_user_planes(const PeerEndpoints& peers,
     }
 }
 
+// ADR-0884: what of the NAS answer goes into the INITIAL CONTEXT SETUP REQUEST: to a gNB all of
+// it, to an N3IWF nothing; it is kept until the N3IWF has answered.
+std::vector<std::uint8_t> nas_for_context_setup(UeAuthState& auth_state,
+                                                const std::vector<std::uint8_t>& nas) {
+    if (auth_state.access == amf::Access::ThreeGpp) {
+        return nas;
+    }
+    auth_state.nas_after_context_setup = nas;
+    return {};
+}
+
 // ADR-0754, ADR-0755: the INITIAL CONTEXT SETUP REQUEST that carries the NAS answer to a UE that
 // reconnects with its stored security context (a SERVICE ACCEPT, or the REGISTRATION ACCEPT of a
 // registration update), with the PDU sessions whose user plane is re-activated. KgNB from the
@@ -1005,6 +1044,7 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     std::uint8_t amf_pointer,
     const std::vector<std::uint8_t>& ue_security_capability,
     const aka_crypto::Kamf& kamf,
+    amf::Access access,
     std::uint32_t uplink_count,
     std::vector<std::uint8_t> nas_pdu,
     std::vector<amf::ngap::InitialContextSetupInput::PduSession> pdu_sessions,
@@ -1022,7 +1062,7 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     ics.amf_pointer = amf_pointer;
     ics.allowed_nssai = allowed_nssai;
     ics.security_capabilities = *security_caps;
-    ics.kgnb = aka_crypto::derive_kgnb(kamf, uplink_count, aka_crypto::kAccessType3gpp);
+    ics.kgnb = aka_crypto::derive_kgnb(kamf, uplink_count, static_cast<std::uint8_t>(access));
     ics.nas_pdu = std::move(nas_pdu);
     ics.pdu_sessions = std::move(pdu_sessions);
     return amf::ngap::encode_initial_context_setup_request(ics);
@@ -1036,10 +1076,11 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
 // go to their SMF -- PDU Session Resource Setup Response Transfer as PDU_RES_SETUP_RSP, an
 // Unsuccessful Transfer as PDU_RES_SETUP_FAIL (TS 23.502 V19.9.0 4.2.3.2 step 15).
 void handle_initial_context_setup_outcome(const PeerEndpoints& peers,
+                                          ngap_core::SctpSocket& assoc,
                                           sbi_core::http2::Client& smf_client,
                                           sbi_core::OAuth2Client& smf_oauth,
                                           UeContextStore& ue_contexts,
-                                          const UeAuthState& auth_state,
+                                          UeAuthState& auth_state,
                                           const std::vector<std::uint8_t>& bytes) {
     const auto outcome = amf::ngap::decode_initial_context_setup_outcome(bytes);
     if (!outcome.has_value()) {
@@ -1062,6 +1103,10 @@ void handle_initial_context_setup_outcome(const PeerEndpoints& peers,
                      outcome->amf_ue_id,
                      outcome->ran_ue_id,
                      outcome->cause);
+    }
+    if (const auto nas = std::exchange(auth_state.nas_after_context_setup, {});
+        outcome->success && !nas.empty()) {
+        send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, nas);
     }
     if (outcome->setup.empty() && outcome->failed.empty()) {
         return;
@@ -1261,8 +1306,8 @@ void handle_service_request(const PeerEndpoints& peers,
         return;
     }
 
-    const auto knas_int = aka_crypto::derive_knas_int(ctx->kamf, ctx->nas_algorithms.integrity);
-    const auto knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, ctx->nas_algorithms.ciphering);
+    const auto knas_int = amf::nas_int_key(ctx->kamf, ctx->nas_algorithms, ctx->access);
+    const auto knas_enc = amf::nas_enc_key(ctx->kamf, ctx->nas_algorithms, ctx->access);
     const auto uplink_count = ue_security_contexts.next_uplink_count(*tmsi);
     const auto info =
         amf::nas::decode_service_request(knas_int, knas_enc, uplink_count, nas_pdu_bytes);
@@ -1278,6 +1323,10 @@ void handle_service_request(const PeerEndpoints& peers,
                      "a tampered/replayed message, or a NAS COUNT desync",
                      ctx->supi);
         reject_service("the integrity check failed"); // TS 24.501 4.4.4.3; the context stays
+        return;
+    }
+    if (ctx->access != auth_state.access) {
+        reject_service("the UE is registered over the other access");
         return;
     }
     if (info->ngksi != ctx->ngksi) {
@@ -1321,8 +1370,13 @@ void handle_service_request(const PeerEndpoints& peers,
     // ADR-0755, steps 4 and 11: the user plane of the PDU sessions with pending uplink data.
     UserPlaneActivation activation;
     if (info->uplink_data_status.has_value() && *info->uplink_data_status != 0) {
-        activation = activate_user_planes(
-            peers, smf_client, smf_oauth, ue_contexts, ctx->supi, *info->uplink_data_status);
+        activation = activate_user_planes(peers,
+                                          smf_client,
+                                          smf_oauth,
+                                          ue_contexts,
+                                          ctx->supi,
+                                          ctx->access,
+                                          *info->uplink_data_status);
     }
     std::optional<std::uint16_t> reactivation_result;
     if (info->uplink_data_status.has_value()) {
@@ -1341,12 +1395,15 @@ void handle_service_request(const PeerEndpoints& peers,
                                                amf_pointer,
                                                ctx->ue_security_capability,
                                                ctx->kamf,
+                                               ctx->access,
                                                info->uplink_count,
-                                               accept_nas,
+                                               nas_for_context_setup(auth_state, accept_nas),
                                                std::move(activation.sessions),
                                                auth_state.allowed_nssai);
     if (!ics_bytes.empty()) {
-        ue_security_contexts.start_as_keys(*tmsi, ctx->kamf, info->uplink_count);
+        if (ctx->access == amf::Access::ThreeGpp) {
+            ue_security_contexts.start_as_keys(*tmsi, ctx->kamf, info->uplink_count);
+        }
         assoc.send(ics_bytes);
     } else {
         activated.clear();
@@ -1471,8 +1528,14 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         reject("no security context for this 5G-GUTI (unknown UE, or the AMF restarted)");
         return;
     }
-    const auto knas_int = aka_crypto::derive_knas_int(ctx->kamf, ctx->nas_algorithms.integrity);
-    const auto knas_enc = aka_crypto::derive_knas_enc(ctx->kamf, ctx->nas_algorithms.ciphering);
+    if (ctx->access != auth_state.access) {
+        // ADR-0884: a UE has one registration here, over one access. Over the other one it
+        // authenticates again, and that registration takes the place of this one.
+        reject("the UE is registered over the other access");
+        return;
+    }
+    const auto knas_int = amf::nas_int_key(ctx->kamf, ctx->nas_algorithms, ctx->access);
+    const auto knas_enc = amf::nas_enc_key(ctx->kamf, ctx->nas_algorithms, ctx->access);
     const auto uplink_count = ue_security_contexts.next_uplink_count(peek.tmsi);
     const auto info =
         amf::nas::decode_guti_registration_request(knas_int, knas_enc, uplink_count, nas_pdu_bytes);
@@ -1547,8 +1610,13 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         // ADR-0873: no user plane is set up here on an existing connection; the UE is told so.
         activation.not_reactivated = info->uplink_data_status.value_or(0);
     } else if (info->uplink_data_status.has_value() && *info->uplink_data_status != 0) {
-        activation = activate_user_planes(
-            peers, smf_client, smf_oauth, ue_contexts, ctx->supi, *info->uplink_data_status);
+        activation = activate_user_planes(peers,
+                                          smf_client,
+                                          smf_oauth,
+                                          ue_contexts,
+                                          ctx->supi,
+                                          ctx->access,
+                                          *info->uplink_data_status);
     }
     if (info->uplink_data_status.has_value()) {
         extras.pdu_session_reactivation_result = activation.not_reactivated;
@@ -1580,12 +1648,15 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                                      amf_pointer,
                                                      ctx->ue_security_capability,
                                                      ctx->kamf,
+                                                     ctx->access,
                                                      info->uplink_count,
-                                                     accept_nas,
+                                                     nas_for_context_setup(auth_state, accept_nas),
                                                      std::move(activation.sessions),
                                                      auth_state.allowed_nssai);
     if (!ics_bytes.empty()) {
-        ue_security_contexts.start_as_keys(new_tmsi, ctx->kamf, info->uplink_count);
+        if (ctx->access == amf::Access::ThreeGpp) {
+            ue_security_contexts.start_as_keys(new_tmsi, ctx->kamf, info->uplink_count);
+        }
         assoc.send(ics_bytes);
     } else {
         activated.clear();
@@ -1662,38 +1733,19 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
 // this function's own long-standing choice) and, since ADR-0393, the genuinely AMF-INITIATED case
 // a UE-originating Deregistration produces (cause=nas/deregister) -- the direction this file's own
 // header comment used to say this lab had no trigger for.
+// Both of the UE's numbers (TS 38.413 8.3.3.2: "shall contain both ... if available"): until
+// ADR-0884 it was the AMF's alone, which an N3IWF did not find its UE by.
 void send_ue_context_release_command(ngap_core::SctpSocket& assoc,
                                      unsigned long amf_ue_id,
+                                     unsigned long ran_ue_id,
                                      long nas_cause) {
-    UEContextReleaseCommand_t cmd{};
-    UE_NGAP_IDs_t ue_ngap_ids{};
-    ue_ngap_ids.present = UE_NGAP_IDs_PR_aMF_UE_NGAP_ID;
-    asn_ulong2INTEGER(&ue_ngap_ids.choice.aMF_UE_NGAP_ID, amf_ue_id);
-    ::ngap::add_ie(
-        cmd.protocolIEs,
-        ::ngap::make_ie(
-            114 /* id-UE-NGAP-IDs */, Criticality_reject, &asn_DEF_UE_NGAP_IDs, &ue_ngap_ids));
-    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UE_NGAP_IDs, &ue_ngap_ids);
-
-    Cause_t cause_out{};
-    cause_out.present = Cause_PR_nas;
-    cause_out.choice.nas = nas_cause;
-    ::ngap::add_ie(
-        cmd.protocolIEs,
-        ::ngap::make_ie(15 /* id-Cause */, Criticality_ignore, &asn_DEF_Cause, &cause_out));
-
-    NGAP_PDU_t pdu{};
-    pdu.present = NGAP_PDU_PR_initiatingMessage;
-    pdu.choice.initiatingMessage =
-        static_cast<InitiatingMessage_t*>(std::calloc(1, sizeof(InitiatingMessage_t)));
-    pdu.choice.initiatingMessage->procedureCode = 41 /* id-UEContextRelease */;
-    pdu.choice.initiatingMessage->criticality = Criticality_reject;
-    pdu.choice.initiatingMessage->value.present =
-        InitiatingMessage__value_PR_UEContextReleaseCommand;
-    pdu.choice.initiatingMessage->value.choice.UEContextReleaseCommand = cmd;
-
-    const auto bytes = ::ngap::encode_pdu(pdu);
-    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
+    Cause_t cause{};
+    cause.present = Cause_PR_nas;
+    cause.choice.nas = nas_cause;
+    const auto bytes =
+        amf::ngap::encode_ue_context_release(amf_ue_id,
+                                             static_cast<std::uint32_t>(ran_ue_id),
+                                             ::ngap::encode_value(&asn_DEF_Cause, &cause));
     if (bytes.empty()) {
         spdlog::error("amf-ngap: failed to PER-encode UEContextReleaseCommand");
         return;
@@ -1759,7 +1811,7 @@ void handle_ue_context_release_request(ngap_core::SctpSocket& assoc,
     ASN_STRUCT_FREE(asn_DEF_RAN_UE_NGAP_ID, ran_ue_id);
 
     send_ue_context_release_command(
-        assoc, static_cast<unsigned long>(auth_state.amf_ue_id), CauseNas_normal_release);
+        assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, CauseNas_normal_release);
 }
 
 // SuccessfulOutcome for id-UEContextRelease (TS 38.413 §9.2.1.11) -- confirms the release this
@@ -1809,7 +1861,8 @@ void handle_ue_context_release_complete(const ngap_core::SctpSocket& assoc,
         // a release that arrives after the UE has reconnected (its entry is the new context's)
         // must not deactivate the user plane the reconnect just re-activated.
         if (next_downlink.has_value() && !auth_state.deregistered) {
-            deactivate_user_planes(peers, smf_client, smf_oauth, ue_contexts, auth_state.supi);
+            deactivate_user_planes(
+                peers, smf_client, smf_oauth, ue_contexts, auth_state.supi, auth_state.access);
         }
     }
     // ADR-0393: only remove the persisted security context when THIS release is a real
@@ -2203,8 +2256,8 @@ void handle_uplink_nas_transport(const PeerEndpoints& peers,
 
     // Stage 4: activate NAS security. KNASenc/KNASint (TS 33.501 Annex A.8) for the algorithms
     // selected at registration (ADR-0864).
-    auth_state.knas_int = aka_crypto::derive_knas_int(kamf, auth_state.nas_algorithms.integrity);
-    auth_state.knas_enc = aka_crypto::derive_knas_enc(kamf, auth_state.nas_algorithms.ciphering);
+    auth_state.knas_int = amf::nas_int_key(kamf, auth_state.nas_algorithms, auth_state.access);
+    auth_state.knas_enc = amf::nas_enc_key(kamf, auth_state.nas_algorithms, auth_state.access);
 
     const auto smc_nas = amf::nas::encode_security_mode_command(*auth_state.knas_int,
                                                                 *auth_state.knas_enc,
@@ -2274,6 +2327,7 @@ bool report_ue_to_nsacf(const PeerEndpoints& peers,
                         sbi_core::http2::Client& nsacf_client,
                         sbi_core::OAuth2Client& nsacf_oauth,
                         const std::string& supi,
+                        amf::Access access,
                         const SNssaiBytes& slice,
                         bool increase) {
     if (peers.nsacf_base.empty()) {
@@ -2289,7 +2343,7 @@ bool report_ue_to_nsacf(const PeerEndpoints& peers,
     nlohmann::json request;
     request["ueACRequestInfo"] = nlohmann::json::array({nlohmann::json{
         {"supi", supi},
-        {"anType", "3GPP_ACCESS"},
+        {"anType", amf::sbi_name(access)},
         {"acuOperationList",
          nlohmann::json::array({nlohmann::json{{"updateFlag", increase ? "INCREASE" : "DECREASE"},
                                                {"snssai", to_json(slice)}}})}}});
@@ -2353,7 +2407,8 @@ bool activate_sms_at_smsf(const PeerEndpoints& peers,
                           sbi_core::http2::Client& smsf_client,
                           sbi_core::OAuth2Client& smsf_oauth,
                           const std::string& amf_instance_id,
-                          const std::string& supi) {
+                          const std::string& supi,
+                          amf::Access access) {
     if (peers.smsf_base.empty()) {
         return false;
     }
@@ -2370,9 +2425,10 @@ bool activate_sms_at_smsf(const PeerEndpoints& peers,
     http_req.url = amf::peer_uris::smsf_ue_context(peers.smsf_base, supi);
     http_req.headers.emplace("content-type", "application/json");
     http_req.headers.emplace("authorization", "Bearer " + *token);
-    http_req.body =
-        nlohmann::json{{"supi", supi}, {"amfId", amf_instance_id}, {"accessType", "3GPP_ACCESS"}}
-            .dump();
+    http_req.body = nlohmann::json{{"supi", supi},
+                                   {"amfId", amf_instance_id},
+                                   {"accessType", amf::sbi_name(access)}}
+                        .dump();
     const auto resp = smsf_client.send(http_req);
     if (!resp.has_value() || (resp->status != 201 && resp->status != 204)) {
         spdlog::warn("amf-ngap: Nsmsf_SMService_Activate failed for SUPI {} ({}) -- SMS over NAS "
@@ -2390,6 +2446,10 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
                                               sbi_core::OAuth2Client& nsacf_oauth,
                                               sbi_core::http2::Client& smsf_client,
                                               sbi_core::OAuth2Client& smsf_oauth,
+                                              sbi_core::http2::Client& smf_client,
+                                              sbi_core::OAuth2Client& smf_oauth,
+                                              UeContextStore& ue_contexts,
+                                              NgapUeRegistry& ue_ngap_registry,
                                               const std::string& amf_instance_id,
                                               ngap_core::SctpSocket& assoc,
                                               UeSecurityContextStore& ue_security_contexts,
@@ -2451,6 +2511,13 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
         spdlog::warn(
             "amf-ngap: REGISTRATION REJECTED for SUPI {}, 5GMM cause #{}", auth_state.supi, cause);
     };
+    // ADR-0884, TS 24.501 5.5.1.2.8 f): a UE that was registered and registers anew, now known to
+    // be the genuine one, has nothing left of before. The SMF ends its sessions, and their
+    // charging.
+    ue_ngap_registry.release_old_connection(auth_state.supi,
+                                            static_cast<std::uint32_t>(auth_state.amf_ue_id));
+    synchronize_pdu_sessions(
+        peers, smf_client, smf_oauth, ue_contexts, auth_state.supi, /*ue_status=*/0);
     auto slices = decide_slices_for(peers, auth_state.supi, outcome->requested_nssai);
     if (!slices.has_value()) {
         reject(kMmCauseProtocolErrorUnspecified, {});
@@ -2461,8 +2528,13 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
         return;
     }
     std::erase_if(slices->allowed, [&](const SNssaiBytes& slice) {
-        if (report_ue_to_nsacf(
-                peers, nsacf_client, nsacf_oauth, auth_state.supi, slice, /*increase=*/true)) {
+        if (report_ue_to_nsacf(peers,
+                               nsacf_client,
+                               nsacf_oauth,
+                               auth_state.supi,
+                               auth_state.access,
+                               slice,
+                               /*increase=*/true)) {
             return false;
         }
         if (outcome->requested_nssai.has_value() && slices->rejected.size() < kMaxAllowedNssai) {
@@ -2493,8 +2565,8 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     // ADR-0486: TS 23.502 §4.13.3.1 steps 5-9 -- activate at the SMSF before the Accept, and set
     // "SMS over NAS allowed" only on its positive answer.
     if (auth_state.sms_requested) {
-        auth_state.sms_allowed =
-            activate_sms_at_smsf(peers, smsf_client, smsf_oauth, amf_instance_id, auth_state.supi);
+        auth_state.sms_allowed = activate_sms_at_smsf(
+            peers, smsf_client, smsf_oauth, amf_instance_id, auth_state.supi, auth_state.access);
     }
 
     const auto tmsi = ue_security_contexts.allocate_tmsi();
@@ -2537,8 +2609,8 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
         ics.allowed_nssai = auth_state.allowed_nssai;
         ics.security_capabilities = *security_caps;
         ics.kgnb = aka_crypto::derive_kgnb(
-            *auth_state.kamf, /*uplink_nas_count=*/0, aka_crypto::kAccessType3gpp);
-        ics.nas_pdu = reg_accept_nas;
+            *auth_state.kamf, /*uplink_nas_count=*/0, static_cast<std::uint8_t>(auth_state.access));
+        ics.nas_pdu = nas_for_context_setup(auth_state, reg_accept_nas);
         ics_bytes = amf::ngap::encode_initial_context_setup_request(ics);
     }
     if (!ics_bytes.empty()) {
@@ -2597,7 +2669,8 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
             : std::nullopt;
     // ADR-0651: Namf_EventExposure REGISTRATION_STATE_REPORT (REGISTERED) and LOCATION_REPORT, at
     // the same point as the LI Registration hook (REGISTRATION ACCEPT sent).
-    notify_ue_event(UeEvent::Kind::Registered, auth_state.supi, registration_location);
+    notify_ue_event(
+        UeEvent::Kind::Registered, auth_state.supi, registration_location, auth_state.access);
     // ADR-0656: what paging needs once the UE is CM-IDLE: the 5G-S-TMSI of the 5G-GUTI just
     // assigned, and the TAI of this message's User Location Information.
     if (g_paging != nullptr) {
@@ -2608,10 +2681,10 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
                                      msg.value.choice.UplinkNASTransport.protocolIEs)});
     }
     if (g_li_poi != nullptr) {
-        g_li_poi->note_registered(auth_state.supi, guti, registration_location);
+        g_li_poi->note_registered(auth_state.supi, guti, registration_location, auth_state.access);
     }
     if (g_li_poi != nullptr && g_li_poi->is_target(auth_state.supi)) {
-        g_li_poi->report_registration(auth_state.supi, guti);
+        g_li_poi->report_registration(auth_state.supi, guti, auth_state.access);
         if (registration_location) {
             g_li_poi->report_identifier_association(auth_state.supi, guti, *registration_location);
         } else {
@@ -2636,8 +2709,11 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     ctx.ue_security_capability = auth_state.ue_security_capability;
     ctx.nas_algorithms = auth_state.nas_algorithms;
     ctx.allowed_nssai = auth_state.allowed_nssai;
+    ctx.access = auth_state.access;
     ue_security_contexts.put(tmsi, ctx);
-    ue_security_contexts.start_as_keys(tmsi, ctx.kamf, /*count=*/0);
+    if (ctx.access == amf::Access::ThreeGpp) { // the key chain is for handovers between gNBs
+        ue_security_contexts.start_as_keys(tmsi, ctx.kamf, /*count=*/0);
+    }
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0090): real cross-association
     // index -- see amf_ue_id_index_store.hpp's own comment for why PathSwitchRequest (arriving on
@@ -2773,6 +2849,8 @@ void handle_uplink_nas_transport_registration_complete(const PeerEndpoints& peer
     // "key 'suppFeat' not found" before this field was added -- not assumed correct from the
     // schema alone.
     preq.suppFeat = "";
+    preq.accessType = sbi_gen::AccessType_CommonData{};
+    preq.accessType->value = amf::sbi_name(auth_state.access);
 
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
@@ -2893,11 +2971,10 @@ bool try_relay_uplink_sms(const PeerEndpoints& peers,
     }
     sbi_core::multipart::Part json_part;
     json_part.content_type = "application/json";
-    json_part.body = nlohmann::json{
-        {"smsRecordId", sbi_core::generate_uuid_v4()},
-        {"smsPayload", {{"contentId", "sms"}}},
-        {"accessType",
-         "3GPP_ACCESS"}}.dump();
+    json_part.body = nlohmann::json{{"smsRecordId", sbi_core::generate_uuid_v4()},
+                                    {"smsPayload", {{"contentId", "sms"}}},
+                                    {"accessType", amf::sbi_name(auth_state.access)}}
+                         .dump();
     sbi_core::multipart::Part bin_part;
     bin_part.content_type = "application/vnd.3gpp.sms";
     bin_part.content_id = "sms";
@@ -3229,7 +3306,10 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     create_data.servingNfId = amf_instance_id;
     create_data.servingNetwork.mcc = kMcc;
     create_data.servingNetwork.mnc = kMnc;
-    create_data.anType.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
+    create_data.anType.value = amf::sbi_name(auth_state.access);
+    if (auth_state.access == amf::Access::NonThreeGpp) {
+        create_data.ratType = "WLAN"; // untrusted; there is a TRUSTED_WLAN too
+    }
     // ADR-0851: the cell the UE sent this message from says which radio it is on.
     if (msg.value.present == InitiatingMessage__value_PR_UplinkNASTransport) {
         if (const auto at =
@@ -3242,6 +3322,9 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                 create_data.ratType = "EUTRA";
                 tai = tai_json(at->eutra->tai);
             }
+        } else if (auto n3ga = amf::n3ga_location_from_ies(
+                       msg.value.choice.UplinkNASTransport.protocolIEs, auth_state.n3iwf_id)) {
+            create_data.ueLocation = std::move(*n3ga); // ADR-0884
         }
     }
     // Mandatory per TS 29.502's schema even though nothing here implements a receiver yet -- same
@@ -3281,10 +3364,12 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     queue->starting.begin(started);
     beside([&peers,
             &smf_client,
+            &smf_oauth,
             &ue_contexts,
             &ue_ngap_registry,
             queue,
             started,
+            registration = ue_ngap_registry.new_registrations(auth_state.supi),
             supi = auth_state.supi,
             pdu_session_id = outcome->pdu_session_id,
             dnn = *outcome->dnn,
@@ -3426,19 +3511,35 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                          supi,
                          pdu_session_id);
         } else {
+            const auto sm_context_uri =
+                peers.smf_selector == nullptr
+                    ? sm_context_ref
+                    : smf + amf::ngap::kSmContextsPath + "/" + sm_context_ref;
+            // ADR-0884: the UE registered anew while this session was starting. That registration
+            // ended the sessions it found here; this one comes too late for it.
+            bool late = false;
             ue_contexts.change(
                 supi,
                 [&](nlohmann::json& ctx) {
+                    late = ue_ngap_registry.new_registrations(supi) != registration;
+                    if (late) {
+                        return;
+                    }
                     const auto psi = std::to_string(pdu_session_id);
-                    ctx["smContextRefs"][psi] =
-                        peers.smf_selector == nullptr
-                            ? sm_context_ref
-                            : smf + amf::ngap::kSmContextsPath + "/" + sm_context_ref;
+                    ctx["smContextRefs"][psi] = sm_context_uri;
                     // ADR-0755: the session's S-NSSAI, for the INITIAL CONTEXT SETUP REQUEST that
                     // re-activates its user plane (session_s_nssai).
                     ctx["smContextSnssais"][psi] = snssai;
                 },
                 /*create=*/true);
+            if (late) {
+                spdlog::info("amf-ngap: SUPI {} registered anew while PDU session {} was starting, "
+                             "releasing it",
+                             supi,
+                             pdu_session_id);
+                release_sm_context(peers, smf_client, smf_oauth, sm_context_uri);
+                return;
+            }
         }
 
         spdlog::info(
@@ -3636,7 +3737,7 @@ void handle_uplink_nas_transport_deregistration(const PeerEndpoints& peers,
     // handle_ue_context_release_complete through the SAME dispatch path the RAN-initiated round
     // trip already uses.
     send_ue_context_release_command(
-        assoc, static_cast<unsigned long>(auth_state.amf_ue_id), CauseNas_deregister);
+        assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, CauseNas_deregister);
 
     // ADR-0461: no longer 5GMM-REGISTERED -- a warrant activated from here on must not start with
     // this UE (6.2.2.2.5).
@@ -3645,7 +3746,7 @@ void handle_uplink_nas_transport_deregistration(const PeerEndpoints& peers,
     }
 
     // ADR-0651: Namf_EventExposure REGISTRATION_STATE_REPORT (DEREGISTERED).
-    notify_ue_event(UeEvent::Kind::Deregistered, auth_state.supi, std::nullopt);
+    notify_ue_event(UeEvent::Kind::Deregistered, auth_state.supi, std::nullopt, auth_state.access);
     // ADR-0656: a deregistered UE is not paged.
     if (g_paging != nullptr) {
         g_paging->note_deregistered(auth_state.supi);
@@ -3661,7 +3762,7 @@ void handle_uplink_nas_transport_deregistration(const PeerEndpoints& peers,
                          "location (C) not populated");
         }
         g_li_poi->report_deregistration(
-            auth_state.supi, outcome->switch_off, auth_state.guti, location);
+            auth_state.supi, outcome->switch_off, auth_state.guti, location, auth_state.access);
         if (auth_state.guti.has_value()) {
             g_li_poi->report_identifier_deassociation(auth_state.supi, *auth_state.guti, location);
         } else {
@@ -4122,6 +4223,8 @@ void handle_association(const PeerEndpoints& peers,
     // N2 handover elsewhere can route a HandoverRequest onto THIS association, unregistered when
     // it closes below.
     std::optional<std::vector<std::uint8_t>> this_gnb_id;
+    amf::Access this_access = amf::Access::ThreeGpp; // ADR-0884
+    std::string this_n3iwf_id;
     // ADR-0877: a limit on memory, not a 3GPP value.
     constexpr std::size_t kMaxUnfinishedMessages = 8192;
     AssociationWork work(kMaxUnfinishedMessages);
@@ -4232,6 +4335,10 @@ void handle_association(const PeerEndpoints& peers,
                                                              nsacf_oauth,
                                                              smsf_client,
                                                              smsf_oauth,
+                                                             smf_client,
+                                                             smf_oauth,
+                                                             ue_contexts,
+                                                             ue_ngap_registry,
                                                              amf_instance_id,
                                                              assoc,
                                                              ue_security_contexts,
@@ -4360,7 +4467,7 @@ void handle_association(const PeerEndpoints& peers,
                     pdu->choice.unsuccessfulOutcome->procedureCode ==
                         14 /* id-InitialContextSetup */)) {
             handle_initial_context_setup_outcome(
-                peers, smf_client, smf_oauth, ue_contexts, *ue_state, bytes);
+                peers, assoc, smf_client, smf_oauth, ue_contexts, *ue_state, bytes);
         } else if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
                    pdu->choice.successfulOutcome->procedureCode == 41 /* id-UEContextRelease */) {
             handle_ue_context_release_complete(assoc,
@@ -4483,8 +4590,11 @@ void handle_association(const PeerEndpoints& peers,
         try {
             if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                 pdu->choice.initiatingMessage->procedureCode == 21 /* id-NGSetup */) {
-                this_gnb_id = handle_ng_setup_request(
+                const auto node = handle_ng_setup_request(
                     assoc, peers.supported_slices, *pdu->choice.initiatingMessage);
+                this_gnb_id = node.has_value() ? node->gnb_id : std::nullopt;
+                this_access = node.has_value() ? node->access : amf::Access::ThreeGpp;
+                this_n3iwf_id = node.has_value() ? node->n3iwf_id : "";
                 if (this_gnb_id.has_value()) {
                     gnb_associations.register_gnb(*this_gnb_id, &assoc);
                 }
@@ -4523,18 +4633,29 @@ void handle_association(const PeerEndpoints& peers,
         const bool session_message = waits_for_its_session_only(*pdu);
         const bool ends = pdu->present == NGAP_PDU_PR_successfulOutcome &&
                           pdu->choice.successfulOutcome->procedureCode == 41; // UEContextRelease
-        work.post(
-            queue->strand,
-            [&handle, &ue_queues, pdu, bytes = std::move(bytes), ue_state, queue, session_message] {
-                if (!session_message) {
-                    queue->starting.wait_all();
-                }
-                handle(pdu.get(), bytes, ue_state);
-                if (ue_state != nullptr && !*ue_state->left) {
-                    queue->ue_state = ue_state;
-                    ue_queues.remember(ue_state->amf_ue_id, ue_state->tmsi, queue);
-                }
-            });
+        work.post(queue->strand,
+                  [&handle,
+                   &ue_queues,
+                   pdu,
+                   bytes = std::move(bytes),
+                   ue_state,
+                   queue,
+                   session_message,
+                   access = this_access,
+                   n3iwf_id = this_n3iwf_id] {
+                      if (!session_message) {
+                          queue->starting.wait_all();
+                      }
+                      if (ue_state != nullptr) {
+                          ue_state->access = access;
+                          ue_state->n3iwf_id = n3iwf_id;
+                      }
+                      handle(pdu.get(), bytes, ue_state);
+                      if (ue_state != nullptr && !*ue_state->left) {
+                          queue->ue_state = ue_state;
+                          ue_queues.remember(ue_state->amf_ue_id, ue_state->tmsi, queue);
+                      }
+                  });
         if (ends) {
             ues.erase(*ran_ue_id); // ADR-0666: this UE's context is gone
         }
@@ -4545,8 +4666,37 @@ void handle_association(const PeerEndpoints& peers,
 
 void NgapUeRegistry::register_ue(const std::string& supi, Entry entry) {
     std::lock_guard<std::mutex> lock(mutex_);
+    release_unless(supi, entry.amf_ue_id);
     auto& kept = entries_[supi] = entry;
     reserve_downlink_counts(kept);
+}
+
+void NgapUeRegistry::release_old_connection(const std::string& supi, std::uint32_t new_amf_ue_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    release_unless(supi, new_amf_ue_id);
+    ++new_registrations_[supi];
+}
+
+std::uint32_t NgapUeRegistry::new_registrations(const std::string& supi) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = new_registrations_.find(supi);
+    return it == new_registrations_.end() ? 0 : it->second;
+}
+
+void NgapUeRegistry::release_unless(const std::string& supi, std::uint32_t amf_ue_id) {
+    const auto it = entries_.find(supi);
+    if (it == entries_.end() || it->second.amf_ue_id == amf_ue_id) {
+        return;
+    }
+    if (it->second.socket != nullptr) {
+        spdlog::info("amf-ngap: SUPI {} is back on another connection, releasing the old one",
+                     supi);
+        send_ue_context_release_command(*it->second.socket,
+                                        it->second.amf_ue_id,
+                                        it->second.ran_ue_id,
+                                        CauseNas_normal_release);
+    }
+    entries_.erase(it);
 }
 
 void NgapUeRegistry::reserve_downlink_counts(Entry& entry) {

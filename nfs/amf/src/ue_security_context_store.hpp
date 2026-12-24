@@ -6,6 +6,7 @@
 #include <string>
 #include <sw/redis++/redis++.h>
 
+#include "access.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "nas_algorithm_selection.hpp"
 #include "nf_config/redis_router.hpp"
@@ -71,6 +72,8 @@ struct UeSecurityContext {
     NasAlgorithms nas_algorithms{.ciphering = 2, .integrity = 2};
     // ADR-0871: the UE's allowed NSSAI. Empty in a context stored before that.
     Nssai allowed_nssai;
+    // ADR-0884: the NAS COUNTs above are those of this access's NAS connection.
+    Access access = Access::ThreeGpp;
     std::optional<AsKeys> as_keys; // ADR-0882: absent in a context stored before that
 };
 

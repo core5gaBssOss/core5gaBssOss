@@ -43,6 +43,11 @@ public:
     // GNB-ID bit string), then awaits the response. Returns true only on a real NGSetupResponse.
     // `gnb_id` distinguishes source from target when a test runs two of these.
     bool ng_setup(std::uint32_t gnb_id);
+    // ADR-0884: the same as an N3IWF (GlobalRANNodeID globalN3IWF-ID, 16 bits).
+    bool ng_setup_as_n3iwf(std::uint16_t n3iwf_id);
+    // The RAN-UE-NGAP-ID of a UE CONTEXT RELEASE COMMAND's UE NGAP ID pair, if it has one.
+    static std::optional<std::uint32_t>
+    release_command_ran_ue_id(const std::vector<std::uint8_t>& pdu_bytes);
 
     void send_raw(const std::vector<std::uint8_t>& pdu_bytes);
 

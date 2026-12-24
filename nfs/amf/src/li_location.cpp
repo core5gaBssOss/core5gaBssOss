@@ -5,7 +5,10 @@
 #include <TAI.h>
 #include <UserLocationInformation.h>
 #include <UserLocationInformationEUTRA.h>
+#include <UserLocationInformationN3IWF.h>
 #include <UserLocationInformationNR.h>
+#include <arpa/inet.h>
+#include <array>
 #include <cstdint>
 #include <ngap_core/ngap_codec.hpp>
 #include <string>
@@ -95,8 +98,9 @@ std::optional<li_core::xiri::UserLocation> parse_user_location(const UserLocatio
             return ul;
         }
         default:
-            // userLocationInformationN3IWF and the choice extensions are not modelled -- report no
-            // location rather than a fabricated one.
+            // userLocationInformationN3IWF (n3ga_location_from_ies has it for the SBI) and the
+            // choice extensions are not modelled for LI -- report no location rather than a
+            // fabricated one.
             return std::nullopt;
     }
 }
@@ -113,6 +117,46 @@ user_location_from_ies(const ConcreteProtocolIE_Container* container) {
         return std::nullopt;
     }
     auto out = parse_user_location(*uli);
+    ASN_STRUCT_FREE(asn_DEF_UserLocationInformation, uli);
+    return out;
+}
+
+std::optional<sbi_gen::UserLocation>
+n3ga_location_from_ies(const ConcreteProtocolIE_Container* container, const std::string& n3iwf_id) {
+    const auto* ie = ::ngap::find_ie(container, 121 /* id-UserLocationInformation */);
+    if (ie == nullptr) {
+        return std::nullopt;
+    }
+    auto* uli = static_cast<UserLocationInformation_t*>(
+        ::ngap::decode_ie_value(&asn_DEF_UserLocationInformation, *ie));
+    if (uli == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<sbi_gen::UserLocation> out;
+    if (uli->present == UserLocationInformation_PR_userLocationInformationN3IWF &&
+        uli->choice.userLocationInformationN3IWF != nullptr) {
+        const auto& at = *uli->choice.userLocationInformationN3IWF;
+        sbi_gen::N3gaLocation n3ga;
+        n3ga.n3IwfId = n3iwf_id;
+        // TS 38.414 5.1: 32 bits an IPv4 address, 128 an IPv6 one, 160 the IPv4 one then the other.
+        const auto address = [&](int family, std::size_t offset) {
+            std::array<char, INET6_ADDRSTRLEN> text{};
+            inet_ntop(family, at.iPAddress.buf + offset, text.data(), text.size());
+            return std::string(text.data());
+        };
+        const auto size = at.iPAddress.size;
+        if (size == 4 || size == 20) {
+            n3ga.ueIpv4Addr = address(AF_INET, 0);
+        }
+        if (size == 16 || size == 20) {
+            n3ga.ueIpv6Addr = address(AF_INET6, size - 16);
+        }
+        if (at.portNumber.size == 2) {
+            n3ga.portNumber = (at.portNumber.buf[0] << 8) | at.portNumber.buf[1];
+        }
+        out.emplace();
+        out->n3gaLocation = std::move(n3ga);
+    }
     ASN_STRUCT_FREE(asn_DEF_UserLocationInformation, uli);
     return out;
 }

@@ -146,6 +146,8 @@ struct RegisteredUe {
     NgapTestGnb::InitialContextSetupRequestInfo ics;
     // ADR-0754: the deciphered RegistrationAccept, to check its TAI list.
     std::vector<std::uint8_t> accept_plain;
+    // In: this UE is registered on the connection with this RAN-UE-NGAP-ID, which must be released.
+    std::optional<std::uint32_t> replaces_ran_ue_id{};
 };
 
 // Identical to test_amf_ngap_handover.cpp's own register_ue, plus capturing the real 5G-GUTI this
@@ -198,6 +200,10 @@ void register_ue(NgapTestGnb& gnb,
         ran_ue_id,
         nf_test::build_security_mode_complete(out.keys, /*uplink_count=*/0)));
 
+    if (out.replaces_ran_ue_id.has_value()) {
+        EXPECT_EQ(NgapTestGnb::release_command_ran_ue_id(gnb.receive_raw()),
+                  *out.replaces_ran_ue_id);
+    }
     const auto accept_pdu = gnb.receive_raw();
     ASSERT_FALSE(accept_pdu.empty())
         << "AMF answered nothing after SecurityModeComplete -- MAC verification failed";
@@ -1112,6 +1118,8 @@ void mobility_registration_update_is_accepted(
     expected_tail.insert(expected_tail.end(), {0x50, 0x02, 0x20, 0x00, 0x26, 0x02, 0x20, 0x00});
     ASSERT_EQ(plain->size(), 19u + expected_tail.size());
     EXPECT_EQ(std::vector<std::uint8_t>(plain->begin() + 19, plain->end()), expected_tail);
+    // ADR-0884, TS 23.501 5.3.3.3.2: the connection the UE lost is released.
+    EXPECT_EQ(NgapTestGnb::release_command_ran_ue_id(gnb.receive_raw()), kRanUeId);
 
     gnb.send_raw(NgapTestGnb::build_initial_context_setup_response(ics.amf_ue_id, kNewRanUeId));
     gnb.send_raw(gnb.build_uplink_nas_transport(
@@ -1389,9 +1397,13 @@ TEST(AmfSlowSmf, OneSessionWithoutAnAnswerHoldsUpNothingElse) {
     EXPECT_TRUE(lab.smf.saw("modify ref-6")) << "its answer waits for the first session";
     set_up(5);
 
-    // Another UE of this gNB (the test bench has one SIM) registers meanwhile.
-    RegisteredUe other;
-    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, /*ran_ue_id=*/2, other));
+    // Another UE of this gNB is answered meanwhile. The test bench has one SIM, so it stops at the
+    // challenge: a complete registration would be the first UE's, and end its sessions (ADR-0884).
+    gnb.send_raw(gnb.build_initial_ue_message(
+        /*ran_ue_id=*/2, nf_test::build_registration_request(nf_test::kTestSupi)));
+    NgapTestGnb::DownlinkNas challenge;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(gnb.receive_raw(), challenge));
+    EXPECT_TRUE(nf_test::parse_authentication_request(challenge.nas_pdu).has_value());
 
     EXPECT_FALSE(lab.smf.saw("modify ref-5", std::chrono::milliseconds(300)))
         << "sent before the SMF has named the session";
@@ -1417,5 +1429,33 @@ TEST(AmfSlowSmf, ADeregistrationEndsTheSessionThatIsStillStarting) {
     uplink(nf_test::build_deregistration_request(ue.keys, 3, ue.guti_value, /*switch_off=*/true));
     EXPECT_FALSE(lab.smf.saw("release ref-5", std::chrono::milliseconds(300)));
     lab.smf.go_on();
+    EXPECT_TRUE(lab.smf.saw("release ref-5")) << "the SMF keeps a session of nobody";
+}
+
+// ADR-0884, TS 24.501 5.5.1.2.8 f).
+TEST(AmfSlowSmf, ANewRegistrationEndsTheSessionThatIsStillStarting) {
+    LabWithSlowSmf lab({5});
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    constexpr std::uint32_t kRanUeId = 1;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kRanUeId, ue));
+    const auto uplink = [&](const std::vector<std::uint8_t>& nas) {
+        gnb.send_raw(gnb.build_uplink_nas_transport(ue.amf_ue_id, kRanUeId, nas));
+    };
+    uplink(nf_test::build_registration_complete(ue.keys, /*uplink_count=*/1));
+    uplink(nf_test::build_pdu_session_establishment_request(ue.keys, 2, 5, 1, kDnn, kSst, kSd));
+    ASSERT_TRUE(lab.smf.saw("create 5"));
+    // The phone was switched off and on: it registers with its SUCI, on a new connection.
+    RegisteredUe again;
+    again.replaces_ran_ue_id = kRanUeId;
+    std::thread smf_answers([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        lab.smf.go_on();
+    });
+    register_ue(gnb, /*ran_ue_id=*/2, again);
+    smf_answers.join();
     EXPECT_TRUE(lab.smf.saw("release ref-5")) << "the SMF keeps a session of nobody";
 }

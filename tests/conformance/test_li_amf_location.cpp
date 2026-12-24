@@ -4,11 +4,13 @@
 // Location the LocationUpdate / IdentifierAssociation xIRIs carry. Links li_core + ngap_generated,
 // the coexistence shape the AMF has (test_li_ngap_coexistence.cpp proves the two libraries link).
 
+#include <Criticality.h>
 #include <EUTRA-CGI.h>
 #include <NR-CGI.h>
 #include <TAI.h>
 #include <UserLocationInformation.h>
 #include <UserLocationInformationEUTRA.h>
+#include <UserLocationInformationN3IWF.h>
 #include <UserLocationInformationNR.h>
 #include <cstdint>
 #include <cstdlib>
@@ -51,6 +53,36 @@ void set_cell_id(BIT_STRING_t& bs, std::uint64_t value, unsigned bits) {
 }
 
 } // namespace
+
+// ADR-0884: TS 38.413 9.3.1.16 userLocationInformationN3IWF -> TS 29.571 N3gaLocation.
+TEST(AmfLocation, TheAddressAtTheN3iwfIsTheUesLocation) {
+    const auto location = [](std::initializer_list<std::uint8_t> address) {
+        UserLocationInformation uli{};
+        uli.present = UserLocationInformation_PR_userLocationInformationN3IWF;
+        auto& at = ::ngap::ensure(uli.choice.userLocationInformationN3IWF);
+        set_octets(reinterpret_cast<OCTET_STRING_t&>(at.portNumber), {0x11, 0x94});
+        const std::vector<std::uint8_t> octets(address);
+        at.iPAddress.buf = static_cast<std::uint8_t*>(std::calloc(octets.size(), 1));
+        std::memcpy(at.iPAddress.buf, octets.data(), octets.size());
+        at.iPAddress.size = octets.size();
+        ConcreteProtocolIE_Container* ies = nullptr;
+        ::ngap::add_ie(
+            ies, ::ngap::make_ie(121, Criticality_ignore, &asn_DEF_UserLocationInformation, &uli));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UserLocationInformation, &uli);
+        const auto found = amf::n3ga_location_from_ies(ies, "0087");
+        return found.has_value() ? nlohmann::json(*found) : nlohmann::json();
+    };
+    EXPECT_EQ(location({192, 0, 2, 7}),
+              (nlohmann::json{
+                  {"n3gaLocation",
+                   {{"n3IwfId", "0087"}, {"ueIpv4Addr", "192.0.2.7"}, {"portNumber", 4500}}}}));
+    EXPECT_EQ(location({192, 0, 2, 7, 0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9}),
+              (nlohmann::json{{"n3gaLocation",
+                               {{"n3IwfId", "0087"},
+                                {"ueIpv4Addr", "192.0.2.7"},
+                                {"ueIpv6Addr", "2001:db8::9"},
+                                {"portNumber", 4500}}}}));
+}
 
 TEST(LiAmfLocation, DecodesNrUserLocation) {
     UserLocationInformation uli{};

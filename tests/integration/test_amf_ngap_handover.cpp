@@ -158,6 +158,7 @@ struct RegisteredUe {
     nf_test::NasKeys keys;
     // ADR-0755: the 5G-GUTI value from the RegistrationAccept, for a later SERVICE REQUEST.
     std::vector<std::uint8_t> guti_value;
+    bool over_n3iwf = false; // set by the caller (ADR-0884)
     // ADR-0871: the plain REGISTRATION ACCEPT or REGISTRATION REJECT.
     std::vector<std::uint8_t> answer;
 };
@@ -209,6 +210,9 @@ void register_ue(NgapTestGnb& gnb,
     // "SecurityModeComplete MAC verification FAILED" and answers nothing.
     out.amf_ue_id = challenge_nas.amf_ue_id;
     out.keys = nf_test::derive_nas_keys(*challenge, nf_test::kTestSupi, kServingNetworkName);
+    if (out.over_n3iwf) {
+        out.keys.knas_int.nas_connection = out.keys.knas_enc.nas_connection = 2;
+    }
     std::vector<std::uint8_t> whole_request;
     if (!requested_nssai.empty()) {
         whole_request = registration;
@@ -220,6 +224,17 @@ void register_ue(NgapTestGnb& gnb,
         challenge_nas.amf_ue_id,
         ran_ue_id,
         nf_test::build_security_mode_complete(out.keys, /*uplink_count=*/0, whole_request)));
+
+    if (out.over_n3iwf) {
+        // TS 33.501 7.2.1: the N3IWF first gets KN3IWF alone, for the IPsec SA. Only on that SA,
+        // set up when it answers, does the NAS answer reach the UE.
+        NgapTestGnb::InitialContextSetupRequestInfo setup;
+        ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(gnb.receive_raw(), setup));
+        EXPECT_TRUE(setup.nas_pdu.empty());
+        const auto key = aka_crypto::derive_kgnb(out.keys.kamf, 0, 0x02);
+        EXPECT_EQ(setup.security_key, std::vector<std::uint8_t>(key.begin(), key.end()));
+        gnb.send_raw(NgapTestGnb::build_initial_context_setup_response(out.amf_ue_id, ran_ue_id));
+    }
 
     const auto accept_pdu = gnb.receive_raw();
     ASSERT_FALSE(accept_pdu.empty())
@@ -1908,6 +1923,44 @@ bool wait_for(const std::function<bool()>& done) {
 }
 
 } // namespace
+
+// ADR-0884: an N3IWF is a RAN node like a gNB, its NAS connection has its own number and key, and a
+// UE that comes back over the other access leaves nothing behind at the first one.
+TEST(AmfNgapTestGnb, APhoneRegistersOverAnN3iwfAndLeavesTheGnb) {
+    SliceUdm slices;
+    slices.answer(200, {{"defaultSingleNssais", slice_list({1})}});
+    const AmfSettings settings({{"supported_slices", slice_list({1})}}, slices.base());
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    nf_test::SpawnedProcess pcf(PCF_PATH);
+    nf_test::SpawnedProcess amf(AMF_PATH);
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kSourceGnbId));
+    NgapTestGnb n3iwf;
+    ASSERT_TRUE(n3iwf.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(n3iwf.ng_setup_as_n3iwf(0x0087));
+
+    // The 5GS registration result (TS 24.501 9.11.3.6) follows the message type and its length.
+    RegisteredUe radio;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 11, radio));
+    EXPECT_EQ(radio.answer.at(4) & 0x07, 1);
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        radio.amf_ue_id, 11, nf_test::build_registration_complete(radio.keys, 1)));
+
+    RegisteredUe wifi;
+    wifi.over_n3iwf = true;
+    ASSERT_NO_FATAL_FAILURE(register_ue(n3iwf, 22, wifi));
+    EXPECT_EQ(wifi.answer.at(4) & 0x07, 2);
+
+    const auto released = gnb.receive_raw();
+    EXPECT_EQ(NgapTestGnb::release_command_ran_ue_id(released), 11U);
+    long cause = -1;
+    EXPECT_TRUE(NgapTestGnb::parse_ue_context_release_command_nas_cause(released, cause));
+}
 
 // ADR-0870, TS 23.502 4.3.2.2.3.2: real AMF, NSSF and NRF. Two slices reach their own SMF, later
 // messages of a session go to the SMF that has it, and a session without an SMF is refused with the

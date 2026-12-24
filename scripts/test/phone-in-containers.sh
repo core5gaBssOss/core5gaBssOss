@@ -15,7 +15,8 @@
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 build="$(cd "$1" && pwd)"
 ransim="$(cd "$2" && pwd)"
-for p in nr-gnb nr-ue nr-cli; do [ -x "$ransim/$p" ] || { echo "no $p in $ransim"; exit 2; }; done
+# radio=0: the caller brings its own access and phone; the second directory is its own too.
+[ "${radio:-1}" = 0 ] || for p in nr-gnb nr-ue nr-cli; do [ -x "$ransim/$p" ] || { echo "no $p in $ransim"; exit 2; }; done
 out="${3:-$(mktemp -d)}"
 mkdir -p "$out"
 # ipv6=1: the network, the core and the phone have IPv6 too; $core6 and $dn6 are their addresses.

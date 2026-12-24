@@ -20,6 +20,7 @@ extern "C" {
 #include <GTPTunnel.h>
 #include <GUAMI.h>
 #include <GlobalGNB-ID.h>
+#include <GlobalN3IWF-ID.h>
 #include <GlobalRANNodeID.h>
 #include <HandoverCancel.h>
 #include <HandoverCommand.h>
@@ -38,6 +39,7 @@ extern "C" {
 #include <InitialContextSetupResponse.h>
 #include <InitialUEMessage.h>
 #include <InitiatingMessage.h>
+#include <N3IWF-ID.h>
 #include <NAS-PDU.h>
 #include <NGAP-PDU.h>
 #include <NGSetupRequest.h>
@@ -90,6 +92,8 @@ extern "C" {
 #include <TargetID.h>
 #include <TargetRANNodeID.h>
 #include <TargetToSource-TransparentContainer.h>
+#include <UE-NGAP-ID-pair.h>
+#include <UE-NGAP-IDs.h>
 #include <UEContextReleaseCommand.h>
 #include <UEContextReleaseComplete.h>
 #include <UEContextReleaseRequest.h>
@@ -165,6 +169,7 @@ void fill_global_gnb_id(GlobalGNB_ID_t& out, std::uint32_t gnb_id) {
 
 struct NgapTestGnb::Impl {
     ngap_core::SctpSocket socket;
+    bool ng_setup(GlobalRANNodeID_t& ran_node_id); // frees its contents
 };
 
 NgapTestGnb::NgapTestGnb() : impl_(new Impl()) {}
@@ -193,13 +198,29 @@ bool NgapTestGnb::connect(const std::string& address, std::uint16_t port, int ma
 }
 
 bool NgapTestGnb::ng_setup(std::uint32_t gnb_id) {
-    NGSetupRequest_t request{};
-
     GlobalRANNodeID_t ran_node_id{};
     ran_node_id.present = GlobalRANNodeID_PR_globalGNB_ID;
     ran_node_id.choice.globalGNB_ID =
         static_cast<GlobalGNB_ID_t*>(std::calloc(1, sizeof(GlobalGNB_ID_t)));
     fill_global_gnb_id(*ran_node_id.choice.globalGNB_ID, gnb_id);
+    return impl_->ng_setup(ran_node_id);
+}
+
+bool NgapTestGnb::ng_setup_as_n3iwf(std::uint16_t n3iwf_id) {
+    GlobalRANNodeID_t ran_node_id{};
+    ran_node_id.present = GlobalRANNodeID_PR_globalN3IWF_ID;
+    auto& global = ::ngap::ensure(ran_node_id.choice.globalN3IWF_ID);
+    std::uint8_t plmn[3];
+    encode_plmn_identity(kMcc, kMnc, plmn);
+    global.pLMNIdentity = make_octet_string(plmn, 3);
+    auto& id = ::ngap::ensure(global.n3IWF_ID);
+    id.present = N3IWF_ID_PR_n3IWF_ID;
+    id.choice.n3IWF_ID = make_bit_string_from_uint(n3iwf_id, 16);
+    return impl_->ng_setup(ran_node_id);
+}
+
+bool NgapTestGnb::Impl::ng_setup(GlobalRANNodeID_t& ran_node_id) {
+    NGSetupRequest_t request{};
     ::ngap::add_ie(request.protocolIEs,
                    ::ngap::make_ie(27 /* id-GlobalRANNodeID */,
                                    Criticality_reject,
@@ -221,8 +242,8 @@ bool NgapTestGnb::ng_setup(std::uint32_t gnb_id) {
         return false;
     }
 
-    impl_->socket.send(bytes);
-    const auto reply = impl_->socket.receive();
+    socket.send(bytes);
+    const auto reply = socket.receive();
     const auto summary = summarize(reply);
     return summary.outcome == Outcome::Successful && summary.procedure_code == kProcNgSetup;
 }
@@ -848,6 +869,30 @@ bool NgapTestGnb::parse_ue_context_release_command_nas_cause(
     }
     ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
     return ok;
+}
+
+std::optional<std::uint32_t>
+NgapTestGnb::release_command_ran_ue_id(const std::vector<std::uint8_t>& pdu_bytes) {
+    std::optional<std::uint32_t> out;
+    NGAP_PDU_t* pdu = ::ngap::decode_pdu(pdu_bytes);
+    if (pdu != nullptr && pdu->present == NGAP_PDU_PR_initiatingMessage &&
+        pdu->choice.initiatingMessage->procedureCode == kProcUeContextRelease) {
+        const auto* ie = ::ngap::find_ie(
+            pdu->choice.initiatingMessage->value.choice.UEContextReleaseCommand.protocolIEs,
+            114 /* id-UE-NGAP-IDs */);
+        auto* ids =
+            ie == nullptr
+                ? nullptr
+                : static_cast<UE_NGAP_IDs_t*>(::ngap::decode_ie_value(&asn_DEF_UE_NGAP_IDs, *ie));
+        if (ids != nullptr) {
+            if (ids->present == UE_NGAP_IDs_PR_uE_NGAP_ID_pair) {
+                out = static_cast<std::uint32_t>(ids->choice.uE_NGAP_ID_pair->rAN_UE_NGAP_ID);
+            }
+            ASN_STRUCT_FREE(asn_DEF_UE_NGAP_IDs, ids);
+        }
+    }
+    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+    return out;
 }
 
 std::vector<std::uint8_t> NgapTestGnb::build_handover_notify(std::uint64_t amf_ue_id,

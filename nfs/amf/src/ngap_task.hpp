@@ -69,7 +69,14 @@ public:
 
     explicit NgapUeRegistry(Reserve reserve = {}) : reserve_(std::move(reserve)) {}
 
+    // A UE that is still known on another connection has come back on this one: the old one is
+    // released (ADR-0884, TS 23.501 5.3.3.3.2). A handover keeps the AMF-UE-NGAP-ID and releases
+    // its source itself.
     void register_ue(const std::string& supi, Entry entry);
+    // The same for a UE that has proved itself but is not registered on its new connection yet.
+    void release_old_connection(const std::string& supi, std::uint32_t new_amf_ue_id);
+    // How often that was called for the UE: a session that was starting meanwhile is not its own.
+    std::uint32_t new_registrations(const std::string& supi);
     // ADR-0754: returns the removed entry's next downlink COUNT, so the caller can persist it.
     // With `only_amf_ue_id` and `only_socket`, removes the entry only if it is that UE context's
     // -- that AMF-UE-NGAP-ID on that association: a late UE CONTEXT RELEASE COMPLETE for an
@@ -147,12 +154,15 @@ public:
     bool send_raw(const std::string& supi, const std::vector<std::uint8_t>& pdu_bytes);
 
 private:
+    // Ends and forgets the connection of a UE that has another AMF-UE-NGAP-ID; mutex_ is held.
+    void release_unless(const std::string& supi, std::uint32_t amf_ue_id);
     void used_downlink_count(Entry& entry);
     void reserve_downlink_counts(Entry& entry);
 
     Reserve reserve_;
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> entries_;
+    std::unordered_map<std::string, std::uint32_t> new_registrations_; // by SUPI
 };
 
 // Blocks forever: binds SCTP on address:port, accepts gNB associations, and handles NGAP PDUs for

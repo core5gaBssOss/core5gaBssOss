@@ -2620,6 +2620,7 @@ bool admit_pdu_session_with_nsacf(sbi_core::http2::Client& nsacf_client,
                                   const std::string& nsacf_base_url,
                                   const std::string& supi,
                                   std::int32_t pdu_session_id,
+                                  const std::string& an_type,
                                   const sbi_gen::Snssai& snssai) {
     if (nsacf_base_url.empty()) {
         return true;
@@ -2638,7 +2639,7 @@ bool admit_pdu_session_with_nsacf(sbi_core::http2::Client& nsacf_client,
     json request;
     request["pduACRequestInfo"] = json::array(
         {json{{"supi", supi},
-              {"anType", "3GPP_ACCESS"},
+              {"anType", an_type},
               {"pduSessionId", pdu_session_id},
               {"acuOperationList",
                json::array({json{{"updateFlag", "INCREASE"}, {"snssai", snssai_json}}})}}});
@@ -2697,6 +2698,7 @@ void report_pdu_session_to_nsacf(sbi_core::http2::Client& nsacf_client,
                                  const std::string& nsacf_base_url,
                                  const std::string& supi,
                                  std::int64_t pdu_session_id,
+                                 const std::string& an_type,
                                  std::int64_t sst,
                                  const std::optional<std::string>& sd,
                                  bool increase) {
@@ -2717,7 +2719,7 @@ void report_pdu_session_to_nsacf(sbi_core::http2::Client& nsacf_client,
     json request;
     request["pduACRequestInfo"] =
         json::array({json{{"supi", supi},
-                          {"anType", "3GPP_ACCESS"},
+                          {"anType", an_type},
                           {"pduSessionId", pdu_session_id},
                           {"acuOperationList",
                            json::array({json{{"updateFlag", increase ? "INCREASE" : "DECREASE"},
@@ -5868,6 +5870,7 @@ int main() {
                                               nsacf_base_url,
                                               *body->supi,
                                               *body->pduSessionId,
+                                              body->anType.value,
                                               *body->sNssai)) {
                 return refuse(kSmCauseInsufficientResourcesForSlice,
                               "Slice admission control refused this PDU session",
@@ -5976,6 +5979,8 @@ int main() {
                     ? sbi_gen::PduSessionType::IPV4V6
                     : sbi_gen::PduSessionType::IPV4;
             pcf_req.dnn = *body->dnn;
+            pcf_req.accessType = body->anType; // ADR-0884
+            pcf_req.ratType = body->ratType;
             if (ue_ipv4.has_value()) {
                 pcf_req.ipv4Address = ue_ipv4_text; // ADR-0525: the PCF binds AF sessions on it
             }
@@ -6040,6 +6045,7 @@ int main() {
             json charging_context{
                 {"pduSessionId", *body->pduSessionId},
                 {"dnn", *body->dnn},
+                {"anType", body->anType.value}, // ADR-0884
                 // ADR-0660: the N2 SM information of a later
                 // downlink-data N1N2MessageTransfer names the S-NSSAI.
                 {"sNssai", json(*body->sNssai)},
@@ -6825,6 +6831,7 @@ int main() {
             std::string supi_for_nsac;
             std::int64_t pdu_session_id_for_nsac = 0;
             std::int64_t sst_for_nsac = 0;
+            std::string an_type_for_nsac = "3GPP_ACCESS";
             std::optional<std::string> sd_for_nsac;
             std::string req_type = "absent";
             std::optional<json> li_body; // the CreateSMContext JSON part, for the LI POI (ADR-0463)
@@ -6867,6 +6874,7 @@ int main() {
                     if (body.contains("sNssai")) {
                         const auto& sn = body.at("sNssai");
                         sst_for_nsac = sn.value("sst", 0);
+                        an_type_for_nsac = body.value("anType", an_type_for_nsac);
                         if (sn.contains("sd")) {
                             sd_for_nsac = sn.at("sd").get<std::string>();
                         }
@@ -6901,6 +6909,7 @@ int main() {
                                             nsacf_base_url,
                                             supi_for_nsac,
                                             pdu_session_id_for_nsac,
+                                            an_type_for_nsac,
                                             sst_for_nsac,
                                             sd_for_nsac,
                                             /*increase=*/true);

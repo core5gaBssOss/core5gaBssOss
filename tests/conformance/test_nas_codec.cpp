@@ -58,6 +58,24 @@ TEST(NasCodec, DecodesRegistrationRequestNullSchemeSuci) {
     EXPECT_EQ(info->supi, "imsi-999700000000001");
 }
 
+// TS 24.501 table 9.11.3.4.1: a routing indicator of one to four digits, filled up with "1111".
+TEST(NasCodec, TakesARoutingIndicatorOfOneToFourDigits) {
+    const auto supi = [](std::uint8_t first, std::uint8_t second) {
+        const auto info = amf::nas::decode_registration_request(
+            {0x7e, 0x00, 0x41, 0x79, 0x00, 0x0d, 0x01, 0x99, 0xf9, 0x07, first, second,
+             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x2e, 0x02, 0x80, 0x20});
+        return info.has_value() ? info->supi : "";
+    };
+    const std::string expected = "imsi-999700000000001";
+    EXPECT_EQ(supi(0xf0, 0xff), expected);
+    EXPECT_EQ(supi(0x21, 0xff), expected);
+    EXPECT_EQ(supi(0x21, 0xf3), expected);
+    EXPECT_EQ(supi(0x21, 0x43), expected);
+    EXPECT_EQ(supi(0xff, 0xff), "");
+    EXPECT_EQ(supi(0xf1, 0xf3), "");
+    EXPECT_EQ(supi(0xa1, 0xff), "");
+}
+
 TEST(NasCodec, RejectsNonRegistrationRequestMessageType) {
     std::vector<std::uint8_t> nas_pdu = {0x7e, 0x00, 0x56, 0x00}; // AuthenticationRequest, not RR
     EXPECT_FALSE(amf::nas::decode_registration_request(nas_pdu).has_value());
@@ -221,6 +239,27 @@ TEST(NasCodec, DecodeSecurityModeCompleteAcceptsGenuineMessage) {
         amf::nas::decode_security_mode_complete(knas_int, knas_enc, /*uplink_count=*/0, nas_pdu);
     ASSERT_TRUE(outcome.has_value());
     EXPECT_TRUE(outcome->mac_valid);
+}
+
+// TS 33.501 6.4.2.2, 6.4.3.1: the connection identifier is the BEARER, 2 for non-3GPP access.
+TEST(NasCodec, AMessageOfTheOtherNasConnectionDoesNotVerify) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x88);
+    aka_crypto::NasEncKey knas_enc{};
+    knas_enc.fill(0x99);
+    const auto ciphered = aka_crypto::nea2_apply(knas_enc, 0, /*bearer=*/2, 0, {0x7e, 0x00, 0x5e});
+    const auto mac = nia2_mac_with_seqno_prefix(knas_int, 0, /*bearer=*/2, 0, ciphered);
+    std::vector<std::uint8_t> nas_pdu = {0x7e, 0x04};
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        nas_pdu.push_back(static_cast<std::uint8_t>(mac >> shift));
+    }
+    nas_pdu.push_back(0x00);
+    nas_pdu.insert(nas_pdu.end(), ciphered.begin(), ciphered.end());
+
+    EXPECT_FALSE(
+        amf::nas::decode_security_mode_complete(knas_int, knas_enc, 0, nas_pdu)->mac_valid);
+    knas_int.nas_connection = knas_enc.nas_connection = 2;
+    EXPECT_TRUE(amf::nas::decode_security_mode_complete(knas_int, knas_enc, 0, nas_pdu)->mac_valid);
 }
 
 TEST(NasCodec, DecodeSecurityModeCompleteRejectsTamperedMac) {
