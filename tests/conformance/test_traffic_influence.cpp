@@ -184,6 +184,19 @@ struct Pcf {
         std::unique_lock lock(mutex);
         return changed.wait_for(lock, 5s, reached);
     }
+    // The service's own thread uses these from the start: only under the lock.
+    void set_reports(json now) {
+        const std::lock_guard lock(mutex);
+        reports = std::move(now);
+    }
+    std::string id_of_subscription() {
+        const std::lock_guard lock(mutex);
+        return notif_id;
+    }
+    std::pair<std::string, json> push(std::size_t i) {
+        const std::lock_guard lock(mutex);
+        return pushed.at(i);
+    }
     std::string session() {
         json control{{"context", context()}, {"policy", json::object()}};
         return service.create_sm_policy(control);
@@ -203,24 +216,21 @@ TEST(PcfInfluence, ARunningSessionGetsTheRuleAndLosesItAgain) {
     auto notification = report();
     notification["notifId"] = "somebody else's";
     EXPECT_FALSE(pcf.service.on_notification(json::array({notification})));
-    notification["notifId"] = pcf.notif_id;
-    pcf.reports = json::array({report()}); // the UDR has it from now on
+    notification["notifId"] = pcf.id_of_subscription();
+    pcf.set_reports(json::array({report()})); // the UDR has it from now on
     EXPECT_TRUE(pcf.service.on_notification(json::array({notification})));
     ASSERT_TRUE(pcf.until([&] { return !pcf.pushed.empty(); }));
-    EXPECT_EQ(pcf.pushed[0].first, id);
-    EXPECT_TRUE(pcf.pushed[0].second.at("pccRules").at("influence-af-1").is_object());
+    EXPECT_EQ(pcf.push(0).first, id);
+    EXPECT_TRUE(pcf.push(0).second.at("pccRules").at("influence-af-1").is_object());
     // The UDR's notification of the end is lost: the next renewal shows it.
-    {
-        const std::lock_guard lock(pcf.mutex);
-        pcf.reports = json::array();
-    }
+    pcf.set_reports(json::array());
     ASSERT_TRUE(pcf.until([&] { return pcf.pushed.size() >= 2; }));
-    EXPECT_TRUE(pcf.pushed[1].second.at("pccRules").at("influence-af-1").is_null());
+    EXPECT_TRUE(pcf.push(1).second.at("pccRules").at("influence-af-1").is_null());
 }
 
 TEST(PcfInfluence, ANewSessionHasTheRuleInItsFirstDecision) {
     Pcf pcf;
-    pcf.reports = json::array({report()});
+    pcf.set_reports(json::array({report()}));
     json control;
     for (int i = 0; i < 200; ++i) {
         control = {{"context", context()}, {"policy", json::object()}};
