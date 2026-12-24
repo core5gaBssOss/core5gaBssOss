@@ -72,6 +72,8 @@ public:
     std::optional<double> predict(const std::string& event,
                                   const std::string& nf_instance_id,
                                   const NfLoadFeatures& features);
+    // The same without logging it.
+    std::optional<double> infer(const std::string& event, const NfLoadFeatures& features);
     void attach_monitor(AccuracyMonitor* monitor) { monitor_ = monitor; }
 
 private:

@@ -135,6 +135,7 @@
 #include "subscription_store.hpp"
 #include "training_executor.hpp"
 #include "ue_communication.hpp"
+#include "usage_pipeline.hpp"
 #include "user_data_congestion.hpp"
 #include "vfl_subscription_store.hpp"
 
@@ -492,7 +493,8 @@ compute(const std::string& event_id,
         nwdaf::FeatureStore& features,
         std::mutex& features_mutex,
         nwdaf::CollectionStore& collected,
-        nwdaf::MlConsumer* ml) {
+        nwdaf::MlConsumer* ml,
+        nwdaf::UsagePipeline* usage) {
     sbi_gen::AnalyticsData_Nnwdaf_AnalyticsInfo data;
     data.timeStampGen = sbi_core::format_rfc3339(std::chrono::system_clock::now());
 
@@ -622,7 +624,27 @@ compute(const std::string& event_id,
             std::erase_if(today, not_targeted);
             std::erase_if(yesterday, not_targeted);
         }
-        data.abnorBehavrs = nwdaf::detect_abnormal_behaviour(today, yesterday, cfg.thresholds);
+        auto found = nwdaf::detect_abnormal_behaviour(today, yesterday, cfg.thresholds);
+        // ADR-0885: large usage is judged with the model of the subscriber's own usage when there
+        // is a good one; the statistics of the day are the fallback.
+        if (auto modelled =
+                usage && ml
+                    ? usage->abnormal(*ml,
+                                      filter ? filter->dnns.value_or(std::vector<sbi_gen::Dnn>{})
+                                             : std::vector<sbi_gen::Dnn>{})
+                    : std::nullopt) {
+            if (target && target->supis && !target->supis->empty()) {
+                const auto& keep = *target->supis;
+                std::erase_if(*modelled, [&](const sbi_gen::AbnormalBehaviour& a) {
+                    return std::ranges::find(keep, a.supis->front()) == keep.end();
+                });
+            }
+            std::erase_if(found, [](const sbi_gen::AbnormalBehaviour& a) {
+                return a.excep.excepId.value == sbi_gen::ExceptionId::UNEXPECTED_LARGE_RATE_FLOW;
+            });
+            found.insert(found.end(), modelled->begin(), modelled->end());
+        }
+        data.abnorBehavrs = std::move(found);
         return data;
     }
 
@@ -1189,6 +1211,14 @@ int main() {
     fs.max_rows = nf_config::require<std::int64_t>(
         config, "feature_store_max_rows", "NWDAF_FEATURE_STORE_MAX_ROWS");
 
+    // ADR-0885: from charging records to the model of each subscriber's own usage.
+    nwdaf::UsageOptions usage_options;
+    try {
+        usage_options = nwdaf::parse_usage_options(config);
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("nwdaf: ") + e.what());
+    }
+
     sbi_core::init_metrics(metrics_bind_address);
     const std::string instance_id = sbi_core::generate_uuid_v4();
     spdlog::info("nwdaf: starting, nfInstanceId={}, role={}", instance_id, role);
@@ -1284,6 +1314,7 @@ int main() {
                                     std::chrono::seconds(acc_window_seconds),
                                     std::chrono::seconds(acc_truth_timeout_seconds));
     ml_consumer.attach_monitor(&accuracy);
+    nwdaf::UsagePipeline usage(usage_options, fs, redis, accuracy);
     nwdaf::MlConsumer* ml = (is_anlf && ml_consumer.enabled()) ? &ml_consumer : nullptr;
     nwdaf::SubprocessExecutor trainer(train_opts);
     // ADR-0471 increment 3: the federated-learning client round (fl_local_round.py), enabled by
@@ -1345,6 +1376,9 @@ int main() {
                      verifier,
                      ml_store,
                      trainer);
+    if (usage_options.enabled) {
+        mtlf.set_usage(usage);
+    }
     if (fl_enabled) {
         mtlf.set_fl_client(fl_executor, fl_opts);
     }
@@ -1607,7 +1641,8 @@ int main() {
                                features,
                                features_mutex,
                                collected,
-                               ml);
+                               ml,
+                               &usage);
             }
             if (!data) {
                 unsupported_counter->Add(1);
@@ -2141,9 +2176,10 @@ int main() {
         bool meets = true;
         bool any = false;
         const auto threshold = sub.value("accuThreshold", acc_default_threshold);
+        const auto event = sub.value("mLEvent", std::string(sbi_gen::NwdafEvent::NF_LOAD));
         for (const auto& mid : sub.value("modelIds", json::array())) {
             const auto id = mid.get<std::int64_t>();
-            const auto sum = accuracy.summary(sbi_gen::NwdafEvent::NF_LOAD, id);
+            const auto sum = accuracy.summary(event, id);
             if (sum.inferences < acc_min_inferences) {
                 continue;
             }
@@ -2167,7 +2203,7 @@ int main() {
         json note{{"notifCorrId", sub.value("notifCorrId", "")},
                   {"modelAccuInfos", infos},
                   {"accuMeetInd", meets},
-                  {"mLEvent", sbi_gen::NwdafEvent::NF_LOAD}};
+                  {"mLEvent", event}};
         return std::optional<json>(note);
     };
     const auto monitor_validate = [&](const sbi_core::http2::Request& req,
@@ -2188,10 +2224,12 @@ int main() {
                 {sbi_core::invalid_body_ie(json::json_pointer("/modelIds"), "empty; minItems 1")});
             return;
         }
-        if (dto->mLEvent && dto->mLEvent->value != sbi_gen::NwdafEvent::NF_LOAD) {
+        if (dto->mLEvent && dto->mLEvent->value != sbi_gen::NwdafEvent::NF_LOAD &&
+            dto->mLEvent->value != sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR) {
             err = problem(400,
                           "Bad Request",
-                          "this AnLF monitors the accuracy of NF_LOAD models only",
+                          "this AnLF monitors the accuracy of NF_LOAD and ABNORMAL_BEHAVIOUR "
+                          "models only",
                           "INVALID_MSG_FORMAT");
             return;
         }
@@ -2830,12 +2868,13 @@ int main() {
                     }
                     std::optional<sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo> filter;
                     if (es.nfTypes || es.nfInstanceIds || es.snssaia || es.networkArea ||
-                        es.nwPerfRequs) {
+                        es.nwPerfRequs || es.dnns) {
                         filter = sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo{};
                         filter->nfTypes = es.nfTypes;
                         filter->nfInstanceIds = es.nfInstanceIds;
                         filter->snssais = es.snssaia; // TS 29.520 EventSubscription's own spelling
                         filter->networkArea = es.networkArea;
+                        filter->dnns = es.dnns;
                         if (es.nwPerfRequs) {
                             // ADR-0653: the requested types; the thresholds are not applied.
                             filter->nwPerfTypes = std::vector<sbi_gen::NetworkPerfType>{};
@@ -2858,7 +2897,8 @@ int main() {
                                        features,
                                        features_mutex,
                                        collected,
-                                       ml);
+                                       ml,
+                                       &usage);
                     }
                     if (es.event.value == sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL && data &&
                         data->sliceLoadLevelInfos) {
@@ -2967,6 +3007,7 @@ int main() {
                     }
                 }
                 accuracy.evaluate(sbi_gen::NwdafEvent::NF_LOAD, loads);
+                usage.monitor(ml_consumer);
                 const auto lease =
                     std::chrono::milliseconds(acc_check_interval_seconds * 1000 * 9 / 10);
                 for (auto& [id, sub] : accuracy.all_subscriptions()) {
@@ -3079,6 +3120,7 @@ int main() {
                                heartbeat_seconds,
                                nwdaf_info,
                                service_names);
+    std::thread usage_thread([&] { usage.run(running, pause); });
     // ADR-0369: the AnLF's ML-model subscription holder, and the MTLF's training loop.
     std::thread ml_thread([&] {
         if (ml) {
@@ -3267,6 +3309,7 @@ int main() {
     sbi_core::run_multi_threaded(ioc);
     running = false;
     notifier.join();
+    usage_thread.join();
     ml_thread.join(); // unsubscribes at the MTLF when this replica holds the subscription
     accuracy_thread.join();
     mtlf_thread.join(); // a training in flight finishes or times out before the stores go

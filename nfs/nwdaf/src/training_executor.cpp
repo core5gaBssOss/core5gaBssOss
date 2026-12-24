@@ -135,6 +135,14 @@ tl::expected<TrainingResult, std::string> SubprocessExecutor::train(const Traini
                                   std::to_string(job.accuracy_tolerance),
                                   "--mlflow-tracking-uri",
                                   options_.mlflow_tracking_uri};
+    if (!job.synthetic_bootstrap) {
+        args.emplace_back("--no-synthetic-bootstrap");
+    }
+    const fs::path previous = base.string() + ".previous.onnx";
+    if (!job.previous_onnx.empty()) {
+        std::ofstream(previous, std::ios::binary) << job.previous_onnx;
+        args.insert(args.end(), {"--previous", previous.string()});
+    }
     spdlog::info("nwdaf: training {} started ({} -> {})",
                  job.event,
                  dataset.filename().string(),
@@ -152,6 +160,7 @@ tl::expected<TrainingResult, std::string> SubprocessExecutor::train(const Traini
     } catch (const std::exception& e) {
         return tl::make_unexpected("training report unreadable: " + std::string(e.what()));
     }
+    fs::remove(previous, ec);
     fs::remove(dataset, ec); // the model and the report stay for the operator; the dataset is bulk
     return result;
 }

@@ -661,6 +661,9 @@ services:
         condition: service_started
       adrf:
         condition: service_started
+      # The MTLF trains on chf_features too (ADR-0885).
+      doris-schema-init:
+        condition: service_completed_successfully
       valkey:
         condition: service_healthy
     environment:

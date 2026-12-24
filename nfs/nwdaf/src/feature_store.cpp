@@ -6,6 +6,8 @@
 #include <mysql.h>
 #include <stdexcept>
 
+#include "feature_sql.hpp"
+
 namespace nwdaf {
 
 FeatureStore::FeatureStore(const FeatureStoreOptions& o) : options_(o), max_rows_(o.max_rows) {
@@ -150,6 +152,136 @@ std::expected<std::string, std::string> FeatureStore::latest_date() {
         }
         mysql_free_result(res);
     }
+    return out;
+}
+
+namespace {
+std::string filled(std::string sql,
+                   std::initializer_list<std::pair<std::string_view, std::string>> values) {
+    for (const auto& [name, value] : values) {
+        for (auto at = sql.find(name); at != std::string::npos;
+             at = sql.find(name, at + value.size())) {
+            sql.replace(at, name.size(), value);
+        }
+    }
+    return sql;
+}
+
+std::string time_of(std::int64_t epoch) {
+    return "FROM_UNIXTIME(" + std::to_string(epoch) + ")";
+}
+} // namespace
+
+std::expected<std::int64_t, std::string> FeatureStore::read_number(const std::string& sql) {
+    if (!connected()) {
+        return std::unexpected("feature store unreachable");
+    }
+    if (!query(sql)) {
+        return std::unexpected("feature store query failed");
+    }
+    MYSQL_RES* res = mysql_store_result(conn_);
+    std::int64_t out = 0;
+    if (res != nullptr) {
+        if (MYSQL_ROW r = mysql_fetch_row(res); r != nullptr) {
+            out = integer(r[0]);
+        }
+        mysql_free_result(res);
+    }
+    return out;
+}
+
+std::expected<std::int64_t, std::string> FeatureStore::now() {
+    return read_number("SELECT UNIX_TIMESTAMP(NOW())");
+}
+
+std::expected<std::int64_t, std::string>
+FeatureStore::last_usage_window(std::int64_t window_seconds) {
+    return read_number("SELECT UNIX_TIMESTAMP(MAX(window_start)) FROM subscriber_usage "
+                       "WHERE window_seconds = " +
+                       std::to_string(window_seconds));
+}
+
+std::expected<std::int64_t, std::string> FeatureStore::count_usage(std::int64_t from,
+                                                                   std::int64_t window_seconds) {
+    return read_number("SELECT COUNT(*) FROM subscriber_usage WHERE used_octets > 0 AND "
+                       "window_seconds = " +
+                       std::to_string(window_seconds) + " AND window_start >= " + time_of(from));
+}
+
+std::expected<void, std::string> FeatureStore::refresh_usage(std::int64_t from,
+                                                             std::int64_t window_seconds,
+                                                             bool cumulative,
+                                                             Part part) {
+    if (!connected()) {
+        return std::unexpected("feature store unreachable");
+    }
+    if (!query(filled(kUsageExtractSql,
+                      {{":from_time", time_of(from)},
+                       {":window_seconds", std::to_string(window_seconds)},
+                       {":cumulative", cumulative ? "1" : "0"},
+                       {":part_count", std::to_string(part.count)},
+                       {":part_number", std::to_string(part.number)}}))) {
+        return std::unexpected("usage could not be computed from the charging records");
+    }
+    return {};
+}
+
+std::expected<void, std::string>
+FeatureStore::refresh_days(std::int64_t from, bool cumulative, Part part) {
+    const auto days = read_number("SELECT DATEDIFF(CURDATE(), DATE(" + time_of(from) + "))");
+    if (!days) {
+        return std::unexpected(days.error());
+    }
+    for (auto back = *days; back >= 0; --back) {
+        if (!query(filled(kFeatureExtractSql,
+                          {{":feature_date",
+                            "DATE_SUB(CURDATE(), INTERVAL " + std::to_string(back) + " DAY)"},
+                           {":cumulative", cumulative ? "1" : "0"},
+                           {":part_count", std::to_string(part.count)},
+                           {":part_number", std::to_string(part.number)}}))) {
+            return std::unexpected("the features of a day could not be computed");
+        }
+    }
+    return {};
+}
+
+std::expected<std::vector<UsageSeries>, std::string>
+FeatureStore::read_usage(const UsageQuery& wanted) {
+    if (!connected()) {
+        return std::unexpected("feature store unreachable");
+    }
+    const auto window = std::to_string(wanted.window_seconds);
+    const auto sql =
+        "SELECT u.subscriber_identifier, u.dnn, s.first_start, UNIX_TIMESTAMP(u.window_start), "
+        "u.used_octets FROM subscriber_usage u JOIN (SELECT subscriber_identifier, dnn, "
+        "UNIX_TIMESTAMP(MIN(window_start)) AS first_start FROM subscriber_usage WHERE "
+        "window_seconds = " +
+        window + " AND window_start >= " + time_of(wanted.history_from) +
+        " GROUP BY subscriber_identifier, dnn HAVING MAX(CASE WHEN window_start >= " +
+        time_of(wanted.active_from) +
+        " THEN used_octets ELSE 0 END) >= " + std::to_string(std::max(1.0, wanted.min_octets)) +
+        " ORDER BY MURMUR_HASH3_32(subscriber_identifier), subscriber_identifier, dnn LIMIT " +
+        std::to_string(wanted.limit) +
+        ") s ON s.subscriber_identifier = u.subscriber_identifier AND s.dnn = u.dnn WHERE "
+        "u.window_seconds = " +
+        window + " AND u.window_start >= " + time_of(wanted.from) + " ORDER BY 1, 2, 4";
+    if (!query(sql)) {
+        return std::unexpected("feature store query failed");
+    }
+    MYSQL_RES* res = mysql_store_result(conn_);
+    if (res == nullptr) {
+        return std::unexpected(std::string("feature store result failed: ") + mysql_error(conn_));
+    }
+    std::vector<UsageSeries> out;
+    while (MYSQL_ROW r = mysql_fetch_row(res)) {
+        const std::string subscriber = r[0] ? r[0] : "";
+        const std::string dnn = r[1] ? r[1] : "";
+        if (out.empty() || out.back().subscriber != subscriber || out.back().dnn != dnn) {
+            out.push_back({subscriber, dnn, integer(r[2]), {}});
+        }
+        out.back().octets[integer(r[3])] = num(r[4]);
+    }
+    mysql_free_result(res);
     return out;
 }
 

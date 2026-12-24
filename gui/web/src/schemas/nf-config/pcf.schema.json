@@ -7700,6 +7700,95 @@
       },
       "x-parsed-by": "nfs/pcf/src/influence.cpp"
     },
+    "nwdaf_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "NWDAF whose analytics the PCF uses (empty: none)",
+      "x-parsed-by": "nfs/pcf/src/main.cpp"
+    },
+    "analytics_resync_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "How often the PCF renews its subscription at the NWDAF",
+      "x-parsed-by": "nfs/pcf/src/main.cpp"
+    },
+    "analytics_actions": {
+      "type": "array",
+      "title": "What the PCF does when the NWDAF reports abnormal behaviour of a subscriber (N23)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "excepId",
+          "minLevel",
+          "minConfidence",
+          "dnns",
+          "holdSeconds"
+        ],
+        "properties": {
+          "excepId": {
+            "type": "string",
+            "enum": [
+              "UNEXPECTED_UE_LOCATION",
+              "UNEXPECTED_LONG_LIVE_FLOW",
+              "UNEXPECTED_LARGE_RATE_FLOW",
+              "UNEXPECTED_WAKEUP",
+              "SUSPICION_OF_DDOS_ATTACK",
+              "WRONG_DESTINATION_ADDRESS",
+              "TOO_FREQUENT_SERVICE_ACCESS",
+              "UNEXPECTED_RADIO_LINK_FAILURES",
+              "PING_PONG_ACROSS_CELLS"
+            ],
+            "title": "Kind of abnormal behaviour"
+          },
+          "minLevel": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "From this level on (for large usage: how many times the expected amount)"
+          },
+          "minConfidence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "title": "From this confidence of the analytics on (percent)"
+          },
+          "dnns": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": "Data networks it holds for"
+          },
+          "holdSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "How long it lasts after the last report"
+          },
+          "maxSessionAmbr": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "uplink",
+              "downlink"
+            ],
+            "properties": {
+              "uplink": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$"
+              },
+              "downlink": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$"
+              }
+            },
+            "title": "Highest speed of the session in that time (absent: only logged)"
+          }
+        }
+      },
+      "x-parsed-by": "nfs/pcf/src/analytics.cpp"
+    },
     "media_component_policies": {
       "type": "array",
       "items": {

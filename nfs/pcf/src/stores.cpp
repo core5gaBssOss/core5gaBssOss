@@ -6,6 +6,14 @@
 
 namespace pcf {
 
+namespace {
+std::string supi_of(const nlohmann::json& sm_policy_control) {
+    const auto context = sm_policy_control.find("context");
+    return context == sm_policy_control.end() ? std::string{}
+                                              : context->value("supi", std::string{});
+}
+} // namespace
+
 std::string AmPolicyStore::create(nlohmann::json policy_association) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "polasso-" + std::to_string(next_id_++);
@@ -40,6 +48,7 @@ bool AmPolicyStore::remove(const std::string& pol_asso_id) {
 std::string SmPolicyStore::create(nlohmann::json sm_policy_control) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "smpolicy-" + std::to_string(next_id_++);
+    ids_by_supi_[supi_of(sm_policy_control)].insert(id);
     policies_.emplace(id, std::move(sm_policy_control));
     return id;
 }
@@ -167,6 +176,19 @@ std::vector<std::string> SmPolicyStore::ids() {
     return out;
 }
 
+std::vector<std::string> SmPolicyStore::ids_of(const std::string& supi, const std::string& dnn) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::string> out;
+    if (const auto ids = ids_by_supi_.find(supi); ids != ids_by_supi_.end()) {
+        for (const auto& id : ids->second) {
+            if (policies_.at(id).at("context").value("dnn", std::string{}) == dnn) {
+                out.push_back(id);
+            }
+        }
+    }
+    return out;
+}
+
 bool SmPolicyStore::put(const std::string& sm_policy_id, nlohmann::json sm_policy_control) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = policies_.find(sm_policy_id);
@@ -179,7 +201,18 @@ bool SmPolicyStore::put(const std::string& sm_policy_id, nlohmann::json sm_polic
 
 bool SmPolicyStore::remove(const std::string& sm_policy_id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return policies_.erase(sm_policy_id) > 0;
+    const auto it = policies_.find(sm_policy_id);
+    if (it == policies_.end()) {
+        return false;
+    }
+    if (const auto ids = ids_by_supi_.find(supi_of(it->second)); ids != ids_by_supi_.end()) {
+        ids->second.erase(sm_policy_id);
+        if (ids->second.empty()) {
+            ids_by_supi_.erase(ids);
+        }
+    }
+    policies_.erase(it);
+    return true;
 }
 
 void SpendingLimitTrackingStore::put(const std::string& sm_policy_id, Entry entry) {

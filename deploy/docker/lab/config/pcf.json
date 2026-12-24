@@ -156,6 +156,19 @@
       }
     }
   ],
+  "nwdaf_base_url": "https://nwdaf:7798",
+  "analytics_resync_seconds": 60,
+  "analytics_actions": [
+    {
+      "excepId": "UNEXPECTED_LARGE_RATE_FLOW",
+      "minLevel": 5,
+      "minConfidence": 70,
+      "dnns": [
+        "internet"
+      ],
+      "holdSeconds": 600
+    }
+  ],
   "media_component_policies": [
     {
       "medType": "AUDIO",

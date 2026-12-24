@@ -49,6 +49,7 @@
 #include "fl_server.hpp"
 #include "ml_store.hpp"
 #include "training_executor.hpp"
+#include "usage_pipeline.hpp"
 
 namespace nwdaf {
 
@@ -100,6 +101,9 @@ public:
         fl_server_options_ = std::move(options);
     }
 
+    // ADR-0885: trains ABNORMAL_BEHAVIOUR on what the charging records say subscribers used.
+    void set_usage(UsagePipeline& usage) { usage_ = &usage; }
+
     void install_routes(sbi_core::http2::Server& server);
     // Nnwdaf_MLModelTraining subscription CRUD (ADR-0471); called by install_routes.
     void install_training_routes(sbi_core::http2::Server& server);
@@ -126,7 +130,12 @@ private:
     std::optional<std::string> anlf_instance_id(const std::string& event);
     bool ensure_storage_subscription(const std::string& event);
     nlohmann::json training_dataset(const std::string& event, std::int64_t& windows);
+    bool trains_on_usage(const std::string& event) const;
+    // How much there is to train on: usable windows, or windows of use for ABNORMAL_BEHAVIOUR.
+    std::int64_t training_size(const std::string& event);
     bool train(const std::string& event, const char* why);
+    // The bytes of a stored model; empty when the ADRF does not give them.
+    std::string model_bytes(const nlohmann::json& model);
     bool reconcile_consumers(const std::string& event, const nlohmann::json& model);
     void deliver(const std::string& sub_id, nlohmann::json sub);
     // Nnwdaf_MLModelTraining_Notify with the trained model (ADR-0471, increment 2).
@@ -157,6 +166,8 @@ private:
     sbi_core::jwt::Verifier& verifier_;
     MlStore& store_;
     TrainingExecutor& executor_;
+    UsagePipeline* usage_ = nullptr;
+    std::int64_t too_little_usage_ = 0; // the size that training was refused for
     FlRoundExecutor* fl_executor_ = nullptr;
     FlClientOptions fl_options_;
     FlAggregator* fl_aggregator_ = nullptr;

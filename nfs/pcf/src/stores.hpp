@@ -47,7 +47,8 @@ public:
     std::optional<nlohmann::json> get(const std::string& sm_policy_id);
     bool put(const std::string& sm_policy_id, nlohmann::json sm_policy_control);
     bool remove(const std::string& sm_policy_id);
-    std::vector<std::string> ids(); // ADR-0883
+    std::vector<std::string> ids();                                                   // ADR-0883
+    std::vector<std::string> ids_of(const std::string& supi, const std::string& dnn); // ADR-0885
     // ADR-0526, TS 29.513 / TS 29.514 4.2.2.2 session binding: the SM policy whose context has
     // the UE address `ue_ip` (its ipv4Address, or in its ipv6AddressPrefix) and, when given, the
     // same `dnn` and `sliceInfo` ("all attributes must match, if provided"). std::nullopt when none
@@ -59,6 +60,7 @@ public:
 private:
     std::mutex mutex_;
     std::unordered_map<std::string, nlohmann::json> policies_;
+    std::unordered_map<std::string, std::set<std::string>> ids_by_supi_;
     std::uint64_t next_id_ = 1;
 };
 

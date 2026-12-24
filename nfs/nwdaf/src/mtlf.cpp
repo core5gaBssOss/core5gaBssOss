@@ -373,6 +373,30 @@ json Mtlf::training_dataset(const std::string& event, std::int64_t& windows) {
                       {"records", records}}}};
 }
 
+bool Mtlf::trains_on_usage(const std::string& event) const {
+    return usage_ != nullptr && event == sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR;
+}
+
+std::int64_t Mtlf::training_size(const std::string& event) {
+    if (trains_on_usage(event)) {
+        return usage_->training_size();
+    }
+    std::int64_t windows = 0;
+    training_dataset(event, windows);
+    return windows;
+}
+
+std::string Mtlf::model_bytes(const json& model) {
+    const auto r = call(oauth_adrf_ml_, "GET", model.value("fileUrl", ""), nullptr);
+    if (r.status != 200) {
+        spdlog::warn("nwdaf-mtlf: cannot read model {} from the ADRF ({})",
+                     model.value("modelUniqueId", 0),
+                     r.status);
+        return {};
+    }
+    return r.body;
+}
+
 // One training run: dataset -> executor -> Nadrf_MLModelManagement -> the shared model record.
 bool Mtlf::train(const std::string& event, const char* why) {
     if (!store_.acquire_training_lease(event,
@@ -388,17 +412,56 @@ bool Mtlf::train(const std::string& event, const char* why) {
     std::int64_t windows = 0;
     TrainingJob job;
     job.event = event;
-    job.dataset = training_dataset(event, windows);
-    job.min_samples = options_.min_samples;
-    job.accuracy_tolerance = options_.accuracy_tolerance;
-    spdlog::info("nwdaf-mtlf: training {} ({}; {} usable windows in the ADRF data set)",
+    const bool on_usage = trains_on_usage(event);
+    const auto current = store_.get_model(event);
+    if (on_usage) {
+        // Never on made-up data: a policy may follow from this model.
+        windows = usage_->training_size();
+        job.dataset = json{{"event", event},
+                           {"series", usage_->training_data()},
+                           {"source", json{{"kind", "charging_records"}, {"records", windows}}}};
+        job.min_samples = usage_->options().min_samples;
+        job.accuracy_tolerance = usage_->options().accuracy_tolerance;
+        job.synthetic_bootstrap = false;
+        if (current) {
+            job.previous_onnx = model_bytes(*current);
+        }
+    } else {
+        job.dataset = training_dataset(event, windows);
+        job.min_samples = options_.min_samples;
+        job.accuracy_tolerance = options_.accuracy_tolerance;
+    }
+    spdlog::info("nwdaf-mtlf: training {} ({}; {} usable windows in the {})",
                  event,
                  why,
-                 windows);
+                 windows,
+                 on_usage ? "charging records" : "ADRF data set");
     auto result = executor_.train(job);
     if (!result) {
         spdlog::error("nwdaf-mtlf: training {} failed: {}", event, result.error());
+        if (on_usage) {
+            too_little_usage_ = windows;
+        }
         return false;
+    }
+    // ADR-0885: both were judged on the newest data, which neither was trained on. The one in use
+    // stays unless the new one is at least as good.
+    if (const auto before = result->report.find("previous_accuracy_pct");
+        current && before != result->report.end()) {
+        const auto old_pct = before->get<std::int64_t>();
+        const auto new_pct = result->report.value("accuracy_pct", std::int64_t(0));
+        if (new_pct < old_pct) {
+            spdlog::warn("nwdaf-mtlf: the new model for {} is right in {}% of the newest cases, "
+                         "model {} in {}% -- that one stays in use",
+                         event,
+                         new_pct,
+                         current->value("modelUniqueId", 0),
+                         old_pct);
+            auto kept = *current;
+            kept["trainedAt"] = result->report.value("trained_at", "");
+            store_.put_model(event, kept);
+            return true;
+        }
     }
 
     // Consumers allowed to retrieve the model: every current subscriber to this event.
@@ -462,7 +525,7 @@ bool Mtlf::train(const std::string& event, const char* why) {
                 {"nRealWindows", rep.value("n_real_windows", 0)},
                 {"nInstances", rep.value("n_instances", 0)},
                 {"dataSource", rep.value("data_source", "")},
-                {"dataSetId", options_.data_set_id},
+                {"dataSetId", on_usage ? "chf_features.subscriber_usage" : options_.data_set_id},
                 {"mlflowRunId", rep.value("mlflow_run_id", "")},
                 {"modelType", rep.value("model_type", "")},
                 {"testMaeLoad", rep.value("test_mae_load", 0.0)},
@@ -512,11 +575,8 @@ bool Mtlf::reconcile_consumers(const std::string& event, const json& model) {
     if (!base) {
         return false;
     }
-    const auto bytes = call(oauth_adrf_ml_, "GET", model.value("fileUrl", ""), nullptr);
-    if (bytes.status != 200) {
-        spdlog::warn("nwdaf-mtlf: cannot re-read model {} from the ADRF ({})",
-                     model.value("modelUniqueId", 0),
-                     bytes.status);
+    const auto bytes = model_bytes(model);
+    if (bytes.empty()) {
         return false;
     }
     for (const auto& c : missing) {
@@ -529,7 +589,7 @@ bool Mtlf::reconcile_consumers(const std::string& event, const json& model) {
     const json update{{"nfInstanceId", options_.instance_id},
                       {"mlModels",
                        json::array({json{{"modelUniqueId", model.value("modelUniqueId", 0)},
-                                         {"mlModel", base64_encode(bytes.body)},
+                                         {"mlModel", base64_encode(bytes)},
                                          {"allowConsumerList", allow}}})}};
     const auto r = call(oauth_adrf_ml_,
                         "PUT",
@@ -554,6 +614,8 @@ json Mtlf::event_notif(const std::string& event,
                        const json& model,
                        const json& sub,
                        bool update) const {
+    // Charging records have no event in InputDataInfo (TS 29.520): the statistics name them.
+    const bool from_usage = trains_on_usage(event);
     json addr{{"mLModelUrl", model.value("fileUrl", "")}};
     json adrf{{"adrfId", model.value("adrfId", "")},
               {"storTransId", model.value("storeTransId", "")}};
@@ -567,23 +629,27 @@ json Mtlf::event_notif(const std::string& event,
                {"accuracy_tolerance", model.value("accuracyTolerance", 0.0)},
                {"test_mae_load", model.value("testMaeLoad", 0.0)},
                {"trained_at", model.value("trainedAt", "")}};
-    json add{{"modelUniqueId", model.value("modelUniqueId", 0)},
-             {"mLFileAddr", addr},
-             {"mLModelAdrf", adrf},
-             {"modelMetric", sbi_gen::MLModelMetric::ACCURACY},
-             {"accMLModel", model.value("accuracyPct", 0)},
-             {"modelProviderId", options_.instance_id},
-             {"modelUpdateInd", update},
-             // TrainInputDataInfo: the input this model was trained on -- the NRF's
-             // NotificationEventType stream (DccfEvent.nrfEvent, TS 29.574) -- one entry per
-             // NRF event kind the data set carries, and the sidecar's statistics as the
-             // free-form dataStatisticsInfos string.
-             {"trainInpInfos",
-              json::array(
-                  {json{{"dataInfo", json{{"inpEvent", json{{"nrfEvent", "NF_REGISTERED"}}}}}},
-                   json{{"dataInfo", json{{"inpEvent", json{{"nrfEvent", "NF_PROFILE_CHANGED"}}}}}},
-                   json{{"dataInfo", json{{"inpEvent", json{{"nrfEvent", "NF_DEREGISTERED"}}}}},
-                        {"dataStatisticsInfos", stats.dump()}}})}};
+    json add{
+        {"modelUniqueId", model.value("modelUniqueId", 0)},
+        {"mLFileAddr", addr},
+        {"mLModelAdrf", adrf},
+        {"modelMetric", sbi_gen::MLModelMetric::ACCURACY},
+        {"accMLModel", model.value("accuracyPct", 0)},
+        {"modelProviderId", options_.instance_id},
+        {"modelUpdateInd", update},
+        // TrainInputDataInfo: the input this model was trained on -- the NRF's
+        // NotificationEventType stream (DccfEvent.nrfEvent, TS 29.574) -- one entry per
+        // NRF event kind the data set carries, and the sidecar's statistics as the
+        // free-form dataStatisticsInfos string.
+        {"trainInpInfos",
+         from_usage
+             ? json::array({json{{"dataStatisticsInfos", stats.dump()}}})
+             : json::array(
+                   {json{{"dataInfo", json{{"inpEvent", json{{"nrfEvent", "NF_REGISTERED"}}}}}},
+                    json{
+                        {"dataInfo", json{{"inpEvent", json{{"nrfEvent", "NF_PROFILE_CHANGED"}}}}}},
+                    json{{"dataInfo", json{{"inpEvent", json{{"nrfEvent", "NF_DEREGISTERED"}}}}},
+                         {"dataStatisticsInfos", stats.dump()}}})}};
     json n{{"event", event},
            {"mLFileAddr", addr},
            {"mLModelAdrf", adrf},
@@ -988,7 +1054,10 @@ void Mtlf::run(std::atomic<bool>& running, const std::function<bool(std::int64_t
     while (running) {
         try {
             for (const auto& event : options_.events) {
-                ensure_storage_subscription(event);
+                const bool on_usage = trains_on_usage(event);
+                if (!on_usage) {
+                    ensure_storage_subscription(event);
+                }
                 auto model = store_.get_model(event);
                 bool subscribed = false;
                 for (const auto& [id, sub] : store_.all_provision_subscriptions()) {
@@ -997,22 +1066,28 @@ void Mtlf::run(std::atomic<bool>& running, const std::function<bool(std::int64_t
                     }
                 }
                 if (!model) {
-                    if (subscribed) {
+                    // Too little usage: tried again when there is a tenth more.
+                    const auto size = subscribed && on_usage ? training_size(event) : 0;
+                    if (subscribed &&
+                        (!on_usage || (size >= usage_->options().min_samples &&
+                                       size > too_little_usage_ + too_little_usage_ / 10))) {
                         train(event, "first subscription, no model yet");
                     }
                 } else {
                     // Re-train when the data set grew enough, or on the time interval.
-                    std::int64_t windows = 0;
                     const auto now = std::chrono::system_clock::now();
                     const auto trained_at = sbi_core::parse_rfc3339(model->value("trainedAt", ""));
-                    const bool due_by_time =
-                        options_.retrain_interval_seconds > 0 && trained_at &&
-                        now - *trained_at > std::chrono::seconds(options_.retrain_interval_seconds);
+                    // Usage: always new records, and more data to read; only by the time.
+                    const auto interval = on_usage ? usage_->options().retrain_seconds
+                                                   : options_.retrain_interval_seconds;
+                    const bool due_by_time = interval > 0 && trained_at &&
+                                             now - *trained_at > std::chrono::seconds(interval);
                     bool due_by_data = false;
-                    if (options_.retrain_min_new_windows > 0) {
-                        training_dataset(event, windows); // counts, no Python
-                        due_by_data = windows - model->value("nRealWindows", std::int64_t(0)) >=
-                                      options_.retrain_min_new_windows;
+                    if (!on_usage && options_.retrain_min_new_windows > 0) {
+                        // counts, no Python
+                        due_by_data =
+                            training_size(event) - model->value("nRealWindows", std::int64_t(0)) >=
+                            options_.retrain_min_new_windows;
                     }
                     // ADR-0370: an AnLF reported the model degraded (6.2E.3.3 step 8) -> step 9.
                     bool due_by_accuracy = false;
@@ -1020,7 +1095,8 @@ void Mtlf::run(std::atomic<bool>& running, const std::function<bool(std::int64_t
                         const bool cooled =
                             !trained_at ||
                             now - *trained_at >
-                                std::chrono::seconds(options_.retrain_cooldown_seconds);
+                                std::chrono::seconds(on_usage ? interval
+                                                              : options_.retrain_cooldown_seconds);
                         due_by_accuracy = degraded->value("modelUniqueId", std::int64_t(0)) ==
                                               model->value("modelUniqueId", std::int64_t(0)) &&
                                           cooled;
@@ -1034,7 +1110,7 @@ void Mtlf::run(std::atomic<bool>& running, const std::function<bool(std::int64_t
                             store_.clear_degraded(event);
                         }
                     } else if (due_by_data) {
-                        train(event, "the ADRF data set grew");
+                        train(event, "there is more data");
                     } else if (due_by_time) {
                         train(event, "retrain interval elapsed");
                     }

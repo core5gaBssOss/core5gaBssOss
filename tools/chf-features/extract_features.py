@@ -30,7 +30,7 @@ QUERY = pathlib.Path(__file__).resolve().parents[2] / "nfs" / "chf" / "feature_e
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def sql_for(date: str) -> str:
+def sql_for(date: str, cumulative: bool = True) -> str:
     if not DATE.match(date):
         raise SystemExit(f"not an ISO date: {date!r}")
     try:
@@ -40,7 +40,9 @@ def sql_for(date: str) -> str:
     text = QUERY.read_text(encoding="utf-8")
     if ":feature_date" not in text:
         raise SystemExit(f"{QUERY} no longer contains the :feature_date placeholder")
-    return text.replace(":feature_date", f"'{date}'")
+    return (text.replace(":part_count", "1").replace(":part_number", "0")
+            .replace(":feature_date", f"'{date}'")
+            .replace(":cumulative", "1" if cumulative else "0"))
 
 
 def main() -> int:
@@ -48,10 +50,12 @@ def main() -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--date", action="append", required=True, metavar="YYYY-MM-DD",
                         help="feature date to extract; repeatable")
+    parser.add_argument("--since-last-report", action="store_true",
+                        help="the SMF's usage_reporting_mode is since_last_report, not cumulative")
     args = parser.parse_args()
     for date in args.date:
         print(f"-- feature_date {date}")
-        print(sql_for(date))
+        print(sql_for(date, not args.since_last_report))
     return 0
 
 

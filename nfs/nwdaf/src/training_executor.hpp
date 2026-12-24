@@ -27,6 +27,8 @@ struct TrainingJob {
     nlohmann::json dataset; // the sidecar's input document (see train_nf_load.py)
     std::int64_t min_samples = 0;
     double accuracy_tolerance = 0;
+    bool synthetic_bootstrap = true; // false: too little data is an error (ADR-0885)
+    std::string previous_onnx;       // judged on the same held-out data, for the report
 };
 
 struct TrainingResult {

@@ -33,6 +33,24 @@
   "abnormal_session_count_threshold": 50,
   "abnormal_max_exception_level": 10,
   "abnormal_confidence_full_at_sessions": 30,
+  "usage_model": {
+    "enabled": true,
+    "window_seconds": 300,
+    "refresh_seconds": 60,
+    "lookback_seconds": 900,
+    "history_days": 7,
+    "usage_reporting_mode": "cumulative",
+    "min_samples": 500,
+    "retrain_seconds": 3600,
+    "training_max_rows": 500000,
+    "accuracy_tolerance": 5.0,
+    "accuracy_threshold": 70,
+    "min_inferences": 50,
+    "monitored_series": 200,
+    "abnormal_ratio": 5.0,
+    "floor_octets": 200000000,
+    "max_reported": 1000
+  },
   "energy_static_watts_per_slice": 120.0,
   "energy_joules_per_gigabyte": 300.0,
   "feature_store_host": "doris",
@@ -57,7 +75,8 @@
   "adrf_base_url": "https://adrf:7804",
   "ml_model_provision": {
     "events": [
-      "NF_LOAD"
+      "NF_LOAD",
+      "ABNORMAL_BEHAVIOUR"
     ],
     "nf_types": [],
     "accuracy_threshold": 80,
@@ -66,7 +85,8 @@
   },
   "mtlf": {
     "events": [
-      "NF_LOAD"
+      "NF_LOAD",
+      "ABNORMAL_BEHAVIOUR"
     ],
     "data_set_id": "nwdaf-mtlf-nrf-status",
     "min_samples": 200,

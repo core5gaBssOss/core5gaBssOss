@@ -65,7 +65,7 @@ bool MlConsumer::subscribe(const std::string& event, std::string& resource_uri) 
         // every twelfth retry.
         if (subscribe_failures_++ % 12 == 0) {
             spdlog::warn("nwdaf: Nnwdaf_MLModelProvision_Subscribe for {} at {} failed ({}) -- "
-                         "NF_LOAD stays statistical until an MTLF answers",
+                         "the analytics stay statistical until an MTLF answers",
                          event,
                          options_.mtlf_base_url,
                          resp ? std::to_string(resp->status) : resp.error());
@@ -332,6 +332,15 @@ bool MlConsumer::ensure_loaded(const std::string& event, const json& model) {
         bytes = std::move(resp->body);
     }
     return rt->load(bytes, id);
+}
+
+std::optional<double> MlConsumer::infer(const std::string& event, const NfLoadFeatures& features) {
+    const auto model = active_model(event);
+    if (!model) {
+        return std::nullopt;
+    }
+    const std::lock_guard<std::mutex> lock(runtimes_mutex_);
+    return ensure_loaded(event, *model) ? runtimes_[event]->predict(features) : std::nullopt;
 }
 
 std::optional<double> MlConsumer::predict(const std::string& event,
