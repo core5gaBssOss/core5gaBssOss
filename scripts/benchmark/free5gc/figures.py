@@ -12,14 +12,21 @@ STEPS = {
     "registration": ("Sending Initial Registration", "Initial Registration is successful"),
     "session": ("Sending PDU Session Establishment Request", "PDU Session establishment is successful"),
 }
-LINE = re.compile(r"^\[(\S+ \S+)\] \[(\d+)\|nas\] \[\w+\] (.*)")
+LINE = re.compile(r"^\[(\S+ \S+)\] \[(\d+)\|(nas|rrc)\] \[\w+\] (.*)")
 starts, ends, sent, algorithms = ({s: {} for s in STEPS} for _ in range(2)), None, dict.fromkeys(STEPS, 0), set()
 starts, ends = starts
+waiting, lost = set(), set()  # phones whose radio connection is asked for, and those that never got it
 for line in open(out + "/ue.log", errors="replace"):
     m = LINE.match(line)
     if not m:
         continue
-    at, phone, text = datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S.%f").timestamp(), m[2], m[3]
+    at, phone, text = datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S.%f").timestamp(), m[2], m[4]
+    if text.startswith("RRC connection established"):
+        waiting.discard(phone)
+    elif text.startswith("Sending Initial Registration"):
+        if phone in waiting:
+            lost.add(phone)
+        waiting.add(phone)
     if text.startswith("Selected integrity"):
         algorithms.add(text)
     for step, (first, last) in STEPS.items():
@@ -43,11 +50,12 @@ for step in STEPS:
             "median_ms": round(statistics.median(took)),
             "p95_ms": round(statistics.quantiles(took, n=20, method="inclusive")[18]),
         }
-    if sent[step] > phones:
-        problems.append(f"{step}: a request was repeated")
 if result["algorithms"] != ["Selected integrity[2] ciphering[2]"]:
     problems.append("not 128-NIA2 and 128-NEA2")
 
+result["lost_on_the_simulated_radio"] = len(lost)
+if lost:
+    problems.append("a phone's first message was lost between the simulated phone and the gNB")
 began = starts["registration"].values()
 result["phones_began_within_ms"] = round((max(began) - min(began)) * 1000) if began else None
 if not began or max(began) - min(began) > 0.25:

@@ -98,6 +98,9 @@ Three runs of each case, each from a fresh start and with empty stores. Median a
 - A phone that heard the cell before its system information searched again only 2.5 s later, so the phones began in two
   groups. The simulator searches again at once now (one change in our fork, the pinned commit is moved to it). A run in which
   the phones do not all begin within 250 ms does not count.
+- The simulator can lose a phone's first message between its phone and its gNB, before it reaches the core. Such a run does
+  not count and is repeated, and its output is kept. A request that a phone repeats because the core did not answer counts, and
+  the phone's time begins at its first request.
 - Ours also runs its BSF and its NSACF, and asks both for each session, as `make lab-up` does. free5GC has neither here. The
   usage analytics (NWDAF) are off at ours, free5GC v4.3.0 in this set-up has none.
 
