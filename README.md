@@ -140,7 +140,7 @@ Every major area of the project, with what is built and what is already in the p
 
 | Area | Built (diagram tiles) | Already in Pipeline (diagram tiles) | ADR | Status |
 |---|---|---|---|---|
-| Access | 2 — gNB (test), UE (test) | 0 | ADR-0550 | ✅ Built (gNB/UE test harness) + 🕒 N3IWF/TNGF Already in Pipeline (ADR-0550, not yet tiled) |
+| Access | 2 — gNB (test), UE (test) | 0 | ADR-0550 | ✅ Built (gNB/UE test harness) + 🕒 N3IWF/TNGF Already in Pipeline (ADR-0550, not yet tiled). Update 2026-12-24: phones on Wi-Fi register and have traffic through another vendor's N3IWF (ADR-0884) |
 | 5GC control plane | 14 — UPF, SMF, PCF, AMF, AUSF, UDM, UDR, NSACF, NSSF, SMSF, 5G-EIR, NEF, UDSF, TSCTSF | 2 — UCMF, SoR·MNPF·EIF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
 | SBI framework | 3 — BSF, NRF, SCP | 0 | — | ✅ Built |
 | Interconnect and data network (N32 · N6) | 2 — SEPP, Roaming | 0 | — | ✅ Built |

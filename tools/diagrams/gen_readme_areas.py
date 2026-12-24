@@ -21,7 +21,7 @@ END = "<!-- r19-areas:end -->"
 # A tile id listed under "extra" is taken out of its diagram area and counted here instead.
 AREAS = [
     ("Access", ["access"], [], "ADR-0550",
-     "✅ Built (gNB/UE test harness) + 🕒 N3IWF/TNGF Already in Pipeline (ADR-0550, not yet tiled)"),
+     "✅ Built (gNB/UE test harness) + 🕒 N3IWF/TNGF Already in Pipeline (ADR-0550, not yet tiled). Update 2026-12-24: phones on Wi-Fi register and have traffic through another vendor's N3IWF (ADR-0884)"),
     ("5GC control plane", ["cp"], ["ucmf", "misc5gc"], "ADR-0546", None),
     ("SBI framework", [], ["nrf", "scp", "bsf"], "—", None),
     ("Interconnect and data network (N32 · N6)", [], ["sepp", "roam"], "—", None),
