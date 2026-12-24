@@ -773,12 +773,10 @@ void handle_handover_required(ngap_core::SctpSocket& source_assoc,
     // HandoverCancel cannot address a UEContextRelease to the target, and the target would hold
     // its reserved resources forever -- a real defect, not a scope choice. Stored alongside
     // smContextRefs on the same SUPI-keyed UE context rather than in new per-UE state.
-    {
-        auto existing = ue_contexts.get(ctx->supi);
-        nlohmann::json ue_ctx_json = existing.has_value() ? *existing : nlohmann::json::object();
-        ue_ctx_json["handoverTargetGnbId"] = target_gnb_id_bytes;
-        ue_contexts.put(ctx->supi, ue_ctx_json);
-    }
+    ue_contexts.change(
+        ctx->supi,
+        [&](nlohmann::json& c) { c["handoverTargetGnbId"] = target_gnb_id_bytes; },
+        /*create=*/true);
 
     spdlog::info("amf-ngap: sending real HandoverRequest ({} bytes) to target gNB, awaiting reply "
                  "(HandoverRequestAcknowledge/HandoverFailure)",

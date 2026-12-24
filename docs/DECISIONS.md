@@ -765,6 +765,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0874](decisions/ADR-0874-a-clean-installation-upgrade-and-rollback-that-anyone-can.md) A clean installation, upgrade and rollback that anyone can repeat
 - [0875](decisions/ADR-0875-certificates-cas-and-token-keys-change-without-a-restart.md) Certificates, CAs and token keys change without a restart
 - [0876](decisions/ADR-0876-orders-change-a-customer-product-suspend-resume-end.md) Orders change a customer: product, suspend, resume, end
+- [0877](decisions/ADR-0877-the-amf-handles-the-messages-of-each-ue-in-a-queue-of-its.md) The AMF handles the messages of each UE in a queue of its own
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

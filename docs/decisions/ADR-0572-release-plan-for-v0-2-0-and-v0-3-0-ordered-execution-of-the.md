@@ -511,3 +511,5 @@ Update 2026-12-24: ADR-0874 (installation, upgrade and rollback of the lab, gap 
 Update 2026-12-24: ADR-0875 (certificates and token keys change without a restart, gap SEC-02) goes into v0.4.0.
 
 Update 2026-12-24: ADR-0876 (orders change, suspend and end a customer, gap BSS-05) goes into v0.4.0.
+
+Update 2026-12-24: ADR-0877 (the AMF handles UEs at the same time) goes into v0.4.0.

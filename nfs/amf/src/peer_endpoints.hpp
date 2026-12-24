@@ -60,6 +60,10 @@ struct PeerEndpoints {
     std::string default_dnn; // for a PDU session request without one (ADR-0873); may be empty
     // Set when `slice_admission` is "subscription"; null, every UE may use supported_slices.
     std::shared_ptr<amf::SliceSubscriptions> slice_subscriptions;
+
+    // ADR-0877: how many messages of different UEs are handled at the same time; as many requests
+    // for new PDU sessions run beside them.
+    std::size_t ngap_workers = 64;
 };
 
 inline constexpr const char* kSmContextsPath = "/nsmf-pdusession/v1/sm-contexts";

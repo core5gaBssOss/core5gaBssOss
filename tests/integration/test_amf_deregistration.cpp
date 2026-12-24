@@ -33,21 +33,27 @@
 // already recorded for its own NGAP-side hooks.
 
 #include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
+#include "sbi_core/multipart.hpp"
 
+#include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <arpa/inet.h>
 #include <array>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <netinet/in.h>
 #include <optional>
 #include <regex>
+#include <set>
 #include <string>
 #include <sw/redis++/redis++.h>
 #include <sys/socket.h>
@@ -336,6 +342,122 @@ receive_n1_sm(NgapTestGnb& gnb, const RegisteredUe& ue, std::uint32_t downlink_c
     }
     return nf_test::extract_dl_nas_payload_container(*plain).value_or(std::vector<std::uint8_t>{});
 }
+
+// ADR-0877: an SMF that keeps the answer for some sessions until it is told to go on. It names SM
+// contexts "ref-<pduSessionId>".
+class SlowSmf {
+public:
+    explicit SlowSmf(std::set<int> slow)
+        : held_(std::move(slow)), server_(ioc_,
+                                          "127.0.0.1",
+                                          0,
+                                          {.cert_path = CERTS_DIR "/smf/cert.pem",
+                                           .key_path = CERTS_DIR "/smf/key.pem",
+                                           .ca_path = CERTS_DIR "/ca/ca.crt",
+                                           .verify = {}}) {
+        using sbi_core::http2::Request;
+        using sbi_core::http2::Response;
+        const std::string contexts = "/nsmf-pdusession/v1/sm-contexts";
+        server_.add_route("POST", contexts, [this](const Request& req) {
+            const auto parts =
+                sbi_core::multipart::parse(req.headers.find("content-type")->second, req.body);
+            const int psi = nlohmann::json::parse(parts->at(0).body).at("pduSessionId");
+            std::unique_lock lock(mutex_);
+            note("create " + std::to_string(psi));
+            changed_.wait(lock, [&] { return !held_.contains(psi); });
+            note("created " + std::to_string(psi));
+            auto resp = Response::json(201, "{}");
+            resp.headers.emplace(
+                "location", base() + "/nsmf-pdusession/v1/sm-contexts/ref-" + std::to_string(psi));
+            return resp;
+        });
+        for (const char* what : {"modify", "release"}) {
+            server_.add_route(
+                "POST", contexts + "/{ref}/" + what, [this, what](const Request& req) {
+                    const std::lock_guard lock(mutex_);
+                    note(std::string(what) + " " + req.path_params.at("ref"));
+                    return Response{.status = 204, .headers = {}, .body = {}};
+                });
+        }
+        server_.start();
+        for (int i = 0; i < 4; ++i) {
+            threads_.emplace_back([this] { ioc_.run(); });
+        }
+    }
+    ~SlowSmf() {
+        go_on();
+        ioc_.stop();
+        for (auto& t : threads_) {
+            t.join();
+        }
+    }
+    SlowSmf(const SlowSmf&) = delete;
+    SlowSmf& operator=(const SlowSmf&) = delete;
+    std::string base() const { return "https://127.0.0.1:" + std::to_string(server_.local_port()); }
+
+    void go_on() {
+        const std::lock_guard lock(mutex_);
+        held_.clear();
+        changed_.notify_all();
+    }
+    bool saw(const std::string& what, std::chrono::milliseconds within = std::chrono::seconds(5)) {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock,
+                                 within * static_cast<int>(nf_test::kSanitizerReadinessScale),
+                                 [&] { return std::ranges::find(seen_, what) != seen_.end(); });
+    }
+    std::vector<std::string> seen() {
+        const std::lock_guard lock(mutex_);
+        return seen_;
+    }
+
+private:
+    void note(std::string what) {
+        seen_.push_back(std::move(what));
+        changed_.notify_all();
+    }
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::set<int> held_;
+    std::vector<std::string> seen_;
+    boost::asio::io_context ioc_;
+    sbi_core::http2::Server server_;
+    std::vector<std::thread> threads_;
+};
+
+// The core without a real SMF: the AMF asks `smf`.
+struct LabWithSlowSmf {
+    explicit LabWithSlowSmf(std::set<int> slow) : smf(std::move(slow)) {
+        ::setenv("AMF_SMF_BASE_URL", smf.base().c_str(), 1);
+        amf.emplace(AMF_PATH);
+        ::unsetenv("AMF_SMF_BASE_URL");
+        // Tokens for an SMF are given out when one is registered.
+        auto client = make_client();
+        const bool registered = nf_test::wait_until_ready(
+            [&] {
+                sbi_core::http2::ClientRequest req;
+                req.method = "PUT";
+                req.url = "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances/"
+                          "0877aaaa-0000-4000-8000-000000000001";
+                req.headers.emplace("content-type", "application/json");
+                req.body = R"({"nfInstanceId":"0877aaaa-0000-4000-8000-000000000001",)"
+                           R"("nfType":"SMF","nfStatus":"REGISTERED",)"
+                           R"("ipv4Addresses":["127.0.0.1"]})";
+                const auto resp = client.send(req);
+                return resp.has_value() && resp->status < 300;
+            },
+            std::chrono::seconds(10),
+            std::chrono::milliseconds(50));
+        EXPECT_TRUE(registered) << "the scripted SMF is not registered";
+    }
+    SlowSmf smf;
+    nf_test::SpawnedProcess nrf{NRF_PATH};
+    nf_test::SpawnedProcess udr{UDR_PATH};
+    nf_test::SpawnedProcess udm{UDM_PATH};
+    nf_test::SpawnedProcess ausf{AUSF_PATH};
+    nf_test::SpawnedProcess pcf{PCF_PATH};
+    std::optional<nf_test::SpawnedProcess> amf;
+};
 
 } // namespace
 
@@ -1232,4 +1354,68 @@ TEST(AmfValkeyRestart, AGnbLeavingAfterValkeyDroppedItsClientsDoesNotEndTheAmf) 
     ASSERT_TRUE(plain.has_value()) << "not protected with the next downlink COUNT";
     ASSERT_GE(plain->size(), 3u);
     EXPECT_EQ((*plain)[2], 0x42) << "expected a RegistrationAccept";
+}
+
+// ADR-0877: the SMF does not answer for one session. Everything of the other UE goes on, and so
+// does the rest of this one; what needs the session waits for it.
+TEST(AmfSlowSmf, OneSessionWithoutAnAnswerHoldsUpNothingElse) {
+    LabWithSlowSmf lab({5});
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    constexpr std::uint32_t kRanUeId = 1;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kRanUeId, ue));
+    const auto uplink = [&](const std::vector<std::uint8_t>& nas) {
+        gnb.send_raw(gnb.build_uplink_nas_transport(ue.amf_ue_id, kRanUeId, nas));
+    };
+    const auto set_up = [&](long psi) {
+        gnb.send_raw(gnb.build_pdu_session_resource_setup_response(
+            ue.amf_ue_id,
+            kRanUeId,
+            psi,
+            NgapTestGnb::encode_setup_response_transfer(
+                1, std::array<std::uint8_t, 4>{127, 0, 0, 9}, 9)));
+    };
+    uplink(nf_test::build_registration_complete(ue.keys, /*uplink_count=*/1));
+    uplink(nf_test::build_pdu_session_establishment_request(ue.keys, 2, 5, 1, kDnn, kSst, kSd));
+    ASSERT_TRUE(lab.smf.saw("create 5"));
+
+    // Its own second session, and the gNB's answers for both: only that for the first one waits.
+    uplink(nf_test::build_pdu_session_establishment_request(ue.keys, 3, 6, 2, kDnn, kSst, kSd));
+    ASSERT_TRUE(lab.smf.saw("created 6")) << "the second session waits for the first";
+    set_up(6);
+    EXPECT_TRUE(lab.smf.saw("modify ref-6")) << "its answer waits for the first session";
+    set_up(5);
+
+    // Another UE of this gNB (the test bench has one SIM) registers meanwhile.
+    RegisteredUe other;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, /*ran_ue_id=*/2, other));
+
+    EXPECT_FALSE(lab.smf.saw("modify ref-5", std::chrono::milliseconds(300)))
+        << "sent before the SMF has named the session";
+    lab.smf.go_on();
+    EXPECT_TRUE(lab.smf.saw("modify ref-5")) << "the gNB's answer for the first session is lost";
+}
+
+TEST(AmfSlowSmf, ADeregistrationEndsTheSessionThatIsStillStarting) {
+    LabWithSlowSmf lab({5});
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    constexpr std::uint32_t kRanUeId = 1;
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kRanUeId, ue));
+    const auto uplink = [&](const std::vector<std::uint8_t>& nas) {
+        gnb.send_raw(gnb.build_uplink_nas_transport(ue.amf_ue_id, kRanUeId, nas));
+    };
+    uplink(nf_test::build_registration_complete(ue.keys, /*uplink_count=*/1));
+    uplink(nf_test::build_pdu_session_establishment_request(ue.keys, 2, 5, 1, kDnn, kSst, kSd));
+    ASSERT_TRUE(lab.smf.saw("create 5"));
+    uplink(nf_test::build_deregistration_request(ue.keys, 3, ue.guti_value, /*switch_off=*/true));
+    EXPECT_FALSE(lab.smf.saw("release ref-5", std::chrono::milliseconds(300)));
+    lab.smf.go_on();
+    EXPECT_TRUE(lab.smf.saw("release ref-5")) << "the SMF keeps a session of nobody";
 }

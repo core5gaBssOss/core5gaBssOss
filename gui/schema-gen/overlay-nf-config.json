@@ -483,6 +483,15 @@
     ]
    }
   },
+  "ngap_workers": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "title": "Messages of different UEs handled at the same time",
+    "minimum": 1,
+    "maximum": 1024
+   }
+  },
   "slice_admission": {
    "source": "nfs/amf/src/main.cpp",
    "schema": {

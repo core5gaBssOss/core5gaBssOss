@@ -143,6 +143,13 @@
       "type": "integer",
       "x-cpp-type": "std::uint16_t"
     },
+    "ngap_workers": {
+      "type": "integer",
+      "title": "Messages of different UEs handled at the same time",
+      "minimum": 1,
+      "maximum": 1024,
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "amf_region_id": {
       "type": "integer",
       "x-cpp-type": "std::uint8_t"

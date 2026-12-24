@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -42,6 +43,11 @@ public:
     void put(const std::string& ue_context_id, nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& ue_context_id);
     bool remove(const std::string& ue_context_id);
+    // Changes one in a single step (ADR-0877), so that two changes at a time are both kept. An
+    // unknown one is made when `create`, else false is returned.
+    bool change(const std::string& ue_context_id,
+                const std::function<void(nlohmann::json&)>& apply,
+                bool create = false);
 
 private:
     std::mutex mutex_;

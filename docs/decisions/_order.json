@@ -763,7 +763,8 @@
   "ADR-0873-the-session-management-repository-and-access-functions-keep.md",
   "ADR-0874-a-clean-installation-upgrade-and-rollback-that-anyone-can.md",
   "ADR-0875-certificates-cas-and-token-keys-change-without-a-restart.md",
-  "ADR-0876-orders-change-a-customer-product-suspend-resume-end.md"
+  "ADR-0876-orders-change-a-customer-product-suspend-resume-end.md",
+  "ADR-0877-the-amf-handles-the-messages-of-each-ue-in-a-queue-of-its.md"
  ],
  "split_commit": "0530e4f"
 }
