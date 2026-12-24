@@ -72,6 +72,7 @@ TEST(AmfLocation, TheAddressAtTheN3iwfIsTheUesLocation) {
             ies, ::ngap::make_ie(121, Criticality_ignore, &asn_DEF_UserLocationInformation, &uli));
         ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UserLocationInformation, &uli);
         const auto found = amf::n3ga_location_from_ies(ies, "0087");
+        ASN_STRUCT_FREE(asn_DEF_ConcreteProtocolIE_Container, ies);
         return found.has_value() ? nlohmann::json(*found) : nlohmann::json();
     };
     EXPECT_EQ(location({192, 0, 2, 7}),
@@ -108,6 +109,7 @@ TEST(AmfLocation, TheAccessPointOfATrustedAccessIsPartOfTheLocation) {
             ies, ::ngap::make_ie(121, Criticality_ignore, &asn_DEF_UserLocationInformation, &uli));
         ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UserLocationInformation, &uli);
         const auto found = amf::n3ga_location_from_ies(ies, "");
+        ASN_STRUCT_FREE(asn_DEF_ConcreteProtocolIE_Container, ies);
         return found.has_value() ? nlohmann::json(*found) : nlohmann::json();
     };
     EXPECT_EQ(location({2, 0, 0, 0, 0x0a, 1}, true),
