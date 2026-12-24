@@ -16,13 +16,15 @@ on one Linux machine with Docker Compose. It is a lab: one host, test keys, test
 
 ```bash
 git clone https://github.com/core5gaBssOss/core5gaBssOss.git && cd core5gaBssOss
-make lab-build-fast LAB_BUILD_JOBS=8   # once; 1 h 53 min on 8 of 24 threads, nothing cached
-make lab-up                            # about 1 minute
+make lab-build-fast LAB_BUILD_JOBS=8   # once; 2 to 4 hours, see below
+make lab-up                            # 1 minute; the first time it also downloads the databases (5 min 23 s)
 make lab-registered                    # must end with: 0 service(s) not registered
 ```
 
 `lab-up` creates the keys and passwords that are missing, under `certs/`. They are for this lab only.
 Each compile job can take 2 GB or more of memory: choose `LAB_BUILD_JOBS` for the machine.
+The build took 1 h 53 min with 8 jobs on a machine of 24 threads, and 3 h 45 min with 8 jobs on one of 8 threads.
+A machine with fewer threads was not measured; expect longer.
 
 ## Check that a phone works and is charged
 
@@ -30,8 +32,15 @@ The phone and the base station are UERANSIM, a separate program under AGPL-3.0. 
 and builds it (its needs: `simulators/ransim/README.md`).
 
 ```bash
-simulators/ransim/fetch-and-build.sh   # once
-make lab-phone
+simulators/ransim/fetch-and-build.sh   # once; 6 min 45 s on 8 threads
+make lab-phone                         # about half a minute
+```
+
+All of it, from the build to the phone, as one command that stops at the first step that fails:
+
+```bash
+make lab-build-fast LAB_BUILD_JOBS=8 && make lab-up && make lab-registered &&
+    simulators/ransim/fetch-and-build.sh && make lab-phone
 ```
 
 The last line must be `PASS: the charging record has <n> octets`. The phone registered, sent and
@@ -130,4 +139,5 @@ The gap is closed when somebody else has done this on another machine from this 
 
 | Date | Who | Machine | Version | Result, and what was unclear |
 |---|---|---|---|---|
-| | | | | |
+| 2026-12-24 | The commands were run from this page by a script, not typed by a person | 8 threads | `bc23f1a5` | Every step passed, `lab-phone` with 205600 octets. `lab-phone` then waited at a question of `rm` for the log files: corrected. The times of the build on 8 threads, of the first `lab-up` and of the simulator were missing, and so was one command for all: added |
+| | | | | A person, with upgrade and rollback: still to do |
