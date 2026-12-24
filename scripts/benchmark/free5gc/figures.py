@@ -15,6 +15,7 @@ STEPS = {
 LINE = re.compile(r"^\[(\S+ \S+)\] \[(\d+)\|(nas|rrc)\] \[\w+\] (.*)")
 starts, ends, sent, algorithms = ({s: {} for s in STEPS} for _ in range(2)), None, dict.fromkeys(STEPS, 0), set()
 starts, ends = starts
+asked = "apn: 'internet'" in open(out + "/ue.yaml").read()
 waiting, lost = set(), set()  # phones whose radio connection is asked for, and those that never got it
 for line in open(out + "/ue.log", errors="replace"):
     m = LINE.match(line)
@@ -38,7 +39,7 @@ for line in open(out + "/ue.log", errors="replace"):
 
 result, problems = {"phones": phones, "algorithms": sorted(algorithms)}, []
 for step in STEPS:
-    if not starts[step]:
+    if step == "session" and not asked:
         continue
     took = sorted((ends[step][p] - starts[step][p]) * 1000 for p in ends[step])
     result[step] = {"done": len(took), "requests_sent": sent[step]}

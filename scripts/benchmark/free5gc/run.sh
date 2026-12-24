@@ -6,7 +6,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 system=$1 from=$2 ransim=$(cd "$3" && pwd) phones=$4 out=$(realpath -m "$5")
-[ "${WITH_UPF:-1}" != 0 ] || SESSIONS=0
+if [ "$system" = free5gc ] && [ "${WITH_UPF:-1}" = 0 ]; then SESSIONS=0; fi
 image=${BENCH_IMAGE:-5gc-idle-phone-test:26.04}
 fail() { echo "FAIL: $*"; exit 1; }
 [ ! -e "$out/ue.log" ] || fail "$out has a run already"
