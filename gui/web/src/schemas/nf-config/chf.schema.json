@@ -198,6 +198,18 @@
       "x-env-override": "CHF_CDR_DIRECT_INSERT",
       "x-cpp-type": "bool"
     },
+    "cdr_batch_size": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Charging records sent to Doris at a time. 0 = automatic: 500 with a journal (cdr_journal_dir), 1 without",
+      "x-parsed-by": "nfs/chf/src/cdr.cpp"
+    },
+    "cdr_flush_interval_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Longest time a charging record waits for its batch, in milliseconds",
+      "x-parsed-by": "nfs/chf/src/cdr.cpp"
+    },
     "cdr_outage_buffer_rows": {
       "type": "integer",
       "x-env-override": "CHF_CDR_OUTAGE_BUFFER_ROWS",

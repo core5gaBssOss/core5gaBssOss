@@ -86,6 +86,7 @@ struct DorisOptions {
     // immediately, which is the behaviour every deployment has had until now and remains the
     // DEFAULT. Values > 1 trade durability for throughput and must be chosen deliberately -- see
     // CdrWriter::write's own comment for exactly what is at risk.
+    // ADR-0889: 0 = automatic, kBatchWithJournal with a journal and 1 without. The CHF's default.
     int batch_size = 1;
     // Maximum time a buffered row may wait before being flushed regardless of batch fullness, so
     // a quiet period cannot strand a CDR in memory indefinitely.
@@ -117,6 +118,8 @@ class CdrJournal;
 
 class CdrWriter {
 public:
+    static constexpr int kBatchWithJournal = 500;
+
     explicit CdrWriter(const DorisOptions& options);
     ~CdrWriter();
     CdrWriter(const CdrWriter&) = delete;
