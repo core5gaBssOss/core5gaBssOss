@@ -72,6 +72,7 @@ extern "C" {
 #include <GlobalGNB-ID.h>
 #include <GlobalN3IWF-ID.h>
 #include <GlobalRANNodeID.h>
+#include <GlobalTNGF-ID.h>
 #include <HandoverCommand.h>
 #include <HandoverFailure.h>
 #include <HandoverNotify.h>
@@ -111,6 +112,7 @@ extern "C" {
 #include <PathSwitchRequestAcknowledgeTransfer.h>
 #include <PathSwitchRequestFailure.h>
 #include <ProcedureCode.h>
+#include <ProtocolIE-Field.h>
 #include <QosCharacteristics.h>
 #include <QosFlowIdentifier.h>
 #include <QosFlowLevelQosParameters.h>
@@ -128,6 +130,7 @@ extern "C" {
 #include <SliceSupportList.h>
 #include <SourceToTarget-TransparentContainer.h>
 #include <SuccessfulOutcome.h>
+#include <TNGF-ID.h>
 #include <TargetID.h>
 #include <TargetRANNodeID.h>
 #include <TargetToSource-TransparentContainer.h>
@@ -366,6 +369,7 @@ struct UeAuthState {
     // ADR-0884: of the association the UE is on. Set before each message is handled.
     amf::Access access = amf::Access::ThreeGpp;
     std::string n3iwf_id;
+    std::string rat_type; // ADR-0886: TS 29.571 RatType of the node; empty for a gNB
     // The NAS answer that goes out once the N3IWF has the UE's context: until then the UE has no
     // IPsec SA to get it on (TS 33.501 7.2.1 steps 12 to 17).
     std::vector<std::uint8_t> nas_after_context_setup;
@@ -618,13 +622,24 @@ NGAP_PDU_t wrap_successful_outcome_ng_setup(NGSetupResponse_t response) {
 struct RanNode {
     amf::Access access = amf::Access::ThreeGpp;
     // The PER-encoded GlobalGNB-ID (PLMN and gNB ID): the key under which a handover finds this
-    // gNB's association (ADR-0095). An N3IWF has none: nobody is paged or handed over there.
+    // gNB's association (ADR-0095). An N3IWF or a TNGF has none: nobody is paged or handed over
+    // there.
     std::optional<std::vector<std::uint8_t>> gnb_id;
     std::string n3iwf_id; // ADR-0884: the 16 bits of 9.3.1.57 as TS 29.571 n3IwfId writes them
+    // TS 23.501 5.3.2.3: of a non-3GPP node, its kind says the RAT type. Empty for a gNB, where the
+    // cell of the UE does.
+    std::string rat_type;
 };
 
-// nullopt for a node that is neither a gNB nor an N3IWF: an ng-eNB, or a TNGF, TWIF or W-AGF (the
-// extensions of the CHOICE).
+std::string hex_of(const BIT_STRING_t& bits) {
+    std::string out;
+    for (std::size_t i = 0; i < bits.size; ++i) {
+        out += fmt::format("{:02x}", bits.buf[i]);
+    }
+    return out;
+}
+
+// nullopt for a node that is neither a gNB nor an N3IWF nor a TNGF: an ng-eNB, a TWIF or a W-AGF.
 std::optional<RanNode> ran_node_of(const InitiatingMessage_t& msg) {
     const auto& container = msg.value.choice.NGSetupRequest.protocolIEs;
     const auto* id_ie = ::ngap::find_ie(container, 27 /* id-GlobalRANNodeID */);
@@ -656,15 +671,27 @@ std::optional<RanNode> ran_node_of(const InitiatingMessage_t& msg) {
         id->choice.globalN3IWF_ID->n3IWF_ID != nullptr &&
         id->choice.globalN3IWF_ID->n3IWF_ID->present == N3IWF_ID_PR_n3IWF_ID) {
         node.access = amf::Access::NonThreeGpp;
-        const auto& bits = id->choice.globalN3IWF_ID->n3IWF_ID->choice.n3IWF_ID;
-        for (std::size_t i = 0; i < bits.size; ++i) {
-            node.n3iwf_id += fmt::format("{:02x}", bits.buf[i]);
-        }
+        node.rat_type = "WLAN"; // TS 29.571 has one name for untrusted access
+        node.n3iwf_id = hex_of(id->choice.globalN3IWF_ID->n3IWF_ID->choice.n3IWF_ID);
         spdlog::info("amf-ngap: N3IWF {}: untrusted non-3GPP access", node.n3iwf_id);
         return node;
     }
-    spdlog::warn("amf-ngap: NGSetupRequest from a RAN node that is neither a gNB nor an N3IWF "
-                 "(present={})",
+    // ADR-0886: the TNGF is one of the later additions to the CHOICE.
+    if (id->present == GlobalRANNodeID_PR_choice_Extensions &&
+        id->choice.choice_Extensions != nullptr &&
+        id->choice.choice_Extensions->value.present ==
+            GlobalRANNodeID_ExtIEs__value_PR_GlobalTNGF_ID) {
+        const auto& tngf = id->choice.choice_Extensions->value.choice.GlobalTNGF_ID;
+        node.access = amf::Access::NonThreeGpp;
+        node.rat_type = "TRUSTED_N3GA";
+        spdlog::info("amf-ngap: TNGF {}: trusted non-3GPP access",
+                     tngf.tNGF_ID != nullptr && tngf.tNGF_ID->present == TNGF_ID_PR_tNGF_ID
+                         ? hex_of(tngf.tNGF_ID->choice.tNGF_ID)
+                         : "?");
+        return node;
+    }
+    spdlog::warn("amf-ngap: NGSetupRequest from a RAN node that is neither a gNB, an N3IWF nor a "
+                 "TNGF (present={})",
                  static_cast<int>(id->present));
     return std::nullopt;
 }
@@ -3307,8 +3334,8 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     create_data.servingNetwork.mcc = kMcc;
     create_data.servingNetwork.mnc = kMnc;
     create_data.anType.value = amf::sbi_name(auth_state.access);
-    if (auth_state.access == amf::Access::NonThreeGpp) {
-        create_data.ratType = "WLAN"; // untrusted; there is a TRUSTED_WLAN too
+    if (!auth_state.rat_type.empty()) {
+        create_data.ratType = auth_state.rat_type;
     }
     // ADR-0851: the cell the UE sent this message from says which radio it is on.
     if (msg.value.present == InitiatingMessage__value_PR_UplinkNASTransport) {
@@ -4225,6 +4252,7 @@ void handle_association(const PeerEndpoints& peers,
     std::optional<std::vector<std::uint8_t>> this_gnb_id;
     amf::Access this_access = amf::Access::ThreeGpp; // ADR-0884
     std::string this_n3iwf_id;
+    std::string this_rat_type;
     // ADR-0877: a limit on memory, not a 3GPP value.
     constexpr std::size_t kMaxUnfinishedMessages = 8192;
     AssociationWork work(kMaxUnfinishedMessages);
@@ -4595,6 +4623,7 @@ void handle_association(const PeerEndpoints& peers,
                 this_gnb_id = node.has_value() ? node->gnb_id : std::nullopt;
                 this_access = node.has_value() ? node->access : amf::Access::ThreeGpp;
                 this_n3iwf_id = node.has_value() ? node->n3iwf_id : "";
+                this_rat_type = node.has_value() ? node->rat_type : "";
                 if (this_gnb_id.has_value()) {
                     gnb_associations.register_gnb(*this_gnb_id, &assoc);
                 }
@@ -4642,13 +4671,15 @@ void handle_association(const PeerEndpoints& peers,
                    queue,
                    session_message,
                    access = this_access,
-                   n3iwf_id = this_n3iwf_id] {
+                   n3iwf_id = this_n3iwf_id,
+                   rat_type = this_rat_type] {
                       if (!session_message) {
                           queue->starting.wait_all();
                       }
                       if (ue_state != nullptr) {
                           ue_state->access = access;
                           ue_state->n3iwf_id = n3iwf_id;
+                          ue_state->rat_type = rat_type;
                       }
                       handle(pdu.get(), bytes, ue_state);
                       if (ue_state != nullptr && !*ue_state->left) {

@@ -7,11 +7,13 @@
 #include <Criticality.h>
 #include <EUTRA-CGI.h>
 #include <NR-CGI.h>
+#include <ProtocolIE-Field.h>
 #include <TAI.h>
 #include <UserLocationInformation.h>
 #include <UserLocationInformationEUTRA.h>
 #include <UserLocationInformationN3IWF.h>
 #include <UserLocationInformationNR.h>
+#include <UserLocationInformationTNGF.h>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -82,6 +84,40 @@ TEST(AmfLocation, TheAddressAtTheN3iwfIsTheUesLocation) {
                                 {"ueIpv4Addr", "192.0.2.7"},
                                 {"ueIpv6Addr", "2001:db8::9"},
                                 {"portNumber", 4500}}}}));
+}
+
+// ADR-0886: TS 38.413 9.3.1.16 userLocationInformationTNGF, one of the CHOICE's extensions.
+TEST(AmfLocation, TheAccessPointOfATrustedAccessIsPartOfTheLocation) {
+    const auto location = [](std::initializer_list<std::uint8_t> tnap_id, bool port) {
+        UserLocationInformation uli{};
+        uli.present = UserLocationInformation_PR_choice_Extensions;
+        auto& extension = ::ngap::ensure(uli.choice.choice_Extensions);
+        extension.id = 244; // id-UserLocationInformationTNGF
+        extension.criticality = Criticality_ignore;
+        extension.value.present =
+            UserLocationInformation_ExtIEs__value_PR_UserLocationInformationTNGF;
+        auto& at = extension.value.choice.UserLocationInformationTNGF;
+        set_octets(at.tNAP_ID, tnap_id);
+        set_octets(reinterpret_cast<OCTET_STRING_t&>(at.iPAddress), {192, 0, 2, 7});
+        if (port) {
+            set_octets(reinterpret_cast<OCTET_STRING_t&>(::ngap::ensure(at.portNumber)),
+                       {0x11, 0x94});
+        }
+        ConcreteProtocolIE_Container* ies = nullptr;
+        ::ngap::add_ie(
+            ies, ::ngap::make_ie(121, Criticality_ignore, &asn_DEF_UserLocationInformation, &uli));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UserLocationInformation, &uli);
+        const auto found = amf::n3ga_location_from_ies(ies, "");
+        return found.has_value() ? nlohmann::json(*found) : nlohmann::json();
+    };
+    EXPECT_EQ(location({2, 0, 0, 0, 0x0a, 1}, true),
+              (nlohmann::json{{"n3gaLocation",
+                               {{"tnapId", {{"bssId", "02-00-00-00-0a-01"}}},
+                                {"ueIpv4Addr", "192.0.2.7"},
+                                {"portNumber", 4500}}}}));
+    // An identity of another form is not passed on as something it may not be.
+    EXPECT_EQ(location({1, 2, 3}, false),
+              (nlohmann::json{{"n3gaLocation", {{"ueIpv4Addr", "192.0.2.7"}}}}));
 }
 
 TEST(LiAmfLocation, DecodesNrUserLocation) {
