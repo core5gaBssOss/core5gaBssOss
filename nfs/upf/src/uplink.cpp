@@ -54,8 +54,11 @@ Parse parse(std::span<const std::uint8_t> d, Message& out) {
         if (next == kPduSessionContainer) {
             // TS 38.415 Figure 5.5.2.2-1: PDU Type in bits 7-4 of the first octet, QFI in bits
             // 5-0 of the second.
+            const auto qfi = static_cast<std::uint8_t>(d[offset + 2] & 0x3F);
             if ((d[offset + 1] >> 4) == kUlPduSessionInformation) {
-                out.qfi = static_cast<std::uint8_t>(d[offset + 2] & 0x3F);
+                out.qfi = qfi;
+            } else if ((d[offset + 1] >> 4) == 0) { // DL PDU SESSION INFORMATION, 5.5.2.1
+                out.dl_qfi = qfi;
             }
         } else if ((next & 0x80) != 0) {
             // Figure 5.2.1-2: bit 8 set means comprehension is required by the endpoint receiver

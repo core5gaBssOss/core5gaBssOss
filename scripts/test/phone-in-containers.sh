@@ -11,7 +11,7 @@
 # Arguments: <build directory> <UERANSIM build directory> [output directory]. UERANSIM is not part
 # of this repository: build it apart and name its directory.
 # After it: $id-core, $id-ran and $id-dn are the containers; $core, $ran, $dn their addresses;
-# $ue_ip is the phone's address on interface uesimtun0; $out has the logs.
+# $ue_ip is the phone's address in the data session, $(data_if) that session's interface; $out has the logs.
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 build="$(cd "$1" && pwd)"
 ransim="$(cd "$2" && pwd)"
@@ -41,6 +41,8 @@ wait_for() { # seconds, file, pattern
     fail "no '$3' in $(basename "$2") after $1 s"
 }
 count() { grep -cE "$2" "$1" || true; }
+# The phone numbers its interfaces as its sessions come up, and the AMF sets them up at the same time.
+data_if() { docker exec "$id-ran" ip -4 -o addr show | awk '$4 ~ /^10\.45\./ {print $2; exit}'; }
 
 docker build -q -t "$image" - >/dev/null <<'EOD'
 FROM ubuntu:26.04
@@ -86,6 +88,7 @@ sed "s/\"ngap_bind_address\": *\"[^\"]*\"/\"ngap_bind_address\": \"$core\"/" "$h
 sed "s/\"advertised_ipv4\": *\"auto\"/\"advertised_ipv4\": \"$core\"/" "$home/config/upf.json" > "$out/upf.json"
 sed "s/\"pfcp_advertised_ipv4\": *\"auto\"/\"pfcp_advertised_ipv4\": \"$core\"/" "$home/config/smf.json" \
     > "$out/smf.json"
+cp "$home/config/pcf.json" "$out/pcf.json"
 python3 - "$home/config/chf.json" "$out/chf.json" "$bss" <<'EOF'
 import json, sys
 c = json.load(open(sys.argv[1]))
@@ -106,7 +109,7 @@ start_nf() { # name, directory
     local state=""
     [ "$keep_state" = 1 ] && state="tcp://127.0.0.1:6379"
     docker exec -d -e SMF_REDIS_URL="$state" -e NRF_REDIS_URL="$state" -e AMF_CONFIG_FILE=/out/amf.json -e UPF_CONFIG_FILE=/out/upf.json \
-        -e SMF_CONFIG_FILE=/out/smf.json -e CHF_CONFIG_FILE=/out/chf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" "$id-core" \
+        -e SMF_CONFIG_FILE=/out/smf.json -e PCF_CONFIG_FILE=/out/pcf.json -e CHF_CONFIG_FILE=/out/chf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" "$id-core" \
         sh -c "exec '$build/${2:-nfs}/$1/$1' > /out/$1.log 2>&1"
 }
 if declare -F change_configs >/dev/null; then change_configs; fi # the caller may edit $out/*.json, gnb.yaml, ue.yaml
@@ -148,12 +151,12 @@ wait_for 30 "$out/smf.log" 'PFCP Sx Association established'
 docker exec -d "$id-ran" sh -c 'exec /ransim/nr-gnb -c /out/gnb.yaml > /out/gnb.log 2>&1'
 wait_for 20 "$out/gnb.log" 'NG Setup procedure is successful'
 docker exec -d "$id-ran" sh -c 'exec /ransim/nr-ue -c /out/ue.yaml > /out/ue.log 2>&1'
-wait_for 30 "$out/ue.log" 'TUN interface\[uesimtun0.*is up'
-ue_ip=$(grep -oE 'uesimtun0, [0-9.]+' "$out/ue.log" | head -1 | grep -oE '[0-9.]+$')
+wait_for 30 "$out/ue.log" 'TUN interface\[uesimtun[0-9]+, 10\.45\..*is up'
+ue_ip=$(grep -oE 'uesimtun[0-9]+, 10\.45\.[0-9.]+' "$out/ue.log" | head -1 | grep -oE '[0-9.]+$')
 docker exec "$id-dn" ip route add 10.45.0.0/16 via "$core"
 echo "phone $ue_ip, core $core, gNB $ran, data network $dn"
 
-docker exec "$id-ran" ping -c 3 -W 2 -I uesimtun0 "$dn" > "$out/ping-up.txt" || fail "the phone cannot reach the data network"
+docker exec "$id-ran" ping -c 3 -W 2 -I "$(data_if)" "$dn" > "$out/ping-up.txt" || fail "the phone cannot reach the data network"
 docker exec "$id-dn" ping -c 3 -W 2 "$ue_ip" > "$out/ping-down.txt" || fail "the data network cannot reach the connected phone"
 echo "connected: both directions answer"
 

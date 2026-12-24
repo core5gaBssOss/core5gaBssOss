@@ -35,6 +35,18 @@ json profile(const char* id, const char* ip, int priority, const json& upf_info)
 
 } // namespace
 
+// ADR-0878: a UPF where traffic can leave has the DNAI in the data network's dnaiList.
+TEST(SmfUpfPool, ADnaiHasToBeOneOfTheUpfs) {
+    using smf::upf_serves;
+    auto local = info(kOffice, "internet");
+    EXPECT_FALSE(upf_serves(local, kOffice, "internet", nullptr, "site-1"));
+    local["sNssaiUpfInfoList"][0]["dnnUpfInfoList"][0]["dnaiList"] = {"site-1"};
+    EXPECT_TRUE(upf_serves(local, kOffice, "internet", nullptr, "site-1"));
+    EXPECT_TRUE(upf_serves(local, kOffice, "internet", nullptr));
+    EXPECT_FALSE(upf_serves(local, kOffice, "internet", nullptr, "site-2"));
+    EXPECT_FALSE(upf_serves(nullptr, kOffice, "internet", nullptr, "site-1"));
+}
+
 TEST(SmfUpfPool, WhatAUpfInfoServes) {
     using smf::upf_serves;
     EXPECT_TRUE(upf_serves(nullptr, kOffice, "internet", tai("000001")));

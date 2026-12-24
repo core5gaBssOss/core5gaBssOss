@@ -224,9 +224,27 @@
    "between": "UPF ↔ UPF",
    "protocol": "GTP-U / UDP",
    "spec": "TS 29.281",
-   "state": "not built",
-   "note": "one UPF per session",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "from an uplink classifier with local breakout to the central UPF (ADR-0878); IPv4",
+   "evidence": [
+    {
+     "in": "nfs/upf/src",
+     "pattern": "send_to_anchor"
+    },
+    {
+     "in": "nfs/smf/src",
+     "pattern": "insert_uplink_classifier"
+    }
+   ],
+   "settings": {
+    "pcf": [
+     "dnn_policy_decisions"
+    ],
+    "upf": [
+     "served_slices",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N10",

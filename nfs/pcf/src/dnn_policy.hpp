@@ -9,7 +9,8 @@
 // the rule's QoS flow, SDF-filtered PDR and per-rating-group URR at establishment (TS 23.502
 // 4.3.2.2.1).
 //
-// Only pccRules, qosDecs and chgDecs are read from a fragment; any other key is refused, so a
+// ADR-0878: "traffContDecs" as well: a rule's DNAIs, where its traffic can leave.
+// Only these are read from a fragment; any other key is refused, so a
 // configuration that expects more from this PCF fails at startup rather than being ignored.
 
 #include <nlohmann/json.hpp>
@@ -26,6 +27,7 @@ struct DnnDecision {
     nlohmann::json pcc_rules; // {pccRuleId: PccRule}
     nlohmann::json qos_decs;  // {qosId: QosData}
     nlohmann::json chg_decs;  // {chgId: ChargingData}
+    nlohmann::json tc_decs;   // {tcId: TrafficControlData}, ADR-0878
 };
 
 using DnnDecisions = std::map<std::string, DnnDecision>;
@@ -33,9 +35,9 @@ using DnnDecisions = std::map<std::string, DnnDecision>;
 // Parses and checks `dnn_policy_decisions`. Absent = no DNN gets PCC rules. Refused, with the
 // reason: a malformed entry, a DNN listed twice, a map key that differs from the id inside its
 // value (TS29512_Npcf_SMPolicyControl.yaml, SmPolicyDecision: "The key used in this map for each
-// entry is the pccRuleId / qosId / chgId attribute"), a PccRule that does
-// not parse as the generated PccRule, or a refQosData / refChgData naming a decision the same
-// fragment does not define.
+// entry is the pccRuleId / qosId / chgId / tcId attribute"), a PccRule that does
+// not parse as the generated PccRule, or a refQosData / refChgData / refTcData naming a decision
+// the same fragment does not define.
 tl::expected<DnnDecisions, std::string> parse(const nlohmann::json& config);
 
 // Adds the DNN's PCC rules and decisions to `decision`. No-op for a DNN without an entry.

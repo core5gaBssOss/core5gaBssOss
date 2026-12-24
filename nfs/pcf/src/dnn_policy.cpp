@@ -78,16 +78,18 @@ tl::expected<DnnDecisions, std::string> parse(const json& config) {
         const auto& frag = entry.at("smPolicyDecision");
         for (const auto& [key, value] : frag.items()) {
             (void)value;
-            if (key != "pccRules" && key != "qosDecs" && key != "chgDecs") {
+            if (key != "pccRules" && key != "qosDecs" && key != "chgDecs" &&
+                key != "traffContDecs") {
                 return tl::unexpected("dnn_policy_decisions[" + dnn + "]: '" + key +
                                       "' is not read by this PCF (only pccRules, qosDecs, "
-                                      "chgDecs)");
+                                      "chgDecs, traffContDecs)");
             }
         }
         const json none;
         const auto& pcc = frag.contains("pccRules") ? frag.at("pccRules") : none;
         const auto& qos = frag.contains("qosDecs") ? frag.at("qosDecs") : none;
         const auto& chg = frag.contains("chgDecs") ? frag.at("chgDecs") : none;
+        const auto& tc = frag.contains("traffContDecs") ? frag.at("traffContDecs") : none;
         if (pcc.is_null()) {
             return tl::unexpected("dnn_policy_decisions[" + dnn + "]: no pccRules");
         }
@@ -103,6 +105,11 @@ tl::expected<DnnDecisions, std::string> parse(const json& config) {
         if (!chg_ids) {
             return tl::unexpected(chg_ids.error());
         }
+        const auto tc_ids =
+            check_map<sbi_gen::TrafficControlData>(tc, "traffContDecs", "tcId", dnn);
+        if (!tc_ids) {
+            return tl::unexpected(tc_ids.error());
+        }
         for (const auto& [id, rule] : pcc.items()) {
             const auto where = "dnn_policy_decisions[" + dnn + "]: pccRules." + id;
             if (auto r = check_refs(rule, "refQosData", *qos_ids, where); !r) {
@@ -111,11 +118,15 @@ tl::expected<DnnDecisions, std::string> parse(const json& config) {
             if (auto r = check_refs(rule, "refChgData", *chg_ids, where); !r) {
                 return tl::unexpected(r.error());
             }
+            if (auto r = check_refs(rule, "refTcData", *tc_ids, where); !r) {
+                return tl::unexpected(r.error());
+            }
         }
         out.emplace(dnn,
                     DnnDecision{pcc,
                                 qos.is_null() ? json::object() : qos,
-                                chg.is_null() ? json::object() : chg});
+                                chg.is_null() ? json::object() : chg,
+                                tc.is_null() ? json::object() : tc});
     }
     return out;
 }
@@ -139,6 +150,7 @@ void apply(const DnnDecisions& decisions,
     merge(decision.pccRules, it->second.pcc_rules);
     merge(decision.qosDecs, it->second.qos_decs);
     merge(decision.chgDecs, it->second.chg_decs);
+    merge(decision.traffContDecs, it->second.tc_decs);
 }
 
 } // namespace pcf::dnn_policy

@@ -41,8 +41,12 @@ std::optional<Ipv4> ipv4_destination(std::span<const std::uint8_t> packet);
 // extension header: the PDU Session Container (type 0x85, Figure 5.2.2.7-1) holding a DL PDU
 // SESSION INFORMATION frame (TS 38.415 V19.1.0 Figure 5.5.2.1-1: PDU Type 0, QMP = SNP = MSNP = 0,
 // PPP = 0, RQI = 0, the 6-bit QFI). 16 octets of header precede the T-PDU.
-std::vector<std::uint8_t>
-encapsulate(std::uint32_t teid, std::uint8_t qfi, std::span<const std::uint8_t> tpdu);
+// ADR-0878: with `uplink`, towards an anchor UPF on N9, the frame is UL PDU SESSION INFORMATION
+// (PDU Type 1, Figure 5.5.2.2-1).
+std::vector<std::uint8_t> encapsulate(std::uint32_t teid,
+                                      std::uint8_t qfi,
+                                      std::span<const std::uint8_t> tpdu,
+                                      bool uplink = false);
 
 // Where one downlink packet goes: the gNB's N3 GTP-U endpoint and the bytes to send it, and the
 // session (its uplink TEID) whose URR counts it (ADR-0646).
@@ -53,6 +57,8 @@ struct Forward {
     // ADR-0745: what `gtpu` was built with, so an SDF PDR whose QER has another QFI can rebuild it.
     std::uint32_t gnb_teid = 0;
     std::uint8_t qfi = 0;
+    // ADR-0878: the packet came from the session's anchor UPF, which chose the QFI and counted it.
+    bool from_anchor = false;
 };
 
 enum class Outcome {
@@ -104,8 +110,10 @@ public:
 
     // Keeps one packet route() answered Buffering for. Returns the PDR ID to send a Downlink Data
     // Report for (TS 29.244 5.2.3.1), or nullopt when there is nothing to report.
-    std::optional<std::uint16_t>
-    buffer(std::uint32_t session_teid, std::span<const std::uint8_t> packet, std::uint64_t now_ms);
+    std::optional<std::uint16_t> buffer(std::uint32_t session_teid,
+                                        std::span<const std::uint8_t> packet,
+                                        std::uint64_t now_ms,
+                                        std::optional<std::uint8_t> anchor_qfi = std::nullopt);
     // The next buffered packet, oldest first, of a session that forwards again; false when none.
     // Too old ones are discarded on the way.
     bool next_released(std::vector<std::uint8_t>& packet, Forward& out, std::uint64_t now_ms);
@@ -133,6 +141,7 @@ private:
     struct Waiting {
         std::uint64_t since_ms;
         std::vector<std::uint8_t> packet;
+        std::optional<std::uint8_t> anchor_qfi; // set: from the anchor UPF
     };
     struct Session {
         std::optional<Target> target;

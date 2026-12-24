@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <set>
 
 #include "pfcp_core/ie.hpp"
@@ -89,11 +90,17 @@ std::vector<std::uint8_t> create_pdr(const SdfFlow& flow,
     put(pdr, pfcp_core::IeType::Pdi, pdi);
     put(pdr,
         pfcp_core::IeType::FarId,
-        pfcp_core::encode_far_id(uplink ? kUplinkFarId : kDownlinkFarId));
+        pfcp_core::encode_far_id(!uplink      ? kDownlinkFarId
+                                 : flow.local ? kLocalFarId
+                                              : kUplinkFarId));
     if (with_urr) {
         put(pdr, pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(flow.urr_id));
     }
     put(pdr, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));
+    if (flow.local && !flow.qos.gbr.has_value()) {
+        // The Session-AMBR is for all non-GBR flows together (TS 23.501 5.7.2.6).
+        put(pdr, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(kSessionQerId));
+    }
     return pdr;
 }
 
@@ -157,6 +164,7 @@ sdf_flows_from(const sbi_gen::SmPolicyDecision& decision, std::uint8_t default_q
     }
     const json qos_decs = decision.qosDecs.value_or(json::object());
     const json chg_decs = decision.chgDecs.value_or(json::object());
+    const json tc_decs = decision.traffContDecs.value_or(json::object());
     std::set<std::uint8_t> used_qfi{default_qfi};
     for (const auto& [key, value] : decision.pccRules->items()) {
         if (value.is_null()) {
@@ -271,6 +279,21 @@ sdf_flows_from(const sbi_gen::SmPolicyDecision& decision, std::uint8_t default_q
             }
             flow.online = chg.online.value_or(false);
         }
+        if (rule.refTcData.has_value() && !rule.refTcData->empty()) { // ADR-0878
+            const auto& id = rule.refTcData->front();
+            if (rule.refTcData->size() != 1 || !tc_decs.contains(id)) {
+                return tl::make_unexpected("PCC rule " + key +
+                                           " needs exactly one known refTcData");
+            }
+            const auto routes = tc_decs.at(id).find("routeToLocs");
+            if (routes != tc_decs.at(id).end() && routes->is_array()) {
+                for (const auto& route : *routes) {
+                    if (route.is_object() && route.contains("dnai")) {
+                        flow.dnais.push_back(route.at("dnai").get<std::string>());
+                    }
+                }
+            }
+        }
         const auto index = flows.size();
         flow.uplink_pdr_id = static_cast<std::uint16_t>(kFirstUplinkPdrId + index);
         flow.downlink_pdr_id = static_cast<std::uint16_t>(kFirstDownlinkPdrId + index);
@@ -312,7 +335,7 @@ bool same_authorization(const SdfFlow& a, const SdfFlow& b) {
            a.qos.arp_may_trigger_pre_emption == b.qos.arp_may_trigger_pre_emption &&
            a.qos.arp_pre_emptable == b.qos.arp_pre_emptable && gbr(a) == gbr(b) &&
            a.mbr_ul_bps == b.mbr_ul_bps && a.mbr_dl_bps == b.mbr_dl_bps &&
-           a.rating_group == b.rating_group && a.online == b.online;
+           a.rating_group == b.rating_group && a.online == b.online && a.dnais == b.dnais;
 }
 
 smf::nas5gsm::QosRule nas_qos_rule(const SdfFlow& flow, std::size_t index) {
@@ -442,6 +465,14 @@ void append_downlink_ies(std::vector<std::uint8_t>& ies,
     }
 }
 
+std::vector<SdfFlow> flows_at(const std::vector<SdfFlow>& flows, bool local) {
+    std::vector<SdfFlow> out;
+    std::copy_if(flows.begin(), flows.end(), std::back_inserter(out), [local](const SdfFlow& f) {
+        return f.local == local;
+    });
+    return out;
+}
+
 json to_json(const std::vector<SdfFlow>& flows) {
     json out = json::array();
     for (const auto& f : flows) {
@@ -458,7 +489,9 @@ json to_json(const std::vector<SdfFlow>& flows) {
                {"uplinkPdrId", f.uplink_pdr_id},
                {"downlinkPdrId", f.downlink_pdr_id},
                {"qerId", f.qer_id},
-               {"urrId", f.urr_id}};
+               {"urrId", f.urr_id},
+               {"dnais", f.dnais},
+               {"local", f.local}};
         if (f.qos.gbr.has_value()) {
             j["gbr"] = {f.qos.gbr->mfbr_dl_bps,
                         f.qos.gbr->mfbr_ul_bps,
@@ -515,6 +548,8 @@ std::vector<SdfFlow> flows_from_json(const json& stored) {
         f.downlink_pdr_id = j.value("downlinkPdrId", std::uint16_t{0});
         f.qer_id = j.value("qerId", std::uint32_t{0});
         f.urr_id = j.value("urrId", std::uint32_t{0});
+        f.dnais = j.value("dnais", std::vector<std::string>{});
+        f.local = j.value("local", false);
         flows.push_back(std::move(f));
     }
     return flows;

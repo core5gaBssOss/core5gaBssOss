@@ -827,6 +827,7 @@ add_executable(upf_datapath_internal_tests test_upf_datapath_internal.cpp test_u
     test_upf_usage_exposure.cpp test_upf_rate_limiter.cpp test_upf_n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_exposure.cpp)
@@ -1085,3 +1086,15 @@ target_include_directories(state_recovery_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/
 target_link_libraries(state_recovery_tests PRIVATE sbi_core pfcp_core nf_config
     redis++::redis++_static GTest::gtest GTest::gtest_main)
 gtest_discover_tests(state_recovery_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0878: the SMF's rules for an uplink classifier, read by the UPF's own code.
+add_executable(uplink_classifier_tests test_uplink_classifier.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp)
+target_include_directories(uplink_classifier_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src ${CMAKE_SOURCE_DIR}/nfs/upf/src)
+target_link_libraries(uplink_classifier_tests PRIVATE
+    sbi_generated pfcp_core nlohmann_json::nlohmann_json GTest::gtest GTest::gtest_main)
+gtest_discover_tests(uplink_classifier_tests)

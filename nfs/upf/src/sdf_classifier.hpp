@@ -64,6 +64,7 @@ struct ParsedPdr {
     std::optional<std::uint32_t> far_id;
     std::optional<std::uint32_t> urr_id; // the first URR ID (one per PDR here)
     std::optional<std::uint32_t> qer_id; // the first QER ID
+    bool more_qers = false;              // ADR-0878: a second one, the session's
 };
 // std::nullopt when the grouped IE does not decode or lacks the mandatory PDR ID, Precedence or
 // PDI (7.5.2.2-1), or an SDF Filter does not decode.
@@ -112,6 +113,10 @@ struct Rule {
     std::vector<pfcp_core::IpFilterRule> filters;
     std::optional<std::uint32_t> urr_id;
     std::optional<std::uint32_t> qer_id;
+    std::optional<std::uint32_t> far_id;
+    // ADR-0878: the PDR names the session QER too, so the flow is part of the Session-AMBR (TS
+    // 23.501 5.7.2.6: all but GBR flows are).
+    bool session_qer_too = false;
 };
 // The SDF rule of a parsed PDR: std::nullopt when it has no SDF filter (the session's default
 // PDR), a source interface other than Access/Core, or a flow description outside
@@ -126,6 +131,7 @@ struct Match {
     // ADR-0846: the PDR names a QER of its own, so the session QER's Maximum Bitrate (the
     // Session-AMBR) does not apply to the packet.
     bool own_qer = false;
+    std::optional<std::uint32_t> far_id;
 };
 
 struct Crossing {

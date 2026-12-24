@@ -88,6 +88,7 @@ std::optional<ParsedPdr> parse_create_pdr(const std::vector<std::uint8_t>& value
     }
     if (const auto* ie = find(*ies, pfcp_core::IeType::QerId); ie != nullptr) {
         out.qer_id = pfcp_core::decode_qer_id(ie->value);
+        out.more_qers = find_all(*ies, pfcp_core::IeType::QerId).size() > 1;
     }
     return out;
 }
@@ -214,6 +215,8 @@ std::optional<Rule> rule_from(const ParsedPdr& pdr) {
     rule.precedence = pdr.precedence;
     rule.urr_id = pdr.urr_id;
     rule.qer_id = pdr.qer_id;
+    rule.far_id = pdr.far_id;
+    rule.session_qer_too = pdr.more_qers;
     return rule;
 }
 
@@ -382,12 +385,13 @@ Classifier::classify(std::uint32_t teid, std::span<const std::uint8_t> packet, b
         }
         Match m;
         m.pdr_id = rule.pdr_id;
+        m.far_id = rule.far_id;
         if (rule.urr_id.has_value() && session.urrs.contains(*rule.urr_id)) {
             m.urr_id = rule.urr_id;
         }
         if (rule.qer_id.has_value()) {
             if (const auto q = session.qers.find(*rule.qer_id); q != session.qers.end()) {
-                m.own_qer = true;
+                m.own_qer = !rule.session_qer_too;
                 m.qfi = q->second.qfi;
                 if (q->second.gate.has_value()) {
                     m.gate_closed = uplink ? q->second.gate->ul_closed : q->second.gate->dl_closed;

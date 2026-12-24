@@ -43,6 +43,11 @@ public:
     // ADR-0851: the NF instance ID, the uPFID of TS 32.291's MultipleUnitUsage.
     void set_upf(const std::string& ref, std::string upf_id);
     std::optional<std::string> upf(const std::string& ref);
+    // ADR-0878: the UPF that counts these rating groups in the place of set_upf's.
+    void set_local_upf(const std::string& ref,
+                       std::string upf_id,
+                       std::vector<std::int64_t> rating_groups);
+    std::optional<std::string> upf(const std::string& ref, std::int64_t rating_group);
 
     // ADR-0872: the last cumulative figure of each URR. The CHF settles on the Release, and a UPF
     // that is gone gives no final one.
@@ -91,6 +96,8 @@ private:
     struct Session {
         std::int64_t next_invocation = 2;
         std::string upf_id;
+        std::string local_upf_id; // ADR-0878
+        std::vector<std::int64_t> local_rating_groups;
         std::uint64_t carried_octets = 0;
         std::uint64_t carried_seconds = 0;
         std::map<std::uint32_t, UsageFigure> last;                // by URR ID

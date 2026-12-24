@@ -100,9 +100,13 @@ std::vector<UpfProfile> upfs_from(const json& search_result) {
     return out;
 }
 
-bool upf_serves(const json& info, const json& snssai, const std::string& dnn, const json& tai) {
+bool upf_serves(const json& info,
+                const json& snssai,
+                const std::string& dnn,
+                const json& tai,
+                const std::string& dnai) {
     if (!info.is_object()) {
-        return true;
+        return dnai.empty();
     }
     if (!area_matches(info, tai)) {
         return false;
@@ -113,7 +117,9 @@ bool upf_serves(const json& info, const json& snssai, const std::string& dnn, co
         }
         for (const auto& served : item.value("dnnUpfInfoList", json::array())) {
             const auto name = served.value("dnn", std::string{});
-            if (name == "*" || same_text(name, dnn)) {
+            const auto dnais = served.value("dnaiList", std::vector<std::string>{});
+            if ((name == "*" || same_text(name, dnn)) &&
+                (dnai.empty() || std::find(dnais.begin(), dnais.end(), dnai) != dnais.end())) {
                 return true;
             }
         }
@@ -220,7 +226,8 @@ bool UpfPool::same_run(const std::string& ipv4, std::time_t recovery) {
 std::optional<UpfPool::Upf> UpfPool::select(const json& snssai,
                                             const std::string& dnn,
                                             const json& tai,
-                                            const std::vector<std::string>& not_these) {
+                                            const std::vector<std::string>& not_these,
+                                            const std::string& dnai) {
     const std::lock_guard lock(mutex_);
     Entry* best = nullptr;
     const auto rank = [](const Entry& e) {
@@ -229,7 +236,7 @@ std::optional<UpfPool::Upf> UpfPool::select(const json& snssai,
     for (auto& [ipv4, entry] : upfs_) {
         if (!entry.associated || !entry.offered ||
             std::find(not_these.begin(), not_these.end(), ipv4) != not_these.end() ||
-            !upf_serves(entry.profile.info, snssai, dnn, tai)) {
+            !upf_serves(entry.profile.info, snssai, dnn, tai, dnai)) {
             continue;
         }
         if (best == nullptr || rank(entry) < rank(*best)) {

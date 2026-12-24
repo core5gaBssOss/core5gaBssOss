@@ -1,0 +1,174 @@
+// ADR-0878 (TS 23.501 5.6.4.2, TS 23.502 4.3.5.4): the rules the SMF sends to an uplink classifier,
+// read by the UPF's own code, and what that makes of packets.
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include "downlink.hpp"
+#include "n9.hpp"
+#include "pcc_flows.hpp"
+#include "pfcp_core/ie.hpp"
+#include "pfcp_core/session_ies.hpp"
+#include "sdf_classifier.hpp"
+#include "uplink.hpp"
+#include "uplink_classifier.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+using nlohmann::json;
+using pfcp_core::IeType;
+constexpr std::array<std::uint8_t, 4> kUe{10, 45, 0, 7};
+constexpr std::array<std::uint8_t, 4> kAnchor{10, 0, 0, 1};
+constexpr std::uint32_t kTeid = 0x11;
+
+sbi_gen::SmPolicyDecision decision() {
+    return json::parse(R"({
+        "pccRules": {"near": {"pccRuleId": "near", "precedence": 20,
+            "flowInfos": [{"flowDescription": "permit out ip from 192.0.2.0/24 to assigned"}],
+            "refQosData": ["q"], "refChgData": ["c"], "refTcData": ["t"]}},
+        "qosDecs": {"q": {"qosId": "q", "5qi": 8}},
+        "chgDecs": {"c": {"chgId": "c", "ratingGroup": 7, "online": true}},
+        "traffContDecs": {"t": {"tcId": "t", "routeToLocs": [
+            {"dnai": "site-1", "routeProfId": "a"}, {"dnai": "site-2", "routeProfId": "a"}]}}
+    })")
+        .get<sbi_gen::SmPolicyDecision>();
+}
+
+// A UDP packet without a checksum, 28 octets.
+Bytes packet(const std::array<std::uint8_t, 4>& from, const std::array<std::uint8_t, 4>& to) {
+    Bytes p{0x45, 0, 0, 28, 0, 0, 0, 0, 64, 17, 0, 0};
+    p.insert(p.end(), from.begin(), from.end());
+    p.insert(p.end(), to.begin(), to.end());
+    p.insert(p.end(), {0x10, 0, 0x20, 0, 0, 8, 0, 0});
+    return p;
+}
+
+smf::ulcl::Session session() {
+    auto flows = smf::pcc::sdf_flows_from(decision(), 9).value();
+    flows.front().local = true;
+    smf::ulcl::Session s;
+    s.anchor = {0xabcd, kAnchor};
+    s.ue_ipv4 = kUe;
+    s.qfi = 9;
+    s.flows = flows;
+    s.granted_octets = {{7, 1000}};
+    return s;
+}
+
+TEST(UplinkClassifier, TheFlowKeepsItsDnaisInTheSmContext) {
+    const auto flows = smf::pcc::sdf_flows_from(decision(), 9).value();
+    ASSERT_EQ(flows.size(), 1u);
+    EXPECT_EQ(flows[0].dnais, (std::vector<std::string>{"site-1", "site-2"}));
+    EXPECT_FALSE(flows[0].local);
+    auto stored = flows;
+    stored[0].local = true;
+    const auto read = smf::pcc::flows_from_json(smf::pcc::to_json(stored));
+    EXPECT_EQ(read[0].dnais, flows[0].dnais);
+    EXPECT_EQ(smf::pcc::flows_at(read, true).size(), 1u);
+    EXPECT_TRUE(smf::pcc::flows_at(read, false).empty());
+    auto unknown = decision();
+    unknown.traffContDecs.reset();
+    EXPECT_FALSE(smf::pcc::sdf_flows_from(unknown, 9).has_value());
+}
+
+TEST(UplinkClassifier, TheUpfReadsTheWayToTheAnchorAndTheTunnelItHasToOffer) {
+    const auto rules = smf::ulcl::establishment_rules(session());
+    const auto n9 = upf::n9::request_from(rules, smf::pcc::kUplinkFarId);
+    ASSERT_TRUE(n9.anchor.has_value());
+    EXPECT_EQ(n9.anchor->teid, 0xabcdu);
+    EXPECT_EQ(n9.anchor->ipv4, kAnchor);
+    EXPECT_EQ(n9.anchor->far_id, smf::pcc::kUplinkFarId);
+    EXPECT_EQ(n9.tunnel_pdr_id, smf::ulcl::kFromAnchorPdrId);
+    // The first PDR is the session's own, towards the gNB.
+    const auto ies = pfcp_core::decode_ies(rules).value();
+    const auto pdrs = upf::sdf::find_all(ies, IeType::CreatePdr);
+    ASSERT_EQ(pdrs.size(), 3u); // N3, N9 and the flow's uplink PDR
+    const auto first = upf::sdf::parse_create_pdr(pdrs[0]->value).value();
+    EXPECT_EQ(first.source_interface, pfcp_core::InterfaceValue::Access);
+    EXPECT_FALSE(first.urr_id.has_value()) << "the anchor UPF counts this traffic";
+}
+
+TEST(UplinkClassifier, OnlyTheFlowLeavesHereAndItIsInTheSessionAmbr) {
+    const auto s = session();
+    auto rules = smf::ulcl::establishment_rules(s);
+    smf::pcc::append_downlink_ies(rules, s.flows, kUe, s.granted_octets);
+    const auto ies = pfcp_core::decode_ies(rules).value();
+    upf::sdf::Classifier classifier;
+    classifier.set_default_precedence(kTeid, 100);
+    classifier.set_ue_ipv4(kTeid, kUe);
+    for (const auto* ie : upf::sdf::find_all(ies, IeType::CreatePdr)) {
+        if (const auto rule = upf::sdf::rule_from(upf::sdf::parse_create_pdr(ie->value).value())) {
+            classifier.add_rule(kTeid, *rule);
+        }
+    }
+    for (const auto* ie : upf::sdf::find_all(ies, IeType::CreateQer)) {
+        classifier.set_qer(kTeid, upf::sdf::parse_qer(ie->value).value());
+    }
+    for (const auto* ie : upf::sdf::find_all(ies, IeType::CreateUrr)) {
+        classifier.add_urr(kTeid, upf::sdf::parse_urr_limits(ie->value).value());
+    }
+    const auto near = classifier.classify(kTeid, packet(kUe, {192, 0, 2, 5}), /*uplink=*/true);
+    ASSERT_TRUE(near.has_value());
+    EXPECT_NE(near->far_id, smf::pcc::kUplinkFarId) << "it would go to the anchor UPF";
+    EXPECT_EQ(near->urr_id, s.flows.front().urr_id);
+    EXPECT_FALSE(near->own_qer) << "a flow without GBR is part of the Session-AMBR";
+    EXPECT_TRUE(classifier.classify(kTeid, packet({192, 0, 2, 5}, kUe), false).has_value());
+    EXPECT_FALSE(classifier.classify(kTeid, packet(kUe, {198, 51, 100, 5}), true).has_value());
+}
+
+TEST(UplinkClassifier, N9TunnelsGoWithTheirSession) {
+    upf::n9::Table table;
+    table.set_anchor(kTeid, {0xabcd, kAnchor, 1});
+    table.add_tunnel(0x12, kTeid);
+    EXPECT_EQ(table.session_of(0x12), kTeid);
+    EXPECT_FALSE(table.session_of(kTeid).has_value()) << "the gNB's tunnel is not one of N9";
+    table.remove(kTeid);
+    EXPECT_FALSE(table.session_of(0x12).has_value());
+    EXPECT_FALSE(table.anchor(kTeid).has_value());
+}
+
+// TS 38.415 5.5.2: the frame to the anchor is UL PDU SESSION INFORMATION, the one from it DL.
+TEST(UplinkClassifier, TheQfiGoesAlongOnN9) {
+    const auto inner = packet(kUe, {198, 51, 100, 5});
+    upf::uplink::Message msg;
+    ASSERT_EQ(
+        upf::uplink::parse(upf::downlink::encapsulate(0xabcd, 5, inner, /*uplink=*/true), msg),
+        upf::uplink::Parse::Ok);
+    EXPECT_EQ(msg.qfi, 5);
+    EXPECT_FALSE(msg.dl_qfi.has_value());
+    ASSERT_EQ(upf::uplink::parse(upf::downlink::encapsulate(0x12, 6, inner), msg),
+              upf::uplink::Parse::Ok);
+    EXPECT_EQ(msg.dl_qfi, 6);
+    EXPECT_FALSE(msg.qfi.has_value());
+}
+
+// An idle UE: a packet from the anchor waits with those from N6 and keeps the QFI it came with.
+TEST(UplinkClassifier, APacketFromTheAnchorWaitsForAnIdleUe) {
+    upf::downlink::RuleTable rules;
+    rules.set_qfi(kTeid, 9);
+    rules.set_target(kTeid, kUe, 0x77, {10, 0, 0, 9});
+    rules.set_rule_ids(kTeid, 2, 2);
+    ASSERT_TRUE(rules.set_action(kTeid, 2, upf::downlink::Action::Buffer, true));
+    const auto down = packet({198, 51, 100, 5}, kUe);
+    EXPECT_EQ(rules.buffer(kTeid, down, 0, /*anchor_qfi=*/6), 2);
+    EXPECT_FALSE(rules.buffer(kTeid, down, 0).has_value()); // one report for both
+    ASSERT_TRUE(rules.set_action(kTeid, 2, upf::downlink::Action::Forward, false));
+    Bytes out;
+    upf::downlink::Forward to;
+    ASSERT_TRUE(rules.next_released(out, to, 1));
+    EXPECT_TRUE(to.from_anchor);
+    EXPECT_EQ(to.gtpu, upf::downlink::encapsulate(0x77, 6, down));
+    ASSERT_TRUE(rules.next_released(out, to, 1));
+    EXPECT_FALSE(to.from_anchor);
+    EXPECT_EQ(to.qfi, 9);
+}
+
+} // namespace

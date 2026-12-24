@@ -16,7 +16,7 @@ std::optional<Ipv4> ipv4_destination(std::span<const std::uint8_t> packet) {
 }
 
 std::vector<std::uint8_t>
-encapsulate(std::uint32_t teid, std::uint8_t qfi, std::span<const std::uint8_t> tpdu) {
+encapsulate(std::uint32_t teid, std::uint8_t qfi, std::span<const std::uint8_t> tpdu, bool uplink) {
     // TS 29.281 V19.2.0 5.1: Length counts every octet after the first 8, so the Sequence Number,
     // N-PDU Number and Next Extension Header Type octets (present because E = 1) and the extension
     // header itself are included.
@@ -43,7 +43,7 @@ encapsulate(std::uint32_t teid, std::uint8_t qfi, std::span<const std::uint8_t> 
     out.push_back(kPduSessionContainer);
     // Figure 5.2.2.7-1: length in 4-octet units, then the TS 38.415 frame, then the next type.
     out.push_back(0x01);
-    out.push_back(0x00); // PDU Type 0 (bits 7-4), QMP 0, SNP 0, MSNP 0, spare
+    out.push_back(uplink ? 0x10 : 0x00);                  // PDU Type 1 or 0 (bits 7-4), the flags 0
     out.push_back(static_cast<std::uint8_t>(qfi & 0x3F)); // PPP 0, RQI 0, QFI (bits 5-0)
     out.push_back(0x00);                                  // no further extension header
     out.insert(out.end(), tpdu.begin(), tpdu.end());
@@ -151,7 +151,8 @@ void RuleTable::discard_old_locked(Session& s, std::uint64_t now_ms) {
 
 std::optional<std::uint16_t> RuleTable::buffer(std::uint32_t session_teid,
                                                std::span<const std::uint8_t> packet,
-                                               std::uint64_t now_ms) {
+                                               std::uint64_t now_ms,
+                                               std::optional<std::uint8_t> anchor_qfi) {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(session_teid);
     if (it == sessions_.end() || it->second.action == Action::Drop) {
@@ -163,7 +164,7 @@ std::optional<std::uint16_t> RuleTable::buffer(std::uint32_t session_teid,
         stats_.octets + packet.size() > limits_.total_octets) {
         ++stats_.discarded;
     } else {
-        s.waiting.push_back({now_ms, {packet.begin(), packet.end()}});
+        s.waiting.push_back({now_ms, {packet.begin(), packet.end()}, anchor_qfi});
         with_waiting_.insert(session_teid);
         stats_.octets += packet.size();
         ++stats_.buffered;
@@ -195,13 +196,16 @@ bool RuleTable::next_released(std::vector<std::uint8_t>& packet,
             continue;
         }
         packet = std::move(s.waiting.front().packet);
+        const auto anchor_qfi = s.waiting.front().anchor_qfi;
+        const auto qfi = anchor_qfi.value_or(s.qfi);
         s.waiting.pop_front();
         stats_.octets -= packet.size();
         out = Forward{s.target->gnb_ipv4,
-                      encapsulate(s.target->gnb_teid, s.qfi, packet),
+                      encapsulate(s.target->gnb_teid, qfi, packet),
                       *teid,
                       s.target->gnb_teid,
-                      s.qfi};
+                      qfi,
+                      anchor_qfi.has_value()};
         if (s.waiting.empty()) {
             with_waiting_.erase(teid);
         }

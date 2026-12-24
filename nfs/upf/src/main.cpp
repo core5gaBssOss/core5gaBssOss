@@ -316,7 +316,7 @@ json upf_service(const char* name,
 // locks.
 // ADR-0872: what this UPF serves, for the SMF's choice (config/upf.json).
 struct Serving {
-    json slices = json::array(); // [{sNssai, dnns}]; empty: any session
+    json slices = json::array(); // [{sNssai, dnns, dnais}]; empty: any session
     json tais = json::array();   // [Tai]; empty: everywhere
     int priority = 0;            // the lowest is used first
 };
@@ -328,6 +328,9 @@ json upf_info(const Serving& serving) {
         json dnns = json::array();
         for (const auto& dnn : served.at("dnns")) {
             dnns.push_back({{"dnn", dnn}});
+            if (const auto dnais = served.value("dnais", json::array()); !dnais.empty()) {
+                dnns.back()["dnaiList"] = dnais; // ADR-0878
+            }
         }
         items.push_back({{"sNssai", served.at("sNssai")}, {"dnnUpfInfoList", std::move(dnns)}});
     }
@@ -927,20 +930,11 @@ struct SessionEstablishmentResult {
     // The address in the CP F-SEID IE (dotted quad): with the SEID it is the F-SEID the SMF's LI
     // CC-TF names as a target (ADR-0464).
     std::string cp_address;
-    // ADR-0071 (gap-closure Tier 1d): set whenever this session allocated a real uplink F-TEID,
-    // regardless of whether a URR was also provisioned -- run_pfcp_lifecycle needs this
-    // unconditionally to register SeidToTeidStore, since ANY session with an allocated F-TEID must
-    // be reachable by a later real Session Modification/Deletion (Update/Remove QER, Update/Remove
-    // BAR, Session Deletion), not just ones with a URR. Real bug fixed this turn: earlier code
-    // (ADR-0050 Stage 5) only ever set/used allocated_teid_with_urr, so a QER-only session (no
-    // charging URR -- an entirely ordinary real case) could establish successfully but then could
-    // never be found by SEID for any later Modification/Deletion, a genuine conformance gap this
-    // field closes. allocated_teid_with_urr is kept as a SEPARATE field (set only when a URR was
-    // ALSO provisioned) since TeidSessionStore's own real purpose -- addressing an unsolicited
-    // Session Report Request back to SMF -- genuinely only applies to URR-bearing sessions.
+    // Set whenever the session got an uplink F-TEID, with or without a URR: it has to be found
+    // again for a Session Modification or Deletion (ADR-0071), and its flows may have URRs
+    // (ADR-0878).
     std::optional<std::uint32_t> allocated_teid;
-    std::optional<std::uint32_t> allocated_teid_with_urr;
-    std::optional<std::uint32_t> urr_id;
+    std::optional<std::uint32_t> urr_id; // the session's own URR, when it has one
     // ADR-0050 Stage 5: this UPF's own newly-generated F-SEID for the session -- exposed so
     // run_pfcp_lifecycle can register it in SeidToTeidStore (a later real Session Modification
     // Request addresses this session using exactly this value, per the same addressing rule this
@@ -1379,6 +1373,36 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
                                  qer_mbr_dl_kbps);
                 }
             }
+            // ADR-0878: the session's way to its anchor UPF.
+            const auto* far_id_ie =
+                pfcp_core::find_ie(*pdr_ies, static_cast<std::uint16_t>(pfcp_core::IeType::FarId));
+            const auto n9 = upf::n9::request_from(
+                request_ies,
+                far_id_ie != nullptr ? pfcp_core::decode_far_id(far_id_ie->value) : std::nullopt);
+            if (n9.anchor.has_value() && n9.tunnel_pdr_id.has_value()) {
+                const std::uint32_t n9_teid = next_teid++;
+                std::vector<std::uint8_t> created;
+                pfcp_core::encode_ie(created,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                                     pfcp_core::encode_pdr_id(*n9.tunnel_pdr_id));
+                pfcp_core::encode_ie(created,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
+                                     pfcp_core::encode_f_teid_allocated_ipv4(n9_teid, node_ipv4));
+                pfcp_core::encode_ie(
+                    ies_out, static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr), created);
+                if (datapath != nullptr) {
+                    datapath->set_anchor(allocated_teid, *n9.anchor, n9_teid);
+                }
+                spdlog::info("upf: uplink classifier for TEID {:#x}: anchor UPF {}.{}.{}.{} TEID "
+                             "{:#x}, from it on TEID {:#x}",
+                             allocated_teid,
+                             n9.anchor->ipv4[0],
+                             n9.anchor->ipv4[1],
+                             n9.anchor->ipv4[2],
+                             n9.anchor->ipv4[3],
+                             n9.anchor->teid,
+                             n9_teid);
+            }
             // ADR-0745: the SDF PDRs ride on this session's F-TEID (same CHOOSE ID).
             if (!sdf_plan.pdrs.empty()) {
                 install_sdf_pdrs(*ies,
@@ -1394,7 +1418,6 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& reques
             result.allocated_teid = allocated_teid;
             if (urr_id.has_value() && urr_volume_threshold.has_value() &&
                 urr_volume_quota.has_value()) {
-                result.allocated_teid_with_urr = allocated_teid;
                 result.urr_id = urr_id;
             }
         }
@@ -2351,12 +2374,14 @@ void run_pfcp_lifecycle(std::time_t start_time,
             // PfcpPeer, ADR-0050 Stage 0, sends every request -- including this one -- from the
             // same bound socket it also listens on), so it can be reused verbatim as the address
             // to send a real, unsolicited Sx Session Report Request back to later.
-            if (result->allocated_teid_with_urr.has_value() && result->urr_id.has_value()) {
+            // ADR-0878: also without a URR of the session itself. Its flows may have some, now or
+            // after a modification, and their usage has to be reported.
+            if (result->allocated_teid.has_value()) {
                 UrrSessionInfo info;
                 info.smf_endpoint = sender;
                 info.cp_seid = result->response_header_seid;
-                info.urr_id = *result->urr_id;
-                teid_session_store.put(*result->allocated_teid_with_urr, info);
+                info.urr_id = result->urr_id.value_or(0);
+                teid_session_store.put(*result->allocated_teid, info);
             }
             // ADR-0071: unconditional -- see SessionEstablishmentResult::allocated_teid's own
             // header comment for the real bug this fixes (a QER-only session with no URR used to

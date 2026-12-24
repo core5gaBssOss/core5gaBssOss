@@ -46,6 +46,10 @@ std::uint32_t seconds_of(std::uint64_t seconds) {
 
 json ChargingSessions::to_json(const Session& s) {
     json out{{"next", s.next_invocation}, {"upf", s.upf_id}};
+    if (!s.local_upf_id.empty()) {
+        out["localUpf"] = s.local_upf_id;
+        out["localRatingGroups"] = s.local_rating_groups;
+    }
     if (s.carried_octets > 0 || s.carried_seconds > 0) {
         out["carried"] = {s.carried_octets, s.carried_seconds};
     }
@@ -73,6 +77,8 @@ ChargingSessions::Session ChargingSessions::from_json(const json& saved) {
     Session s;
     s.next_invocation = saved.at("next").get<std::int64_t>();
     s.upf_id = saved.at("upf").get<std::string>();
+    s.local_upf_id = saved.value("localUpf", std::string{});
+    s.local_rating_groups = saved.value("localRatingGroups", std::vector<std::int64_t>{});
     if (const auto it = saved.find("carried"); it != saved.end()) {
         s.carried_octets = it->at(0).get<std::uint64_t>();
         s.carried_seconds = it->at(1).get<std::uint64_t>();
@@ -155,6 +161,30 @@ std::optional<std::string> ChargingSessions::upf(const std::string& ref) {
     const auto it = sessions_.find(ref);
     return it == sessions_.end() || it->second.upf_id.empty() ? std::nullopt
                                                               : std::optional(it->second.upf_id);
+}
+
+void ChargingSessions::set_local_upf(const std::string& ref,
+                                     std::string upf_id,
+                                     std::vector<std::int64_t> rating_groups) {
+    const std::lock_guard lock(mutex_);
+    auto& s = sessions_[ref];
+    s.local_upf_id = std::move(upf_id);
+    s.local_rating_groups = std::move(rating_groups);
+    save(ref, s);
+}
+
+std::optional<std::string> ChargingSessions::upf(const std::string& ref,
+                                                 std::int64_t rating_group) {
+    {
+        const std::lock_guard lock(mutex_);
+        const auto it = sessions_.find(ref);
+        if (it != sessions_.end() &&
+            std::ranges::find(it->second.local_rating_groups, rating_group) !=
+                it->second.local_rating_groups.end()) {
+            return it->second.local_upf_id;
+        }
+    }
+    return upf(ref);
 }
 
 std::vector<UsageFigure> ChargingSessions::last_usage(const std::string& ref) {

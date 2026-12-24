@@ -49,6 +49,8 @@ inline constexpr std::uint32_t kFirstQerId = 10;
 inline constexpr std::uint32_t kFirstUrrId = 10;
 inline constexpr std::uint32_t kUplinkFarId = 1;   // the session's uplink FAR (main.cpp)
 inline constexpr std::uint32_t kDownlinkFarId = 2; // downlink_rule.hpp kDlFarId
+inline constexpr std::uint32_t kLocalFarId = 3;    // to N6 at an uplink classifier (ADR-0878)
+inline constexpr std::uint32_t kSessionQerId = 1;  // the session's QER (main.cpp kQerId)
 inline constexpr std::size_t kMaxFlows = 8;
 
 struct SdfFlow {
@@ -65,6 +67,10 @@ struct SdfFlow {
     std::uint16_t downlink_pdr_id = 0;
     std::uint32_t qer_id = 0;
     std::uint32_t urr_id = 0;
+    // ADR-0878: the DNAIs of the rule's TrafficControlData.routeToLocs (TS 29.512 5.6.2.10), and
+    // whether the flow leaves at the session's uplink classifier and not at its anchor UPF.
+    std::vector<std::string> dnais;
+    bool local = false;
 };
 
 // TS 29.571 BitRate ("^\d+(\.\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$") in bits per second.
@@ -142,6 +148,9 @@ std::uint32_t time_threshold(std::uint32_t granted_seconds);
 
 // The SM context keeps the flows (and the granted volume per rating group) between establishment
 // and the downlink install.
+// ADR-0878: the flows whose rules are at the uplink classifier (`local`), or at the anchor UPF.
+std::vector<SdfFlow> flows_at(const std::vector<SdfFlow>& flows, bool local);
+
 nlohmann::json to_json(const std::vector<SdfFlow>& flows);
 std::vector<SdfFlow> flows_from_json(const nlohmann::json& stored);
 

@@ -26,6 +26,7 @@
 
 #include "downlink.hpp"
 #include "measurements.hpp"
+#include "n9.hpp"
 #include "sdf_classifier.hpp"
 #include "usage_meter.hpp"
 
@@ -172,6 +173,10 @@ public:
                              std::array<std::uint8_t, 4> gnb_ipv4,
                              std::uint16_t pdr_id,
                              std::uint32_t far_id);
+
+    // ADR-0878: this UPF is the session's uplink classifier. Uplink packets of the FAR go to the
+    // anchor UPF on N9, downlink packets come from it with `n9_teid`.
+    void set_anchor(std::uint32_t teid, const n9::Anchor& anchor, std::uint32_t n9_teid);
 
     // ADR-0863: Update FAR with an Apply Action, for the downlink FAR. False when the session has
     // no such FAR.

@@ -25,7 +25,7 @@ started=$(cdrs "SELECT NOW()")
 core_do() { docker exec "$id-core" sh -c "$1"; }
 stop_nf() { for nf in "$@"; do core_do "kill -9 \$(pidof $nf)"; mv "$out/$nf.log" "$out/$nf.$(date +%s).log"; done; }
 # Ten pings a second from the phone, with the time of each answer.
-phone_pings() { docker exec -d "$id-ran" sh -c "exec ping -D -O -i 0.1 -W 1 -s 1000 -I uesimtun0 $dn >> /out/pings.txt 2>&1"; }
+phone_pings() { docker exec -d "$id-ran" sh -c "exec ping -D -O -i 0.1 -W 1 -s 1000 -I $(data_if) $dn >> /out/pings.txt 2>&1"; }
 phone_pings
 # The first answer after $1, waited for up to the limit.
 traffic_after() {
@@ -110,10 +110,10 @@ docker exec "$id-ran" sh -c 'kill -9 $(pidof nr-gnb)'
 docker exec -d "$id-ran" sh -c 'exec /ransim/nr-gnb -c /out/gnb.yaml > /out/gnb3.log 2>&1'
 wait_for 20 "$out/gnb3.log" 'NG Setup procedure is successful'
 while python3 -c "import sys, time; sys.exit(not time.time() - $t < $limit)"; do
-    docker exec "$id-ran" ping -c 1 -W 1 -I uesimtun0 "$dn" >/dev/null 2>&1 && break
+    docker exec "$id-ran" ping -c 1 -W 1 -I "$(data_if)" "$dn" >/dev/null 2>&1 && break
     sleep 0.2
 done
-docker exec "$id-ran" ping -c 3 -W 2 -I uesimtun0 "$dn" >/dev/null || fail "site: the phone has no traffic"
+docker exec "$id-ran" ping -c 3 -W 2 -I "$(data_if)" "$dn" >/dev/null || fail "site: the phone has no traffic"
 took=$(since "$t")
 echo "site: the phone has traffic again $took s after everything was killed"
 python3 -c "import sys; sys.exit(not $took <= $limit)" || fail "longer than $limit s"

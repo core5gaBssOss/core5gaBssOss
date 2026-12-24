@@ -44,6 +44,7 @@ struct Message {
     std::size_t payload_offset = 0;        // after the optional fields and extension headers
     std::size_t end = 0;                   // 8 + Length: octets after it are not GTP-U
     std::optional<std::uint8_t> qfi;       // from a PDU Session Container with PDU Type 1
+    std::optional<std::uint8_t> dl_qfi;    // the same with PDU Type 0: from an anchor UPF on N9
 };
 
 // TS 29.281 V19.2.0 5.1 and 5.2.1. `datagram` is the UDP payload.

@@ -54,6 +54,24 @@ TEST(PcfDnnPolicy, TheVoiceRuleAndItsDecisionsReachTheImsDecisionOnly) {
     EXPECT_FALSE(internet.chgDecs.has_value());
 }
 
+// ADR-0878: where the traffic of a rule leaves (TS 29.512 TrafficControlData, routeToLocs).
+TEST(PcfDnnPolicy, ARuleCanNameWhereItsTrafficLeaves) {
+    auto entry = voice_entry();
+    auto& fragment = entry["smPolicyDecision"];
+    fragment["pccRules"]["ims-voice-media"]["refTcData"] = {"tc-near"};
+    EXPECT_FALSE(pcf::dnn_policy::parse(config_with(entry)).has_value())
+        << "the rule names a decision that is not there";
+    fragment["traffContDecs"]["tc-near"] = json::parse(
+        R"({"tcId": "tc-near", "routeToLocs": [{"dnai": "site-1", "routeProfId": "n6"}]})");
+    const auto d = pcf::dnn_policy::parse(config_with(entry));
+    ASSERT_TRUE(d.has_value()) << d.error();
+    sbi_gen::SmPolicyDecision ims{};
+    pcf::dnn_policy::apply(*d, "ims", ims);
+    const json wire = ims;
+    EXPECT_EQ(wire.at("traffContDecs").at("tc-near").at("routeToLocs").at(0).at("dnai"), "site-1");
+    EXPECT_EQ(wire.at("pccRules").at("ims-voice-media").at("refTcData"), json({"tc-near"}));
+}
+
 TEST(PcfDnnPolicy, AbsentConfigurationGivesNoRules) {
     const auto d = pcf::dnn_policy::parse(json::object());
     ASSERT_TRUE(d.has_value());

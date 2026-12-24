@@ -95,6 +95,21 @@ TEST(ChargingSessions, ARepeatedReportIsTakenOnceAlsoOverARestart) {
     EXPECT_FALSE(sessions.accept("gone", 7, figure(1, 100), false));
 }
 
+// ADR-0878: with an uplink classifier two UPFs count, each its own rating groups.
+TEST(ChargingSessions, EachRatingGroupNamesTheUpfThatCountsItAlsoAfterARestart) {
+    MemoryMap saved;
+    {
+        smf::ChargingSessions sessions(&saved);
+        sessions.set_upf("ref", "central");
+        sessions.created("ref");
+        sessions.set_local_upf("ref", "near", {2});
+    }
+    smf::ChargingSessions sessions(&saved);
+    EXPECT_EQ(sessions.upf("ref", 1), "central");
+    EXPECT_EQ(sessions.upf("ref", 2), "near");
+    EXPECT_FALSE(sessions.upf("gone", 2).has_value());
+}
+
 // ADR-0803: usage that no request carried goes with the next one, once.
 TEST(ChargingSessions, AnUnchargedIntervalIsCarriedOnceToTheSessionsNextRequest) {
     MemoryMap saved;
