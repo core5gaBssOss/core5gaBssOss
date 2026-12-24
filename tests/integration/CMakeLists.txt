@@ -309,6 +309,21 @@ target_compile_definitions(nwdaf_mtlf_integration_tests PRIVATE
 )
 gtest_discover_tests(nwdaf_mtlf_integration_tests PROPERTIES TIMEOUT 400)
 
+# ADR-0885: charging records -> usage -> model -> analytics -> policy.
+add_executable(nwdaf_usage_pipeline_tests test_nwdaf_usage_pipeline.cpp)
+target_link_libraries(nwdaf_usage_pipeline_tests PRIVATE redis++::redis++_static
+    unofficial::libmariadb sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+add_dependencies(nwdaf_usage_pipeline_tests nrf adrf nwdaf pcf)
+target_compile_definitions(nwdaf_usage_pipeline_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    ADRF_PATH="$<TARGET_FILE:adrf>"
+    NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    NWDAF_TRAINING_DIR="${CMAKE_SOURCE_DIR}/nfs/nwdaf/training")
+gtest_discover_tests(nwdaf_usage_pipeline_tests PROPERTIES TIMEOUT 400)
+
 # ADR-0471: Nnwdaf_MLModelTraining subscription CRUD (an NWDAF in role mtlf behind a real NRF + Valkey).
 add_executable(nwdaf_ml_training_sub_integration_tests test_nwdaf_ml_training_sub.cpp)
 target_link_libraries(nwdaf_ml_training_sub_integration_tests PRIVATE redis++::redis++_static sbi_core sbi_generated GTest::gtest GTest::gtest_main)
