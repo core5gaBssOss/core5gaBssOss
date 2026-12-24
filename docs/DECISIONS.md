@@ -773,6 +773,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0882](decisions/ADR-0882-handover-moves-the-traffic-over-n2-and-with-a-path-switch.md) Handover moves the traffic, over N2 and with a path switch (MOB-01)
 - [0883](decisions/ADR-0883-an-application-moves-its-traffic-and-network-functions-talk.md) An application moves its traffic, and network functions talk over the SCP
 - [0884](decisions/ADR-0884-a-phone-registers-over-an-untrusted-network-through-another.md) A phone registers over an untrusted network through another vendor's N3IWF
+- [0885](decisions/ADR-0885-charging-records-become-usage-features-a-model-and-a-policy.md) Charging records become usage features, a model and a policy: the NWDAF judges a subscriber's usage and the PCF acts on it
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -163,6 +163,9 @@ set. **Not assessed** -- recorded as the next document to fetch.
 
 ### F8. SEPP / N32 not implemented -- TS 33.501 §5.9.3, §13.2, §13.5
 
+**Partly closed (noted 2026-12-24):** `nfs/sepp` exists: N32 with TLS security or PRINS and telescopic FQDN (ADR-0491 to
+ADR-0494), no roaming intermediaries. What follows is the finding as it was.
+
 Every inter-PLMN requirement (application-layer N32 protection, PRINS, roaming-hub handling,
 N32-c/N32-f) presupposes a SEPP. There is no `nfs/sepp`. Already in Tier-2 scope in CLAUDE.md;
 recorded here because the roaming charging paths this project *does* have (TAP, V-CHF/H-CHF) are

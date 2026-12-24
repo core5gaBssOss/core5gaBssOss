@@ -1233,6 +1233,26 @@ a closer behavioral diff only if a specific discrepancy surfaces later, not assu
 
 ---
 
+## Update 2026-12-24: what v0.4.0 closes
+
+The tables below keep their first wording. Since then these became real, each with a run behind it:
+
+| Area | Now | ADR |
+|---|---|---|
+| AMF: N2 and Xn handover | the user traffic moves too, nothing lost in the lab | ADR-0882 |
+| AMF: untrusted non-3GPP access | another vendor's N3IWF and phone | ADR-0884 |
+| AMF: slices | NSSF, NRF and the subscription decide; a wrong slice is refused with its cause | ADR-0869 to ADR-0871 |
+| AMF: many UEs | one queue per UE | ADR-0877 |
+| AMF: 128-NEA1/NIA1 | built | ADR-0864 |
+| SMF: UPF selection, loss of a UPF | by DNN, slice and area | ADR-0872 |
+| SMF, UPF: N9, local breakout | uplink classifier, traffic counted once | ADR-0878 |
+| SMF, UPF: IPv6 and IPv4v6 | one session carries both | ADR-0881 |
+| UPF: buffering and paging of idle phones | built | ADR-0863, ADR-0865 |
+| UPF: MBR and GBR per flow | enforced | ADR-0879 |
+| SCP: forwarding | built, models C and D | ADR-0883 |
+| NEF, BSF, PCF: traffic influence | changes the path of a running session | ADR-0883 |
+| NWDAF: real inputs, a consumer | charging records to a policy | ADR-0885 |
+
 ## Summary and priority signal (9 of 17 built NFs covered by the original sweep; NSSF/BSF/NEF/SCP/5G-EIR/SMSF/GMLC/LMF added later, ADR-0183 through ADR-0191)
 
 | NF | Scale ratio (ref/ours) | Highest-priority real deferred item |

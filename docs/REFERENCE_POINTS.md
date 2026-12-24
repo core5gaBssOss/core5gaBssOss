@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 36 |
-| ⚠️ One side only | 14 |
+| ✅ Both sides built | 37 |
+| ⚠️ One side only | 13 |
 | 🕒 Already in Pipeline | 34 |
 | Total | 84 |
 
@@ -36,7 +36,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N20 | AMF ↔ SMSF | Nsmsf_SMService / Namf_MT | TS 29.540 / 29.518 | ✅ Both sides built |  |  |
 | N21 | SMSF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | no Nudm_SDM_Subscribe: the UDM sends no notification when subscription data changes |  |
 | N22 | AMF ↔ NSSF | Nnssf_NSSelection | TS 29.531 | ✅ Both sides built | the AMF asks for the NRF of a session's slice when smf_selection is nrf; not yet at registration |  |
-| N23 | PCF ↔ NWDAF | Nnwdaf_AnalyticsInfo | TS 29.520 | ⚠️ One side only | the NWDAF serves it; the PCF never calls it | 8 (the remaining reference points) |
+| N23 | PCF ↔ NWDAF | Nnwdaf_EventsSubscription · Nnwdaf_AnalyticsInfo | TS 29.520 | ✅ Both sides built | the PCF subscribes to ABNORMAL_BEHAVIOUR for any UE and may lower the session AMBR (ADR-0885); it uses no other analytics |  |
 | N24 | V-PCF ↔ H-PCF | Npcf_UEPolicyControl | TS 29.525 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
 | N26 | AMF ↔ MME | GTPv2-C · EPS interworking | TS 29.274 | 🕒 Already in Pipeline | EPC interworking, ADR-0550 | 8 (the remaining reference points) |
 | N27 | V-NRF ↔ H-NRF | Nnrf_NFDiscovery | TS 29.510 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-36 of the 36 built points are ready.
+37 of the 37 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -123,6 +123,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |
 | N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N22 | AMF: `nssf_base_url`, `smf_selection`; NSSF: `network_slices` | ✅ Ready |  |
+| N23 | PCF: `nwdaf_base_url`, `analytics_actions`, `analytics_resync_seconds`; NWDAF: `usage_model` | ✅ Ready |  |
 | N28 | CHF: `policy_counters`; PCF: `chf_base_url`, `policy_counter_actions` | ✅ Ready |  |
 | N30 | NEF: `pcf_base_url`, `bsf_base_url`; PCF: `media_component_policies`, `traffic_influence_policies` | ✅ Ready |  |
 | N32 | SEPP: `n32_port`, `peers`, `trust_anchors`, `security_capabilities`, `protection_policy`, `allowed_purposes`, `handshake_retry_seconds` | ✅ Ready |  |

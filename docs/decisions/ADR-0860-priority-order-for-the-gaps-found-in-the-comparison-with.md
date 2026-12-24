@@ -35,7 +35,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | planned (ADR-0550) | the same through a trusted gateway |
 | 23 | OPS-03 | P2 | Failover between replicas | two NSSF replicas tried | an instance killed under load, nothing charged twice |
 | 24 | PERF-01 | P2 | A benchmark against free5GC v4.3.0 | the old one used v3.4.4 | same load and machine, raw results published |
-| 25 | ADV-01 | P2 | NWDAF with real inputs | some inputs simulated | real data changes a real decision |
+| 25 | ADV-01 | P2 | NWDAF with real inputs | CLOSED 2026-12-24: ADR-0885 | real data changes a real decision |
 | 26 | ADV-02 | P2 | Paid voice and SMS end to end | built; only our own peers | another vendor's peers, media, ledger and bill agree |
 
 The billing rows 2 to 5 come before traffic because they need no second host and money errors cannot be repaired

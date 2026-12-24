@@ -61,3 +61,21 @@ P1 is strict OSI-only. The column is the audit. Two products that would have pas
 not pass the table: Redis 7.4 (RSALv2/SSPL — replaced by Valkey, ADR-0044/0356) and tl-expected
 (CC0-1.0, which OSI declined to list — flagged, not hidden). A product's license is taken from
 its port metadata or its own LICENSE file; nothing in the table is recalled.
+
+## New paths that v0.4.0 brings (text; the diagrams do not show them yet)
+
+These run and are tested. The diagrams are changed only after the architect has approved it.
+
+| Path | Between | ADR |
+|---|---|---|
+| Untrusted Wi-Fi | phone, another vendor's N3IWF, then N2 to the AMF and N3 to the UPF | ADR-0884 |
+| Local breakout | gNB, a UPF near it, and N9 to the central UPF; N4 to both | ADR-0878 |
+| Indirect communication | any NF with `scp_base_url`, SCP, the target NF | ADR-0883 |
+| Traffic influence | AF, NEF (N33), BSF, PCF (N5) or UDR, SMF, UPF | ADR-0883 |
+| Handover with traffic | gNB, AMF, SMF, UPF, with End Marker and forwarding | ADR-0882 |
+| IPv6 and IPv4v6 sessions | phone, UPF, data network; prefix from the SMF over N4-U | ADR-0881 |
+| Slice and UPF selection | AMF with NSSF (N22) and NRF; SMF chooses the UPF by DNN, slice and area | ADR-0869 to ADR-0872 |
+| Subscription check | SMF and UDM (N10) | ADR-0876 |
+| Usage analytics | CHF records in Doris, NWDAF (MTLF, AnLF), PCF (N23), SMF (N7), UPF (N4) | ADR-0885 |
+| Kept state | SMF, NRF and AMF in Valkey over a restart | ADR-0873 |
+| Certificate renewal | new certificates, CAs and token keys without a restart | ADR-0875 |
