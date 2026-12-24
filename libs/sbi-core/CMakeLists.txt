@@ -35,6 +35,7 @@ add_library(sbi_core STATIC
     src/ip_address.cpp
     src/tls_material.cpp
     src/nf_service.cpp
+    src/alternatives.cpp
     src/indirect.cpp
 )
 

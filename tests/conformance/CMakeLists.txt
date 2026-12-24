@@ -172,3 +172,10 @@ find_package(OpenSSL 3 REQUIRED)
 add_executable(non3gpp_gateway_tests test_non3gpp_gateway.cpp)
 target_link_libraries(non3gpp_gateway_tests PRIVATE non3gpp_gateway ngap_core ngap_generated OpenSSL::Crypto GTest::gtest GTest::gtest_main)
 gtest_discover_tests(non3gpp_gateway_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0888: the SBI client and the other instances of its target. A program of its own, as each test
+# sets the table that a process reads once.
+add_executable(alternatives_tests test_alternatives.cpp)
+target_link_libraries(alternatives_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(alternatives_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(alternatives_tests PROPERTIES TIMEOUT 60)

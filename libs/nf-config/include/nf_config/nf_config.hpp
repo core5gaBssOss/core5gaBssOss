@@ -18,6 +18,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -82,6 +83,19 @@ inline nlohmann::json load(const std::string& service_name, const std::string& c
     // empty: it sends them to their targets itself.
     if (j.contains("scp_base_url") && j.at("scp_base_url").is_string()) {
         ::setenv("SBI_SCP_API_ROOT", j.at("scp_base_url").get<std::string>().c_str(), 0);
+    }
+    // ADR-0888: the instances that take over from each other (sbi_core/alternatives.hpp).
+    if (const auto it = j.find("sbi_alternatives"); it != j.end()) {
+        const bool usable = it->is_array() && std::ranges::all_of(*it, [](const auto& e) {
+                                return e.is_object() && e.contains("api_root") &&
+                                       e.at("api_root").is_string() && e.contains("alternatives") &&
+                                       e.at("alternatives").is_array();
+                            });
+        if (!usable) {
+            throw std::runtime_error("nf_config: sbi_alternatives in " + path +
+                                     " is not a list of {api_root, alternatives}");
+        }
+        ::setenv("SBI_ALTERNATIVES", it->empty() ? "" : it->dump().c_str(), 0);
     }
     // ADR-0490: TS 29.500 5.2.2.2 -- every SBI request "should" carry a User-Agent starting with
     // the requester's TS 29.510 NFType. Set only for a service whose name IS an NFType (eir is the
