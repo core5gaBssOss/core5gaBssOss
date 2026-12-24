@@ -20,6 +20,7 @@ rotate() { CERTS_DIR="$certs" TOKEN_LIFETIME=0 "$src/scripts/rotate-lab-pki.sh" 
 # Without a pause: the phone's second session is released and set up again, which takes the AMF, SMF,
 # PCF, UDM and UPF; and ten pings a second in the first one.
 docker exec -d "$id-ran" sh -c "exec ping -O -i 0.1 -W 1 -I $(data_if) $dn > /out/pings.txt 2>&1"
+rm -rf "$out/stop" "$out/old" "$out/nrf2.log" # of an earlier run
 ( while [ ! -e "$out/stop" ]; do
     docker exec "$id-ran" /ransim/nr-cli imsi-999700000000001 -e 'ps-release 2' >/dev/null 2>&1 || true; sleep 0.7
 done ) &
