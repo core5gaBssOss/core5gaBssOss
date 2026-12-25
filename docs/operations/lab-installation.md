@@ -102,6 +102,14 @@ in its ADR and in the changelog, and then the way back is the backup.
 Roll back while Doris runs. Charging records that still wait in the CHF's journal have a format that a CHF
 from before ADR-0892 does not read; it would put them into `refused.sql`.
 
+To try all of it once, upgrade, way back and upgrade again, with a phone and a look at the data after each:
+
+```bash
+scripts/lab/upgrade-test.sh            # OLD=<folder of the old version>, ../core-old if not given
+```
+
+It needs the images of the new version. After a failure run it again: it goes on at the step that failed.
+
 ## Backup and restore
 
 `make lab-backup`, and each upgrade and rollback, write `lab-backups/<time>/`: one dump for each
