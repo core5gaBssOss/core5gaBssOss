@@ -45,11 +45,11 @@ constexpr std::uint8_t kMessageTypeServiceAccept = 0x4E;
 // ADR-0393. TS 24.501 §9.7 message type values, confirmed against
 // simulators/ransim/vendor/UERANSIM/src/lib/nas/enums.hpp's EMessageType
 // (DEREGISTRATION_REQUEST_UE_ORIGINATING=0b01000101, DEREGISTRATION_ACCEPT_UE_ORIGINATING=
-// 0b01000110) -- not guessed. This project implements only the UE-originating direction; the
-// UE-terminated values (0x47/0x48) are real but unused here (network-initiated deregistration is
-// out of scope, disclosed).
+// 0b01000110) -- not guessed. UE terminated: ADR-0896, TS 24.501 table 9.7.1.
 constexpr std::uint8_t kMessageTypeDeregistrationRequestUeOriginating = 0x45;
 constexpr std::uint8_t kMessageTypeDeregistrationAcceptUeOriginating = 0x46;
+constexpr std::uint8_t kMessageTypeDeregistrationRequestUeTerminated = 0x47;
+constexpr std::uint8_t kMessageTypeDeregistrationAcceptUeTerminated = 0x48;
 
 // TS 24.501 §9.1.1 security header type values (the byte carried in the outer secured envelope,
 // distinct from the inner plaintext message's own header, which always carries
@@ -1438,6 +1438,44 @@ std::vector<std::uint8_t> encode_deregistration_accept(const aka_crypto::NasIntK
                                    /*ciphered=*/true,
                                    downlink_count,
                                    inner);
+}
+
+std::vector<std::uint8_t> encode_deregistration_request(const aka_crypto::NasIntKey& knas_int,
+                                                        const aka_crypto::NasEncKey& knas_enc,
+                                                        std::uint32_t downlink_count,
+                                                        Access access,
+                                                        bool re_registration_required) {
+    const std::uint8_t type = static_cast<std::uint8_t>(access) |
+                              static_cast<std::uint8_t>(re_registration_required ? 0b0100 : 0);
+    const std::vector<std::uint8_t> inner{kEpdMobilityManagement,
+                                          kSecurityHeaderNotProtected,
+                                          kMessageTypeDeregistrationRequestUeTerminated,
+                                          type};
+    return encode_secured_downlink(knas_int,
+                                   knas_enc,
+                                   kShtIntegrityProtectedAndCiphered,
+                                   /*ciphered=*/true,
+                                   downlink_count,
+                                   inner);
+}
+
+std::optional<std::uint32_t>
+decode_deregistration_accept(const aka_crypto::NasIntKey& knas_int,
+                             const aka_crypto::NasEncKey& knas_enc,
+                             std::uint32_t uplink_count,
+                             const std::vector<std::uint8_t>& nas_pdu) {
+    const auto message = decode_secured_uplink(knas_int,
+                                               knas_enc,
+                                               kShtIntegrityProtectedAndCiphered,
+                                               /*ciphered=*/true,
+                                               uplink_count,
+                                               nas_pdu);
+    if (!message.has_value() || !message->mac_valid || message->plain_inner.size() < 3 ||
+        message->plain_inner[0] != kEpdMobilityManagement ||
+        message->plain_inner[2] != kMessageTypeDeregistrationAcceptUeTerminated) {
+        return std::nullopt;
+    }
+    return message->uplink_count;
 }
 
 } // namespace amf::nas

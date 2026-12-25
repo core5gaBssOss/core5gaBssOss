@@ -96,6 +96,11 @@ std::vector<std::string> split_form_array(const std::string& value);
 
 using Handler = std::function<Response(const Request&)>;
 
+// Runs in place of the handler of each authorized request and calls it, or answers itself. `route`
+// is the path pattern given to Server::add_route.
+using Interceptor =
+    std::function<Response(const Request&, const std::string& route, const Handler& handler)>;
+
 class Authorizer; // authorizer.hpp
 
 // Whether a route's requests go through the Server's Authorizer (ADR-0499). OAuth2 is the
@@ -124,6 +129,9 @@ public:
     // a rejection is answered without calling the handler. Not called (null): no check, today's
     // behaviour, until each NF is switched on (ADR-0499 phase 4). Call before start().
     void set_authorizer(std::shared_ptr<const Authorizer> authorizer);
+
+    // ADR-0897: the NEF charges API calls here. Call after the routes are added, before start().
+    void set_interceptor(const Interceptor& interceptor);
 
     // P15 / P4.12 (ADR-0280): a TPS ceiling for this server. Beyond it, requests are shed with a
     // real 503 + ProblemDetails (the status TS29571_CommonData.yaml defines for Service

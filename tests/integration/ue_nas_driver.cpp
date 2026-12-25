@@ -568,6 +568,14 @@ std::vector<std::uint8_t> build_deregistration_request(const NasKeys& keys,
     return seal_uplink(keys, uplink_count, kShtIntegrityProtectedAndCiphered, inner);
 }
 
+std::vector<std::uint8_t> build_deregistration_accept(const NasKeys& keys,
+                                                      std::uint32_t uplink_count) {
+    return seal_uplink(keys,
+                       uplink_count,
+                       kShtIntegrityProtectedAndCiphered,
+                       {kEpdMobilityManagement, kSecurityHeaderNotProtected, 0x48});
+}
+
 std::vector<std::uint8_t>
 build_registration_update_request(const NasKeys& keys,
                                   std::uint32_t uplink_count,

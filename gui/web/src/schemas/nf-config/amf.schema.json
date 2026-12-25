@@ -191,6 +191,37 @@
       },
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "udm_registration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Register at the UDM as the AMF of each phone (N8)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Tell the UDM, and end a registration when the UDM says so"
+        },
+        "no_answer": {
+          "type": "string",
+          "title": "When the UDM gives no answer",
+          "enum": [
+            "allow",
+            "reject"
+          ]
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "title": "Longest wait for the UDM (ms)",
+          "minimum": 1
+        },
+        "t3522_ms": {
+          "type": "integer",
+          "title": "T3522: wait for the phone's answer to a deregistration (ms), five times",
+          "minimum": 1
+        }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "registration_charging": {
       "type": "object",
       "additionalProperties": false,

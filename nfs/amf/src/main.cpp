@@ -462,6 +462,29 @@ int main() {
             });
     }
 
+    // ADR-0896: TS 23.502 4.2.2.2.2 step 14a, N8.
+    const auto udm_registration =
+        amf::parse_udm_registration(config.value("udm_registration", json::object()));
+    if (!udm_registration.has_value()) {
+        spdlog::critical("amf: udm_registration: {}", udm_registration.error());
+        return 1;
+    }
+    if (udm_registration->enabled) {
+        peers.udm_registration = std::make_shared<amf::UdmRegistration>(
+            *udm_registration,
+            nf_config::require<std::string>(config, "udm_base_url", "AMF_UDM_BASE_URL"),
+            nrf_base,
+            amf_instance_id,
+            amf::guami_json(
+                amf::ngap::kOwnMcc, amf::ngap::kOwnMnc, amf_region_id, amf_set_id, amf_pointer),
+            peers.ims_voice_over_ps_3gpp,
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/amf/cert.pem",
+                .key_path = CERTS_DIR "/amf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
+    }
+
     sbi_core::http2::TlsConfig server_tls{
         .cert_path = CERTS_DIR "/amf/cert.pem",
         .key_path = CERTS_DIR "/amf/key.pem",
@@ -883,6 +906,39 @@ int main() {
             if (body->statusInfo.resourceStatus.value == sbi_gen::ResourceStatus::RELEASED) {
                 ue_contexts.change(supi, [&psi](json& c) { c["smContextRefs"].erase(psi); });
                 spdlog::info("amf: SMF released PDU session {} of {}", psi, supi);
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
+    // ADR-0896, TS 29.503 5.3.2.3.2: Nudm_UECM_DeregistrationNotification at the deregCallbackUri
+    // this AMF gave the UDM, one per registration. A notification: no OAuth2.
+    server.add_route(
+        "POST",
+        "/namf-callback/v1/deregistration/{supi}/{registrationId}",
+        [](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::DeregistrationData_Nudm_UECM>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto& supi = req.path_params.at("supi");
+            using Answer = amf::ngap::DeregistrationNoticeAnswer;
+            switch (amf::ngap::deregister_on_notice(
+                supi, req.path_params.at("registrationId"), body->deregReason.value)) {
+                case Answer::Accepted:
+                    break;
+                case Answer::UnknownRegistration:
+                    return problem_response(
+                        404, "Not Found", "No such registration of " + supi, "CONTEXT_NOT_FOUND");
+                case Answer::NotRunning:
+                    return problem_response(503,
+                                            "Service Unavailable",
+                                            "The AMF is starting or stopping",
+                                            "NF_CONGESTION");
             }
             sbi_core::http2::Response resp;
             resp.status = 204;

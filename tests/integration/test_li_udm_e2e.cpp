@@ -252,7 +252,7 @@ TEST(LiUdmEndToEnd, RealUdmEmitsServingSystemCancelLocationAndAuthenticationResp
          true}}.dump();
     auto patch_resp = client.send(patch_req);
     ASSERT_TRUE(patch_resp.has_value());
-    ASSERT_EQ(patch_resp->status, 200);
+    ASSERT_EQ(patch_resp->status, 204);
 
     ASSERT_TRUE(mdf2.wait_for(2, 15s)) << "no UDMCancelLocationMessage";
     {

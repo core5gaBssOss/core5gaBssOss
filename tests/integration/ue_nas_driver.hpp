@@ -194,6 +194,10 @@ std::vector<std::uint8_t> build_deregistration_request(const NasKeys& keys,
                                                        const std::vector<std::uint8_t>& guti_value,
                                                        bool switch_off = false);
 
+// ADR-0896: DEREGISTRATION ACCEPT (UE terminated), TS 24.501 8.2.15: header and message type only.
+std::vector<std::uint8_t> build_deregistration_accept(const NasKeys& keys,
+                                                      std::uint32_t uplink_count);
+
 // ADR-0754: the REGISTRATION REQUEST of a mobility (registration_type 0b010) or periodic (0b011)
 // registration update (TS 24.501 V19.8.0 8.2.6, 5.5.1.3.2): identified by `guti_value` (the 11
 // octets extract_guti_from_registration_accept returns), integrity protected with security header

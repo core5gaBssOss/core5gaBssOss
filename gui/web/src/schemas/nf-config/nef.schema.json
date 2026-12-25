@@ -90,6 +90,100 @@
     "aanf_base_url": {
       "type": "string"
     },
+    "application_functions": {
+      "type": "object",
+      "title": "AF identifiers each API caller may use, by the NF instance ID in its token; empty: not checked",
+      "additionalProperties": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
+    "exposure_charging": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Charge the API calls of application functions at the CHF (N44)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Charge API calls and notifications"
+        },
+        "chf_base_url": {
+          "type": "string",
+          "title": "CHF",
+          "pattern": "^https?://"
+        },
+        "mode": {
+          "type": "string",
+          "title": "PEC: serve, then report. IEC: serve only what the CHF grants",
+          "enum": [
+            "PEC",
+            "IEC"
+          ]
+        },
+        "no_answer": {
+          "type": "string",
+          "title": "With IEC, when the CHF gives no answer",
+          "enum": [
+            "reject",
+            "allow"
+          ]
+        },
+        "rating_group": {
+          "type": "integer",
+          "title": "Rating group of one call; 0: recorded without a price",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "apis": {
+          "type": "array",
+          "title": "APIs that are charged, e.g. 3gpp-monitoring-event; empty: all",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^3gpp-"
+          }
+        },
+        "charge": {
+          "type": "array",
+          "title": "What is charged",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "INVOCATION",
+              "NOTIFICATION"
+            ]
+          }
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "title": "Wait for the CHF's answer, ms",
+          "minimum": 1
+        },
+        "retry_interval_ms": {
+          "type": "integer",
+          "title": "First wait before trying again, ms, doubled each time",
+          "minimum": 1
+        },
+        "workers": {
+          "type": "integer",
+          "title": "Events sent at the same time",
+          "minimum": 1
+        },
+        "max_queued": {
+          "type": "integer",
+          "title": "Most events that wait for the CHF",
+          "minimum": 1
+        }
+      },
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
     "li_poi": {
       "type": "object",
       "additionalProperties": false,

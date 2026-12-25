@@ -9,25 +9,21 @@
 //                            N41  the CHF of its own network as H-CHF, "roamer out", when one is
 //                                 configured for that network.
 //
-// A worker sends, so no phone waits for a CHF. An event the CHF did not take is repeated with the
-// same idempotency key. What still waits when the AMF stops is lost: it is kept in memory only.
+// No phone waits for a CHF: sbi_core/charging_events.hpp.
 
+#include "sbi_core/charging_events.hpp"
 #include "sbi_core/http2_client.hpp"
-#include "sbi_core/oauth2_client.hpp"
 
 #include <nlohmann/json.hpp>
 
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <tl/expected.hpp>
 #include <vector>
 
@@ -41,11 +37,7 @@ struct RegistrationChargingSettings {
     std::map<std::string, std::string> home_chf_base_urls;
     // RegistrationMessageType values (TS 32.291) that are reported.
     std::set<std::string> charge{"INITIAL", "MOBILITY", "PERIODIC", "DEREGISTRATION"};
-    std::chrono::milliseconds timeout{3000};
-    std::chrono::milliseconds retry_interval{2000}; // doubled up to retry_interval_max
-    std::chrono::milliseconds retry_interval_max{60000};
-    std::size_t workers = 2;
-    std::size_t max_queued = 10000;
+    sbi_core::ChargingEventSettings sending;
 };
 
 tl::expected<RegistrationChargingSettings, std::string>
@@ -105,35 +97,12 @@ public:
                          AmfIdentity amf,
                          const std::string& nrf_base,
                          sbi_core::http2::TlsConfig tls);
-    // Sends what is queued and was not tried yet, as long as the CHF answers, then stops.
-    ~RegistrationCharging();
-    RegistrationCharging(const RegistrationCharging&) = delete;
-    RegistrationCharging& operator=(const RegistrationCharging&) = delete;
-
     void report(const RegistrationEvent& event); // never waits for the CHF
 
 private:
-    using Clock = std::chrono::steady_clock;
-    struct Entry {
-        std::string url;
-        std::string body;
-        std::string idempotency_key;
-        std::string supi;
-        std::size_t attempts = 0;
-    };
-    bool send(Entry& entry); // true: nothing is left to do for it
-    void run();
-
     const RegistrationChargingSettings settings_;
     const AmfIdentity amf_;
-    sbi_core::http2::Client client_;
-    sbi_core::OAuth2Client oauth_;
-    std::mutex mutex_;
-    std::condition_variable cv_;
-    std::multimap<Clock::time_point, Entry> queue_;
-    bool stopping_ = false;
-    bool unanswered_ = false; // the last request
-    std::vector<std::thread> workers_;
+    sbi_core::ChargingEvents events_;
 };
 
 } // namespace amf

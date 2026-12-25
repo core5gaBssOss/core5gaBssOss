@@ -132,6 +132,7 @@ struct Route {
     std::vector<std::string> pattern_segments;
     Handler handler;
     RouteAuth auth = RouteAuth::OAuth2;
+    std::string path_pattern;
 };
 
 std::size_t default_max_body_bytes() {
@@ -1033,8 +1034,19 @@ public:
         std::transform(method.begin(), method.end(), method.begin(), [](unsigned char c) {
             return static_cast<char>(std::toupper(c));
         });
-        routes_.push_back(
-            Route{std::move(method), split_path(path_pattern), std::move(handler), auth});
+        auto segments = split_path(path_pattern);
+        routes_.push_back(Route{std::move(method),
+                                std::move(segments),
+                                std::move(handler),
+                                auth,
+                                std::move(path_pattern)});
+    }
+
+    void set_interceptor(const Interceptor& interceptor) {
+        for (auto& route : routes_) {
+            route.handler = [interceptor, pattern = route.path_pattern, handler = route.handler](
+                                const Request& req) { return interceptor(req, pattern, handler); };
+        }
     }
 
     void set_authorizer(std::shared_ptr<const Authorizer> authorizer) {
@@ -1130,6 +1142,10 @@ Server::~Server() = default;
 
 void Server::set_tps_limit(double sustained_tps, double burst_capacity) {
     impl_->set_tps_limit(sustained_tps, burst_capacity);
+}
+
+void Server::set_interceptor(const Interceptor& interceptor) {
+    impl_->set_interceptor(interceptor);
 }
 
 void Server::set_max_body_bytes(std::size_t max_bytes) {

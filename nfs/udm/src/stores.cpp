@@ -1,5 +1,8 @@
 #include "stores.hpp"
 
+#include <algorithm>
+#include <cctype>
+
 namespace udm {
 namespace {
 
@@ -8,17 +11,79 @@ std::string pair_key(const std::string& a, const std::string& b) {
     return a + '\x1f' + b;
 }
 
+// The AMF ID is hexadecimal (TS 29.571 AmfId), in either case.
+bool same_guami(const nlohmann::json& a, const nlohmann::json& b) {
+    const auto normal = [](const nlohmann::json& of) {
+        auto guami = of.value("guami", nlohmann::json());
+        if (guami.is_object() && guami.contains("amfId") && guami.at("amfId").is_string()) {
+            auto id = guami.at("amfId").get<std::string>();
+            std::ranges::transform(id, id.begin(), [](unsigned char c) { return std::tolower(c); });
+            guami["amfId"] = id;
+        }
+        return guami;
+    };
+    const auto guami = normal(a);
+    return !guami.is_null() && guami == normal(b);
+}
+
 } // namespace
 
 bool AmfRegistrationStore::put(const std::string& ue_id,
                                nlohmann::json registration,
-                               const std::string& consumer) {
+                               const std::string& consumer,
+                               std::optional<nlohmann::json>* before) {
+    // "Not applicable for Nudr and Nudm_UECM GET operation" (table 6.2.6.2.2-1).
+    for (const char* once :
+         {"initialRegistrationInd", "emergencyRegistrationInd", "drFlag", "eps5GsMobilityWoN26"}) {
+        registration.erase(once);
+    }
     std::lock_guard<std::mutex> lock(mutex_);
     if (!quota_.admit(ue_id, consumer)) {
         return false;
     }
-    registrations_[ue_id] = std::move(registration);
+    if (const auto it = registrations_.find(ue_id); it != registrations_.end()) {
+        if (!registration.contains("pei") && it->second.contains("pei")) {
+            registration["pei"] = it->second.at("pei");
+        }
+        if (before != nullptr) {
+            *before = std::move(it->second);
+        }
+        it->second = std::move(registration);
+        return true;
+    }
+    registrations_.emplace(ue_id, std::move(registration));
     return true;
+}
+
+std::optional<nlohmann::json> AmfRegistrationStore::serving(const std::string& ue_id) {
+    auto registration = get(ue_id);
+    return registration.has_value() && registration->value("purgeFlag", false) ? std::nullopt
+                                                                               : registration;
+}
+
+AmfRegistrationStore::Change AmfRegistrationStore::patch_by_amf(const std::string& ue_id,
+                                                                const nlohmann::json& patch) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = registrations_.find(ue_id);
+    if (it == registrations_.end()) {
+        return Change::NotRegistered;
+    }
+    if (!same_guami(it->second, patch)) {
+        return Change::OtherAmf;
+    }
+    it->second.merge_patch(patch);
+    return Change::Done;
+}
+
+std::optional<nlohmann::json> AmfRegistrationStore::purge(const std::string& ue_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = registrations_.find(ue_id);
+    if (it == registrations_.end() || it->second.value("purgeFlag", false)) {
+        return std::nullopt;
+    }
+    auto before = it->second;
+    it->second["purgeFlag"] = true;
+    return before;
 }
 
 std::optional<nlohmann::json> AmfRegistrationStore::get(const std::string& ue_id) {
@@ -45,37 +110,6 @@ bool AmfRegistrationStore::remove(const std::string& ue_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     quota_.release(ue_id);
     return registrations_.erase(ue_id) > 0;
-}
-
-bool AmfNon3GppRegistrationStore::put(const std::string& ue_id,
-                                      nlohmann::json registration,
-                                      const std::string& consumer) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!quota_.admit(ue_id, consumer)) {
-        return false;
-    }
-    registrations_[ue_id] = std::move(registration);
-    return true;
-}
-
-std::optional<nlohmann::json> AmfNon3GppRegistrationStore::get(const std::string& ue_id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = registrations_.find(ue_id);
-    if (it == registrations_.end()) {
-        return std::nullopt;
-    }
-    return std::make_optional(it->second);
-}
-
-std::optional<nlohmann::json>
-AmfNon3GppRegistrationStore::merge_patch(const std::string& ue_id, const nlohmann::json& patch) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = registrations_.find(ue_id);
-    if (it == registrations_.end()) {
-        return std::nullopt;
-    }
-    it->second.merge_patch(patch);
-    return std::make_optional(it->second);
 }
 
 bool SmsfRegistrationStore::put(const std::string& ue_id,

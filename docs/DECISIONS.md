@@ -786,6 +786,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0893](decisions/ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md) The SMF works with another vendor's UPF, and the core and the UPF run on two machines
 - [0894](decisions/ADR-0894-the-amf-asks-the-5g-eir-about-a-phone-when-it-registers.md) The AMF asks the 5G-EIR about a phone when it registers
 - [0895](decisions/ADR-0895-the-amf-tells-the-chf-about-registrations.md) The AMF tells the CHF about registrations
+- [0896](decisions/ADR-0896-the-amf-registers-at-the-udm-and-the-network-can-deregister.md) The AMF registers at the UDM, and the network can deregister a phone
+- [0897](decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md) API calls through the NEF are charged at the CHF
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "access.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "nssai.hpp"
 
@@ -561,5 +562,21 @@ decode_deregistration_request(const aka_crypto::NasIntKey& knas_int,
 std::vector<std::uint8_t> encode_deregistration_accept(const aka_crypto::NasIntKey& knas_int,
                                                        const aka_crypto::NasEncKey& knas_enc,
                                                        std::uint32_t downlink_count);
+
+// ADR-0896: DEREGISTRATION REQUEST (UE terminated), TS 24.501 8.2.14: the de-registration type
+// (9.11.3.20) in the low half octet, its access type and "re-registration required" bit. The
+// optional 5GMM cause is not sent.
+std::vector<std::uint8_t> encode_deregistration_request(const aka_crypto::NasIntKey& knas_int,
+                                                        const aka_crypto::NasEncKey& knas_enc,
+                                                        std::uint32_t downlink_count,
+                                                        Access access,
+                                                        bool re_registration_required);
+
+// DEREGISTRATION ACCEPT (UE terminated), 8.2.15. The uplink NAS COUNT it came with, or nothing when
+// the message is not one or does not verify.
+std::optional<std::uint32_t> decode_deregistration_accept(const aka_crypto::NasIntKey& knas_int,
+                                                          const aka_crypto::NasEncKey& knas_enc,
+                                                          std::uint32_t uplink_count,
+                                                          const std::vector<std::uint8_t>& nas_pdu);
 
 } // namespace amf::nas

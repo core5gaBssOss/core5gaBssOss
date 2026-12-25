@@ -1588,3 +1588,321 @@ TEST(AmfRegistrationCharging, TheChfHearsOfRegistrationUpdateAndDeregistration) 
                   (nlohmann::json{{"mcc", "999"}, {"mnc", "70"}}));
     }
 }
+
+// ADR-0896, N8: the AMF registers at the UDM, and the UDM tells it when the UE is not its own any
+// more.
+namespace {
+
+using nlohmann::json;
+
+const std::string kAmfAtUdm = std::string("https://127.0.0.1:7780/nudm-uecm/v1/") +
+                              nf_test::kTestSupi + "/registrations/amf-3gpp-access";
+
+std::optional<sbi_core::http2::ClientResponse>
+at_udm(const std::string& method, const std::string& url, const json& body = nullptr) {
+    auto client = make_client();
+    nf_test::attach_test_tokens(client);
+    sbi_core::http2::ClientRequest req;
+    req.method = method;
+    req.url = url;
+    if (!body.is_null()) {
+        req.headers.emplace("content-type", "application/json");
+        req.body = body.dump();
+    }
+    auto resp = client.send(req);
+    return resp.has_value() ? std::optional(*resp) : std::nullopt;
+}
+
+json amf_registration_at_udm() {
+    const auto resp = at_udm("GET", kAmfAtUdm);
+    return resp.has_value() && resp->status == 200 ? json::parse(resp->body) : json::object();
+}
+
+// Runs an AMF with a changed udm_registration setting and, when given, another UDM or NSACF.
+struct ChangedAmf {
+    explicit ChangedAmf(const json& changes) {
+        std::ifstream in(std::string(CONFIG_DIR) + "/amf.json");
+        auto config = json::parse(in);
+        config.merge_patch(changes);
+        const auto path = ::testing::TempDir() + "udm_registration_amf.json";
+        std::ofstream(path) << config.dump(2);
+        ::setenv("AMF_CONFIG_FILE", path.c_str(), 1);
+    }
+    ~ChangedAmf() { ::unsetenv("AMF_CONFIG_FILE"); }
+    ChangedAmf(const ChangedAmf&) = delete;
+    ChangedAmf& operator=(const ChangedAmf&) = delete;
+};
+
+// A peer that notes what comes and gives one answer.
+class ScriptedPeer {
+public:
+    ScriptedPeer(const std::vector<std::pair<std::string, std::string>>& routes,
+                 sbi_core::http2::Response answer)
+        : server_(ioc_,
+                  "127.0.0.1",
+                  0,
+                  {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                   .key_path = CERTS_DIR "/hello-nf/key.pem",
+                   .ca_path = CERTS_DIR "/ca/ca.crt",
+                   .verify = {}}) {
+        for (const auto& [method, path] : routes) {
+            server_.add_route(
+                method, path, [this, answer, method](const sbi_core::http2::Request& req) {
+                    const std::lock_guard lock(mutex_);
+                    seen_.push_back(method + " " + req.path + " " + req.body);
+                    return answer;
+                });
+        }
+        server_.start();
+        thread_ = std::thread([this] { ioc_.run(); });
+    }
+    ~ScriptedPeer() {
+        ioc_.stop();
+        thread_.join();
+    }
+    ScriptedPeer(const ScriptedPeer&) = delete;
+    ScriptedPeer& operator=(const ScriptedPeer&) = delete;
+    std::string base() const { return "https://127.0.0.1:" + std::to_string(server_.local_port()); }
+    bool saw(const std::string& start, const std::string& part) {
+        return nf_test::wait_until_ready(
+            [&] {
+                const std::lock_guard lock(mutex_);
+                return std::ranges::any_of(seen_, [&](const auto& one) {
+                    return one.starts_with(start) && one.find(part) != std::string::npos;
+                });
+            },
+            std::chrono::seconds(5));
+    }
+
+private:
+    boost::asio::io_context ioc_;
+    sbi_core::http2::Server server_;
+    std::thread thread_;
+    std::mutex mutex_;
+    std::vector<std::string> seen_;
+};
+
+// The UE and what it hears.
+struct RegisteredPhone {
+    void register_and_start_session(std::uint32_t ran_ue_id = 1) {
+        ran_id = ran_ue_id;
+        ASSERT_NO_FATAL_FAILURE(
+            wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+        ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+        ASSERT_TRUE(gnb.ng_setup(kGnbId));
+        ASSERT_NO_FATAL_FAILURE(register_ue(gnb, ran_id, ue));
+        ASSERT_NO_FATAL_FAILURE(establish_pdu_session(gnb, ue, ran_id, 5, 1));
+    }
+    // The plain NAS message of the next downlink, empty when it is not one.
+    std::vector<std::uint8_t> hears(std::uint32_t downlink_count) {
+        const auto pdu = gnb.receive_raw();
+        NgapTestGnb::DownlinkNas dl;
+        if (pdu.empty() || !NgapTestGnb::extract_downlink_nas(pdu, dl)) {
+            return {};
+        }
+        return nf_test::open_secured_downlink(ue.keys, downlink_count, dl.nas_pdu)
+            .value_or(std::vector<std::uint8_t>{});
+    }
+    // The next message is the release of the connection, for a deregistration.
+    void expect_release(bool after_more_nas = false) {
+        auto pdu = gnb.receive_raw();
+        NgapTestGnb::DownlinkNas dl;
+        while (after_more_nas && NgapTestGnb::extract_downlink_nas(pdu, dl)) {
+            pdu = gnb.receive_raw();
+        }
+        ASSERT_FALSE(pdu.empty());
+        long cause = -1;
+        ASSERT_TRUE(NgapTestGnb::parse_ue_context_release_command_nas_cause(pdu, cause));
+        EXPECT_EQ(cause, 2); // CauseNas_deregister
+        gnb.send_raw(gnb.build_ue_context_release_complete(ue.amf_ue_id, ran_id));
+    }
+    // It is not registered any more: its 5G-GUTI is refused with cause #9.
+    void expect_unknown() {
+        gnb.send_raw(gnb.build_initial_ue_message(
+            ran_id + 100,
+            nf_test::build_registration_update_request(ue.keys, 9, ue.guti_value, 0b011)));
+        const auto pdu = gnb.receive_raw();
+        NgapTestGnb::DownlinkNas dl;
+        ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(pdu, dl));
+        EXPECT_EQ(dl.nas_pdu, (std::vector<std::uint8_t>{0x7e, 0x00, 0x44, 0x09}));
+    }
+    NgapTestGnb gnb;
+    RegisteredUe ue;
+    std::uint32_t ran_id = 1;
+};
+
+bool sessions_released(long before) {
+    return nf_test::wait_until_ready(
+        [&] {
+            return scrape_metric_value(kSmfMetricsPort, "smf_release_sm_context_total") ==
+                   before + 1;
+        },
+        std::chrono::seconds(5));
+}
+
+const std::vector<std::uint8_t> kDeregistrationRequest{0x7e, 0x00, 0x47, 0x01};
+
+} // namespace
+
+TEST(AmfUdmRegistration, TheUdmKnowsTheAmfUntilThePhoneDeregisters) {
+    ScriptedPeer nsacf({{"POST", "/nnsacf-nsac/v1/slices/ues"}},
+                       {.status = 204, .headers = {}, .body = {}});
+    ::setenv("AMF_NSACF_BASE_URL", nsacf.base().c_str(), 1);
+    const Lab lab;
+    ::unsetenv("AMF_NSACF_BASE_URL");
+    nf_test::register_test_nf("00000000-0000-4000-8000-000000000896", "NSACF");
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+
+    const auto at = amf_registration_at_udm();
+    ASSERT_TRUE(at.contains("amfInstanceId")) << "the UDM knows no AMF of the UE";
+    EXPECT_EQ(at.at("guami"),
+              (json{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"amfId", "000000"}}));
+    EXPECT_EQ(at.at("ratType"), "NR");
+    EXPECT_EQ(at.at("imsVoPs"), "HOMOGENEOUS_NON_SUPPORT");
+    EXPECT_FALSE(at.contains("purgeFlag"));
+    EXPECT_TRUE(at.at("deregCallbackUri")
+                    .get<std::string>()
+                    .starts_with("https://127.0.0.1:7778/namf-callback/v1/deregistration/imsi-"));
+    EXPECT_TRUE(nsacf.saw("POST", "INCREASE"));
+
+    phone.gnb.send_raw(phone.gnb.build_uplink_nas_transport(
+        phone.ue.amf_ue_id,
+        1,
+        nf_test::build_deregistration_request(phone.ue.keys, 3, phone.ue.guti_value)));
+    EXPECT_EQ(phone.hears(3).at(2), 0x46);
+    ASSERT_NO_FATAL_FAILURE(phone.expect_release());
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [] { return amf_registration_at_udm().value("purgeFlag", false); },
+        std::chrono::seconds(5)))
+        << "not purged at the UDM";
+    EXPECT_TRUE(nsacf.saw("POST", "DECREASE")) << "the UE still has its place in the slice";
+}
+
+TEST(AmfUdmRegistration, AWithdrawnSubscriptionDeregistersThePhone) {
+    const ChangedAmf changed({{"udm_registration", {{"t3522_ms", 400}}}});
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    const auto released = scrape_metric_value(kSmfMetricsPort, "smf_release_sm_context_total");
+
+    const auto ended =
+        at_udm("POST", kAmfAtUdm + "/dereg-amf", {{"deregReason", "SUBSCRIPTION_WITHDRAWN"}});
+    ASSERT_TRUE(ended.has_value());
+    EXPECT_EQ(ended->status, 204);
+    EXPECT_EQ(phone.hears(3), kDeregistrationRequest);
+    EXPECT_EQ(phone.hears(4), kDeregistrationRequest) << "T3522: not sent again";
+    phone.gnb.send_raw(phone.gnb.build_uplink_nas_transport(
+        phone.ue.amf_ue_id, 1, nf_test::build_deregistration_accept(phone.ue.keys, 3)));
+    // One more may have been on its way when the ACCEPT came.
+    ASSERT_NO_FATAL_FAILURE(phone.expect_release(/*after_more_nas=*/true));
+    EXPECT_TRUE(sessions_released(released)) << "the SMF keeps the session";
+    ASSERT_NO_FATAL_FAILURE(phone.expect_unknown());
+}
+
+TEST(AmfUdmRegistration, ARegistrationEndedBeforeItWasCompleteIsNotCompleted) {
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    ASSERT_TRUE(phone.gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(phone.gnb.ng_setup(kGnbId));
+    ASSERT_NO_FATAL_FAILURE(register_ue(phone.gnb, 1, phone.ue));
+    const auto notice = amf_registration_at_udm().at("deregCallbackUri").get<std::string>();
+    at_udm("POST", kAmfAtUdm + "/dereg-amf", {{"deregReason", "SUBSCRIPTION_WITHDRAWN"}});
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const auto again = at_udm("POST", notice, {{"deregReason", "SUBSCRIPTION_WITHDRAWN"}});
+            return again.has_value() && again->status == 404;
+        },
+        std::chrono::seconds(5)));
+    phone.gnb.send_raw(phone.gnb.build_uplink_nas_transport(
+        phone.ue.amf_ue_id, 1, nf_test::build_registration_complete(phone.ue.keys, 1)));
+    ASSERT_NO_FATAL_FAILURE(phone.expect_release());
+    ASSERT_NO_FATAL_FAILURE(phone.expect_unknown());
+}
+
+TEST(AmfUdmRegistration, APhoneThatDoesNotAnswerIsReleasedAfterFiveRequests) {
+    const ChangedAmf changed({{"udm_registration", {{"t3522_ms", 200}}}});
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    at_udm("POST", kAmfAtUdm + "/dereg-amf", {{"deregReason", "REREGISTRATION_REQUIRED"}});
+    for (std::uint32_t count = 3; count < 8; ++count) {
+        EXPECT_EQ(phone.hears(count), (std::vector<std::uint8_t>{0x7e, 0x00, 0x47, 0x05}));
+    }
+    ASSERT_NO_FATAL_FAILURE(phone.expect_release());
+}
+
+TEST(AmfUdmRegistration, AnotherAmfTakesThePhoneOver) {
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    const auto released = scrape_metric_value(kSmfMetricsPort, "smf_release_sm_context_total");
+    const json other{{"amfInstanceId", "00000000-0000-4000-8000-0000000000bb"},
+                     {"deregCallbackUri", "https://127.0.0.1:1/none"},
+                     {"guami", {{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"amfId", "0000bb"}}},
+                     {"ratType", "NR"},
+                     {"initialRegistrationInd", true}};
+    const auto put = at_udm("PUT", kAmfAtUdm, other);
+    ASSERT_TRUE(put.has_value());
+    EXPECT_EQ(put->status, 200);
+    ASSERT_NO_FATAL_FAILURE(phone.expect_release()); // without a word to the UE
+    EXPECT_TRUE(sessions_released(released));
+    ASSERT_NO_FATAL_FAILURE(phone.expect_unknown());
+    // The registration of the other AMF is as it was.
+    EXPECT_EQ(amf_registration_at_udm().at("amfInstanceId"), other.at("amfInstanceId"));
+    EXPECT_FALSE(amf_registration_at_udm().contains("purgeFlag"));
+}
+
+TEST(AmfUdmRegistration, ANoticeForAnEarlierRegistrationEndsNothing) {
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    const auto earlier = amf_registration_at_udm().at("deregCallbackUri").get<std::string>();
+    RegisteredUe again;
+    again.replaces_ran_ue_id = 1;
+    ASSERT_NO_FATAL_FAILURE(register_ue(phone.gnb, /*ran_ue_id=*/2, again));
+    EXPECT_NE(amf_registration_at_udm().at("deregCallbackUri"), earlier);
+
+    const auto late = at_udm("POST", earlier, {{"deregReason", "SUBSCRIPTION_WITHDRAWN"}});
+    ASSERT_TRUE(late.has_value());
+    EXPECT_EQ(late->status, 404);
+    EXPECT_EQ(json::parse(late->body).at("cause"), "CONTEXT_NOT_FOUND");
+    phone.ue = again;
+    phone.ran_id = 2;
+    ASSERT_NO_FATAL_FAILURE(establish_pdu_session(phone.gnb, again, 2, 5, 1));
+}
+
+TEST(AmfUdmRegistration, TheUdmRefusesTheRegistration) {
+    ScriptedPeer udm({{"PUT", "/nudm-uecm/v1/{ueId}/registrations/amf-3gpp-access"}},
+                     sbi_core::http2::Response::json(403, R"({"cause":"ROAMING_NOT_ALLOWED"})"));
+    const ChangedAmf changed({{"udm_base_url", udm.base()}});
+    const Lab lab;
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    gnb.send_raw(gnb.build_initial_ue_message(
+        1, nf_test::build_registration_request(nf_test::kTestSupi, false, {0xE0, 0xE0})));
+    NgapTestGnb::DownlinkNas dl;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(gnb.receive_raw(), dl));
+    const auto challenge = nf_test::parse_authentication_request(dl.nas_pdu);
+    ASSERT_TRUE(challenge.has_value());
+    const auto res_star = nf_test::compute_res_star(*challenge, kServingNetworkName);
+    ASSERT_TRUE(res_star.has_value());
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        dl.amf_ue_id, 1, nf_test::build_authentication_response(*res_star)));
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(gnb.receive_raw(), dl));
+    const auto keys =
+        nf_test::derive_nas_keys(*challenge, nf_test::kTestSupi, kServingNetworkName, 2, 2);
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        dl.amf_ue_id, 1, nf_test::build_security_mode_complete(keys, 0)));
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(gnb.receive_raw(), dl));
+    const auto plain = nf_test::open_secured_downlink(keys, 1, dl.nas_pdu);
+    ASSERT_TRUE(plain.has_value());
+    ASSERT_GE(plain->size(), 4U);
+    EXPECT_EQ((*plain)[2], 0x44) << "expected a REGISTRATION REJECT";
+    EXPECT_EQ((*plain)[3], 13) << "roaming not allowed in this tracking area";
+}

@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "access.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "amf_ue_id_index_store.hpp"
 #include "gnb_association_registry.hpp"
@@ -148,6 +149,16 @@ public:
     // registered for this SUPI.
     bool send_deregistration_accept(const std::string& supi);
 
+    // ADR-0896: the AMF-UE-NGAP-ID of the UE's connection, if it has one.
+    std::optional<std::uint32_t> amf_ue_id(const std::string& supi);
+    // DEREGISTRATION REQUEST (UE terminated). False when the UE is not on that connection.
+    bool send_deregistration_request(const std::string& supi,
+                                     std::uint32_t amf_ue_id,
+                                     Access access,
+                                     bool re_registration_required);
+    // Releases that connection of a deregistered UE and forgets it.
+    bool release_deregistered(const std::string& supi, std::uint32_t amf_ue_id);
+
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0096): sends a pre-encoded raw
     // NGAP PDU on the registered UE's CURRENT live association -- used by handle_handover_notify
     // (running on the TARGET association's own thread) to send a real, AMF-initiated
@@ -216,6 +227,13 @@ void run_ngap_lifecycle(const std::string& bind_address,
                         std::uint8_t amf_pointer,
                         LiPoi* li_poi,
                         EventExposureNotifier* event_notifier);
+
+// ADR-0896: the UDM says that the UE is no longer this AMF's, for the registration it named with
+// `registration_id`. The work goes on after this has returned.
+enum class DeregistrationNoticeAnswer { Accepted, UnknownRegistration, NotRunning };
+DeregistrationNoticeAnswer deregister_on_notice(const std::string& supi,
+                                                const std::string& registration_id,
+                                                const std::string& reason);
 
 // The process's LI IRI-POI as published by run_ngap_lifecycle (nullptr when LI is disabled), for
 // the NGAP handlers outside ngap_task.cpp that host an LI hook (ngap_handover.cpp's

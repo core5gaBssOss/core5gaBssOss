@@ -784,7 +784,9 @@
   "ADR-0892-the-cdr-table-keeps-one-record-for-each-service-and-takes.md",
   "ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md",
   "ADR-0894-the-amf-asks-the-5g-eir-about-a-phone-when-it-registers.md",
-  "ADR-0895-the-amf-tells-the-chf-about-registrations.md"
+  "ADR-0895-the-amf-tells-the-chf-about-registrations.md",
+  "ADR-0896-the-amf-registers-at-the-udm-and-the-network-can-deregister.md",
+  "ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md"
  ],
  "split_commit": "0530e4f"
 }

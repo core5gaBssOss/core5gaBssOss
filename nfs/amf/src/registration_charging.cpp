@@ -1,12 +1,10 @@
 #include "registration_charging.hpp"
 
 #include "sbi_core/datetime.hpp"
-#include "sbi_core/sbi_headers.hpp"
 #include "sbi_core/uuid.hpp"
 
 #include <spdlog/spdlog.h>
 
-#include <algorithm>
 #include <fmt/format.h>
 #include <regex>
 #include <utility>
@@ -18,8 +16,6 @@ namespace amf {
 using nlohmann::json;
 
 namespace {
-
-constexpr const char* kChargingData = "/nchf-convergedcharging/v3/chargingdata";
 
 bool is_url(const std::string& value) {
     return value.starts_with("https://") || value.starts_with("http://");
@@ -58,11 +54,12 @@ parse_registration_charging(const json& setting) {
             }
             return value;
         };
-        out.timeout = std::chrono::milliseconds(positive("timeout_ms", out.timeout.count()));
-        out.retry_interval =
-            std::chrono::milliseconds(positive("retry_interval_ms", out.retry_interval.count()));
-        out.workers = static_cast<std::size_t>(positive("workers", 2));
-        out.max_queued = static_cast<std::size_t>(positive("max_queued", 10000));
+        out.sending.timeout =
+            std::chrono::milliseconds(positive("timeout_ms", out.sending.timeout.count()));
+        out.sending.retry_interval = std::chrono::milliseconds(
+            positive("retry_interval_ms", out.sending.retry_interval.count()));
+        out.sending.workers = static_cast<std::size_t>(positive("workers", 2));
+        out.sending.max_queued = static_cast<std::size_t>(positive("max_queued", 10000));
         if (setting.contains("charge")) {
             const auto known = std::exchange(out.charge, {});
             for (const auto& type : setting.at("charge")) {
@@ -193,124 +190,22 @@ RegistrationCharging::RegistrationCharging(RegistrationChargingSettings settings
                                            AmfIdentity amf,
                                            const std::string& nrf_base,
                                            sbi_core::http2::TlsConfig tls)
-    : settings_(std::move(settings)), amf_(std::move(amf)), client_(std::move(tls)),
-      oauth_(
-          client_, nrf_base + "/oauth2/token", amf_.instance_id, "nchf-convergedcharging", "CHF") {
-    client_.set_timeouts(settings_.timeout, settings_.timeout);
-    for (std::size_t i = 0; i < settings_.workers; ++i) {
-        workers_.emplace_back([this] { run(); });
-    }
-}
-
-RegistrationCharging::~RegistrationCharging() {
-    {
-        const std::lock_guard<std::mutex> lock(mutex_);
-        stopping_ = true;
-    }
-    cv_.notify_all();
-    for (auto& worker : workers_) {
-        worker.join();
-    }
-}
+    : settings_(std::move(settings)), amf_(std::move(amf)),
+      events_(settings_.sending, "amf", amf_.instance_id, nrf_base, std::move(tls)) {}
 
 void RegistrationCharging::report(const RegistrationEvent& event) {
     if (event.supi.empty() || !settings_.charge.contains(event.message_type)) {
         return;
     }
     for (const auto& target : charging_targets(settings_, amf_, event.supi)) {
-        Entry entry;
-        entry.url = target.chf_base_url + kChargingData;
-        entry.idempotency_key = sbi_core::generate_uuid_v4();
-        entry.supi = event.supi;
         try {
-            entry.body = charging_request(event, amf_, target.roamer).dump();
+            events_.report({.chf_base_url = target.chf_base_url,
+                            .body = charging_request(event, amf_, target.roamer).dump(),
+                            .idempotency_key = sbi_core::generate_uuid_v4(),
+                            .what = event.message_type + " of " + event.supi});
         } catch (const json::exception& e) {
             spdlog::error(
                 "amf: {} of {} not charged: {}", event.message_type, event.supi, e.what());
-            continue;
-        }
-        const std::lock_guard<std::mutex> lock(mutex_);
-        if (queue_.size() >= settings_.max_queued) {
-            spdlog::error("amf: {} of {} not charged: {} events already wait for the CHF",
-                          event.message_type,
-                          event.supi,
-                          queue_.size());
-            continue;
-        }
-        queue_.emplace(Clock::now(), std::move(entry));
-        cv_.notify_one();
-    }
-}
-
-bool RegistrationCharging::send(Entry& entry) {
-    ++entry.attempts;
-    const auto token = oauth_.get_bearer_token();
-    if (!token.has_value()) {
-        spdlog::warn("amf: no token for the CHF: {}", token.error());
-        return false;
-    }
-    sbi_core::http2::ClientRequest req;
-    req.method = "POST";
-    req.url = entry.url;
-    req.headers.emplace("content-type", "application/json");
-    req.headers.emplace("authorization", "Bearer " + *token);
-    // TS 29.500 5.2.8: a repeated request is recognised and makes no second CDR.
-    req.headers.emplace(std::string(sbi_core::headers::kRequestInfo),
-                        "idempotency-key=" + entry.idempotency_key);
-    req.body = entry.body;
-    const auto resp = client_.send(req);
-    if (resp.has_value() && resp->status == 201) {
-        return true;
-    }
-    const auto why = resp ? std::to_string(resp->status) + " " + resp->body : resp.error();
-    // Any other 4xx will not change by asking again.
-    if (resp.has_value() && resp->status >= 400 && resp->status < 500 && resp->status != 401 &&
-        resp->status != 408 && resp->status != 429) {
-        spdlog::error(
-            "amf: the CHF {} refused the registration of {}: {}", entry.url, entry.supi, why);
-        return true;
-    }
-    spdlog::warn(
-        "amf: registration of {} not taken by {} ({}), trying again", entry.supi, entry.url, why);
-    return false;
-}
-
-void RegistrationCharging::run() {
-    std::unique_lock<std::mutex> lock(mutex_);
-    for (;;) {
-        if (queue_.empty()) {
-            if (stopping_) {
-                return;
-            }
-            cv_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
-            continue;
-        }
-        const auto next = queue_.begin();
-        if (stopping_ && (next->second.attempts > 0 || unanswered_)) {
-            spdlog::error("amf: the CHF did not take the registration of {}, {}",
-                          next->second.supi,
-                          next->second.url);
-            queue_.erase(next);
-            continue;
-        }
-        if (!stopping_ && next->first > Clock::now()) {
-            const auto due = next->first;
-            cv_.wait_until(lock, due);
-            continue;
-        }
-        Entry entry = std::move(next->second);
-        queue_.erase(next);
-        lock.unlock();
-        const bool done = send(entry);
-        lock.lock();
-        if (done) {
-            unanswered_ = false;
-        } else {
-            unanswered_ = true;
-            const auto doublings = std::min<std::size_t>(entry.attempts - 1, 10);
-            const auto delay = std::min<std::chrono::milliseconds>(
-                settings_.retry_interval * (1LL << doublings), settings_.retry_interval_max);
-            queue_.emplace(Clock::now() + delay, std::move(entry));
         }
     }
 }

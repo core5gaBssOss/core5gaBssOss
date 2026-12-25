@@ -203,7 +203,7 @@
    "protocol": "Nudm_UECM / SDM",
    "spec": "TS 29.503",
    "state": "built",
-   "note": "the AMF reads the subscribed slices at registration (SDM); it does not register itself at the UDM (UECM) yet",
+   "note": "the AMF reads the subscribed slices (SDM) and registers itself as the AMF of each phone (UECM); the UDM tells it when another AMF or the operator ends that",
    "evidence": [
     {
      "in": "nfs/udm/src",
@@ -216,12 +216,26 @@
     {
      "in": "nfs/amf/src",
      "pattern": "/nudm-sdm/v2"
+    },
+    {
+     "in": "nfs/amf/src",
+     "pattern": "/nudm-uecm/v1"
+    },
+    {
+     "in": "nfs/udm/src",
+     "pattern": "Nudm_UECM_DeregistrationNotification"
     }
    ],
    "settings": {
     "amf": [
      "udm_base_url",
-     "slice_admission"
+     "slice_admission",
+     "udm_registration"
+    ],
+    "udm": [
+     "amf_deregistration_notice",
+     "port",
+     "advertised_ipv4"
     ]
    }
   },
@@ -924,7 +938,7 @@
     },
     {
      "in": "nfs/amf/src",
-     "pattern": "/nchf-convergedcharging/"
+     "pattern": "registrationChargingInformation"
     }
    ],
    "settings": {
@@ -951,7 +965,7 @@
     },
     {
      "in": "nfs/amf/src",
-     "pattern": "/nchf-convergedcharging/"
+     "pattern": "registrationChargingInformation"
     }
    ],
    "settings": {
@@ -978,12 +992,16 @@
    "between": "NEF ↔ CHF",
    "protocol": "Nchf · exposure charging",
    "spec": "TS 32.291 / 32.254",
-   "state": "one side",
-   "note": "the CHF accepts it; the NEF never charges",
+   "state": "built",
+   "note": "the NEF charges the API calls of an AF and its notifications to it when exposure_charging is on",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/chf/src",
+     "pattern": "nEFChargingInformation"
+    },
+    {
+     "in": "nfs/nef/src",
      "pattern": "nEFChargingInformation"
     }
    ],
@@ -992,7 +1010,17 @@
      "in": "nfs/nef/src",
      "pattern": "nchf-"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "exposure_charging",
+     "application_functions"
+    ],
+    "chf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N45",

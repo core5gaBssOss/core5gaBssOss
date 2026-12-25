@@ -579,6 +579,19 @@ target_compile_definitions(sms_charging_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sms_charging_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0897: charging of API calls on N44 through the real nrf, nef and chf, with a scripted balance.
+add_executable(nef_charging_integration_tests test_nef_charging.cpp)
+target_link_libraries(nef_charging_integration_tests PRIVATE
+    sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(nef_charging_integration_tests nrf nef chf)
+target_compile_definitions(nef_charging_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nef_charging_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0880: repeated charging requests, with a real Valkey.
 add_executable(chf_repeated_requests_tests test_chf_repeated_requests.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/repeated_requests.cpp)

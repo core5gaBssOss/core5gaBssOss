@@ -21,6 +21,12 @@
   "smsf_base_url": "https://127.0.0.1:7793",
   "eir_base_url": "https://127.0.0.1:7792",
   "equipment_check": { "enabled": false, "unknown_equipment": "allow", "no_answer": "allow" },
+  "udm_registration": {
+    "enabled": true,
+    "no_answer": "allow",
+    "timeout_ms": 3000,
+    "t3522_ms": 6000
+  },
   "registration_charging": {
     "enabled": false,
     "chf_base_url": "https://127.0.0.1:7784",

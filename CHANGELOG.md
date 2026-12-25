@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **API calls through the NEF can be charged** ([ADR-0897](docs/decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md), N44): the application function is the customer, and each call or notification is a unit that has a price in the product catalogue; an application function without credit can be refused. Off by default: set `exposure_charging` of the NEF. The new setting `application_functions` says which application function each caller may act as; **set it before you charge**, as nothing is checked while it is empty.
+- **The AMF registers at the UDM, and the network can deregister a phone** ([ADR-0896](docs/decisions/ADR-0896-the-amf-registers-at-the-udm-and-the-network-can-deregister.md), N8): the UDM knows the AMF of each phone, tells the old AMF when another one takes over, and `dereg-amf` at the UDM ends a registration; the phone is told. A deregistration now also gives back the place in the slice and ends the SMS. **Upgrade:** set `udm_registration` of the AMF (on in the shipped file, off when missing). The UDM now refuses a change of a registration by an AMF whose GUAMI is not the registered one.
 - **The AMF tells the CHF about registrations** ([ADR-0895](docs/decisions/ADR-0895-the-amf-tells-the-chf-about-registrations.md), N41 and N42): a charging record for each registration, update and deregistration. Off by default: set `registration_charging` of the AMF. The CHF now keeps a record of every one-time event, also of one without units.
 - **The AMF asks the 5G-EIR about a phone when it registers** ([ADR-0894](docs/decisions/ADR-0894-the-amf-asks-the-5g-eir-about-a-phone-when-it-registers.md), N17): a prohibited phone is refused. Off by default: set `equipment_check` of the AMF and `equipment_lists` of the 5G-EIR. **Upgrade:** the three example devices in the 5G-EIR's code are gone.
 - **The SMF works with another vendor's UPF** ([ADR-0893](docs/decisions/ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md)): tried with Open5GS 2.7.7. Six faults on N4 are gone; with such a UPF downlink data was not charged. New UPF setting `n3_bind_address` for hosts behind address translation. Scripts run the core and the UPF on two machines.
@@ -213,6 +215,7 @@ not built. The results are added here and in the README when it ends.
 
 ### Fixed
 
+- The AMF waits for the threads of its base stations when it stops; before, one could use memory that was already freed (ADR-0896).
 - **CHF: ending a charging session no longer waits for Doris** ([ADR-0858](docs/decisions/ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md)). Under load SMS charges were settled too slowly and could be lost. The check for missing CDRs now runs in the background, also after a Doris outage.
 - **Throttled bundles with three speeds** ([ADR-0855](docs/decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md)). Customers of such a bundle go to 100, 10 and 1 Mbps as their monthly spending rises.
 - **SMS for customers created through an order** ([ADR-0852](docs/decisions/ADR-0852-customer-onboarding-stores-the-sms-subscription.md)). Onboarding now stores the SMS subscription; before, only the test subscribers had one. Their number now leads to them, so they can also receive SMS.

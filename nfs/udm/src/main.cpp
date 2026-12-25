@@ -126,6 +126,7 @@
 #include "aka_crypto/kdf.hpp"
 #include "aka_crypto/milenage.hpp"
 #include "aka_crypto/suci.hpp"
+#include "deregistration_notice.hpp"
 #include "li_poi.hpp"
 #include "map_client.hpp"
 #include "map_server.hpp"
@@ -481,6 +482,27 @@ sbi_core::http2::Response store_full(const std::string& what) {
                                              "INSUFFICIENT_RESOURCES");
 }
 
+// ADR-0896: the answer to an AMF whose change of a registration was not made; none when it was.
+std::optional<sbi_core::http2::Response> refused_patch(udm::AmfRegistrationStore::Change change,
+                                                       const std::string& access,
+                                                       const std::string& ue_id) {
+    using Change = udm::AmfRegistrationStore::Change;
+    switch (change) {
+        case Change::Done:
+            return std::nullopt;
+        case Change::NotRegistered:
+            return sbi_core::http2::problem_response(404,
+                                                     "Not Found",
+                                                     "No AMF " + access +
+                                                         "-access registration for ueId " + ue_id,
+                                                     "CONTEXT_NOT_FOUND");
+        case Change::OtherAmf:
+            break;
+    }
+    return sbi_core::http2::problem_response(
+        403, "Forbidden", "Another AMF is registered for ueId " + ue_id, "INVALID_GUAMI");
+}
+
 // ADR-0535: TS 29.503 6.1.6.2.3 / 6.4.6.2.6 -- the UDM confirms the expiry a subscribe request
 // proposes. Shared with the UDR since ADR-0564.
 using sbi_core::confirm_expiry_in;
@@ -651,6 +673,18 @@ int main() {
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
     udm::AmfRegistrationStore amf_registrations{store_limits};
+    // ADR-0896: tells an AMF that it no longer serves a UE.
+    const auto notice_settings =
+        udm::parse_deregistration_notice(config.value("amf_deregistration_notice", json::object()));
+    if (!notice_settings.has_value()) {
+        nf_config::fatal("udm: amf_deregistration_notice: " + notice_settings.error());
+    }
+    udm::DeregistrationNotice deregistration_notice(*notice_settings,
+                                                    sbi_core::http2::TlsConfig{
+                                                        .cert_path = CERTS_DIR "/udm/cert.pem",
+                                                        .key_path = CERTS_DIR "/udm/key.pem",
+                                                        .ca_path = CERTS_DIR "/ca/ca.crt",
+                                                    });
     // ADR-0497: this UDM's home PLMNs, for the ROAMING_STATUS report (roaming = serving PLMN not
     // among them).
     const json home_plmns = config.value("home_plmns", json::array());
@@ -979,50 +1013,61 @@ int main() {
 
     // --- Nudm_UECM: AMF 3GPP-access registration group ---
 
-    server.add_route(
-        "PUT",
-        std::string(kUecmApiRoot) + "/{ueId}/registrations/amf-3gpp-access",
-        [&amf_registrations, &amf_reg_counter, &vlr_peer_address, &vlr_peer_port, &li_poi](
-            const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body =
-                sbi_core::http2::parse_json_body<sbi_gen::Amf3GppAccessRegistration>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            const auto ue_id = req.path_params.at("ueId");
-            const bool is_new = !amf_registrations.get(ue_id).has_value();
-            json j = *body;
-            if (!amf_registrations.put(ue_id, j, req.token_sub)) {
-                return store_full("AMF 3GPP-access registrations");
-            }
-            // ADR-0293: the UE now has a serving node on record -- push its subscriber data to the
-            // legacy VLR peer, if one is configured. Fire-and-forget; see the helper's own note.
-            push_subscriber_data_to_vlr(vlr_peer_address, vlr_peer_port, ue_id);
-            amf_reg_counter->Add(1);
-            // ADR-0475 event 1 (TS 33.128 7.2.2.3.2): note_registered first (li_poi.hpp's own
-            // ordering rule), then UDMServingSystemMessage. roamingIndicator is not in this real
-            // registration body -- left absent, never guessed.
-            if (li_poi) {
-                li_poi->note_registered(ue_id);
-                li_poi->report_serving_system(
-                    udm::LiIdentities{ue_id, body->pei, std::nullopt},
-                    li_core::xiri::UdmServingSystemMethod::Amf3GppAccessRegistration,
-                    std::nullopt,
-                    std::nullopt);
-            }
+    server.add_route("PUT",
+                     std::string(kUecmApiRoot) + "/{ueId}/registrations/amf-3gpp-access",
+                     [&amf_registrations,
+                      &amf_reg_counter,
+                      &vlr_peer_address,
+                      &vlr_peer_port,
+                      &li_poi,
+                      &deregistration_notice](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::Amf3GppAccessRegistration>(
+                                 req, err);
+                         if (!body.has_value()) {
+                             return err;
+                         }
+                         const auto ue_id = req.path_params.at("ueId");
+                         json j = *body;
+                         std::optional<json> before;
+                         if (!amf_registrations.put(ue_id, j, req.token_sub, &before)) {
+                             return store_full("AMF 3GPP-access registrations");
+                         }
+                         const bool is_new = !before.has_value();
+                         // TS 23.502 4.2.2.2.2 step 14d.
+                         if (const auto reason = udm::replaced_reason(before, j)) {
+                             deregistration_notice.send(ue_id, *before, "3GPP_ACCESS", *reason);
+                         }
+                         // ADR-0293: the UE now has a serving node on record -- push its subscriber
+                         // data to the legacy VLR peer, if one is configured. Fire-and-forget; see
+                         // the helper's own note.
+                         push_subscriber_data_to_vlr(vlr_peer_address, vlr_peer_port, ue_id);
+                         amf_reg_counter->Add(1);
+                         // ADR-0475 event 1 (TS 33.128 7.2.2.3.2): note_registered first
+                         // (li_poi.hpp's own ordering rule), then UDMServingSystemMessage.
+                         // roamingIndicator is not in this real registration body -- left absent,
+                         // never guessed.
+                         if (li_poi) {
+                             li_poi->note_registered(ue_id);
+                             li_poi->report_serving_system(
+                                 udm::LiIdentities{ue_id, body->pei, std::nullopt},
+                                 li_core::xiri::UdmServingSystemMethod::Amf3GppAccessRegistration,
+                                 std::nullopt,
+                                 std::nullopt);
+                         }
 
-            sbi_core::http2::Response resp;
-            resp.status = is_new ? 201 : 200;
-            resp.headers.emplace("content-type", "application/json");
-            if (is_new) {
-                resp.headers.emplace("location",
-                                     std::string(kUecmApiRoot) + "/" + ue_id +
-                                         "/registrations/amf-3gpp-access");
-            }
-            resp.body = j.dump();
-            return resp;
-        });
+                         sbi_core::http2::Response resp;
+                         resp.status = is_new ? 201 : 200;
+                         resp.headers.emplace("content-type", "application/json");
+                         if (is_new) {
+                             resp.headers.emplace("location",
+                                                  std::string(kUecmApiRoot) + "/" + ue_id +
+                                                      "/registrations/amf-3gpp-access");
+                         }
+                         resp.body = j.dump();
+                         return resp;
+                     });
 
     server.add_route("GET",
                      std::string(kUecmApiRoot) + "/{ueId}/registrations/amf-3gpp-access",
@@ -1054,13 +1099,9 @@ int main() {
                 return err;
             }
             const auto ue_id = req.path_params.at("ueId");
-            auto patched = amf_registrations.merge_patch(ue_id, json::parse(req.body));
-            if (!patched.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404,
-                    "Not Found",
-                    "No AMF 3GPP-access registration for ueId " + ue_id,
-                    "CONTEXT_NOT_FOUND");
+            if (const auto refused = refused_patch(
+                    amf_registrations.patch_by_amf(ue_id, json::parse(req.body)), "3GPP", ue_id)) {
+                return *refused;
             }
             // ADR-0475 event 3 (TS 33.128 7.2.2.3.4, bullet 2): purgeFlag=true on this real
             // Amf3GppAccessRegistrationModification is this build's only conformant trigger for
@@ -1072,28 +1113,38 @@ int main() {
                     li_core::xiri::Plmnid{patch_dto->guami.plmnId.mcc, patch_dto->guami.plmnId.mnc},
                     li_core::xiri::UdmCancelLocationMethod::Amf3GppAccessDeregistration);
             }
-            return sbi_core::http2::Response::json(200, patched->dump());
+            sbi_core::http2::Response resp;
+            resp.status = 204; // TS 29.503 5.3.2.4.2 step 2a
+            return resp;
         });
 
     server.add_route(
         "POST",
         std::string(kUecmApiRoot) + "/{ueId}/registrations/amf-3gpp-access/dereg-amf",
-        [&amf_registrations, &amf_dereg_counter, &vlr_peer_address, &vlr_peer_port, &li_poi](
-            const sbi_core::http2::Request& req) {
+        [&amf_registrations,
+         &amf_dereg_counter,
+         &vlr_peer_address,
+         &vlr_peer_port,
+         &li_poi,
+         &deregistration_notice](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::AmfDeregInfo>(req, err);
             if (!body.has_value()) {
                 return err;
             }
             const auto ue_id = req.path_params.at("ueId");
-            if (!amf_registrations.get(ue_id).has_value()) {
+            const auto registration = amf_registrations.purge(ue_id);
+            if (!registration.has_value()) {
                 return sbi_core::http2::problem_response(
                     404,
                     "Not Found",
                     "No AMF 3GPP-access registration for ueId " + ue_id,
                     "CONTEXT_NOT_FOUND");
             }
-            amf_registrations.remove(ue_id);
+            // TS 29.503 5.3.2.9.2: "shall result in sending of
+            // Nudm_UECM_DeregistrationNotification to the AMF".
+            deregistration_notice.send(
+                ue_id, *registration, "3GPP_ACCESS", body->deregReason.value);
             cancel_location_at_vlr(vlr_peer_address, vlr_peer_port, ue_id, body->deregReason.value);
             amf_dereg_counter->Add(1);
             // Keeps the LI POI's registered-target registry accurate -- this real AmfDeregistration
@@ -1183,7 +1234,7 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kUecmApiRoot) + "/{ueId}/registrations/amf-non-3gpp-access",
-        [&amf_non3gpp_registrations, &amf_non3gpp_reg_counter, &li_poi](
+        [&amf_non3gpp_registrations, &amf_non3gpp_reg_counter, &li_poi, &deregistration_notice](
             const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
@@ -1192,10 +1243,14 @@ int main() {
                 return err;
             }
             const auto ue_id = req.path_params.at("ueId");
-            const bool is_new = !amf_non3gpp_registrations.get(ue_id).has_value();
             json j = *body;
-            if (!amf_non3gpp_registrations.put(ue_id, j, req.token_sub)) {
+            std::optional<json> before;
+            if (!amf_non3gpp_registrations.put(ue_id, j, req.token_sub, &before)) {
                 return store_full("AMF non-3GPP-access registrations");
+            }
+            const bool is_new = !before.has_value();
+            if (const auto reason = udm::replaced_reason(before, j)) {
+                deregistration_notice.send(ue_id, *before, "NON_3GPP_ACCESS", *reason);
             }
             amf_non3gpp_reg_counter->Add(1);
             // ADR-0475 event 1 (TS 33.128 7.2.2.3.2), non-3GPP-access variant.
@@ -1248,13 +1303,11 @@ int main() {
                 return err;
             }
             const auto ue_id = req.path_params.at("ueId");
-            auto patched = amf_non3gpp_registrations.merge_patch(ue_id, json::parse(req.body));
-            if (!patched.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404,
-                    "Not Found",
-                    "No AMF non-3GPP-access registration for ueId " + ue_id,
-                    "CONTEXT_NOT_FOUND");
+            if (const auto refused = refused_patch(
+                    amf_non3gpp_registrations.patch_by_amf(ue_id, json::parse(req.body)),
+                    "non-3GPP",
+                    ue_id)) {
+                return *refused;
             }
             amf_non3gpp_patch_counter->Add(1);
             // ADR-0475 event 3 (TS 33.128 7.2.2.3.4, bullet 3), non-3GPP-access variant.
@@ -1948,8 +2001,8 @@ int main() {
                              return err;
                          }
                          const auto& supi = body->supi;
-                         if (!amf_registrations.get(supi).has_value() &&
-                             !amf_non3gpp_registrations.get(supi).has_value()) {
+                         if (!amf_registrations.serving(supi).has_value() &&
+                             !amf_non3gpp_registrations.serving(supi).has_value()) {
                              return sbi_core::http2::problem_response(
                                  404,
                                  "Not Found",
@@ -1979,7 +2032,7 @@ int main() {
             const sbi_core::http2::Request& req) {
             const auto ue_id = req.path_params.at("ueId");
             sbi_gen::LocationInfo_Nudm_UECM result{};
-            if (auto v = amf_registrations.get(ue_id); v.has_value()) {
+            if (auto v = amf_registrations.serving(ue_id); v.has_value()) {
                 auto amf = v->get<sbi_gen::Amf3GppAccessRegistration>();
                 sbi_gen::RegistrationLocationInfo loc{};
                 loc.amfInstanceId = amf.amfInstanceId;
@@ -1996,7 +2049,7 @@ int main() {
                 loc.accessTypeList = {access_type};
                 result.registrationLocationInfoList.push_back(loc);
             }
-            if (auto v = amf_non3gpp_registrations.get(ue_id); v.has_value()) {
+            if (auto v = amf_non3gpp_registrations.serving(ue_id); v.has_value()) {
                 auto amf = v->get<sbi_gen::AmfNon3GppAccessRegistration>();
                 sbi_gen::RegistrationLocationInfo loc{};
                 loc.amfInstanceId = amf.amfInstanceId;
@@ -2039,8 +2092,8 @@ int main() {
                              return err;
                          }
                          const auto ue_id = req.path_params.at("ueId");
-                         if (!amf_registrations.get(ue_id).has_value() &&
-                             !amf_non3gpp_registrations.get(ue_id).has_value()) {
+                         if (!amf_registrations.serving(ue_id).has_value() &&
+                             !amf_non3gpp_registrations.serving(ue_id).has_value()) {
                              return sbi_core::http2::problem_response(
                                  404,
                                  "Not Found",
@@ -2578,7 +2631,7 @@ int main() {
                          sdm_get_counter->Add(1);
                          const auto supi = req.path_params.at("supi");
                          std::vector<sbi_gen::AmfInfo_Nudm_SDM> amf_info_list;
-                         if (auto v = amf_registrations.get(supi); v.has_value()) {
+                         if (auto v = amf_registrations.serving(supi); v.has_value()) {
                              auto amf = v->get<sbi_gen::Amf3GppAccessRegistration>();
                              sbi_gen::AmfInfo_Nudm_SDM info{};
                              info.amfInstanceId = amf.amfInstanceId;
@@ -2588,7 +2641,7 @@ int main() {
                              info.accessType = access_type;
                              amf_info_list.push_back(info);
                          }
-                         if (auto v = amf_non3gpp_registrations.get(supi); v.has_value()) {
+                         if (auto v = amf_non3gpp_registrations.serving(supi); v.has_value()) {
                              auto amf = v->get<sbi_gen::AmfNon3GppAccessRegistration>();
                              sbi_gen::AmfInfo_Nudm_SDM info{};
                              info.amfInstanceId = amf.amfInstanceId;
@@ -3712,7 +3765,7 @@ int main() {
                         !cfg.value("immediateFlag", false)) {
                         continue;
                     }
-                    const auto reg = amf_registrations.get(ue_identity);
+                    const auto reg = amf_registrations.serving(ue_identity);
                     if (!reg || !reg->contains("guami") || !reg->at("guami").contains("plmnId")) {
                         continue;
                     }

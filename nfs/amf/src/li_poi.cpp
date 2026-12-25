@@ -384,16 +384,16 @@ void LiPoi::report_deregistration(const std::string& supi,
                                   bool switch_off,
                                   const std::optional<GutiParts>& guti,
                                   const std::optional<li_core::xiri::UserLocation>& location,
-                                  Access access) {
+                                  Access access,
+                                  bool by_network) {
     const std::string bare = bare_identity(supi);
     for (const auto& matched : impl_->matches(supi)) {
         if (!xiri_record_enabled(matched.gating, AmfXiriRecord::Deregistration)) {
             continue; // IdentifierAssociation-only target: 6.2.2.2.1, "No other record types"
         }
         li_core::xiri::AmfDeregistration dereg;
-        // UE-initiated only in this build (ADR-0393): this AMF implements no network-initiated
-        // deregistration procedure, so table 5.3.2-1's direction is always the UE side.
-        dereg.deregistration_direction = li_core::xiri::AmfDirection::UeInitiated;
+        dereg.deregistration_direction = by_network ? li_core::xiri::AmfDirection::NetworkInitiated
+                                                    : li_core::xiri::AmfDirection::UeInitiated;
         dereg.access_type = access == Access::NonThreeGpp
                                 ? li_core::xiri::AccessType::NonThreeGppAccess
                                 : li_core::xiri::AccessType::ThreeGppAccess;
@@ -404,14 +404,18 @@ void LiPoi::report_deregistration(const std::string& supi,
         if (location) {
             dereg.location = to_xiri_location(*location);
         }
-        dereg.switch_off_indicator =
-            switch_off ? li_core::xiri::AmfDeregistration::SwitchOff::SwitchOff
-                       : li_core::xiri::AmfDeregistration::SwitchOff::NormalDetach;
-        // Clause 6.2.2.2.3 names no direction; table 5.3.2-1 sets it from the initiator, which is
-        // the target UE for every trigger this AMF implements -- same convention as
-        // report_registration's own UE-initiated case.
-        impl_->emit(
-            matched, dereg, li_core::PayloadDirection::FromTarget, AmfXiriRecord::Deregistration);
+        if (!by_network) {
+            dereg.switch_off_indicator =
+                switch_off ? li_core::xiri::AmfDeregistration::SwitchOff::SwitchOff
+                           : li_core::xiri::AmfDeregistration::SwitchOff::NormalDetach;
+        }
+        // Clause 6.2.2.2.3 names no direction; table 5.3.2-1 sets it from the initiator -- same
+        // convention as report_registration's own UE-initiated case.
+        impl_->emit(matched,
+                    dereg,
+                    by_network ? li_core::PayloadDirection::ToTarget
+                               : li_core::PayloadDirection::FromTarget,
+                    AmfXiriRecord::Deregistration);
     }
 }
 

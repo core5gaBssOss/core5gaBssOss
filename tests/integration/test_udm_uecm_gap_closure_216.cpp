@@ -135,7 +135,8 @@ TEST(UdmAmfNon3GppGapClosureIntegration, Non3GppRegistrationFullLifecycle) {
     sbi_gen::AmfNon3GppAccessRegistrationModification patch{};
     patch.guami.plmnId.mcc = "999";
     patch.guami.plmnId.mnc = "70";
-    patch.guami.amfId = "FEDCBA";
+    patch.guami.amfId = "ABCDEF"; // ADR-0896: only the registered AMF may change it
+    patch.pei = "imeisv-4370816125816151";
     sbi_core::http2::ClientRequest patch_req;
     patch_req.method = "PATCH";
     patch_req.url = url;
@@ -152,11 +153,16 @@ TEST(UdmAmfNon3GppGapClosureIntegration, Non3GppRegistrationFullLifecycle) {
     EXPECT_EQ(get_after_patch_resp->status, 200) << get_after_patch_resp->body;
     if (get_after_patch_resp->status == 200) {
         const auto got = json::parse(get_after_patch_resp->body);
-        EXPECT_EQ(got.at("guami").at("amfId").get<std::string>(), "FEDCBA");
+        EXPECT_EQ(got.at("pei").get<std::string>(), "imeisv-4370816125816151");
         // Real, disclosed: merge, not replace -- fields not in the patch survive.
         EXPECT_EQ(got.at("deregCallbackUri").get<std::string>(),
                   "https://example.com/dereg-non3gpp");
     }
+
+    // ADR-0896, TS 29.503 table 6.2.6.2.3-1: without a PEI the UDM keeps the one it has.
+    ASSERT_EQ(client.send(create_req)->status, 200);
+    EXPECT_EQ(json::parse(client.send(get_before_req)->body).value("pei", ""),
+              "imeisv-4370816125816151");
 
     // PATCH against an unknown ueId: real 404.
     sbi_core::http2::ClientRequest patch_missing_req;

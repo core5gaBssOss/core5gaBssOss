@@ -889,6 +889,39 @@
     }
    }
   },
+  "udm_registration": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Register at the UDM as the AMF of each phone (N8)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Tell the UDM, and end a registration when the UDM says so"
+     },
+     "no_answer": {
+      "type": "string",
+      "title": "When the UDM gives no answer",
+      "enum": [
+       "allow",
+       "reject"
+      ]
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "title": "Longest wait for the UDM (ms)",
+      "minimum": 1
+     },
+     "t3522_ms": {
+      "type": "integer",
+      "title": "T3522: wait for the phone's answer to a deregistration (ms), five times",
+      "minimum": 1
+     }
+    }
+   }
+  },
   "registration_charging": {
    "source": "nfs/amf/src/main.cpp",
    "schema": {
@@ -1220,6 +1253,104 @@
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
+  },
+  "exposure_charging": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Charge the API calls of application functions at the CHF (N44)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Charge API calls and notifications"
+     },
+     "chf_base_url": {
+      "type": "string",
+      "title": "CHF",
+      "pattern": "^https?://"
+     },
+     "mode": {
+      "type": "string",
+      "title": "PEC: serve, then report. IEC: serve only what the CHF grants",
+      "enum": [
+       "PEC",
+       "IEC"
+      ]
+     },
+     "no_answer": {
+      "type": "string",
+      "title": "With IEC, when the CHF gives no answer",
+      "enum": [
+       "reject",
+       "allow"
+      ]
+     },
+     "rating_group": {
+      "type": "integer",
+      "title": "Rating group of one call; 0: recorded without a price",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "apis": {
+      "type": "array",
+      "title": "APIs that are charged, e.g. 3gpp-monitoring-event; empty: all",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "pattern": "^3gpp-"
+      }
+     },
+     "charge": {
+      "type": "array",
+      "title": "What is charged",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "enum": [
+        "INVOCATION",
+        "NOTIFICATION"
+       ]
+      }
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "title": "Wait for the CHF's answer, ms",
+      "minimum": 1
+     },
+     "retry_interval_ms": {
+      "type": "integer",
+      "title": "First wait before trying again, ms, doubled each time",
+      "minimum": 1
+     },
+     "workers": {
+      "type": "integer",
+      "title": "Events sent at the same time",
+      "minimum": 1
+     },
+     "max_queued": {
+      "type": "integer",
+      "title": "Most events that wait for the CHF",
+      "minimum": 1
+     }
+    }
+   }
+  },
+  "application_functions": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "AF identifiers each API caller may use, by the NF instance ID in its token; empty: not checked",
+    "additionalProperties": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
   }
  },
  "udm": {
@@ -1229,6 +1360,46 @@
     "type": "array",
     "items": {
      "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
+    }
+   }
+  },
+  "amf_deregistration_notice": {
+   "source": "nfs/udm/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Tell an AMF that a phone is no longer its own (N8)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Send the notice"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "title": "Longest wait for the AMF (ms)",
+      "minimum": 1
+     },
+     "retry_interval_ms": {
+      "type": "integer",
+      "title": "First wait before trying again (ms), doubled each time",
+      "minimum": 1
+     },
+     "attempts": {
+      "type": "integer",
+      "title": "Attempts in all",
+      "minimum": 1
+     },
+     "workers": {
+      "type": "integer",
+      "title": "Notices sent at the same time",
+      "minimum": 1
+     },
+     "max_queued": {
+      "type": "integer",
+      "title": "Most notices that wait",
+      "minimum": 1
+     }
     }
    }
   },

@@ -8,6 +8,14 @@
   "sbi_alternatives": [],
   "udr_base_url": "https://127.0.0.1:7781",
   "self_base_url": "https://127.0.0.1:7780",
+  "amf_deregistration_notice": {
+    "enabled": true,
+    "timeout_ms": 3000,
+    "retry_interval_ms": 1000,
+    "attempts": 4,
+    "workers": 2,
+    "max_queued": 10000
+  },
   "vlr_peer_address": "",
   "vlr_peer_port": 2905,
   "map_server_port": 0,
