@@ -45,6 +45,9 @@ struct ChargingRequest { // one CCR of a call's Credit-Control session
     std::string calling_party;
     std::string called_party;
     std::string icid;
+    // An access-net-spec of P-Access-Network-Info, e.g. "3GPP-NR-FDD"; empty: not sent. The IMS-GWF
+    // itself does not fill it yet (ADR-0856).
+    std::string access_network;
     std::uint32_t rating_group = 0;
     std::optional<std::uint32_t> requested_s; // Requested-Service-Unit CC-Time
     std::optional<std::uint32_t> used_s;

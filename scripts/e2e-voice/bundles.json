@@ -1,0 +1,399 @@
+{
+  "about": "LAB prices for the load run (ADR-0857), not a rate card. share: per 100 customers. A rating group that a bundle does not price is charged from the standard tariff.",
+  "standard_tariff": {
+    "name": "LAB standard tariff",
+    "prices": [
+      {
+        "name": "Data",
+        "rating_group": 1,
+        "per": [
+          100,
+          "MB"
+        ],
+        "eur": 1.0
+      },
+      {
+        "name": "Voice media",
+        "rating_group": 2,
+        "per": [
+          1,
+          "MB"
+        ],
+        "eur": 0.1
+      },
+      {
+        "name": "VoNR",
+        "rating_group": 12,
+        "per": [
+          1,
+          "MIN"
+        ],
+        "eur": 0.05,
+        "scope": {
+          "protocol": "Ro"
+        }
+      },
+      {
+        "name": "VoLTE",
+        "rating_group": 13,
+        "per": [
+          1,
+          "MIN"
+        ],
+        "eur": 0.05,
+        "scope": {
+          "protocol": "Ro"
+        }
+      },
+      {
+        "name": "3G call",
+        "rating_group": 21,
+        "per": [
+          1,
+          "MIN"
+        ],
+        "eur": 0.05
+      },
+      {
+        "name": "2G call",
+        "rating_group": 20,
+        "per": [
+          1,
+          "MIN"
+        ],
+        "eur": 0.05
+      },
+      {
+        "name": "SMS",
+        "rating_group": 5,
+        "per": [
+          100,
+          "unit"
+        ],
+        "eur": 5.0
+      }
+    ]
+  },
+  "bundles": [
+    {
+      "key": "data-10gb",
+      "name": "LAB Data 10 GB",
+      "segment": "CONSUMER",
+      "charging_mode": "PREPAID",
+      "share": 20,
+      "prices": [
+        {
+          "name": "Data",
+          "rating_group": 1,
+          "per": [
+            10,
+            "GB"
+          ],
+          "eur": 10.0
+        }
+      ]
+    },
+    {
+      "key": "combo",
+      "name": "LAB Combo voice, SMS and data",
+      "segment": "CONSUMER",
+      "charging_mode": "PREPAID",
+      "share": 23,
+      "prices": [
+        {
+          "name": "Data",
+          "rating_group": 1,
+          "per": [
+            5,
+            "GB"
+          ],
+          "eur": 4.0
+        },
+        {
+          "name": "VoNR",
+          "rating_group": 12,
+          "per": [
+            1,
+            "MIN"
+          ],
+          "eur": 0.02,
+          "scope": {
+            "protocol": "Ro"
+          }
+        },
+        {
+          "name": "VoLTE",
+          "rating_group": 13,
+          "per": [
+            1,
+            "MIN"
+          ],
+          "eur": 0.02,
+          "scope": {
+            "protocol": "Ro"
+          }
+        },
+        {
+          "name": "3G call",
+          "rating_group": 21,
+          "per": [
+            1,
+            "MIN"
+          ],
+          "eur": 0.02
+        },
+        {
+          "name": "2G call",
+          "rating_group": 20,
+          "per": [
+            1,
+            "MIN"
+          ],
+          "eur": 0.02
+        },
+        {
+          "name": "SMS",
+          "rating_group": 5,
+          "per": [
+            100,
+            "unit"
+          ],
+          "eur": 2.0
+        }
+      ]
+    },
+    {
+      "key": "sms-1000",
+      "name": "LAB SMS 1000",
+      "segment": "CONSUMER",
+      "charging_mode": "PREPAID",
+      "share": 5,
+      "prices": [
+        {
+          "name": "SMS",
+          "rating_group": 5,
+          "per": [
+            1000,
+            "unit"
+          ],
+          "eur": 10.0
+        }
+      ]
+    },
+    {
+      "key": "minutes-100",
+      "name": "LAB 100 minutes",
+      "segment": "CONSUMER",
+      "charging_mode": "PREPAID",
+      "share": 10,
+      "prices": [
+        {
+          "name": "VoNR",
+          "rating_group": 12,
+          "per": [
+            100,
+            "MIN"
+          ],
+          "eur": 1.5,
+          "scope": {
+            "protocol": "Ro"
+          }
+        },
+        {
+          "name": "VoLTE",
+          "rating_group": 13,
+          "per": [
+            100,
+            "MIN"
+          ],
+          "eur": 1.5,
+          "scope": {
+            "protocol": "Ro"
+          }
+        },
+        {
+          "name": "3G call",
+          "rating_group": 21,
+          "per": [
+            100,
+            "MIN"
+          ],
+          "eur": 1.5
+        },
+        {
+          "name": "2G call",
+          "rating_group": 20,
+          "per": [
+            100,
+            "MIN"
+          ],
+          "eur": 1.5
+        }
+      ]
+    },
+    {
+      "key": "family",
+      "name": "LAB Family, one balance for four",
+      "segment": "CONSUMER",
+      "charging_mode": "PREPAID",
+      "share": 12,
+      "shared_by": 4,
+      "prices": [
+        {
+          "name": "Data",
+          "rating_group": 1,
+          "per": [
+            20,
+            "GB"
+          ],
+          "eur": 15.0
+        }
+      ]
+    },
+    {
+      "key": "speed-steps",
+      "name": "LAB Data with speed steps",
+      "segment": "CONSUMER",
+      "charging_mode": "PREPAID",
+      "share": 10,
+      "network_profile": "rfs-5g-data-speed-limit",
+      "prices": [
+        {
+          "name": "Data",
+          "rating_group": 1,
+          "per": [
+            100,
+            "MB"
+          ],
+          "eur": 1.0
+        }
+      ]
+    },
+    {
+      "key": "business-combo",
+      "name": "LAB Business Combo",
+      "segment": "ENTERPRISE",
+      "charging_mode": "POSTPAID",
+      "share": 10,
+      "prices": [
+        {
+          "name": "Data",
+          "rating_group": 1,
+          "per": [
+            1,
+            "GB"
+          ],
+          "eur": 0.8
+        },
+        {
+          "name": "VoNR",
+          "rating_group": 12,
+          "per": [
+            1,
+            "MIN"
+          ],
+          "eur": 0.01,
+          "scope": {
+            "protocol": "Ro"
+          }
+        },
+        {
+          "name": "VoLTE",
+          "rating_group": 13,
+          "per": [
+            1,
+            "MIN"
+          ],
+          "eur": 0.01,
+          "scope": {
+            "protocol": "Ro"
+          }
+        },
+        {
+          "name": "3G call",
+          "rating_group": 21,
+          "per": [
+            1,
+            "MIN"
+          ],
+          "eur": 0.01
+        },
+        {
+          "name": "2G call",
+          "rating_group": 20,
+          "per": [
+            1,
+            "MIN"
+          ],
+          "eur": 0.01
+        },
+        {
+          "name": "SMS",
+          "rating_group": 5,
+          "per": [
+            100,
+            "unit"
+          ],
+          "eur": 1.0
+        }
+      ]
+    },
+    {
+      "key": "business-slice",
+      "name": "LAB Business slice 1-000001",
+      "segment": "ENTERPRISE",
+      "charging_mode": "POSTPAID",
+      "share": 5,
+      "prices": [
+        {
+          "name": "Data on the slice",
+          "rating_group": 1,
+          "per": [
+            1,
+            "GB"
+          ],
+          "eur": 1.2,
+          "scope": {
+            "sNSSAI": {
+              "sst": 1,
+              "sd": "000001"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "business-roaming",
+      "name": "LAB Business with roaming",
+      "segment": "ENTERPRISE",
+      "charging_mode": "POSTPAID",
+      "share": 5,
+      "prices": [
+        {
+          "name": "Data at home",
+          "rating_group": 1,
+          "per": [
+            1,
+            "GB"
+          ],
+          "eur": 0.9,
+          "scope": {
+            "roaming": false
+          }
+        },
+        {
+          "name": "Data abroad",
+          "rating_group": 1,
+          "per": [
+            100,
+            "MB"
+          ],
+          "eur": 2.0,
+          "scope": {
+            "roaming": true
+          }
+        }
+      ]
+    }
+  ]
+}

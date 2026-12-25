@@ -746,6 +746,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0853](decisions/ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md) The final charging record names the rating group, the volume and the network
 - [0854](decisions/ADR-0854-n6-and-the-hss-on-the-operator-screens.md) N6 and the HSS on the operator screens
 - [0855](decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md) Speed levels of 100, 10 and 1 Mbps for throttled bundles
+- [0856](decisions/ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md) Charged VoNR, VoLTE, 2G, 3G and SMS traffic for the load runs
+- [0857](decisions/ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md) The bundles and the 100,000 customers of the load run
 - [0858](decisions/ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md) The check for missing CDRs runs in the background, not inside a release
 - [0859](decisions/ADR-0859-the-smf-s-n4-address-port-and-pfcp-identity-are-settings.md) The SMF's N4 address, port and PFCP identity are settings
 - [0860](decisions/ADR-0860-priority-order-for-the-gaps-found-in-the-comparison-with.md) Priority order for the gaps found in the comparison with free5GC v4.3.0

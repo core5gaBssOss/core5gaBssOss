@@ -1247,6 +1247,12 @@ jobs:
       - name: Voice test kit tools
         run: python3 tools/voice-rtp/test_rtp_voice.py
 
+      - name: Bundle seeding of the load run (ADR-0857)
+        run: |
+          python3 scripts/e2e-voice/test_seed_bundles.py
+          python3 scripts/e2e-voice/test_check_charges.py
+          python3 scripts/lab/test_carry_settings.py
+
       - name: Select .cpp files to lint (ADR-0468 semantics; empty list skips the toolchain setup below)
         id: sel
         env:
