@@ -326,6 +326,8 @@ struct EeSubscriptionEntry {
     // ADR-0842: the SUPI a GPSI-keyed subscription stands for, resolved at subscribe time (an
     // SMS-GMSC subscribes by GPSI, TS 23.540 5.1.5 step 11); empty when ue_identity is the SUPI.
     std::string resolved_supi;
+    // ADR-0901: the URIs of the subscriptions at the SMFs made for it.
+    std::vector<std::string> at_smfs = {};
 };
 
 class EeSubscriptionStore {

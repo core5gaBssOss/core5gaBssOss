@@ -113,6 +113,15 @@ TEST(SmfEeRelay, AnIpv6SessionIsNamedByItsPrefix) {
               (json{{"ipv6Prefix", "2001:db8:45:1::/64"}}));
 }
 
+// ADR-0901, TS 29.508 NsmfEventExposure expiry.
+TEST(SmfEeRelay, ASubscriptionEndsAtItsExpiry) {
+    const auto now = std::chrono::system_clock::now();
+    EXPECT_FALSE(ee::expired(json::object(), now));
+    EXPECT_FALSE(ee::expired(json::object({{"expiry", "2099-01-01T00:00:00Z"}}), now));
+    EXPECT_TRUE(ee::expired(json::object({{"expiry", "2020-01-01T00:00:00Z"}}), now));
+    EXPECT_TRUE(ee::expired(json::object({{"expiry", "soon"}}), now));
+}
+
 // TS 23.502 4.15.4.5.2 step 4: the SMF sends the request to the UPF with the consumer's
 // notification address and correlation, the UPF events, and the session as the target.
 TEST(SmfEeRelay, UpfEventBecomesANupfSubscriptionForTheSession) {

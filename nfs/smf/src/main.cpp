@@ -2883,6 +2883,8 @@ struct EeDeps {
     smf::EventSubscriptionStore& event_subs;
     smf::ee::UpfLinks& upf_links;
     smf::ee::Dispatcher& dispatcher;
+    // PDU_SES_EST and PDU_SES_REL reports per subscription. Only the dispatcher's thread uses it.
+    std::unordered_map<std::string, std::int64_t> session_reports = {};
 };
 
 std::string ee_timestamp() {
@@ -3007,15 +3009,36 @@ void unsubscribe_upf(EeDeps& d, const std::vector<smf::ee::UpfLinks::Link>& link
     }
 }
 
+// Reports a session event to its subscribers. Ends the subscriptions that have expired or have
+// sent their maxReportNbr reports (TS 29.508 4.2.3.1). On the dispatcher.
+void report_session_event(EeDeps& d, const char* event, const smf::ee::SessionInfo& session) {
+    auto subs = d.event_subs.snapshot();
+    std::erase_if(subs, [&](const json& sub) {
+        const bool over = smf::ee::expired(sub, std::chrono::system_clock::now());
+        if (over) {
+            const auto id = sub.value("subId", std::string{});
+            d.event_subs.remove(id);
+            unsubscribe_upf(d, d.upf_links.take_subscription(id));
+        }
+        return over;
+    });
+    for (const auto& n :
+         smf::ee::session_event_notifications(subs, event, session, ee_timestamp())) {
+        ee_notify(d.client, n);
+        if (n.max_reports.has_value() && ++d.session_reports[n.sub_id] >= *n.max_reports) {
+            d.event_subs.remove(n.sub_id);
+        }
+    }
+    std::erase_if(d.session_reports,
+                  [&](const auto& sent) { return !d.event_subs.get(sent.first).has_value(); });
+}
+
 // PDU session establishment (TS 23.502 4.3.2.2.1) done: PDU_SES_EST notifications, and the UPF
 // subscriptions of every UPF_EVENT subscription that targets this session. On the dispatcher.
 void on_session_established(EeDeps& d, smf::ee::SessionInfo session) {
     const bool queued = d.dispatcher.post([&d, session = std::move(session)] {
+        report_session_event(d, smf::ee::kPduSesEst, session);
         const auto subs = d.event_subs.snapshot();
-        for (const auto& n : smf::ee::session_event_notifications(
-                 subs, smf::ee::kPduSesEst, session, ee_timestamp())) {
-            ee_notify(d.client, n);
-        }
         for (const auto& sub : subs) {
             if (smf::ee::has_upf_event(sub) && smf::ee::targets(sub, session)) {
                 if (const auto failure =
@@ -3035,10 +3058,7 @@ void on_session_established(EeDeps& d, smf::ee::SessionInfo session) {
 // PDU session release: PDU_SES_REL notifications, and the session's UPF subscriptions removed.
 void on_session_released(EeDeps& d, smf::ee::SessionInfo session) {
     const bool queued = d.dispatcher.post([&d, session = std::move(session)] {
-        for (const auto& n : smf::ee::session_event_notifications(
-                 d.event_subs.snapshot(), smf::ee::kPduSesRel, session, ee_timestamp())) {
-            ee_notify(d.client, n);
-        }
+        report_session_event(d, smf::ee::kPduSesRel, session);
         unsubscribe_upf(d, d.upf_links.take_session(session.sm_context_ref));
     });
     if (!queued) {

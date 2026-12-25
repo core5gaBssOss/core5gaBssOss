@@ -557,6 +557,7 @@ monitoring_type_to_ee_event(const sbi_gen::MonitoringEventSubscription& sub) {
     if (type == sbi_gen::MonitoringType::LOSS_OF_CONNECTIVITY ||
         type == sbi_gen::MonitoringType::LOCATION_REPORTING ||
         type == sbi_gen::MonitoringType::ROAMING_STATUS ||
+        type == sbi_gen::MonitoringType::PDN_CONNECTIVITY_STATUS ||
         type == sbi_gen::MonitoringType::COMMUNICATION_FAILURE ||
         type == sbi_gen::MonitoringType::AVAILABILITY_AFTER_DDN_FAILURE) {
         return type; // name-identical in both enums
@@ -7738,15 +7739,18 @@ int main() {
                                         "/" + af_id + "/subscriptions/" + sub_id;
             nef::AfMonitoringPlan plan;
             try {
-                plan = nef::af_monitoring_reports(
-                    json::parse(req.body),
-                    subscription->get<sbi_gen::MonitoringEventSubscription>());
+                const auto body = json::parse(req.body);
+                const auto wanted = subscription->get<sbi_gen::MonitoringEventSubscription>();
+                // ADR-0901: PDU session events come from the SMF itself (N29).
+                plan = body.is_object() && body.contains("eventNotifs")
+                           ? nef::af_session_reports(body, wanted)
+                           : nef::af_monitoring_reports(body, wanted);
             } catch (const json::exception& e) {
                 return sbi_core::http2::problem_response(
                     400, "Malformed JSON", e.what(), "INVALID_MSG_FORMAT");
             }
             for (const auto& t : plan.not_mapped) {
-                spdlog::warn("nef: Nudm_EE event {} has no AF monitoring report in this build", t);
+                spdlog::warn("nef: event {} has no AF monitoring report in this build", t);
             }
             sbi_core::http2::Response accepted;
             accepted.status = 204;
@@ -8146,6 +8150,11 @@ int main() {
             } else {
                 sbi_gen::MonitoringConfiguration_Nudm_EE config{};
                 config.eventType.value = *ee_event;
+                const bool sessions =
+                    *ee_event == sbi_gen::EventType_Nudm_EE::PDN_CONNECTIVITY_STATUS;
+                if (sessions && body->dnn.has_value()) {
+                    config.pduSessionStatusCfg.emplace().dnn = *body->dnn;
+                }
                 sbi_gen::EeSubscription_Nudm_EE ee{};
                 // UDM reports to NEF, which then notifies the AF -- the same reason ADR-0315 points
                 // PCF at NEF rather than at the AF.
@@ -8207,6 +8216,17 @@ int main() {
                                  sub_id,
                                  *gpsi,
                                  *ee_event);
+                } else if (sessions) {
+                    af_monitoring_subs.remove(af_id, sub_id);
+                    if (udm_resp.has_value() && udm_resp->status == 404) {
+                        return sbi_core::http2::problem_response(
+                            404, "Not Found", "the UE is not known", "USER_NOT_FOUND");
+                    }
+                    return sbi_core::http2::problem_response(
+                        502,
+                        "Bad Gateway",
+                        "the UDM did not take the subscription",
+                        "INBOUND_SERVER_ERROR");
                 } else {
                     spdlog::warn("nef: UDM ee-subscription failed for {} (status={}) -- the AF's "
                                  "monitoring request is recorded but NOTHING will report on it",

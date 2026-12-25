@@ -2307,6 +2307,7 @@ protected:
         ASSERT_TRUE(target.connect(kAmfNgapAddress, kAmfNgapPort));
         ASSERT_TRUE(target.ng_setup(kTargetGnbId));
         ASSERT_NO_FATAL_FAILURE(register_ue(source, kUeRanId, ue));
+        ASSERT_NO_FATAL_FAILURE(before_the_session());
         ASSERT_NO_FATAL_FAILURE(establish_pdu_session(source, ue, kUeRanId, kSession, /*pti=*/1));
         const auto before = upf.modifications().size();
         source.send_raw(source.build_pdu_session_resource_setup_response(
@@ -2318,6 +2319,8 @@ protected:
             << "the source gNB's tunnel never reached the UPF";
         seen = upf.modifications().size();
     }
+
+    virtual void before_the_session() {}
 
     static bool wait(const std::function<bool()>& done,
                      std::chrono::milliseconds limit = std::chrono::seconds(5)) {
@@ -2508,4 +2511,132 @@ TEST_F(ChangeOfGnb, APathSwitchWithoutAnySessionFails) {
     EXPECT_EQ(NgapTestGnb::summarize(answer).procedure_code, NgapTestGnb::kProcPathSwitchRequest);
     EXPECT_EQ(new_modifications(), Modifications{});
     expect_served(source, ue, kUeRanId);
+}
+
+// --- ADR-0901 ---------------------------------------------------------------------------------
+
+namespace {
+
+// An AF monitors the PDU session status of the UE from before its session on: AF -> NEF -> UDM ->
+// SMF, and the SMF reports to the NEF (N29, TS 23.502 4.15.3.2.3 steps 3c and 6e).
+class SessionStatusForAnAf : public ChangeOfGnb {
+protected:
+    SessionStatusForAnAf()
+        : af(ioc,
+             "127.0.0.1",
+             0,
+             {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+              .key_path = CERTS_DIR "/hello-nf/key.pem",
+              .ca_path = CERTS_DIR "/ca/ca.crt",
+              .verify = {}}) {
+        af.add_route("POST", "/notify", [this](const sbi_core::http2::Request& req) {
+            const std::lock_guard lock(mutex);
+            reports.push_back(json::parse(req.body).at("monitoringEventReports").at(0));
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+        af.start();
+        thread = std::thread([this] { ioc.run(); });
+    }
+    ~SessionStatusForAnAf() override {
+        ioc.stop();
+        thread.join();
+    }
+
+    std::pair<int, std::string> subscribe(const json& more) {
+        json body{{"notificationDestination",
+                   "https://127.0.0.1:" + std::to_string(af.local_port()) + "/notify"},
+                  {"monitoringType", "PDN_CONNECTIVITY_STATUS"},
+                  {"msisdn", "9997000001"}};
+        body.update(more);
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = "https://127.0.0.1:7790/3gpp-monitoring-event/v1/af-0901/subscriptions";
+        req.headers.emplace("content-type", "application/json");
+        req.body = body.dump();
+        const auto resp = client.send(req);
+        if (!resp.has_value()) {
+            return {0, ""};
+        }
+        const auto location = resp->headers.find("location");
+        return {static_cast<int>(resp->status),
+                location != resp->headers.end() ? location->second : resp->body};
+    }
+
+    void before_the_session() override {
+        nef.emplace(NEF_PATH);
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7790));
+        nf_test::attach_test_tokens(client);
+        // The UDR's record of whose number it is (TS 29.505 IdentityData).
+        sbi_core::http2::ClientRequest identity;
+        identity.method = "PATCH";
+        identity.url = "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/msisdn-9997000001"
+                       "/identity-data";
+        identity.headers.emplace("content-type", "application/json-patch+json");
+        identity.body = json::array({json{{"op", "add"},
+                                          {"path", "/supiList"},
+                                          {"value", json::array({"imsi-999700000000001"})}}})
+                            .dump();
+        const auto known = client.send(identity);
+        ASSERT_TRUE(known.has_value());
+        ASSERT_LT(known->status, 300U) << known->body;
+        std::pair<int, std::string> other;
+        ASSERT_TRUE(wait(
+            [&] {
+                other = subscribe(json::object({{"dnn", "other"}}));
+                return other.first == 201;
+            },
+            std::chrono::seconds(20)))
+            << other.first << " " << other.second;
+        ASSERT_EQ(subscribe(json::object({{"maximumNumberOfReports", 1}})).first, 201);
+        const auto [status, location] = subscribe(json::object());
+        ASSERT_EQ(status, 201) << location;
+        const auto [second, ended] = subscribe(json::object());
+        ASSERT_EQ(second, 201) << ended;
+        sbi_core::http2::ClientRequest req;
+        req.method = "DELETE";
+        req.url = ended.starts_with("http") ? ended : "https://127.0.0.1:7790" + ended;
+        const auto resp = client.send(req);
+        ASSERT_TRUE(resp.has_value());
+        ASSERT_EQ(resp->status, 204);
+        EXPECT_EQ(subscribe(json::object({{"msisdn", "9990000000"}})).first, 404);
+    }
+
+    std::size_t count() {
+        const std::lock_guard lock(mutex);
+        return reports.size();
+    }
+
+    boost::asio::io_context ioc;
+    sbi_core::http2::Server af;
+    std::thread thread;
+    std::mutex mutex;
+    std::vector<json> reports;
+    sbi_core::http2::Client client = make_client();
+    std::optional<nf_test::SpawnedProcess> nef;
+};
+
+} // namespace
+
+TEST_F(SessionStatusForAnAf, TheSmfReportsTheStartAndTheEndOfASession) {
+    // The one with one report, and the one without a limit. Not the other DNN, nor the ended one.
+    ASSERT_TRUE(wait([this] { return count() >= 2; }));
+    {
+        const std::lock_guard lock(mutex);
+        const auto& report = reports.at(0);
+        EXPECT_EQ(report.at("monitoringType"), "PDN_CONNECTIVITY_STATUS");
+        EXPECT_EQ(report.at("msisdn"), "9997000001");
+        const auto& session = report.at("pdnConnInfoList").at(0);
+        EXPECT_EQ(session.at("status"), "CREATED");
+        EXPECT_EQ(session.at("pdnType"), "IPV4");
+        EXPECT_TRUE(session.contains("ipv4Addr"));
+        EXPECT_FALSE(report.dump().contains("imsi-")) << "the SUPI left the network";
+    }
+    expect_served(source, ue, kUeRanId); // deregistration ends the session
+    ASSERT_TRUE(wait([this] { return count() >= 3; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const std::lock_guard lock(mutex);
+    ASSERT_EQ(reports.size(), 3U);
+    EXPECT_EQ(reports.at(2).at("pdnConnInfoList").at(0).at("status"), "RELEASED");
 }

@@ -42,4 +42,10 @@ struct AfMonitoringPlan {
 AfMonitoringPlan af_monitoring_reports(const nlohmann::json& udm_reports,
                                        const sbi_gen::MonitoringEventSubscription& sub);
 
+// ADR-0901: the PDU session status events in the SMF's own notification (TS 29.508
+// NsmfEventExposureNotification, N29) as reports of PDN_CONNECTIVITY_STATUS. The UE is the one of
+// the AF's subscription; its SUPI stays inside.
+AfMonitoringPlan af_session_reports(const nlohmann::json& smf_notification,
+                                    const sbi_gen::MonitoringEventSubscription& sub);
+
 } // namespace nef

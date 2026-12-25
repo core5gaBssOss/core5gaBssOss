@@ -2,8 +2,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <mutex>
@@ -54,7 +56,12 @@ SessionInfo session_info(const std::string& sm_context_ref, const nlohmann::json
 struct Notification {
     std::string uri;
     nlohmann::json body; // NsmfEventExposureNotification
+    std::string sub_id;
+    std::optional<std::int64_t> max_reports; // the subscription's maxReportNbr
 };
+// Whether the subscription's `expiry` has passed (TS 29.508 NsmfEventExposure). An unreadable one
+// counts as passed, as at the AMF (ADR-0651).
+bool expired(const nlohmann::json& sub, std::chrono::system_clock::time_point now);
 // PDU_SES_EST / PDU_SES_REL notifications for every stored subscription (NsmfEventExposure, with
 // its subId) that has the event and whose target and filters match the session.
 std::vector<Notification> session_event_notifications(const std::vector<nlohmann::json>& subs,

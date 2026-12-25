@@ -130,6 +130,7 @@
 #include "li_poi.hpp"
 #include "map_client.hpp"
 #include "map_server.hpp"
+#include "session_events.hpp"
 #include "stores.hpp"
 #include "tbcd_core/tbcd.hpp"
 #include "udr_auth_source.hpp"
@@ -601,6 +602,19 @@ void run_udr_subscription(const std::stop_token& stop,
     }
 }
 
+// ADR-0901: ends the SMF subscriptions of an ee-subscription.
+void end_at_smfs(sbi_core::http2::Client& client, const std::vector<std::string>& subscriptions) {
+    for (const auto& url : subscriptions) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "DELETE";
+        req.url = url;
+        if (const auto resp = client.send(req);
+            !resp || (resp->status >= 300 && resp->status != 404)) {
+            spdlog::warn("udm: event subscription {} not ended at the SMF", url);
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -765,6 +779,8 @@ int main() {
     // GPSI, TS 23.540 5.1.2 step 3) and by an EE subscription for an SMS event made with a GPSI
     // (TS 23.540 5.1.5 step 11). A SUPI is returned as it is. nullopt: the UDR knows no SUPI for
     // it.
+    // ADR-0901: the SMFs that report the status of PDU sessions.
+    const auto smf_base_urls = config.value("smf_base_urls", std::vector<std::string>{});
     auto resolve_supi = [&udr_client, &udr_oauth, &udr_base_url](
                             const std::string& ue_id) -> std::optional<std::string> {
         if (is_supi_shaped(ue_id)) {
@@ -3721,6 +3737,9 @@ int main() {
          &amf_registrations,
          &home_plmns,
          &resolve_supi,
+         &notify_client,
+         &smf_base_urls,
+         &udm_instance_id,
          subscription_max_lifetime](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription_Nudm_EE>(req, err);
@@ -3803,13 +3822,53 @@ int main() {
                 expires_at = udm::Clock::now();
                 j["reportingOptions"]["expiry"] = sbi_core::format_rfc3339(expires_at);
             }
+            // ADR-0901: TS 29.503 5.5.2.2, events that the SMF detects.
+            std::vector<std::string> at_smfs;
+            if (auto wanted = udm::smf_subscription(j, "", udm_instance_id)) {
+                const auto supi = resolve_supi(ue_identity);
+                if (!supi) {
+                    return sbi_core::http2::problem_response(404,
+                                                             "Not Found",
+                                                             "no SUPI is associated with " +
+                                                                 ue_identity,
+                                                             "USER_NOT_FOUND");
+                }
+                (*wanted)["supi"] = *supi;
+                for (const auto& smf : smf_base_urls) {
+                    const std::string root = smf + "/nsmf-event-exposure/v1/subscriptions";
+                    sbi_core::http2::ClientRequest ask;
+                    ask.method = "POST";
+                    ask.url = root;
+                    ask.headers.emplace("content-type", "application/json");
+                    ask.body = wanted->dump();
+                    const auto answer = notify_client.send(ask);
+                    if (answer.has_value() && answer->status == 201 &&
+                        answer->headers.contains("location")) {
+                        const auto& location = answer->headers.find("location")->second;
+                        at_smfs.push_back(root + location.substr(location.rfind('/')));
+                    } else {
+                        spdlog::warn("udm: the SMF {} did not take an event subscription ({})",
+                                     smf,
+                                     answer ? std::to_string(answer->status) : answer.error());
+                    }
+                }
+                if (at_smfs.empty()) {
+                    return sbi_core::http2::problem_response(
+                        502,
+                        "Bad Gateway",
+                        "no SMF took the subscription to the PDU session status",
+                        "INBOUND_SERVER_ERROR");
+                }
+            }
             const auto id =
                 ee_subscriptions.create(udm::EeSubscriptionEntry{.ue_identity = ue_identity,
                                                                  .data = j,
                                                                  .expires_at = expires_at,
-                                                                 .resolved_supi = resolved_supi},
+                                                                 .resolved_supi = resolved_supi,
+                                                                 .at_smfs = at_smfs},
                                         req.token_sub);
             if (!id) {
+                end_at_smfs(notify_client, at_smfs);
                 return store_full("EE subscriptions");
             }
             ee_subscribe_counter->Add(1);
@@ -3833,7 +3892,8 @@ int main() {
 
     server.add_route("DELETE",
                      std::string(kEeApiRoot) + "/{ueIdentity}/ee-subscriptions/{subscriptionId}",
-                     [&ee_subscriptions, &ee_delete_counter](const sbi_core::http2::Request& req) {
+                     [&ee_subscriptions, &ee_delete_counter, &notify_client](
+                         const sbi_core::http2::Request& req) {
                          const auto ue_identity = req.path_params.at("ueIdentity");
                          const auto subscription_id = req.path_params.at("subscriptionId");
                          auto existing = ee_subscriptions.get(subscription_id);
@@ -3844,6 +3904,7 @@ int main() {
                                                                       "SUBSCRIPTION_NOT_FOUND");
                          }
                          ee_subscriptions.remove(subscription_id);
+                         end_at_smfs(notify_client, existing->at_smfs);
                          ee_delete_counter->Add(1);
                          sbi_core::http2::Response resp;
                          resp.status = 204;

@@ -1,5 +1,7 @@
 #include "ee_relay.hpp"
 
+#include "sbi_core/datetime.hpp"
+
 #include <algorithm>
 
 namespace smf::ee {
@@ -62,6 +64,15 @@ bool targets(const json& sub, const SessionInfo& s) {
     return true;
 }
 
+bool expired(const json& sub, std::chrono::system_clock::time_point now) {
+    const auto it = sub.find("expiry");
+    if (it == sub.end()) {
+        return false;
+    }
+    const auto at = sbi_core::parse_rfc3339(it->get<std::string>());
+    return !at.has_value() || *at <= now;
+}
+
 std::vector<Notification> session_event_notifications(const std::vector<json>& subs,
                                                       const std::string& event,
                                                       const SessionInfo& s,
@@ -85,9 +96,21 @@ std::vector<Notification> session_event_notifications(const std::vector<json>& s
         if (!s.ue_ipv6_prefix.empty()) {
             n["ipv6Prefixes"] = json::array({s.ue_ipv6_prefix});
         }
-        out.push_back(Notification{sub.value("notifUri", std::string{}),
-                                   json{{"notifId", sub.value("notifId", std::string{})},
-                                        {"eventNotifs", json::array({std::move(n)})}}});
+        if (!s.ue_ipv4.empty() || !s.ue_ipv6_prefix.empty()) {
+            n["pduSessType"] = s.ue_ipv6_prefix.empty() ? "IPV4"
+                               : s.ue_ipv4.empty()      ? "IPV6"
+                                                        : "IPV4V6";
+        }
+        Notification notification{.uri = sub.value("notifUri", std::string{}),
+                                  .body = json{{"notifId", sub.value("notifId", std::string{})},
+                                               {"eventNotifs", json::array({std::move(n)})}},
+                                  .sub_id = sub.value("subId", std::string{}),
+                                  .max_reports = std::nullopt};
+        // With UPF_EVENT the UPF counts (upf_subscription_bodies).
+        if (const auto it = sub.find("maxReportNbr"); it != sub.end() && !has_upf_event(sub)) {
+            notification.max_reports = it->get<std::int64_t>();
+        }
+        out.push_back(std::move(notification));
     }
     return out;
 }

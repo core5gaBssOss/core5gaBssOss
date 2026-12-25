@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- An application can learn when a phone's data session starts and ends (N29): the NEF asks the UDM, the UDM the SMFs, and the SMF reports to the NEF. New UDM setting `smf_base_urls`. The SMF now ends event subscriptions at their expiry and report limit ([ADR-0901](docs/decisions/ADR-0901-pdu-session-status-for-applications-n29.md)).
 - **The NSSF avoids a full slice at a registration** ([ADR-0900](docs/decisions/ADR-0900-the-nssf-avoids-a-full-slice-with-the-nwdaf-s-load-figures.md), N34) with the load figures of the NWDAF. Off by default: NSSF setting `slice_load`.
 - **An application can ask how many phones are in an area** ([ADR-0899](docs/decisions/ADR-0899-the-nef-asks-the-amfs-how-many-ues-are-in-an-area.md), N51): tracking areas or cells, once or periodically, from the last known locations. NEF setting `amf_base_urls`.
 - **An application can ask how full a network slice is** ([ADR-0898](docs/decisions/ADR-0898-the-nef-asks-the-nsacf-how-full-a-slice-is.md), N82): the number of phones or sessions, as a number or a percentage, once, periodically or at a threshold. NEF settings `nsacf_base_url` and `af_services`. The NSACF now ends a subscription at its expiry.

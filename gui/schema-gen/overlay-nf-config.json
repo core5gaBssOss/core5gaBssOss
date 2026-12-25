@@ -1457,6 +1457,18 @@
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
+  },
+  "smf_base_urls": {
+   "source": "nfs/udm/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "SMFs that report the status of PDU sessions to the NEF (N29); empty: not offered",
+    "items": {
+     "type": "string",
+     "pattern": "^https?://"
+    }
+   }
   }
  },
  "aanf": {

@@ -74,6 +74,16 @@
       "x-env-override": "UDM_SELF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "smf_base_urls": {
+      "type": "array",
+      "uniqueItems": true,
+      "title": "SMFs that report the status of PDU sessions to the NEF (N29); empty: not offered",
+      "items": {
+        "type": "string",
+        "pattern": "^https?://"
+      },
+      "x-parsed-by": "nfs/udm/src/main.cpp"
+    },
     "amf_deregistration_notice": {
       "type": "object",
       "additionalProperties": false,
