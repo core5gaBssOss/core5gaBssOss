@@ -1806,9 +1806,7 @@ int main() {
             const auto supi = charging_data_store.get_supi(ref);
             const auto reserved_total = charging_data_store.get_reserved_total(ref);
             // ADR-0297: what was granted across this session, to proportion the debit against.
-            const auto granted_volume = charging_data_store.get_granted_volume(ref);
-            const auto granted_service_units = charging_data_store.get_granted_service_units(ref);
-            const auto granted_time = charging_data_store.get_granted_time(ref); // ADR-0304
+            const auto grants = charging_data_store.get_grants(ref);
             const auto request_key = idempotency_key_of(req).value_or("");
             if (!charging_data_store.is_active(ref)) {
                 if (charging_data_store.ended_by(ref, request_key)) { // ADR-0888
@@ -1837,32 +1835,20 @@ int main() {
             // invocationSequenceNumber counted once.
             const auto settled =
                 chf::settlement_units(usage_settlement_mode, usage_ledger, ref, *body);
-            const double used_volume = static_cast<double>(settled.volume);
-            const double used_service_units = static_cast<double>(settled.service_units);
-            const double used_time = static_cast<double>(settled.time); // ADR-0304, in seconds
-            // ADR-0330: with a unit pooling rate on the price, seconds and service units are drawn
-            // from the volume allowance (settlement_amount).
-            const auto [pool_per_sec, pool_per_unit] = charging_data_store.get_unit_pooling(ref);
-            const chf::SettlementInputs settlement{.reserved = reserved_total,
-                                                   .granted_volume = granted_volume,
-                                                   .granted_service_units = granted_service_units,
-                                                   .granted_time = granted_time,
-                                                   .used_volume = used_volume,
-                                                   .used_service_units = used_service_units,
-                                                   .used_time = used_time,
-                                                   .pool_octets_per_second = pool_per_sec,
-                                                   .pool_octets_per_service_unit = pool_per_unit};
-            const auto amount_to_debit = chf::settlement_amount(settlement);
+            // ADR-0890: each rating group at its own price.
+            const auto parts = chf::settlement_parts(grants, settled);
+            const auto amount_to_debit = chf::settlement_amount(parts);
             if (supi.has_value() && !supi->empty()) {
                 spdlog::info("chf: Release finalize for {} -- reserved {}, debiting {} "
-                             "(used {} of {} octets, {} of {} service units)",
+                             "(used {} of {} octets, {} of {} service units, {} rating group(s))",
                              ref,
                              reserved_total,
                              amount_to_debit,
-                             used_volume,
-                             granted_volume,
-                             used_service_units,
-                             granted_service_units);
+                             settled.volume,
+                             grants.total.granted_volume,
+                             settled.service_units,
+                             grants.total.granted_service_units,
+                             parts.size());
                 chf::finalize_subscriber_balance(balance_client,
                                                  *supi,
                                                  reserved_total,
@@ -1875,7 +1861,7 @@ int main() {
                 rating_decision_store.record(
                     chf::settlement_decision(ref,
                                              supi.value_or(""),
-                                             settlement,
+                                             parts,
                                              amount_to_debit,
                                              charging_data_store.get_reserved_currency(ref)));
             }

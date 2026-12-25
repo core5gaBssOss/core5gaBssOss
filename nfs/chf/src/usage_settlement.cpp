@@ -3,13 +3,15 @@
 #include <array>
 #include <exception>
 #include <iterator>
+#include <unordered_map>
 #include <vector>
 
 namespace chf {
 
 namespace {
 
-// KEYS[1] = the ref's ledger hash. ARGV = invocationSequenceNumber, volume, service units, time.
+// KEYS[1] = the ref's ledger hash. ARGV = invocationSequenceNumber, volume, service units, time,
+// and for each rating group: its number, volume, service units, time.
 // HSETNX is the claim: 0 means this sequence number was already counted for this ref.
 constexpr const char* kAddIntervalScript = R"lua(
 if redis.call('HSETNX', KEYS[1], 'seq:' .. ARGV[1], '1') == 0 then
@@ -18,15 +20,17 @@ end
 redis.call('HINCRBY', KEYS[1], 'volume', ARGV[2])
 redis.call('HINCRBY', KEYS[1], 'service_units', ARGV[3])
 redis.call('HINCRBY', KEYS[1], 'time', ARGV[4])
+for i = 5, #ARGV, 4 do
+  redis.call('HINCRBY', KEYS[1], 'rg:' .. ARGV[i] .. ':volume', ARGV[i + 1])
+  redis.call('HINCRBY', KEYS[1], 'rg:' .. ARGV[i] .. ':service_units', ARGV[i + 2])
+  redis.call('HINCRBY', KEYS[1], 'rg:' .. ARGV[i] .. ':time', ARGV[i + 3])
+end
 return 1
 )lua";
 
-std::int64_t to_int(const sw::redis::OptionalString& value) {
-    if (!value) {
-        return 0;
-    }
+std::int64_t to_int(const std::string& value) {
     try {
-        return std::stoll(*value);
+        return std::stoll(value);
     } catch (const std::exception&) {
         return 0;
     }
@@ -54,9 +58,12 @@ UsedUnits sum_used_units(const sbi_gen::ChargingDataRequest_Nchf_ConvergedChargi
             continue;
         }
         for (const auto& container : *usage.usedUnitContainer) {
-            sum.volume += container.totalVolume.value_or(0);
-            sum.service_units += container.serviceSpecificUnits.value_or(0);
-            sum.time += container.time.value_or(0);
+            for (Units* units : {static_cast<Units*>(&sum),
+                                 &sum.groups[static_cast<std::int64_t>(usage.ratingGroup)]}) {
+                units->volume += container.totalVolume.value_or(0);
+                units->service_units += container.serviceSpecificUnits.value_or(0);
+                units->time += container.time.value_or(0);
+            }
         }
     }
     return sum;
@@ -70,10 +77,17 @@ bool UsageIntervalLedger::add_interval(const std::string& ref,
                                        std::int64_t invocation_sequence_number,
                                        const UsedUnits& units) {
     const std::array<std::string, 1> keys{key(ref)};
-    const std::array<std::string, 4> args{std::to_string(invocation_sequence_number),
-                                          std::to_string(units.volume),
-                                          std::to_string(units.service_units),
-                                          std::to_string(units.time)};
+    std::vector<std::string> args{std::to_string(invocation_sequence_number)};
+    const auto append = [&args](const Units& u) {
+        for (const auto v : {u.volume, u.service_units, u.time}) {
+            args.push_back(std::to_string(v));
+        }
+    };
+    append(units);
+    for (const auto& [rating_group, used] : units.groups) {
+        args.push_back(std::to_string(rating_group));
+        append(used);
+    }
     const auto added = redis_.with([&](auto& r) {
         return r.template eval<long long>(
             kAddIntervalScript, keys.begin(), keys.end(), args.begin(), args.end());
@@ -83,17 +97,27 @@ bool UsageIntervalLedger::add_interval(const std::string& ref,
 
 UsedUnits UsageIntervalLedger::total(const std::string& ref) const {
     const auto k = key(ref);
-    const std::array<std::string, 3> fields{"volume", "service_units", "time"};
-    std::vector<sw::redis::OptionalString> values;
+    std::unordered_map<std::string, std::string> fields;
     redis_.with([&](auto& r) {
-        r.hmget(k, fields.begin(), fields.end(), std::back_inserter(values));
+        r.hgetall(k, std::inserter(fields, fields.end()));
         return 0;
     });
     UsedUnits sum;
-    if (values.size() == fields.size()) {
-        sum.volume = to_int(values[0]);
-        sum.service_units = to_int(values[1]);
-        sum.time = to_int(values[2]);
+    for (const auto& [field, value] : fields) {
+        Units* units = &sum;
+        auto what = field;
+        if (field.starts_with("rg:")) {
+            const auto colon = field.rfind(':');
+            units = &sum.groups[to_int(field.substr(3, colon - 3))];
+            what = field.substr(colon + 1);
+        }
+        if (what == "volume") {
+            units->volume = to_int(value);
+        } else if (what == "service_units") {
+            units->service_units = to_int(value);
+        } else if (what == "time") {
+            units->time = to_int(value);
+        }
     }
     return sum;
 }

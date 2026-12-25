@@ -8,7 +8,10 @@
 #include <chrono>
 #include <ctime>
 #include <iterator>
+#include <map>
 #include <thread>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "reference_numbers.hpp"
@@ -191,11 +194,15 @@ bool ChargingDataStore::add_grant(const std::string& ref,
     // One script: the mark and the figures belong together. One key, so it runs on a cluster too.
     static const std::string kScript = R"(
 if redis.call('HSETNX', KEYS[1], 'added:' .. ARGV[1], '1') == 0 then return 0 end
-redis.call('HINCRBYFLOAT', KEYS[1], 'reserved_total', ARGV[2])
 if ARGV[3] ~= '' then redis.call('HSET', KEYS[1], 'reserved_currency', ARGV[3]) end
-if ARGV[4] ~= '0' then redis.call('HINCRBYFLOAT', KEYS[1], 'granted_volume', ARGV[4]) end
-if ARGV[5] ~= '0' then redis.call('HINCRBYFLOAT', KEYS[1], 'granted_service_units', ARGV[5]) end
-if ARGV[6] ~= '0' then redis.call('HINCRBYFLOAT', KEYS[1], 'granted_time', ARGV[6]) end
+for _, of in ipairs({'', 'rg:' .. ARGV[7] .. ':'}) do
+  redis.call('HINCRBYFLOAT', KEYS[1], of .. 'reserved_total', ARGV[2])
+  if ARGV[4] ~= '0' then redis.call('HINCRBYFLOAT', KEYS[1], of .. 'granted_volume', ARGV[4]) end
+  if ARGV[5] ~= '0' then redis.call('HINCRBYFLOAT', KEYS[1], of .. 'granted_service_units', ARGV[5]) end
+  if ARGV[6] ~= '0' then redis.call('HINCRBYFLOAT', KEYS[1], of .. 'granted_time', ARGV[6]) end
+  if ARGV[8] ~= '0' then redis.call('HSET', KEYS[1], of .. 'pool_octets_per_second', ARGV[8]) end
+  if ARGV[9] ~= '0' then redis.call('HSET', KEYS[1], of .. 'pool_octets_per_service_unit', ARGV[9]) end
+end
 return 1)";
     const auto number = [](double v) { return fmt::format("{}", v); }; // shortest exact form
     const std::vector<std::string> keys{charging_data_content_key(redis_, ref)};
@@ -204,7 +211,10 @@ return 1)";
                                         grant.currency.value_or(""),
                                         number(grant.octets),
                                         number(grant.service_units),
-                                        number(grant.seconds)};
+                                        number(grant.seconds),
+                                        std::to_string(grant.rating_group),
+                                        number(grant.pool_octets_per_second),
+                                        number(grant.pool_octets_per_service_unit)};
     return redis_.with([&](auto& r) {
         return r.template eval<long long>(
             kScript, keys.begin(), keys.end(), args.begin(), args.end());
@@ -240,15 +250,46 @@ double ChargingDataStore::get_reserved_total(const std::string& ref) {
     return std::stod(*value);
 }
 
-double ChargingDataStore::get_granted_time(const std::string& ref) {
+SessionGrants ChargingDataStore::get_grants(const std::string& ref) {
     const auto key = charging_data_content_key(redis_, ref);
-    const auto value = redis_.with([&](auto& r) { return r.hget(key, "granted_time"); });
-    return value ? std::stod(*value) : 0.0;
+    std::unordered_map<std::string, std::string> fields;
+    redis_.with([&](auto& r) {
+        r.hgetall(key, std::inserter(fields, fields.end()));
+        return 0;
+    });
+    SessionGrants out;
+    std::map<std::int64_t, SettlementInputs> groups;
+    const auto set = [](SettlementInputs& in, const std::string& what, const std::string& value) {
+        for (const auto& [name, member] :
+             {std::pair{"reserved_total", &SettlementInputs::reserved},
+              std::pair{"granted_volume", &SettlementInputs::granted_volume},
+              std::pair{"granted_service_units", &SettlementInputs::granted_service_units},
+              std::pair{"granted_time", &SettlementInputs::granted_time},
+              std::pair{"pool_octets_per_second", &SettlementInputs::pool_octets_per_second},
+              std::pair{"pool_octets_per_service_unit",
+                        &SettlementInputs::pool_octets_per_service_unit}}) {
+            if (what == name) {
+                in.*member = std::stod(value);
+            }
+        }
+    };
+    for (const auto& [field, value] : fields) {
+        if (!field.starts_with("rg:")) {
+            set(out.total, field, value);
+            continue;
+        }
+        const auto colon = field.rfind(':');
+        const auto rating_group = std::stoll(field.substr(3, colon - 3));
+        auto& group = groups[rating_group];
+        group.rating_group = rating_group;
+        set(group, field.substr(colon + 1), value);
+    }
+    for (auto& [rating_group, group] : groups) {
+        out.groups.push_back(group);
+    }
+    return out;
 }
 
-// ADR-0330: set, not increment. The pooling rate is a property of the product this session was
-// sold under, so a second Update carrying the same rate must not double it -- unlike the granted_*
-// fields above, which genuinely accumulate across quota re-authorisations.
 bool ChargingDataStore::pin_postpaid(const std::string& ref, bool postpaid) {
     const auto key = charging_data_content_key(redis_, ref);
     const bool first =
@@ -260,59 +301,6 @@ bool ChargingDataStore::is_postpaid(const std::string& ref) {
     const auto key = charging_data_content_key(redis_, ref);
     const auto value = redis_.with([&](auto& r) { return r.hget(key, "postpaid"); });
     return value && *value == "1";
-}
-
-void ChargingDataStore::set_unit_pooling(const std::string& ref,
-                                         double octets_per_second,
-                                         double octets_per_service_unit) {
-    const auto key = charging_data_content_key(redis_, ref);
-    redis_.with([&](auto& r) {
-        if (octets_per_second > 0.0) {
-            r.hset(key, "pool_octets_per_second", std::to_string(octets_per_second));
-        }
-        if (octets_per_service_unit > 0.0) {
-            r.hset(key, "pool_octets_per_service_unit", std::to_string(octets_per_service_unit));
-        }
-    });
-}
-
-std::pair<double, double> ChargingDataStore::get_unit_pooling(const std::string& ref) {
-    const auto key = charging_data_content_key(redis_, ref);
-    sw::redis::OptionalString per_second;
-    sw::redis::OptionalString per_unit;
-    redis_.with([&](auto& r) {
-        per_second = r.hget(key, "pool_octets_per_second");
-        per_unit = r.hget(key, "pool_octets_per_service_unit");
-    });
-    // A malformed stored value degrades to "not pooled" rather than throwing out of a Release
-    // handler: the session still finalises, just on its own dimensions as before this ADR.
-    // Generic parameter on purpose: redis++ returns its own sw::redis::Optional, which is not
-    // necessarily std::optional, so naming the type here fails to compile against the real client.
-    auto parse = [](const auto& v) -> double {
-        // sw::redis::Optional exposes operator bool / operator*, not has_value() -- same idiom
-        // get_granted_time and its neighbours in this file already use.
-        if (!v) {
-            return 0.0;
-        }
-        try {
-            return std::stod(*v);
-        } catch (const std::exception&) {
-            return 0.0;
-        }
-    };
-    return {parse(per_second), parse(per_unit)};
-}
-
-double ChargingDataStore::get_granted_volume(const std::string& ref) {
-    const auto key = charging_data_content_key(redis_, ref);
-    const auto value = redis_.with([&](auto& r) { return r.hget(key, "granted_volume"); });
-    return value ? std::stod(*value) : 0.0;
-}
-
-double ChargingDataStore::get_granted_service_units(const std::string& ref) {
-    const auto key = charging_data_content_key(redis_, ref);
-    const auto value = redis_.with([&](auto& r) { return r.hget(key, "granted_service_units"); });
-    return value ? std::stod(*value) : 0.0;
 }
 
 std::string OfflineChargingDataStore::create() {

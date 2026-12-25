@@ -253,6 +253,15 @@ void add_requested_time(sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage
     }
 }
 
+// What one Multiple-Services-Credit-Control reports used, for its rating group and in all.
+void add_reported(chf::UsedUnits& used, const DecodedMscc& mscc) {
+    for (chf::Units* units : {static_cast<chf::Units*>(&used),
+                              &used.groups[static_cast<std::int64_t>(mscc.rating_group)]}) {
+        units->volume += static_cast<std::int64_t>(mscc.used_total_octets.value_or(0));
+        units->time += static_cast<std::int64_t>(mscc.used_time_s.value_or(0));
+    }
+}
+
 struct DecodedCcr {
     std::string session_id;
     std::int32_t cc_request_type = 0;
@@ -1047,11 +1056,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
     // ADR-0839: octets and seconds the session's CCR-Updates reported. RFC 4006 has each request's
     // Used-Service-Unit cover the time since the previous one, so the CCR-T settles on these plus
     // its own; before, only the CCR-T's share was settled and every Update's usage went unpaid.
-    struct ReportedUsage {
-        double octets = 0.0;
-        double seconds = 0.0;
-    };
-    std::unordered_map<std::string, ReportedUsage> session_used;
+    std::unordered_map<std::string, chf::UsedUnits> session_used;
 
     // Same real per-connection Session-Id -> ref scoping as session_to_ref above, for the real Rf
     // ACR/ACA path (ADR-0059 Stage 4) onto Nchf_OfflineOnlyCharging's own OfflineChargingDataStore
@@ -1634,9 +1639,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                         std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used};
                 }
                 add_requested_time(usage, mscc); // ADR-0839
-                auto& reported = session_used[ccr->session_id];
-                reported.octets += static_cast<double>(mscc.used_total_octets.value_or(0));
-                reported.seconds += static_cast<double>(mscc.used_time_s.value_or(0));
+                add_reported(session_used[ccr->session_id], mscc);
                 const auto charged =
                     chf::charge_one_usage(catalog_client,
                                           balance_client,
@@ -1709,34 +1712,24 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             // usage but does not request new units, so there is no new grant to rate).
             const auto supi = charging_data_store_.get_supi(ref);
             const auto reserved_total = charging_data_store_.get_reserved_total(ref);
-            const auto granted_volume = charging_data_store_.get_granted_volume(ref);
-            const auto granted_service_units = charging_data_store_.get_granted_service_units(ref);
-            const auto granted_time = charging_data_store_.get_granted_time(ref); // ADR-0839
+            const auto grants = charging_data_store_.get_grants(ref);
             // ADR-0297: RFC 4006's CCR-Termination reports final usage in Used-Service-Unit's
             // CC-Total-Octets, which this handler has always decoded (DecodedMscc) and, until now,
             // used only for the CDR. It is the Gy equivalent of TS 32.291's usedUnitContainer
             // totalVolume, so it proportions the debit the same way.
-            double used_volume = 0.0;
-            double used_time = 0.0; // ADR-0839: Ro reports seconds (CC-Time)
+            // Ro reports seconds, CC-Time (ADR-0839). Gy reports octets only -- no service-unit
+            // counterpart is decoded on this path, so none are used.
+            chf::UsedUnits used;
             if (const auto reported = session_used.find(ccr->session_id);
                 reported != session_used.end()) {
-                used_volume = reported->second.octets;
-                used_time = reported->second.seconds;
+                used = reported->second;
                 session_used.erase(reported);
             }
             for (const auto& mscc : ccr->mscc) {
-                used_volume += static_cast<double>(mscc.used_total_octets.value_or(0));
-                used_time += static_cast<double>(mscc.used_time_s.value_or(0));
+                add_reported(used, mscc);
             }
-            // Gy reports octets only -- no service-unit counterpart is decoded on this path, so
-            // that dimension is passed as zero-used rather than invented.
-            const chf::SettlementInputs settlement{.reserved = reserved_total,
-                                                   .granted_volume = granted_volume,
-                                                   .granted_service_units = granted_service_units,
-                                                   .granted_time = granted_time,
-                                                   .used_volume = used_volume,
-                                                   .used_time = used_time};
-            const auto amount_to_debit = chf::settlement_amount(settlement);
+            const auto parts = chf::settlement_parts(grants, used); // ADR-0890
+            const auto amount_to_debit = chf::settlement_amount(parts);
             if (supi.has_value() && !supi->empty()) {
                 spdlog::info("chf: {} CCR-T finalize for {} -- reserved {}, debiting {} (used {} "
                              "of {} octets, {} of {} s)",
@@ -1744,10 +1737,10 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                              ref,
                              reserved_total,
                              amount_to_debit,
-                             used_volume,
-                             granted_volume,
-                             used_time,
-                             granted_time);
+                             used.volume,
+                             grants.total.granted_volume,
+                             used.time,
+                             grants.total.granted_time);
                 chf::finalize_subscriber_balance(balance_client,
                                                  *supi,
                                                  reserved_total,
@@ -1760,7 +1753,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                 rating_decision_store_.record(
                     chf::settlement_decision(ref,
                                              supi.value_or(""),
-                                             settlement,
+                                             parts,
                                              amount_to_debit,
                                              charging_data_store_.get_reserved_currency(ref)));
             }
@@ -1790,8 +1783,8 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                 }
                 cdr.rating_group = mscc.rating_group;
             }
-            if (used_volume > 0.0) {
-                cdr.used_total_volume = static_cast<std::uint64_t>(used_volume);
+            if (used.volume > 0) {
+                cdr.used_total_volume = static_cast<std::uint64_t>(used.volume);
             }
             chf::set_serving_network(cdr, attributes);
             if (amount_to_debit > 0.0) { // ADR-0849: the settled cost, as on Nchf

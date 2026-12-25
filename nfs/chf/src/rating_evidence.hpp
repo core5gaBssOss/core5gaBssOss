@@ -2,11 +2,13 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "rating_decision_store.hpp"
+#include "usage_settlement.hpp"
 
 // ADR-0867: everything the amount of a session was calculated from, kept with its rating decisions,
 // so that an old charge can be calculated again after the catalogue has changed. No I/O.
@@ -17,6 +19,7 @@ inline constexpr const char* kSettlementRule = "session-settlement";
 // The inputs of proportional_debit at the end of a session. `used_*` is what the consumer reported;
 // the pooling rates (ADR-0330) are 0 when the price has none.
 struct SettlementInputs {
+    std::optional<std::int64_t> rating_group; // none: the whole session
     double reserved = 0.0;
     double granted_volume = 0.0;
     double granted_service_units = 0.0;
@@ -28,12 +31,25 @@ struct SettlementInputs {
     double pool_octets_per_service_unit = 0.0;
 };
 
+// ADR-0890: what a session was granted (ChargingDataStore::get_grants); used_* are 0. `groups` is
+// `total` per rating group, but for a session from before ADR-0890, where some may be missing.
+struct SessionGrants {
+    SettlementInputs total;
+    std::vector<SettlementInputs> groups;
+};
+
+// Every rating group has its own price, so each is settled on its own grant and usage. A group that
+// was used without a grant costs nothing, except that a pooling group (ADR-0330) pays for it. One
+// part, the whole session, when the groups do not add up to it.
+std::vector<SettlementInputs> settlement_parts(const SessionGrants& grants, const UsedUnits& used);
+
 // What the session costs.
 double settlement_amount(const SettlementInputs& in);
+double settlement_amount(const std::vector<SettlementInputs>& parts);
 
 RatingDecisionRecord settlement_decision(const std::string& charging_data_ref,
                                          const std::string& supi,
-                                         const SettlementInputs& in,
+                                         const std::vector<SettlementInputs>& parts,
                                          double amount,
                                          const std::optional<std::string>& currency);
 

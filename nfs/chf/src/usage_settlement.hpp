@@ -14,6 +14,7 @@
 // summed); nothing here can detect which the peer sends, so the pairing is the operator's.
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,10 +37,13 @@ std::optional<UsageSettlementMode> parse_usage_settlement_mode(std::string_view 
 
 // Units as TS 32.291 reports them (Uint64 octets/units, Uint32 seconds), summed over every
 // usedUnitContainer of every rating group in one request.
-struct UsedUnits {
+struct Units {
     std::int64_t volume = 0;
     std::int64_t service_units = 0;
     std::int64_t time = 0;
+};
+struct UsedUnits : Units {
+    std::map<std::int64_t, Units> groups; // the same per rating group, each has its own price
 };
 
 UsedUnits sum_used_units(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request);
