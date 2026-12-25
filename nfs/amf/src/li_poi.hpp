@@ -128,9 +128,8 @@ public:
                                 const li_core::xiri::UserLocation& location);
 
     // TS 33.128 clause 6.2.2.2.3: AMFDeregistration for a target UE that has deregistered.
-    // UE-initiated only in this build (ADR-0393): this AMF implements no network-initiated
-    // deregistration procedure, so that trigger cannot fire and is not a gap in this call's own
-    // scope. `switch_off` is the decoded DEREGISTRATION REQUEST's own switch-off indicator
+    // `by_network`: the network deregistered it (ADR-0896); there is no switch-off then.
+    // `switch_off` is the decoded DEREGISTRATION REQUEST's own switch-off indicator
     // (TS 24.501 §9.11.3.20) -- the same bit that decides whether this AMF even sends a NAS
     // DEREGISTRATION ACCEPT (clause 6.2.2.2.3's two distinct UE-initiated trigger bullets: "sends
     // ... ACCEPT" for a normal deregistration, "receives ... REQUEST ... switch off" when it
@@ -140,7 +139,8 @@ public:
                                bool switch_off,
                                const std::optional<GutiParts>& guti,
                                const std::optional<li_core::xiri::UserLocation>& location,
-                               Access access = Access::ThreeGpp);
+                               Access access = Access::ThreeGpp,
+                               bool by_network = false);
 
     // TS 33.128 clause 6.2.2.2.7: AMFIdentifierDeassociation "when the IRI-POI ... detects an
     // identifier deassociation without a new association within the same UE context" -- ADR-0440

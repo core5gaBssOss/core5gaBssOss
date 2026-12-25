@@ -39,7 +39,8 @@
   (refused); application IDs, Ethernet and traffic data sets are not acted on. A request for a group reaches no session,
   because the SMF does not send the PCF the subscriber's groups. AsSessionWithQoS still uses the configured PCF.
 - An idle phone is not woken; its path changes when it comes back. When the filter of a request changes, the flow is replaced
-  and a few packets to the phone are lost: 4 to 12 of 6000 at 1000 a second, about 10 ms.
+  and a few packets to the phone are lost: 4 to 12 of 6000 at 1000 a second, about 10 ms. Update 2026-12-25: ADR-0891's
+  request for quota had made this 14 to 29 packets. The SMF now asks for it before it ends the old flow: 4 and 5 packets.
 - Traffic for two locations at the same time in one session: the second one leaves at the central UPF. An IPv6 session that
   got its classifier when it was set up keeps it, empty, after the last rule ended.
 - Another vendor's UPF without PDI optimisation (PDIU) gets only the local flows of the session's start.

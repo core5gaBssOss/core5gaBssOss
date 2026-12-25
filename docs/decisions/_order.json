@@ -745,6 +745,8 @@
   "ADR-0853-the-final-charging-record-names-the-rating-group-the-volume.md",
   "ADR-0854-n6-and-the-hss-on-the-operator-screens.md",
   "ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md",
+  "ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md",
+  "ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md",
   "ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md",
   "ADR-0859-the-smf-s-n4-address-port-and-pfcp-identity-are-settings.md",
   "ADR-0860-priority-order-for-the-gaps-found-in-the-comparison-with.md",
@@ -778,7 +780,13 @@
   "ADR-0888-a-second-instance-takes-over-and-nothing-is-charged-twice.md",
   "ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md",
   "ADR-0890-paid-voice-and-sms-between-phones-of-other-vendors-and-each.md",
-  "ADR-0891-no-data-beyond-the-granted-amount.md"
+  "ADR-0891-no-data-beyond-the-granted-amount.md",
+  "ADR-0892-the-cdr-table-keeps-one-record-for-each-service-and-takes.md",
+  "ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md",
+  "ADR-0894-the-amf-asks-the-5g-eir-about-a-phone-when-it-registers.md",
+  "ADR-0895-the-amf-tells-the-chf-about-registrations.md",
+  "ADR-0896-the-amf-registers-at-the-udm-and-the-network-can-deregister.md",
+  "ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md"
  ],
  "split_commit": "0530e4f"
 }

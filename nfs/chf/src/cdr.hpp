@@ -12,6 +12,7 @@
 #include <mysql.h>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -95,6 +96,9 @@ struct DorisOptions {
     int outage_buffer_rows = 200000;
     // ADR-0861: where rows are also kept on disk until Doris has them; empty = memory only.
     std::string journal_dir;
+    // ADR-0892: Doris backends (http://<host>:8040) that take the CDRs by Stream Load, in turn.
+    // Empty: by INSERT over the connection below, which is slower.
+    std::vector<std::string> load_urls;
     std::string host;
     std::uint16_t port = 0; // set from config (doris_port); a literal default here would be a
                             // hardcoded port waiting for a caller that forgets to set it
@@ -115,6 +119,7 @@ struct DorisOptions {
 
 class CdrEventProducer;
 class CdrJournal;
+class CdrLoader;
 
 class CdrWriter {
 public:
@@ -221,18 +226,23 @@ private:
     bool drop_lost_connection_locked();
     // ADR-0861: with the journal segment each row is also in (0 = none).
     struct Row {
-        std::string values;
+        std::string values; // cdr_row()
         std::uint64_t segment = 0;
+        explicit operator std::string_view() const { return values; }
     };
     // Partial: Doris said OK but loaded fewer rows than sent.
     enum class Insert { Stored, NoConnection, Refused, Partial };
     Insert insert_rows(const std::vector<Row>& rows);
-    // Each row by itself. False when the connection went away; the rows from `at` on are not done.
-    bool insert_one_by_one(const std::vector<Row>& rows, std::size_t& at, std::size_t& stored);
+    // By halves, down to the bad row. False when the connection went away; the rows from `at` on
+    // are not done.
+    bool insert_in_parts(const std::vector<Row>& rows, std::size_t& at, std::size_t& stored);
     static constexpr std::chrono::seconds kRetryInterval{1};
     static constexpr std::size_t kRowsPerInsert = 500; // at least this many held rows at once
+    static constexpr std::size_t kRowsPerLoad = 5000;  // the same with Stream Load
+    std::size_t rows_per_request_ = kRowsPerInsert;
+    std::unique_ptr<CdrLoader> loader_; // null without load_urls
     // Doris' frontend answers before its backends do after a restart, so a refused batch is tried
-    // again for this many retries (about 5 minutes) before its rows are tried one by one.
+    // again for this many retries (about 5 minutes) before its rows are tried in parts.
     static constexpr int kMaxRefusals = 300;
     // Guarded by mutex_.
     std::size_t max_held_rows_ = 1;
@@ -241,7 +251,7 @@ private:
     std::uint64_t dropped_ = 0;
     std::chrono::steady_clock::time_point next_try_{};
 
-    // ADR-0338: batching state. `pending_` holds fully-rendered VALUES tuples, not CdrRecords --
+    // ADR-0338: batching state. `pending_` holds fully-rendered rows, not CdrRecords --
     // rendering (including BER encoding) happens at write() time so a flush is a string join
     // rather than a second pass over the records, and so a record's escaping uses the connection
     // it was written against.

@@ -867,7 +867,8 @@ struct DownlinkMatch {
     // ADR-0881: the UPF has no F-TEID yet for what the SMF sends to the UE.
     bool needs_n4u = false;
     std::uint8_t qfi = 1;
-    bool session_qer_installed = false; // "qerInstalled", ADR-0328
+    bool session_qer_installed = false;  // "qerInstalled", ADR-0328
+    std::optional<std::uint32_t> urr_id; // the session URR, when this UPF has it
     // ADR-0745: Create PDR (downlink) per SDF flow, sent once with the first downlink FAR install
     // ("sdfDownlinkInstalled"); empty when the session has no SDF flows or they are installed.
     std::vector<std::uint8_t> sdf_ies;
@@ -909,8 +910,19 @@ pfcp_core::UeAddresses ue_addresses_from(const json& ctx) {
     return {smf::UeIpPool::parse(ctx.value("ueIpv4", std::string{})),
             smf::UeIpPool::parse_ipv6_prefix(ctx.value("ueIpv6Prefix", std::string{}))};
 }
+// The session URR exists when the default rating group has a grant
+// (perform_n4_session_establishment).
+std::optional<std::uint32_t> session_urr(const std::map<std::int64_t, std::uint64_t>& octets,
+                                         const smf::pcc::TimeGrants& time) {
+    const bool has_one =
+        octets.contains(kDefaultRatingGroup) || time.seconds.contains(kDefaultRatingGroup);
+    return has_one ? std::optional(kUrrId) : std::nullopt;
+}
 DownlinkMatch downlink_match_from(const json& ctx) {
     DownlinkMatch m;
+    if (!ctx.contains(kAnchorKey)) { // with an uplink classifier, the anchor UPF has it
+        m.urr_id = session_urr(granted_by_rg_from(ctx), time_grants_from(ctx));
+    }
     m.ue = ue_addresses_from(ctx);
     m.needs_n4u = ctx.contains(kSmfN4uTeidKey) && !ctx.contains(kUpfN4uTeidKey);
     m.session_qer_installed = ctx.value("qerInstalled", false);
@@ -1014,12 +1026,15 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
                                                 const pfcp_core::UeAddresses& ue,
                                                 std::uint8_t qfi,
                                                 bool session_qer_installed,
+                                                // The session URR counts this rule's packets
+                                                // too (TS 29.244 Table 7.5.2.2-1 URR ID).
+                                                std::optional<std::uint32_t> urr_id,
                                                 const std::vector<std::uint8_t>& sdf_ies = {},
                                                 // ADR-0881: asks the UPF for the F-TEID of the
                                                 // SMF's packets to the UE, and gets it.
                                                 std::optional<smf::ulcl::Tunnel>* n4u = nullptr) {
     auto mod_ies = smf::build_downlink_rule_ies(
-        gnb_teid, gnb_ipv4, ue, qfi, kQerId, /*create_qer=*/!session_qer_installed);
+        gnb_teid, gnb_ipv4, ue, qfi, kQerId, /*create_qer=*/!session_qer_installed, urr_id);
     mod_ies.insert(mod_ies.end(), sdf_ies.begin(), sdf_ies.end()); // ADR-0745
     if (n4u != nullptr) {
         smf::n4u::append_to_ue_rule(mod_ies);
@@ -1208,6 +1223,7 @@ std::optional<std::string> point_downlink_at(smf::PfcpPeer& pfcp_peer,
                                               match.ue,
                                               match.qfi,
                                               match.session_qer_installed,
+                                              match.urr_id,
                                               match.sdf_ies,
                                               match.needs_n4u ? &upf_n4u : nullptr)) {
             return error;
@@ -1399,6 +1415,7 @@ send_n4_session_establishment(smf::PfcpPeer& pfcp_peer,
                               const std::string& upf_ip,
                               std::uint8_t pdu_session_id,
                               const std::vector<std::uint8_t>& rules,
+                              const pfcp_core::UeAddresses& ue,
                               const std::function<void(std::uint64_t)>& before_send) {
     const boost::asio::ip::udp::endpoint upf_endpoint(boost::asio::ip::make_address(upf_ip),
                                                       g_upf_pfcp_port);
@@ -1415,6 +1432,11 @@ send_n4_session_establishment(smf::PfcpPeer& pfcp_peer,
                          static_cast<std::uint16_t>(pfcp_core::IeType::FSeid),
                          pfcp_core::encode_f_seid_ipv4(cp_f_seid));
     ies.insert(ies.end(), rules.begin(), rules.end());
+    if (!ue.empty()) { // Table 7.5.2.1-1
+        pfcp_core::encode_ie(ies,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::PdnType),
+                             pfcp_core::encode_pdn_type(ue));
+    }
 
     pfcp_core::Header req_header;
     // Sx Session Establishment Request always has S=1 with SEID=0 -- UP's own SEID for this
@@ -1557,12 +1579,20 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     // ADR-0881: the SMF's end of N4-u, for a session with IPv6.
     const std::optional<smf::ulcl::Tunnel>& smf_n4u = std::nullopt,
     // ADR-0890: the N3 tunnel is a Traffic Endpoint, for the uplink PDRs of flows that come later.
-    bool traffic_endpoint = false) {
+    bool traffic_endpoint = false,
+    // ADR-0893: from the gNB's N3 straight to N6 at this UPF. Open5GS's UPF forwards nothing
+    // without the interface types.
+    bool n3_to_n6 = false) {
 
     std::vector<std::uint8_t> pdi;
     pfcp_core::encode_ie(pdi,
                          static_cast<std::uint16_t>(pfcp_core::IeType::SourceInterface),
                          pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Access));
+    if (n3_to_n6) {
+        pfcp_core::encode_ie(pdi,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::InterfaceType3gpp),
+                             {pfcp_core::kInterfaceTypeN3For3gppAccess});
+    }
     // ADR-0745: with SDF flows, every uplink PDR asks for the same F-TEID by CHOOSE ID (TS 29.244
     // 8.2.3), so the voice PDR detects packets on the session's one N3 tunnel.
     if (traffic_endpoint) { // it has the F-TEID and the UE's address
@@ -1604,6 +1634,11 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     pfcp_core::encode_ie(forwarding_parameters,
                          static_cast<std::uint16_t>(pfcp_core::IeType::DestinationInterface),
                          pfcp_core::encode_destination_interface(pfcp_core::InterfaceValue::Core));
+    if (n3_to_n6) {
+        pfcp_core::encode_ie(forwarding_parameters,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::InterfaceType3gpp),
+                             {pfcp_core::kInterfaceTypeN6});
+    }
 
     std::vector<std::uint8_t> create_far;
     pfcp_core::encode_ie(create_far,
@@ -1704,7 +1739,8 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
                                        time_grants,
                                        session_gate_closed.has_value() ||
                                            mbr_from(ambr_uplink, ambr_downlink).has_value(),
-                                       traffic_endpoint);
+                                       traffic_endpoint,
+                                       n3_to_n6);
     if (traffic_endpoint) {
         pfcp_core::encode_ie(ies,
                              static_cast<std::uint16_t>(pfcp_core::IeType::CreateTrafficEndpoint),
@@ -1715,7 +1751,7 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
         smf::n4u::append_from_ue_rules(ies, *smf_n4u);
     }
 
-    return send_n4_session_establishment(pfcp_peer, upf_ip, pdu_session_id, ies, before_send);
+    return send_n4_session_establishment(pfcp_peer, upf_ip, pdu_session_id, ies, ue, before_send);
 }
 
 // Real Nchf_ConvergedCharging_Create (TS 32.291, N40, ADR-0044), SMF's side -- see this file's own
@@ -2344,6 +2380,7 @@ insert_uplink_classifier(smf::PfcpPeer& pfcp_peer,
                                                     classifier_upf.ipv4,
                                                     pdu_session_id,
                                                     smf::ulcl::establishment_rules(session),
+                                                    session.ue,
                                                     before_send);
     if (!classifier.has_value()) {
         return std::nullopt;
@@ -2365,6 +2402,7 @@ insert_uplink_classifier(smf::PfcpPeer& pfcp_peer,
                                      session.ue,
                                      session.qfi,
                                      anchor_qer_installed,
+                                     session_urr(session.granted_octets, session.time_grants),
                                      flow_ies);
     }
     if (error.has_value()) {
@@ -3775,13 +3813,14 @@ void charge_ended_flows(ReleaseDeps& d,
     }
 }
 
-// ADR-0837: takes the flows of `removed` PCC rules off the session: their rules off the UPF, their
-// last usage to the CHF, the flows out of `stored`. Returns every flow the UE and the AN still have
-// to be told about, the ones an earlier attempt left over included.
-std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
-                                                 const std::string& ref,
-                                                 json& stored,
-                                                 const std::set<std::string>& removed) {
+struct RemovedFlows {
+    std::vector<smf::pcc::SdfFlow> to_tell; // the UE and the AN; with what an earlier attempt left
+    std::vector<smf::pcc::SdfFlow> at_upf;
+    std::map<std::int64_t, std::uint64_t> granted;
+};
+
+// ADR-0837: takes the flows of `removed` PCC rules out of `stored`. end_sdf_flows() has to follow.
+RemovedFlows take_sdf_flows(json& stored, const std::set<std::string>& removed) {
     auto unsynced = stored_flows(stored, "unsyncedReleases");
     const auto take = [&](const char* key) {
         std::vector<smf::pcc::SdfFlow> gone;
@@ -3798,10 +3837,22 @@ std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
     // Taken back before the AN answered: nothing is on the UPF yet, and finish_pcc_modification no
     // longer finds it when the AN does answer.
     take("pendingSdfFlows");
-    const auto granted = granted_by_rg_from(stored);
-    const auto ended = take("sdfFlows");
+    auto granted = granted_by_rg_from(stored);
+    auto ended = take("sdfFlows");
+    return {
+        .to_tell = std::move(unsynced), .at_upf = std::move(ended), .granted = std::move(granted)};
+}
+
+// Their rules off the UPF, and their last usage to the CHF. `added` take their place: their rating
+// groups go on.
+void end_sdf_flows(ReleaseDeps& d,
+                   const std::string& ref,
+                   json& stored,
+                   const RemovedFlows& gone,
+                   const std::vector<smf::pcc::SdfFlow>& added) {
+    const auto& ended = gone.at_upf;
     if (ended.empty()) {
-        return unsynced;
+        return;
     }
     std::vector<FinalUsage> usages;
     bool removed_all = true;
@@ -3812,7 +3863,7 @@ std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
                 removed_all = send_n4_modification(d.pfcp_peer,
                                                    n4,
                                                    smf::modification::n4_removal_ies(
-                                                       flows, downlink_installed, granted),
+                                                       flows, downlink_installed, gone.granted),
                                                    "Session Modification (ended SDF QoS flows)",
                                                    &last) &&
                               removed_all;
@@ -3838,8 +3889,9 @@ std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
             d.blocked_flows.unblock(cp_seid, flow.urr_id);
         }
     }
-    charge_ended_flows(d, ref, stored, ended, stored_flows(stored, "sdfFlows"), usages);
-    return unsynced;
+    auto remaining = stored_flows(stored, "sdfFlows");
+    remaining.insert(remaining.end(), added.begin(), added.end());
+    charge_ended_flows(d, ref, stored, ended, remaining, usages);
 }
 
 // ADR-0879: the flows of the session for which `candidates` has other bit rates and nothing else
@@ -4096,6 +4148,7 @@ bool insert_classifier(ReleaseDeps& d,
                                       upf.ipv4,
                                       static_cast<std::uint8_t>(stored.value("pduSessionId", 0)),
                                       smf::ulcl::establishment_rules(session),
+                                      session.ue,
                                       [&](std::uint64_t cp_seid) {
                                           intercepted = cp_seid;
                                           li_begin(d, stored, cp_seid);
@@ -4121,6 +4174,7 @@ bool insert_classifier(ReleaseDeps& d,
                                      session.ue,
                                      session.qfi,
                                      /*session_qer_installed=*/true,
+                                     /*urr_id=*/std::nullopt, // the anchor UPF has it
                                      flow_ies,
                                      session.smf.has_value() ? &n4u : nullptr);
         if (!error.has_value() &&
@@ -4395,7 +4449,8 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
         (*stored)[kWaitingDecisionKey] = rules;
     }
     const auto new_rates = apply_new_rates(d, ref, *stored, candidates);
-    const auto released = release_sdf_flows(d, ref, *stored, removed);
+    const auto gone = take_sdf_flows(*stored, removed);
+    const auto& released = gone.to_tell;
     // In-flight flows count as installed: a repeated notification must not send them twice.
     auto known = stored_flows(*stored, "sdfFlows");
     const auto pending = stored_flows(*stored, "pendingSdfFlows");
@@ -4417,10 +4472,13 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
             smf::modification::plan_modification(known, released, {}, default_qfi, pdu_session_id);
     }
     if (!plan.has_value() || plan->n1_command.empty()) {
+        end_sdf_flows(d, ref, *stored, gone, {});
         d.sm_contexts.update(ref, *stored);
         return;
     }
+    // Before the flows that they replace end: the CHF's answer takes time, and no packet may wait.
     request_units(d, ref, *stored, plan->added);
+    end_sdf_flows(d, ref, *stored, gone, plan->added);
     // ADR-0883: the new path, before the gNB hears of it.
     bool inserted = false;
     std::optional<smf::ulcl::Tunnel> new_uplink;
@@ -4731,6 +4789,7 @@ int main() {
     // reference (see PfcpPeer's own two-phase-construction comment for why this can't be a
     // constructor parameter).
     smf::PfcpPeer pfcp_peer(boost::asio::ip::udp::endpoint(pfcp_bind_ip, pfcp_bind_port));
+    pfcp_peer.set_recovery_time_stamp(g_started_at);
     spdlog::info("smf: PFCP Node ID and CP F-SEID address {}", smf_node_address());
 
     // SMF's own client identity + token source for calling PCF -- separate http2::Client/
@@ -5210,6 +5269,16 @@ int main() {
                      sender.address().to_string(),
                      header.sequence_number);
 
+        // TS 29.244 7.2.2.4: an answer carries the SEID that its receiver chose, and 0 when the
+        // SMF has no such session.
+        const auto up_seid_of = [&](std::uint64_t cp_seid) -> std::uint64_t {
+            if (const auto info = cp_seid_sessions.get(cp_seid); info.has_value()) {
+                return info->up_seid;
+            }
+            const auto ref = dl_refs.get(cp_seid);
+            const auto ctx = ref.has_value() ? sm_contexts.get(*ref) : std::nullopt;
+            return ctx.has_value() ? ctx->value("upSeid", std::uint64_t{0}) : 0;
+        };
         // The UPF repeats a report until it has this answer, so a usage report is kept first.
         const auto acknowledge = [&] {
             std::vector<std::uint8_t> ack_ies;
@@ -5218,7 +5287,7 @@ int main() {
                                  pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
             pfcp_core::Header ack_header;
             ack_header.has_seid = true;
-            ack_header.seid = header.seid;
+            ack_header.seid = up_seid_of(header.seid);
             ack_header.message_type = pfcp_core::MessageType::SessionReportResponse;
             ack_header.sequence_number = header.sequence_number;
             auto ack_pdu =
@@ -6418,7 +6487,8 @@ int main() {
                     session_time_grant,
                     time_grants,
                     local_upf.has_value() ? std::nullopt : smf_n4u,
-                    at.traffic_endpoints);
+                    at.traffic_endpoints,
+                    !local_upf.has_value() && body->anType.value == "3GPP_ACCESS");
             };
             std::optional<N4EstablishmentResult> n4_result;
             std::optional<N4EstablishmentResult> classifier; // ADR-0878, n4_result is the anchor

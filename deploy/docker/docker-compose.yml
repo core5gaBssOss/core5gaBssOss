@@ -1632,6 +1632,7 @@ services:
         condition: service_healthy
     volumes:
       - ../../nfs/chf/schema.doris.sql:/schema.doris.sql:ro
+      - ../db/doris/migrate-cdr-key.sh:/migrate-cdr-key.sh:ro # ADR-0892: for a table made before it
       - ../../nfs/adrf/schema.doris.sql:/adrf-schema.doris.sql:ro
       - ../../nfs/chf/schema.features.doris.sql:/features-schema.doris.sql:ro
     entrypoint:
@@ -1643,7 +1644,7 @@ services:
       # "available backend num is 0" (ADR-0503). Wait (up to 5 min) for an alive backend first:
       # the Alive column itself -- the Status column's JSON has "isActive":true before the backend
       # is alive, so matching any `true` in the row passed too early (ADR-0505).
-      - "for i in $$(seq 1 100); do mariadb -h doris -P 9030 -u root --skip-ssl -e 'SHOW BACKENDS\\G' 2>/dev/null | grep -q 'Alive: true' && break; sleep 3; done && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_cdr' && mariadb -h doris -P 9030 -u root --skip-ssl chf_cdr < /schema.doris.sql && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS adrf_data' && mariadb -h doris -P 9030 -u root --skip-ssl adrf_data < /adrf-schema.doris.sql && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_features' && mariadb -h doris -P 9030 -u root --skip-ssl chf_features < /features-schema.doris.sql"
+      - "for i in $$(seq 1 100); do mariadb -h doris -P 9030 -u root --skip-ssl -e 'SHOW BACKENDS\\G' 2>/dev/null | grep -q 'Alive: true' && break; sleep 3; done && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_cdr' && mariadb -h doris -P 9030 -u root --skip-ssl chf_cdr < /schema.doris.sql && bash /migrate-cdr-key.sh /schema.doris.sql mariadb -h doris -P 9030 -u root --skip-ssl && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS adrf_data' && mariadb -h doris -P 9030 -u root --skip-ssl adrf_data < /adrf-schema.doris.sql && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_features' && mariadb -h doris -P 9030 -u root --skip-ssl chf_features < /features-schema.doris.sql"
 
   chf:
     build:

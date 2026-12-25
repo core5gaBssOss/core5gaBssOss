@@ -113,4 +113,21 @@ tl::expected<int, std::string> parse_n3_receive_buffer(const nlohmann::json& con
     }
 }
 
+tl::expected<std::array<std::uint8_t, 4>, std::string>
+parse_n3_bind_address(const nlohmann::json& config, std::array<std::uint8_t, 4> advertised) {
+    try {
+        const auto text = config.value("n3_bind_address", std::string());
+        if (text.empty()) {
+            return advertised;
+        }
+        std::array<std::uint8_t, 4> out{};
+        if (inet_pton(AF_INET, text.c_str(), out.data()) != 1) {
+            return tl::unexpected("n3_bind_address must be an IPv4 address or empty, not " + text);
+        }
+        return out;
+    } catch (const nlohmann::json::exception& e) {
+        return tl::unexpected(std::string("n3_bind_address: ") + e.what());
+    }
+}
+
 } // namespace upf

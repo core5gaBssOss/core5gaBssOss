@@ -257,9 +257,12 @@ int main() {
     scscf::Registrar registrar(registrar_config, hss);
     std::latch endpoint_ready(1);
     std::unique_ptr<ims_sip::Endpoint> endpoint;
+    // Handlers use this pointer: endpoint.reset() clears the unique_ptr before the endpoint's own
+    // destructor has joined the thread they run on.
+    ims_sip::Endpoint* sip = nullptr;
     scscf::RegEvents events(event_config, registrar, [&](std::unique_ptr<resip::SipMessage> m) {
         endpoint_ready.wait();
-        endpoint->send(std::move(m));
+        sip->send(std::move(m));
     });
     const scscf::CallsConfig calls_config{
         .server_name = registrar_config.server_name,
@@ -273,7 +276,7 @@ int main() {
             nf_config::require<std::int64_t>(config, "as_answer_timeout_ms"))};
     EndpointSender sender([&]() -> ims_sip::Endpoint& {
         endpoint_ready.wait();
-        return *endpoint;
+        return *sip;
     });
     scscf::Calls calls(calls_config, registrar, sender, [&](const std::string& method, int code) {
         call_requests->Add(1, {{"method", method}, {"code", std::to_string(code)}});
@@ -327,7 +330,7 @@ int main() {
     const auto reply = [&](const resip::SipMessage& request, int code) {
         std::unique_ptr<resip::SipMessage> response(resip::Helper::makeResponse(request, code));
         response->remove(resip::h_Contacts);
-        endpoint->send(std::move(response));
+        sip->send(std::move(response));
     };
     const auto on_message = [&](std::unique_ptr<resip::SipMessage> message) {
         endpoint_ready.wait();
@@ -365,7 +368,7 @@ int main() {
                 registers->Add(
                     1,
                     {{"code", std::to_string(response->header(resip::h_StatusLine).statusCode())}});
-                endpoint->send(std::move(response));
+                sip->send(std::move(response));
             } catch (const std::exception& error) {
                 // reSIProcate parses a header when it is first read and throws if it is malformed.
                 spdlog::warn("scscf: SIP request not understood: {}", error.what());
@@ -382,6 +385,7 @@ int main() {
                 config, "sip_bind_address", "SCSCF_SIP_BIND_ADDRESS"),
             .port = nf_config::require<std::uint16_t>(config, "sip_port", "SCSCF_SIP_PORT")},
         on_message);
+    sip = endpoint.get();
     endpoint_ready.count_down();
 
     std::jthread expiry([&](const std::stop_token& stop) {

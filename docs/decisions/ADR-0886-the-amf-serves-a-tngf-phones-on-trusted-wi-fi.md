@@ -1,7 +1,6 @@
 ## ADR-0886: The AMF serves a TNGF: phones on trusted Wi-Fi
 
-**Date:** 2026-12-24. **Status:** Accepted. Part of gap NWA-02 of ADR-0860, which stays open until a phone has registered over
-simulated Wi-Fi (see "Not done").
+**Date:** 2026-12-24. **Status:** Accepted. Part of gap NWA-02 of ADR-0860, closed on 2026-12-25 (see "Verified").
 
 **Context.** With ADR-0884 the AMF takes an N3IWF, for Wi-Fi that the operator does not trust. On its own or a partner's Wi-Fi
 the phone comes through a TNGF (TS 23.501 4.2.8.2): the 5G keys also protect the Wi-Fi link. To the AMF the two are alike.
@@ -21,10 +20,11 @@ the phone comes through a TNGF (TS 23.501 4.2.8.2): the 5G keys also protect the
 
 **Not done (disclosed).**
 
-- `scripts/test/tngf-in-containers.sh` (free5GC's phone, `hostapd`, the kernel's simulated radio) is written and was **not
-  run**: it needs the module `mac80211_hwsim`, which only the administrator of the machine can load.
 - TWIF (Wi-Fi devices without NAS) and W-AGF (fixed lines) are not served.
 - One access at a time, as in ADR-0884.
 
 **Verified.** `tests/conformance/test_li_amf_location.cpp`: location out of a UserLocationInformationTNGF, with and without a
-BSSID. The conformance tests pass. The NG Setup and the RAT type of a TNGF have no test before the one above has run.
+BSSID. The conformance tests pass. `scripts/test/tngf-in-containers.sh` ran on 2026-12-25 with our
+TNGF (ADR-0887): NG Setup, registration, sessions and charging. **With free5GC's TNGF (`GATEWAY=free5gc`) it did not
+get through**: that gateway found no AMF for the network identities that its own phone sends ("No avalible AMF for this
+UE"), before it sent us anything. This was not looked into further.

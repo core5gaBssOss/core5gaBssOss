@@ -173,6 +173,7 @@
 
 #include "TS26510_CommonData_grp.hpp"
 #include "expiry.hpp"
+#include "exposure_charging.hpp"
 #include "monitoring_mapping.hpp"
 #include "qos_mapping.hpp"
 // TS29122_AsSessionWithQoS.hpp (ADR-0315) merged into TS26510_CommonData_grp.hpp once TS29565
@@ -913,6 +914,74 @@ int main() {
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     sbi_core::http2::Client af_client(std::move(af_client_tls));
+
+    // ADR-0897: TS 32.254 5.4, N44.
+    const auto exposure_charging =
+        nef::parse_exposure_charging(config.value("exposure_charging", json::object()));
+    if (!exposure_charging.has_value()) {
+        nf_config::fatal("nef: exposure_charging: " + exposure_charging.error());
+    }
+    // Whom an AF identifier belongs to.
+    const auto application_functions =
+        nef::parse_application_functions(config.value("application_functions", json::object()));
+    if (!application_functions.has_value()) {
+        nf_config::fatal("nef: application_functions: " + application_functions.error());
+    }
+    if (exposure_charging->enabled && application_functions->empty()) {
+        spdlog::warn("nef: application_functions is empty: any caller can name any AF, and that AF "
+                     "pays for the call");
+    }
+    std::unique_ptr<nef::ExposureCharging> charging;
+    if (exposure_charging->enabled) {
+        charging =
+            std::make_unique<nef::ExposureCharging>(*exposure_charging,
+                                                    nef_instance_id,
+                                                    nrf_base,
+                                                    sbi_core::http2::TlsConfig{
+                                                        .cert_path = CERTS_DIR "/nef/cert.pem",
+                                                        .key_path = CERTS_DIR "/nef/key.pem",
+                                                        .ca_path = CERTS_DIR "/ca/ca.crt",
+                                                    });
+    }
+    // Sends `body` to the AF, charged when that is switched on.
+    const auto notify_af = [&af_client, &charging](const std::string& af_id,
+                                                   std::string_view api_root,
+                                                   const std::string& destination,
+                                                   const std::string& body,
+                                                   const std::string& what) {
+        const auto deliver = [&] {
+            sbi_core::http2::ClientRequest out;
+            out.method = "POST";
+            out.url = destination;
+            out.headers.emplace("content-type", "application/json");
+            out.body = body;
+            const auto resp = af_client.send(out);
+            const int status = resp.has_value() ? resp->status : 0;
+            if (status < 200 || status >= 300) {
+                spdlog::warn("nef: delivering a {} to AF {} at {} failed (status={})",
+                             what,
+                             af_id,
+                             destination,
+                             status);
+            } else {
+                spdlog::info("nef: {} delivered to AF {}", what, af_id);
+            }
+            return status;
+        };
+        if (!charging) {
+            deliver();
+            return;
+        }
+        nef::ApiEvent event;
+        event.af_id = af_id;
+        event.api = api_root.substr(1, api_root.find('/', 1) - 1);
+        event.direction = "NOTIFICATION";
+        event.operation = "POST";
+        event.resource = what;
+        if (!charging->on_notification(event, deliver)) {
+            spdlog::warn("nef: {} for AF {} not delivered: not granted by the CHF", what, af_id);
+        }
+    };
     // ADR-0798: towards the USS (Naf_Authentication) and back to the consumer's
     // authNotificationURI. Its own client with the USS response timeout. The USS is not an NF of
     // this PKI's NRF: no access token is sent (the YAML allows none, `security: - {}`; TS 33.256
@@ -7499,7 +7568,7 @@ int main() {
     // the event mapping). The NEF does not delete the PCF's app-session on a termination request
     // (TS 29.514 4.2.5.3: the consumer "may"); the AF's subscription stays until the AF deletes it.
     const auto deliver_qos_reports =
-        [&af_qos_subs, &af_client, self_base_url](
+        [&af_qos_subs, &notify_af, self_base_url](
             const std::string& af_id,
             const std::string& sub_id,
             const std::vector<sbi_gen::UserPlaneEventReport>& reports) {
@@ -7530,20 +7599,11 @@ int main() {
                                        "/" + af_id + "/subscriptions/" + sub_id;
             notification.eventReports = reports;
 
-            sbi_core::http2::ClientRequest out;
-            out.method = "POST";
-            out.url = destination;
-            out.headers.emplace("content-type", "application/json");
-            out.body = json(notification).dump();
-            if (auto resp = af_client.send(out); !resp.has_value() || resp->status >= 300) {
-                spdlog::warn("nef: delivering a QoS event to AF {} at {} failed (status={})",
-                             af_id,
-                             destination,
-                             resp.has_value() ? resp->status : 0);
-            } else {
-                spdlog::info(
-                    "nef: QoS event delivered to AF {} for subscription {}", af_id, sub_id);
-            }
+            notify_af(af_id,
+                      kAfAsSessionWithQosApiRoot,
+                      destination,
+                      json(notification).dump(),
+                      "QoS event");
             return accepted;
         };
     server.add_route(
@@ -7595,7 +7655,7 @@ int main() {
     server.add_route(
         "POST",
         "/nnef-callback/v1/monitoring-notify/{afId}/{subscriptionId}",
-        [&af_monitoring_subs, &af_client, self_base_url](const sbi_core::http2::Request& req) {
+        [&af_monitoring_subs, &notify_af, self_base_url](const sbi_core::http2::Request& req) {
             // Deliberately NOT bearer-checked: the caller here is UDM over mTLS, and this URI is
             // one NEF generated and handed out itself. Requiring an OAuth2 token would mean UDM's
             // event-exposure path needing an NEF-scoped token it has no reason to hold.
@@ -7643,23 +7703,11 @@ int main() {
                 return accepted;
             }
             notification.monitoringEventReports = plan.reports;
-            const json payload = notification;
-
-            sbi_core::http2::ClientRequest out;
-            out.method = "POST";
-            out.url = destination;
-            out.headers.emplace("content-type", "application/json");
-            out.body = payload.dump();
-            if (auto resp = af_client.send(out); !resp.has_value() || resp->status >= 300) {
-                spdlog::warn("nef: delivering a monitoring report to AF {} at {} failed "
-                             "(status={})",
-                             af_id,
-                             destination,
-                             resp.has_value() ? resp->status : 0);
-            } else {
-                spdlog::info(
-                    "nef: monitoring report delivered to AF {} for subscription {}", af_id, sub_id);
-            }
+            notify_af(af_id,
+                      kAfMonitoringEventApiRoot,
+                      destination,
+                      json(notification).dump(),
+                      "monitoring report");
             return accepted;
         },
         // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
@@ -8935,6 +8983,20 @@ int main() {
                     "nef: expiry sweep removed {} resource(s), trimmed {}", removed, rewritten);
             }
         }
+    });
+    server.set_interceptor([&charging,
+                            &application_functions](const sbi_core::http2::Request& req,
+                                                    const std::string& route,
+                                                    const sbi_core::http2::Handler& handler) {
+        if (!nef::may_act_as(*application_functions, req, route)) {
+            spdlog::warn("nef: {} may not use the AF identifier in {}", req.token_sub, req.path);
+            return sbi_core::http2::problem_response(
+                403,
+                "Forbidden",
+                "the AF identifier in the path is not one of the caller's",
+                "REQUEST_NOT_AUTHORIZED"); // TS 29.522
+        }
+        return charging ? charging->on_request(req, route, handler) : handler(req);
     });
     server.start();
     spdlog::info("nef: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

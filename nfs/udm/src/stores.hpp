@@ -86,14 +86,28 @@ private:
 // collection).
 class AmfRegistrationStore {
 public:
+    enum class Change { Done, NotRegistered, OtherAmf };
+
     explicit AmfRegistrationStore(sbi_core::StoreLimits limits) : quota_(limits) {}
-    // false: a new ue_id and the store is full; nothing stored.
-    bool put(const std::string& ue_id, nlohmann::json registration, const std::string& consumer);
+    // Replaces the registration. false: a new ue_id and the store is full; nothing stored. `before`
+    // becomes the one that was replaced. A registration without a PEI keeps the known one, and what
+    // tells only of this request is not stored (TS 29.503 table 6.2.6.2.2-1).
+    bool put(const std::string& ue_id,
+             nlohmann::json registration,
+             const std::string& consumer,
+             std::optional<nlohmann::json>* before = nullptr);
     std::optional<nlohmann::json> get(const std::string& ue_id);
-    // Applies an RFC 7396 JSON Merge Patch (already parsed) via nlohmann::json's built-in
-    // .merge_patch(). Returns nullopt if ue_id doesn't exist.
+    // The registration when its AMF still serves the UE: not when it has purged it.
+    std::optional<nlohmann::json> serving(const std::string& ue_id);
+    // An RFC 7396 JSON Merge Patch; nullopt if ue_id doesn't exist.
     std::optional<nlohmann::json> merge_patch(const std::string& ue_id,
                                               const nlohmann::json& patch);
+    // ADR-0896: the same from an AMF, which must be the registered one: its GUAMI is in the patch
+    // (TS 29.503 5.3.2.4.2 step 2a).
+    Change patch_by_amf(const std::string& ue_id, const nlohmann::json& patch);
+    // ADR-0896: sets the purge flag. Returns the registration as it was; none if there was none or
+    // it had the flag.
+    std::optional<nlohmann::json> purge(const std::string& ue_id);
     bool remove(const std::string& ue_id);
 
 private:
@@ -102,25 +116,8 @@ private:
     sbi_core::StoreQuota quota_;
 };
 
-// Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #169, ADR-0216). Backs Nudm_UECM's AMF
-// non-3GPP-access registration group (Non3GppRegistration, GetNon3GppRegistration,
-// UpdateNon3GppRegistration). Keyed by ueId (Supi), same real shape as `AmfRegistrationStore`
-// above -- genuinely distinct real resource (own real `AmfNon3GppAccessRegistration` schema,
-// TS29503_Nudm_UECM.yaml's own `/{ueId}/registrations/amf-non-3gpp-access`).
-class AmfNon3GppRegistrationStore {
-public:
-    explicit AmfNon3GppRegistrationStore(sbi_core::StoreLimits limits) : quota_(limits) {}
-    // false: a new ue_id and the store is full; nothing stored.
-    bool put(const std::string& ue_id, nlohmann::json registration, const std::string& consumer);
-    std::optional<nlohmann::json> get(const std::string& ue_id);
-    std::optional<nlohmann::json> merge_patch(const std::string& ue_id,
-                                              const nlohmann::json& patch);
-
-private:
-    std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> registrations_;
-    sbi_core::StoreQuota quota_;
-};
+// Nudm_UECM's AMF non-3GPP-access registration group (ADR-0216) has the same shape and rules.
+using AmfNon3GppRegistrationStore = AmfRegistrationStore;
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #169, ADR-0215). Backs
 // `UpdateRoamingInformation`

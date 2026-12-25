@@ -100,6 +100,21 @@ public:
         std::lock_guard lock(mutex_);
         return report_responses_;
     }
+    // The SEID in the header of the last Session Report Response.
+    std::uint64_t last_report_response_seid() {
+        std::lock_guard lock(mutex_);
+        return last_report_seid_;
+    }
+    // The Recovery Time Stamps of the SMF's Association Setup Request and of its answer to this
+    // UPF's Heartbeat Request.
+    std::optional<std::time_t> association_recovery() {
+        std::lock_guard lock(mutex_);
+        return association_recovery_;
+    }
+    std::optional<std::time_t> heartbeat_recovery() {
+        std::lock_guard lock(mutex_);
+        return heartbeat_recovery_;
+    }
     std::optional<pfcp_core::Cause> last_report_response_cause() {
         std::lock_guard lock(mutex_);
         return last_report_cause_;
@@ -189,6 +204,12 @@ private:
         return id != nullptr && id->value == pfcp_core::encode_pdr_id(kForwardingPdr);
     }
 
+    static std::optional<std::time_t> recovery_in(const std::vector<pfcp_core::Ie>& ies) {
+        const auto* ie = pfcp_core::find_ie(
+            ies, static_cast<std::uint16_t>(pfcp_core::IeType::RecoveryTimeStamp));
+        return ie != nullptr ? pfcp_core::decode_recovery_time_stamp(ie->value) : std::nullopt;
+    }
+
     void loop() {
         std::vector<std::uint8_t> buffer(65535);
         while (!stop_) {
@@ -229,7 +250,17 @@ private:
                             std::lock_guard lock(mutex_);
                             association_node_id_ = pfcp_core::decode_node_id_ipv4(node->value);
                         }
+                        std::lock_guard lock(mutex_);
+                        association_recovery_ = recovery_in(*ies_in);
                     }
+                    // A UPF may send its own Heartbeat Request at any time, here with the number
+                    // of the SMF's request, as Open5GS's does.
+                    std::vector<std::uint8_t> heartbeat;
+                    pfcp_core::encode_ie(
+                        heartbeat,
+                        static_cast<std::uint16_t>(pfcp_core::IeType::RecoveryTimeStamp),
+                        pfcp_core::encode_recovery_time_stamp(started_at_));
+                    reply(sender, *header, pfcp_core::MessageType::HeartbeatRequest, heartbeat, 0);
                     auto ies = accepted;
                     pfcp_core::encode_ie(ies,
                                          static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
@@ -333,6 +364,13 @@ private:
                           cp_seid);
                     break;
                 }
+                case pfcp_core::MessageType::HeartbeatResponse: {
+                    if (const auto ies_in = pfcp_core::decode_ies(ie_bytes); ies_in.has_value()) {
+                        std::lock_guard lock(mutex_);
+                        heartbeat_recovery_ = recovery_in(*ies_in);
+                    }
+                    break;
+                }
                 case pfcp_core::MessageType::SessionReportResponse: {
                     const auto ies_in = pfcp_core::decode_ies(ie_bytes);
                     const auto* cause_ie =
@@ -342,6 +380,7 @@ private:
                             : nullptr;
                     std::lock_guard lock(mutex_);
                     ++report_responses_;
+                    last_report_seid_ = header->seid;
                     last_report_cause_ = cause_ie != nullptr
                                              ? pfcp_core::decode_cause(cause_ie->value)
                                              : std::nullopt;
@@ -370,6 +409,9 @@ private:
     std::size_t establishments_ = 0;
     std::vector<std::vector<std::uint8_t>> modifications_;
     std::size_t report_responses_ = 0;
+    std::uint64_t last_report_seid_ = 0;
+    std::optional<std::time_t> association_recovery_;
+    std::optional<std::time_t> heartbeat_recovery_;
     std::optional<pfcp_core::Cause> last_report_cause_;
 };
 

@@ -56,7 +56,7 @@ DATA_SURFACES = {
     "provisioning": "OAM customerOrder API (ADR-0382)",
     "udr": "Nudr_DataRepository (R19 YAML) + OAM provisioning API (ADR-0382)",
     "nrf": "Nnrf_NFManagement registrations (runtime, by NFs)",
-    "eir": "none found -- review (equipment lists)",
+    "eir": "config `equipment_lists` (ADR-0894)",
     "nssf": "none found -- review (slice configuration)",
 }
 

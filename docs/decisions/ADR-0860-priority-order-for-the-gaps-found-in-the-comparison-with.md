@@ -11,12 +11,12 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 
 | Order | ID | Pri | Gap to close | Now | Closed when |
 |---|---|---|---|---|---|
-| 1 | NET-02 | P0 | Routable PFCP identity of the SMF | built, ADR-0859 | another vendor's PFCP peer works across hosts |
+| 1 | NET-02 | P0 | Routable PFCP identity of the SMF | built, ADR-0859; works with Open5GS's UPF on one host, ADR-0893; the run across hosts is open | another vendor's PFCP peer works across hosts |
 | 2 | BSS-03 | P0 | Charging records survive a CHF crash while Doris is down | closed 2026-12-25, ADR-0861, ADR-0889 | Doris and CHF stopped and restarted: nothing missing or double |
 | 3 | BSS-04 | P0 | SMS charging outcomes survive failures | closed 2026-12-25, ADR-0862 | a lost answer leaves no money held; duplicates are charged once |
 | 4 | BSS-02 | P0 | Bill what was used, with its currency | CLOSED 2026-12-23: ADR-0849, ADR-0853, ADR-0867 | reserve 5, use 1: ledger, CDR and invoice agree, also after a repeated release |
 | 5 | BSS-01 | P0 | Rate each customer from their own products | CLOSED 2026-12-23: ADR-0850 (off by default), ADR-0867 | two customers, same DNN, own prices; an old charge can be rated again as it was |
-| 6 | NET-01 | P0 | IPv4 both ways to a real network | works both ways on one host, octets equal (ADR-0866); the run on two hosts is open | ICMP, TCP and UDP both ways on two hosts, octets equal the usage reports |
+| 6 | NET-01 | P0 | IPv4 both ways to a real network | works both ways on one host, octets equal (ADR-0866); scripts for two hosts ready (ADR-0893), the run is open | ICMP, TCP and UDP both ways on two hosts, octets equal the usage reports |
 | 7 | NET-03 | P0 | The UPF buffers and starts paging | CLOSED 2026-12-23: ADR-0863 (UPF), ADR-0865 (AMF paging), run with a simulated phone | the first downlink packet wakes an idle phone and arrives once |
 | 8 | OPS-01 | P0 | A clean installation anyone can repeat | BUILT 2026-12-24: ADR-0874; installed on a second machine from the guide, by a script; a person with upgrade and rollback is missing | a fresh machine carries traffic; a second person repeats it; upgrade and rollback |
 | 9 | OPS-02 | P0 | Recovery of one site | CLOSED 2026-12-23: ADR-0873 | restarts under traffic within agreed limits |
@@ -32,7 +32,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 19 | SBI-01 | P1 | NRF notifications follow the subscription | CLOSED 2026-12-23: ADR-0868 | each subscriber gets only its events |
 | 20 | SBI-02 | P1 | SCP, BSF and NEF with real callers | CLOSED 2026-12-24: ADR-0883 | a real BSF lookup, and a path changed by the NEF |
 | 21 | NWA-01 | P1 | N3IWF (untrusted access) | CLOSED 2026-12-24: ADR-0884 | another vendor's phone registers and has traffic |
-| 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | built 2026-12-24: ADR-0886, ADR-0887; the run over simulated Wi-Fi is open | the same through a trusted gateway |
+| 22 | NWA-02 | P2 | TNGF (trusted Wi-Fi) | **closed** 2026-12-25: ADR-0886, ADR-0887; phone over simulated Wi-Fi, two access points, exact bill | the same through a trusted gateway |
 | 23 | OPS-03 | P2 | Failover between replicas | CLOSED 2026-12-24: ADR-0888, for the CHF | an instance killed under load, nothing charged twice |
 | 24 | PERF-01 | P2 | A benchmark against free5GC v4.3.0 | registrations measured (ADR-0889); sessions and data at free5GC are missing | same load and machine, raw results published |
 | 25 | ADV-01 | P2 | NWDAF with real inputs | CLOSED 2026-12-24: ADR-0885 | real data changes a real decision |

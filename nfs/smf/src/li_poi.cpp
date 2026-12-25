@@ -112,6 +112,10 @@ struct SmfLiPoi::Impl {
             trigger = std::make_unique<li_poi::X1Trigger>(cc_config->trigger, cc_config->tls);
         }
     }
+    // The hooks run on the runtime's threads and use members that are destroyed before it.
+    ~Impl() { runtime.stop(); }
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
 
     li_poi::Hooks make_hooks() {
         li_poi::Hooks h;

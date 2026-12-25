@@ -156,7 +156,9 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               const TimeGrants& time_grants = {},
                               bool session_qer = true,
                               // ADR-0883: the uplink PDRs name kN3EndpointId.
-                              bool traffic_endpoint = false);
+                              bool traffic_endpoint = false,
+                              // ADR-0893: they say that their interface is N3 (3GPP access).
+                              bool say_n3 = false);
 
 // The Create Traffic Endpoint IE's value for kN3EndpointId (Table 7.5.2.7-1): an F-TEID that the
 // UPF chooses, and the UE's address when the session has one.

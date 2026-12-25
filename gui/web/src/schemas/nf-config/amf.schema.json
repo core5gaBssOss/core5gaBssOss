@@ -157,6 +157,134 @@
       "x-env-override": "AMF_SMSF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "eir_base_url": {
+      "type": "string",
+      "x-env-override": "AMF_EIR_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
+    "equipment_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Ask the 5G-EIR about each phone when it registers (N17)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Check the phone's IMEISV"
+        },
+        "unknown_equipment": {
+          "type": "string",
+          "title": "A phone that is on no list, or gives no IMEISV",
+          "enum": [
+            "allow",
+            "reject"
+          ]
+        },
+        "no_answer": {
+          "type": "string",
+          "title": "When the 5G-EIR gives no answer",
+          "enum": [
+            "allow",
+            "reject"
+          ]
+        }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "udm_registration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Register at the UDM as the AMF of each phone (N8)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Tell the UDM, and end a registration when the UDM says so"
+        },
+        "no_answer": {
+          "type": "string",
+          "title": "When the UDM gives no answer",
+          "enum": [
+            "allow",
+            "reject"
+          ]
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "title": "Longest wait for the UDM (ms)",
+          "minimum": 1
+        },
+        "t3522_ms": {
+          "type": "integer",
+          "title": "T3522: wait for the phone's answer to a deregistration (ms), five times",
+          "minimum": 1
+        }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "registration_charging": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Charge registrations at the CHF (N41, N42)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Report registrations and deregistrations to the CHF"
+        },
+        "chf_base_url": {
+          "type": "string",
+          "title": "CHF of this network (N41; N42 for the phones of other networks)",
+          "pattern": "^https?://"
+        },
+        "home_chf_base_urls": {
+          "type": "object",
+          "title": "CHFs of partner networks, told of their own phones: <mcc>-<mnc> and URL",
+          "propertyNames": {
+            "pattern": "^[0-9]{3}-[0-9]{2,3}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^https?://"
+          }
+        },
+        "charge": {
+          "type": "array",
+          "title": "What is reported",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "INITIAL",
+              "MOBILITY",
+              "PERIODIC",
+              "DEREGISTRATION"
+            ]
+          }
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Wait for the CHF's answer, ms"
+        },
+        "retry_interval_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "First repetition after, ms (then doubled, at most 60 s)"
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Requests at the same time"
+        },
+        "max_queued": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Events kept while the CHF is away"
+        }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "redis_url": {
       "type": "string",
       "x-env-override": "AMF_REDIS_URL",
@@ -334,6 +462,7 @@
     "amf_region_id",
     "amf_set_id",
     "ausf_base_url",
+    "eir_base_url",
     "metrics_bind_address",
     "ngap_bind_address",
     "ngap_bind_port",

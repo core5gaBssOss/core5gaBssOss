@@ -43,6 +43,9 @@ public:
     void put(const std::string& ue_context_id, nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& ue_context_id);
     bool remove(const std::string& ue_context_id);
+    // Removes and returns it, but only when `wanted` says so of it (ADR-0896).
+    std::optional<nlohmann::json> take(const std::string& ue_context_id,
+                                       const std::function<bool(const nlohmann::json&)>& wanted);
     // Changes one in a single step (ADR-0877), so that two changes at a time are both kept. An
     // unknown one is made when `create`, else false is returned.
     bool change(const std::string& ue_context_id,

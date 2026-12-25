@@ -1,3 +1,4 @@
+find_package(CURL REQUIRED)
 find_package(RdKafka CONFIG REQUIRED) # ADR-0355
 find_package(redis++ CONFIG REQUIRED) # ADR-0369: the MTLF test clears NWDAF ML state in Valkey
 find_package(libpqxx CONFIG REQUIRED)
@@ -167,6 +168,7 @@ add_executable(integration_tests
     # translation units are compiled in rather than the behaviour being re-implemented in a
     # fake. CHF is an executable, so there is no library target to link instead.
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_loader.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/proportional_debit.cpp
@@ -233,6 +235,8 @@ set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
 set_source_files_properties(test_smf_handover.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
+    COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
+set_source_files_properties(test_amf_deregistration.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
@@ -575,6 +579,19 @@ target_compile_definitions(sms_charging_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sms_charging_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0897: charging of API calls on N44 through the real nrf, nef and chf, with a scripted balance.
+add_executable(nef_charging_integration_tests test_nef_charging.cpp)
+target_link_libraries(nef_charging_integration_tests PRIVATE
+    sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(nef_charging_integration_tests nrf nef chf)
+target_compile_definitions(nef_charging_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nef_charging_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0880: repeated charging requests, with a real Valkey.
 add_executable(chf_repeated_requests_tests test_chf_repeated_requests.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/repeated_requests.cpp)
@@ -671,6 +688,25 @@ target_compile_definitions(li_nwdaf_e2e_integration_tests PRIVATE
     NWDAF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nwdaf.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(li_nwdaf_e2e_integration_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0894: the AMF asks the 5G-EIR about the phone during the initial registration (N17).
+add_executable(amf_equipment_check_tests
+    test_amf_equipment_check.cpp ngap_test_gnb.cpp ue_nas_driver.cpp)
+target_link_libraries(amf_equipment_check_tests PRIVATE
+    sbi_core ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(amf_equipment_check_tests nrf udr udm ausf pcf eir amf)
+target_compile_definitions(amf_equipment_check_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    EIR_PATH="$<TARGET_FILE:eir>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(amf_equipment_check_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0486 increment 3a: Registration with SMS over NAS (TS 23.502 4.13.3.1) through the real AMF
 # over NGAP/NAS, with a real SMSF answering Nsmsf_SMService_Activate.
@@ -974,12 +1010,13 @@ gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
 # integration_tests.
 add_executable(cdr_doris_outage_tests test_cdr_doris_outage.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_loader.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_asn1.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp)
 target_include_directories(cdr_doris_outage_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(cdr_doris_outage_tests PRIVATE
-    tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ GTest::gtest GTest::gtest_main)
+    tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ CURL::libcurl GTest::gtest GTest::gtest_main)
 gtest_discover_tests(cdr_doris_outage_tests PROPERTIES TIMEOUT 120)
 # ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
 add_executable(smf_no_grant_tests test_smf_no_grant.cpp)
@@ -1140,3 +1177,34 @@ target_link_libraries(uplink_classifier_tests PRIVATE
     sbi_generated pfcp_core spdlog::spdlog nlohmann_json::nlohmann_json GTest::gtest
     GTest::gtest_main)
 gtest_discover_tests(uplink_classifier_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0856: the VoNR, VoLTE, 2G and 3G traffic generator, against the real nrf and chf.
+add_executable(service_traffic_tests test_service_traffic.cpp)
+target_link_libraries(service_traffic_tests PRIVATE service_traffic provisioning_store libpqxx::pqxx sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(service_traffic_tests nrf chf udr udm smsf smsc)
+target_compile_definitions(service_traffic_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    SMSF_PATH="$<TARGET_FILE:smsf>"
+    SMSC_PATH="$<TARGET_FILE:smsc>"
+    SMSF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsf.json"
+    TRAFFIC_CONFIG="${CMAKE_SOURCE_DIR}/scripts/e2e-voice/service-traffic.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(service_traffic_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0857: the bundles and customers of the load run, through the real BSS and UDR.
+add_executable(seed_bundles_tests test_seed_bundles.cpp)
+target_link_libraries(seed_bundles_tests PRIVATE sbi_core libpqxx::pqxx GTest::gtest GTest::gtest_main)
+add_dependencies(seed_bundles_tests nrf udr product-catalog subscriber-management provisioning)
+target_compile_definitions(seed_bundles_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"
+    SUBSCRIBER_MANAGEMENT_PATH="$<TARGET_FILE:subscriber-management>"
+    PROVISIONING_PATH="$<TARGET_FILE:provisioning>"
+    SUBSCRIBERS_ROOT="/bss-api/subscriberManagement/v1"
+    SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(seed_bundles_tests PROPERTIES TIMEOUT 180)

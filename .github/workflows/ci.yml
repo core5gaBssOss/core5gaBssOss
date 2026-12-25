@@ -589,6 +589,7 @@ jobs:
           CHF_CDR_EVENT_BUS_BROKERS: 127.0.0.1:19092
           CHF_DORIS_HOST: 127.0.0.1
           CHF_DORIS_PORT: "19030"
+          CHF_DORIS_LOAD_URLS: '["http://127.0.0.1:18040"]'
           CHF_DORIS_USER: root
           CHF_DORIS_DATABASE: chf_cdr
         # -E exclusion: UdrIntegration.AmfContextLifecycle has real, disclosed, pre-existing
@@ -1078,6 +1079,7 @@ jobs:
           CHF_CDR_EVENT_BUS_BROKERS: ${{ matrix.sanitizer != 'tsan' && '127.0.0.1:19092' || '' }}
           CHF_DORIS_HOST: 127.0.0.1
           CHF_DORIS_PORT: "19030"
+          CHF_DORIS_LOAD_URLS: '["http://127.0.0.1:18040"]'
           TSAN_OPTIONS: suppressions=${{ github.workspace }}/.tsan-suppressions
         # The -E exclusion that used to live here is GONE (task #165) -- see the build job's own
         # note. Left as a comment rather than deleted so the history of the exclusion is findable
@@ -1244,6 +1246,12 @@ jobs:
       # ADR-0745: the voice E2E kit's RTP-like generator (framing, 20 ms pacing, loopback echo).
       - name: Voice test kit tools
         run: python3 tools/voice-rtp/test_rtp_voice.py
+
+      - name: Bundle seeding of the load run (ADR-0857)
+        run: |
+          python3 scripts/e2e-voice/test_seed_bundles.py
+          python3 scripts/e2e-voice/test_check_charges.py
+          python3 scripts/lab/test_carry_settings.py
 
       - name: Select .cpp files to lint (ADR-0468 semantics; empty list skips the toolchain setup below)
         id: sel

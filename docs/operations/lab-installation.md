@@ -62,7 +62,7 @@ folder, for the way back.
 ```bash
 git worktree add ../core-old HEAD      # the version that runs now
 git pull                               # or: git checkout <version>
-make lab-build-fast
+make lab-build-fast LAB_BUILD_JOBS=8   # as for the installation; the running lab needs memory too
 make lab-upgrade                       # about 2 minutes; prints the TAG for the way back
 make lab-registered && make lab-phone
 ```
@@ -74,6 +74,21 @@ An old version without `lab-upgrade`, such as v0.3.3, needs nothing: the command
 does it all. If it says that a volume exists but is not in use, it has changed nothing. Look at both
 sets of data and decide.
 
+If it stops before the end, it prints the command that starts the old version again. The data is as it
+was. Run that command, look at the message above it, and repeat `make lab-upgrade`.
+
+The first upgrade to a version with ADR-0892 copies all charging records into a table with a new key. It
+compares every day before it uses the new table, and keeps the old one. So Doris needs free disk space for
+a second copy, and the upgrade takes longer: 44,000 records took 35 seconds. When you are sure, delete the old table:
+
+```bash
+docker exec $(docker ps -qf label=com.docker.compose.service=doris) \
+    mysql -h127.0.0.1 -P9030 -uroot -e 'DROP TABLE chf_cdr.cdr_before_adr0892'
+```
+
+`docker logs` of the service `doris-schema-init` shows what it did. If Doris takes the records from Kafka
+(`cdr_from_event_bus`), the script stops and says what to do.
+
 ## Roll back
 
 ```bash
@@ -83,6 +98,17 @@ make lab-rollback FROM=../core-old TAG=<TAG printed by lab-upgrade>
 The old programs start on the present data: what was charged since the upgrade stays. This works
 because migrations only add to a database. A migration that removes or changes something must say so
 in its ADR and in the changelog, and then the way back is the backup.
+
+Roll back while Doris runs. Charging records that still wait in the CHF's journal have a format that a CHF
+from before ADR-0892 does not read; it would put them into `refused.sql`.
+
+To try all of it once, upgrade, way back and upgrade again, with a phone and a look at the data after each:
+
+```bash
+scripts/lab/upgrade-test.sh            # OLD=<folder of the old version>, ../core-old if not given
+```
+
+It needs the images of the new version. After a failure run it again: it goes on at the step that failed.
 
 ## Backup and restore
 

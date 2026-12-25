@@ -58,4 +58,20 @@ bool UeContextStore::remove(const std::string& ue_context_id) {
     return known;
 }
 
+std::optional<nlohmann::json>
+UeContextStore::take(const std::string& ue_context_id,
+                     const std::function<bool(const nlohmann::json&)>& wanted) {
+    const std::lock_guard lock(mutex_);
+    const auto it = contexts_.find(ue_context_id);
+    if (it == contexts_.end() || !wanted(it->second)) {
+        return std::nullopt;
+    }
+    if (state_ != nullptr) {
+        state_->remove(ue_context_id);
+    }
+    auto context = std::move(it->second);
+    contexts_.erase(it);
+    return context;
+}
+
 } // namespace amf

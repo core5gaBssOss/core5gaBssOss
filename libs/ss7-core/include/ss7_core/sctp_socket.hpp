@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -55,6 +56,9 @@ public:
     // (ECONNRESET) rather than throwing, since that's an expected, routine event, not an error
     // condition. Throws std::runtime_error on any other failure.
     std::vector<std::uint8_t> receive();
+
+    // From now on receive() throws std::runtime_error when nothing arrives for `limit`.
+    void set_receive_timeout(std::chrono::milliseconds limit);
 
     bool valid() const { return fd_ >= 0; }
 

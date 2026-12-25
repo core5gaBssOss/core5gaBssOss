@@ -24,6 +24,10 @@ enum class InterfaceValue : std::uint8_t {
     CpFunction = 3, // Source Interface only
 };
 
+// The values of the 3GPP Interface Type (8.2.118) that the SMF sends.
+inline constexpr std::uint8_t kInterfaceTypeN3For3gppAccess = 11;
+inline constexpr std::uint8_t kInterfaceTypeN6 = 17;
+
 std::vector<std::uint8_t> encode_source_interface(InterfaceValue v);
 std::vector<std::uint8_t> encode_destination_interface(InterfaceValue v);
 std::optional<InterfaceValue> decode_interface_value(const std::vector<std::uint8_t>& value);

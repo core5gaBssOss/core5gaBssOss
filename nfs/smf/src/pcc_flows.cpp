@@ -62,12 +62,16 @@ std::vector<std::uint8_t> create_pdr(const SdfFlow& flow,
                                      const pfcp_core::UeAddresses& ue,
                                      bool with_urr,
                                      bool session_qer,
-                                     bool traffic_endpoint = false) {
+                                     bool traffic_endpoint = false,
+                                     bool say_n3 = false) {
     std::vector<std::uint8_t> pdi;
     put(pdi,
         pfcp_core::IeType::SourceInterface,
         pfcp_core::encode_source_interface(uplink ? pfcp_core::InterfaceValue::Access
                                                   : pfcp_core::InterfaceValue::Core));
+    if (say_n3) {
+        put(pdi, pfcp_core::IeType::InterfaceType3gpp, {pfcp_core::kInterfaceTypeN3For3gppAccess});
+    }
     if (traffic_endpoint) { // it has the F-TEID and the UE's address
         put(pdi, pfcp_core::IeType::TrafficEndpointId, {kN3EndpointId});
     } else if (uplink) {
@@ -488,12 +492,13 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               const std::map<std::int64_t, std::uint64_t>& granted_octets,
                               const TimeGrants& time_grants,
                               bool session_qer,
-                              bool traffic_endpoint) {
+                              bool traffic_endpoint,
+                              bool say_n3) {
     for (const auto& flow : flows) {
         const bool with_urr = granted(flow, granted_octets, time_grants);
         put(ies,
             pfcp_core::IeType::CreatePdr,
-            create_pdr(flow, /*uplink=*/true, ue, with_urr, session_qer, traffic_endpoint));
+            create_pdr(flow, /*uplink=*/true, ue, with_urr, session_qer, traffic_endpoint, say_n3));
 
         std::vector<std::uint8_t> qer;
         put(qer, pfcp_core::IeType::QerId, pfcp_core::encode_qer_id(flow.qer_id));

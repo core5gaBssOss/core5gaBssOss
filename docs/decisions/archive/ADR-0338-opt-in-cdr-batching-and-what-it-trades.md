@@ -22,3 +22,4 @@ badly understates losing 500 billing records.
 One shared column-list constant serves both the single-row and batched paths, so the two cannot
 drift into writing different columns.
 
+**Update 2026-12-25 (ADR-0892).** A batch is sent with Stream Load when `doris_load_urls` is set.

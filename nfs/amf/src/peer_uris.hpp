@@ -17,6 +17,8 @@
 #include <string>
 #include <string_view>
 
+#include "access.hpp"
+
 namespace amf::peer_uris {
 
 // Nsmsf_SMService_Activate / UpdateSMSContext: PUT {apiRoot}/nsmsf-sms/v2/ue-contexts/{supi}
@@ -46,6 +48,33 @@ inline std::string sm_context_status_callback(std::string_view self_base,
 inline std::string udm_nssai(std::string_view udm_base, std::string_view supi) {
     return std::string(udm_base) + "/nudm-sdm/v2/" + sbi_core::uri::encode_path_segment(supi) +
            "/nssai";
+}
+
+// Nudm_UECM Registration and Update of an AMF (TS29503_Nudm_UECM.yaml paths
+// `/{ueId}/registrations/amf-3gpp-access` and `/{ueId}/registrations/amf-non-3gpp-access`).
+inline std::string
+udm_amf_registration(std::string_view udm_base, std::string_view supi, Access access) {
+    return std::string(udm_base) + "/nudm-uecm/v1/" + sbi_core::uri::encode_path_segment(supi) +
+           "/registrations/" +
+           (access == Access::NonThreeGpp ? "amf-non-3gpp-access" : "amf-3gpp-access");
+}
+
+// The deregCallbackUri the AMF gives the UDM (ADR-0896): its own route
+// `/namf-callback/v1/deregistration/{supi}/{registrationId}` in main.cpp.
+inline std::string deregistration_callback(std::string_view self_base,
+                                           std::string_view supi,
+                                           std::string_view registration_id) {
+    return std::string(self_base) + "/namf-callback/v1/deregistration/" +
+           sbi_core::uri::encode_path_segment(supi) + "/" + std::string(registration_id);
+}
+
+// N5g-eir_EquipmentIdentityCheck_Get: GET {apiRoot}/n5g-eir-eic/v1/equipment-status?pei=&supi=
+// (TS29511_N5g-eir_EquipmentIdentityCheck.yaml).
+inline std::string
+eir_equipment_status(std::string_view eir_base, std::string_view pei, std::string_view supi) {
+    return std::string(eir_base) +
+           "/n5g-eir-eic/v1/equipment-status?pei=" + sbi_core::uri::encode_query_value(pei) +
+           "&supi=" + sbi_core::uri::encode_query_value(supi);
 }
 
 } // namespace amf::peer_uris

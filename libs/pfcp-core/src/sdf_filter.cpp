@@ -331,4 +331,14 @@ bool matches_uplink(const IpFilterRule& rule,
         rule, packet.dst, packet.dst_port, packet.src, packet.src_port, packet.protocol, ue);
 }
 
+std::vector<std::uint8_t> encode_pdn_type(const UeAddresses& ue) {
+    constexpr std::uint8_t kIpv4 = 1;
+    constexpr std::uint8_t kIpv6 = 2;
+    constexpr std::uint8_t kIpv4v6 = 3;
+    if (!ue.ipv6_prefix.has_value()) {
+        return {kIpv4};
+    }
+    return {ue.ipv4.has_value() ? kIpv4v6 : kIpv6};
+}
+
 } // namespace pfcp_core

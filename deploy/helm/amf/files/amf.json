@@ -23,6 +23,33 @@
   ],
   "nsacf_base_url": "https://nsacf:7797",
   "smsf_base_url": "https://smsf:7793",
+  "eir_base_url": "https://eir:7792",
+  "equipment_check": {
+    "enabled": false,
+    "unknown_equipment": "allow",
+    "no_answer": "allow"
+  },
+  "udm_registration": {
+    "enabled": true,
+    "no_answer": "allow",
+    "timeout_ms": 3000,
+    "t3522_ms": 6000
+  },
+  "registration_charging": {
+    "enabled": false,
+    "chf_base_url": "https://chf:7784",
+    "home_chf_base_urls": {},
+    "charge": [
+      "INITIAL",
+      "MOBILITY",
+      "PERIODIC",
+      "DEREGISTRATION"
+    ],
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "workers": 2,
+    "max_queued": 10000
+  },
   "redis_url": "tcp://valkey:6379",
   "redis_mode": "single",
   "redis_pool_size": 8,

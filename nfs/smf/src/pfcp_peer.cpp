@@ -2,9 +2,33 @@
 
 #include <spdlog/spdlog.h>
 
+#include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/ie.hpp"
 
 namespace smf {
+namespace {
+
+// TS 29.244 Table 7.3-1.
+bool is_request(pfcp_core::MessageType type) {
+    using enum pfcp_core::MessageType;
+    switch (type) {
+        case HeartbeatRequest:
+        case PfdManagementRequest:
+        case AssociationSetupRequest:
+        case AssociationUpdateRequest:
+        case AssociationReleaseRequest:
+        case NodeReportRequest:
+        case SessionEstablishmentRequest:
+        case SessionModificationRequest:
+        case SessionDeletionRequest:
+        case SessionReportRequest:
+            return true;
+        default:
+            return false;
+    }
+}
+
+} // namespace
 
 PfcpPeer::PfcpPeer() : PfcpPeer(1) {}
 
@@ -89,6 +113,20 @@ std::size_t PfcpPeer::pending_response_count() {
     return pending_responses_.size();
 }
 
+void PfcpPeer::answer_heartbeat(const pfcp_core::Header& request,
+                                const boost::asio::ip::udp::endpoint& sender) {
+    std::vector<std::uint8_t> ies;
+    pfcp_core::encode_ie(ies,
+                         static_cast<std::uint16_t>(pfcp_core::IeType::RecoveryTimeStamp),
+                         pfcp_core::encode_recovery_time_stamp(started_at_));
+    pfcp_core::Header header;
+    header.message_type = pfcp_core::MessageType::HeartbeatResponse;
+    header.sequence_number = request.sequence_number;
+    auto pdu = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
+    pdu.insert(pdu.end(), ies.begin(), ies.end());
+    send_fire_and_forget(sender, pdu);
+}
+
 void PfcpPeer::receive_loop() {
     while (!stop_) {
         std::vector<std::uint8_t> recv_buf(2048);
@@ -144,6 +182,19 @@ void PfcpPeer::receive_loop() {
                     "smf: received a Sx Node Report Request with no handler installed yet, "
                     "dropping");
             }
+            continue;
+        }
+
+        if (header->message_type == pfcp_core::MessageType::HeartbeatRequest) {
+            answer_heartbeat(*header, sender);
+            continue;
+        }
+        // Each side numbers its own requests (TS 29.244 6.4), so a request of the UPF may have the
+        // number of one of ours, and is not the answer to it.
+        if (is_request(header->message_type)) {
+            spdlog::warn("smf: PFCP request of type {} from {} is not supported, dropping",
+                         static_cast<int>(header->message_type),
+                         sender.address().to_string());
             continue;
         }
 

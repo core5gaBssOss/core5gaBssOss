@@ -85,7 +85,7 @@ TEST_F(EirInvalidParams, OnlyOptionalParametersStillNamesPei) {
 }
 
 TEST_F(EirInvalidParams, PeiPresentReachesTheStatusLookup) {
-    const auto resp = get("?pei=imeisv-3510000000000010");
+    const auto resp = get("?pei=imeisv-4370816125816151");
     EXPECT_EQ(resp.status, 200) << resp.body;
 }
 

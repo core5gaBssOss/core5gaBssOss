@@ -18,6 +18,7 @@
       "10.46.0.0/16"
     ]
   },
+  "n3_bind_address": "",
   "n3_receive_buffer_kilobytes": 8192,
   "report_retry_seconds": 3,
   "report_retries": 20,

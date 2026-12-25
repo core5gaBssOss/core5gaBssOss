@@ -122,7 +122,7 @@ during() { # name, command
         # A flow that is replaced ends first: for a few milliseconds the near UPF has no rule for what
         # comes from its server.
         python3 -c 'import json, sys; r = json.load(open(sys.argv[1])); sys.exit(r["lost"] > int(sys.argv[2]) or r["twice"] > 0)' \
-            "$out/$1-$way.json" "$([ "$1-$way" = narrower-down ] && echo 20 || echo 0)" || fail "$1, $way: packets lost or doubled"
+            "$out/$1-$way.json" "$([ "$1-$way" = narrower-down ] && echo 10 || echo 0)" || fail "$1, $way: packets lost or doubled"
     done
 }
 at_near_upf() { sed -nE 's/.*reporting SDF URR [0-9]+: ([0-9]+) octets.*/\1/p' "$out/upf2.log" | tail -1; }

@@ -16,6 +16,7 @@ add_executable(mcp-server
     src/main.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/rating_decision_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_loader.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_asn1.cpp
@@ -24,7 +25,8 @@ add_executable(mcp-server
     src/tools.cpp
     src/analytics.cpp
 )
-target_link_libraries(mcp-server PRIVATE sbi_core nf_config libpqxx::pqxx unofficial::libmariadb RdKafka::rdkafka++ tcap_core tbcd_core)
+find_package(CURL REQUIRED)
+target_link_libraries(mcp-server PRIVATE CURL::libcurl sbi_core nf_config libpqxx::pqxx unofficial::libmariadb RdKafka::rdkafka++ tcap_core tbcd_core)
 target_include_directories(mcp-server PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_compile_definitions(mcp-server PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"

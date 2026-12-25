@@ -70,4 +70,19 @@ TEST(UpfN6Config, TheN3ReceiveBufferIsCheckedAndHasADefault) {
     EXPECT_FALSE(upf::parse_n3_receive_buffer({{"n3_receive_buffer_kilobytes", "big"}}));
 }
 
+TEST(UpfN6Config, N3BindsToTheAdvertisedAddressUnlessAnotherIsSet) {
+    constexpr std::array<std::uint8_t, 4> kAdvertised{192, 0, 2, 1};
+    using Address = std::array<std::uint8_t, 4>;
+    EXPECT_EQ(upf::parse_n3_bind_address(json::object(), kAdvertised).value_or(Address{}),
+              kAdvertised);
+    EXPECT_EQ(
+        upf::parse_n3_bind_address({{"n3_bind_address", ""}}, kAdvertised).value_or(Address{}),
+        kAdvertised);
+    EXPECT_EQ(upf::parse_n3_bind_address({{"n3_bind_address", "10.0.0.7"}}, kAdvertised)
+                  .value_or(Address{}),
+              (Address{10, 0, 0, 7}));
+    EXPECT_FALSE(upf::parse_n3_bind_address({{"n3_bind_address", "upf.example"}}, kAdvertised));
+    EXPECT_FALSE(upf::parse_n3_bind_address({{"n3_bind_address", 7}}, kAdvertised));
+}
+
 } // namespace

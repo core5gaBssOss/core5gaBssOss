@@ -2683,6 +2683,9 @@ int main() {
     if (!n3_receive_buffer.has_value()) {
         nf_config::fatal("upf: " + n3_receive_buffer.error());
     }
+    if (const auto checked = upf::parse_n3_bind_address(config, {}); !checked.has_value()) {
+        nf_config::fatal("upf: " + checked.error());
+    }
     const auto dl_buffering = upf::parse_buffer_limits(config); // ADR-0863
     if (!dl_buffering.has_value()) {
         nf_config::fatal("upf: " + dl_buffering.error());
@@ -2941,16 +2944,18 @@ int main() {
                 send_usage_report(teid, crossing.urr_id, c);
             });
     }
+    const auto n3_bind = *upf::parse_n3_bind_address(config, *advertised_ipv4); // checked above
     if (!datapath.has_value()) {
         spdlog::warn("upf: eBPF/XDP datapath not started (see preceding error) -- PFCP "
                      "control-plane signalling still works, but no uplink packet will actually "
                      "be decapsulated/forwarded");
-    } else if (!datapath->enable_downlink(*advertised_ipv4)) {
-        // ADR-0645: the downlink sends from the address the UPF advertises in its F-TEIDs.
+    } else if (!datapath->enable_downlink(n3_bind)) {
+        // ADR-0645: the downlink sends from the address the UPF advertises in its F-TEIDs, or
+        // from the one that address translation makes it from (ADR-0893).
         spdlog::warn("upf: userspace downlink not started (see preceding error) -- no downlink "
                      "packet will be sent to a gNB");
     }
-    if (datapath.has_value() && !datapath->enable_uplink(*advertised_ipv4, *n3_receive_buffer)) {
+    if (datapath.has_value() && !datapath->enable_uplink(n3_bind, *n3_receive_buffer)) {
         // ADR-0647: the gNB sends its G-PDUs to the address in the UPF's F-TEIDs, UDP 2152.
         spdlog::warn("upf: userspace N3 uplink not started (see preceding error) -- only the "
                      "XDP uplink on the lab veth decapsulates");

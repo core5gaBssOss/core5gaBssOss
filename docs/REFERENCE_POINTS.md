@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 37 |
-| ⚠️ One side only | 13 |
+| ✅ Both sides built | 41 |
+| ⚠️ One side only | 9 |
 | 🕒 Already in Pipeline | 34 |
 | Total | 84 |
 
@@ -20,7 +20,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N5 | AF / TSN AF ↔ PCF | Npcf_PolicyAuthorization | TS 29.514 | ✅ Both sides built | callers: NEF, TSCTSF and the P-CSCF (ADR-0838) |  |
 | N6 | UPF ↔ DN | IP / Ethernet / unstructured | TS 23.501 §5.8 | ✅ Both sides built | IP only |  |
 | N7 | SMF ↔ PCF | Npcf_SMPolicyControl | TS 29.512 | ✅ Both sides built |  |  |
-| N8 | AMF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | the AMF reads the subscribed slices at registration (SDM); it does not register itself at the UDM (UECM) yet |  |
+| N8 | AMF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | the AMF reads the subscribed slices (SDM) and registers itself as the AMF of each phone (UECM); the UDM tells it when another AMF or the operator ends that |  |
 | N9 | UPF ↔ UPF | GTP-U / UDP | TS 29.281 | ✅ Both sides built | from an uplink classifier with local breakout to the central UPF (ADR-0878); IPv4 |  |
 | N10 | SMF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | the SMF reads the session subscription and hears of its changes (SDM, ADR-0876); it does not register itself at the UDM (UECM) yet |  |
 | N11 | AMF ↔ SMF | Nsmf_PDUSession / Namf_Communication | TS 29.502 / 29.518 | ✅ Both sides built |  |  |
@@ -30,7 +30,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N15 | AMF ↔ PCF | Npcf_AMPolicyControl / UEPolicyControl | TS 29.507 / 29.525 | ✅ Both sides built | AM policy; the AMF does not use UE policy control |  |
 | N16 | SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | 🕒 Already in Pipeline | home-routed roaming | 8 (the remaining reference points) |
 | N16a | I-SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | 🕒 Already in Pipeline | no I-SMF | 8 (the remaining reference points) |
-| N17 | AMF ↔ 5G-EIR | N5g-eir_EquipmentIdentityCheck | TS 29.511 | ⚠️ One side only | the 5G-EIR serves it; the AMF never calls it | 7 (missing callers) |
+| N17 | AMF ↔ 5G-EIR | N5g-eir_EquipmentIdentityCheck | TS 29.511 | ✅ Both sides built | the AMF asks at the initial registration when equipment_check is on; not for an emergency registration |  |
 | N18 | Any NF ↔ UDSF | Nudsf_DataRepository | TS 29.598 | ⚠️ One side only | the UDSF serves it; no NF stores its data there | 8 (the remaining reference points) |
 | N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | 🕒 Already in Pipeline | 5G LAN | 8 (the remaining reference points) |
 | N20 | AMF ↔ SMSF | Nsmsf_SMService / Namf_MT | TS 29.540 / 29.518 | ✅ Both sides built |  |  |
@@ -52,10 +52,10 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N37 | NEF ↔ UDR | Nudr_DataRepository · application | TS 29.504 / 29.519 | ✅ Both sides built |  |  |
 | N38 | I/V-SMF ↔ I/V-SMF | Nsmf_PDUSession · peer relocation | TS 29.502 / 23.502 | 🕒 Already in Pipeline | no I-SMF or V-SMF | 8 (the remaining reference points) |
 | N40 | SMF ↔ CHF | Nchf_ConvergedCharging | TS 32.291 / 32.255 | ✅ Both sides built | usage in octets and, for per-minute voice, seconds (usedUnitContainer.time, ADR-0806) |  |
-| N41 | AMF ↔ H-CHF | Nchf · home charging | TS 32.291 / 32.256 | ⚠️ One side only | the CHF accepts it; the AMF never charges | 7 (missing callers) |
-| N42 | AMF ↔ V-CHF | Nchf · visited charging | TS 32.291 / 32.256 | ⚠️ One side only | the CHF accepts it; the AMF never charges | 7 (missing callers) |
+| N41 | AMF ↔ H-CHF | Nchf · home charging | TS 32.291 / 32.256 | ✅ Both sides built | the AMF reports registrations, updates and deregistrations when registration_charging is on; post event charging only |  |
+| N42 | AMF ↔ V-CHF | Nchf · visited charging | TS 32.291 / 32.256 | ✅ Both sides built | as N41, for the phones of other networks; not tried with a roaming phone |  |
 | N43 | PCF ↔ PCF | Npcf_UEPolicyControl / PolicyAuthorization | TS 29.525 / 29.514 | 🕒 Already in Pipeline | one PCF serves both roles | 8 (the remaining reference points) |
-| N44 | NEF ↔ CHF | Nchf · exposure charging | TS 32.291 / 32.254 | ⚠️ One side only | the CHF accepts it; the NEF never charges | 8 (the remaining reference points) |
+| N44 | NEF ↔ CHF | Nchf · exposure charging | TS 32.291 / 32.254 | ✅ Both sides built | the NEF charges the API calls of an AF and its notifications to it when exposure_charging is on | 8 (the remaining reference points) |
 | N45 | IMS node ↔ CHF | Nchf · IMS charging | TS 32.291 / 32.260 | ⚠️ One side only | the CHF accepts it; no IMS node charges yet | 1-3 (calls, voice QoS, voice charging) |
 | N46 | SMSF ↔ CHF | Nchf · SMS charging | TS 32.291 / 32.274 | ✅ Both sides built | the CHF is configured, not chosen by charging characteristics |  |
 | N47 | V-SMF ↔ H-CHF | Nchf · inter-PLMN charging | TS 32.291 / 32.255 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
@@ -102,24 +102,25 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-37 of the 37 built points are ready.
+41 of the 41 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
 | N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp` | ✅ Ready |  |
 | N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `supported_slices`, `handover` | ✅ Ready |  |
-| N3 | UPF: `advertised_ipv4`, `n3_receive_buffer_kilobytes` | ✅ Ready |  |
+| N3 | UPF: `advertised_ipv4`, `n3_bind_address`, `n3_receive_buffer_kilobytes` | ✅ Ready |  |
 | N4 | SMF: `upf_pfcp_port`, `pfcp_bind_address`, `pfcp_bind_port`, `pfcp_advertised_ipv4`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`, `upf_heartbeat_seconds`, `require_upf`, `state_name`, `n4u`, `handover`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode`, `dl_buffering`, `served_slices`, `served_tais`, `priority`, `report_retry_seconds`, `report_retries` | ✅ Ready |  |
 | N5 | PCF: `media_component_policies`, `traffic_influence_policies`; NEF: `pcf_base_url`, `bsf_base_url`; PCSCF: `call_without_qos`, `ims_dnn`, `bsf_base_url` | ✅ Ready |  |
 | N6 | UPF: `n6` | ✅ Ready |  |
 | N7 | SMF: `pcf_base_url`; PCF: `dnn_policy_decisions` | ✅ Ready |  |
-| N8 | AMF: `udm_base_url`, `slice_admission` | ✅ Ready |  |
+| N8 | AMF: `udm_base_url`, `slice_admission`, `udm_registration`; UDM: `amf_deregistration_notice`, `port`, `advertised_ipv4` | ✅ Ready |  |
 | N9 | PCF: `dnn_policy_decisions`; UPF: `served_slices`, `advertised_ipv4` | ✅ Ready |  |
 | N10 | SMF: `udm_base_url`, `session_admission`; UDM: `self_base_url` | ✅ Ready |  |
 | N11 | AMF: `smf_base_url`, `smf_selection`; SMF: `amf_base_url`, `served_slices`, `ue_ipv4_pools`, `ue_ipv6_prefix_pools`, `pcscf` | ✅ Ready |  |
 | N12 | AMF: `ausf_base_url`; AUSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N13 | AUSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N15 | AMF: `pcf_base_url`; PCF: `ue_policy_plmn` | ✅ Ready |  |
+| N17 | AMF: `eir_base_url`, `equipment_check`; EIR: `equipment_lists`, `port`, `advertised_ipv4` | ✅ Ready |  |
 | N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |
 | N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N22 | AMF: `nssf_base_url`, `smf_selection`; NSSF: `network_slices` | ✅ Ready |  |
@@ -132,6 +133,9 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N36 | PCF: `udr_base_url`, `traffic_influence_policies`, `traffic_influence_resync_seconds`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N37 | NEF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N40 | SMF: `chf_base_url`, `charging_enabled`, `charging_update_retries`, `charging_retry_seconds`, `quota_threshold_percent`, `no_grant_report_octets`, `no_quota_retry_seconds`; CHF: `usage_settlement_mode`, `ai_quota_sizing_enabled`, `idempotency_key_ttl_seconds` | ✅ Ready |  |
+| N41 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N42 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N44 | NEF: `exposure_charging`, `application_functions`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
 | N61 | AUSF: `akma`; AANF: `kaf_lifetime_seconds` | ✅ Ready |  |

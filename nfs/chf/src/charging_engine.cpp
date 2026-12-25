@@ -878,19 +878,18 @@ only_rating_group(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& req
     return only;
 }
 
-void write_converged_charging_cdr(chf::CdrWriter& cdr_writer,
-                                  const std::string& ref,
-                                  const std::string& operation,
-                                  const std::string& supi,
-                                  const std::string& node_functionality,
-                                  const std::string& recording_network_function_id,
-                                  std::int64_t invocation_sequence_number,
-                                  const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage,
-                                  const RatingResult& rating,
-                                  bool reserved,
-                                  std::optional<std::time_t> invocation_time_stamp,
-                                  const nlohmann::json& attributes) {
-    chf::CdrRecord cdr{};
+namespace {
+
+// What every CDR of a charging request has, whether anything in it is rated or not.
+CdrRecord cdr_of(const std::string& ref,
+                 const std::string& operation,
+                 const std::string& supi,
+                 const std::string& node_functionality,
+                 const std::string& recording_network_function_id,
+                 std::int64_t invocation_sequence_number,
+                 std::optional<std::time_t> invocation_time_stamp,
+                 const nlohmann::json& attributes) {
+    CdrRecord cdr{};
     set_serving_network(cdr, attributes);
     // ADR-0344: the service this record charges for, and the block it came from. Without these
     // two the twenty-five charging types are detected and then thrown away at the last step --
@@ -909,6 +908,39 @@ void write_converged_charging_cdr(chf::CdrWriter& cdr_writer,
     cdr.subscriber_identifier = supi;
     cdr.nf_consumer_node_functionality = node_functionality;
     cdr.recording_network_function_id = recording_network_function_id;
+    // Real TS 32.291 `invocationTimeStamp` the consumer actually sent, when the caller has it.
+    // This used to be unconditionally system_clock::now(), which silently overwrote a real 3GPP
+    // field with CHF's own write time -- a genuine defect: `recorded_at` (schema.doris.sql) is
+    // already the write-time column, so the two were duplicating each other while the real event
+    // time was lost. The now() path survives only as the disclosed fallback for callers with no
+    // consumer-supplied event time (Diameter Gy, CAP -- see this function's header comment).
+    cdr.invocation_time_stamp = invocation_time_stamp.value_or(
+        std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
+    return cdr;
+}
+
+} // namespace
+
+void write_converged_charging_cdr(chf::CdrWriter& cdr_writer,
+                                  const std::string& ref,
+                                  const std::string& operation,
+                                  const std::string& supi,
+                                  const std::string& node_functionality,
+                                  const std::string& recording_network_function_id,
+                                  std::int64_t invocation_sequence_number,
+                                  const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage,
+                                  const RatingResult& rating,
+                                  bool reserved,
+                                  std::optional<std::time_t> invocation_time_stamp,
+                                  const nlohmann::json& attributes) {
+    auto cdr = cdr_of(ref,
+                      operation,
+                      supi,
+                      node_functionality,
+                      recording_network_function_id,
+                      invocation_sequence_number,
+                      invocation_time_stamp,
+                      attributes);
     cdr.rating_group = static_cast<std::int64_t>(usage.ratingGroup);
     if (reserved && rating.grant.has_value()) {
         cdr.granted_total_volume = rating.grant->totalVolume;
@@ -921,14 +953,6 @@ void write_converged_charging_cdr(chf::CdrWriter& cdr_writer,
         cdr.reserved_cost = rating.cost->value;
         cdr.reserved_cost_currency = rating.cost->unit;
     }
-    // Real TS 32.291 `invocationTimeStamp` the consumer actually sent, when the caller has it.
-    // This used to be unconditionally system_clock::now(), which silently overwrote a real 3GPP
-    // field with CHF's own write time -- a genuine defect: `recorded_at` (schema.doris.sql) is
-    // already the write-time column, so the two were duplicating each other while the real event
-    // time was lost. The now() path survives only as the disclosed fallback for callers with no
-    // consumer-supplied event time (Diameter Gy, CAP -- see this function's header comment).
-    cdr.invocation_time_stamp = invocation_time_stamp.value_or(
-        std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
     // Real, disclosed gap: a Doris write failure does not block or fail the real charging
     // response CHF already committed to (the balance reservation above already happened) -- CDR
     // generation is best-effort in this build, matching this project's existing "no real
@@ -938,6 +962,32 @@ void write_converged_charging_cdr(chf::CdrWriter& cdr_writer,
     // warning -- it never throws, so no try/catch is needed here (unlike the pre-migration
     // version, whose own client could throw mid-insert; see ADR-0192).
     cdr_writer.write(cdr);
+}
+
+void write_unrated_event_cdr(chf::CdrWriter& cdr_writer,
+                             const std::string& ref,
+                             const std::string& recording_network_function_id,
+                             const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {
+    auto attributes = collect_charging_attributes(request, {});
+    // TS 32.256 5.2.2.5.2: "roamer in" is a UE of another network in this one, "roamer out" the
+    // reverse; the network that serves it is the AMF's.
+    if (const auto& registration = request.registrationChargingInformation;
+        registration.has_value() && registration->userInformation.has_value() &&
+        registration->userInformation->roamerInOut.has_value()) {
+        attributes["roaming"] = true;
+    }
+    if (request.registrationChargingInformation.has_value() &&
+        request.nfConsumerIdentification.nFPLMNID.has_value()) {
+        attributes["servingCNPlmnId"] = *request.nfConsumerIdentification.nFPLMNID;
+    }
+    cdr_writer.write(cdr_of(ref,
+                            "Event",
+                            request.subscriberIdentifier.value_or(""),
+                            request.nfConsumerIdentification.nodeFunctionality.value,
+                            recording_network_function_id,
+                            request.invocationSequenceNumber,
+                            sbi_core::parse_rfc3339_to_time_t(request.invocationTimeStamp),
+                            attributes));
 }
 
 void write_rating_decision(chf::RatingDecisionStore& rating_decision_store,

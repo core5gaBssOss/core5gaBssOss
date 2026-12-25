@@ -66,6 +66,7 @@
    "settings": {
     "upf": [
      "advertised_ipv4",
+     "n3_bind_address",
      "n3_receive_buffer_kilobytes"
     ]
    }
@@ -202,7 +203,7 @@
    "protocol": "Nudm_UECM / SDM",
    "spec": "TS 29.503",
    "state": "built",
-   "note": "the AMF reads the subscribed slices at registration (SDM); it does not register itself at the UDM (UECM) yet",
+   "note": "the AMF reads the subscribed slices (SDM) and registers itself as the AMF of each phone (UECM); the UDM tells it when another AMF or the operator ends that",
    "evidence": [
     {
      "in": "nfs/udm/src",
@@ -215,12 +216,26 @@
     {
      "in": "nfs/amf/src",
      "pattern": "/nudm-sdm/v2"
+    },
+    {
+     "in": "nfs/amf/src",
+     "pattern": "/nudm-uecm/v1"
+    },
+    {
+     "in": "nfs/udm/src",
+     "pattern": "Nudm_UECM_DeregistrationNotification"
     }
    ],
    "settings": {
     "amf": [
      "udm_base_url",
-     "slice_admission"
+     "slice_admission",
+     "udm_registration"
+    ],
+    "udm": [
+     "amf_deregistration_notice",
+     "port",
+     "advertised_ipv4"
     ]
    }
   },
@@ -441,21 +456,29 @@
    "between": "AMF ↔ 5G-EIR",
    "protocol": "N5g-eir_EquipmentIdentityCheck",
    "spec": "TS 29.511",
-   "state": "one side",
-   "note": "the 5G-EIR serves it; the AMF never calls it",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "the AMF asks at the initial registration when equipment_check is on; not for an emergency registration",
    "evidence": [
     {
      "in": "nfs/eir/src/main.cpp",
      "pattern": "/n5g-eir-eic/v1"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "n5g-eir"
+     "pattern": "/n5g-eir-eic/v1/"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "eir_base_url",
+     "equipment_check"
+    ],
+    "eir": [
+     "equipment_lists",
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N18",
@@ -906,42 +929,54 @@
    "between": "AMF ↔ H-CHF",
    "protocol": "Nchf · home charging",
    "spec": "TS 32.291 / 32.256",
-   "state": "one side",
-   "note": "the CHF accepts it; the AMF never charges",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "the AMF reports registrations, updates and deregistrations when registration_charging is on; post event charging only",
    "evidence": [
     {
      "in": "nfs/chf/src",
      "pattern": "registrationChargingInformation"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "nchf-"
+     "pattern": "registrationChargingInformation"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "registration_charging"
+    ],
+    "chf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N42",
    "between": "AMF ↔ V-CHF",
    "protocol": "Nchf · visited charging",
    "spec": "TS 32.291 / 32.256",
-   "state": "one side",
-   "note": "the CHF accepts it; the AMF never charges",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "as N41, for the phones of other networks; not tried with a roaming phone",
    "evidence": [
     {
      "in": "nfs/chf/src",
      "pattern": "registrationChargingInformation"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "nchf-"
+     "pattern": "registrationChargingInformation"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "registration_charging"
+    ],
+    "chf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N43",
@@ -957,12 +992,16 @@
    "between": "NEF ↔ CHF",
    "protocol": "Nchf · exposure charging",
    "spec": "TS 32.291 / 32.254",
-   "state": "one side",
-   "note": "the CHF accepts it; the NEF never charges",
+   "state": "built",
+   "note": "the NEF charges the API calls of an AF and its notifications to it when exposure_charging is on",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/chf/src",
+     "pattern": "nEFChargingInformation"
+    },
+    {
+     "in": "nfs/nef/src",
      "pattern": "nEFChargingInformation"
     }
    ],
@@ -971,7 +1010,17 @@
      "in": "nfs/nef/src",
      "pattern": "nchf-"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "exposure_charging",
+     "application_functions"
+    ],
+    "chf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N45",

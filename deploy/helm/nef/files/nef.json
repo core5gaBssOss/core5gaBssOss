@@ -12,6 +12,23 @@
   "bsf_base_url": "https://bsf:7789",
   "udm_base_url": "https://udm:7780",
   "aanf_base_url": "https://aanf:7824",
+  "application_functions": {},
+  "exposure_charging": {
+    "enabled": false,
+    "chf_base_url": "https://chf:7784",
+    "mode": "PEC",
+    "no_answer": "reject",
+    "rating_group": 0,
+    "apis": [],
+    "charge": [
+      "INVOCATION",
+      "NOTIFICATION"
+    ],
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "workers": 2,
+    "max_queued": 10000
+  },
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

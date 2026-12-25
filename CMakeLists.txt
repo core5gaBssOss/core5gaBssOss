@@ -136,6 +136,7 @@ add_subdirectory(simulators/oam-pm) # ADR-0740: SIMULATED OAM PM source (TS 28.5
 add_subdirectory(tools/sbi-loadgen)
 add_subdirectory(tools/mcp-server)
 add_subdirectory(tools/cdr-traffic-gen)
+add_subdirectory(tools/service-traffic-gen)
 add_subdirectory(gui) # Phase 7 operator GUI backend-for-frontend + schema checks (ADR-0420)
 
 if(5GC_BUILD_TESTS AND BUILD_TESTING)

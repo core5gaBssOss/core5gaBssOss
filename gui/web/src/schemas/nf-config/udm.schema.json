@@ -74,6 +74,44 @@
       "x-env-override": "UDM_SELF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "amf_deregistration_notice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Tell an AMF that a phone is no longer its own (N8)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Send the notice"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "title": "Longest wait for the AMF (ms)",
+          "minimum": 1
+        },
+        "retry_interval_ms": {
+          "type": "integer",
+          "title": "First wait before trying again (ms), doubled each time",
+          "minimum": 1
+        },
+        "attempts": {
+          "type": "integer",
+          "title": "Attempts in all",
+          "minimum": 1
+        },
+        "workers": {
+          "type": "integer",
+          "title": "Notices sent at the same time",
+          "minimum": 1
+        },
+        "max_queued": {
+          "type": "integer",
+          "title": "Most notices that wait",
+          "minimum": 1
+        }
+      },
+      "x-parsed-by": "nfs/udm/src/main.cpp"
+    },
     "vlr_peer_address": {
       "type": "string",
       "x-env-override": "UDM_VLR_PEER_ADDRESS",

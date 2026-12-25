@@ -857,6 +857,135 @@
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
+  },
+  "equipment_check": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Ask the 5G-EIR about each phone when it registers (N17)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Check the phone's IMEISV"
+     },
+     "unknown_equipment": {
+      "type": "string",
+      "title": "A phone that is on no list, or gives no IMEISV",
+      "enum": [
+       "allow",
+       "reject"
+      ]
+     },
+     "no_answer": {
+      "type": "string",
+      "title": "When the 5G-EIR gives no answer",
+      "enum": [
+       "allow",
+       "reject"
+      ]
+     }
+    }
+   }
+  },
+  "udm_registration": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Register at the UDM as the AMF of each phone (N8)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Tell the UDM, and end a registration when the UDM says so"
+     },
+     "no_answer": {
+      "type": "string",
+      "title": "When the UDM gives no answer",
+      "enum": [
+       "allow",
+       "reject"
+      ]
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "title": "Longest wait for the UDM (ms)",
+      "minimum": 1
+     },
+     "t3522_ms": {
+      "type": "integer",
+      "title": "T3522: wait for the phone's answer to a deregistration (ms), five times",
+      "minimum": 1
+     }
+    }
+   }
+  },
+  "registration_charging": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Charge registrations at the CHF (N41, N42)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Report registrations and deregistrations to the CHF"
+     },
+     "chf_base_url": {
+      "type": "string",
+      "title": "CHF of this network (N41; N42 for the phones of other networks)",
+      "pattern": "^https?://"
+     },
+     "home_chf_base_urls": {
+      "type": "object",
+      "title": "CHFs of partner networks, told of their own phones: <mcc>-<mnc> and URL",
+      "propertyNames": {
+       "pattern": "^[0-9]{3}-[0-9]{2,3}$"
+      },
+      "additionalProperties": {
+       "type": "string",
+       "pattern": "^https?://"
+      }
+     },
+     "charge": {
+      "type": "array",
+      "title": "What is reported",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "enum": [
+        "INITIAL",
+        "MOBILITY",
+        "PERIODIC",
+        "DEREGISTRATION"
+       ]
+      }
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Wait for the CHF's answer, ms"
+     },
+     "retry_interval_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "First repetition after, ms (then doubled, at most 60 s)"
+     },
+     "workers": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Requests at the same time"
+     },
+     "max_queued": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Events kept while the CHF is away"
+     }
+    }
+   }
   }
  },
  "nsacf": {
@@ -1124,6 +1253,104 @@
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
+  },
+  "exposure_charging": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Charge the API calls of application functions at the CHF (N44)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Charge API calls and notifications"
+     },
+     "chf_base_url": {
+      "type": "string",
+      "title": "CHF",
+      "pattern": "^https?://"
+     },
+     "mode": {
+      "type": "string",
+      "title": "PEC: serve, then report. IEC: serve only what the CHF grants",
+      "enum": [
+       "PEC",
+       "IEC"
+      ]
+     },
+     "no_answer": {
+      "type": "string",
+      "title": "With IEC, when the CHF gives no answer",
+      "enum": [
+       "reject",
+       "allow"
+      ]
+     },
+     "rating_group": {
+      "type": "integer",
+      "title": "Rating group of one call; 0: recorded without a price",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "apis": {
+      "type": "array",
+      "title": "APIs that are charged, e.g. 3gpp-monitoring-event; empty: all",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "pattern": "^3gpp-"
+      }
+     },
+     "charge": {
+      "type": "array",
+      "title": "What is charged",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "enum": [
+        "INVOCATION",
+        "NOTIFICATION"
+       ]
+      }
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "title": "Wait for the CHF's answer, ms",
+      "minimum": 1
+     },
+     "retry_interval_ms": {
+      "type": "integer",
+      "title": "First wait before trying again, ms, doubled each time",
+      "minimum": 1
+     },
+     "workers": {
+      "type": "integer",
+      "title": "Events sent at the same time",
+      "minimum": 1
+     },
+     "max_queued": {
+      "type": "integer",
+      "title": "Most events that wait for the CHF",
+      "minimum": 1
+     }
+    }
+   }
+  },
+  "application_functions": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "AF identifiers each API caller may use, by the NF instance ID in its token; empty: not checked",
+    "additionalProperties": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
   }
  },
  "udm": {
@@ -1133,6 +1360,46 @@
     "type": "array",
     "items": {
      "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
+    }
+   }
+  },
+  "amf_deregistration_notice": {
+   "source": "nfs/udm/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Tell an AMF that a phone is no longer its own (N8)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Send the notice"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "title": "Longest wait for the AMF (ms)",
+      "minimum": 1
+     },
+     "retry_interval_ms": {
+      "type": "integer",
+      "title": "First wait before trying again (ms), doubled each time",
+      "minimum": 1
+     },
+     "attempts": {
+      "type": "integer",
+      "title": "Attempts in all",
+      "minimum": 1
+     },
+     "workers": {
+      "type": "integer",
+      "title": "Notices sent at the same time",
+      "minimum": 1
+     },
+     "max_queued": {
+      "type": "integer",
+      "title": "Most notices that wait",
+      "minimum": 1
+     }
     }
    }
   },
@@ -1536,6 +1803,14 @@
     "title": "N6: towards the data network (MTU, UE address pools routed to it)"
    }
   },
+  "n3_bind_address": {
+   "source": "nfs/upf/src/n6_config.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(\\d{1,3}(\\.\\d{1,3}){3})?$",
+    "title": "N3: address of this host to receive on; empty: the advertised one. They differ behind address translation"
+   }
+  },
   "n3_receive_buffer_kilobytes": {
    "source": "nfs/upf/src/n6_config.cpp",
    "schema": {
@@ -1852,6 +2127,41 @@
     "type": "string",
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  },
+  "equipment_lists": {
+   "source": "nfs/eir/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Phones by the beginning of their IMEI: 8 digits for a type, 14 for one phone; the longest that fits decides",
+    "properties": {
+     "permitted": {
+      "type": "array",
+      "title": "Permitted",
+      "items": {
+       "type": "string",
+       "pattern": "^[0-9]{8,14}$"
+      }
+     },
+     "prohibited": {
+      "type": "array",
+      "title": "Prohibited: registration refused",
+      "items": {
+       "type": "string",
+       "pattern": "^[0-9]{8,14}$"
+      }
+     },
+     "tracked": {
+      "type": "array",
+      "title": "Tracked: let in, and logged by the AMF",
+      "items": {
+       "type": "string",
+       "pattern": "^[0-9]{8,14}$"
+      }
+     }
+    }
    }
   }
  },

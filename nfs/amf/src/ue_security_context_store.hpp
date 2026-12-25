@@ -76,6 +76,8 @@ struct UeSecurityContext {
     Access access = Access::ThreeGpp;
     // ADR-0890: "SMS allowed" of the last REGISTRATION ACCEPT (TS 24.501 5.5.1.2.4 b).
     bool sms_allowed = false;
+    // ADR-0894: the phone's PEI, when the AMF asked for it at the initial registration.
+    std::optional<std::string> pei;
     std::optional<AsKeys> as_keys; // ADR-0882: absent in a context stored before that
 };
 

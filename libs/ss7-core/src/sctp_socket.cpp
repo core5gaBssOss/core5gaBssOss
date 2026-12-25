@@ -7,6 +7,7 @@
 #include <netinet/sctp.h>
 #include <stdexcept>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include "ss7_core/m3ua_dictionary.hpp"
@@ -160,6 +161,15 @@ void SctpSocket::send(const std::vector<std::uint8_t>& data, std::uint16_t strea
         fd_, data.data(), data.size(), nullptr, 0, htonl(dictionary::kSctpPpid), 0, stream, 0, 0);
     if (result < 0) {
         throw_errno("sctp_sendmsg() failed");
+    }
+}
+
+void SctpSocket::set_receive_timeout(std::chrono::milliseconds limit) {
+    timeval tv{};
+    tv.tv_sec = limit.count() / 1000;
+    tv.tv_usec = (limit.count() % 1000) * 1000;
+    if (::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv) != 0) {
+        throw_errno("setsockopt(SO_RCVTIMEO) failed");
     }
 }
 

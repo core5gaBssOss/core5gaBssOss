@@ -95,3 +95,17 @@ TEST(SmfDownlinkRule, WithoutAUeAddressThePdiMatchesSourceInterfaceOnly) {
     EXPECT_NE(child(pdi, pfcp_core::IeType::SourceInterface), nullptr);
     EXPECT_EQ(child(pdi, pfcp_core::IeType::UeIpAddress), nullptr);
 }
+
+// TS 29.244 Table 7.5.2.2-1, URR ID: a UPF measures the packets of the PDRs that name the URR. With
+// the uplink PDR alone, Open5GS's UPF reported no downlink usage.
+TEST(SmfDownlinkRule, PdrReferencesTheSessionUrr) {
+    const auto urr_of = [](std::optional<std::uint32_t> urr_id) -> std::optional<std::uint32_t> {
+        const auto ies = pfcp_core::decode_ies(
+            smf::build_downlink_rule_ies(0x11223344, kGnb, kUe, 9, 1, false, urr_id));
+        const auto pdr = decode_group(child(*ies, pfcp_core::IeType::CreatePdr));
+        const auto* ie = child(pdr, pfcp_core::IeType::UrrId);
+        return ie != nullptr ? pfcp_core::decode_urr_id(ie->value) : std::nullopt;
+    };
+    EXPECT_EQ(urr_of(7), std::optional<std::uint32_t>{7});
+    EXPECT_EQ(urr_of(std::nullopt), std::nullopt); // a session without a grant has no URR
+}
