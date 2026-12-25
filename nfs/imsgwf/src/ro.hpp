@@ -37,6 +37,8 @@ Message answer_to(const Message& request, const Peer& self);
 
 struct ChargingRequest { // one CCR of a call's Credit-Control session
     std::string session_id;
+    std::string resource;  // over Nchf (ADR-0904): the URI of the CHF's answer to the first request
+    std::string call_id;   // of the SIP dialog; Nchf only
     std::int32_t type = 0; // CcRequestType
     std::uint32_t number = 0;
     std::string imsi;
@@ -62,6 +64,7 @@ struct ChargingAnswer {
     std::int32_t unit_result = 0; // of the MSCC of the rating group; 0 if none
     std::optional<std::uint32_t> granted_s;
     bool final_units = false; // Final-Unit-Indication: no more units after these
+    std::string resource;     // Nchf only: where the next requests of the call go
 };
 std::optional<ChargingAnswer> charging_answer(const Message& answer, std::uint32_t rating_group);
 

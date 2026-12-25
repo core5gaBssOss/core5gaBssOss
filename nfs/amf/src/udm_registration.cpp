@@ -95,7 +95,7 @@ json udm_registration_body(const UdmRegistrationRequest& request) {
         return body;
     }
     auto body = fill(sbi_gen::Amf3GppAccessRegistration{});
-    body.initialRegistrationInd = true;
+    body.initialRegistrationInd = request.initial;
     // One setting for the whole AMF, so the same in every tracking area.
     body.imsVoPs.emplace();
     body.imsVoPs->value =

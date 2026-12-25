@@ -202,6 +202,7 @@ void Gateway::initial_invite(Message message, std::unique_lock<std::mutex>& lock
     }
     // RFC 6733 8.8: <DiameterIdentity>;<high 32 bits>;<low 32 bits>[;<optional value>]
     charging.session_id = config_.diameter_identity + ";" + sbi_core::generate_uuid_v4();
+    charging.call_id = text(m.header(resip::h_CallID).value());
     charging.type = dict::Dcc::CcRequestType::kInitial;
     charging.number = 0;
     charging.requested_s = config_.requested_seconds;
@@ -226,6 +227,9 @@ void Gateway::initial_invite(Message message, std::unique_lock<std::mutex>& lock
                (answer->unit_result == 0 || success(answer->unit_result)) &&
                answer->granted_s.value_or(0) > 0) {
         outcome = Outcome::kCharge;
+    }
+    if (answer) {
+        charging.resource = answer->resource;
     }
     if (cancelled) {
         respond(m, 487);

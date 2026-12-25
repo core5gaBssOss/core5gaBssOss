@@ -12,6 +12,8 @@
   "sip_max_pending_requests": 10000,
   "sip_max_transactions": 100000,
   "max_calls": 100000,
+  "charging_interface": "ro",
+  "chf_base_url": "https://127.0.0.1:7784",
   "chf_diameter_host": "127.0.0.1",
   "chf_diameter_port": 3868,
   "diameter_origin_host": "imsgwf.ims.mnc070.mcc999.3gppnetwork.org",

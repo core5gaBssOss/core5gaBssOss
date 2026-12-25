@@ -1347,6 +1347,11 @@ std::vector<std::uint8_t> setup_request_transfer_from(const json& ctx) {
 // N1N2TransferFailure Notification Target Address. The callback URI is the SMF's own choice
 // (TS 29.518 lets the consumer pick it); the YAML's callback is '{n1n2FailureTxfNotifURI}' with
 // nothing appended.
+// ADR-0903: the AMF of a PDU session, once another one than the SMF's own has taken the UE over.
+std::string amf_of(const json& ctx, const std::string& configured) {
+    return ctx.value("amfBase", configured);
+}
+
 smf::dl_paging::AmfAnswer request_paging_via_amf(sbi_core::http2::Client& amf_client,
                                                  sbi_core::OAuth2Client& amf_oauth,
                                                  const std::string& amf_base_url,
@@ -1392,7 +1397,7 @@ smf::dl_paging::AmfAnswer request_paging_via_amf(sbi_core::http2::Client& amf_cl
 
     sbi_core::http2::ClientRequest r;
     r.method = "POST";
-    r.url = amf_base_url + "/namf-comm/v1/ue-contexts/" +
+    r.url = amf_of(ctx, amf_base_url) + "/namf-comm/v1/ue-contexts/" +
             sbi_core::uri::encode_path_segment(ctx.value("supi", std::string{})) +
             "/n1-n2-messages";
     r.headers.emplace("content-type", encoded.content_type_header);
@@ -3471,7 +3476,7 @@ bool send_release_command_via_amf(ReleaseDeps& d,
     r.method = "POST";
     // ADR-0604 (ADR-0570 class): the stored SUPI came from the CreateSMContext body and the TS29571
     // Supi pattern ends in `|.+`, so it may hold '/', '?', '#' or '%'. One path segment, encoded.
-    r.url = d.amf_base_url + "/namf-comm/v1/ue-contexts/" +
+    r.url = amf_of(stored, d.amf_base_url) + "/namf-comm/v1/ue-contexts/" +
             sbi_core::uri::encode_path_segment(stored.value("supi", std::string{})) +
             "/n1-n2-messages";
     r.headers.emplace("content-type", encoded.content_type_header);
@@ -3713,7 +3718,7 @@ bool send_modification_via_amf(ReleaseDeps& d,
 
     sbi_core::http2::ClientRequest r;
     r.method = "POST";
-    r.url = d.amf_base_url + "/namf-comm/v1/ue-contexts/" +
+    r.url = amf_of(stored, d.amf_base_url) + "/namf-comm/v1/ue-contexts/" +
             sbi_core::uri::encode_path_segment(stored.value("supi", std::string{})) +
             "/n1-n2-messages";
     r.headers.emplace("content-type", encoded.content_type_header);
@@ -7548,7 +7553,7 @@ int main() {
                 }
             }
             const auto sm_context_ref = req.path_params.at("smContextRef");
-            const auto stored_ctx = sm_contexts.get(sm_context_ref);
+            auto stored_ctx = sm_contexts.get(sm_context_ref);
             if (!stored_ctx.has_value()) {
                 return sbi_core::http2::problem_response(404,
                                                          "Not Found",
@@ -7556,6 +7561,16 @@ int main() {
                                                          "CONTEXT_NOT_FOUND");
             }
             update_counter->Add(1);
+            // ADR-0903, TS 23.502 4.2.2.2.2 step 17: another AMF has the UE. Its callback URI is
+            // also where it is reached.
+            if (body->smContextStatusUri.has_value()) {
+                const auto& uri = *body->smContextStatusUri;
+                (*stored_ctx)["smContextStatusUri"] = uri;
+                if (const auto host = uri.find("://"); host != std::string::npos) {
+                    (*stored_ctx)["amfBase"] = uri.substr(0, uri.find('/', host + 3));
+                }
+                sm_contexts.update(sm_context_ref, *stored_ctx);
+            }
 
             // ADR-0523, TS 23.502 4.3.4.2: the 5GSM messages of a PDU session release.
             //   PDU SESSION RELEASE REQUEST (trigger 1a): step 2 (+2ch), then 3a -- this response

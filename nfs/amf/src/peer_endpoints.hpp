@@ -10,6 +10,7 @@
 #include "slice_admission.hpp"
 #include "smf_selection.hpp"
 #include "udm_registration.hpp"
+#include "ue_context_transfer.hpp"
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #109, ADR-0077): AMF's peer NF base URLs,
 // loaded from config/amf.json instead of being compile-time literals in ngap_task.cpp and
@@ -73,6 +74,9 @@ struct PeerEndpoints {
 
     // ADR-0896: the AMF's registration at the UDM. Null: the UDM is not told.
     std::shared_ptr<amf::UdmRegistration> udm_registration;
+
+    // ADR-0903: null when `context_transfer` is off.
+    std::shared_ptr<amf::OldAmf> old_amf;
 
     // ADR-0877: how many messages of different UEs are handled at the same time; as many requests
     // for new PDU sessions run beside them.

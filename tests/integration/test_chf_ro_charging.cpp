@@ -13,6 +13,7 @@
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/oauth2_client.hpp"
+#include "sbi_core/uuid.hpp"
 
 #include <boost/asio/connect.hpp>
 #include <boost/asio/io_context.hpp>
@@ -35,6 +36,7 @@
 #include "diameter_core/avp.hpp"
 #include "diameter_core/dictionary.hpp"
 #include "diameter_core/header.hpp"
+#include "nchf_client.hpp"
 #include "ro_client.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
@@ -80,7 +82,8 @@ bool wait_for_line(const std::string& path, const std::string& needle, std::chro
 }
 
 void seed_offering(product_catalog::ProductOfferingStore& offerings,
-                   product_catalog::ProductOfferingPriceStore& prices) {
+                   product_catalog::ProductOfferingPriceStore& prices,
+                   const json& charging_scope = {{"protocol", "Ro"}}) {
     bss_sid::ProductOfferingPrice price{};
     price.name = "Ro Test Per-Minute Voice";
     price.priceType = "usage";
@@ -101,7 +104,7 @@ void seed_offering(product_catalog::ProductOfferingStore& offerings,
     scope.id = "sc-ro-test";
     scope.name = "chargingScope";
     bss_sid::CharacteristicValueSpecification scope_value;
-    scope_value.value = json{{"protocol", "Ro"}};
+    scope_value.value = charging_scope;
     scope.productSpecCharacteristicValue.push_back(scope_value);
     price.prodSpecCharValueUse.push_back(scope);
     const auto price_id = prices.create(price);
@@ -531,4 +534,92 @@ TEST(ChfRoCharging, TheImsGwfClientIsGrantedAndSettledByTheRealChf) {
     EXPECT_EQ(end->result, dict::ResultCode::kDiameterSuccess);
     ASSERT_TRUE(wait_for_line(chf_log, "330 of 600 s", 10s));
     EXPECT_NEAR(before - remaining(std::string("imsi-") + kPayingImsi), 330.0 / 600.0 * 2.0, 0.01);
+}
+
+// ADR-0904, N45: the same call over Nchf, as shipped (the CHF's usage_settlement_mode is
+// "release_figure", which is how the SMF reports and not how a call does).
+TEST(ChfImsNchfCharging, ACallOverNchfIsGrantedAndSettledOnAllItsSeconds) {
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    // A price for IMS calls, over Ro or over Nchf.
+    seed_offering(offerings, prices, json::object({{"chargingInformationType", "IMS"}}));
+    seed_balances();
+
+    const std::string chf_log = log_file("chf-n45");
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH, chf_log.c_str());
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7784));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7786));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7785));
+
+    constexpr const char* kGateway = "0904aaaa-0000-4000-8000-000000000001";
+    const sbi_core::http2::TlsConfig tls{.cert_path = CERTS_DIR "/imsgwf/cert.pem",
+                                         .key_path = CERTS_DIR "/imsgwf/key.pem",
+                                         .ca_path = CERTS_DIR "/ca/ca.crt"};
+    nf_test::register_test_nf(kGateway, "IMS_AS");
+    std::this_thread::sleep_for(1s); // the CHF's own registration
+    sbi_core::install_default_token_source(
+        tls, std::string(nf_test::kTestNrfBase) + "/oauth2/token", kGateway);
+    imsgwf::NchfClient nchf(tls,
+                            {.chf_base_url = "https://127.0.0.1:7784",
+                             .nf_instance_id = kGateway,
+                             .answer_within = 5000ms});
+
+    const auto account = std::string("imsi-") + kPayingImsi;
+    const double before = remaining(account);
+    imsgwf::ChargingRequest call{.session_id = "imsgwf.ims.example;" + sbi_core::generate_uuid_v4(),
+                                 .call_id = "call-n45@ims.example",
+                                 .type = dict::Dcc::CcRequestType::kInitial,
+                                 .imsi = kPayingImsi,
+                                 .served_user = "tel:+15550101",
+                                 .calling_party = "tel:+15550101",
+                                 .called_party = "tel:+15550199",
+                                 .icid = "icid-n45",
+                                 .rating_group = kRatingGroup,
+                                 .requested_s = 300};
+    const auto initial = nchf.charge(call);
+    ASSERT_TRUE(initial.has_value()) << "the CHF did not take the call";
+    EXPECT_EQ(initial->granted_s, std::optional<std::uint32_t>(kGrantSeconds));
+    ASSERT_FALSE(initial->resource.empty());
+
+    call.resource = initial->resource;
+    call.type = dict::Dcc::CcRequestType::kUpdate;
+    call.number = 1;
+    call.used_s = 240;
+    for (int i = 0; i < 2; ++i) { // the same report twice counts once
+        const auto update = nchf.charge(call);
+        ASSERT_TRUE(update.has_value());
+        EXPECT_EQ(update->granted_s, std::optional<std::uint32_t>(kGrantSeconds));
+    }
+
+    call.type = dict::Dcc::CcRequestType::kTermination;
+    call.number = 2;
+    call.requested_s.reset();
+    call.used_s = 90;
+    const auto end = nchf.charge(call);
+    ASSERT_TRUE(end.has_value());
+    EXPECT_EQ(end->result, dict::ResultCode::kDiameterSuccess);
+    EXPECT_TRUE(wait_for_line(chf_log, "330 of 600 s", 5s))
+        << "the 240 s of the update count as well as the last 90 s";
+    EXPECT_NEAR(before - remaining(account), 330.0 / 600.0 * 2.0, 0.01);
+
+    // Without money there are no seconds, and nothing stays open at the CHF.
+    call.session_id = "imsgwf.ims.example;" + sbi_core::generate_uuid_v4();
+    call.resource.clear();
+    call.type = dict::Dcc::CcRequestType::kInitial;
+    call.number = 0;
+    call.imsi = kBrokeImsi;
+    call.requested_s = 300;
+    call.used_s.reset();
+    const auto broke = nchf.charge(call);
+    sbi_core::http2::Client::set_default_token_source({});
+    ASSERT_TRUE(broke.has_value());
+    EXPECT_EQ(broke->unit_result, dict::ResultCode::kDiameterCreditLimitReached);
+    EXPECT_FALSE(broke->granted_s.has_value());
+    EXPECT_TRUE(wait_for_line(
+        chf_log, broke->resource.substr(broke->resource.rfind('/') + 1) + " -- reserved 0", 5s));
 }

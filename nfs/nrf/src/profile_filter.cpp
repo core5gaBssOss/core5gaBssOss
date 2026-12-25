@@ -578,6 +578,12 @@ std::optional<json> profile_serving(const json& profile, const ServedQuery& quer
         return std::nullopt;
     }
     const auto type = lower(member(profile, "nfType"));
+    if (query.guami.is_object() && type == "amf" &&
+        !any_info(profile, "amfInfo", [&](const json& info) {
+            return overlap(json::array({query.guami}), list(info, "guamiList"));
+        })) {
+        return std::nullopt;
+    }
     const bool smf = type == "smf";
     const bool ok = any_info_or_none(profile, (type + "Info").c_str(), [&](const json& info) {
         if (!query.tai.is_null() && !serves_the_area({{"taiList", {query.tai}}}, info)) {

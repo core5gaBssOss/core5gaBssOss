@@ -391,21 +391,28 @@
    "between": "AMF ↔ AMF",
    "protocol": "Namf_Communication",
    "spec": "TS 29.518",
-   "state": "one side",
-   "note": "the AMF serves the context transfer; no AMF asks another one",
+   "state": "built",
+   "note": "a phone that comes from another AMF is taken over with its registration and its PDU sessions",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/amf/src/main.cpp",
      "pattern": "/ue-contexts/\\{ueContextId\\}/transfer"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
-     "in": "nfs/amf/src/ngap_task.cpp",
+     "in": "nfs/amf/src/ue_context_transfer.cpp",
      "pattern": "/namf-comm/v1/ue-contexts"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "context_transfer",
+     "amf_region_id",
+     "amf_set_id",
+     "amf_pointer",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N15",
@@ -1041,15 +1048,34 @@
    "between": "IMS node ↔ CHF",
    "protocol": "Nchf · IMS charging",
    "spec": "TS 32.291 / 32.260",
-   "state": "one side",
-   "note": "the CHF accepts it; no IMS node charges yet",
+   "state": "built",
+   "note": "the IMS charging gateway (IMS-GWF) charges calls over Nchf when `charging_interface` is `nchf`; as shipped it uses Diameter Ro",
    "planned_step": "1-3 (calls, voice QoS, voice charging)",
    "evidence": [
     {
      "in": "nfs/chf/src",
      "pattern": "iMSChargingInformation"
+    },
+    {
+     "in": "nfs/imsgwf/src/nchf_client.cpp",
+     "pattern": "/nchf-convergedcharging/v3/chargingdata"
     }
-   ]
+   ],
+   "settings": {
+    "imsgwf": [
+     "charging_interface",
+     "chf_base_url",
+     "ro_answer_timeout_ms",
+     "rating_group",
+     "requested_seconds",
+     "reauthorise_before_seconds",
+     "charge_terminating",
+     "continue_uncharged"
+    ],
+    "chf": [
+     "port"
+    ]
+   }
   },
   {
    "id": "N46",

@@ -2645,3 +2645,117 @@ TEST_F(SessionStatusForAnAf, TheSmfReportsTheStartAndTheEndOfASession) {
     ASSERT_EQ(reports.size(), 3U);
     EXPECT_EQ(reports.at(2).at("pdnConnInfoList").at(0).at("status"), "RELEASED");
 }
+
+// --- ADR-0903 ---------------------------------------------------------------------------------
+
+namespace {
+
+constexpr const char* kSecondAmfAddress = "127.0.0.6";
+
+// Another AMF of the same network, with a gNB of its own (`target`).
+class ChangeOfAmf : public ChangeOfGnb {
+protected:
+    void SetUp() override {
+        ASSERT_NO_FATAL_FAILURE(ChangeOfGnb::SetUp());
+        const auto path = std::filesystem::path(::testing::TempDir()) / "adr0903_amf.json";
+        std::ifstream in(CONFIG_DIR "/amf.json");
+        auto config = json::parse(in);
+        config["port"] = 7978;
+        config["metrics_bind_address"] = "0.0.0.0:9565";
+        config["ngap_bind_address"] = kSecondAmfAddress;
+        config["amf_set_id"] = 1;
+        config["state_name"] = "amf-0903";
+        // A database of its own, at the server the first AMF uses.
+        const char* const set = std::getenv("AMF_REDIS_URL");
+        const std::optional<std::string> given =
+            set != nullptr ? std::optional<std::string>(set) : std::nullopt;
+        const std::string server = given.value_or(config.at("redis_url").get<std::string>());
+        ::setenv("AMF_REDIS_URL", (server + "/1").c_str(), 1);
+        std::ofstream(path) << config.dump();
+        ::setenv("AMF_CONFIG_FILE", path.c_str(), 1);
+        second_amf.emplace(AMF_PATH);
+        ::unsetenv("AMF_CONFIG_FILE");
+        if (given) {
+            ::setenv("AMF_REDIS_URL", given->c_str(), 1);
+        } else {
+            ::unsetenv("AMF_REDIS_URL");
+        }
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7978));
+        ASSERT_TRUE(wait([this] { return second_gnb.connect(kSecondAmfAddress, kAmfNgapPort); }));
+        ASSERT_TRUE(second_gnb.ng_setup(kTargetGnbId));
+    }
+
+    // The mobility registration update of the UE at the second AMF, and what comes back. Uplink
+    // COUNT 3: the UE has sent three messages to its first AMF.
+    std::vector<std::uint8_t> come_back(std::uint32_t ran_ue_id, bool forged) {
+        // Uplink data status and PDU session status: session 5.
+        const std::vector<std::uint8_t> container{0x40, 0x02, 0x20, 0x00, 0x50, 0x02, 0x20, 0x00};
+        auto request = nf_test::build_registration_update_request(ue.keys,
+                                                                  /*uplink_count=*/3,
+                                                                  ue.guti_value,
+                                                                  /*mobility updating*/ 0b010,
+                                                                  container);
+        if (forged) {
+            request.back() ^= 0x01;
+        }
+        second_gnb.send_raw(second_gnb.build_initial_ue_message(ran_ue_id, request));
+        return second_gnb.receive_raw();
+    }
+
+    std::optional<nf_test::SpawnedProcess> second_amf;
+    NgapTestGnb second_gnb;
+};
+
+} // namespace
+
+TEST_F(ChangeOfAmf, TheNewAmfTakesTheUeAndItsSessionFromTheOldOne) {
+    // Somebody else with the UE's 5G-GUTI gets nothing, and the UE loses nothing.
+    NgapTestGnb::DownlinkNas refused;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(come_back(1, /*forged=*/true), refused));
+    ASSERT_GE(refused.nas_pdu.size(), 4U);
+    EXPECT_EQ(refused.nas_pdu.at(2), 0x44) << "expected a REGISTRATION REJECT";
+    EXPECT_EQ(refused.nas_pdu.at(3), 9);
+
+    constexpr std::uint32_t kRanUeId = 2;
+    const auto answer = come_back(kRanUeId, /*forged=*/false);
+    NgapTestGnb::DownlinkNas accept;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(answer, accept));
+    NgapTestGnb::InitialContextSetupRequestInfo setup;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(answer, setup))
+        << "the second AMF did not accept the UE";
+    // The same KAMF and the next downlink COUNT: no new authentication.
+    const auto plain =
+        nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/3, accept.nas_pdu);
+    ASSERT_TRUE(plain.has_value());
+    EXPECT_EQ(plain->at(2), 0x42) << "expected a REGISTRATION ACCEPT";
+    const auto guti = nf_test::extract_guti_from_registration_accept(*plain);
+    ASSERT_TRUE(guti.has_value());
+    EXPECT_NE(std::vector(guti->begin() + 4, guti->begin() + 7),
+              std::vector(ue.guti_value.begin() + 4, ue.guti_value.begin() + 7))
+        << "the 5G-GUTI is not one of the second AMF";
+    EXPECT_TRUE(setup.has_pdu_session_list) << "the PDU session did not come along";
+
+    // The first AMF gives the UE up, with its connection.
+    const auto release = source.receive_raw();
+    ASSERT_FALSE(release.empty());
+    EXPECT_EQ(NgapTestGnb::summarize(release).procedure_code, NgapTestGnb::kProcUeContextRelease);
+
+    second_gnb.send_raw(
+        NgapTestGnb::build_initial_context_setup_response(setup.amf_ue_id, kRanUeId));
+    second_gnb.send_raw(second_gnb.build_uplink_nas_transport(
+        setup.amf_ue_id, kRanUeId, nf_test::build_registration_complete(ue.keys, 4)));
+    // The session is still there, and ends only with the UE's deregistration at the second AMF.
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_EQ(upf.deletions(), 0U);
+    second_gnb.send_raw(second_gnb.build_uplink_nas_transport(
+        setup.amf_ue_id,
+        kRanUeId,
+        nf_test::build_deregistration_request(ue.keys, /*uplink_count=*/5, *guti)));
+    NgapTestGnb::DownlinkNas farewell;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(second_gnb.receive_raw(), farewell));
+    const auto end =
+        nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/4, farewell.nas_pdu);
+    ASSERT_TRUE(end.has_value());
+    EXPECT_EQ(end->at(2), 0x46) << "expected a DEREGISTRATION ACCEPT";
+    EXPECT_TRUE(wait([this] { return upf.deletions() == 1; }));
+}

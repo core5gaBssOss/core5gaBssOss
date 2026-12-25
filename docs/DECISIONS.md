@@ -793,6 +793,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0900](decisions/ADR-0900-the-nssf-avoids-a-full-slice-with-the-nwdaf-s-load-figures.md) The NSSF avoids a full slice with the NWDAF's load figures
 - [0901](decisions/ADR-0901-pdu-session-status-for-applications-n29.md) PDU session status for applications (N29)
 - [0902](decisions/ADR-0902-the-tsctsf-finds-its-udm-and-bsf-at-the-nrf-n96.md) The TSCTSF finds its UDM and BSF at the NRF (N96)
+- [0903](decisions/ADR-0903-a-phone-that-comes-from-another-amf-keeps-its-registration.md) A phone that comes from another AMF keeps its registration and its sessions (N14)
+- [0904](decisions/ADR-0904-ims-calls-can-be-charged-over-nchf-n45.md) IMS calls can be charged over Nchf (N45)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

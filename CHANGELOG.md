@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The IMS charging gateway can charge calls over the CHF's 5G interface (N45): setting `charging_interface` = `nchf`; as shipped it stays Diameter Ro. The CHF settles an IMS call on the sum of its reports ([ADR-0904](docs/decisions/ADR-0904-ims-calls-can-be-charged-over-nchf-n45.md)).
+- A phone that comes from another AMF keeps its registration and its PDU sessions (N14): the new AMF finds the old one at the NRF by the 5G-GUTI and fetches the phone's context; new AMF setting `context_transfer` ([ADR-0903](docs/decisions/ADR-0903-a-phone-that-comes-from-another-amf-keeps-its-registration.md)).
 - The TSCTSF finds its UDM and BSF at the NRF (N96); `udm_base_url` and `bsf_base_url` are empty as shipped, a URL there is used instead. The UDM lists its services at the NRF ([ADR-0902](docs/decisions/ADR-0902-the-tsctsf-finds-its-udm-and-bsf-at-the-nrf-n96.md)).
 - An application can learn when a phone's data session starts and ends (N29): the NEF asks the UDM, the UDM the SMFs, and the SMF reports to the NEF. New UDM setting `smf_base_urls`. The SMF now ends event subscriptions at their expiry and report limit ([ADR-0901](docs/decisions/ADR-0901-pdu-session-status-for-applications-n29.md)).
 - **The NSSF avoids a full slice at a registration** ([ADR-0900](docs/decisions/ADR-0900-the-nssf-avoids-a-full-slice-with-the-nwdaf-s-load-figures.md), N34) with the load figures of the NWDAF. Off by default: NSSF setting `slice_load`.

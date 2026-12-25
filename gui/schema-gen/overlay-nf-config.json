@@ -986,6 +986,27 @@
      }
     }
    }
+  },
+  "context_transfer": {
+   "source": "nfs/amf/src/ue_context_transfer.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Take a phone over from another AMF (N14)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Ask the old AMF for the phone's context"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30000,
+      "title": "Wait for an answer (ms)"
+     }
+    }
+   }
   }
  },
  "nsacf": {
@@ -2449,6 +2470,18 @@
     "type": "string",
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  }
+ },
+ "imsgwf": {
+  "charging_interface": {
+   "source": "nfs/imsgwf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "enum": [
+     "ro",
+     "nchf"
+    ]
    }
   }
  }

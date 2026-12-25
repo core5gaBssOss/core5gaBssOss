@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 46 |
-| ⚠️ One side only | 4 |
+| ✅ Both sides built | 48 |
+| ⚠️ One side only | 2 |
 | 🕒 Already in Pipeline | 34 |
 | Total | 84 |
 
@@ -26,7 +26,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N11 | AMF ↔ SMF | Nsmf_PDUSession / Namf_Communication | TS 29.502 / 29.518 | ✅ Both sides built |  |  |
 | N12 | AMF ↔ AUSF | Nausf_UEAuthentication | TS 29.509 | ✅ Both sides built |  |  |
 | N13 | AUSF ↔ UDM | Nudm_UEAuthentication | TS 29.503 | ✅ Both sides built |  |  |
-| N14 | AMF ↔ AMF | Namf_Communication | TS 29.518 | ⚠️ One side only | the AMF serves the context transfer; no AMF asks another one | 8 (the remaining reference points) |
+| N14 | AMF ↔ AMF | Namf_Communication | TS 29.518 | ✅ Both sides built | a phone that comes from another AMF is taken over with its registration and its PDU sessions | 8 (the remaining reference points) |
 | N15 | AMF ↔ PCF | Npcf_AMPolicyControl / UEPolicyControl | TS 29.507 / 29.525 | ✅ Both sides built | AM policy; the AMF does not use UE policy control |  |
 | N16 | SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | 🕒 Already in Pipeline | home-routed roaming | 8 (the remaining reference points) |
 | N16a | I-SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | 🕒 Already in Pipeline | no I-SMF | 8 (the remaining reference points) |
@@ -56,7 +56,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N42 | AMF ↔ V-CHF | Nchf · visited charging | TS 32.291 / 32.256 | ✅ Both sides built | as N41, for the phones of other networks; not tried with a roaming phone |  |
 | N43 | PCF ↔ PCF | Npcf_UEPolicyControl / PolicyAuthorization | TS 29.525 / 29.514 | 🕒 Already in Pipeline | one PCF serves both roles | 8 (the remaining reference points) |
 | N44 | NEF ↔ CHF | Nchf · exposure charging | TS 32.291 / 32.254 | ✅ Both sides built | the NEF charges the API calls of an AF and its notifications to it when exposure_charging is on | 8 (the remaining reference points) |
-| N45 | IMS node ↔ CHF | Nchf · IMS charging | TS 32.291 / 32.260 | ⚠️ One side only | the CHF accepts it; no IMS node charges yet | 1-3 (calls, voice QoS, voice charging) |
+| N45 | IMS node ↔ CHF | Nchf · IMS charging | TS 32.291 / 32.260 | ✅ Both sides built | the IMS charging gateway (IMS-GWF) charges calls over Nchf when `charging_interface` is `nchf`; as shipped it uses Diameter Ro | 1-3 (calls, voice QoS, voice charging) |
 | N46 | SMSF ↔ CHF | Nchf · SMS charging | TS 32.291 / 32.274 | ✅ Both sides built | the CHF is configured, not chosen by charging characteristics |  |
 | N47 | V-SMF ↔ H-CHF | Nchf · inter-PLMN charging | TS 32.291 / 32.255 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
 | N48 | 5G DDNMF ↔ CHF | Nchf · ProSe charging | TS 32.291 / 32.277 | 🕒 Already in Pipeline | the CHF accepts ProSe charging; there is no 5G DDNMF | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-46 of the 46 built points are ready.
+48 of the 48 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -119,6 +119,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N11 | AMF: `smf_base_url`, `smf_selection`; SMF: `amf_base_url`, `served_slices`, `ue_ipv4_pools`, `ue_ipv6_prefix_pools`, `pcscf` | ✅ Ready |  |
 | N12 | AMF: `ausf_base_url`; AUSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N13 | AUSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N14 | AMF: `context_transfer`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `advertised_ipv4` | ✅ Ready |  |
 | N15 | AMF: `pcf_base_url`; PCF: `ue_policy_plmn` | ✅ Ready |  |
 | N17 | AMF: `eir_base_url`, `equipment_check`; EIR: `equipment_lists`, `port`, `advertised_ipv4` | ✅ Ready |  |
 | N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |
@@ -138,6 +139,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N41 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N42 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N44 | NEF: `exposure_charging`, `application_functions`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N45 | IMSGWF: `charging_interface`, `chf_base_url`, `ro_answer_timeout_ms`, `rating_group`, `requested_seconds`, `reauthorise_before_seconds`, `charge_terminating`, `continue_uncharged`; CHF: `port` | ✅ Ready |  |
 | N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |
 | N51 | NEF: `amf_base_urls`; AMF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |

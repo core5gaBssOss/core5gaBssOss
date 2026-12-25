@@ -5790,3 +5790,5 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0900 | TS 23.501 5.15.5.2.1; TS 23.288 6.3; TS 29.520; TS 29.531 5.2.2.2.2 | Slice load in the selection of slices, N34 | `tests/conformance/test_nssf_selection.cpp`, `tests/integration/test_nssf_slice_load.cpp` |
 | ADR-0901 | TS 23.502 4.15.3.2.3, TS 29.503 5.5.2.2, TS 29.522 4.4.2 | PDU session status for an AF: NEF, UDM, SMF (N29) | `UdmSessionEvents.*`, `SmfEeRelay.ASubscriptionEndsAtItsExpiry`, `SessionStatusForAnAf.*` |
 | ADR-0902 | TS 23.502 4.17.4, TS 29.510 5.3.2.2 | Discovery of the UDM and BSF by the TSCTSF, N96 | `TsctsfProducer.*`, `TsctsfEndToEnd.*` |
+| ADR-0903 | TS 23.502 4.2.2.2.2, TS 29.518 5.2.2.2.1, 5.2.2.2.2, TS 29.510 5.3.2.2 | Context transfer between two AMFs, N14 | `AmfUeContextTransfer.*`, `NrfDiscoveryFilter.AnAmfIsFoundByItsGuami`, `ChangeOfAmf.*` |
+| ADR-0904 | TS 32.260 5.4, 6.4.2, TS 32.291 | IMS calls charged over Nchf, N45 | `ImsGwfNchf.*`, `ChfImsNchfCharging.*` |

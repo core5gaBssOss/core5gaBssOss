@@ -1678,7 +1678,8 @@ int main() {
             // Update with the same number and retransmissionIndicator=true; v0.3.2 saw 1,526) is
             // not added again, and does not shift the quota-feature history a second time either.
             bool interval_is_new = true;
-            if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
+            if (chf::settlement_mode_of(usage_settlement_mode, *body) ==
+                chf::UsageSettlementMode::kSumOfIntervals) {
                 interval_is_new = usage_ledger.add_interval(
                     ref, body->invocationSequenceNumber, chf::sum_used_units(*body));
                 if (!interval_is_new) {
@@ -1841,14 +1842,15 @@ int main() {
             // ADR-0804: in release_figure mode (the default) that is this Release's figure alone;
             // in sum_of_intervals mode it is every Update's interval plus this Release's, each
             // invocationSequenceNumber counted once.
-            const auto settled =
-                chf::settlement_units(usage_settlement_mode, usage_ledger, ref, *body);
+            const auto settled = chf::settlement_units(
+                chf::settlement_mode_of(usage_settlement_mode, *body), usage_ledger, ref, *body);
             // ADR-0890: each rating group at its own price.
             const auto parts = chf::settlement_parts(grants, settled);
             const auto amount_to_debit = chf::settlement_amount(parts);
             if (supi.has_value() && !supi->empty()) {
                 spdlog::info("chf: Release finalize for {} -- reserved {}, debiting {} "
-                             "(used {} of {} octets, {} of {} service units, {} rating group(s))",
+                             "(used {} of {} octets, {} of {} service units, {} of {} s, {} rating "
+                             "group(s))",
                              ref,
                              reserved_total,
                              amount_to_debit,
@@ -1856,6 +1858,8 @@ int main() {
                              grants.total.granted_volume,
                              settled.service_units,
                              grants.total.granted_service_units,
+                             settled.time,
+                             grants.total.granted_time,
                              parts.size());
                 chf::finalize_subscriber_balance(balance_client,
                                                  *supi,
@@ -1939,7 +1943,8 @@ int main() {
                 spdlog::warn(
                     "chf: CDR write to Doris failed for ChargingDataRef={}: {}", ref, e.what());
             }
-            if (usage_settlement_mode == chf::UsageSettlementMode::kSumOfIntervals) {
+            if (chf::settlement_mode_of(usage_settlement_mode, *body) ==
+                chf::UsageSettlementMode::kSumOfIntervals) {
                 usage_ledger.erase(ref); // settled: the sum is not needed again (ADR-0804)
             }
             charging_data_store.release(ref, request_key);

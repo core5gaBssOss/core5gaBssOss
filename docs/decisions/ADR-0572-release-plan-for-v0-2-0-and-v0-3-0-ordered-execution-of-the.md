@@ -550,3 +550,5 @@ Update 2026-12-25: ADR-0899 (the NEF asks the AMFs how many UEs are in an area, 
 Update 2026-12-25: ADR-0900 (the NSSF avoids a full slice, N34) goes into v0.4.0.
 Update 2026-12-25: ADR-0901 (PDU session status for applications, N29) goes into v0.4.0.
 Update 2026-12-25: ADR-0902 (the TSCTSF finds its UDM and BSF at the NRF, N96) goes into v0.4.0.
+Update 2026-12-26: ADR-0903 (a phone that comes from another AMF keeps its registration and its sessions, N14) goes into v0.4.0.
+Update 2026-12-26: ADR-0904 (IMS calls can be charged over Nchf, N45) goes into v0.4.0.

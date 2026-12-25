@@ -234,6 +234,9 @@ enum class DeregistrationNoticeAnswer { Accepted, UnknownRegistration, NotRunnin
 DeregistrationNoticeAnswer deregister_on_notice(const std::string& supi,
                                                 const std::string& registration_id,
                                                 const std::string& reason);
+// ADR-0903: another AMF has the UE now, with all its PDU sessions but those still in its entry of
+// the UeContextStore, which are released.
+void registration_moved(const std::string& supi, const std::string& registration_id);
 
 // The process's LI IRI-POI as published by run_ngap_lifecycle (nullptr when LI is disabled), for
 // the NGAP handlers outside ngap_task.cpp that host an LI hook (ngap_handover.cpp's

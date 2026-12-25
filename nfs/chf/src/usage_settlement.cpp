@@ -48,6 +48,12 @@ std::optional<UsageSettlementMode> parse_usage_settlement_mode(std::string_view 
     return std::nullopt;
 }
 
+UsageSettlementMode
+settlement_mode_of(UsageSettlementMode configured,
+                   const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {
+    return request.iMSChargingInformation ? UsageSettlementMode::kSumOfIntervals : configured;
+}
+
 UsedUnits sum_used_units(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {
     UsedUnits sum;
     if (!request.multipleUnitUsage.has_value()) {
