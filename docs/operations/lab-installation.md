@@ -62,7 +62,7 @@ folder, for the way back.
 ```bash
 git worktree add ../core-old HEAD      # the version that runs now
 git pull                               # or: git checkout <version>
-make lab-build-fast
+make lab-build-fast LAB_BUILD_JOBS=8   # as for the installation; the running lab needs memory too
 make lab-upgrade                       # about 2 minutes; prints the TAG for the way back
 make lab-registered && make lab-phone
 ```

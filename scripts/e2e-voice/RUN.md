@@ -45,6 +45,9 @@ that in mind.
 Stop at a step that does not pass. Each `$RUN` is a new folder outside the repository.
 
 1. **Before.** The previous run has ended, its evidence is saved, and its CDRs, balances and logs are deleted. Then:
+   - The Compose lab and the run use the same ports, so stop the lab's containers and keep its volumes. If the lab is there to try the
+     upgrade and rollback, do that first, and delete the previous run's data after it.
+   - The lab's images do not contain the programs of the run: they are a second build.
    - Build the tag, with smsf, smsc and `service-traffic-gen`. Delete `vendor/UERANSIM` and run
      `simulators/ransim/fetch-and-build.sh` again: the phones of v0.4.0 need the newer simulator.
    - Settings: v0.4.0 has many new ones. Take this version's, with the machine's own changes carried over, into a new folder
