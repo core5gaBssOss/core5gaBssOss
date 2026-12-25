@@ -39,3 +39,8 @@ outbox: one more transaction for every CDR on the database that holds the balanc
 **Update 2026-12-24.** With a buffer smaller than ten batches, a burst pushed the oldest rows out of the memory although Doris
 worked: later stored from the journal, lost without one. Rows now leave the memory only while Doris is away; otherwise the
 writer waits for Doris. `CdrDorisOutage.ABurstPastTheBufferLosesNothingWhileDorisWorks` fails with the code of before.
+
+**Update 2026-12-25 (ADR-0889).** With the journal the records go to Doris in batches and the charging answer no longer waits for it.
+
+Gap BSS-03 is closed: the whole `chf` was killed under charging load while Doris was away, and nothing was missing or double
+(`scripts/test/journal-in-containers.sh`, result in ADR-0889).

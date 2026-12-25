@@ -533,3 +533,5 @@ Update 2026-12-24: ADR-0885 (charging records become a model and a policy, gap A
 Update 2026-12-24: ADR-0886 (the AMF serves a TNGF) and ADR-0887 (our own N3IWF and TNGF, decided by the user) go into v0.4.0.
 
 Update 2026-12-24: ADR-0888 (a second CHF takes over, gap OPS-03) goes into v0.4.0.
+
+Update 2026-12-25: ADR-0889 (charging answers do not wait for Doris; first part of the comparison with free5GC, gap PERF-01) goes into v0.4.0.

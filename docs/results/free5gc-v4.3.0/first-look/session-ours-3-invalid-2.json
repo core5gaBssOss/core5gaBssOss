@@ -1,0 +1,29 @@
+{
+ "phones": 100,
+ "algorithms": [],
+ "registration": {
+  "done": 0,
+  "requests_sent": 29
+ },
+ "session": {
+  "done": 0,
+  "requests_sent": 0
+ },
+ "lost_on_the_simulated_radio": 0,
+ "phones_began_within_ms": 3,
+ "memory_rest_mib": {
+  "programs": 241,
+  "stores": 2805
+ },
+ "memory_after_mib": {
+  "programs": 278,
+  "stores": 3030
+ },
+ "busy_before_percent": 1.1,
+ "valid": false,
+ "problems": [
+  "registration: 0 of 100",
+  "session: 0 of 100",
+  "not 128-NIA2 and 128-NEA2"
+ ]
+}

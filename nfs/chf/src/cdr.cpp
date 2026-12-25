@@ -102,9 +102,12 @@ std::string sql_string_or_null(const std::optional<std::string>& value) {
 } // namespace
 
 CdrWriter::CdrWriter(const DorisOptions& options) {
-    // ADR-0338: batching is opt-in. A default of 1 preserves the exact durability every existing
-    // deployment has: one CDR, one INSERT, already on disk when write() returns.
-    batch_size_ = options.batch_size > 0 ? options.batch_size : 1;
+    // ADR-0889: without a size it follows the journal. With one, the CDR is on this host's disk
+    // when write() returns, and waiting for Doris as well (about 50 ms, one CDR at a time) only
+    // held up the charging answers. Without one, Doris is the only place, so: one CDR, one INSERT.
+    batch_size_ = options.batch_size > 0        ? options.batch_size
+                  : options.journal_dir.empty() ? 1
+                                                : kBatchWithJournal;
     direct_insert_ = options.direct_insert;
     events_flush_timeout_ms_ = options.event_bus_flush_timeout_ms;
     // ADR-0355: the bus is built even when Doris is unreachable -- the two sinks are independent,
@@ -867,6 +870,7 @@ bool CdrGapChecker::check_queued() {
 
 // ADR-0311: read CDRs back. See cdr.hpp for why only `Release` rows are returned.
 std::vector<CdrRecord> CdrWriter::query(const CdrQuery& q) {
+    flush(); // a bill must not miss the CDRs that still wait for their batch
     std::lock_guard<std::mutex> lock(conn_mutex_);
     std::vector<CdrRecord> out;
     if (!enabled_ || !ensure_connected_locked()) {

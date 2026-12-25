@@ -4,6 +4,7 @@
 #include "sbi_core/http2_server.hpp"
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -162,6 +163,29 @@ TEST(Alternatives, AnInstanceThatIsUnavailableIsLeftUnlessItSaysWhenToComeBack) 
 }
 
 // The one that is slow is alive; the other one is not there. Its answer is waited for.
+// ADR-0889: an instance that took the connection and is gone afterwards may have had the request.
+// The caller must not hear that nobody got it.
+TEST(Alternatives, AnInstanceThatDiesLaterMayHaveHadTheRequest) {
+    std::string gone;
+    {
+        Instance dead;
+        gone = dead.root();
+    }
+    boost::asio::io_context io;
+    boost::asio::ip::tcp::acceptor dying(io, {boost::asio::ip::make_address("127.0.0.1"), 0});
+    const auto root = "https://127.0.0.1:" + std::to_string(dying.local_endpoint().port());
+    set_table(root, gone);
+    std::jthread once([&] {
+        const auto connection = dying.accept();
+        dying.close();
+        std::this_thread::sleep_for(1s); // longer than answer_timeout_ms
+    });
+    http2::Client client(tls());
+    const auto r = client.send(request(root, "POST", /*key=*/true));
+    ASSERT_FALSE(r);
+    EXPECT_FALSE(http2::Client::never_sent(r.error())) << r.error();
+}
+
 TEST(Alternatives, AfterADeadInstanceTheSlowOneIsAskedAgain) {
     std::string gone;
     {

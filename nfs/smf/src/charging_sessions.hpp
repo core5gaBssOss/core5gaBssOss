@@ -39,6 +39,10 @@ public:
 
     // TS 32.291: strictly increasing over the Updates and the Release of a session.
     std::int64_t next_invocation(const std::string& ref);
+    // ADR-0889: the request with this number never reached a CHF, so the next one takes the number.
+    // Otherwise the CHF misses a charging record that never was. Nothing when a later number is
+    // out already.
+    void never_arrived(const std::string& ref, std::int64_t invocation);
 
     // ADR-0851: the NF instance ID, the uPFID of TS 32.291's MultipleUnitUsage.
     void set_upf(const std::string& ref, std::string upf_id);

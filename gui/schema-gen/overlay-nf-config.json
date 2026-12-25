@@ -138,6 +138,22 @@
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
+  },
+  "cdr_batch_size": {
+   "source": "nfs/chf/src/cdr.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "Charging records sent to Doris at a time. 0 = automatic: 500 with a journal (cdr_journal_dir), 1 without"
+   }
+  },
+  "cdr_flush_interval_ms": {
+   "source": "nfs/chf/src/cdr.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time a charging record waits for its batch, in milliseconds"
+   }
   }
  },
  "pcf": {

@@ -58,3 +58,80 @@ developer's machine is out of scope, so those are simply not measured rather tha
   rises, closed-loop numbers above that point are the client's and are not reported as the
   server's.
 - Anything else resident on the machine. `environment.txt` records it.
+
+# The whole core against free5GC v4.3.0 (gap PERF-01), fixed before any number was seen
+
+2026-12-24. The commitments above hold: the result is published whichever way it lands, raw output included, and nothing is
+tuned after the first look without saying so.
+
+## What is measured
+
+| | Case | Figure |
+|---|---|---|
+| 1 | 100 simulated phones register, all at once | time until the last one is registered; median and 95th percentile per phone |
+| 2 | the same, and each sets up one IPv4 session as soon as it is registered | the same for the session, from the request to the accept |
+| 3 | one phone, TCP and UDP, down and up, 60 s each | Mbit/s, loss, CPU seconds of the user plane per gigabyte |
+| 4 | the same with 10 phones | the same |
+| 5 | all programs at rest, and after case 2 | memory |
+
+Three runs of each case, each from a fresh start and with empty stores. Median and spread are reported, and every run is kept.
+
+## What is held equal
+
+- One machine, one after the other, nothing else running. CI is off the machine during a run.
+- The same simulator (our fork of UERANSIM at the pinned commit), the same number of phones, 5G-AKA, null-scheme SUCI,
+  128-NEA2 and 128-NIA2, one slice, one data network, one PDR pair and one rate limit that is not reached.
+- Every program in a container on one Docker network.
+- SBI security: ours always has TLS with client certificates and OAuth2. free5GC v4.3.0 cannot have both: with `https` and
+  `oauth: true` its NRF asks for client certificates, which its other programs do not send (found when setting it up, before
+  any measurement). So it is measured twice, as it comes (`http`, OAuth2) and with `https` without OAuth2.
+- Charging on in both: usage reports at the same volume.
+- Ours is a Release build; free5GC runs from its published images, tag v4.3.0, with their digests recorded.
+
+- The core's programs find each other over the Docker network, not over a loopback interface, at both.
+- Each subscriber starts at the same authentication sequence number (0x23).
+
+## Settled while the scripts were written, before any time was read
+
+- Case 2 was first asked for over the simulator's command line. That stops the phone's radio while it asks, and the first
+  request is lost for 16 s. So the phones ask themselves, as the row above says now.
+- A phone that heard the cell before its system information searched again only 2.5 s later, so the phones began in two
+  groups. The simulator searches again at once now (one change in our fork, the pinned commit is moved to it). A run in which
+  the phones do not all begin within 250 ms does not count.
+- The simulator can lose a phone's first message between its phone and its gNB, before it reaches the core. Such a run does
+  not count and is repeated, and its output is kept. A request that a phone repeats because the core did not answer counts, and
+  the phone's time begins at its first request.
+- Ours also runs its BSF and its NSACF, and asks both for each session, as `make lab-up` does. free5GC has neither here. The
+  usage analytics (NWDAF) are off at ours, free5GC v4.3.0 in this set-up has none.
+
+## Changed after the first look, on 2026-12-25
+
+The first rounds are published too (`first-look`). They showed two things, and all rounds were then done again:
+
+- **Ours needed 6.2 to 6.6 s for 100 sessions at once.** The CHF sent each charging record to Doris by itself and the session
+  waited for it, although the record was already in the journal on disk. Records now go in batches when there is a journal
+  (ADR-0889). This is a change of the product and its default setting, not of the test. No figure of free5GC's sessions was
+  known at that time.
+- **The simulator's gNB crashed in about one of three runs**, and sometimes lost a phone's first message: two threads used one
+  table without a lock. It is fixed in our fork, for both systems.
+
+## How cases 3 and 4 are run
+
+- UDP is offered at 300 Mbit/s for all phones together, in packets of 1300 bytes. TCP takes what it gets.
+- The CPU time is given twice: of the user plane's container, and of the whole machine. free5GC's user plane works in the
+  kernel, so its container shows almost nothing; the machine's figure has the simulator and iperf3 in it, at both.
+
+## Known asymmetries
+
+- free5GC's user plane is a kernel module (`gtp5g` 0.10.3), ours is a program that uses the kernel's sockets and TUN. This is a
+  design difference and is what case 3 shows.
+- free5GC's programs do not check the server's certificate; ours do.
+- free5GC keeps its state in MongoDB, ours in PostgreSQL and Valkey.
+- Our charging writes records to Doris, free5GC's writes CDR files.
+- The simulator has a speed limit of its own. If both systems reach the same figure in case 3, it is the simulator's, and is
+  reported as such.
+
+## What makes a run invalid
+
+A phone that is not registered or has no session, a restart of a program, an error in an SBI answer, or another load on the
+machine (more than 5 % CPU before the start).

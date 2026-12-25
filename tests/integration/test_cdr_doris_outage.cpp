@@ -489,3 +489,25 @@ TEST(CdrJournal, StoredSegmentsAreDeleted) {
     EXPECT_LE(dir.segments(), 1u);
     EXPECT_FALSE(journal.has_rows_only_on_disk());
 }
+
+// ADR-0889: with a journal the CDR is on disk when write() returns, so the charging answer does not
+// wait for Doris. The billing query sees the CDRs that still wait for their batch.
+TEST(CdrDorisOutage, WithAJournalNoChargingAnswerWaitsForDoris) {
+    const TempDir dir;
+    auto options = doris_options();
+    options.batch_size = 0; // the CHF's default
+    options.flush_interval_ms = 60000;
+    options.journal_dir = dir.path();
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable; CI has one";
+    }
+    const auto subscriber = "waits-" + std::to_string(::getpid());
+    write_releases(writer, subscriber, 1, 20);
+    EXPECT_EQ(dir.segments(), 1u) << "nothing on disk for the CDRs that Doris does not have";
+    // The writer's own thread may already have sent the first ones.
+    EXPECT_GE(writer.flush(), 10u) << "written to Doris one by one, inside the charging request";
+
+    write_releases(writer, subscriber, 21, 30);
+    EXPECT_EQ(releases_in_doris(writer, subscriber), 30u);
+}

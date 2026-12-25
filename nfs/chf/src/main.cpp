@@ -327,11 +327,9 @@ chf::DorisOptions chf_doris_options(const nlohmann::json& config) {
         nf_config::require<std::string>(config, "doris_password", "CHF_DORIS_PASSWORD");
     options.database =
         nf_config::require<std::string>(config, "doris_database", "CHF_DORIS_DATABASE");
-    // ADR-0338: opt-in CDR batching. Defaulted rather than required so existing configs keep
-    // working unchanged AND keep their current durability -- batch_size 1 means every CDR is on
-    // disk when write() returns, which is what every deployment has today.
+    // ADR-0338, ADR-0889: CDR batching. 0 = automatic: on with a journal, off without one.
     options.batch_size =
-        nf_config::optional<int>(config, "cdr_batch_size", "CHF_CDR_BATCH_SIZE").value_or(1);
+        nf_config::optional<int>(config, "cdr_batch_size", "CHF_CDR_BATCH_SIZE").value_or(0);
     // ADR-0355: the event bus. All three default to "nothing changes"; CHF_CDR_EVENT_BUS_BROKERS
     // in the environment is the one-line way to turn it on for a lab instance.
     options.event_bus_brokers = nf_config::optional<std::string>(

@@ -1,0 +1,35 @@
+{
+ "phones": 100,
+ "algorithms": [
+  "Selected integrity[2] ciphering[2]"
+ ],
+ "registration": {
+  "done": 100,
+  "requests_sent": 102,
+  "all_ms": 25038,
+  "median_ms": 170,
+  "p95_ms": 203
+ },
+ "session": {
+  "done": 100,
+  "requests_sent": 100,
+  "all_ms": 25027,
+  "median_ms": 3518,
+  "p95_ms": 6205
+ },
+ "lost_on_the_simulated_radio": 2,
+ "phones_began_within_ms": 20,
+ "memory_rest_mib": {
+  "programs": 241,
+  "stores": 2630
+ },
+ "memory_after_mib": {
+  "programs": 434,
+  "stores": 3654
+ },
+ "busy_before_percent": 1.0,
+ "valid": false,
+ "problems": [
+  "a phone's first message was lost between the simulated phone and the gNB"
+ ]
+}
