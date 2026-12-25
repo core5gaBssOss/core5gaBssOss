@@ -36,6 +36,11 @@ soon as it has the cell's system information, not 2.5 s later, so many phones st
 gNB no longer crashes or loses a phone's first message when many phones appear at the same moment: two threads used its table
 of phones without a lock (also in the original UERANSIM v3.4.0).
 
+**Update 2026-12-25 (ADR-0890):** the script now fetches `f41c57db` (branch `sms`): with `smsSocket: <path>` in its
+configuration a phone asks for SMS over NAS and passes the SMS messages (CP, TS 24.011) between the network and a program at
+that Unix datagram socket (the program's own is `<path>.sms`). A phone in idle does not send. Used by
+`scripts/test/sms-in-containers.sh`. Delete `vendor/UERANSIM` and run the script again.
+
 **License: AGPL-3.0** (dual-licensed with a commercial option by its author). We run it
 **unmodified**, as its own separate process, talking standard protocols (NGAP/SCTP, NAS, GTP-U)
 to our NFs over the wire -- never linked into any binary in `libs/` or `nfs/`. Do not vendor its
