@@ -62,3 +62,6 @@ covers Create. `SmfNoGrantVoice` (2 cases) covers the closed voice gate. `SmfUsa
 both modes; `SmfDlDataPaging` (2 tests) and `SmfVoiceSdfFlow` pass with the scripted UPF moved to
 `tests/integration/scripted_upf.hpp`. `since_last_report` was not run end to end. Not yet run on
 the long-run machine.
+
+**Update 2026-12-25 (ADR-0891).** Nothing passes without a grant any more: after a refusal the flow is blocked and the SMF asks
+again. `no_grant_report_octets` is only for services that the CHF authorizes without units.

@@ -1,8 +1,10 @@
-// ADR-0646: the URR volume measurement over both directions (nfs/upf/src/usage_meter.hpp) -- the
-// uplink count read from the kernel plus the userspace downlink count, checked against the Volume
-// Threshold and Quota with one-shot latches. Pure logic, no BPF map, no ports.
+// ADR-0646, ADR-0891: the URR volume measurement over both directions
+// (nfs/upf/src/usage_meter.hpp), checked against the Volume Threshold and Quota with one-shot
+// latches, before a packet is forwarded. Pure logic, no BPF map, no ports.
 
 #include <cstdint>
+#include <thread>
+#include <vector>
 
 #include "usage_meter.hpp"
 
@@ -10,157 +12,191 @@
 
 namespace {
 constexpr std::uint32_t kTeid = 0x21;
+constexpr bool kUp = true;
+constexpr bool kDown = false;
+constexpr auto kSinceLast = upf::usage::ReportingMode::SinceLastReport;
+using upf::usage::Volumes;
 } // namespace
 
-TEST(UpfUsageMeter, DownlinkOctetsCountTowardTheThreshold) {
-    // TS 29.244 V19.6.0 5.2.2.2: the measurement covers both directions; 600 uplink + 500
-    // downlink crosses a 1000-octet threshold although neither direction alone does.
+TEST(UpfUsageMeter, BothDirectionsCountTowardTheThreshold) {
+    // TS 29.244 V19.6.0 5.2.2.2: 600 uplink + 500 downlink cross a 1000-octet threshold although
+    // neither direction alone does. A threshold stops nothing.
     upf::usage::Meter meter;
     meter.provision(kTeid, 1000, 0);
-    ASSERT_TRUE(meter.add_downlink(kTeid, 500));
-    EXPECT_FALSE(meter.check(kTeid, 400).has_value());
-    const auto c = meter.check(kTeid, 600);
-    ASSERT_TRUE(c.has_value());
-    EXPECT_FALSE(c->quota_exhausted);
-    EXPECT_EQ(c->volumes, (upf::usage::Volumes{1100, 600, 500}));
+    EXPECT_FALSE(meter.admit(kTeid, kDown, 500).crossing.has_value());
+    const auto a = meter.admit(kTeid, kUp, 600);
+    EXPECT_TRUE(a.forward);
+    ASSERT_TRUE(a.crossing.has_value());
+    EXPECT_FALSE(a.crossing->quota_exhausted);
+    EXPECT_EQ(a.crossing->volumes, (Volumes{1100, 600, 500}));
+    EXPECT_TRUE(meter.admit(kTeid, kUp, 100000).forward);
 }
 
 TEST(UpfUsageMeter, ACrossingIsReportedOnceUntilTheUrrIsUpdated) {
     upf::usage::Meter meter;
     meter.provision(kTeid, 1000, 0);
-    meter.add_downlink(kTeid, 1000);
-    ASSERT_TRUE(meter.check(kTeid, 0).has_value());
-    // The kernel's own event for the same crossing, or the next packet: no second report.
-    EXPECT_FALSE(meter.check(kTeid, 50).has_value());
+    ASSERT_TRUE(meter.admit(kTeid, kDown, 1000).crossing.has_value());
+    EXPECT_FALSE(meter.admit(kTeid, kUp, 50).crossing.has_value());
     // Update URR re-arms with a new threshold; the counts carry on (5.2.2.2 NOTE 1).
     ASSERT_TRUE(meter.update(kTeid, 3000, 0));
-    meter.add_downlink(kTeid, 1000);
-    EXPECT_FALSE(meter.check(kTeid, 50).has_value());
-    const auto c = meter.check(kTeid, 1000);
+    EXPECT_FALSE(meter.admit(kTeid, kDown, 1000).crossing.has_value());
+    const auto c = meter.admit(kTeid, kUp, 950).crossing;
     ASSERT_TRUE(c.has_value());
-    EXPECT_EQ(c->volumes.downlink, 2000u);
-    EXPECT_EQ(c->volumes.total, 3000u);
+    EXPECT_EQ(c->volumes, (Volumes{3000, 1000, 2000}));
 }
 
-TEST(UpfUsageMeter, TheQuotaIsCheckedBeforeTheThreshold) {
+// ADR-0891, the rule: never more than the quota. A packet that does not fit is not forwarded and
+// not counted, the quota is reported once, and nothing passes until there is a new one.
+TEST(UpfUsageMeter, NothingIsForwardedBeyondTheQuota) {
+    for (const auto mode : {upf::usage::ReportingMode::Cumulative, kSinceLast}) {
+        upf::usage::Meter meter;
+        meter.set_mode(mode);
+        meter.provision(kTeid, 0, 1000);
+        EXPECT_TRUE(meter.admit(kTeid, kDown, 700).forward);
+        const auto refused = meter.admit(kTeid, kUp, 301);
+        EXPECT_FALSE(refused.forward);
+        ASSERT_TRUE(refused.crossing.has_value());
+        EXPECT_TRUE(refused.crossing->quota_exhausted);
+        EXPECT_EQ(refused.crossing->volumes.total, 700U) << "what was forwarded";
+        for (const std::uint64_t octets : {1ULL, 300ULL, 1500ULL}) {
+            const auto later = meter.admit(kTeid, kDown, octets);
+            EXPECT_FALSE(later.forward) << "the quota is used up";
+            EXPECT_FALSE(later.crossing.has_value()) << "and reported already";
+        }
+        EXPECT_EQ(meter.volumes(kTeid)->total, 700U);
+        // A new grant: relative to what was reported, as the SMF computes it in each mode.
+        ASSERT_TRUE(meter.update(kTeid, 0, mode == kSinceLast ? 500 : 1200));
+        EXPECT_TRUE(meter.admit(kTeid, kDown, 500).forward);
+        EXPECT_FALSE(meter.admit(kTeid, kDown, 1).forward);
+        EXPECT_EQ(meter.volumes(kTeid)->total, 1200U);
+    }
+}
+
+TEST(UpfUsageMeter, APacketThatFillsTheQuotaExactlyPassesAndReportsIt) {
     upf::usage::Meter meter;
-    meter.provision(kTeid, 100, 200);
-    meter.add_downlink(kTeid, 250);
-    const auto first = meter.check(kTeid, 0);
-    ASSERT_TRUE(first.has_value());
-    EXPECT_TRUE(first->quota_exhausted);
-    // ADR-0669: the quota report covers the threshold the same packet crossed, so there is no
-    // second, near-empty threshold report on the next check (as in gtpu_decap.bpf.c). Before,
-    // the 500-UE run saw a +52-octet Update after every quota report.
-    EXPECT_FALSE(meter.check(kTeid, 0).has_value());
+    meter.provision(kTeid, 900, 1000);
+    const auto a = meter.admit(kTeid, kDown, 1000);
+    EXPECT_TRUE(a.forward);
+    ASSERT_TRUE(a.crossing.has_value());
+    // ADR-0669: the quota report covers the threshold that the same packet crossed.
+    EXPECT_TRUE(a.crossing->quota_exhausted);
+    const auto next = meter.admit(kTeid, kDown, 1);
+    EXPECT_FALSE(next.forward);
+    EXPECT_FALSE(next.crossing.has_value());
 }
 
 TEST(UpfUsageMeter, AThresholdCrossedOnItsOwnIsStillReportedBeforeTheQuota) {
     // ADR-0669 must not swallow a threshold that was crossed by an earlier packet than the quota.
     upf::usage::Meter meter;
     meter.provision(kTeid, 100, 200);
-    meter.add_downlink(kTeid, 150);
-    const auto threshold = meter.check(kTeid, 0);
+    const auto threshold = meter.admit(kTeid, kDown, 150).crossing;
     ASSERT_TRUE(threshold.has_value());
     EXPECT_FALSE(threshold->quota_exhausted);
-    meter.add_downlink(kTeid, 100);
-    const auto quota = meter.check(kTeid, 0);
+    const auto quota = meter.admit(kTeid, kDown, 100).crossing;
     ASSERT_TRUE(quota.has_value());
     EXPECT_TRUE(quota->quota_exhausted);
-    EXPECT_FALSE(meter.check(kTeid, 0).has_value());
+    EXPECT_EQ(quota->volumes.total, 150U);
+}
+
+// The uplink and the downlink have threads of their own.
+TEST(UpfUsageMeter, ThreadsTogetherDoNotPassTheQuota) {
+    upf::usage::Meter meter;
+    constexpr std::uint64_t kQuota = 1'000'000;
+    meter.provision(kTeid, 0, kQuota);
+    std::vector<std::uint64_t> sent(4, 0);
+    {
+        std::vector<std::jthread> threads;
+        for (std::size_t t = 0; t < sent.size(); ++t) {
+            threads.emplace_back([&meter, &mine = sent[t], up = t % 2 == 0] {
+                for (int i = 0; i < 1000; ++i) {
+                    if (meter.admit(kTeid, up, 1400).forward) {
+                        mine += 1400;
+                    }
+                }
+            });
+        }
+    }
+    const auto forwarded = sent[0] + sent[1] + sent[2] + sent[3];
+    EXPECT_EQ(forwarded, kQuota / 1400 * 1400);
+    EXPECT_EQ(meter.volumes(kTeid)->total, forwarded);
+}
+
+TEST(UpfUsageMeter, APacketThatCouldNotBeSentIsGivenBack) {
+    upf::usage::Meter meter;
+    meter.provision(kTeid, 0, 1000);
+    ASSERT_TRUE(meter.admit(kTeid, kUp, 600).forward);
+    meter.give_back(kTeid, kUp, 600);
+    EXPECT_EQ(meter.volumes(kTeid), (Volumes{0, 0, 0}));
+    EXPECT_TRUE(meter.admit(kTeid, kDown, 900).forward);
 }
 
 TEST(UpfUsageMeter, ASessionWithoutAUrrIsNotMeasured) {
     upf::usage::Meter meter;
-    EXPECT_FALSE(meter.add_downlink(kTeid, 100));
-    EXPECT_FALSE(meter.check(kTeid, 100).has_value());
+    const auto a = meter.admit(kTeid, kDown, 100);
+    EXPECT_TRUE(a.forward);
+    EXPECT_FALSE(a.crossing.has_value());
     EXPECT_FALSE(meter.update(kTeid, 1, 1));
-    EXPECT_FALSE(meter.counts(kTeid).has_value());
+    EXPECT_FALSE(meter.volumes(kTeid).has_value());
 }
 
 TEST(UpfUsageMeter, ZeroMeansNotProvisioned) {
     upf::usage::Meter meter;
     meter.provision(kTeid, 0, 0);
-    meter.add_downlink(kTeid, 1'000'000);
-    EXPECT_FALSE(meter.check(kTeid, 1'000'000).has_value());
-    EXPECT_EQ(meter.counts(kTeid)->downlink, 1'000'000u);
+    const auto a = meter.admit(kTeid, kDown, 1'000'000);
+    EXPECT_TRUE(a.forward);
+    EXPECT_FALSE(a.crossing.has_value());
+    EXPECT_EQ(meter.volumes(kTeid)->downlink, 1'000'000U);
 }
 
-TEST(UpfUsageMeter, DeletionReturnsTheDownlinkCountAndForgetsTheSession) {
+TEST(UpfUsageMeter, DeletionReturnsTheUsageAndForgetsTheSession) {
     upf::usage::Meter meter;
     meter.provision(kTeid, 0, 0);
-    meter.add_downlink(kTeid, 70);
-    meter.add_downlink(kTeid, 30);
-    EXPECT_EQ(meter.remove(kTeid), (upf::usage::Counts{0, 100}));
-    EXPECT_FALSE(meter.remove(kTeid).has_value());
+    meter.admit(kTeid, kDown, 70);
+    meter.admit(kTeid, kUp, 30);
+    EXPECT_EQ(meter.remove_final(kTeid), (Volumes{100, 30, 70}));
+    EXPECT_FALSE(meter.remove_final(kTeid).has_value());
     // A new Create URR for a reused TEID starts from zero.
     meter.provision(kTeid, 0, 0);
-    EXPECT_EQ(meter.counts(kTeid), (upf::usage::Counts{0, 0}));
+    EXPECT_EQ(meter.volumes(kTeid), (Volumes{0, 0, 0}));
 }
 
-TEST(UpfUsageMeter, TheUserspaceUplinkAddsToTheKernelUplink) {
-    // ADR-0647: T-PDUs received on the userspace N3 socket never pass the XDP program.
-    upf::usage::Meter meter;
-    meter.provision(kTeid, 1000, 0);
-    ASSERT_TRUE(meter.add_uplink(kTeid, 300));
-    meter.add_downlink(kTeid, 200);
-    EXPECT_FALSE(meter.check(kTeid, 400).has_value()); // 400 + 300 + 200 = 900
-    const auto c = meter.check(kTeid, 500);
-    ASSERT_TRUE(c.has_value());
-    EXPECT_EQ(c->volumes, (upf::usage::Volumes{1000, 800, 200}));
-    EXPECT_EQ(meter.remove(kTeid), (upf::usage::Counts{300, 200}));
-    EXPECT_FALSE(meter.add_uplink(kTeid, 1));
-}
-
-// ADR-0803 (ADR-0793 option B, stage 1): since-last-report, TS 29.244 V19.6.0 5.2.2.3.1. The first
-// three tests fail when UrrReporting always takes its cumulative path (the ADR-0071 behaviour),
-// checked on 2026-12-14.
-namespace {
-constexpr auto kSinceLast = upf::usage::ReportingMode::SinceLastReport;
-} // namespace
-
+// ADR-0803 (ADR-0793 option B, stage 1): since-last-report, TS 29.244 V19.6.0 5.2.2.3.1.
 TEST(UpfUsageMeterSinceLastReport, ReportsCarryTheUsageSinceTheLastReportAndSumToTheTotal) {
     upf::usage::Meter meter;
     meter.set_mode(kSinceLast);
     meter.provision(kTeid, 1000, 0);
-    meter.add_downlink(kTeid, 1200);
-    const auto first = meter.check(kTeid, 0);
+    const auto first = meter.admit(kTeid, kDown, 1200).crossing;
     ASSERT_TRUE(first.has_value());
     EXPECT_FALSE(first->quota_exhausted);
-    EXPECT_EQ(first->volumes, (upf::usage::Volumes{1200, 0, 1200}));
+    EXPECT_EQ(first->volumes, (Volumes{1200, 0, 1200}));
     // The counts were reset and the threshold re-applied: 900 more is below it again.
-    meter.add_downlink(kTeid, 900);
-    EXPECT_FALSE(meter.check(kTeid, 0).has_value());
-    // 200 more (100 of them uplink, read from the kernel) reaches it: the report carries 1100.
-    meter.add_downlink(kTeid, 100);
-    const auto second = meter.check(kTeid, 100);
+    EXPECT_FALSE(meter.admit(kTeid, kDown, 900).crossing.has_value());
+    const auto second = meter.admit(kTeid, kUp, 200).crossing;
     ASSERT_TRUE(second.has_value());
-    EXPECT_EQ(second->volumes, (upf::usage::Volumes{1100, 100, 1000}));
+    EXPECT_EQ(second->volumes, (Volumes{1100, 200, 900}));
     // Session Deletion: the remainder since the last report, 300.
-    meter.add_downlink(kTeid, 300);
-    const auto remainder = meter.remove_final(kTeid, 100);
+    meter.admit(kTeid, kDown, 300);
+    const auto remainder = meter.remove_final(kTeid);
     ASSERT_TRUE(remainder.has_value());
-    EXPECT_EQ(*remainder, (upf::usage::Volumes{300, 0, 300}));
-    // The reports and the remainder add up to the session's usage, 2600.
-    EXPECT_EQ(first->volumes.total + second->volumes.total + remainder->total, 2600u);
-    EXPECT_FALSE(meter.remove_final(kTeid, 0).has_value());
+    EXPECT_EQ(*remainder, (Volumes{300, 0, 300}));
+    EXPECT_FALSE(meter.remove_final(kTeid).has_value());
 }
 
 TEST(UpfUsageMeterSinceLastReport, ReportedUsageIsSubtractedFromTheQuota) {
     upf::usage::Meter meter;
     meter.set_mode(kSinceLast);
     meter.provision(kTeid, 600, 1000);
-    meter.add_downlink(kTeid, 700);
-    const auto th = meter.check(kTeid, 0);
+    const auto th = meter.admit(kTeid, kDown, 700).crossing;
     ASSERT_TRUE(th.has_value());
     EXPECT_FALSE(th->quota_exhausted);
-    EXPECT_EQ(th->volumes.total, 700u);
-    // 300 of the quota is left: 300 more exhausts it, before the re-applied 600 threshold.
-    meter.add_downlink(kTeid, 300);
-    const auto qu = meter.check(kTeid, 0);
-    ASSERT_TRUE(qu.has_value());
-    EXPECT_TRUE(qu->quota_exhausted);
-    EXPECT_EQ(qu->volumes.total, 300u);
+    EXPECT_EQ(th->volumes.total, 700U);
+    // 300 of the quota is left: 300 more use it up, before the re-applied 600 threshold.
+    const auto qu = meter.admit(kTeid, kDown, 300);
+    EXPECT_TRUE(qu.forward);
+    ASSERT_TRUE(qu.crossing.has_value());
+    EXPECT_TRUE(qu.crossing->quota_exhausted);
+    EXPECT_EQ(qu.crossing->volumes.total, 300U);
+    EXPECT_FALSE(meter.admit(kTeid, kDown, 1).forward);
 }
 
 TEST(UpfUsageMeterSinceLastReport, AnUpdateIsComparedWithTheCountsSinceTheLastReport) {
@@ -169,26 +205,22 @@ TEST(UpfUsageMeterSinceLastReport, AnUpdateIsComparedWithTheCountsSinceTheLastRe
     upf::usage::Meter meter;
     meter.set_mode(kSinceLast);
     meter.provision(kTeid, 1000, 0);
-    meter.add_downlink(kTeid, 1000);
-    ASSERT_TRUE(meter.check(kTeid, 0).has_value());
-    meter.add_downlink(kTeid, 400);
+    ASSERT_TRUE(meter.admit(kTeid, kDown, 1000).crossing.has_value());
+    EXPECT_FALSE(meter.admit(kTeid, kDown, 400).crossing.has_value());
     ASSERT_TRUE(meter.update(kTeid, 500, 0));
-    EXPECT_FALSE(meter.check(kTeid, 0).has_value());
-    meter.add_downlink(kTeid, 100);
-    const auto c = meter.check(kTeid, 0);
+    EXPECT_FALSE(meter.check(kTeid).has_value());
+    const auto c = meter.admit(kTeid, kDown, 100).crossing;
     ASSERT_TRUE(c.has_value());
-    EXPECT_EQ(c->volumes.total, 500u);
+    EXPECT_EQ(c->volumes.total, 500U);
 }
 
-TEST(UpfUsageMeterSinceLastReport, TheCumulativeModeIsUnchangedAndStaysTheDefault) {
+TEST(UpfUsageMeterSinceLastReport, TheCumulativeModeIsTheDefault) {
     upf::usage::Meter meter;
     EXPECT_EQ(meter.mode(), upf::usage::ReportingMode::Cumulative);
     meter.provision(kTeid, 1000, 0);
-    meter.add_downlink(kTeid, 1200);
-    ASSERT_TRUE(meter.check(kTeid, 0).has_value());
-    meter.add_downlink(kTeid, 300);
-    // The whole session's usage at deletion.
-    EXPECT_EQ(meter.remove_final(kTeid, 0), (upf::usage::Volumes{1500, 0, 1500}));
+    ASSERT_TRUE(meter.admit(kTeid, kDown, 1200).crossing.has_value());
+    meter.admit(kTeid, kDown, 300);
+    EXPECT_EQ(meter.remove_final(kTeid), (Volumes{1500, 0, 1500}));
     EXPECT_EQ(upf::usage::parse_reporting_mode("since_last_report"), kSinceLast);
     EXPECT_FALSE(upf::usage::parse_reporting_mode("delta").has_value());
 }
@@ -283,32 +315,49 @@ TEST(UpfDurationMeter, AVolumeOnlyUrrHasNoDuration) {
     EXPECT_FALSE(r.final_duration_s(upf::usage::ReportingMode::Cumulative, 5000).has_value());
 }
 
-// The session meter: a packet the kernel counted (touch) or the meter counted keeps the time
-// running; the tick check finds a time crossing with no packet; the Session Deletion Response
-// reads the duration before the session goes.
+// The session meter: a packet keeps the time running; the tick check finds a time crossing with no
+// packet; the Session Deletion Response reads the duration before the session goes. ADR-0891: after
+// the Time Quota no packet passes until there is a new one.
 TEST(UpfDurationMeter, MeterTimeCrossingWithoutAPacketAndFinalDuration) {
     upf::usage::Meter meter;
     meter.set_clock(&fake_clock);
     g_fake_now_ms = 1000;
     meter.provision(kTeid, 0, 0);
-    EXPECT_FALSE(meter.touch(kTeid)); // not measuring duration yet
     ASSERT_TRUE(meter.set_time(kTeid, time_limits(0, 60, 5)));
     EXPECT_EQ(meter.duration_teids(), (std::vector<std::uint32_t>{kTeid}));
-    EXPECT_TRUE(meter.touch(kTeid));
-    for (std::uint64_t t = 1000; t <= 61000; t += 1000) {
+    for (std::uint64_t t = 1000; t < 61000; t += 1000) {
         g_fake_now_ms = t;
-        ASSERT_TRUE(meter.add_downlink(kTeid, 160));
+        ASSERT_TRUE(meter.admit(kTeid, kDown, 160).forward);
     }
     // The 60th second is reached at 61000; checked on the tick, no packet needed.
     g_fake_now_ms = 61500;
-    const auto c = meter.check(kTeid, 0);
+    const auto c = meter.check(kTeid);
     ASSERT_TRUE(c.has_value());
     EXPECT_TRUE(c->time_quota);
     EXPECT_EQ(c->duration_s, std::optional<std::uint32_t>(60));
-    EXPECT_EQ(c->volumes.downlink, 61u * 160u);
-    // The call ends: after the 5 s Inactivity Detection Time the measurement stops at 65 s.
+    EXPECT_EQ(c->volumes.downlink, 60U * 160U);
+    const auto late = meter.admit(kTeid, kDown, 160);
+    EXPECT_FALSE(late.forward);
+    EXPECT_FALSE(late.crossing.has_value());
+    // The call ends: after the 5 s Inactivity Detection Time the measurement stops at 64 s.
     g_fake_now_ms = 200000;
-    EXPECT_EQ(meter.final_duration_s(kTeid), std::optional<std::uint32_t>(65));
+    EXPECT_EQ(meter.final_duration_s(kTeid), std::optional<std::uint32_t>(64));
     EXPECT_TRUE(meter.update_time(kTeid, std::nullopt, 120, std::nullopt));
-    EXPECT_FALSE(meter.check(kTeid, 0).has_value()); // 65 s < the new 120 s quota
+    EXPECT_FALSE(meter.check(kTeid).has_value()); // 64 s < the new 120 s quota
+    EXPECT_TRUE(meter.admit(kTeid, kDown, 160).forward);
+}
+
+TEST(UpfDurationMeter, APacketAfterTheTimeQuotaIsNotForwardedAndReportsIt) {
+    upf::usage::Meter meter;
+    meter.set_clock(&fake_clock);
+    g_fake_now_ms = 0;
+    meter.provision(kTeid, 0, 0);
+    ASSERT_TRUE(meter.set_time(kTeid, time_limits(0, 60, 0)));
+    ASSERT_TRUE(meter.admit(kTeid, kUp, 160).forward);
+    g_fake_now_ms = 60000;
+    const auto a = meter.admit(kTeid, kUp, 160);
+    EXPECT_FALSE(a.forward);
+    ASSERT_TRUE(a.crossing.has_value());
+    EXPECT_TRUE(a.crossing->time_quota);
+    EXPECT_EQ(meter.volumes(kTeid)->total, 160U);
 }

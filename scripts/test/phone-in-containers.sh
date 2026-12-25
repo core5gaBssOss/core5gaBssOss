@@ -106,6 +106,8 @@ sed "s/\"ngap_bind_address\": *\"[^\"]*\"/\"ngap_bind_address\": \"$core\"/" "$h
 sed "s/\"advertised_ipv4\": *\"auto\"/\"advertised_ipv4\": \"$core\"/" "$home/config/upf.json" > "$out/upf.json"
 sed "s/\"pfcp_advertised_ipv4\": *\"auto\"/\"pfcp_advertised_ipv4\": \"$core\"/" "$home/config/smf.json" \
     > "$out/smf.json"
+# ADR-0891: with charging, a session that no CHF answers for is refused.
+[ "$charging" = 1 ] || sed -i 's/"charging_enabled": *true/"charging_enabled": false/' "$out/smf.json"
 cp "$home/config/pcf.json" "$home/config/nef.json" "$out/"
 python3 - "$home/config/chf.json" "$out/chf.json" "$bss" <<'EOF'
 import json, sys

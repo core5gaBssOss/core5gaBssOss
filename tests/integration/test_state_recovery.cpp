@@ -129,6 +129,39 @@ TEST(ChargingSessions, ANumberThatNoChfGotIsUsedAgain) {
     EXPECT_EQ(sessions.next_invocation("ref"), 4);
 }
 
+// ADR-0891: a report without an answer from the CHF waits, in its place.
+TEST(ChargingSessions, AReportWithoutAnAnswerIsSentAgainAlsoAfterARestart) {
+    MemoryMap saved;
+    {
+        smf::ChargingSessions sessions(&saved);
+        sessions.created("ref");
+        ASSERT_TRUE(sessions.accept("ref", 7, figure(1, 100), false));
+        ASSERT_TRUE(sessions.accept("ref", 7, figure(2, 50), false));
+        EXPECT_TRUE(sessions.has_later("ref", figure(1, 100)));
+        EXPECT_FALSE(sessions.has_later("ref", figure(2, 50)));
+        // No CHF got it: a new request, with what an earlier interval left.
+        sessions.carry("ref", 5);
+        ASSERT_EQ(sessions.begin_update("ref", figure(1, 100), true)->octets, 105U);
+        sessions.try_again("ref", figure(1, 100), /*may_have_arrived=*/false);
+        const auto second = sessions.begin_update("ref", figure(1, 100), true);
+        EXPECT_EQ(second->invocation, 2);
+        EXPECT_EQ(second->octets, 105U);
+        EXPECT_FALSE(second->repeated);
+        // A CHF may have it: the same request.
+        sessions.try_again("ref", figure(1, 100), /*may_have_arrived=*/true);
+        EXPECT_TRUE(sessions.begin_update("ref", figure(1, 100), true)->repeated);
+    }
+    smf::ChargingSessions sessions(&saved);
+    const auto waiting = sessions.unfinished("ref");
+    ASSERT_EQ(waiting.size(), 2U);
+    EXPECT_EQ(waiting.front().report.ur_seqn, 1U);
+    const auto again = sessions.begin_update("ref", figure(1, 100), true);
+    EXPECT_EQ(again->invocation, 2);
+    EXPECT_EQ(again->octets, 105U);
+    sessions.charged("ref", figure(1, 100));
+    EXPECT_EQ(sessions.begin_update("ref", figure(2, 50), true)->invocation, 3);
+}
+
 // ADR-0803: usage that no request carried goes with the next one, once.
 TEST(ChargingSessions, AnUnchargedIntervalIsCarriedOnceToTheSessionsNextRequest) {
     MemoryMap saved;

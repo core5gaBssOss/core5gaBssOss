@@ -1228,7 +1228,8 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& receiv
                 urr_volume_threshold = pfcp_core::decode_volume_total(threshold_ie->value);
             }
             if (quota_ie != nullptr) {
-                urr_volume_quota = pfcp_core::decode_volume_total(quota_ie->value);
+                urr_volume_quota = pfcp_core::decode_volume_total(quota_ie->value)
+                                       .transform(upf::sdf::quota_octets);
             }
         }
         // ADR-0806: a URR measuring duration needs no Volume Threshold or Volume Quota (0: not
@@ -1930,7 +1931,9 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                                        ? pfcp_core::decode_volume_total(threshold_ie->value)
                                        : std::nullopt;
         const auto new_quota =
-            quota_ie != nullptr ? pfcp_core::decode_volume_total(quota_ie->value) : std::nullopt;
+            quota_ie != nullptr
+                ? pfcp_core::decode_volume_total(quota_ie->value).transform(upf::sdf::quota_octets)
+                : std::nullopt;
         // ADR-0806: the time part, as present in the IE ("only if ... needs to be modified").
         const auto time = upf::sdf::parse_urr_limits(update_urr_ie->value);
         const bool has_time =
@@ -2255,7 +2258,7 @@ build_session_deletion_response_ies(std::uint64_t request_seid,
     }
 
     // ADR-0071: real cumulative usage, if any URR was provisioned for this session -- this also
-    // tears down ALL per-TEID datapath state (teid_map/urr_map/qer_map), the real, full session
+    // tears down ALL per-TEID datapath state (teid_map/qer_map), the real, full session
     // teardown TS 29.244 §7.5.6 requires at Sx session termination. A missing/absent datapath
     // (e.g. no eBPF privileges, see datapath.hpp's own comment) just means no real total to
     // report -- PFCP-level deletion still succeeds, same "control-plane works with or without a

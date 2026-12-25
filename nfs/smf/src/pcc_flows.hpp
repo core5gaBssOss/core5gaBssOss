@@ -136,7 +136,7 @@ bool granted(const SdfFlow& flow,
 // ADR-0806: the body of a Create URR (Table 7.5.2.4-1) for a grant of `octets` and/or `seconds`:
 // URR ID; Measurement Method VOLUM, plus DURAT with a time grant (8.2.40); Reporting Triggers
 // VOLTH/VOLQU for a volume grant and TIMTH/TIMQU for a time grant (8.2.19); Volume Threshold at
-// 90% and Volume Quota at the grant; Time Threshold at 90% and Time Quota at the grant, and the
+// quota_threshold_percent of the grant and Volume Quota at the grant, the same for time; and the
 // Inactivity Detection Time when not 0 (8.2.14, 8.2.51, 8.2.18). With a volume grant only it is
 // byte for byte the URR this SMF sent before ADR-0806.
 std::vector<std::uint8_t> urr_body(std::uint32_t urr_id,
@@ -173,9 +173,9 @@ void append_downlink_ies(std::vector<std::uint8_t>& ies,
                          const std::map<std::int64_t, std::uint64_t>& granted_octets,
                          const TimeGrants& time_grants = {});
 
-// The volume threshold a URR gets for a grant (90%, the session URR's rule in main.cpp).
+// The volume threshold a URR gets for a grant (quota_threshold_percent, as the session URR).
 std::uint64_t volume_threshold(std::uint64_t granted_octets);
-// ADR-0806: the same 90% for a time grant, in whole seconds.
+// ADR-0806: the same for a time grant, in whole seconds.
 std::uint32_t time_threshold(std::uint32_t granted_seconds);
 
 // The SM context keeps the flows (and the granted volume per rating group) between establishment

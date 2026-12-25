@@ -35,6 +35,7 @@
 #include <thread>
 #include <vector>
 
+#include "no_charging.hpp"
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"

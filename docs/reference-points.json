@@ -887,9 +887,11 @@
    "settings": {
     "smf": [
      "chf_base_url",
+     "charging_enabled",
      "charging_update_retries",
+     "charging_retry_seconds",
+     "quota_threshold_percent",
      "no_grant_report_octets",
-     "no_quota_action",
      "no_quota_retry_seconds"
     ],
     "chf": [

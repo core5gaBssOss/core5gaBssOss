@@ -45,8 +45,51 @@ std::optional<Crossing> UrrReporting::evaluate(const Volumes& cumulative, Report
     return evaluate_at(cumulative, mode, 0);
 }
 
-std::optional<Crossing>
-UrrReporting::evaluate_at(const Volumes& cumulative, ReportingMode mode, std::uint64_t now_ms) {
+bool UrrReporting::fits(std::uint64_t total, ReportingMode mode) const {
+    if (volume_quota_ == 0) {
+        return true;
+    }
+    if (quota_reported_) {
+        return false;
+    }
+    return mode == ReportingMode::Cumulative ? total <= volume_quota_
+                                             : sat_sub(total, baseline_.total) <= quota_left_;
+}
+
+bool UrrReporting::time_left(ReportingMode mode, std::uint64_t now_ms) const {
+    if (!time_.measure || time_.quota_s == 0) {
+        return true;
+    }
+    if (time_quota_reported_) {
+        return false;
+    }
+    const auto duration = static_cast<std::uint32_t>(duration_.elapsed_ms(now_ms) / 1000);
+    return mode == ReportingMode::Cumulative
+               ? duration < time_.quota_s
+               : sat_sub(duration, time_baseline_s_) < time_quota_left_;
+}
+
+Admission UrrReporting::admit(Volumes& cumulative,
+                              bool uplink,
+                              std::uint64_t octets,
+                              ReportingMode mode,
+                              std::uint64_t now_ms) {
+    if (!time_left(mode, now_ms)) {
+        return {false, evaluate_at(cumulative, mode, now_ms)};
+    }
+    if (!fits(cumulative.total + octets, mode)) {
+        return {false, evaluate_at(cumulative, mode, now_ms, /*refused=*/!quota_reported_)};
+    }
+    cumulative.total += octets;
+    (uplink ? cumulative.uplink : cumulative.downlink) += octets;
+    on_packet(now_ms);
+    return {true, evaluate_at(cumulative, mode, now_ms)};
+}
+
+std::optional<Crossing> UrrReporting::evaluate_at(const Volumes& cumulative,
+                                                  ReportingMode mode,
+                                                  std::uint64_t now_ms,
+                                                  bool refused) {
     // ADR-0806: the duration measured so far, whole seconds (8.2.45 "used time in seconds"; the
     // sub-second rest is carried in the meter, not lost between reports).
     const std::uint32_t duration =
@@ -57,7 +100,7 @@ UrrReporting::evaluate_at(const Volumes& cumulative, ReportingMode mode, std::ui
         bool hit = false;
         // The quota first; a quota report also covers a threshold crossed by the same count
         // (ADR-0669). Each is reported once until update() re-arms it.
-        if (volume_quota_ != 0 && v.total >= volume_quota_ && !quota_reported_) {
+        if (volume_quota_ != 0 && (refused || v.total >= volume_quota_) && !quota_reported_) {
             quota_reported_ = true;
             if (volume_threshold_ != 0 && v.total >= volume_threshold_) {
                 threshold_reported_ = true;
@@ -93,7 +136,8 @@ UrrReporting::evaluate_at(const Volumes& cumulative, ReportingMode mode, std::ui
     }
     // SinceLastReport (TS 29.244 V19.6.0 5.2.2.3.1).
     const Volumes delta = minus(cumulative, baseline_);
-    const bool quota_hit = volume_quota_ != 0 && !quota_reported_ && delta.total >= quota_left_;
+    const bool quota_hit =
+        volume_quota_ != 0 && !quota_reported_ && (refused || delta.total >= quota_left_);
     const bool threshold_hit = volume_threshold_ != 0 && delta.total >= threshold_left_;
     // ADR-0806: the same for the time measurement.
     const std::uint32_t time_delta = duration > time_baseline_s_ ? duration - time_baseline_s_ : 0;
@@ -257,7 +301,7 @@ void Meter::provision(std::uint32_t teid,
                       std::uint64_t volume_threshold,
                       std::uint64_t volume_quota) {
     std::lock_guard lock(mutex_);
-    sessions_[teid] = State{UrrReporting(volume_threshold, volume_quota), 0, 0};
+    sessions_[teid] = State{UrrReporting(volume_threshold, volume_quota), {}};
 }
 
 bool Meter::update(std::uint32_t teid, std::uint64_t volume_threshold, std::uint64_t volume_quota) {
@@ -270,38 +314,31 @@ bool Meter::update(std::uint32_t teid, std::uint64_t volume_threshold, std::uint
     return true;
 }
 
-bool Meter::add_downlink(std::uint32_t teid, std::uint64_t octets) {
+Admission Meter::admit(std::uint32_t teid, bool uplink, std::uint64_t octets) {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(teid);
     if (it == sessions_.end()) {
-        return false;
+        return {};
     }
-    it->second.downlink_octets += octets;
-    it->second.reporting.on_packet(clock_()); // ADR-0806
-    return true;
+    State& s = it->second;
+    return s.reporting.admit(s.used, uplink, octets, mode_, clock_());
 }
 
-bool Meter::add_uplink(std::uint32_t teid, std::uint64_t octets) {
+void Meter::give_back(std::uint32_t teid, bool uplink, std::uint64_t octets) {
     std::lock_guard lock(mutex_);
-    const auto it = sessions_.find(teid);
-    if (it == sessions_.end()) {
-        return false;
+    if (const auto it = sessions_.find(teid); it != sessions_.end()) {
+        it->second.used =
+            minus(it->second.used, Volumes{octets, uplink ? octets : 0, uplink ? 0 : octets});
     }
-    it->second.uplink_octets += octets;
-    it->second.reporting.on_packet(clock_()); // ADR-0806
-    return true;
 }
 
-std::optional<Crossing> Meter::check(std::uint32_t teid, std::uint64_t kernel_uplink_octets) {
+std::optional<Crossing> Meter::check(std::uint32_t teid) {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(teid);
     if (it == sessions_.end()) {
         return std::nullopt;
     }
-    State& s = it->second;
-    const std::uint64_t uplink = kernel_uplink_octets + s.uplink_octets;
-    const Volumes v{uplink + s.downlink_octets, uplink, s.downlink_octets};
-    return s.reporting.evaluate_at(v, mode_, clock_());
+    return it->second.reporting.evaluate_at(it->second.used, mode_, clock_());
 }
 
 bool Meter::set_time(std::uint32_t teid, const TimeLimits& limits) {
@@ -324,16 +361,6 @@ bool Meter::update_time(std::uint32_t teid,
         return false;
     }
     it->second.reporting.update_time(threshold_s, quota_s, inactivity_detection_s, clock_());
-    return true;
-}
-
-bool Meter::touch(std::uint32_t teid) {
-    std::lock_guard lock(mutex_);
-    const auto it = sessions_.find(teid);
-    if (it == sessions_.end() || !it->second.reporting.time_limits().measure) {
-        return false;
-    }
-    it->second.reporting.on_packet(clock_());
     return true;
 }
 
@@ -362,36 +389,19 @@ void Meter::set_clock(std::uint64_t (*clock)()) {
     clock_ = clock;
 }
 
-std::optional<Counts> Meter::counts(std::uint32_t teid) const {
+std::optional<Volumes> Meter::volumes(std::uint32_t teid) const {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(teid);
-    if (it == sessions_.end()) {
-        return std::nullopt;
-    }
-    return Counts{it->second.uplink_octets, it->second.downlink_octets};
+    return it == sessions_.end() ? std::nullopt : std::optional(it->second.used);
 }
 
-std::optional<Counts> Meter::remove(std::uint32_t teid) {
+std::optional<Volumes> Meter::remove_final(std::uint32_t teid) {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(teid);
     if (it == sessions_.end()) {
         return std::nullopt;
     }
-    const Counts c{it->second.uplink_octets, it->second.downlink_octets};
-    sessions_.erase(it);
-    return c;
-}
-
-std::optional<Volumes> Meter::remove_final(std::uint32_t teid, std::uint64_t kernel_uplink_octets) {
-    std::lock_guard lock(mutex_);
-    const auto it = sessions_.find(teid);
-    if (it == sessions_.end()) {
-        return std::nullopt;
-    }
-    const State& s = it->second;
-    const std::uint64_t uplink = kernel_uplink_octets + s.uplink_octets;
-    const Volumes v{uplink + s.downlink_octets, uplink, s.downlink_octets};
-    const Volumes out = s.reporting.final_usage(v, mode_);
+    const Volumes out = it->second.reporting.final_usage(it->second.used, mode_);
     sessions_.erase(it);
     return out;
 }

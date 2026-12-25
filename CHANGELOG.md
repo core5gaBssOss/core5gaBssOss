@@ -56,6 +56,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **AMF: SNOW 3G (128-NEA1, 128-NIA1), and the NAS algorithms are chosen for each phone** ([ADR-0864](docs/decisions/ADR-0864-128-nea1-and-128-nia1-snow-3g-in-c-and-nas-algorithms.md)). A phone without AES can register. Order in `config/amf.json` `nas_security`; a phone with no allowed algorithm is rejected. The algorithm's owners ask its users for a signed undertaking; see the ADR.
 - **Priority order for 26 gaps found in a comparison with free5GC v4.3.0** ([ADR-0860](docs/decisions/ADR-0860-priority-order-for-the-gaps-found-in-the-comparison-with.md)).
 - **NWDAF: usage features also for days before its tables existed** ([ADR-0885](docs/decisions/ADR-0885-charging-records-become-usage-features-a-model-and-a-policy.md)): an installation with older charging records got none. The NWDAF also took every refusal of Doris for a lack of memory, and stopped late.
+- **No data beyond the granted amount** ([ADR-0891](docs/decisions/ADR-0891-no-data-beyond-the-granted-amount.md)): the UPF stops at the last granted octet or second. A customer whom the CHF refuses, or for whom no CHF answers, gets no more data; a usage report without an answer is kept and sent again. **Upgrade:** `no_quota_action` of the SMF is gone. A customer without a balance or tariff now has no data. A network without a CHF needs `charging_enabled: false`, or its sessions are refused. New: `charging_retry_seconds`, `quota_threshold_percent` (80: when the SMF asks for the next grant).
 
 ## [0.4.0] - 2026-12-23
 

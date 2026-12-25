@@ -122,6 +122,13 @@ echo "octets: the UPF counted $upf_total, the charging records have $total"
 echo "money: the records cost $cost, the balances paid $paid, held $held"
 [ "$total" = "$upf_total" ] && [ "$upf_total" -gt 0 ] || fail "charged is not what the UPF counted"
 [ "$rows" = "$refs" ] || fail "a session was ended twice"
+# ADR-0891, for each session: no more than its last grant above the usage that was reported for it.
+read -r over most < <(cdrs "SELECT COUNT(*), COALESCE(MAX(used - allowed), 0) FROM (
+    SELECT charging_data_ref, MAX(CASE WHEN operation = 'Release' THEN used_total_volume END) AS used,
+           MAX(COALESCE(used_total_volume, 0) + COALESCE(granted_total_volume, 0)) AS allowed
+    FROM chf_cdr.cdr WHERE $who GROUP BY charging_data_ref) s WHERE used > allowed")
+echo "sessions with more data than granted: $over (at most $most octets)"
+[ "$over" = 0 ] || fail "data beyond the granted amount"
 [ "$sessions" = "$refs" ] || fail "a session was not ended"
 python3 -c "import sys; sys.exit(not (abs($held) < 0.001 and abs($cost - $paid) < 0.01 * $rows and $paid > 0))" || fail "the money does not agree"
 echo "PASS  logs: $out"

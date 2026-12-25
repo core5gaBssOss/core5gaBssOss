@@ -123,3 +123,6 @@ Disclosed limits:
 - **A sequence number can be used up.** When all attempts fail, that number is consumed, and the
   Release check reports it as a gap. That is a real signal: that Update never reached the CHF.
 - **Not unit-tested.** Covered by syntax-only compilation and the next mastermind-007 run.
+
+**Update 2026-12-25 (ADR-0891).** After an Update without an answer the URR is no longer armed again. The report is kept and sent
+again, and the session has no new quota until a CHF answers.

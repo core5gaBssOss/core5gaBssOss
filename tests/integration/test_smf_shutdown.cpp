@@ -8,6 +8,7 @@
 #include <sys/wait.h>
 #include <thread>
 
+#include "no_charging.hpp"
 #include "oauth2_enforcement.hpp"
 #include "spawn_guard.hpp"
 

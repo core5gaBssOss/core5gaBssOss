@@ -8,6 +8,7 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/sdf_filter.hpp"
 #include "pfcp_core/session_ies.hpp"
+#include "usage_reporting.hpp"
 
 namespace smf::pcc {
 
@@ -438,11 +439,11 @@ smf::nas5gsm::QosFlowDescription nas_qos_flow_description(const SdfFlow& flow) {
 }
 
 std::uint64_t volume_threshold(std::uint64_t granted_octets) {
-    return static_cast<std::uint64_t>(static_cast<double>(granted_octets) * 0.9);
+    return smf::usage::volume_threshold(granted_octets);
 }
 
 std::uint32_t time_threshold(std::uint32_t granted_seconds) {
-    return static_cast<std::uint32_t>(static_cast<double>(granted_seconds) * 0.9);
+    return smf::usage::time_threshold(granted_seconds);
 }
 
 std::vector<std::uint8_t> urr_body(std::uint32_t urr_id,

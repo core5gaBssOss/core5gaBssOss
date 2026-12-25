@@ -21,7 +21,8 @@ ue = open(f"{out}/ue.yaml").read() # one session: the test counts sessions and t
 ue, n = re.subn(r"  - type: 'IPv4'\n    apn: 'ims'\n.*?(?=\nconfigured-nssai)", "", ue, flags=re.S)
 assert n == 1
 open(f"{out}/ue.yaml", "w").write(ue)
-edit("smf.json", lambda c: c.update(upf_heartbeat_seconds=3))
+# Small grants at a high rate: half of one lasts until the CHF's answer to the usage report is there (ADR-0891).
+edit("smf.json", lambda c: c.update(upf_heartbeat_seconds=3, quota_threshold_percent=50))
 edit("pcf.json", lambda c: c["dnn_policy_decisions"].append({"dnn": "internet", "smPolicyDecision": {
     "pccRules": {"near": {"pccRuleId": "near", "precedence": 20, "flowInfos": [
         {"flowDescription": f"permit out ip from {server} to assigned", "flowDirection": "BIDIRECTIONAL"}],
@@ -88,7 +89,7 @@ echo "both paths answer: the central server over N9, the near one at the local U
 
 echo "== both at the same time, up and down"
 transfer() { # server, name, iperf3 arguments
-    docker exec "$id-ran" iperf3 -c "$1" -B "$(phone_ip)" -n 4M "${@:3}" > "$out/iperf-$2.txt" 2>&1 || fail "$2: iperf3"
+    docker exec "$id-ran" iperf3 -c "$1" -B "$(phone_ip)" -b 25M -n 4M "${@:3}" > "$out/iperf-$2.txt" 2>&1 || fail "$2: iperf3"
 }
 for way in "" -R; do
     # shellcheck disable=SC2086

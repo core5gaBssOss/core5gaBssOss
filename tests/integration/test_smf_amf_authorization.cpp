@@ -2,6 +2,7 @@
 // enforce access tokens (oauth2_required, default true), each API with its own scope; the SMF's
 // PCF notification route (TS 33.501 13.4.1.0) needs none. Real nrf + NF processes.
 
+#include "no_charging.hpp"
 #include "oauth2_enforcement.hpp"
 #include "spawn_guard.hpp"
 

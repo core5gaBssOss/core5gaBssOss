@@ -1,9 +1,10 @@
-// ADR-0826: a session whose quota the CHF does not renew keeps being charged for. Real nrf, smf and
-// pcf processes; the UPF and the CHF are scripted in this process.
+// ADR-0826, ADR-0830, ADR-0891: no data without quota, and a session whose quota the CHF does not
+// renew keeps asking for it. Real nrf, smf and pcf processes; the UPF and the CHF are scripted in
+// this process.
 //
 // TS 32.255 V19.7.0 5.2.1.8: without a grant the SMF's default termination action applies, here to
-// let the packets pass. TS 29.244 V19.6.0 5.2.2.3.1: the UPF reports again only against thresholds
-// the SMF provides.
+// drop the packets. TS 29.244 V19.6.0 5.2.2.3.1: the UPF reports again only against thresholds the
+// SMF provides.
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -68,6 +70,11 @@ public:
         server_.add_route("POST", api, [this, create](const http2::Request& req) {
             {
                 const std::scoped_lock lock(mutex_);
+                if (out_of_order_) {
+                    http2::Response r;
+                    r.status = 503;
+                    return r;
+                }
                 creates_.push_back(json::parse(req.body));
             }
             auto r = answer(req, create);
@@ -78,6 +85,11 @@ public:
         server_.add_route("POST", api + "/{ref}/update", [this](const http2::Request& req) {
             const std::scoped_lock lock(mutex_);
             updates_.push_back(json::parse(req.body));
+            if (out_of_order_) {
+                http2::Response r;
+                r.status = 503;
+                return r;
+            }
             return answer(req, next_);
         });
         server_.add_route("POST", api + "/{ref}/release", [this](const http2::Request& req) {
@@ -93,6 +105,10 @@ public:
     void next(json unit_information) {
         const std::scoped_lock lock(mutex_);
         next_ = std::move(unit_information);
+    }
+    void out_of_order(bool yes) {
+        const std::scoped_lock lock(mutex_);
+        out_of_order_ = yes;
     }
     std::vector<json> creates() {
         const std::scoped_lock lock(mutex_);
@@ -127,6 +143,7 @@ private:
     http2::Server server_;
     std::mutex mutex_;
     json next_ = json::object();
+    bool out_of_order_ = false;
     std::vector<json> creates_;
     std::vector<json> updates_;
     std::vector<json> releases_;
@@ -242,7 +259,9 @@ public:
         amf_thread_.emplace(amf_ioc_);
     }
 
-    void start(const std::string& dnn = "internet") {
+    // start() without the session.
+    void start_nfs() {
+        ::setenv("SMF_QUOTA_THRESHOLD_PERCENT", "90", 1); // the figures below
         nrf_.emplace(NRF_PATH);
         std::this_thread::sleep_for(200ms);
         nf_test::register_test_nf("00000000-0000-4000-8000-0000000064f1", "AMF");
@@ -261,8 +280,19 @@ public:
                                                   std::chrono::seconds(10)))
                 << url;
         }
+    }
+
+    std::optional<http2::ClientResponse> ask_for_session(const std::string& dnn = "internet") {
+        http2::Client client(test_tls());
+        const auto resp = client.send(create_session(smf_token(), dnn));
+        return resp.has_value() ? std::optional(*resp) : std::nullopt;
+    }
+
+    void start(const std::string& dnn = "internet") {
+        ASSERT_NO_FATAL_FAILURE(start_nfs());
         const auto token = smf_token();
         ASSERT_FALSE(token.empty());
+        http2::Client client(test_tls());
         // Retried until the N4 association is up and the session got its N4 session.
         ASSERT_TRUE(nf_test::wait_until_ready(
             [&] {
@@ -312,50 +342,77 @@ private:
 
 } // namespace
 
-TEST(SmfNoGrant, ASessionTheChfGrantsNothingToKeepsReportingItsUsage) {
+// ADR-0891: while no CHF answers, the UPF's quota stays as it is, and the report is sent again: the
+// same request, because the CHF may have it. The first answer brings the new quota.
+TEST(SmfNoGrant, WithoutAnAnswerThereIsNoNewQuotaUntilTheChfIsBack) {
+    ::setenv("SMF_CHARGING_RETRY_SECONDS", "1", 1);
     Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
     ASSERT_NO_FATAL_FAILURE(lab.start());
+    ::unsetenv("SMF_CHARGING_RETRY_SECONDS");
     EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr),
               (Limits{9'000, 10'000}));
 
-    // What nfs/chf answers when the balance or the catalogue is not there: no grantedUnit.
-    lab.chf.next(json::object());
-    EXPECT_EQ(lab.report(9'000), (Limits{9'000 + kStep, 9'000 + kStep}));
-
-    // The next report asks again, and a grant puts the session back to normal.
-    const auto resumed = 9'000 + kStep;
     lab.chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
-    EXPECT_EQ(lab.report(resumed), (Limits{resumed + 9'000, resumed + 10'000}));
+    lab.chf.out_of_order(true);
+    EXPECT_FALSE(lab.report(9'000).has_value());
+    // The rest of the grant is used up in the meantime.
+    EXPECT_FALSE(lab.report(10'000).has_value());
+    lab.chf.out_of_order(false);
 
-    // Zero units are no grant either, and neither is a refusal.
-    lab.chf.next({{"resultCode", "QUOTA_LIMIT_REACHED"}, {"grantedUnit", {{"totalVolume", 0}}}});
-    const auto refused = resumed + 9'000;
-    EXPECT_EQ(lab.report(refused), (Limits{refused + kStep, refused + kStep}));
+    std::optional<Limits> last;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            for (const auto& message : lab.upf.modifications()) {
+                if (const auto found = urr_limits(message, pfcp_core::IeType::UpdateUrr)) {
+                    EXPECT_LE(found->second, 20'000U);
+                    last = found;
+                }
+            }
+            return last == Limits{19'000, 20'000};
+        },
+        std::chrono::seconds(15)));
 
-    // All the usage reached the CHF.
-    std::vector<std::uint64_t> used;
+    std::map<std::int64_t, std::uint64_t> used; // by invocation
     for (const auto& update : lab.chf.updates()) {
-        used.push_back(update.at("multipleUnitUsage")
-                           .at(0)
-                           .at("usedUnitContainer")
-                           .at(0)
-                           .at("totalVolume")
-                           .get<std::uint64_t>());
+        const auto octets = update.at("multipleUnitUsage")
+                                .at(0)
+                                .at("usedUnitContainer")
+                                .at(0)
+                                .at("totalVolume")
+                                .get<std::uint64_t>();
+        const auto number = update.at("invocationSequenceNumber").get<std::int64_t>();
+        const bool repeated = used.contains(number);
+        EXPECT_EQ(update.value("retransmissionIndicator", false), repeated);
+        EXPECT_EQ(used.try_emplace(number, octets).first->second, octets);
     }
-    EXPECT_EQ(used, (std::vector<std::uint64_t>{9'000, resumed, refused}));
+    EXPECT_EQ(used, (std::map<std::int64_t, std::uint64_t>{{2, 9'000}, {3, 10'000}}));
 }
 
-// ADR-0830: no_quota_action "drop" (TS 32.255 5.2.1.8, "dropping the packets").
+// ADR-0891: a session that cannot be charged would have no quota, so there is none.
+TEST(SmfNoGrant, WithoutAChfThereIsNoSession) {
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    const auto sessions = lab.upf.establishments();
+    lab.chf.out_of_order(true);
+    const auto refused = lab.ask_for_session();
+    ASSERT_TRUE(refused.has_value());
+    EXPECT_EQ(refused->status, 403);
+    const auto parts =
+        sbi_core::multipart::parse(refused->headers.find("content-type")->second, refused->body);
+    ASSERT_TRUE(parts.has_value());
+    ASSERT_EQ(parts->size(), 2U);
+    // PDU SESSION ESTABLISHMENT REJECT (0xC3), session 5, 5GSM cause #38 "network failure".
+    EXPECT_EQ(parts->at(1).body, std::string("\x2E\x05\x01\xC3\x26", 5));
+    EXPECT_EQ(lab.upf.establishments(), sessions);
+    lab.chf.out_of_order(false);
+    EXPECT_EQ(lab.ask_for_session()->status, 201);
+}
+
+// ADR-0830: the packets of a refused service are dropped (TS 32.255 5.2.1.8).
 class SmfNoQuotaDrop : public ::testing::Test {
 protected:
-    void SetUp() override {
-        ::setenv("SMF_NO_QUOTA_ACTION", "drop", 1);
-        ::setenv("SMF_NO_QUOTA_RETRY_SECONDS", "1", 1);
-    }
-    void TearDown() override {
-        ::unsetenv("SMF_NO_QUOTA_ACTION");
-        ::unsetenv("SMF_NO_QUOTA_RETRY_SECONDS");
-    }
+    void SetUp() override { ::setenv("SMF_NO_QUOTA_RETRY_SECONDS", "1", 1); }
+    void TearDown() override { ::unsetenv("SMF_NO_QUOTA_RETRY_SECONDS"); }
     // Waits for a Session Modification after the first `from` that sets the session QER's gates.
     static std::optional<bool> next_gate_closed(Lab& lab, std::size_t from) {
         std::optional<bool> closed;
@@ -393,8 +450,9 @@ TEST_F(SmfNoQuotaDrop, ASubscriberWithoutBalanceIsBlockedUntilTheChfGrantsAgain)
 
     lab.chf.next({{"resultCode", "QUOTA_LIMIT_REACHED"}});
     auto from = lab.upf.modifications().size();
-    ASSERT_TRUE(lab.report(9'000).has_value());
+    lab.upf.send_usage_report(*lab.upf.cp_seid(), kSessionUrr, 100, 9'000);
     EXPECT_EQ(next_gate_closed(lab, from), true);
+    EXPECT_FALSE(last_limits(lab).has_value()) << "ADR-0891: no quota that the CHF did not grant";
 
     // No packets, so no reports: the SMF asks by itself, and reports no usage.
     ASSERT_TRUE(nf_test::wait_until_ready([&] { return lab.chf.updates().size() >= 2; },
@@ -443,31 +501,34 @@ TEST_F(SmfNoQuotaDrop, ASessionRefusedQuotaAtCreateStartsBlocked) {
     EXPECT_TRUE(nf_test::wait_until_ready(is_open, std::chrono::seconds(6)));
 }
 
-// The service is authorized without units (TS 32.291 resultCode): not a refusal.
+// The service is authorized without units (TS 32.291 resultCode): not a refusal. It is measured and
+// has no quota to run into.
 TEST_F(SmfNoQuotaDrop, AServiceAuthorizedWithoutUnitsIsNotBlocked) {
     Lab lab({{"resultCode", "QUOTA_MANAGEMENT_NOT_APPLICABLE"}});
     ASSERT_NO_FATAL_FAILURE(lab.start());
     const auto created = qer_gate(lab.upf.establishment(), pfcp_core::IeType::CreateQer, 1);
     ASSERT_TRUE(created.has_value());
     EXPECT_FALSE(created->ul_closed);
-}
+    constexpr std::uint64_t kNoLimit = std::uint64_t{1} << 62;
+    const auto limits = urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr);
+    ASSERT_TRUE(limits.has_value());
+    EXPECT_EQ(limits->first, kStep);
+    EXPECT_GT(limits->second, kNoLimit);
 
-// The same outage while a session is set up: it used to get no URR, so it was never measured.
-TEST(SmfNoGrant, ASessionWithoutAGrantAtCreateIsMeasuredAndAsksAgain) {
-    Lab lab(json::object());
-    ASSERT_NO_FATAL_FAILURE(lab.start());
-    EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr),
-              (Limits{kStep * 9 / 10, kStep}));
+    lab.chf.next({{"resultCode", "QUOTA_MANAGEMENT_NOT_APPLICABLE"}});
+    const auto next = lab.report(kStep);
+    ASSERT_TRUE(next.has_value());
+    EXPECT_EQ(next->first, 2 * kStep);
+    EXPECT_GT(next->second, kNoLimit);
 
     lab.chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
-    EXPECT_EQ(lab.report(900'000), (Limits{909'000, 910'000}));
-    EXPECT_EQ(lab.chf.updates().size(), 1u);
+    EXPECT_EQ(lab.report(2 * kStep), (Limits{2 * kStep + 9'000, 2 * kStep + 10'000}));
 }
 
 // ADR-0851: what a roaming-, RAT- or UPF-scoped price needs, on the first request and the later
 // ones.
 TEST(SmfNoGrant, TheChfIsToldTheNetworksTheRadioAndTheUpf) {
-    Lab lab(json::object());
+    Lab lab({{"grantedUnit", {{"totalVolume", 1'000'000}}}});
     ASSERT_NO_FATAL_FAILURE(lab.start());
     lab.chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", 10'000}}}});
     ASSERT_TRUE(lab.report(900'000).has_value());
@@ -484,8 +545,8 @@ TEST(SmfNoGrant, TheChfIsToldTheNetworksTheRadioAndTheUpf) {
     }
 }
 
-// ADR-0745: an online SDF flow (the IMS voice rule) without units stays closed, unlike the default
-// flow, whether the CHF sends no grant or a zero one.
+// ADR-0745: an online SDF flow (the IMS voice rule) without units stays closed, whether the CHF
+// sends no grant or a zero one. ADR-0891: and so does the default flow.
 class SmfNoGrantVoice : public ::testing::TestWithParam<const char*> {};
 
 TEST_P(SmfNoGrantVoice, AVoiceFlowWithoutAGrantAtCreateKeepsItsGateClosed) {
@@ -495,8 +556,10 @@ TEST_P(SmfNoGrantVoice, AVoiceFlowWithoutAGrantAtCreateKeepsItsGateClosed) {
     ASSERT_TRUE(gate.has_value()) << "no QER for the voice flow";
     EXPECT_TRUE(gate->ul_closed);
     EXPECT_TRUE(gate->dl_closed);
-    EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr),
-              (Limits{kStep * 9 / 10, kStep}));
+    EXPECT_EQ(urr_limits(lab.upf.establishment(), pfcp_core::IeType::CreateUrr), (Limits{0, 0}));
+    const auto session = qer_gate(lab.upf.establishment(), pfcp_core::IeType::CreateQer, 1);
+    ASSERT_TRUE(session.has_value());
+    EXPECT_TRUE(session->ul_closed && session->dl_closed);
 }
 
 INSTANTIATE_TEST_SUITE_P(Answers,
