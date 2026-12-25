@@ -1,0 +1,32 @@
+{
+  "port": 7834,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9533",
+  "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
+  "udm_base_url": "https://udm:7780",
+  "self_base_url": "https://nssaaf:7834",
+  "slices": [
+    {
+      "sst": 1,
+      "sd": "000002",
+      "aaa_servers": [
+        {
+          "host": "192.0.2.10",
+          "port": 1812,
+          "secret_file": "nssaaf/radius-secret"
+        }
+      ]
+    }
+  ],
+  "radius_nas_identifier": "nssaaf.operator.test",
+  "radius_timeout_ms": 2000,
+  "radius_attempts": 3,
+  "radius_bind_address": "0.0.0.0",
+  "radius_disconnect_port": 3799,
+  "login_seconds": 120,
+  "max_logins": 10000,
+  "oauth2_required": true
+}

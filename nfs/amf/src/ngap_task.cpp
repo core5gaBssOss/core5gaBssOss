@@ -393,6 +393,16 @@ struct UeAuthState {
     bool sms_allowed = false;
     // ADR-0871: the slices this UE may use, its default ones first.
     Nssai allowed_nssai;
+    // ADR-0907: whether the UE can be authenticated for a slice; the slices that wait for it; those
+    // taken from the UE that it has not been told of; and when to ask again after no answer.
+    bool slice_authentication = false;
+    Nssai pending_nssai;
+    Nssai untold_nssai;
+    std::chrono::steady_clock::time_point ask_slices_after;
+    // No slice was allowed, so the gNB got no INITIAL CONTEXT SETUP REQUEST yet. KgNB comes from
+    // this uplink NAS COUNT then.
+    bool context_setup_due = false;
+    std::uint32_t kgnb_count = 0;
     std::optional<std::string> pei; // ADR-0894
     // Allocated in Stage 2 (handle_initial_ue_message) and reused for every later
     // DownlinkNASTransport this association sends (Stage 4's SecurityModeCommand, and beyond) --
@@ -481,6 +491,13 @@ struct UeAuthState {
     // read by the association's receive loop.
     std::shared_ptr<std::atomic<bool>> left = std::make_shared<std::atomic<bool>>(false);
 };
+
+// ADR-0907: the authentication of UEs for their slices, further down.
+class SliceChecks;
+std::shared_ptr<SliceChecks> running_slice_checks();
+// True when the message was one of it.
+bool take_slice_uplink(SliceChecks& checks, UeAuthState& ue, const InitiatingMessage_t& msg);
+void start_slice_checks(SliceChecks& checks, const std::shared_ptr<UeQueue>& queue);
 
 // TS 33.501 Annex A.7's SUPI input for KAMF derivation is the bare identity digits, NOT the
 // "imsi-"-prefixed SBI string representation this project otherwise uses for auth_state.supi
@@ -789,7 +806,8 @@ NGAP_PDU_t wrap_initiating_downlink_nas_transport(DownlinkNASTransport_t msg) {
 void send_downlink_nas_transport(ngap_core::SctpSocket& assoc,
                                  unsigned long amf_ue_id,
                                  unsigned long ran_ue_id,
-                                 const std::vector<std::uint8_t>& nas_bytes) {
+                                 const std::vector<std::uint8_t>& nas_bytes,
+                                 const Nssai& allowed_nssai = {}) {
     NAS_PDU_t out_nas_pdu = make_octet_string(nas_bytes.data(), nas_bytes.size());
     AMF_UE_NGAP_ID_t amf_ue_ngap_id{};
     asn_ulong2INTEGER(&amf_ue_ngap_id, amf_ue_id);
@@ -809,6 +827,15 @@ void send_downlink_nas_transport(ngap_core::SctpSocket& assoc,
     ::ngap::add_ie(
         dl.protocolIEs,
         ::ngap::make_ie(38 /* id-NAS-PDU */, Criticality_reject, &asn_DEF_NAS_PDU, &out_nas_pdu));
+    if (!allowed_nssai.empty()) {
+        AllowedNSSAI_t allowed{};
+        set_allowed_nssai(allowed, allowed_nssai);
+        ::ngap::add_ie(
+            dl.protocolIEs,
+            ::ngap::make_ie(
+                0 /* id-AllowedNSSAI */, Criticality_reject, &asn_DEF_AllowedNSSAI, &allowed));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_AllowedNSSAI, &allowed);
+    }
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_AMF_UE_NGAP_ID, &amf_ue_ngap_id);
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NAS_PDU, &out_nas_pdu);
 
@@ -839,8 +866,10 @@ namespace {
 // ADR-0871: the slices of a registration (TS 23.501 5.15.5.2.1). nullopt: the UDM did not answer.
 std::optional<SliceDecision> decide_slices_for(const PeerEndpoints& peers,
                                                const std::string& supi,
-                                               const std::optional<Nssai>& requested) {
-    SubscribedNssai subscribed{.defaults = peers.supported_slices, .others = {}};
+                                               const std::optional<Nssai>& requested,
+                                               bool ue_can_authenticate) {
+    SubscribedNssai subscribed{
+        .defaults = peers.supported_slices, .others = {}, .needs_authentication = {}};
     if (peers.slice_subscriptions != nullptr) {
         auto answer = peers.slice_subscriptions->get(supi);
         if (!answer.has_value()) {
@@ -849,11 +878,15 @@ std::optional<SliceDecision> decide_slices_for(const PeerEndpoints& peers,
         }
         subscribed = std::move(*answer);
     }
-    auto decision = decide_slices(requested, subscribed, peers.supported_slices);
-    spdlog::info("amf-ngap: SUPI {} asks for slices {}, allowed {}, rejected {}",
+    auto decision = decide_slices(requested,
+                                  subscribed,
+                                  peers.supported_slices,
+                                  ue_can_authenticate && peers.slice_authentication != nullptr);
+    spdlog::info("amf-ngap: SUPI {} asks for slices {}, allowed {}, pending {}, rejected {}",
                  supi,
                  requested.has_value() ? to_string(*requested) : "(none named)",
                  to_string(decision.allowed),
+                 to_string(decision.pending),
                  to_string(decision.rejected));
     return decision;
 }
@@ -1121,7 +1154,7 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     std::vector<amf::ngap::InitialContextSetupInput::PduSession> pdu_sessions,
     const Nssai& allowed_nssai) {
     const auto security_caps = amf::ngap::ngap_security_capabilities(ue_security_capability);
-    if (!security_caps.has_value()) {
+    if (!security_caps.has_value() || allowed_nssai.empty()) { // TS 38.413 9.3.1.31: one to eight
         return {};
     }
     amf::ngap::InitialContextSetupInput ics;
@@ -1418,8 +1451,10 @@ void handle_service_request(const PeerEndpoints& peers,
     auth_state.amf_ue_id = fresh_amf_ue_id;
     auth_state.ran_ue_id = ran_ue_id;
     auth_state.supi = ctx->supi;
-    auth_state.allowed_nssai =
-        ctx->allowed_nssai.empty() ? Nssai{peers.supported_slices.front()} : ctx->allowed_nssai;
+    auth_state.allowed_nssai = allowed_nssai_of(*ctx, peers.supported_slices);
+    auth_state.pending_nssai = ctx->pending_nssai;
+    auth_state.untold_nssai = ctx->untold_nssai;
+    auth_state.kgnb_count = info->uplink_count;
     auth_state.sms_allowed = ctx->sms_allowed;
     auth_state.pei = ctx->pei;
     auth_state.knas_int = knas_int;
@@ -1480,6 +1515,7 @@ void handle_service_request(const PeerEndpoints& peers,
         assoc.send(ics_bytes);
     } else {
         activated.clear();
+        auth_state.context_setup_due = auth_state.allowed_nssai.empty();
         send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, accept_nas);
     }
     spdlog::info("amf-ngap: sent ServiceAccept ({} bytes) in {}, {} PDU session(s) to set up, "
@@ -1572,23 +1608,28 @@ void charge_registration(const PeerEndpoints& peers,
     peers.registration_charging->report(event);
 }
 
+nlohmann::json registration_nssai(const Nssai& slices) {
+    auto out = nlohmann::json::array();
+    for (const auto& slice : slices) {
+        nlohmann::json entry{{"sst", slice.sst}};
+        if (slice.sd.has_value()) {
+            entry["sd"] = *slice.sd;
+        }
+        out.push_back(entry);
+    }
+    return out;
+}
+
 // ADR-0896: "registration" of a UE context, what is needed to end a registration when no
 // connection knows of it any more.
 nlohmann::json registration_json(const UeAuthState& ue, const std::string& registration_id) {
     nlohmann::json out{{"id", registration_id},
                        {"access", amf::sbi_name(ue.access)},
                        {"amfUeNgapId", ue.amf_ue_id},
-                       {"nssai", nlohmann::json::array()},
+                       {"nssai", registration_nssai(ue.allowed_nssai)},
                        {"smsAllowed", ue.sms_allowed}};
     if (ue.tmsi.has_value()) {
         out["tmsi"] = *ue.tmsi;
-    }
-    for (const auto& slice : ue.allowed_nssai) {
-        nlohmann::json entry{{"sst", slice.sst}};
-        if (slice.sd.has_value()) {
-            entry["sd"] = *slice.sd;
-        }
-        out["nssai"].push_back(entry);
     }
     return out;
 }
@@ -1865,19 +1906,27 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     // ADR-0871: the slices the UE has stay allowed, so no session of it loses its slice; those it
     // now asks for are added when it may have them.
     auto& allowed = new_ctx.allowed_nssai;
-    if (allowed.empty()) {
-        allowed = {peers.supported_slices.front()};
-    }
+    allowed = allowed_nssai_of(*ctx, peers.supported_slices);
+    auto& pending = new_ctx.pending_nssai;
+    const auto has = [](const Nssai& slices, const SNssaiBytes& slice) {
+        return std::find(slices.begin(), slices.end(), slice) != slices.end();
+    };
     if (info->requested_nssai.has_value()) {
-        if (const auto decision = decide_slices_for(peers, ctx->supi, info->requested_nssai)) {
+        if (const auto decision = decide_slices_for(
+                peers, ctx->supi, info->requested_nssai, info->slice_authentication)) {
             for (const auto& slice : decision->allowed) {
-                if (allowed.size() < kMaxAllowedNssai &&
-                    std::find(allowed.begin(), allowed.end(), slice) == allowed.end()) {
+                if (allowed.size() < kMaxAllowedNssai && !has(allowed, slice)) {
                     allowed.push_back(slice);
                 }
             }
+            for (const auto& slice : decision->pending) {
+                if (pending.size() < kMaxAllowedNssai && !has(allowed, slice) &&
+                    !has(pending, slice)) {
+                    pending.push_back(slice);
+                }
+            }
             for (const auto& slice : decision->rejected) {
-                if (std::find(allowed.begin(), allowed.end(), slice) == allowed.end()) {
+                if (!has(allowed, slice) && !has(pending, slice)) {
                     extras.rejected_nssai.push_back(slice);
                 }
             }
@@ -1887,7 +1936,24 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         }
         extras.allowed_nssai = allowed;
     }
+    // ADR-0907: this Accept tells the UE what has changed since it was here.
+    if (!pending.empty() || !ctx->untold_nssai.empty()) {
+        extras.allowed_nssai = allowed;
+        std::copy_if(pending.begin(),
+                     pending.end(),
+                     std::back_inserter(extras.pending_nssai),
+                     [&](const auto& slice) { return !has(allowed, slice); });
+        extras.not_authorized_nssai = ctx->untold_nssai;
+        new_ctx.untold_nssai.clear();
+    }
     auth_state.allowed_nssai = allowed;
+    auth_state.pending_nssai = pending;
+    auth_state.untold_nssai.clear();
+    auth_state.ask_slices_after = {};
+    if (!gnb_has_ue_context) {
+        auth_state.kgnb_count = info->uplink_count;
+        auth_state.context_setup_due = allowed.empty();
+    }
     // ADR-0890, TS 24.501 5.5.1.3.4: an update that does not ask for SMS ends it.
     new_ctx.sms_allowed =
         info->sms_requested && (ctx->sms_allowed || sms_at_smsf.activate(ctx->supi, ctx->access));
@@ -1901,6 +1967,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         if (c.contains("registration")) {
             c["registration"]["tmsi"] = new_tmsi;
             c["registration"]["smsAllowed"] = new_ctx.sms_allowed;
+            c["registration"]["nssai"] = registration_nssai(allowed);
         }
     });
 
@@ -2218,6 +2285,8 @@ void take_over(const std::shared_ptr<UeAuthState>& state,
         state->ue_security_capability = context.ue_security_capability;
         state->nas_algorithms = context.nas_algorithms;
         state->allowed_nssai = context.allowed_nssai;
+        state->pending_nssai = context.pending_nssai;
+        state->untold_nssai = context.untold_nssai;
         state->sms_allowed = context.sms_allowed;
         state->pei = context.pei;
         state->kamf = context.kamf;
@@ -2255,6 +2324,7 @@ void begin_registration(const PeerEndpoints& peers,
     spdlog::info(
         "amf-ngap: registration of SUPI {} on RAN-UE-NGAP-ID={}", reg_info.supi, ran_ue_id);
 
+    auth_state.slice_authentication = reg_info.slice_authentication;
     // Stage 4 reuses both IDs to send SecurityModeCommand on this same association once
     // authentication succeeds -- see UeAuthState's own comment.
     if (auth_state.amf_ue_id == 0) {
@@ -3011,12 +3081,22 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
             return;
         }
     }
-    auto slices = decide_slices_for(peers, auth_state.supi, outcome->requested_nssai);
+    auto slices =
+        decide_slices_for(peers,
+                          auth_state.supi,
+                          outcome->requested_nssai,
+                          outcome->slice_authentication || auth_state.slice_authentication);
     if (!slices.has_value()) {
         reject_known(kMmCauseProtocolErrorUnspecified, {});
         return;
     }
-    if (slices->allowed.empty()) {
+    // ADR-0907: a UE whose slices all wait is registered and has none for now. Behind an N3IWF or
+    // TNGF it gets its Accept only with the context setup, which needs an allowed slice.
+    const auto none_left = [&] {
+        return slices->allowed.empty() &&
+               (slices->pending.empty() || auth_state.access != amf::Access::ThreeGpp);
+    };
+    if (none_left()) {
         reject_known(kMmCauseNoNetworkSlicesAvailable, outcome->requested_nssai.value_or(Nssai{}));
         return;
     }
@@ -3035,7 +3115,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
         }
         return true;
     });
-    if (slices->allowed.empty()) {
+    if (none_left()) {
         // TS 24.501 §8.2.8 RegistrationReject with 5GMM cause 0x45
         // (INSUFFICIENT_RESOURCES_FOR_SLICE). Secured, because SecurityModeComplete just
         // succeeded and a NAS context exists -- see encode_registration_reject.
@@ -3054,6 +3134,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     }
 
     auth_state.allowed_nssai = slices->allowed;
+    auth_state.pending_nssai = slices->pending;
 
     // ADR-0486: TS 23.502 §4.13.3.1 steps 5-9 -- activate at the SMSF before the Accept, and set
     // "SMS over NAS allowed" only on its positive answer.
@@ -3077,6 +3158,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     accept_extras.allowed_nssai = slices->allowed;
     accept_extras.rejected_nssai = slices->rejected;
     accept_extras.configured_nssai = slices->configured;
+    accept_extras.pending_nssai = slices->pending;
     const auto reg_accept_nas = amf::nas::encode_registration_accept(*auth_state.knas_int,
                                                                      *auth_state.knas_enc,
                                                                      /*downlink_count=*/1,
@@ -3094,7 +3176,9 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     const auto security_caps =
         amf::ngap::ngap_security_capabilities(auth_state.ue_security_capability);
     std::vector<std::uint8_t> ics_bytes;
-    if (security_caps.has_value()) {
+    auth_state.kgnb_count = 0;
+    auth_state.context_setup_due = auth_state.allowed_nssai.empty();
+    if (security_caps.has_value() && !auth_state.context_setup_due) {
         amf::ngap::InitialContextSetupInput ics;
         ics.amf_ue_id = static_cast<std::uint32_t>(auth_state.amf_ue_id);
         ics.ran_ue_id = static_cast<std::uint32_t>(auth_state.ran_ue_id);
@@ -3116,6 +3200,13 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
                      reg_accept_nas.size(),
                      tmsi,
                      auth_state.amf_ue_id);
+    } else if (auth_state.context_setup_due) {
+        spdlog::info("amf-ngap: SUPI {} is registered, its slices {} wait for their own "
+                     "authentication",
+                     auth_state.supi,
+                     to_string(auth_state.pending_nssai));
+        send_downlink_nas_transport(
+            assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, reg_accept_nas);
     } else {
         // Disclosed fallback: without the UE security capability (mandatory in the
         // RegistrationRequest, so only a malformed one) or on an encoding failure, the UE still
@@ -3213,6 +3304,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     ctx.ue_security_capability = auth_state.ue_security_capability;
     ctx.nas_algorithms = auth_state.nas_algorithms;
     ctx.allowed_nssai = auth_state.allowed_nssai;
+    ctx.pending_nssai = auth_state.pending_nssai;
     ctx.sms_allowed = auth_state.sms_allowed;
     ctx.pei = auth_state.pei;
     ctx.access = auth_state.access;
@@ -4797,6 +4889,8 @@ void handle_association(const PeerEndpoints& peers,
                               .smsf = smsf_client,
                               .smsf_oauth = smsf_oauth};
 
+    const auto slice_checks = running_slice_checks(); // ADR-0907
+
     // One message, on the queue of its UE.
     const auto handle = [&](const NGAP_PDU_t* pdu,
                             const std::vector<std::uint8_t>& bytes,
@@ -4858,6 +4952,10 @@ void handle_association(const PeerEndpoints& peers,
                                                amf_pointer,
                                                sms_at_smsf,
                                                *pdu->choice.initiatingMessage)) {
+                return;
+            }
+            if (slice_checks != nullptr &&
+                take_slice_uplink(*slice_checks, *ue_state, *pdu->choice.initiatingMessage)) {
                 return;
             }
             switch (ue_state->phase) {
@@ -5186,6 +5284,7 @@ void handle_association(const PeerEndpoints& peers,
         work.post(queue->strand,
                   [&handle,
                    &ue_queues,
+                   &slice_checks,
                    pdu,
                    bytes = std::move(bytes),
                    ue_state,
@@ -5208,6 +5307,9 @@ void handle_association(const PeerEndpoints& peers,
                       if (ue_state != nullptr && !*ue_state->left) {
                           queue->ue_state = ue_state;
                           ue_queues.remember(ue_state->amf_ue_id, ue_state->tmsi, queue);
+                          if (slice_checks != nullptr) {
+                              start_slice_checks(*slice_checks, queue);
+                          }
                       }
                   });
         if (ends) {
@@ -5491,7 +5593,8 @@ std::optional<std::uint32_t> NgapUeRegistry::amf_ue_id(const std::string& supi) 
 bool NgapUeRegistry::send_deregistration_request(const std::string& supi,
                                                  std::uint32_t amf_ue_id,
                                                  Access access,
-                                                 bool re_registration_required) {
+                                                 bool re_registration_required,
+                                                 const Nssai& not_authorized) {
     const std::lock_guard lock(mutex_);
     const auto it = entries_.find(supi);
     if (it == entries_.end() || it->second.socket == nullptr || it->second.amf_ue_id != amf_ue_id) {
@@ -5505,7 +5608,35 @@ bool NgapUeRegistry::send_deregistration_request(const std::string& supi,
                                                                         entry.knas_enc,
                                                                         entry.next_downlink_count,
                                                                         access,
-                                                                        re_registration_required));
+                                                                        re_registration_required,
+                                                                        not_authorized));
+    used_downlink_count(entry);
+    return true;
+}
+
+bool NgapUeRegistry::send_nas(const std::string& supi,
+                              std::uint32_t amf_ue_id,
+                              const std::vector<std::uint8_t>& message,
+                              const Nssai& allowed_nssai,
+                              const InNgap& in_ngap) {
+    const std::lock_guard lock(mutex_);
+    const auto it = entries_.find(supi);
+    if (it == entries_.end() || it->second.socket == nullptr || it->second.amf_ue_id != amf_ue_id) {
+        return false;
+    }
+    Entry& entry = it->second;
+    auto nas = amf::nas::protect_downlink(
+        entry.knas_int, entry.knas_enc, entry.next_downlink_count, message);
+    if (in_ngap) {
+        const auto bytes = in_ngap(std::move(nas));
+        if (bytes.empty()) {
+            return false;
+        }
+        entry.socket->send(bytes);
+    } else {
+        send_downlink_nas_transport(
+            *entry.socket, entry.amf_ue_id, entry.ran_ue_id, nas, allowed_nssai);
+    }
     used_downlink_count(entry);
     return true;
 }
@@ -5662,8 +5793,10 @@ public:
           smf_(oauth("nsmf-pdusession", "SMF")), pcf_(oauth("npcf-am-policy-control", "PCF")),
           nsacf_(oauth("nnsacf-nsac", "NSACF")), smsf_(oauth("nsmsf-sms", "SMSF")) {}
 
-    DeregistrationNoticeAnswer
-    start(const std::string& supi, const std::string& registration_id, const std::string& reason) {
+    DeregistrationNoticeAnswer start(const std::string& supi,
+                                     const std::string& registration_id,
+                                     const std::string& reason,
+                                     const Nssai& not_authorized = {}) {
         const auto ue_context = n_.ue_contexts.get(supi);
         if (!ue_context.has_value() || !is_registration(*ue_context, registration_id)) {
             return DeregistrationNoticeAnswer::UnknownRegistration;
@@ -5679,8 +5812,8 @@ public:
         if (stopped_) {
             return DeregistrationNoticeAnswer::NotRunning;
         }
-        work_.post(queue->strand, [this, queue, supi, registration_id, reason] {
-            run(*queue, supi, registration_id, reason);
+        work_.post(queue->strand, [this, queue, supi, registration_id, reason, not_authorized] {
+            run(*queue, supi, registration_id, reason, not_authorized);
         });
         return DeregistrationNoticeAnswer::Accepted;
     }
@@ -5707,7 +5840,8 @@ private:
     void run(UeQueue& queue,
              const std::string& supi,
              const std::string& registration_id,
-             const std::string& reason) {
+             const std::string& reason,
+             const Nssai& not_authorized) {
         queue.starting.wait_all();
         // From here on the UE is not known here: nothing new starts for it.
         const auto ue_context = n_.ue_contexts.take(
@@ -5743,9 +5877,9 @@ private:
 
         const bool told = action.tell_ue && connection.has_value() &&
                           n_.ue_ngap_registry.send_deregistration_request(
-                              supi, *connection, access, action.re_register);
+                              supi, *connection, access, action.re_register, not_authorized);
         if (told) {
-            repeat_until_accepted(supi, *connection, access, action.re_register, 1);
+            repeat_until_accepted(supi, *connection, access, action.re_register, not_authorized, 1);
         }
         const PeerClients clients{.smf = http_,
                                   .smf_oauth = smf_,
@@ -5804,39 +5938,44 @@ private:
                                std::uint32_t connection,
                                Access access,
                                bool re_register,
+                               const Nssai& not_authorized,
                                int sent) {
         const auto timer = std::make_shared<boost::asio::steady_timer>(
             n_.ue_queues.sessions().get_executor(), n_.peers.udm_registration->settings().t3522);
-        timer->async_wait(
-            [timer, weak = weak_from_this(), supi, connection, access, re_register, sent](
-                const auto& error) {
-                const auto self = weak.lock();
-                if (error || self == nullptr) {
-                    return;
-                }
-                const std::lock_guard lock(self->mutex_);
-                if (self->stopped_) {
-                    return;
-                }
-                try {
-                    constexpr int kMostRequests = 5;
-                    auto& registry = self->n_.ue_ngap_registry;
-                    if (sent >= kMostRequests) {
-                        if (registry.release_deregistered(supi, connection)) {
-                            spdlog::warn(
-                                "amf-ngap: SUPI {} did not answer {} DEREGISTRATION REQUESTs",
-                                supi,
-                                sent);
-                        }
-                    } else if (registry.send_deregistration_request(
-                                   supi, connection, access, re_register)) {
-                        self->repeat_until_accepted(
-                            supi, connection, access, re_register, sent + 1);
+        timer->async_wait([timer,
+                           weak = weak_from_this(),
+                           supi,
+                           connection,
+                           access,
+                           re_register,
+                           not_authorized,
+                           sent](const auto& error) {
+            const auto self = weak.lock();
+            if (error || self == nullptr) {
+                return;
+            }
+            const std::lock_guard lock(self->mutex_);
+            if (self->stopped_) {
+                return;
+            }
+            try {
+                constexpr int kMostRequests = 5;
+                auto& registry = self->n_.ue_ngap_registry;
+                if (sent >= kMostRequests) {
+                    if (registry.release_deregistered(supi, connection)) {
+                        spdlog::warn("amf-ngap: SUPI {} did not answer {} DEREGISTRATION REQUESTs",
+                                     supi,
+                                     sent);
                     }
-                } catch (const std::exception& e) { // its gNB has gone
-                    spdlog::warn("amf-ngap: DEREGISTRATION REQUEST to SUPI {}: {}", supi, e.what());
+                } else if (registry.send_deregistration_request(
+                               supi, connection, access, re_register, not_authorized)) {
+                    self->repeat_until_accepted(
+                        supi, connection, access, re_register, not_authorized, sent + 1);
                 }
-            });
+            } catch (const std::exception& e) { // its gNB has gone
+                spdlog::warn("amf-ngap: DEREGISTRATION REQUEST to SUPI {}: {}", supi, e.what());
+            }
+        });
     }
 
     const Needs n_;
@@ -5850,20 +5989,639 @@ private:
 std::mutex g_network_deregistration_mutex;
 std::shared_ptr<NetworkDeregistration> g_network_deregistration;
 
-DeregistrationNoticeAnswer deregister_on_notice(const std::string& supi,
-                                                const std::string& registration_id,
-                                                const std::string& reason) {
+// `not_authorized`: the slices whose loss leaves the UE with none (ADR-0907).
+DeregistrationNoticeAnswer deregister_without_slices(const std::string& supi,
+                                                     const std::string& registration_id,
+                                                     const std::string& reason,
+                                                     const Nssai& not_authorized) {
     std::shared_ptr<NetworkDeregistration> running;
     {
         const std::lock_guard lock(g_network_deregistration_mutex);
         running = g_network_deregistration;
     }
     return running == nullptr ? DeregistrationNoticeAnswer::NotRunning
-                              : running->start(supi, registration_id, reason);
+                              : running->start(supi, registration_id, reason, not_authorized);
+}
+
+DeregistrationNoticeAnswer deregister_on_notice(const std::string& supi,
+                                                const std::string& registration_id,
+                                                const std::string& reason) {
+    return deregister_without_slices(supi, registration_id, reason, {});
 }
 
 void registration_moved(const std::string& supi, const std::string& registration_id) {
     deregister_on_notice(supi, registration_id, kMovedToOtherAmf);
+}
+
+namespace {
+
+constexpr const char* kNoSliceLeft = "no slice left";
+
+// ADR-0907: the authentication of UEs for their slices (TS 23.502 4.2.9). What belongs to a UE runs
+// on its queue; the NSSAAF, which waits for the AAA server of the slice, is asked beside it.
+class SliceChecks : public std::enable_shared_from_this<SliceChecks> {
+public:
+    using Needs = NetworkDeregistration::Needs;
+
+    explicit SliceChecks(Needs needs)
+        : n_(std::move(needs)), http_({.cert_path = CERTS_DIR "/amf/cert.pem",
+                                       .key_path = CERTS_DIR "/amf/key.pem",
+                                       .ca_path = CERTS_DIR "/ca/ca.crt",
+                                       .verify = {}}),
+          smf_(oauth("nsmf-pdusession", "SMF")), nsacf_(oauth("nnsacf-nsac", "NSACF")) {}
+
+    // On the UE's queue, after each message: begins what is due.
+    void start(const std::shared_ptr<UeQueue>& queue) {
+        const auto ue = ue_of(*queue);
+        if (ue == nullptr || ue->supi.empty() || ue->deregistered || ue->deregistering ||
+            (ue->phase != UeAuthState::Phase::AwaitingPduSessionEstablishmentRequest &&
+             ue->phase != UeAuthState::Phase::Done) ||
+            (ue->pending_nssai.empty() && ue->untold_nssai.empty()) ||
+            ue->ask_slices_after > std::chrono::steady_clock::now()) {
+            return;
+        }
+        const auto connection = static_cast<std::uint32_t>(ue->amf_ue_id);
+        if (const auto known = run_of(ue->supi);
+            known != nullptr && known->connection == connection && known->queue == queue) {
+            return;
+        }
+        if (n_.ue_ngap_registry.amf_ue_id(ue->supi) != connection) {
+            return;
+        }
+        auto run = std::make_shared<Run>();
+        run->queue = queue;
+        run->supi = ue->supi;
+        run->connection = connection;
+        run->todo = ue->pending_nssai;
+        {
+            const std::lock_guard lock(mutex_);
+            if (stopped_) {
+                return;
+            }
+            runs_[ue->supi] = run;
+        }
+        if (run->todo.empty()) {
+            tell(run, *ue, {});
+            return;
+        }
+        spdlog::info(
+            "amf-ngap: SUPI {} is authenticated for its slices {}", ue->supi, to_string(run->todo));
+        next_slice(run);
+    }
+
+    // On the UE's queue. True when the message was one of the slice authentication or the answer to
+    // a CONFIGURATION UPDATE COMMAND.
+    bool take(UeAuthState& ue, const InitiatingMessage_t& msg) {
+        const auto run = run_of(ue.supi);
+        if (run == nullptr || run->connection != ue.amf_ue_id || !ue.knas_int.has_value() ||
+            !ue.knas_enc.has_value()) {
+            return false;
+        }
+        const auto nas = extract_uplink_nas_pdu(msg);
+        if (!nas.has_value()) {
+            return false;
+        }
+        auto message =
+            amf::nas::decode_slice_uplink(*ue.knas_int, *ue.knas_enc, ue.next_uplink_count, *nas);
+        if (!message.has_value()) {
+            return false;
+        }
+        ue.next_uplink_count = message->uplink_count + 1;
+        using What = amf::nas::SliceUplink::What;
+        if (message->what == What::ConfigurationUpdated && run->waits == Waits::ForUpdate) {
+            run->waits = Waits::ForNothing;
+            ++run->step;
+            ue.untold_nssai.clear();
+            store(ue);
+            forget(run);
+        } else if (message->what == What::Authentication && run->waits == Waits::ForUe &&
+                   message->slice == run->login.slice) {
+            run->waits = Waits::ForNothing;
+            ++run->step;
+            ask_nssaaf(run, std::move(message->eap));
+        }
+        return true;
+    }
+
+    // TS 23.502 4.2.9.3 step 5 and 4.2.9.4 step 5.
+    bool notice(const std::string& supi, const SNssaiBytes& slice, bool revoked) {
+        const auto ue_context = n_.ue_contexts.get(supi);
+        if (!ue_context.has_value() || !ue_context->contains("registration") ||
+            !ue_context->at("registration").contains("tmsi")) {
+            return false;
+        }
+        const auto tmsi = ue_context->at("registration").at("tmsi").get<std::uint32_t>();
+        auto queue = n_.ue_queues.of_tmsi(tmsi);
+        if (queue == nullptr) {
+            queue = n_.ue_queues.make();
+        }
+        return post(queue->strand, [this, queue, supi, tmsi, slice, revoked] {
+            queue->starting.wait_all();
+            const auto ue = ue_of(*queue);
+            if (ue != nullptr && ue->supi == supi && !ue->deregistered && !ue->deregistering &&
+                n_.ue_ngap_registry.amf_ue_id(supi) == ue->amf_ue_id) {
+                notice_connected(queue, *ue, slice, revoked);
+            } else {
+                notice_idle(supi, tmsi, slice, revoked);
+            }
+        });
+    }
+
+    // After it nothing of this runs any more.
+    void stop() {
+        {
+            const std::lock_guard lock(mutex_);
+            stopped_ = true;
+        }
+        work_.wait_all();
+        askers_.join();
+        const std::lock_guard lock(mutex_);
+        runs_.clear();
+    }
+
+private:
+    enum class Waits { ForNothing, ForUe, ForUpdate };
+
+    // One UE on one connection.
+    struct Run {
+        std::shared_ptr<UeQueue> queue;
+        std::string supi;
+        std::uint32_t connection = 0;
+        Nssai todo, passed, failed;
+        SliceLogin login;
+        Waits waits = Waits::ForNothing;
+        std::uint64_t step = 0; // what a timer was started for
+        std::function<bool()> send;
+        int sent = 0;
+    };
+    using RunPtr = std::shared_ptr<Run>;
+
+    static constexpr int kMostSent = 5; // TS 24.501 5.4.4.6 a) and 5.4.7.2.3 a)
+
+    static bool has(const Nssai& slices, const SNssaiBytes& slice) {
+        return std::find(slices.begin(), slices.end(), slice) != slices.end();
+    }
+    static void drop(Nssai& slices, const Nssai& gone) {
+        std::erase_if(slices, [&](const auto& slice) { return has(gone, slice); });
+    }
+    static void add(Nssai& slices, const SNssaiBytes& slice) {
+        if (!has(slices, slice) && slices.size() < kMaxAllowedNssai) {
+            slices.push_back(slice);
+        }
+    }
+    static std::shared_ptr<UeAuthState> ue_of(const UeQueue& queue) {
+        return std::static_pointer_cast<UeAuthState>(queue.ue_state.lock());
+    }
+
+    sbi_core::OAuth2Client oauth(const char* service, const char* nf_type) {
+        return {http_, n_.nrf_base + "/oauth2/token", n_.amf_instance_id, service, nf_type};
+    }
+
+    // False when this is stopping. The work is counted before it is known to be wanted, so that
+    // stop() waits for all of it.
+    template <typename Executor> bool post(const Executor& executor, std::function<void()> work) {
+        const std::lock_guard lock(mutex_);
+        if (stopped_) {
+            return false;
+        }
+        work_.post_from_work(executor, std::move(work));
+        return true;
+    }
+
+    RunPtr run_of(const std::string& supi) {
+        const std::lock_guard lock(mutex_);
+        const auto it = runs_.find(supi);
+        return it == runs_.end() ? nullptr : it->second;
+    }
+    void forget(const RunPtr& run) {
+        const std::lock_guard lock(mutex_);
+        if (const auto it = runs_.find(run->supi); it != runs_.end() && it->second == run) {
+            runs_.erase(it);
+        }
+    }
+    // The UE of a run, on its queue; null when the run is over.
+    std::shared_ptr<UeAuthState> alive(const RunPtr& run) {
+        const auto ue = run_of(run->supi) == run ? ue_of(*run->queue) : nullptr;
+        if (ue == nullptr || ue->supi != run->supi || ue->amf_ue_id != run->connection ||
+            ue->deregistered || ue->deregistering) {
+            forget(run);
+            return nullptr;
+        }
+        return ue;
+    }
+
+    // Sends it now, and again at each expiry of the timer until the UE has answered.
+    void send_until_answered(const RunPtr& run, Waits waits, std::function<bool()> send) {
+        run->waits = waits;
+        run->send = std::move(send);
+        run->sent = 0;
+        ++run->step;
+        send_again(run);
+    }
+    void send_again(const RunPtr& run) {
+        ++run->sent;
+        if (!run->send()) {
+            forget(run); // the UE has left the connection
+            return;
+        }
+        const auto& settings = n_.peers.slice_authentication->settings();
+        const auto timer =
+            std::make_shared<boost::asio::steady_timer>(n_.ue_queues.sessions().get_executor());
+        timer->expires_after(run->waits == Waits::ForUe ? settings.t3575 : settings.t3555);
+        timer->async_wait(
+            [timer, weak = weak_from_this(), run, step = run->step](const auto& error) {
+                const auto self = weak.lock();
+                if (error || self == nullptr) {
+                    return;
+                }
+                self->post(run->queue->strand, [self, run, step] { self->expired(run, step); });
+            });
+    }
+    void expired(const RunPtr& run, std::uint64_t step) {
+        if (run->step != step) {
+            return; // answered
+        }
+        const auto ue = alive(run);
+        if (ue == nullptr) {
+            return;
+        }
+        if (run->sent < kMostSent) {
+            send_again(run);
+            return;
+        }
+        spdlog::warn(
+            "amf-ngap: SUPI {} did not answer {} messages about its slices", run->supi, run->sent);
+        ++run->step;
+        if (run->waits == Waits::ForUe) {
+            run->failed.push_back(run->login.slice);
+            next_slice(run);
+        } else { // it is told with the next message about its slices
+            ue->ask_slices_after = std::chrono::steady_clock::now() + retry();
+            forget(run);
+        }
+    }
+    std::chrono::seconds retry() const { return n_.peers.slice_authentication->settings().retry; }
+
+    void next_slice(const RunPtr& run) {
+        if (run->todo.empty()) {
+            if (const auto ue = alive(run)) {
+                settle(run, *ue);
+            }
+            return;
+        }
+        run->login.slice = run->todo.front();
+        run->login.context_uri.clear();
+        run->todo.erase(run->todo.begin());
+        if (!run->login.gpsi.empty()) {
+            ask_ue(run, amf::eap_identity_request());
+            return;
+        }
+        post(askers_.get_executor(), [this, run] {
+            const auto gpsi = n_.peers.slice_subscriptions->gpsi(run->supi);
+            post(run->queue->strand, [this, run, gpsi] {
+                const auto ue = alive(run);
+                if (ue == nullptr) {
+                    return;
+                }
+                if (!gpsi.has_value()) {
+                    spdlog::error("amf-ngap: no GPSI of SUPI {}: {}", run->supi, gpsi.error());
+                    run->todo.clear();
+                    ue->ask_slices_after = std::chrono::steady_clock::now() + retry();
+                    settle(run, *ue);
+                } else if (!gpsi->has_value()) { // the AAA server knows a UE by its GPSI only
+                    spdlog::warn("amf-ngap: SUPI {} has no GPSI, so no slice with an "
+                                 "authentication of its own",
+                                 run->supi);
+                    run->failed.push_back(run->login.slice);
+                    run->failed.insert(run->failed.end(), run->todo.begin(), run->todo.end());
+                    run->todo.clear();
+                    settle(run, *ue);
+                } else {
+                    run->login.gpsi = **gpsi;
+                    ask_ue(run, amf::eap_identity_request());
+                }
+            });
+        });
+    }
+
+    void ask_ue(const RunPtr& run, const std::vector<std::uint8_t>& eap) {
+        send_until_answered(
+            run,
+            Waits::ForUe,
+            [this,
+             supi = run->supi,
+             connection = run->connection,
+             message = amf::nas::slice_authentication_message(false, run->login.slice, eap)] {
+                return n_.ue_ngap_registry.send_nas(supi, connection, message);
+            });
+    }
+
+    void ask_nssaaf(const RunPtr& run, std::vector<std::uint8_t> eap) {
+        // The run keeps still until the answer: it waits for nothing.
+        post(askers_.get_executor(), [this, run, eap = std::move(eap)] {
+            auto answer = n_.peers.slice_authentication->next(run->login, eap);
+            post(run->queue->strand,
+                 [this, run, answer = std::move(answer)] { nssaaf_says(run, answer); });
+        });
+    }
+
+    void nssaaf_says(const RunPtr& run, const SliceLoginStep& answer) {
+        const auto ue = alive(run);
+        if (ue == nullptr) {
+            return;
+        }
+        if (answer.result == SliceLoginResult::GoesOn) {
+            ask_ue(run, answer.eap);
+            return;
+        }
+        if (answer.result == SliceLoginResult::NoAnswer) {
+            ue->ask_slices_after = std::chrono::steady_clock::now() + retry();
+        } else {
+            const bool success = answer.result == SliceLoginResult::Success;
+            spdlog::info("amf-ngap: SUPI {} {} for slice {}",
+                         run->supi,
+                         success ? "is authenticated" : "has failed its authentication",
+                         to_string(Nssai{run->login.slice}));
+            (success ? run->passed : run->failed).push_back(run->login.slice);
+            n_.ue_ngap_registry.send_nas(
+                run->supi,
+                run->connection,
+                amf::nas::slice_authentication_message(true, run->login.slice, answer.eap));
+        }
+        next_slice(run);
+    }
+
+    // A place in the slice (ADR-0278).
+    bool admit(const UeAuthState& ue, const SNssaiBytes& slice, bool increase) {
+        return report_ue_to_nsacf(n_.peers, http_, nsacf_, ue.supi, ue.access, slice, increase);
+    }
+
+    // TS 24.501 4.6.2.4: what the UE may use now that all its slices were asked for.
+    void settle(const RunPtr& run, UeAuthState& ue) {
+        run->waits = Waits::ForNothing;
+        const auto passed = std::exchange(run->passed, {});
+        const auto failed = std::exchange(run->failed, {});
+        drop(ue.pending_nssai, passed);
+        drop(ue.pending_nssai, failed);
+        const auto before = ue.allowed_nssai;
+        Nssai no_place;
+        for (const auto& slice : passed) {
+            if (!has(ue.allowed_nssai, slice)) {
+                if (admit(ue, slice, /*increase=*/true)) {
+                    add(ue.allowed_nssai, slice);
+                } else {
+                    no_place.push_back(slice);
+                }
+            }
+        }
+        for (const auto& slice : failed) {
+            add(ue.untold_nssai, slice);
+            if (has(ue.allowed_nssai, slice)) {
+                admit(ue, slice, /*increase=*/false);
+                end_sessions(ue.supi, slice);
+            }
+        }
+        drop(ue.allowed_nssai, failed);
+        if (ue.allowed_nssai.empty() && ue.pending_nssai.empty()) {
+            allow_defaults(ue);
+        }
+        if (ue.allowed_nssai.empty() && ue.pending_nssai.empty()) {
+            forget(run);
+            deregister(ue.supi, ue.untold_nssai);
+            return;
+        }
+        store(ue);
+        if (ue.allowed_nssai == before && ue.untold_nssai.empty() && no_place.empty()) {
+            forget(run); // authenticated again, or nobody could say
+            return;
+        }
+        tell(run, ue, no_place);
+    }
+
+    // TS 23.502 4.2.9.4 step 5: the default slices that need no authentication.
+    void allow_defaults(UeAuthState& ue) {
+        const auto decision =
+            decide_slices_for(n_.peers, ue.supi, std::nullopt, /*ue_can_authenticate=*/false);
+        if (!decision.has_value()) {
+            return;
+        }
+        for (const auto& slice : decision->allowed) {
+            if (!has(ue.untold_nssai, slice) && admit(ue, slice, /*increase=*/true)) {
+                add(ue.allowed_nssai, slice);
+            }
+        }
+    }
+
+    // The CONFIGURATION UPDATE COMMAND, for the gNB with the slices too. A gNB that has no context
+    // of the UE yet gets it with the first slice.
+    void tell(const RunPtr& run, UeAuthState& ue, const Nssai& no_place) {
+        const auto message =
+            amf::nas::configuration_update_command(ue.allowed_nssai, ue.untold_nssai, no_place);
+        NgapUeRegistry::InNgap in_ngap;
+        if (ue.context_setup_due && !ue.allowed_nssai.empty()) {
+            ue.context_setup_due = false;
+            if (ue.tmsi.has_value()) {
+                n_.ue_security_contexts.start_as_keys(*ue.tmsi, *ue.kamf, ue.kgnb_count);
+            }
+            in_ngap = [this,
+                       connection = run->connection,
+                       ran_ue_id = static_cast<std::uint32_t>(ue.ran_ue_id),
+                       capability = ue.ue_security_capability,
+                       kamf = *ue.kamf,
+                       access = ue.access,
+                       count = ue.kgnb_count,
+                       allowed = ue.allowed_nssai](std::vector<std::uint8_t> nas) {
+                return encode_reconnect_initial_context_setup(connection,
+                                                              ran_ue_id,
+                                                              n_.amf_region_id,
+                                                              n_.amf_set_id,
+                                                              n_.amf_pointer,
+                                                              capability,
+                                                              kamf,
+                                                              access,
+                                                              count,
+                                                              std::move(nas),
+                                                              {},
+                                                              allowed);
+            };
+        }
+        spdlog::info("amf-ngap: SUPI {} is told its slices: allowed {}, not authorized {}",
+                     ue.supi,
+                     to_string(ue.allowed_nssai),
+                     to_string(ue.untold_nssai));
+        send_until_answered(run,
+                            Waits::ForUpdate,
+                            [this,
+                             first = std::make_shared<NgapUeRegistry::InNgap>(std::move(in_ngap)),
+                             supi = run->supi,
+                             connection = run->connection,
+                             allowed = ue.allowed_nssai,
+                             message] {
+                                const auto setup = std::exchange(*first, {});
+                                return n_.ue_ngap_registry.send_nas(
+                                    supi, connection, message, allowed, setup);
+                            });
+    }
+
+    void store(const UeAuthState& ue) {
+        if (ue.tmsi.has_value()) {
+            n_.ue_security_contexts.set_slices(
+                *ue.tmsi, ue.allowed_nssai, ue.pending_nssai, ue.untold_nssai);
+        }
+        n_.ue_contexts.change(ue.supi, [&](nlohmann::json& c) {
+            if (c.contains("registration")) {
+                c["registration"]["nssai"] = registration_nssai(ue.allowed_nssai);
+            }
+        });
+    }
+
+    // TS 29.502 5.2.2.3.17.
+    void end_sessions(const std::string& supi, const SNssaiBytes& slice) {
+        const auto ue_context = n_.ue_contexts.get(supi);
+        if (!ue_context.has_value() || !ue_context->contains("smContextRefs")) {
+            return;
+        }
+        for (const auto& [psi, ref] : ue_context->at("smContextRefs").items()) {
+            if (recorded_session_slice(ue_context, psi, n_.peers.supported_slices.front()) !=
+                slice) {
+                continue;
+            }
+            sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
+            update.release = true;
+            update.cause.emplace().value = "REL_DUE_TO_SLICE_NOT_AUTHORIZED";
+            const auto resp =
+                post_sm_context_update(n_.peers, http_, smf_, ref.get<std::string>(), update);
+            if (!resp.has_value() || resp->status >= 300) {
+                spdlog::error("amf-ngap: PDU session {} of SUPI {} on a slice that is not "
+                              "authorized was not ended: {}",
+                              psi,
+                              supi,
+                              resp.has_value() ? "HTTP " + std::to_string(resp->status)
+                                               : resp.error());
+            }
+        }
+    }
+
+    void deregister(const std::string& supi, const Nssai& not_authorized) {
+        const auto ue_context = n_.ue_contexts.get(supi);
+        if (!ue_context.has_value() || !ue_context->contains("registration")) {
+            return;
+        }
+        if (deregister_without_slices(supi,
+                                      ue_context->at("registration").value("id", ""),
+                                      kNoSliceLeft,
+                                      not_authorized) != DeregistrationNoticeAnswer::Accepted) {
+            spdlog::error("amf-ngap: SUPI {} has no slice left and could not be deregistered",
+                          supi);
+        }
+    }
+
+    void notice_connected(const std::shared_ptr<UeQueue>& queue,
+                          UeAuthState& ue,
+                          const SNssaiBytes& slice,
+                          bool revoked) {
+        if (!has(ue.allowed_nssai, slice) && !has(ue.pending_nssai, slice)) {
+            return;
+        }
+        spdlog::info("amf-ngap: slice {} of SUPI {} {}",
+                     to_string(Nssai{slice}),
+                     ue.supi,
+                     revoked ? "is taken back" : "needs a new authentication");
+        if (!revoked) {
+            add(ue.pending_nssai, slice);
+            ue.ask_slices_after = {};
+            store(ue);
+            start(queue); // or after the run that is under way
+            return;
+        }
+        // What was asked for the other slices is asked anew afterwards.
+        auto run = std::make_shared<Run>();
+        run->queue = queue;
+        run->supi = ue.supi;
+        run->connection = static_cast<std::uint32_t>(ue.amf_ue_id);
+        run->failed = {slice};
+        {
+            const std::lock_guard lock(mutex_);
+            runs_[ue.supi] = run;
+        }
+        settle(run, ue);
+    }
+
+    void notice_idle(const std::string& supi,
+                     std::uint32_t tmsi,
+                     const SNssaiBytes& slice,
+                     bool revoked) {
+        const auto context = n_.ue_security_contexts.get(tmsi);
+        if (!context.has_value() || context->supi != supi) {
+            return;
+        }
+        UeAuthState ue;
+        ue.supi = supi;
+        ue.tmsi = tmsi;
+        ue.access = context->access;
+        ue.allowed_nssai = allowed_nssai_of(*context, n_.peers.supported_slices);
+        ue.pending_nssai = context->pending_nssai;
+        ue.untold_nssai = context->untold_nssai;
+        const bool allowed = has(ue.allowed_nssai, slice);
+        if (!allowed && !has(ue.pending_nssai, slice)) {
+            return;
+        }
+        spdlog::info("amf-ngap: slice {} of SUPI {} (idle) {}",
+                     to_string(Nssai{slice}),
+                     supi,
+                     revoked ? "is taken back" : "needs a new authentication");
+        if (!revoked) {
+            add(ue.pending_nssai, slice);
+            store(ue);
+            return;
+        }
+        drop(ue.allowed_nssai, {slice});
+        drop(ue.pending_nssai, {slice});
+        add(ue.untold_nssai, slice);
+        if (allowed) {
+            admit(ue, slice, /*increase=*/false);
+            end_sessions(supi, slice);
+        }
+        if (ue.allowed_nssai.empty() && ue.pending_nssai.empty()) {
+            allow_defaults(ue);
+        }
+        store(ue);
+        if (ue.allowed_nssai.empty() && ue.pending_nssai.empty()) {
+            deregister(supi, ue.untold_nssai);
+        }
+    }
+
+    const Needs n_;
+    sbi_core::http2::Client http_;
+    sbi_core::OAuth2Client smf_, nsacf_;
+    AssociationWork work_{8192};
+    boost::asio::thread_pool askers_{8};
+    std::mutex mutex_;
+    bool stopped_ = false;
+    std::unordered_map<std::string, RunPtr> runs_; // by SUPI
+};
+
+std::mutex g_slice_checks_mutex;
+std::shared_ptr<SliceChecks> g_slice_checks;
+
+std::shared_ptr<SliceChecks> running_slice_checks() {
+    const std::lock_guard lock(g_slice_checks_mutex);
+    return g_slice_checks;
+}
+
+bool take_slice_uplink(SliceChecks& checks, UeAuthState& ue, const InitiatingMessage_t& msg) {
+    return checks.take(ue, msg);
+}
+
+void start_slice_checks(SliceChecks& checks, const std::shared_ptr<UeQueue>& queue) {
+    checks.start(queue);
+}
+
+} // namespace
+
+bool slice_notice(const std::string& supi, const SNssaiBytes& slice, bool revoked) {
+    const auto checks = running_slice_checks();
+    return checks != nullptr && checks->notice(supi, slice, revoked);
 }
 
 LiPoi* li_poi() {
@@ -5941,6 +6699,25 @@ void run_ngap_lifecycle(const std::string& bind_address,
         g_network_deregistration = network_deregistration;
     }
 
+    // ADR-0907.
+    std::shared_ptr<SliceChecks> slice_checks;
+    if (peers.slice_authentication != nullptr) {
+        slice_checks = std::make_shared<SliceChecks>(
+            NetworkDeregistration::Needs{.peers = peers,
+                                         .nrf_base = nrf_base,
+                                         .amf_instance_id = amf_instance_id,
+                                         .ue_contexts = ue_contexts,
+                                         .ue_ngap_registry = ue_ngap_registry,
+                                         .ue_security_contexts = ue_security_contexts,
+                                         .amf_ue_id_index = amf_ue_id_index,
+                                         .ue_queues = *ue_queues,
+                                         .amf_region_id = amf_region_id,
+                                         .amf_set_id = amf_set_id,
+                                         .amf_pointer = amf_pointer});
+        const std::lock_guard lock(g_slice_checks_mutex);
+        g_slice_checks = slice_checks;
+    }
+
     while (!shutdown_coordinator.stop_requested()) {
         auto maybe_assoc = listener.accept_or_timeout();
         if (!maybe_assoc.has_value()) {
@@ -5973,6 +6750,13 @@ void run_ngap_lifecycle(const std::string& bind_address,
 
     spdlog::info("amf-ngap: SIGTERM received, no longer accepting new associations -- waiting "
                  "for in-flight ones to finish");
+    if (slice_checks != nullptr) {
+        {
+            const std::lock_guard lock(g_slice_checks_mutex);
+            g_slice_checks.reset();
+        }
+        slice_checks->stop();
+    }
     if (network_deregistration != nullptr) {
         {
             const std::lock_guard lock(g_network_deregistration_mutex);

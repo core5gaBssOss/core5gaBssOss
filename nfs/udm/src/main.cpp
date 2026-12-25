@@ -797,11 +797,10 @@ int main() {
     // id-translation-result, by UECM SendRoutingInfoForSM (an SMS-GMSC asks with the recipient's
     // GPSI, TS 23.540 5.1.2 step 3) and by an EE subscription for an SMS event made with a GPSI
     // (TS 23.540 5.1.5 step 11). A SUPI is returned as it is. nullopt: the UDR knows no SUPI for
-    // it.
-    // ADR-0901: the SMFs that report the status of PDU sessions.
-    const auto smf_base_urls = config.value("smf_base_urls", std::vector<std::string>{});
+    // it. `udr_failed`, when given, tells that apart from a UDR that did not answer.
     auto resolve_supi = [&udr_client, &udr_oauth, &udr_base_url](
-                            const std::string& ue_id) -> std::optional<std::string> {
+                            const std::string& ue_id,
+                            bool* udr_failed = nullptr) -> std::optional<std::string> {
         if (is_supi_shaped(ue_id)) {
             return ue_id;
         }
@@ -814,6 +813,9 @@ int main() {
         }
         const auto r = udr_client.send(q);
         if (!r || r->status != 200) {
+            if (udr_failed != nullptr) {
+                *udr_failed = !r || r->status != 404;
+            }
             return std::nullopt;
         }
         const auto ident = json::parse(r->body, nullptr, false);
@@ -823,6 +825,12 @@ int main() {
         }
         return ident.at("supiList").at(0).get<std::string>();
     };
+    const auto udr_unavailable = [] {
+        return sbi_core::http2::problem_response(
+            500, "Internal Server Error", "The UDR did not say who this is", "SYSTEM_FAILURE");
+    };
+    // ADR-0901: the SMFs that report the status of PDU sessions.
+    const auto smf_base_urls = config.value("smf_base_urls", std::vector<std::string>{});
 
     // ADR-0842: Nudm_EE notifications (TS 29.503 eventOccurrenceNotification: a POST of an array
     // of MonitoringReport to the subscription's callbackReference) for UE_REACHABILITY_FOR_SMS
@@ -1104,20 +1112,30 @@ int main() {
                          return resp;
                      });
 
-    server.add_route("GET",
-                     std::string(kUecmApiRoot) + "/{ueId}/registrations/amf-3gpp-access",
-                     [&amf_registrations](const sbi_core::http2::Request& req) {
-                         const auto ue_id = req.path_params.at("ueId");
-                         auto registration = amf_registrations.get(ue_id);
-                         if (!registration.has_value()) {
-                             return sbi_core::http2::problem_response(
-                                 404,
-                                 "Not Found",
-                                 "No AMF 3GPP-access registration for ueId " + ue_id,
-                                 "CONTEXT_NOT_FOUND");
-                         }
-                         return sbi_core::http2::Response::json(200, registration->dump());
-                     });
+    server.add_route(
+        "GET",
+        std::string(kUecmApiRoot) + "/{ueId}/registrations/amf-3gpp-access",
+        [&amf_registrations, &resolve_supi, udr_unavailable](const sbi_core::http2::Request& req) {
+            const auto ue_id = req.path_params.at("ueId");
+            // ADR-0907: the NSSAAF knows a UE by its GPSI.
+            bool udr_failed = false;
+            const auto supi = resolve_supi(ue_id, &udr_failed);
+            if (udr_failed) {
+                return udr_unavailable();
+            }
+            auto registration = supi.has_value() ? amf_registrations.get(*supi) : std::nullopt;
+            if (!registration.has_value()) {
+                return sbi_core::http2::problem_response(
+                    404,
+                    "Not Found",
+                    "No AMF 3GPP-access registration for ueId " + ue_id,
+                    "CONTEXT_NOT_FOUND");
+            }
+            if (*supi != ue_id) {
+                (*registration)["supi"] = *supi;
+            }
+            return sbi_core::http2::Response::json(200, registration->dump());
+        });
 
     server.add_route(
         "PATCH",
@@ -1312,15 +1330,26 @@ int main() {
 
     server.add_route("GET",
                      std::string(kUecmApiRoot) + "/{ueId}/registrations/amf-non-3gpp-access",
-                     [&amf_non3gpp_registrations](const sbi_core::http2::Request& req) {
+                     [&amf_non3gpp_registrations, &resolve_supi, udr_unavailable](
+                         const sbi_core::http2::Request& req) {
                          const auto ue_id = req.path_params.at("ueId");
-                         auto registration = amf_non3gpp_registrations.get(ue_id);
+                         // ADR-0907: the NSSAAF knows a UE by its GPSI.
+                         bool udr_failed = false;
+                         const auto supi = resolve_supi(ue_id, &udr_failed);
+                         if (udr_failed) {
+                             return udr_unavailable();
+                         }
+                         auto registration =
+                             supi.has_value() ? amf_non3gpp_registrations.get(*supi) : std::nullopt;
                          if (!registration.has_value()) {
                              return sbi_core::http2::problem_response(
                                  404,
                                  "Not Found",
                                  "No AMF non-3GPP-access registration for ueId " + ue_id,
                                  "CONTEXT_NOT_FOUND");
+                         }
+                         if (*supi != ue_id) {
+                             (*registration)["supi"] = *supi;
                          }
                          return sbi_core::http2::Response::json(200, registration->dump());
                      });
@@ -4393,5 +4422,6 @@ int main() {
     spdlog::info("udm: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("udm: Prometheus metrics at http://{}/metrics", metrics_bind_address);
     sbi_core::run_multi_threaded(ioc);
+    sdm_notify_pool.join(); // its work counts in a counter that goes before it
     return 0;
 }

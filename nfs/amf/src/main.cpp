@@ -115,6 +115,7 @@
 #include "TS29518_Namf_MBSBroadcast.hpp"
 #include "TS29518_Namf_MBSCommunication.hpp"
 #include "TS29518_Namf_MT.hpp"
+#include "TS29526_Nnssaaf_NSSAA.hpp"
 #include "event_exposure.hpp"
 #include "li_poi.hpp"
 #include "nas_alg_provider/loader.hpp"
@@ -144,6 +145,9 @@ using nlohmann::json;
 #endif
 
 constexpr const char* kNfType = "AMF";
+// ADR-0907: the callbacks of the NSSAAF.
+constexpr const char* kSliceReauthPath = "/namf-callback/v1/slice-reauthentication";
+constexpr const char* kSliceRevocationPath = "/namf-callback/v1/slice-revocation";
 constexpr const char* kApiRoot = "/namf-comm/v1";
 // TS29518_Namf_Location.yaml / TS29518_Namf_EventExposure.yaml own real api roots (ADR-0199) --
 // distinct from kApiRoot above, confirmed via each YAML's own `servers:` block.
@@ -185,7 +189,8 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4,
                        unsigned short port,
-                       const json& amf_info) {
+                       const json& amf_info,
+                       const std::string& slice_notices) { // empty: no slice authentication
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/amf/cert.pem",
         .key_path = CERTS_DIR "/amf/key.pem",
@@ -220,6 +225,13 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"heartBeatTimer", kHeartbeatSeconds},
         {"amfInfo", amf_info}, // ADR-0903: another AMF finds this one by its GUAMI
     };
+    if (!slice_notices.empty()) { // ADR-0907, TS 29.510 table 6.1.6.2.4-1
+        profile["defaultNotificationSubscriptions"] =
+            json::array({json{{"notificationType", "NSSAA_REAUTH_NOTIFICATION"},
+                              {"callbackUri", slice_notices + kSliceReauthPath}},
+                         json{{"notificationType", "NSSAA_REVOC_NOTIFICATION"},
+                              {"callbackUri", slice_notices + kSliceRevocationPath}}});
+    }
     // Every service with routes here (the NRF grants a token only for a service in the list), with
     // info.version of its YAML (ADR-0883).
     using Service = std::array<const char*, 3>;
@@ -440,6 +452,26 @@ int main() {
         spdlog::critical("amf: slice_admission must be \"subscription\" or \"all\", got \"{}\"",
                          slice_admission);
         return 1;
+    }
+
+    // ADR-0907: TS 23.501 5.15.10, N58.
+    const auto slice_authentication =
+        amf::parse_slice_authentication(config.value("slice_authentication", json::object()));
+    if (!slice_authentication.has_value()) {
+        spdlog::critical("amf: slice_authentication: {}", slice_authentication.error());
+        return 1;
+    }
+    if (slice_authentication->enabled && peers.slice_subscriptions != nullptr) {
+        peers.slice_authentication = std::make_shared<amf::SliceAuthentication>(
+            *slice_authentication,
+            nf_config::require<std::string>(config, "nssaaf_base_url", "AMF_NSSAAF_BASE_URL"),
+            nrf_base,
+            amf_instance_id,
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/amf/cert.pem",
+                .key_path = CERTS_DIR "/amf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
     }
 
     // ADR-0894: TS 23.502 4.2.2.2.2 step 12.
@@ -1125,6 +1157,58 @@ int main() {
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
+    // ADR-0907, TS 29.526 5.2.2.3 and 5.2.2.4: the NSSAAF finds these URIs in this AMF's profile at
+    // the NRF.
+    const auto slice_notice = [&peers](const std::optional<std::string>& named,
+                                       const std::string& gpsi,
+                                       const json& snssai,
+                                       bool revoked) {
+        const auto slice = amf::slice_from_json(snssai);
+        auto supi = named;
+        if (!supi.has_value() && peers.slice_subscriptions != nullptr) {
+            const auto found = peers.slice_subscriptions->supi_of(gpsi);
+            if (!found.has_value()) { // not a 404: the NSSAAF would take the slice for gone
+                spdlog::error("amf: notice of the NSSAAF: {}", found.error());
+                return problem_response(500,
+                                        "Internal Server Error",
+                                        "The UDM did not say who this is",
+                                        "SYSTEM_FAILURE");
+            }
+            supi = *found;
+        }
+        if (!slice.has_value() || !supi.has_value() ||
+            !amf::ngap::slice_notice(*supi, *slice, revoked)) {
+            return problem_response(
+                404, "Not Found", "No such UE is registered here", "CONTEXT_NOT_FOUND");
+        }
+        sbi_core::http2::Response resp;
+        resp.status = 204;
+        return resp;
+    };
+    server.add_route(
+        "POST",
+        kSliceReauthPath,
+        [slice_notice](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::SliceAuthReauthNotification>(req, err);
+            return body.has_value()
+                       ? slice_notice(body->supi, body->gpsi, json(body->snssai), false)
+                       : err;
+        },
+        sbi_core::http2::RouteAuth::None);
+    server.add_route(
+        "POST",
+        kSliceRevocationPath,
+        [slice_notice](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::SliceAuthRevocNotification>(req, err);
+            return body.has_value() ? slice_notice(body->supi, body->gpsi, json(body->snssai), true)
+                                    : err;
         },
         sbi_core::http2::RouteAuth::None);
 
@@ -2011,7 +2095,8 @@ int main() {
              {"amfSetId", fmt::format("{:03x}", amf_set_id)},
              {"guamiList",
               json::array({amf::guami_json(
-                  own_guami.mcc, own_guami.mnc, amf_region_id, amf_set_id, amf_pointer)})}});
+                  own_guami.mcc, own_guami.mnc, amf_region_id, amf_set_id, amf_pointer)})}},
+        peers.slice_authentication != nullptr ? peers.self_base : std::string());
 
     // LI IRI-POI (ADR-0377), disabled unless config/amf.json's li_poi.enabled is true. Lives for
     // the process lifetime (main blocks in run_multi_threaded below), so run_ngap_lifecycle's

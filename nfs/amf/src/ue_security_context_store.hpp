@@ -72,6 +72,10 @@ struct UeSecurityContext {
     NasAlgorithms nas_algorithms{.ciphering = 2, .integrity = 2};
     // ADR-0871: the UE's allowed NSSAI. Empty in a context stored before that.
     Nssai allowed_nssai;
+    // ADR-0907: slices that wait for their own authentication, and those taken from the UE that it
+    // has not been told of.
+    Nssai pending_nssai;
+    Nssai untold_nssai;
     // ADR-0884: the NAS COUNTs above are those of this access's NAS connection.
     Access access = Access::ThreeGpp;
     // ADR-0890: "SMS allowed" of the last REGISTRATION ACCEPT (TS 24.501 5.5.1.2.4 b).
@@ -121,6 +125,10 @@ public:
     // `context` is the UE's, just read. One change of gNB per UE at a time (its queue).
     AsKeys next_as_keys(std::uint32_t tmsi, const UeSecurityContext& context);
 
+    // ADR-0907.
+    void
+    set_slices(std::uint32_t tmsi, const Nssai& allowed, const Nssai& pending, const Nssai& untold);
+
     void remove(std::uint32_t tmsi);
 
     // Real, atomic (Redis INCR) fresh-5G-TMSI allocation -- unique across this AMF instance's own
@@ -136,5 +144,12 @@ private:
 
     nf_config::RedisRouter redis_;
 };
+
+// The slices of a UE that connects again. A context stored before ADR-0871 has none.
+inline Nssai allowed_nssai_of(const UeSecurityContext& context, const Nssai& supported) {
+    const bool none = context.allowed_nssai.empty() && context.pending_nssai.empty() &&
+                      context.untold_nssai.empty();
+    return none ? Nssai{supported.front()} : context.allowed_nssai;
+}
 
 } // namespace amf

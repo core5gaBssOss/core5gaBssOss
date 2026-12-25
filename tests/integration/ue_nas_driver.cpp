@@ -674,4 +674,10 @@ build_service_request(const NasKeys& keys,
     return out;
 }
 
+std::vector<std::uint8_t> protect_uplink(const NasKeys& keys,
+                                         std::uint32_t uplink_count,
+                                         const std::vector<std::uint8_t>& message) {
+    return seal_uplink(keys, uplink_count, kShtIntegrityProtectedAndCiphered, message);
+}
+
 } // namespace nf_test

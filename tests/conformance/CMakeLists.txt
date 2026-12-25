@@ -173,6 +173,11 @@ add_executable(non3gpp_gateway_tests test_non3gpp_gateway.cpp)
 target_link_libraries(non3gpp_gateway_tests PRIVATE non3gpp_gateway ngap_core ngap_generated OpenSSL::Crypto GTest::gtest GTest::gtest_main)
 gtest_discover_tests(non3gpp_gateway_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0907: the NSSAAF towards AAA servers.
+add_executable(nssaaf_tests test_nssaaf.cpp)
+target_link_libraries(nssaaf_tests PRIVATE nssaaf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nssaaf_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0888: the SBI client and the other instances of its target. A program of its own, as each test
 # sets the table that a process reads once.
 add_executable(alternatives_tests test_alternatives.cpp)

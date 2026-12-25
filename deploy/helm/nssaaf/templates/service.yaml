@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The NF's name: what every peer's config and the NF's certificate (DNS:nssaaf) use.
+  name: {{ .Values.service.name | default "nssaaf" }}
+  labels:
+    app.kubernetes.io/name: nssaaf
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: nssaaf
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: sbi
+      port: 7834
+      targetPort: sbi
+      protocol: TCP
+    - name: metrics
+      port: 9533
+      targetPort: metrics
+      protocol: TCP
+    - name: disconnect
+      port: 3799
+      targetPort: disconnect
+      protocol: UDP

@@ -54,6 +54,7 @@ struct RegistrationRequestInfo {
     // ADR-0486: 5GS update type IE (IEI 0x53, TS 24.501 §9.11.3.9A) octet 3 bit 1, "SMS over NAS
     // supported" -- false when the IE is absent (§5.5.1.2.4 treats absent as not requested).
     bool sms_requested = false;
+    bool slice_authentication = false; // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
 };
 
 // Returns std::nullopt (the caller logs why) if the NAS-PDU isn't a plain, unprotected
@@ -104,6 +105,7 @@ struct GutiRegistrationRequestInfo {
     std::vector<std::uint8_t> ue_security_capability;
     std::optional<Nssai> requested_nssai; // TS 24.501 9.11.3.37, IEI 0x2F
     bool sms_requested = false;           // ADR-0890: 5GS update type (9.11.3.9A), IEI 0x53
+    bool slice_authentication = false;    // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
     bool nas_message_container_present = false;
 };
 
@@ -141,6 +143,9 @@ struct RegistrationAcceptExtras {
     Nssai allowed_nssai;
     Nssai rejected_nssai;
     Nssai configured_nssai;
+    // ADR-0907: slices that wait for their own authentication, and those that failed it.
+    Nssai pending_nssai;
+    Nssai not_authorized_nssai;
 };
 
 // ngksi: 0-6, a fresh key set identifier this AMF is allocating for this authentication run (no
@@ -231,6 +236,7 @@ struct SecurityModeCompleteOutcome {
     // ADR-0894: the IMEISV IE as a Pei of TS 29.571, "imeisv-" and 16 digits. Absent when the UE
     // sent none, or one that is no IMEISV.
     std::optional<std::string> pei;
+    bool slice_authentication = false; // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
 };
 
 // Verifies MAC (128-NIA2) and deciphers (128-NEA2) a NAS-PDU carried in UplinkNASTransport,
@@ -570,7 +576,8 @@ std::vector<std::uint8_t> encode_deregistration_request(const aka_crypto::NasInt
                                                         const aka_crypto::NasEncKey& knas_enc,
                                                         std::uint32_t downlink_count,
                                                         Access access,
-                                                        bool re_registration_required);
+                                                        bool re_registration_required,
+                                                        const Nssai& not_authorized = {});
 
 // DEREGISTRATION ACCEPT (UE terminated), 8.2.15. The uplink NAS COUNT it came with, or nothing when
 // the message is not one or does not verify.
@@ -578,5 +585,36 @@ std::optional<std::uint32_t> decode_deregistration_accept(const aka_crypto::NasI
                                                           const aka_crypto::NasEncKey& knas_enc,
                                                           std::uint32_t uplink_count,
                                                           const std::vector<std::uint8_t>& nas_pdu);
+
+// ADR-0907. A plain message, protected for sending with the next downlink COUNT.
+std::vector<std::uint8_t> protect_downlink(const aka_crypto::NasIntKey& knas_int,
+                                           const aka_crypto::NasEncKey& knas_enc,
+                                           std::uint32_t downlink_count,
+                                           const std::vector<std::uint8_t>& message);
+
+// Plain NETWORK SLICE-SPECIFIC AUTHENTICATION COMMAND or, with `result`, RESULT (TS 24.501 8.2.31,
+// 8.2.33).
+std::vector<std::uint8_t> slice_authentication_message(bool result,
+                                                       const amf::ngap::SNssaiBytes& slice,
+                                                       const std::vector<std::uint8_t>& eap);
+
+// Plain CONFIGURATION UPDATE COMMAND (8.2.19) with new slices; the UE has to acknowledge it.
+std::vector<std::uint8_t> configuration_update_command(const Nssai& allowed,
+                                                       const Nssai& not_authorized,
+                                                       const Nssai& not_available);
+
+// NETWORK SLICE-SPECIFIC AUTHENTICATION COMPLETE (8.2.32) or CONFIGURATION UPDATE COMPLETE
+// (8.2.20). nullopt: another message.
+struct SliceUplink {
+    enum class What { Malformed, Authentication, ConfigurationUpdated };
+    What what = What::Malformed;
+    std::uint32_t uplink_count = 0;
+    amf::ngap::SNssaiBytes slice;
+    std::vector<std::uint8_t> eap;
+};
+std::optional<SliceUplink> decode_slice_uplink(const aka_crypto::NasIntKey& knas_int,
+                                               const aka_crypto::NasEncKey& knas_enc,
+                                               std::uint32_t uplink_count,
+                                               const std::vector<std::uint8_t>& nas_pdu);
 
 } // namespace amf::nas

@@ -1229,18 +1229,56 @@
    "between": "AMF ↔ NSSAAF",
    "protocol": "Nnssaaf_NSSAA",
    "spec": "TS 29.526",
-   "state": "not built",
-   "note": "no NSSAAF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "a phone is authenticated for a slice by the AAA server of the slice's owner (EAP over RADIUS); the owner can take the slice back",
+   "evidence": [
+    {
+     "in": "nfs/nssaaf/src/main.cpp",
+     "pattern": "/nnssaaf-nssaa/v1"
+    },
+    {
+     "in": "nfs/amf/src/slice_authentication.cpp",
+     "pattern": "/nnssaaf-nssaa/v1/slice-authentications"
+    }
+   ],
+   "settings": {
+    "amf": [
+     "nssaaf_base_url",
+     "slice_authentication"
+    ],
+    "nssaaf": [
+     "slices",
+     "radius_nas_identifier",
+     "radius_timeout_ms",
+     "radius_attempts",
+     "radius_disconnect_port",
+     "login_seconds",
+     "max_logins"
+    ]
+   }
   },
   {
    "id": "N59",
    "between": "NSSAAF ↔ UDM",
    "protocol": "Nudm_UECM",
    "spec": "TS 29.503",
-   "state": "not built",
-   "note": "no NSSAAF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the NSSAAF asks the UDM for the AMF of a phone by its public number, when an AAA server takes a slice back",
+   "evidence": [
+    {
+     "in": "nfs/udm/src/main.cpp",
+     "pattern": "/nudm-uecm/v1"
+    },
+    {
+     "in": "nfs/nssaaf/src/main.cpp",
+     "pattern": "/nudm-uecm/v1/"
+    }
+   ],
+   "settings": {
+    "nssaaf": [
+     "udm_base_url"
+    ]
+   }
   },
   {
    "id": "N60",
@@ -1502,7 +1540,7 @@
    "protocol": "Nnssaaf_AIW · AAA interworking",
    "spec": "TS 29.526",
    "state": "not built",
-   "note": "no NSSAAF",
+   "note": "the NSSAAF does not offer this service yet",
    "planned_step": "8 (the remaining reference points)"
   },
   {

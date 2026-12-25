@@ -8,7 +8,8 @@
 #   nrf-jwt-private.pem (nrf only) signs them            -> nrf-jwt/private.pem
 #   valkey.password     (Valkey NFs) its ACL password    -> <nf>/valkey.password  (ADR-0514)
 #   kakma.kek           (aanf only) seals KAKMA at rest  -> aanf/kakma.kek        (ADR-0514)
-#   radius-secret       (tngf only) for the access points -> tngf/radius-secret       (ADR-0887)
+#   radius-secret       (tngf) for the access points -> tngf/radius-secret            (ADR-0887)
+#   radius-secret       (nssaaf) for the AAA servers of slices -> nssaaf/radius-secret (ADR-0907)
 #   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
 #   capif-ca.crt / capif-ca.key -> capif-ca/ca.{crt,key} (the CA that signs API invoker and API
 #   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem

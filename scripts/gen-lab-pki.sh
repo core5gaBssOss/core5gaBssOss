@@ -97,6 +97,11 @@ for nf in "${NF_NAMES[@]}"; do
         (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")
         echo "  generated ${nf_dir}/radius-secret"
     fi
+    if [ "${nf}" = "nssaaf" ] && [ ! -s "${nf_dir}/radius-secret" ]; then
+        # ADR-0907: what the NSSAAF and the AAA server of a slice share.
+        (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")
+        echo "  generated ${nf_dir}/radius-secret"
+    fi
 
     if [ -f "${nf_dir}/key.pem" ] && lacks_extra_sans "${nf}"; then
         echo "== ${nf}: cert lacks a name in extra_sans, regenerating =="

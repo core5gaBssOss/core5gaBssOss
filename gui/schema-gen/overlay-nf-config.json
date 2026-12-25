@@ -1052,6 +1052,49 @@
      }
     }
    }
+  },
+  "nssaaf_base_url": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "NSSAAF that authenticates phones for a slice (N58)"
+   }
+  },
+  "slice_authentication": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Authenticate a phone for the slices whose owner asks for it (N58)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Authenticate; when off, such a slice is refused"
+     },
+     "t3575_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Ask a silent phone again after (ms), T3575"
+     },
+     "t3555_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Tell a silent phone its slices again after (ms), T3555"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Wait for the NSSAAF (ms)"
+     },
+     "retry_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Try again after the AAA server gave no answer, when the phone is heard (s)"
+     }
+    }
+   }
   }
  },
  "nsacf": {
@@ -2607,6 +2650,141 @@
     "type": "integer",
     "minimum": 1,
     "title": "Wait for the AAnF and the BSS (ms)"
+   }
+  }
+ },
+ "nssaaf": {
+  "udm_base_url": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "UDM that names the AMF of a phone (N59)"
+   }
+  },
+  "self_base_url": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address the AMF reaches this NSSAAF at (N58)"
+   }
+  },
+  "slices": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices with an AAA server of their owner",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sst",
+      "aaa_servers"
+     ],
+     "properties": {
+      "sst": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 255,
+       "title": "Slice/service type (SST)"
+      },
+      "sd": {
+       "type": "string",
+       "pattern": "^[A-Fa-f0-9]{6}$",
+       "title": "Slice differentiator (SD)"
+      },
+      "aaa_servers": {
+       "type": "array",
+       "minItems": 1,
+       "title": "AAA servers, asked in this order",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "host",
+         "port",
+         "secret_file"
+        ],
+        "properties": {
+         "host": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name or address"
+         },
+         "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "title": "RADIUS port"
+         },
+         "secret_file": {
+          "type": "string",
+          "minLength": 1,
+          "title": "File with the shared secret"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "radius_nas_identifier": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of this NSSAAF at the AAA servers"
+   }
+  },
+  "radius_timeout_ms": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Wait for an answer of an AAA server (ms)"
+   }
+  },
+  "radius_attempts": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Send a request this many times to each AAA server"
+   }
+  },
+  "radius_bind_address": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Address for messages of AAA servers"
+   }
+  },
+  "radius_disconnect_port": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 65535,
+    "title": "Port where AAA servers take a slice back"
+   }
+  },
+  "login_seconds": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "A login under way is kept for this long (s)"
+   }
+  },
+  "max_logins": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Logins under way at most"
    }
   }
  }

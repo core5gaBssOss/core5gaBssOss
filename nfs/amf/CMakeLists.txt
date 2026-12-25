@@ -10,7 +10,7 @@ add_executable(amf src/main.cpp src/ue_context_store.cpp src/ue_security_context
                    src/initial_context_setup.cpp
                    src/nas_codec.cpp
     src/nas_algorithm_selection.cpp src/li_poi.cpp src/li_location.cpp
-                   src/event_exposure.cpp src/paging.cpp src/smf_selection.cpp src/slice_admission.cpp
+                   src/event_exposure.cpp src/paging.cpp src/smf_selection.cpp src/slice_admission.cpp src/slice_authentication.cpp
                    src/equipment_check.cpp src/registration_charging.cpp
                    src/udm_registration.cpp src/ue_context_transfer.cpp
                    src/ue_context_backup.cpp)

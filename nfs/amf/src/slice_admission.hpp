@@ -18,18 +18,24 @@ namespace amf {
 struct SubscribedNssai {
     Nssai defaults;
     Nssai others;
+    // ADR-0907: those of both that need an authentication of their own (TS 23.501 5.15.10).
+    Nssai needs_authentication;
 };
 
 // The answer to a registration, TS 23.501 5.15.5.2.1 and TS 24.501 5.5.1.2.4 / 5.5.1.2.5.
 struct SliceDecision {
-    Nssai allowed; // default S-NSSAIs first; empty: the registration is rejected with cause #62
+    // Default S-NSSAIs first. With nothing in `pending` either, the registration is rejected with
+    // cause #62.
+    Nssai allowed;
+    Nssai pending; // ADR-0907: they wait for their own authentication
     Nssai rejected;
     Nssai configured; // told to the UE when it asked for none, or for one it may not have
 };
 
 SliceDecision decide_slices(const std::optional<Nssai>& requested,
                             const SubscribedNssai& subscribed,
-                            const Nssai& supported);
+                            const Nssai& supported,
+                            bool can_authenticate = false); // ADR-0907: the UE and this AMF can
 
 // The S-NSSAI of a session the UE asked for without naming one or, named, whether it is allowed
 // (TS 24.501 5.4.5.2.4). nullopt: the UE may not use it.
@@ -59,7 +65,14 @@ public:
     // An unknown subscription is empty; an error means the UDM gave no answer.
     tl::expected<SubscribedNssai, std::string> get(const std::string& supi);
 
+    // ADR-0907: a GPSI of the UE, for the AAA server of a slice; nullopt when it has none.
+    tl::expected<std::optional<std::string>, std::string> gpsi(const std::string& supi);
+    // The SUPI of a GPSI; nullopt when the UDM knows none or does not answer.
+    tl::expected<std::optional<std::string>, std::string> supi_of(const std::string& gpsi);
+
 private:
+    tl::expected<std::optional<nlohmann::json>, std::string> ask(const std::string& url);
+
     const std::string udm_base_;
     sbi_core::http2::Client client_;
     sbi_core::OAuth2Client oauth_;

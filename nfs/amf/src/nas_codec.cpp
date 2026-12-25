@@ -50,6 +50,11 @@ constexpr std::uint8_t kMessageTypeDeregistrationRequestUeOriginating = 0x45;
 constexpr std::uint8_t kMessageTypeDeregistrationAcceptUeOriginating = 0x46;
 constexpr std::uint8_t kMessageTypeDeregistrationRequestUeTerminated = 0x47;
 constexpr std::uint8_t kMessageTypeDeregistrationAcceptUeTerminated = 0x48;
+constexpr std::uint8_t kMessageTypeSliceAuthenticationCommand = 0x50; // ADR-0907
+constexpr std::uint8_t kMessageTypeSliceAuthenticationComplete = 0x51;
+constexpr std::uint8_t kMessageTypeSliceAuthenticationResult = 0x52;
+constexpr std::uint8_t kMessageTypeConfigurationUpdateCommand = 0x54;
+constexpr std::uint8_t kMessageTypeConfigurationUpdateComplete = 0x55;
 
 // TS 24.501 §9.1.1 security header type values (the byte carried in the outer secured envelope,
 // distinct from the inner plaintext message's own header, which always carries
@@ -246,6 +251,7 @@ struct RegistrationRequestOptionalIes {
     std::optional<std::uint16_t> pdu_session_status;                // IEI 0x50
     std::optional<std::vector<std::uint8_t>> nas_message_container; // IEI 0x71, value part
     std::optional<Nssai> requested_nssai;                           // IEI 0x2F
+    bool slice_authentication = false;                              // IEI 0x10, 9.11.3.1
 };
 
 // NSSAI (9.11.3.37): S-NSSAIs coded as in 9.11.2.8 from its length octet on. The length says what
@@ -293,20 +299,33 @@ void push_nssai(std::vector<std::uint8_t>& out, std::uint8_t iei, const Nssai& n
     out[length_at] = static_cast<std::uint8_t>(out.size() - length_at - 1);
 }
 
-// A Rejected NSSAI information element (9.11.3.46), nothing when it is empty.
-void push_rejected_nssai(std::vector<std::uint8_t>& out, std::uint8_t iei, const Nssai& nssai) {
-    constexpr std::uint8_t kNotAvailableInCurrentPlmn = 0b0000;
-    if (nssai.empty()) {
+// A Rejected NSSAI information element (9.11.3.46), nothing when it is empty: `nssai` is not
+// available in the PLMN, `not_authorized` has failed its slice-specific authentication.
+void push_rejected_nssai(std::vector<std::uint8_t>& out,
+                         std::uint8_t iei,
+                         const Nssai& nssai,
+                         const Nssai& not_authorized = {}) {
+    constexpr std::uint8_t kNotAvailableInCurrentPlmn = 0b0000, kSliceAuthenticationFailed = 0b0010;
+    if (nssai.empty() && not_authorized.empty()) {
         return;
     }
     out.push_back(iei);
     const auto length_at = out.size();
     out.push_back(0);
-    for (const auto& slice : nssai) {
-        const std::uint8_t length = slice.sd.has_value() ? 4 : 1;
-        out.push_back(static_cast<std::uint8_t>((length << 4) | kNotAvailableInCurrentPlmn));
-        push_s_nssai_value(out, slice);
-    }
+    std::size_t left = kMaxAllowedNssai; // NOTE 0
+    const auto push = [&](const Nssai& slices, std::uint8_t cause) {
+        for (const auto& slice : slices) {
+            if (left == 0) {
+                return;
+            }
+            --left;
+            const std::uint8_t length = slice.sd.has_value() ? 4 : 1;
+            out.push_back(static_cast<std::uint8_t>((length << 4) | cause));
+            push_s_nssai_value(out, slice);
+        }
+    };
+    push(nssai, kNotAvailableInCurrentPlmn);
+    push(not_authorized, kSliceAuthenticationFailed);
     out[length_at] = static_cast<std::uint8_t>(out.size() - length_at - 1);
 }
 
@@ -318,6 +337,7 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
     constexpr std::uint8_t kIeiPduSessionStatus = 0x50;
     constexpr std::uint8_t kIeiNasMessageContainer = 0x71;
     constexpr std::uint8_t kIeiRequestedNssai = 0x2F;
+    constexpr std::uint8_t kIei5gmmCapability = 0x10;
     RegistrationRequestOptionalIes out;
     while (scan < p.size()) {
         const std::uint8_t iei = p[scan];
@@ -359,6 +379,8 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
             out.nas_message_container = std::vector<std::uint8_t>(value, value + len);
         } else if (iei == kIeiRequestedNssai) {
             out.requested_nssai = parse_nssai(value, len);
+        } else if (iei == kIei5gmmCapability && len >= 2) {
+            out.slice_authentication = (value[1] & 0x40) != 0; // octet 4 bit 7, NSSAA
         }
         scan += header + len;
     }
@@ -565,6 +587,7 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
     out.ue_security_capability = std::move(ies.ue_security_capability);
     out.requested_nssai = std::move(ies.requested_nssai);
     out.sms_requested = ies.sms_requested;
+    out.slice_authentication = ies.slice_authentication;
     return out;
 }
 
@@ -777,6 +800,7 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
                 const auto ies = walk_registration_request_optional_ies(request, 6 + identity);
                 out.requested_nssai = ies.requested_nssai;
                 out.sms_requested = ies.sms_requested;
+                out.slice_authentication = ies.slice_authentication;
             }
         }
         if (plain_inner[off] == 0x77 /* IMEISV */) {
@@ -810,7 +834,10 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
     inner.push_back(kSecurityHeaderNotProtected);
     inner.push_back(kMessageTypeRegistrationAccept);
     inner.push_back(0x01); // registrationResult IE length
-    inner.push_back(static_cast<std::uint8_t>((sms_allowed_bit << 3) | knas_int.nas_connection));
+    // "NSSAA to be performed" (octet 3 bit 5): no slice is allowed before its own authentication.
+    const std::uint8_t slices_wait = !extras.pending_nssai.empty() && extras.allowed_nssai.empty();
+    inner.push_back(static_cast<std::uint8_t>((slices_wait << 4) | (sms_allowed_bit << 3) |
+                                              knas_int.nas_connection));
 
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100/ADR-0075): real optional 5G-GUTI IE
     // -- see this function's own header comment for why this was a real, load-bearing
@@ -852,7 +879,7 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
         inner.insert(inner.end(), extras.tai->tac.begin(), extras.tai->tac.end());
     }
     push_nssai(inner, 0x15, extras.allowed_nssai);
-    push_rejected_nssai(inner, 0x11, extras.rejected_nssai);
+    push_rejected_nssai(inner, 0x11, extras.rejected_nssai, extras.not_authorized_nssai);
     push_nssai(inner, 0x31, extras.configured_nssai);
     if (extras.ims_vops_3gpp) {
         // 9.11.3.5 octet 3: IMS-VoPS-3GPP is bit 1; every other feature bit stays 0 (not
@@ -876,6 +903,7 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
         constexpr std::uint8_t kIeiPduSessionReactivationResult = 0x26;
         push_psi_bitmap(kIeiPduSessionReactivationResult, *extras.pdu_session_reactivation_result);
     }
+    push_nssai(inner, 0x39, extras.pending_nssai);
 
     return encode_secured_downlink(knas_int,
                                    knas_enc,
@@ -1444,13 +1472,21 @@ std::vector<std::uint8_t> encode_deregistration_request(const aka_crypto::NasInt
                                                         const aka_crypto::NasEncKey& knas_enc,
                                                         std::uint32_t downlink_count,
                                                         Access access,
-                                                        bool re_registration_required) {
+                                                        bool re_registration_required,
+                                                        const Nssai& not_authorized) {
     const std::uint8_t type = static_cast<std::uint8_t>(access) |
                               static_cast<std::uint8_t>(re_registration_required ? 0b0100 : 0);
-    const std::vector<std::uint8_t> inner{kEpdMobilityManagement,
-                                          kSecurityHeaderNotProtected,
-                                          kMessageTypeDeregistrationRequestUeTerminated,
-                                          type};
+    std::vector<std::uint8_t> inner{kEpdMobilityManagement,
+                                    kSecurityHeaderNotProtected,
+                                    kMessageTypeDeregistrationRequestUeTerminated,
+                                    type};
+    if (!not_authorized.empty()) {
+        constexpr std::uint8_t kIei5gmmCause = 0x58, kIeiRejectedNssai = 0x6D;
+        constexpr std::uint8_t kNoNetworkSlicesAvailable = 62;
+        inner.push_back(kIei5gmmCause);
+        inner.push_back(kNoNetworkSlicesAvailable);
+        push_rejected_nssai(inner, kIeiRejectedNssai, {}, not_authorized);
+    }
     return encode_secured_downlink(knas_int,
                                    knas_enc,
                                    kShtIntegrityProtectedAndCiphered,
@@ -1476,6 +1512,87 @@ decode_deregistration_accept(const aka_crypto::NasIntKey& knas_int,
         return std::nullopt;
     }
     return message->uplink_count;
+}
+
+std::vector<std::uint8_t> protect_downlink(const aka_crypto::NasIntKey& knas_int,
+                                           const aka_crypto::NasEncKey& knas_enc,
+                                           std::uint32_t downlink_count,
+                                           const std::vector<std::uint8_t>& message) {
+    return encode_secured_downlink(knas_int,
+                                   knas_enc,
+                                   kShtIntegrityProtectedAndCiphered,
+                                   /*ciphered=*/true,
+                                   downlink_count,
+                                   message);
+}
+
+std::vector<std::uint8_t> slice_authentication_message(bool result,
+                                                       const amf::ngap::SNssaiBytes& slice,
+                                                       const std::vector<std::uint8_t>& eap) {
+    std::vector<std::uint8_t> out{kEpdMobilityManagement,
+                                  kSecurityHeaderNotProtected,
+                                  result ? kMessageTypeSliceAuthenticationResult
+                                         : kMessageTypeSliceAuthenticationCommand};
+    out.push_back(slice.sd.has_value() ? 4 : 1);
+    push_s_nssai_value(out, slice);
+    out.push_back(static_cast<std::uint8_t>(eap.size() >> 8));
+    out.push_back(static_cast<std::uint8_t>(eap.size()));
+    out.insert(out.end(), eap.begin(), eap.end());
+    return out;
+}
+
+std::vector<std::uint8_t> configuration_update_command(const Nssai& allowed,
+                                                       const Nssai& not_authorized,
+                                                       const Nssai& not_available) {
+    constexpr std::uint8_t kAcknowledgementRequested = 0xD1; // 9.11.3.18
+    std::vector<std::uint8_t> out{kEpdMobilityManagement,
+                                  kSecurityHeaderNotProtected,
+                                  kMessageTypeConfigurationUpdateCommand,
+                                  kAcknowledgementRequested};
+    push_nssai(out, 0x15, allowed);
+    push_rejected_nssai(out, 0x11, not_available, not_authorized);
+    return out;
+}
+
+std::optional<SliceUplink> decode_slice_uplink(const aka_crypto::NasIntKey& knas_int,
+                                               const aka_crypto::NasEncKey& knas_enc,
+                                               std::uint32_t uplink_count,
+                                               const std::vector<std::uint8_t>& nas_pdu) {
+    const auto message = decode_secured_uplink(knas_int,
+                                               knas_enc,
+                                               kShtIntegrityProtectedAndCiphered,
+                                               /*ciphered=*/true,
+                                               uplink_count,
+                                               nas_pdu);
+    if (!message.has_value() || !message->mac_valid || message->plain_inner.size() < 3 ||
+        message->plain_inner[0] != kEpdMobilityManagement) {
+        return std::nullopt;
+    }
+    const auto& p = message->plain_inner;
+    SliceUplink out;
+    out.uplink_count = message->uplink_count;
+    if (p[2] == kMessageTypeConfigurationUpdateComplete) {
+        out.what = SliceUplink::What::ConfigurationUpdated;
+        return out;
+    }
+    if (p[2] != kMessageTypeSliceAuthenticationComplete) {
+        return std::nullopt;
+    }
+    // Table 8.2.32.1.1: S-NSSAI (LV), EAP message (LV-E).
+    const std::size_t slice_size = p.size() > 3 ? p[3] : 0;
+    const std::size_t eap_at = 4 + slice_size;
+    if (slice_size == 0 || p.size() < eap_at + 2) {
+        return out;
+    }
+    const auto slice = parse_nssai(p.data() + 3, 1 + slice_size);
+    const std::size_t eap_size = (static_cast<std::size_t>(p[eap_at]) << 8) | p[eap_at + 1];
+    if (!slice.has_value() || p.size() != eap_at + 2 + eap_size) {
+        return out;
+    }
+    out.slice = slice->front();
+    out.eap.assign(p.begin() + static_cast<std::ptrdiff_t>(eap_at) + 2, p.end());
+    out.what = SliceUplink::What::Authentication;
+    return out;
 }
 
 } // namespace amf::nas

@@ -22,7 +22,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf"
 
   nrf:
     build:
@@ -656,8 +656,29 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7833:7833"   # Nakma-af_QoSandTSCAssistance (TLS 1.3 + mTLS)
+      - "7833:7833"   # the application (HTTPS)
       - "9532:9532"   # Prometheus /metrics
+
+  # ADR-0907: phones are authenticated for a slice by the AAA server of its owner (N58, N59). The
+  # AAA server is the owner's own: config/nssaaf.json, `slices`.
+  nssaaf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/nssaaf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      udm:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+    ports:
+      - "7834:7834"       # Nnssaaf_NSSAA (TLS 1.3 + mTLS)
+      - "9533:9533"       # Prometheus /metrics
+      - "3799:3799/udp"   # RADIUS Disconnect-Request of AAA servers
 
   nsacf:
     build:

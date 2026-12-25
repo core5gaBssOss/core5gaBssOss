@@ -13,8 +13,11 @@ namespace {
 
 // RFC 2865 5, RFC 3579 3.
 constexpr std::uint8_t kUserName = 1, kState = 24, kVendorSpecific = 26, kCalledStation = 30,
-                       kCallingStation = 31, kProxyState = 33, kEapMessage = 79,
-                       kMessageAuthenticator = 80;
+                       kCallingStation = 31, kNasIdentifier = 32, kProxyState = 33,
+                       kEventTimestamp = 55, kEapMessage = 79, kMessageAuthenticator = 80,
+                       kErrorCause = 101;
+constexpr std::uint32_t k3gpp = 10415; // TS 29.561 11.3.1
+constexpr std::uint8_t k3gppExternalIdentifier = 28, k3gppSNssai = 200;
 constexpr std::uint32_t kMicrosoft = 311;                    // RFC 2548 2
 constexpr std::uint8_t kMppeSendKey = 16, kMppeRecvKey = 17; // RFC 2548 2.4.2, 2.4.3
 constexpr std::size_t kHeader = 20, kMaxSize = 4096;
@@ -109,6 +112,47 @@ void key_attribute(Bytes& out, std::uint8_t type, View key, View authenticator, 
     attribute(out, kVendorSpecific, value);
 }
 
+void vendor_attribute(Bytes& out, std::uint8_t type, View value) {
+    Bytes whole;
+    ike::put32(whole, k3gpp);
+    whole.push_back(type);
+    whole.push_back(static_cast<std::uint8_t>(value.size() + 2));
+    whole.insert(whole.end(), value.begin(), value.end());
+    attribute(out, kVendorSpecific, whole);
+}
+void slice_attribute(Bytes& out, const SliceId& slice) {
+    Bytes value{slice.sst};
+    if (slice.sd.has_value()) {
+        value.insert(value.end(), slice.sd->begin(), slice.sd->end());
+    }
+    vendor_attribute(out, k3gppSNssai, value);
+}
+void text_attribute(Bytes& out, std::uint8_t type, const std::string& text) {
+    if (!text.empty()) {
+        attribute(out, type, view(text));
+    }
+}
+// Calls `use` with each sub-attribute of 3GPP in a Vendor-Specific attribute.
+template <typename Use> void each_of_3gpp(View value, Use use) {
+    if (value.size() < 4 || ike::get32(value, 0) != k3gpp) {
+        return;
+    }
+    for (std::size_t at = 4; value.size() - at >= 2;) {
+        const std::size_t size = value[at + 1];
+        if (size < 2 || size > value.size() - at) {
+            return;
+        }
+        use(value[at], value.subspan(at + 2, size - 2));
+        at += size;
+    }
+}
+// RFC 2866 3 and RFC 5176 2.3: what stands in the authenticator's place is hashed as zeros.
+Bytes keyed_authenticator(View datagram, View secret) {
+    Bytes copy(datagram.begin(), datagram.end());
+    std::fill_n(copy.begin() + 4, 16, std::uint8_t{0});
+    return md5({copy, secret});
+}
+
 // Puts the length and the Message-Authenticator in; `authenticator` is the request's.
 std::size_t sign(Bytes& out, View secret) {
     out[2] = static_cast<std::uint8_t>((out.size() + 18) >> 8);
@@ -193,6 +237,30 @@ Bytes answer(const Request& request, const Answer& answer, View secret) {
     return out;
 }
 
+Bytes access_request(const AccessRequest& request,
+                     View secret,
+                     std::array<std::uint8_t, 16>& authenticator) {
+    ike::random(authenticator);
+    Bytes out{kAccessRequest, request.identifier, 0, 0};
+    out.insert(out.end(), authenticator.begin(), authenticator.end());
+    text_attribute(out, kUserName, request.user_name);
+    text_attribute(out, kCalledStation, request.called_station);
+    text_attribute(out, kCallingStation, request.calling_station);
+    text_attribute(out, kNasIdentifier, request.nas_identifier);
+    if (!request.external_identifier.empty()) {
+        vendor_attribute(out, k3gppExternalIdentifier, view(request.external_identifier));
+    }
+    if (request.slice.has_value()) {
+        slice_attribute(out, *request.slice);
+    }
+    if (!request.state.empty()) {
+        attribute(out, kState, request.state);
+    }
+    eap_attributes(out, request.eap);
+    sign(out, secret);
+    return out;
+}
+
 Bytes access_request(std::uint8_t identifier,
                      View eap,
                      View state,
@@ -200,17 +268,13 @@ Bytes access_request(std::uint8_t identifier,
                      const std::string& called_station,
                      View secret,
                      std::array<std::uint8_t, 16>& authenticator) {
-    ike::random(authenticator);
-    Bytes out{kAccessRequest, identifier, 0, 0};
-    out.insert(out.end(), authenticator.begin(), authenticator.end());
-    attribute(out, kCalledStation, view(called_station));
-    attribute(out, kCallingStation, view(calling_station));
-    if (!state.empty()) {
-        attribute(out, kState, state);
-    }
-    eap_attributes(out, eap);
-    sign(out, secret);
-    return out;
+    AccessRequest request;
+    request.identifier = identifier;
+    request.eap.assign(eap.begin(), eap.end());
+    request.state.assign(state.begin(), state.end());
+    request.calling_station = calling_station;
+    request.called_station = called_station;
+    return access_request(request, secret, authenticator);
 }
 
 std::optional<Received>
@@ -242,6 +306,81 @@ parse_answer(View datagram, const std::array<std::uint8_t, 16>& authenticator, V
         return std::nullopt;
     }
     out.code = datagram[0];
+    return out;
+}
+
+std::optional<DisconnectRequest> parse_disconnect_request(View datagram, View secret) {
+    DisconnectRequest out;
+    std::size_t mac_at = 0;
+    const bool ok = each(datagram, [&](std::uint8_t type, View value, std::size_t at) {
+        if (type == kCallingStation) {
+            out.calling_station.assign(value.begin(), value.end());
+        } else if (type == kEventTimestamp && value.size() == 4) {
+            out.event_timestamp = ike::get32(value, 0);
+        } else if (type == kProxyState) {
+            out.proxy_state.emplace_back(value.begin(), value.end());
+        } else if (type == kMessageAuthenticator) {
+            mac_at = at;
+        } else if (type == kVendorSpecific) {
+            each_of_3gpp(value, [&](std::uint8_t sub_type, View text) {
+                if (sub_type == k3gppExternalIdentifier) {
+                    out.external_identifier.assign(text.begin(), text.end());
+                } else if (sub_type == k3gppSNssai && (text.size() == 1 || text.size() == 4)) {
+                    SliceId slice{.sst = text[0], .sd = std::nullopt};
+                    if (text.size() == 4) {
+                        std::ranges::copy(text.subspan(1), slice.sd.emplace().begin());
+                    }
+                    out.slice = slice;
+                }
+            });
+        }
+    });
+    if (!ok || datagram[0] != kDisconnectRequest ||
+        !ike::equal(keyed_authenticator(datagram, secret), datagram.subspan(4, 16)) ||
+        (mac_at != 0 &&
+         (datagram.size() - mac_at < 16 || !verified(datagram, mac_at, {}, secret)))) {
+        return std::nullopt;
+    }
+    out.identifier = datagram[1];
+    std::copy_n(datagram.begin() + 4, 16, out.authenticator.begin());
+    return out;
+}
+
+Bytes disconnect_request(const DisconnectRequest& request, View secret) {
+    Bytes out{kDisconnectRequest, request.identifier, 0, 0};
+    out.resize(kHeader);
+    text_attribute(out, kCallingStation, request.calling_station);
+    if (!request.external_identifier.empty()) {
+        vendor_attribute(out, k3gppExternalIdentifier, view(request.external_identifier));
+    }
+    if (request.slice.has_value()) {
+        slice_attribute(out, *request.slice);
+    }
+    if (request.event_timestamp.has_value()) {
+        Bytes time;
+        ike::put32(time, *request.event_timestamp);
+        attribute(out, kEventTimestamp, time);
+    }
+    sign(out, secret);
+    std::ranges::copy(keyed_authenticator(out, secret), out.begin() + 4);
+    return out;
+}
+
+Bytes disconnect_answer(const DisconnectRequest& request,
+                        std::optional<std::uint32_t> error_cause,
+                        View secret) {
+    Bytes out{error_cause ? kDisconnectNak : kDisconnectAck, request.identifier, 0, 0};
+    out.insert(out.end(), request.authenticator.begin(), request.authenticator.end());
+    if (error_cause.has_value()) {
+        Bytes cause;
+        ike::put32(cause, *error_cause);
+        attribute(out, kErrorCause, cause);
+    }
+    for (const auto& state : request.proxy_state) {
+        attribute(out, kProxyState, state);
+    }
+    sign(out, secret);
+    std::ranges::copy(md5({out, secret}), out.begin() + 4);
     return out;
 }
 

@@ -50,6 +50,18 @@ inline std::string udm_nssai(std::string_view udm_base, std::string_view supi) {
            "/nssai";
 }
 
+// Nudm_SDM_Get of the Access and Mobility Subscription Data (path `/{supi}/am-data`).
+inline std::string udm_am_data(std::string_view udm_base, std::string_view supi) {
+    return std::string(udm_base) + "/nudm-sdm/v2/" + sbi_core::uri::encode_path_segment(supi) +
+           "/am-data";
+}
+
+// Nudm_SDM id-translation (path `/{ueId}/id-translation-result`): the SUPI of a GPSI.
+inline std::string udm_id_translation(std::string_view udm_base, std::string_view gpsi) {
+    return std::string(udm_base) + "/nudm-sdm/v2/" + sbi_core::uri::encode_path_segment(gpsi) +
+           "/id-translation-result";
+}
+
 // Nudm_UECM Registration and Update of an AMF (TS29503_Nudm_UECM.yaml paths
 // `/{ueId}/registrations/amf-3gpp-access` and `/{ueId}/registrations/amf-non-3gpp-access`).
 inline std::string
