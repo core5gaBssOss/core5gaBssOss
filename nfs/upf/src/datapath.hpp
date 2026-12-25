@@ -36,11 +36,11 @@ struct N6Config;
 
 class Datapath {
 public:
-    // ADR-0050 Stage 2, ADR-0646: invoked whenever a session's measured volume, uplink (counted
-    // in the kernel) plus downlink (counted in userspace, usage_meter.hpp), crosses a provisioned
-    // URR's Volume Threshold or Volume Quota; quota_exhausted distinguishes which. Called on the
-    // ring-buffer-polling thread or on the downlink thread, so it must be thread-safe; callers
-    // needing more than quick, non-blocking work should hand off to their own thread.
+    // ADR-0050 Stage 2, ADR-0646: invoked whenever a session's measured volume, uplink plus
+    // downlink (usage_meter.hpp), reaches a provisioned URR's Volume Threshold or Volume Quota;
+    // quota_exhausted distinguishes which. Called on the
+    // ring-buffer-polling thread or on the uplink or downlink thread, so it must be thread-safe;
+    // callers needing more than quick, non-blocking work should hand off to their own thread.
     // ADR-0806: the crossing carries every Usage Report Trigger bit it raises (VOLTH/VOLQU and
     // TIMTH/TIMQU) and the Duration Measurement when the URR measures duration; a time crossing
     // can also be found on the ring-buffer thread's tick, with no packet.
@@ -76,24 +76,13 @@ public:
     // BPF map update fails.
     bool register_teid(std::uint32_t teid);
 
-    // ADR-0050 Stage 2: provisions the real per-TEID URR state (Volume Threshold/Quota, both in
-    // octets) the XDP program counts against -- called from run_pfcp_lifecycle whenever Session
-    // Establishment (ADR-0050 Stage 1) parses a real Create URR out of the request. Returns false
-    // if the underlying BPF map update fails.
-    bool register_urr(std::uint32_t teid,
+    // Create URR of the session (ADR-0050): its Volume Threshold and Volume Quota in octets, 0 for
+    // none. The counts start at 0.
+    void register_urr(std::uint32_t teid,
                       std::uint64_t volume_threshold_octets,
                       std::uint64_t volume_quota_octets);
 
-    // ADR-0050 Stage 5: real Session Modification support -- pushes a re-authorized Volume
-    // Threshold/Volume Quota for an ALREADY-registered URR. Unlike register_urr (which always
-    // writes a fresh UrrState, zeroing total_octets and both report latches -- correct for a new
-    // Create), this does a read-modify-write: total_octets is preserved (it's the real cumulative
-    // session usage, TS 29.244's own convention this project already follows -- see
-    // nfs/smf/src/main.cpp's own Stage 5 comment on why the new threshold/quota are computed
-    // relative to it rather than a fresh baseline) and only the two one-shot report latches are
-    // reset to 0, so a future crossing of the newly-provisioned (necessarily higher) values can
-    // fire again. Returns false if no URR is currently registered for this TEID, or the underlying
-    // BPF map operation fails.
+    // Update URR: new values, against the counts there are. False when the session has no URR.
     bool update_urr_thresholds(std::uint32_t teid,
                                std::uint64_t new_volume_threshold_octets,
                                std::uint64_t new_volume_quota_octets);
@@ -143,7 +132,7 @@ public:
     bool remove_qer(std::uint32_t teid);
 
     // ADR-0071: real Session Deletion (TS 29.244 §7.5.6/§7.5.7) support -- removes ALL per-TEID
-    // state (teid_map, urr_map, qer_map) for a real, full session teardown. Returns the real
+    // state (teid_map, qer_map, the URR) for a real, full session teardown. Returns the real
     // cumulative volumes the URR (if any) had counted at deletion time, uplink and downlink
     // (ADR-0646), for a real Usage Report in the Session Deletion Response (Table 7.5.7.1-1's own
     // real Conditional field) -- std::nullopt if no URR was registered for this TEID (not an

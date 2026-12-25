@@ -172,19 +172,29 @@
     "charging_update_queue_bound": {
       "type": "integer"
     },
+    "charging_enabled": {
+      "type": "boolean",
+      "x-env-override": "SMF_CHARGING_ENABLED",
+      "x-cpp-type": "bool"
+    },
     "charging_update_retries": {
       "type": "integer"
+    },
+    "charging_retry_seconds": {
+      "type": "integer",
+      "x-env-override": "SMF_CHARGING_RETRY_SECONDS",
+      "x-cpp-type": "int"
+    },
+    "quota_threshold_percent": {
+      "type": "integer",
+      "x-env-override": "SMF_QUOTA_THRESHOLD_PERCENT",
+      "x-cpp-type": "std::uint32_t"
     },
     "no_grant_report_octets": {
       "type": "integer"
     },
     "no_grant_report_seconds": {
       "type": "integer"
-    },
-    "no_quota_action": {
-      "type": "string",
-      "x-env-override": "SMF_NO_QUOTA_ACTION",
-      "x-cpp-type": "std::string"
     },
     "no_quota_retry_seconds": {
       "type": "integer",

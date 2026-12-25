@@ -22,9 +22,10 @@ struct ProtectedPorts {
     // association and is dropped.
     std::function<std::optional<std::uint16_t>(const std::string& ip, std::uint16_t port)>
         client_for;
-    // The same for requests to a UE, by its address and protected server port (UDP only): such a
+    // The same for requests to a UE, by its address and protected server port: such a
     // request has a topmost Via with the address and port of `server`, where its answers arrive,
-    // and is sent from the port this returns. nullopt: it is dropped.
+    // and is sent from the port this returns, over TCP on a connection from there. nullopt: it is
+    // dropped.
     std::function<std::optional<std::uint16_t>(const std::string& ip, std::uint16_t port)>
         client_towards;
 };

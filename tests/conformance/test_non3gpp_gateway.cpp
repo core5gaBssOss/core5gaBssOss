@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <unistd.h>
 
 #include "ngap_core/ngap_codec.hpp"
 #include "non3gpp_gateway/gateway.hpp"
@@ -412,10 +413,18 @@ struct Phone {
     }
 };
 
-// A certificate for the gateway in files, made once.
+// A certificate for the gateway in files, made once in each process: ctest runs tests in parallel.
 struct TestIdentity {
-    std::string certificate = testing::TempDir() + "non3gpp-gw.pem",
-                key = testing::TempDir() + "non3gpp-gw.key";
+    std::string certificate = name() + ".pem", key = name() + ".key";
+    static std::string name() {
+        return testing::TempDir() + "non3gpp-gw-" + std::to_string(::getpid());
+    }
+    TestIdentity(const TestIdentity&) = delete;
+    TestIdentity& operator=(const TestIdentity&) = delete;
+    ~TestIdentity() {
+        std::remove(certificate.c_str());
+        std::remove(key.c_str());
+    }
     TestIdentity() {
         EVP_PKEY* pkey = EVP_EC_gen("P-256");
         X509* x = X509_new();

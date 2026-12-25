@@ -122,6 +122,25 @@ TEST(ChfUsageSettlement, ARetransmittedUpdateIsCountedOnce) {
     ledger.erase(ref);
 }
 
+// ADR-0890: the sums are kept per rating group too, for each has its own price.
+TEST(ChfUsageSettlement, TheLedgerKeepsRatingGroupsApart) {
+    chf::UsageIntervalLedger ledger(router());
+    const auto ref = fresh_ref("groups");
+    const auto mode = chf::UsageSettlementMode::kSumOfIntervals;
+    auto both = request(1, 100'000);
+    auto speech = both.multipleUnitUsage->front();
+    speech.ratingGroup = 2;
+    speech.usedUnitContainer->front().totalVolume = 7'000;
+    both.multipleUnitUsage->push_back(speech);
+    update(mode, ledger, ref, both);
+    const auto settled = chf::settlement_units(mode, ledger, ref, request(2, 50'000));
+    EXPECT_EQ(settled.volume, 157'000);
+    ASSERT_EQ(settled.groups.size(), 2U);
+    EXPECT_EQ(settled.groups.at(10).volume, 150'000);
+    EXPECT_EQ(settled.groups.at(2).volume, 7'000);
+    ledger.erase(ref);
+}
+
 // The default is the ADR-0297 behaviour, byte for byte: the Release's figure, and the ledger is
 // never written, so a CHF left on release_figure costs no extra Redis traffic.
 TEST(ChfUsageSettlement, ReleaseFigureModeIsUnchanged) {

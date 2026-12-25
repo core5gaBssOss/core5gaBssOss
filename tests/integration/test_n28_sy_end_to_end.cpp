@@ -26,6 +26,7 @@
 #include <unistd.h>
 
 #include "location_path.hpp"
+#include "no_charging.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 
@@ -162,6 +163,7 @@ TEST(N28SyEndToEnd, SpendingLimitStatusChangeReachesTheSmfThatOwnsTheSession) {
     ASSERT_GT(upf.pid(), 0);
     nf_test::SpawnedProcess pcf(PCF_PATH);
     ASSERT_GT(pcf.pid(), 0);
+    const nf_test::WithCharging charging;
     nf_test::SpawnedProcess smf(SMF_PATH);
     ASSERT_GT(smf.pid(), 0);
 

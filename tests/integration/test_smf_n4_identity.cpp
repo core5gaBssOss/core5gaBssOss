@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "no_charging.hpp"
 #include "pfcp_core/common_ies.hpp"
 #include "scripted_upf.hpp"
 #include "spawn_guard.hpp"

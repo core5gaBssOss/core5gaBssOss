@@ -12,22 +12,10 @@
 
 #include "nf_config/state_map.hpp"
 
-// ADR-0830: the SMF's Default Termination Action (TS 32.255 V19.7.0 5.2.1.8), what happens to a
-// rating group's packets when the CHF grants no quota for it. Header-only and pure apart from the
-// lock, so it is unit-tested.
+// ADR-0830, ADR-0891: the SMF's Default Termination Action (TS 32.255 V19.7.0 5.2.1.8): the packets
+// of a rating group that the CHF grants no quota for are dropped. Header-only and pure apart from
+// the locks, so it is unit-tested.
 namespace smf::no_quota {
-
-enum class Action { Allow, Drop };
-
-inline std::optional<Action> parse_action(std::string_view text) {
-    if (text == "allow") {
-        return Action::Allow;
-    }
-    if (text == "drop") {
-        return Action::Drop;
-    }
-    return std::nullopt;
-}
 
 // False for the two resultCodes of TS 32.291 (MultipleUnitInformation) that authorize the service
 // without units; any other answer without units is a refusal, an absent resultCode included.
@@ -109,6 +97,42 @@ private:
     nf_config::StateMap* state_;
     mutable std::mutex mutex_;
     std::map<Key, std::pair<Flow, Clock::time_point>> flows_;
+};
+
+// ADR-0891: the charging sessions whose usage reports the CHF did not take yet, and when they are
+// sent again. Thread-safe. The reports themselves are in ChargingSessions.
+class ReportRetries {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    void at(const std::string& charging_data_ref, Clock::time_point when) {
+        const std::lock_guard lock(mutex_);
+        due_[charging_data_ref] = when;
+    }
+    bool contains(const std::string& charging_data_ref) const {
+        const std::lock_guard lock(mutex_);
+        return due_.contains(charging_data_ref);
+    }
+    void done(const std::string& charging_data_ref) {
+        const std::lock_guard lock(mutex_);
+        due_.erase(charging_data_ref);
+    }
+    // Each is due again `interval` later unless done() or at() says otherwise.
+    std::vector<std::string> take_due(Clock::time_point now, Clock::duration interval) {
+        const std::lock_guard lock(mutex_);
+        std::vector<std::string> refs;
+        for (auto& [ref, when] : due_) {
+            if (when <= now) {
+                when = now + interval;
+                refs.push_back(ref);
+            }
+        }
+        return refs;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::map<std::string, Clock::time_point> due_;
 };
 
 } // namespace smf::no_quota

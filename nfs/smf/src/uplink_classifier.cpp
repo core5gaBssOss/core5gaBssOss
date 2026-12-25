@@ -107,15 +107,8 @@ std::vector<std::uint8_t> establishment_rules(const Session& session) {
                                   session.time_grants,
                                   /*session_qer=*/true,
                                   session.traffic_endpoint);
-    if (session.traffic_endpoint) { // Table 7.5.2.7-1
-        Bytes endpoint;
-        put(endpoint, IeType::TrafficEndpointId, {pcc::kN3EndpointId});
-        put(endpoint, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(pcc::kChooseId));
-        put(endpoint,
-            IeType::UeIpAddress,
-            pfcp_core::encode_ue_ip_address(
-                {.ipv4 = session.ue.ipv4, .ipv6 = session.ue.ipv6_prefix, .destination = false}));
-        put(ies, IeType::CreateTrafficEndpoint, endpoint);
+    if (session.traffic_endpoint) {
+        put(ies, IeType::CreateTrafficEndpoint, pcc::n3_endpoint(session.ue));
     }
     if (session.smf.has_value()) {
         n4u::append_from_ue_rules(ies, *session.smf);

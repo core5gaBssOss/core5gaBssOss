@@ -83,6 +83,11 @@ public:
         return deletions_;
     }
     // The IEs of the last Session Establishment Request.
+    // How many Session Establishment Requests came.
+    std::size_t establishments() {
+        const std::scoped_lock lock(mutex_);
+        return establishments_;
+    }
     std::vector<std::uint8_t> establishment() {
         std::lock_guard lock(mutex_);
         return establishment_;
@@ -255,6 +260,7 @@ private:
                         cp_seid_ = cp_f_seid->seid;
                         cp_f_seid_ = cp_f_seid;
                         establishment_ = ie_bytes;
+                        ++establishments_;
                     }
                     auto ies = accepted;
                     pfcp_core::encode_ie(ies,
@@ -361,6 +367,7 @@ private:
     std::optional<std::array<std::uint8_t, 4>> association_node_id_;
     std::size_t deletions_ = 0;
     std::vector<std::uint8_t> establishment_;
+    std::size_t establishments_ = 0;
     std::vector<std::vector<std::uint8_t>> modifications_;
     std::size_t report_responses_ = 0;
     std::optional<pfcp_core::Cause> last_report_cause_;

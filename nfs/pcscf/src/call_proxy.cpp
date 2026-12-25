@@ -69,6 +69,17 @@ void scrub_from_ue(resip::SipMessage& m) {
 }
 
 // The UE is outside the trust domain (RFC 3325 7).
+// The Request-URI of a request to a phone is the contact it gave.
+bool tcp_target(const resip::SipMessage& m) {
+    const auto& uri = m.header(resip::h_RequestLine).uri();
+    return uri.exists(resip::p_transport) && isEqualNoCase(uri.param(resip::p_transport), "tcp");
+}
+
+bool came_over_tcp(const resip::SipMessage& m) {
+    return m.exists(resip::h_Vias) && !m.header(resip::h_Vias).empty() &&
+           isEqualNoCase(m.header(resip::h_Vias).front().transport(), "tcp");
+}
+
 void scrub_to_ue(resip::SipMessage& m) {
     remove_internal(m);
     if (!m.exists(resip::h_Privacies)) {
@@ -310,12 +321,13 @@ int CallProxy::originating(resip::SipMessage& m, const UeRef& ue, Way& way) {
         offer = offered(token, m);
         track(token, m, way);
     }
-    way.edit = [this, routes, token, offer, ob = outbound(m)](resip::SipMessage& response) {
+    way.edit = [this, routes, token, offer, ob = outbound(m), tcp = came_over_tcp(m)](
+                   resip::SipMessage& response) {
         if (const auto it = dialogs_.find(token); it != dialogs_.end()) {
             it->second.dialog.answered(response);
         }
         answered(token, response, Party::kCallee, offer);
-        ims_sip::set_own_route(response, routes, own_route(gm_, token, ob));
+        ims_sip::set_own_route(response, routes, gm_route(token, ob, tcp));
         scrub_to_ue(response);
     };
     return 0;
@@ -346,9 +358,10 @@ int CallProxy::originating_in_dialog(resip::SipMessage& m, const UeRef& ue, Way&
     }
     track(*token, m, way);
     way.edit =
-        [this, routes, token = *token, offer, peer, ob = outbound(m)](resip::SipMessage& response) {
+        [this, routes, token = *token, offer, peer, ob = outbound(m), tcp = came_over_tcp(m)](
+            resip::SipMessage& response) {
             answered(token, response, peer, offer);
-            ims_sip::set_own_route(response, routes, own_route(gm_, token, ob));
+            ims_sip::set_own_route(response, routes, gm_route(token, ob, tcp));
             scrub_to_ue(response);
         };
     return 0;
@@ -428,7 +441,7 @@ int CallProxy::terminating(resip::SipMessage& m, Way& way) {
     std::string own_token;
     if (makes_dialog(m)) {
         own_token = sbi_core::generate_uuid_v4();
-        m.header(resip::h_RecordRoutes).push_front(own_route(gm_, own_token, true));
+        m.header(resip::h_RecordRoutes).push_front(gm_route(own_token, true, tcp_target(m)));
         record = m.header(resip::h_RecordRoutes);
         Entry entry(m, *ue, Party::kCallee);
         entry.icid = icid;
@@ -483,7 +496,7 @@ int CallProxy::terminating_in_dialog(resip::SipMessage& m, const std::string& to
     }
     resip::NameAddrs record;
     if (refreshes_target(m)) {
-        m.header(resip::h_RecordRoutes).push_front(own_route(gm_, token, true));
+        m.header(resip::h_RecordRoutes).push_front(gm_route(token, true, tcp_target(m)));
         record = m.header(resip::h_RecordRoutes);
     }
     scrub_to_ue(m);
@@ -513,28 +526,30 @@ int CallProxy::send_to_ue(resip::SipMessage& m, const UeRef& ue, Way& way) {
         return in_dialog(m) ? 481 : 404; // 5.2.8.1.4
     }
     m.remove(resip::h_Routes);
-    const auto target = ue_target(ue, port);
+    const bool tcp = tcp_target(m);
+    const auto target = ue_target(ue, port, tcp);
     way.send = [this, target](Message out) { sip_.to_ue(std::move(out), target); };
     way.cancel = [this](const resip::Data& branch, const resip::Tokens* reasons) {
         sip_.cancel_to_ue(branch, reasons);
     };
-    way.via = ue_via();
+    way.via = ue_via(tcp);
     return 0;
 }
 
-resip::Uri CallProxy::ue_target(const UeRef& ue, std::uint16_t port) const {
+// Over the transport of the phone's contact (RFC 3261 19.1.1); TS 33.203 7.1 has both.
+resip::Uri CallProxy::ue_target(const UeRef& ue, std::uint16_t port, bool tcp) const {
     resip::Uri target;
     target.scheme() = "sip";
     target.host() = resip::Data(ue.ip);
     target.port() = port;
-    target.param(resip::p_transport) = "udp";
+    target.param(resip::p_transport) = tcp ? "tcp" : "udp";
     return target;
 }
 
 // Step 6: answers come to the protected server port, whatever port the request leaves from.
-resip::Via CallProxy::ue_via() const {
+resip::Via CallProxy::ue_via(bool tcp) const {
     resip::Via via;
-    via.transport() = "UDP";
+    via.transport() = tcp ? "TCP" : "UDP";
     via.sentHost() = gm_.host();
     via.sentPort() = gm_.port();
     return via;
@@ -612,8 +627,9 @@ bool CallProxy::release(const std::string& call, const std::string& reason, bool
     // up with nobody at the other end.
     if (const auto port = registers_.server_port(entry.ue); ue_reachable && port != 0) {
         auto to_ue = entry.dialog.make_bye(entry.ue_party, unavailable);
-        to_ue->header(resip::h_Vias).front() = ue_via();
-        sip_.to_ue(std::move(to_ue), ue_target(entry.ue, port));
+        const bool tcp = tcp_target(*to_ue);
+        to_ue->header(resip::h_Vias).front() = ue_via(tcp);
+        sip_.to_ue(std::move(to_ue), ue_target(entry.ue, port, tcp));
     }
     end(call);
     return true;
@@ -676,6 +692,15 @@ CallProxy::own_route(const resip::Uri& own, const std::string& token, bool outbo
     route.uri().param(resip::p_lr);
     if (outbound) {
         route.uri().param(resip::p_ob);
+    }
+    return route;
+}
+
+// A phone on TCP sends its later requests there only if the route says so (RFC 3263 4.1).
+resip::NameAddr CallProxy::gm_route(const std::string& token, bool outbound, bool tcp) const {
+    auto route = own_route(gm_, token, outbound);
+    if (tcp) {
+        route.uri().param(resip::p_transport) = "tcp";
     }
     return route;
 }

@@ -90,6 +90,9 @@ struct UrrLimits {
     std::optional<std::uint32_t> time_quota_s;
     std::optional<std::uint32_t> inactivity_detection_s;
 };
+// The meters' value for a Volume Quota IE. They have 0 for "not provisioned", and no packet passes
+// a quota of 0 (5.2.2.3.1), nor one of 1 octet.
+std::uint64_t quota_octets(std::uint64_t provisioned);
 // Create URR (7.5.2.4) or Update URR (7.5.4.4): URR ID, the Volume Threshold and Volume Quota
 // totals this UPF meters and (ADR-0806) the time part; std::nullopt without a URR ID or with an
 // IE that does not decode. An absent Volume Threshold or Volume Quota is 0, not provisioned
@@ -183,7 +186,7 @@ public:
                     bool uplink,
                     std::uint64_t octets,
                     std::uint64_t now_ns);
-    // The datapath's threads, around classify() and count() of one packet.
+    // The datapath's threads, around classify() and admit() of one packet.
     PacketsUnderWay& packets() { return packets_; }
     void add_urr(std::uint32_t teid, const UrrLimits& limits);
     // False when the session has no such SDF URR.
@@ -192,8 +195,7 @@ public:
     bool has_rules(std::uint32_t teid) const;
 
     // Remove PDR / QER / URR (7.5.4.6, 7.5.4.9, 7.5.4.8). False (nullopt) when the session has no
-    // such SDF PDR, QER or URR. Removing a URR gives its final usage, as remove() does; the octets
-    // the XDP program counted for it stay out of the session URR.
+    // such SDF PDR, QER or URR. Removing a URR gives its final usage, as remove() does.
     bool remove_rule(std::uint32_t teid, std::uint16_t pdr_id);
     bool remove_qer(std::uint32_t teid, std::uint32_t qer_id);
     std::optional<usage::Volumes> remove_urr(std::uint32_t teid, std::uint32_t urr_id);
@@ -202,16 +204,14 @@ public:
     std::optional<Match>
     classify(std::uint32_t teid, std::span<const std::uint8_t> packet, bool uplink) const;
 
-    // Counts octets against an SDF URR. `kernel_counted`: the XDP program also added them to the
-    // session's per-TEID uplink counter, which therefore over-counts the default URR by exactly
-    // kernel_uplink_octets(). Returns a crossing when the threshold or quota is reached for the
-    // first time.
-    std::optional<Crossing> count(std::uint32_t teid,
-                                  std::uint32_t urr_id,
-                                  bool uplink,
-                                  std::uint64_t octets,
-                                  bool kernel_counted);
-    std::uint64_t kernel_uplink_octets(std::uint32_t teid) const;
+    // ADR-0891: a packet of the flow about to be forwarded, as upf::usage::Meter. Without the URR
+    // it is not measured and may go.
+    struct Admission {
+        bool forward = true;
+        std::optional<Crossing> crossing;
+    };
+    Admission admit(std::uint32_t teid, std::uint32_t urr_id, bool uplink, std::uint64_t octets);
+    void give_back(std::uint32_t teid, std::uint32_t urr_id, bool uplink, std::uint64_t octets);
     // ADR-0806: every SDF URR that measures duration, checked against its time threshold and
     // quota with no packet (a time crossing needs none); the datapath calls this on its tick.
     std::vector<std::pair<std::uint32_t, Crossing>> check_time();
@@ -223,10 +223,6 @@ public:
     std::optional<std::uint32_t> final_duration(std::uint32_t teid, std::uint32_t urr_id) const;
     // Tests: the clock the classifier reads (default: usage::now_ms()).
     void set_clock(std::uint64_t (*clock)());
-    // Uplink octets the XDP program counted for the TEID that userspace then dropped (a closed SDF
-    // QER gate): they are not the session URR's either.
-    void kernel_uplink_dropped(std::uint32_t teid, std::uint64_t octets);
-
     // Per SDF URR volumes since each URR was created, in URR ID order.
     std::vector<std::pair<std::uint32_t, usage::Volumes>> volumes(std::uint32_t teid) const;
     // Session Deletion: per SDF URR, what the Deletion Response reports (ADR-0803: all of it, or
@@ -237,8 +233,7 @@ private:
     struct Urr {
         UrrLimits limits;
         usage::UrrReporting reporting;
-        std::uint64_t uplink = 0;
-        std::uint64_t downlink = 0;
+        usage::Volumes used;
     };
     struct Session {
         std::optional<std::uint32_t> default_precedence;
@@ -247,7 +242,6 @@ private:
         std::vector<Rule> rules; // ascending precedence value
         std::map<std::uint32_t, QerInfo> qers;
         std::map<std::uint32_t, Urr> urrs;
-        std::uint64_t kernel_uplink_octets = 0;
     };
     mutable std::mutex mutex_;
     usage::ReportingMode mode_ = usage::ReportingMode::Cumulative;

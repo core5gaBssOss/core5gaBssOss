@@ -42,3 +42,6 @@ The Gy/Ro and CAP endings write the same decision, but no test reads it there.
 
 **Rejected alternatives.** Keeping every version of each price in the catalogue and rating again from it: it proves what
 the catalogue says, not what the CHF used. Rounding in the balance system: the record and the bill would still differ.
+
+**Update 2026-12-25 (ADR-0890).** The amount is the sum over the session's rating groups, rounded once after the sum. The
+evidence has `ratingGroups`, and rating again reads them.

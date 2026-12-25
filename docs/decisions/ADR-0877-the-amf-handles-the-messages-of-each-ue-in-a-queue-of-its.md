@@ -37,3 +37,9 @@ session: the UE's second session, the gNB's answer for it and the registration o
 the session that is still starting. With the AMF of before, the second session waits and the test fails. 158 AMF, SMF, paging
 and handover tests pass. With a UERANSIM phone: `lifecycle`, `idle-phone`, `slices`, `upfs`, `restarts` and `credentials`
 `-in-containers.sh` pass, `credentials` with 287 of 287 pings.
+
+**Update 2026-12-25.** A new 5G-TMSI led to the UE's queue only after the handler had returned, so after the REGISTRATION
+ACCEPT had gone out. A UE that used it at once on another connection got a second queue: its messages were handled out of order,
+and the AMF could release the new connection as the old one. The 5G-TMSI is now known before anything is sent. Found by
+`AmfSmsRegistration.SmsStaysAllowedUntilAnUpdateDoesNotAskForIt`: it failed within 3 and within 25 runs before, and in none of
+92 runs after.

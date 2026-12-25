@@ -27,6 +27,7 @@
 #include <thread>
 #include <vector>
 
+#include "no_charging.hpp"
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"
@@ -684,6 +685,7 @@ TEST(SmfVoiceSdfFlow, ARemovedPccRuleTakesItsFlowOffTheUpfTheUeAndTheAnAndIsChar
     nf_test::register_test_nf("00000000-0000-4000-8000-0000000063f0", "CHF");
     nf_test::SpawnedProcess pcf(PCF_PATH);
     ASSERT_GT(pcf.pid(), 0) << "failed to fork pcf";
+    const nf_test::WithCharging charging;
     nf_test::SpawnedProcess smf(SMF_PATH);
     ASSERT_GT(smf.pid(), 0) << "failed to fork smf";
     ASSERT_TRUE(nf_test::wait_tcp_listening(7783));

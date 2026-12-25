@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include "location_path.hpp"
+#include "no_charging.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 

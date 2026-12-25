@@ -57,3 +57,5 @@ point 5, had 60 numbers missing. `ChargingSessions.ANumberThatNoChfGotIsUsedAgai
 
 **Rejected alternatives.** Batches without a journal: a killed CHF would lose CDRs. More connections to Doris: it is not made for
 single rows, and each charging answer would still wait. Leaving the first look out of the results: it is what found this.
+
+**Update 2026-12-25 (ADR-0891).** Data above the granted volume no longer passes, so there is none to bill.

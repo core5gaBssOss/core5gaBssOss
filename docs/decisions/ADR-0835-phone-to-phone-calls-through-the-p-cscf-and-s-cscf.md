@@ -62,3 +62,6 @@ The phones are test programs. No UERANSIM or real phone has made a call, and no 
   library with the rules of TS 24.229.
 - *Finding a call by Call-ID and tags.* One S-CSCF often carries both sides of a call, with the same
   Call-ID and tags.
+
+**Update 2026-12-25 (ADR-0890).** Requests go to a phone over its own TCP connection when it registered over TCP. Still
+open: a request larger than 1300 bytes to a phone that registered over UDP goes over UDP.

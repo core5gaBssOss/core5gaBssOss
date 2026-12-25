@@ -69,3 +69,6 @@ Verified:
   one NG-U tunnel per PDU session, so uplink voice would never arrive on it.
 - Traffic Endpoints now: the spec-complete fix, but it spans pfcp-core, the UPF and the SMF
   establishment. The user chose to do it after v0.3.0.
+
+**Update 2026-12-25 (ADR-0890).** Closed: an added flow has both directions, with a Traffic Endpoint, at a UPF that supports
+it (PDIU).

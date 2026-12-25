@@ -48,6 +48,7 @@
 #include "aka_crypto/kdf.hpp"
 #include "location_path.hpp"
 #include "ngap_test_gnb.hpp"
+#include "no_charging.hpp"
 #include "oauth2_enforcement.hpp"
 #include "scripted_upf.hpp"
 #include "spawn_guard.hpp"

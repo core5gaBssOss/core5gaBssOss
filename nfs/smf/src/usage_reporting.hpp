@@ -16,8 +16,7 @@
 //   SinceLastReport (TS 29.244 V19.6.0 5.2.2.3.1, TS 32.255 V19.7.0 5.2.1.2.1): each report
 //     carries the usage since the previous one; the SMF forwards that interval as the
 //     usedUnitContainer and re-arms the URR with values relative to the UP function's reset count.
-//     An interval the CHF never received (Update failed, or the charging queue was full) is kept
-//     per ChargingDataRef and added to that session's next Update, or to its Release.
+//     An interval the CHF never received is sent again, or goes with the session's Release.
 //
 // Header-only and pure apart from the carry-forward store's lock, so the arithmetic is unit-tested.
 namespace smf::usage {
@@ -41,52 +40,49 @@ struct UrrLimits {
     bool operator==(const UrrLimits&) const = default;
 };
 
-// After the CHF granted `new_grant` octets for a report of `reported` octets: the threshold at
-// 90% of the grant and the quota at the grant (TS 29.244 Annex C.2.1.1's 90/100 ratio, ADR-0050).
+// ADR-0891: "granted octets" of a service that the CHF authorized without units: no quota, and a
+// report every `step` octets. Far above any real grant and far from an overflow.
+inline constexpr std::uint64_t kNoVolumeLimit = std::uint64_t{1} << 62;
+inline std::uint64_t without_limit(std::uint64_t step) {
+    return kNoVolumeLimit + step;
+}
+
+// ADR-0891: at how much of a grant the UPF reports and the SMF asks for the next one, in percent
+// (config/smf.json quota_threshold_percent). What is left has to last until the CHF's answer is at
+// the UPF, or packets are dropped meanwhile. Set once, before there are sessions.
+inline std::uint32_t threshold_percent = 90; // the ratio in TS 29.244 Annex C.2.1.1
+
+inline std::uint64_t volume_threshold(std::uint64_t granted) {
+    if (granted > kNoVolumeLimit) {
+        return granted - kNoVolumeLimit;
+    }
+    return granted / 100 * threshold_percent + granted % 100 * threshold_percent / 100;
+}
+inline std::uint32_t time_threshold(std::uint32_t granted_s) {
+    return static_cast<std::uint32_t>(std::uint64_t{granted_s} * threshold_percent / 100);
+}
+
+// After the CHF granted `new_grant` octets for a report of `reported` octets.
 // Cumulative: above the running total. SinceLastReport: relative to the reset count.
 inline UrrLimits
 rearm_after_grant(ReportingMode mode, std::uint64_t reported, std::uint64_t new_grant) {
-    const auto threshold = static_cast<std::uint64_t>(static_cast<double>(new_grant) * 0.9);
+    const auto threshold = volume_threshold(new_grant);
     if (mode == ReportingMode::Cumulative) {
         return UrrLimits{reported + threshold, reported + new_grant};
     }
     return UrrLimits{threshold, new_grant};
 }
 
-// After an Update that got no answer (ADR-0668): the next packet makes the UPF report again.
-// Cumulative: one octet above the reported total, so the next report carries all the usage.
-// SinceLastReport: one octet, the unsent interval being carried forward by the SMF instead.
-inline UrrLimits rearm_after_failed_update(ReportingMode mode, std::uint64_t reported) {
-    if (mode == ReportingMode::Cumulative) {
-        return UrrLimits{reported + 1, reported + 1};
+// ADR-0891: a rating group's grant is shared by the URRs that count for it, so that all of them
+// together do not pass it. `urrs`: how many there are, by rating group.
+template <typename Units>
+void share_grants(std::map<std::int64_t, Units>& granted_by_rg,
+                  const std::map<std::int64_t, std::uint32_t>& urrs) {
+    for (auto& [rating_group, units] : granted_by_rg) {
+        if (const auto it = urrs.find(rating_group); it != urrs.end() && it->second > 1) {
+            units /= it->second;
+        }
     }
-    return UrrLimits{1, 1};
-}
-
-// After an Update the CHF answered without granting anything (zero units count as nothing): no
-// balance, the service denied, or the CHF's own rating or balance system down. The SMF's default
-// termination action (TS 32.255 V19.7.0 5.2.1.8) lets the packets pass, so the usage must go on
-// being reported: the next report comes `step` octets later, and its Update asks again. Without
-// this the UPF, which reports a crossing once, never reported the session again (ADR-0826).
-inline UrrLimits
-rearm_without_grant(ReportingMode mode, std::uint64_t reported, std::uint64_t step) {
-    if (mode == ReportingMode::Cumulative) {
-        return UrrLimits{reported + step, reported + step};
-    }
-    return UrrLimits{step, step};
-}
-
-// The same at Create (ADR-0826): puts `step` where `rating_group` has no grant, or a zero one, so a
-// URR is provisioned for it. True if it did.
-inline bool measure_without_grant(std::map<std::int64_t, std::uint64_t>& granted_by_rg,
-                                  std::int64_t rating_group,
-                                  std::uint64_t step) {
-    auto& octets = granted_by_rg[rating_group];
-    if (octets != 0) {
-        return false;
-    }
-    octets = step;
-    return true;
 }
 
 // ADR-0806: the Time Threshold and Time Quota of an Update URR, in seconds.
@@ -104,11 +100,11 @@ inline std::uint32_t sat_add(std::uint32_t a, std::uint32_t b) {
 } // namespace detail
 
 // ADR-0806: rearm_after_grant for a time grant of `new_grant_s` seconds, after a report of
-// `reported_s` seconds (Duration Measurement): threshold at 90% of the grant, quota at the grant;
+// `reported_s` seconds (Duration Measurement): threshold and quota as for volume;
 // cumulative: above the reported total; since-last-report: relative to the reset count.
 inline TimeRearm
 rearm_time_after_grant(ReportingMode mode, std::uint32_t reported_s, std::uint32_t new_grant_s) {
-    const auto threshold = static_cast<std::uint32_t>(static_cast<double>(new_grant_s) * 0.9);
+    const auto threshold = time_threshold(new_grant_s);
     if (mode == ReportingMode::Cumulative) {
         return TimeRearm{detail::sat_add(reported_s, threshold),
                          detail::sat_add(reported_s, new_grant_s)};
@@ -116,23 +112,12 @@ rearm_time_after_grant(ReportingMode mode, std::uint32_t reported_s, std::uint32
     return TimeRearm{threshold, new_grant_s};
 }
 
-// ADR-0806 with ADR-0826: rearm_without_grant for the time -- after an Update the CHF answered
-// with no grant, a URR that measures duration reports again `step_s` seconds later.
+// ADR-0891: a URR that measures duration, for a service authorized without units.
 inline TimeRearm
-rearm_time_without_grant(ReportingMode mode, std::uint32_t reported_s, std::uint32_t step_s) {
-    if (mode == ReportingMode::Cumulative) {
-        return TimeRearm{detail::sat_add(reported_s, step_s), detail::sat_add(reported_s, step_s)};
-    }
-    return TimeRearm{step_s, step_s};
-}
-
-// ADR-0806: rearm_after_failed_update for the time: one second on, so the next second of
-// measured time makes the UPF report again.
-inline TimeRearm rearm_time_after_failed_update(ReportingMode mode, std::uint32_t reported_s) {
-    if (mode == ReportingMode::Cumulative) {
-        return TimeRearm{detail::sat_add(reported_s, 1), detail::sat_add(reported_s, 1)};
-    }
-    return TimeRearm{1, 1};
+rearm_time_without_limit(ReportingMode mode, std::uint32_t reported_s, std::uint32_t step_s) {
+    return TimeRearm{mode == ReportingMode::Cumulative ? detail::sat_add(reported_s, step_s)
+                                                       : step_s,
+                     0xFFFFFFFFU};
 }
 
 } // namespace smf::usage

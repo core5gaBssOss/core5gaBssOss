@@ -36,7 +36,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 23 | OPS-03 | P2 | Failover between replicas | CLOSED 2026-12-24: ADR-0888, for the CHF | an instance killed under load, nothing charged twice |
 | 24 | PERF-01 | P2 | A benchmark against free5GC v4.3.0 | registrations measured (ADR-0889); sessions and data at free5GC are missing | same load and machine, raw results published |
 | 25 | ADV-01 | P2 | NWDAF with real inputs | CLOSED 2026-12-24: ADR-0885 | real data changes a real decision |
-| 26 | ADV-02 | P2 | Paid voice and SMS end to end | built; only our own peers | another vendor's peers, media, ledger and bill agree |
+| 26 | ADV-02 | P2 | Paid voice and SMS end to end | CLOSED 2026-12-25: ADR-0890 | another vendor's peers, media, ledger and bill agree |
 
 The billing rows 2 to 5 come before traffic because they need no second host and money errors cannot be repaired
 later. Priorities are those of the review.

@@ -76,6 +76,11 @@ public:
     std::optional<Update>
     begin_update(const std::string& ref, const UsageFigure& report, bool take_carried);
     void charged(const std::string& ref, const UsageFigure& report);
+    // ADR-0891: the CHF gave no answer, and the report is sent again later: with the same request
+    // when that may have arrived, else with a new one.
+    void try_again(const std::string& ref, const UsageFigure& report, bool may_have_arrived);
+    // Whether a later report of the same URR waits.
+    bool has_later(const std::string& ref, const UsageFigure& report);
     // With `carry` its octets and seconds go with the next request.
     void not_charged(const std::string& ref, const UsageFigure& report, bool carry);
 
@@ -89,6 +94,8 @@ public:
         UsageFigure report;
     };
     std::vector<Unfinished> unfinished();
+    // Of one session, in the order in which they came.
+    std::vector<Unfinished> unfinished(const std::string& ref);
     std::size_t size() const;
 
 private:

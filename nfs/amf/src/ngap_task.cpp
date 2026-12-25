@@ -365,6 +365,9 @@ private:
 // scope).
 struct UeAuthState {
     std::shared_ptr<UeQueue> queue; // ADR-0877
+    // Called with a new 5G-TMSI before the UE hears of it: the UE may use it at once on another
+    // connection, and that message must come into the same queue.
+    std::function<void(std::uint32_t tmsi)> reached_by = [](std::uint32_t) {};
     std::string supi;
     // ADR-0884: of the association the UE is on. Set before each message is handled.
     amf::Access access = amf::Access::ThreeGpp;
@@ -1376,6 +1379,7 @@ void handle_service_request(const PeerEndpoints& peers,
     auth_state.supi = ctx->supi;
     auth_state.allowed_nssai =
         ctx->allowed_nssai.empty() ? Nssai{peers.supported_slices.front()} : ctx->allowed_nssai;
+    auth_state.sms_allowed = ctx->sms_allowed;
     auth_state.knas_int = knas_int;
     auth_state.knas_enc = knas_enc;
     auth_state.kamf = ctx->kamf;
@@ -1479,6 +1483,9 @@ void handle_service_request(const PeerEndpoints& peers,
     }
 }
 
+// Activates the UE at the SMSF; true when SMS over NAS may be allowed.
+using ActivateSms = std::function<bool(const std::string& supi, amf::Access access)>;
+
 // ADR-0754: the mobility and periodic registration update, same-AMF case (TS 23.502 V19.9.0
 // 4.2.2.2.2; TS 24.501 V19.8.0 5.5.1.3). A registered UE sends it, not a SERVICE REQUEST, when its
 // current TAI is not in its TAI list or when the lower layers report an RRC connection failure
@@ -1517,6 +1524,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                       std::uint8_t amf_region_id,
                                       std::uint16_t amf_set_id,
                                       std::uint8_t amf_pointer,
+                                      const ActivateSms& activate_sms,
                                       bool gnb_has_ue_context = false) {
     if (peek.registration_type != amf::nas::kRegistrationTypeMobilityUpdating &&
         peek.registration_type != amf::nas::kRegistrationTypePeriodicUpdating) {
@@ -1587,6 +1595,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     // A new 5G-GUTI (5.5.1.3.4). The stored context is copied to it with the next COUNTs; the
     // old one stays until REGISTRATION COMPLETE, so a UE that misses the Accept can retry.
     const auto new_tmsi = ue_security_contexts.allocate_tmsi();
+    auth_state.reached_by(new_tmsi);
     if (const auto live = ue_ngap_registry.next_downlink_count(ctx->supi)) {
         ue_security_contexts.settle_downlink_count(peek.tmsi, *live);
     }
@@ -1621,6 +1630,10 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         extras.allowed_nssai = allowed;
     }
     auth_state.allowed_nssai = allowed;
+    // ADR-0890, TS 24.501 5.5.1.3.4: an update that does not ask for SMS ends it.
+    new_ctx.sms_allowed =
+        info->sms_requested && (ctx->sms_allowed || activate_sms(ctx->supi, ctx->access));
+    auth_state.sms_allowed = new_ctx.sms_allowed;
     ue_security_contexts.put(new_tmsi, new_ctx);
 
     const auto tai = paging::nr_tai_from_ies(container);
@@ -1656,7 +1669,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                                                  amf_region_id,
                                                                  amf_set_id,
                                                                  amf_pointer,
-                                                                 /*sms_allowed=*/false,
+                                                                 new_ctx.sms_allowed,
                                                                  extras);
 
     // Step 9c / 21: the Accept in INITIAL CONTEXT SETUP REQUEST, as for an initial registration
@@ -1926,6 +1939,7 @@ void take_over(const std::shared_ptr<UeAuthState>& state,
         state->ue_security_capability = context.ue_security_capability;
         state->nas_algorithms = context.nas_algorithms;
         state->allowed_nssai = context.allowed_nssai;
+        state->sms_allowed = context.sms_allowed;
         state->kamf = context.kamf;
         state->knas_int =
             aka_crypto::derive_knas_int(context.kamf, context.nas_algorithms.integrity);
@@ -2006,6 +2020,7 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
                                std::uint8_t amf_region_id,
                                std::uint16_t amf_set_id,
                                std::uint8_t amf_pointer,
+                               const ActivateSms& activate_sms,
                                const InitiatingMessage_t& msg) {
     const auto& container = msg.value.choice.InitialUEMessage.protocolIEs;
 
@@ -2058,7 +2073,8 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
                                              container,
                                              amf_region_id,
                                              amf_set_id,
-                                             amf_pointer);
+                                             amf_pointer,
+                                             activate_sms);
             return;
         }
         // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100/ADR-0075): not every
@@ -2100,6 +2116,7 @@ bool try_registration_on_connection(const PeerEndpoints& peers,
                                     std::uint8_t amf_region_id,
                                     std::uint16_t amf_set_id,
                                     std::uint8_t amf_pointer,
+                                    const ActivateSms& activate_sms,
                                     const InitiatingMessage_t& msg) {
     const auto nas = extract_uplink_nas_pdu(msg);
     if (!nas.has_value()) {
@@ -2150,6 +2167,7 @@ bool try_registration_on_connection(const PeerEndpoints& peers,
                                      amf_region_id,
                                      amf_set_id,
                                      amf_pointer,
+                                     activate_sms,
                                      auth_state.phase != Phase::AwaitingAuthenticationResponse);
     return true;
 }
@@ -2591,12 +2609,15 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
 
     // ADR-0486: TS 23.502 §4.13.3.1 steps 5-9 -- activate at the SMSF before the Accept, and set
     // "SMS over NAS allowed" only on its positive answer.
+    // ADR-0890: the whole request in the NAS message container counts, not the cleartext one.
+    auth_state.sms_requested = outcome->sms_requested.value_or(auth_state.sms_requested);
     if (auth_state.sms_requested) {
         auth_state.sms_allowed = activate_sms_at_smsf(
             peers, smsf_client, smsf_oauth, amf_instance_id, auth_state.supi, auth_state.access);
     }
 
     const auto tmsi = ue_security_contexts.allocate_tmsi();
+    auth_state.reached_by(tmsi);
     // ADR-0754: the TAI list (TS 24.501 V19.8.0 table 8.2.7.1.1, 9.11.3.9) -- the TAI of this
     // message's NR User Location Information. Without one the UE's TAI list is empty, so TS 24.501
     // 5.5.1.3.2 a) makes every later RRC connection a mobility registration update.
@@ -2736,6 +2757,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     ctx.ue_security_capability = auth_state.ue_security_capability;
     ctx.nas_algorithms = auth_state.nas_algorithms;
     ctx.allowed_nssai = auth_state.allowed_nssai;
+    ctx.sms_allowed = auth_state.sms_allowed;
     ctx.access = auth_state.access;
     ue_security_contexts.put(tmsi, ctx);
     if (ctx.access == amf::Access::ThreeGpp) { // the key chain is for handovers between gNBs
@@ -4292,6 +4314,10 @@ void handle_association(const PeerEndpoints& peers,
     };
     encode_plmn_identity(kMcc, kMnc, handover.plmn.data());
 
+    const ActivateSms activate_sms = [&](const std::string& supi, amf::Access access) {
+        return activate_sms_at_smsf(peers, smsf_client, smsf_oauth, amf_instance_id, supi, access);
+    };
+
     // One message, on the queue of its UE.
     const auto handle = [&](const NGAP_PDU_t* pdu,
                             const std::vector<std::uint8_t>& bytes,
@@ -4328,6 +4354,7 @@ void handle_association(const PeerEndpoints& peers,
                                       amf_region_id,
                                       amf_set_id,
                                       amf_pointer,
+                                      activate_sms,
                                       *pdu->choice.initiatingMessage);
         } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                    pdu->choice.initiatingMessage->procedureCode == 46 /* id-UplinkNASTransport */) {
@@ -4345,6 +4372,7 @@ void handle_association(const PeerEndpoints& peers,
                                                amf_region_id,
                                                amf_set_id,
                                                amf_pointer,
+                                               activate_sms,
                                                *pdu->choice.initiatingMessage)) {
                 return;
             }
@@ -4596,6 +4624,11 @@ void handle_association(const PeerEndpoints& peers,
                 known = std::make_shared<UeAuthState>();
                 known->ran_ue_id = *ran_ue_id;
                 known->queue = queue != nullptr ? std::move(queue) : ue_queues.make();
+                known->reached_by = [&ue_queues, own = std::weak_ptr(known->queue)](auto tmsi) {
+                    if (const auto ue_queue = own.lock()) {
+                        ue_queues.remember(0, tmsi, ue_queue);
+                    }
+                };
                 ue_state = known;
             } else if (const auto it = ues.find(*ran_ue_id); it != ues.end()) {
                 ue_state = it->second;

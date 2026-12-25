@@ -97,6 +97,10 @@ std::optional<ParsedPdr> parse_create_pdr(const std::vector<std::uint8_t>& value
     return out;
 }
 
+std::uint64_t quota_octets(std::uint64_t provisioned) {
+    return std::max<std::uint64_t>(provisioned, 1);
+}
+
 std::optional<UrrLimits> parse_urr_limits(const std::vector<std::uint8_t>& value) {
     const auto ies = pfcp_core::decode_ies(value);
     if (!ies.has_value()) {
@@ -124,7 +128,7 @@ std::optional<UrrLimits> parse_urr_limits(const std::vector<std::uint8_t>& value
         if (!v.has_value()) {
             return std::nullopt;
         }
-        out.volume_quota = *v;
+        out.volume_quota = quota_octets(*v);
     }
     // ADR-0806: the time part.
     if (const auto* ie = find(*ies, pfcp_core::IeType::MeasurementMethod); ie != nullptr) {
@@ -392,14 +396,6 @@ bool Classifier::has_qer(std::uint32_t teid, std::uint32_t qer_id) const {
     return s != sessions_.end() && s->second.qers.contains(qer_id);
 }
 
-void Classifier::kernel_uplink_dropped(std::uint32_t teid, std::uint64_t octets) {
-    std::lock_guard lock(mutex_);
-    const auto s = sessions_.find(teid);
-    if (s != sessions_.end()) {
-        s->second.kernel_uplink_octets += octets;
-    }
-}
-
 void Classifier::set_reporting_mode(usage::ReportingMode mode) {
     std::lock_guard lock(mutex_);
     mode_ = mode;
@@ -419,7 +415,7 @@ Crossing sdf_crossing(std::uint32_t urr_id, const usage::Crossing& c) {
 void Classifier::add_urr(std::uint32_t teid, const UrrLimits& limits) {
     std::lock_guard lock(mutex_);
     auto& urr = sessions_[teid].urrs[limits.urr_id];
-    urr = Urr{limits, usage::UrrReporting(limits.volume_threshold, limits.volume_quota)};
+    urr = Urr{limits, usage::UrrReporting(limits.volume_threshold, limits.volume_quota), {}};
     // ADR-0806.
     urr.reporting.set_time(usage::TimeLimits{limits.measure_duration.value_or(false),
                                              limits.time_threshold_s.value_or(0),
@@ -534,35 +530,40 @@ Classifier::classify(std::uint32_t teid, std::span<const std::uint8_t> packet, b
     return std::nullopt;
 }
 
-std::optional<Crossing> Classifier::count(std::uint32_t teid,
-                                          std::uint32_t urr_id,
-                                          bool uplink,
-                                          std::uint64_t octets,
-                                          bool kernel_counted) {
+Classifier::Admission
+Classifier::admit(std::uint32_t teid, std::uint32_t urr_id, bool uplink, std::uint64_t octets) {
     std::lock_guard lock(mutex_);
     const auto s = sessions_.find(teid);
     if (s == sessions_.end()) {
-        return std::nullopt;
+        return {};
     }
     const auto u = s->second.urrs.find(urr_id);
     if (u == s->second.urrs.end()) {
-        return std::nullopt;
+        return {};
     }
-    Urr& urr = u->second;
-    (uplink ? urr.uplink : urr.downlink) += octets;
-    if (uplink && kernel_counted) {
-        s->second.kernel_uplink_octets += octets;
-    }
-    const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
-    // ADR-0806: the packet keeps the URR's duration measurement running.
-    const std::uint64_t now = clock_();
-    urr.reporting.on_packet(now);
     // ADR-0803: the same reporting rules as the session URR (upf::usage::UrrReporting).
-    const auto crossing = urr.reporting.evaluate_at(v, mode_, now);
-    if (!crossing.has_value()) {
-        return std::nullopt;
+    Urr& urr = u->second;
+    const auto decided = urr.reporting.admit(urr.used, uplink, octets, mode_, clock_());
+    Admission out{decided.forward, std::nullopt};
+    if (decided.crossing.has_value()) {
+        out.crossing = sdf_crossing(urr_id, *decided.crossing);
     }
-    return sdf_crossing(urr_id, *crossing);
+    return out;
+}
+
+void Classifier::give_back(std::uint32_t teid,
+                           std::uint32_t urr_id,
+                           bool uplink,
+                           std::uint64_t octets) {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    if (s == sessions_.end()) {
+        return;
+    }
+    if (const auto u = s->second.urrs.find(urr_id); u != s->second.urrs.end()) {
+        u->second.used = usage::minus(
+            u->second.used, usage::Volumes{octets, uplink ? octets : 0, uplink ? 0 : octets});
+    }
 }
 
 std::vector<std::pair<std::uint32_t, Crossing>> Classifier::check_time() {
@@ -574,8 +575,7 @@ std::vector<std::pair<std::uint32_t, Crossing>> Classifier::check_time() {
             if (!urr.reporting.time_limits().measure) {
                 continue;
             }
-            const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
-            if (const auto c = urr.reporting.evaluate_at(v, mode_, now); c.has_value()) {
+            if (const auto c = urr.reporting.evaluate_at(urr.used, mode_, now); c.has_value()) {
                 out.emplace_back(teid, sdf_crossing(urr_id, *c));
             }
         }
@@ -619,12 +619,6 @@ void Classifier::set_clock(std::uint64_t (*clock)()) {
     clock_ = clock;
 }
 
-std::uint64_t Classifier::kernel_uplink_octets(std::uint32_t teid) const {
-    std::lock_guard lock(mutex_);
-    const auto s = sessions_.find(teid);
-    return s == sessions_.end() ? 0 : s->second.kernel_uplink_octets;
-}
-
 std::vector<std::pair<std::uint32_t, usage::Volumes>>
 Classifier::volumes(std::uint32_t teid) const {
     std::lock_guard lock(mutex_);
@@ -634,7 +628,7 @@ Classifier::volumes(std::uint32_t teid) const {
         return out;
     }
     for (const auto& [id, urr] : s->second.urrs) {
-        out.emplace_back(id, usage::Volumes{urr.uplink + urr.downlink, urr.uplink, urr.downlink});
+        out.emplace_back(id, urr.used);
     }
     return out;
 }
@@ -665,8 +659,7 @@ std::optional<usage::Volumes> Classifier::remove_urr(std::uint32_t teid, std::ui
         return std::nullopt;
     }
     auto& urr = it->second;
-    const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
-    const auto final_usage = urr.reporting.final_usage(v, mode_);
+    const auto final_usage = urr.reporting.final_usage(urr.used, mode_);
     s->second.urrs.erase(it);
     return final_usage;
 }
@@ -679,8 +672,7 @@ std::vector<std::pair<std::uint32_t, usage::Volumes>> Classifier::remove(std::ui
         return out;
     }
     for (const auto& [id, urr] : s->second.urrs) {
-        const usage::Volumes v{urr.uplink + urr.downlink, urr.uplink, urr.downlink};
-        out.emplace_back(id, urr.reporting.final_usage(v, mode_));
+        out.emplace_back(id, urr.reporting.final_usage(urr.used, mode_));
     }
     for (const auto& [id, qer] : s->second.qers) {
         flow_mbr_.remove(flow_key(teid, id));

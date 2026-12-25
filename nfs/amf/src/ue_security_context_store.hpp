@@ -74,6 +74,8 @@ struct UeSecurityContext {
     Nssai allowed_nssai;
     // ADR-0884: the NAS COUNTs above are those of this access's NAS connection.
     Access access = Access::ThreeGpp;
+    // ADR-0890: "SMS allowed" of the last REGISTRATION ACCEPT (TS 24.501 5.5.1.2.4 b).
+    bool sms_allowed = false;
     std::optional<AsKeys> as_keys; // ADR-0882: absent in a context stored before that
 };
 

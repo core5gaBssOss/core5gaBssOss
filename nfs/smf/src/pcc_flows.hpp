@@ -67,7 +67,7 @@ struct SdfFlow {
     std::optional<std::uint64_t> mbr_dl_bps;
     std::optional<std::int64_t> rating_group; // ChargingData.ratingGroup
     bool online = false;
-    std::uint16_t uplink_pdr_id = 0; // 0: no uplink SDF PDR (a flow added later, ADR-0750)
+    std::uint16_t uplink_pdr_id = 0; // 0: none (added later at a UPF without PDIU, ADR-0750)
     std::uint16_t downlink_pdr_id = 0;
     std::uint32_t qer_id = 0;
     std::uint32_t urr_id = 0;
@@ -136,7 +136,7 @@ bool granted(const SdfFlow& flow,
 // ADR-0806: the body of a Create URR (Table 7.5.2.4-1) for a grant of `octets` and/or `seconds`:
 // URR ID; Measurement Method VOLUM, plus DURAT with a time grant (8.2.40); Reporting Triggers
 // VOLTH/VOLQU for a volume grant and TIMTH/TIMQU for a time grant (8.2.19); Volume Threshold at
-// 90% and Volume Quota at the grant; Time Threshold at 90% and Time Quota at the grant, and the
+// quota_threshold_percent of the grant and Volume Quota at the grant, the same for time; and the
 // Inactivity Detection Time when not 0 (8.2.14, 8.2.51, 8.2.18). With a volume grant only it is
 // byte for byte the URR this SMF sent before ADR-0806.
 std::vector<std::uint8_t> urr_body(std::uint32_t urr_id,
@@ -158,8 +158,12 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               // ADR-0883: the uplink PDRs name kN3EndpointId.
                               bool traffic_endpoint = false);
 
-// ADR-0883: the uplink PDR of a flow that leaves at a classifier, for a session that is there
-// already and has the Traffic Endpoint kN3EndpointId.
+// The Create Traffic Endpoint IE's value for kN3EndpointId (Table 7.5.2.7-1): an F-TEID that the
+// UPF chooses, and the UE's address when the session has one.
+std::vector<std::uint8_t> n3_endpoint(const pfcp_core::UeAddresses& ue);
+
+// ADR-0883: the uplink PDR of a flow that comes later, for a session that is there already and has
+// the Traffic Endpoint kN3EndpointId.
 std::vector<std::uint8_t> uplink_pdr_at_endpoint(const SdfFlow& flow, bool with_urr);
 // For the Session Modification Request that installs the downlink FAR: per flow Create PDR
 // (downlink) to FAR kDownlinkFarId with the flow's QER and URR.
@@ -169,9 +173,9 @@ void append_downlink_ies(std::vector<std::uint8_t>& ies,
                          const std::map<std::int64_t, std::uint64_t>& granted_octets,
                          const TimeGrants& time_grants = {});
 
-// The volume threshold a URR gets for a grant (90%, the session URR's rule in main.cpp).
+// The volume threshold a URR gets for a grant (quota_threshold_percent, as the session URR).
 std::uint64_t volume_threshold(std::uint64_t granted_octets);
-// ADR-0806: the same 90% for a time grant, in whole seconds.
+// ADR-0806: the same for a time grant, in whole seconds.
 std::uint32_t time_threshold(std::uint32_t granted_seconds);
 
 // The SM context keeps the flows (and the granted volume per rating group) between establishment

@@ -1069,8 +1069,12 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
             // consumed fraction from a monetary total alone, and reconstructing the grant later
             // would mean re-rating against a catalog that may have changed since. ADR-0304: time
             // too, so a duration grant can be finalized proportionally.
-            ChargingDataStore::Grant grant{.amount = *result.rating.cost->value,
-                                           .currency = result.rating.cost->unit};
+            ChargingDataStore::Grant grant{
+                .amount = *result.rating.cost->value,
+                .currency = result.rating.cost->unit,
+                .rating_group = static_cast<std::int64_t>(usage.ratingGroup),
+                .pool_octets_per_second = result.rating.poolOctetsPerSecond,
+                .pool_octets_per_service_unit = result.rating.poolOctetsPerServiceUnit};
             if (const auto& units = result.rating.grant) {
                 grant.octets = static_cast<double>(units->totalVolume.value_or(0));
                 grant.service_units = static_cast<double>(units->serviceSpecificUnits.value_or(0));
@@ -1078,14 +1082,6 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
             }
             if (charging_data_store.add_grant(ref, reservation, grant)) {
                 report_spending(supi, grant.amount);
-            }
-            // ADR-0330: pin the operator's pooling rates to this session. Recorded at reservation
-            // rather than looked up again at Release, so a tariff edited mid-session cannot be
-            // applied retroactively to traffic already carried under the old rate.
-            if (result.rating.poolOctetsPerSecond > 0.0 ||
-                result.rating.poolOctetsPerServiceUnit > 0.0) {
-                charging_data_store.set_unit_pooling(
-                    ref, result.rating.poolOctetsPerSecond, result.rating.poolOctetsPerServiceUnit);
             }
         } else if (reserve_rejected_counter != nullptr) {
             reserve_rejected_counter->Add(1);

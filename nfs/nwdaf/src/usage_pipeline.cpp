@@ -88,7 +88,7 @@ void UsagePipeline::run(std::atomic<bool>& running,
         try {
             // One replica at a time.
             if (redis_->set(kRefreshLease, "1", kRefreshTime, sw::redis::UpdateType::NOT_EXIST)) {
-                refresh();
+                refresh(running);
                 redis_->pexpire(kRefreshLease,
                                 std::chrono::milliseconds(options_.refresh_seconds * 900));
             }
@@ -105,7 +105,7 @@ std::string UsagePipeline::refreshed_key() const {
     return "nwdaf:usage:refreshed:" + std::to_string(options_.window_seconds);
 }
 
-void UsagePipeline::refresh() {
+void UsagePipeline::refresh(const std::atomic<bool>& running) {
     const auto now = refresher_.now();
     const auto last = now ? refresher_.last_usage_window(options_.window_seconds) : now;
     if (!last) {
@@ -125,13 +125,15 @@ void UsagePipeline::refresh() {
         auto ok =
             refresher_.refresh_usage(from, options_.window_seconds, options_.cumulative, part);
         if (ok) {
-            ok = refresher_.refresh_days(from, options_.cumulative, part);
+            ok = refresher_.refresh_days(from, options_.cumulative, part, running);
+        }
+        if (!running) {
+            return; // the next start begins where the last complete refresh ended
         }
         redis_->expire(kRefreshLease, kRefreshTime);
         if (ok) {
             ++number;
-        } else if (parts_ < kMostParts && refresher_.now()) {
-            // Doris works and refuses: too much at once for its memory.
+        } else if (parts_ < kMostParts && refresher_.short_of_memory()) {
             parts_ *= 2;
             number = 0; // divided another way
             spdlog::info("nwdaf: the charging records are read in {} parts from now on", parts_);

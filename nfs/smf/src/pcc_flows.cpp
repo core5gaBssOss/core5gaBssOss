@@ -8,6 +8,7 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/sdf_filter.hpp"
 #include "pfcp_core/session_ies.hpp"
+#include "usage_reporting.hpp"
 
 namespace smf::pcc {
 
@@ -438,11 +439,11 @@ smf::nas5gsm::QosFlowDescription nas_qos_flow_description(const SdfFlow& flow) {
 }
 
 std::uint64_t volume_threshold(std::uint64_t granted_octets) {
-    return static_cast<std::uint64_t>(static_cast<double>(granted_octets) * 0.9);
+    return smf::usage::volume_threshold(granted_octets);
 }
 
 std::uint32_t time_threshold(std::uint32_t granted_seconds) {
-    return static_cast<std::uint32_t>(static_cast<double>(granted_seconds) * 0.9);
+    return smf::usage::time_threshold(granted_seconds);
 }
 
 std::vector<std::uint8_t> urr_body(std::uint32_t urr_id,
@@ -521,6 +522,19 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
                          time_grants.inactivity_detection_s));
         }
     }
+}
+
+std::vector<std::uint8_t> n3_endpoint(const pfcp_core::UeAddresses& ue) {
+    std::vector<std::uint8_t> out;
+    put(out, pfcp_core::IeType::TrafficEndpointId, {kN3EndpointId});
+    put(out, pfcp_core::IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(kChooseId));
+    if (!ue.empty()) {
+        put(out,
+            pfcp_core::IeType::UeIpAddress,
+            pfcp_core::encode_ue_ip_address(
+                {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = false}));
+    }
+    return out;
 }
 
 std::vector<std::uint8_t> uplink_pdr_at_endpoint(const SdfFlow& flow, bool with_urr) {

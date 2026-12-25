@@ -415,7 +415,8 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                     // the only case.
                     const auto reserved_total =
                         charging_data_store_.get_reserved_total(*current_ref);
-                    const auto granted_time = charging_data_store_.get_granted_time(*current_ref);
+                    const auto granted_time =
+                        charging_data_store_.get_grants(*current_ref).total.granted_time;
                     // Without a time grant nothing is proportioned: all that is held is charged.
                     const chf::SettlementInputs settlement{
                         .reserved = reserved_total,
@@ -441,7 +442,7 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                         rating_decision_store_.record(chf::settlement_decision(
                             *current_ref,
                             *current_supi,
-                            settlement,
+                            std::vector{settlement},
                             amount_to_debit,
                             charging_data_store_.get_reserved_currency(*current_ref)));
                     }

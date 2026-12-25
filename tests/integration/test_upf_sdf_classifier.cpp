@@ -160,27 +160,25 @@ TEST(UpfSdf, CountsPerUrrReportsThresholdThenQuotaOnce) {
     upf::sdf::Classifier c;
     voice_session(c);
     // 900 octets threshold, 1000 quota (voice_session).
-    EXPECT_FALSE(c.count(kTeid, 10, true, 500, /*kernel_counted=*/true).has_value());
-    const auto th = c.count(kTeid, 10, false, 400, false);
+    EXPECT_FALSE(c.admit(kTeid, 10, true, 500).crossing.has_value());
+    const auto th = c.admit(kTeid, 10, false, 400).crossing;
     ASSERT_TRUE(th.has_value());
     EXPECT_EQ(th->urr_id, 10u);
     EXPECT_FALSE(th->quota_exhausted);
     EXPECT_EQ(th->volumes, (upf::usage::Volumes{900, 500, 400}));
-    EXPECT_FALSE(c.count(kTeid, 10, true, 50, false).has_value()); // threshold already reported
-    const auto q = c.count(kTeid, 10, true, 50, true);
+    EXPECT_FALSE(c.admit(kTeid, 10, true, 50).crossing.has_value()); // threshold already reported
+    const auto q = c.admit(kTeid, 10, true, 50).crossing;
     ASSERT_TRUE(q.has_value());
     EXPECT_TRUE(q->quota_exhausted);
-    EXPECT_FALSE(c.count(kTeid, 10, true, 50, true).has_value());
-    // Only the uplink octets the XDP program also saw are owed back to the default URR.
-    EXPECT_EQ(c.kernel_uplink_octets(kTeid), 600u);
+    EXPECT_FALSE(c.admit(kTeid, 10, true, 50).forward) << "ADR-0891: beyond the quota";
     // A new grant re-arms both (Update URR, 7.5.4.4).
     EXPECT_TRUE(c.update_urr(kTeid, upf::sdf::UrrLimits{10, 2000, 3000}));
     EXPECT_FALSE(c.update_urr(kTeid, upf::sdf::UrrLimits{11, 1, 1}));
-    EXPECT_FALSE(c.count(kTeid, 99, true, 1, false).has_value()); // unknown URR
+    EXPECT_FALSE(c.admit(kTeid, 99, true, 1).crossing.has_value()); // unknown URR
     const auto final_volumes = c.remove(kTeid);
     ASSERT_EQ(final_volumes.size(), 1u);
     EXPECT_EQ(final_volumes[0].first, 10u);
-    EXPECT_EQ(final_volumes[0].second.total, 1050u); // 500 + 400 + 50 + 50 + 50
+    EXPECT_EQ(final_volumes[0].second.total, 1000u);
     EXPECT_FALSE(c.has_rules(kTeid));
 }
 
@@ -195,6 +193,13 @@ TEST(UpfSdf, UrrAndQerIesParse) {
     EXPECT_EQ(limits->urr_id, 10u);
     EXPECT_EQ(limits->volume_threshold, 900u);
     EXPECT_EQ(limits->volume_quota, 1000u);
+    // TS 29.244 5.2.2.3.1: a quota of zero stops the packets. ADR-0891: the meters have 0 for none.
+    std::vector<std::uint8_t> zero;
+    put(zero, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    put(zero, IeType::VolumeQuota, pfcp_core::encode_volume_total(0));
+    upf::sdf::Classifier c;
+    c.add_urr(kTeid, *upf::sdf::parse_urr_limits(zero));
+    EXPECT_FALSE(c.admit(kTeid, 10, true, 40).forward);
     std::vector<std::uint8_t> qer;
     put(qer, IeType::QerId, pfcp_core::encode_qer_id(10));
     put(qer, IeType::Qfi, pfcp_core::encode_qfi(1));
@@ -245,9 +250,6 @@ TEST(UpfSdf, AClosedSdfQerGateDropsThatFlowBothWays) {
     // Other traffic of the session is not the voice QER's: it still falls to the default PDR.
     EXPECT_FALSE(c.classify(kTeid, udp(kUe, 50000, kServer, 443, 100), true).has_value());
 
-    // Dropped uplink octets the kernel counted are given back to the session URR.
-    c.kernel_uplink_dropped(kTeid, 188);
-    EXPECT_EQ(c.kernel_uplink_octets(kTeid), 188u);
     EXPECT_EQ(c.volumes(kTeid)[0].second.total, 0u); // nothing counted on the voice URR
 
     // Update QER (7.5.4.5) with the SDF QER ID: uplink reopened, downlink kept closed.
@@ -275,20 +277,21 @@ TEST(UpfSdf, SinceLastReportTheSdfUrrReportsIntervalsAndTheDeletionTheRemainder)
     upf::sdf::Classifier c;
     c.set_reporting_mode(upf::usage::ReportingMode::SinceLastReport);
     voice_session(c); // 900 threshold, 1000 quota
-    const auto th = c.count(kTeid, 10, true, 950, false);
+    const auto th = c.admit(kTeid, 10, true, 950).crossing;
     ASSERT_TRUE(th.has_value());
     EXPECT_FALSE(th->quota_exhausted);
     EXPECT_EQ(th->volumes.total, 950u);
     // 50 of the quota is left.
-    const auto qu = c.count(kTeid, 10, false, 60, false);
+    const auto qu = c.admit(kTeid, 10, false, 50).crossing;
     ASSERT_TRUE(qu.has_value());
     EXPECT_TRUE(qu->quota_exhausted);
-    EXPECT_EQ(qu->volumes.total, 60u);
-    EXPECT_FALSE(c.count(kTeid, 10, true, 40, false).has_value());
+    EXPECT_EQ(qu->volumes.total, 50u);
+    ASSERT_TRUE(c.update_urr(kTeid, upf::sdf::UrrLimits{10, 900, 1000}));
+    EXPECT_FALSE(c.admit(kTeid, 10, true, 40).crossing.has_value());
     const auto final_volumes = c.remove(kTeid);
     ASSERT_EQ(final_volumes.size(), 1u);
     EXPECT_EQ(final_volumes[0].second.total, 40u); // since the last report
-    EXPECT_EQ(th->volumes.total + qu->volumes.total + final_volumes[0].second.total, 1050u);
+    EXPECT_EQ(th->volumes.total + qu->volumes.total + final_volumes[0].second.total, 1040u);
 }
 
 // ADR-0837: the call is over, its flow goes, the session stays.
@@ -297,8 +300,8 @@ TEST(UpfSdf, ARemovedFlowReportsItsUsageAndLeavesTheRestAlone) {
     voice_session(c);
     const auto media = udp(kServer, 5004, kUe, 40000, 72); // 100 octets
     ASSERT_TRUE(c.classify(kTeid, media, false).has_value());
-    c.count(kTeid, 10, false, 100, false);
-    c.count(kTeid, 10, true, 60, true); // the XDP program counted these as well
+    c.admit(kTeid, 10, false, 100);
+    c.admit(kTeid, 10, true, 60);
     auto second = *upf::sdf::rule_from(*upf::sdf::parse_create_pdr(voice_pdr(21, false)));
     second.precedence = 11;
     second.urr_id = 11;
@@ -320,7 +323,6 @@ TEST(UpfSdf, ARemovedFlowReportsItsUsageAndLeavesTheRestAlone) {
     EXPECT_EQ(usage->uplink, 60U);
     EXPECT_EQ(usage->downlink, 100U);
     EXPECT_FALSE(c.remove_urr(kTeid, 10).has_value());
-    EXPECT_EQ(c.kernel_uplink_octets(kTeid), 60U) << "still not the session URR's";
 
     const auto match = c.classify(kTeid, media, false);
     ASSERT_TRUE(match.has_value()) << "the second flow stays";
@@ -337,7 +339,7 @@ TEST(UpfSdf, ARemovedFlowReportsItsUsageAndLeavesTheRestAlone) {
 TEST(UpfSdf, TheRemoveIesOfAModificationTakeOneFlowAway) {
     upf::sdf::Classifier c;
     voice_session(c);
-    c.count(kTeid, 10, false, 250, false);
+    c.admit(kTeid, 10, false, 250);
     const auto remove = [](std::vector<std::uint8_t>& out,
                            IeType type,
                            IeType id_type,
@@ -386,11 +388,11 @@ TEST(UpfSdf, APacketUnderWayIsInTheFinalReportOfItsFlow) {
         removed = std::async(std::launch::async,
                              [&] { return upf::sdf::remove_flow_rules(ies, kTeid, c); });
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        c.count(kTeid, 10, false, 1028, false);
+        c.admit(kTeid, 10, false, 528);
     }
     const auto result = removed.get();
     ASSERT_EQ(result.usage.size(), 1U);
-    EXPECT_EQ(result.usage.front().second.downlink, 1028U);
+    EXPECT_EQ(result.usage.front().second.downlink, 528U);
 }
 
 TEST(UpfSdf, APathThatHangsDoesNotStopN4) {
@@ -451,7 +453,7 @@ TEST(UpfSdf, VoiceMediaDrawsDownATimeQuota) {
     std::optional<upf::sdf::Crossing> threshold;
     for (std::uint64_t t = 0; t <= 54000; t += 1000) {
         g_sdf_now_ms = t;
-        if (auto x = c.count(kTeid, 11, true, 160, false); x.has_value()) {
+        if (auto x = c.admit(kTeid, 11, true, 160).crossing; x.has_value()) {
             threshold = x;
         }
     }
@@ -460,7 +462,7 @@ TEST(UpfSdf, VoiceMediaDrawsDownATimeQuota) {
     EXPECT_EQ(threshold->duration_s, std::optional<std::uint32_t>(54));
     for (std::uint64_t t = 55000; t <= 59000; t += 1000) {
         g_sdf_now_ms = t;
-        EXPECT_FALSE(c.count(kTeid, 11, true, 160, false).has_value());
+        EXPECT_FALSE(c.admit(kTeid, 11, true, 160).crossing.has_value());
     }
     // No packet after 59 s; the 2 s Inactivity Detection Time carries the meter to 61 s.
     g_sdf_now_ms = 60500;
@@ -499,7 +501,7 @@ TEST(UpfSdf, ARemovedVoiceFlowReportsItsSeconds) {
     c.add_urr(kTeid, time_urr);
     for (std::uint64_t t = 0; t <= 95000; t += 1000) {
         g_sdf_now_ms = t;
-        c.count(kTeid, 11, true, 160, false);
+        c.admit(kTeid, 11, true, 160);
     }
     const auto remove = [](std::vector<std::uint8_t>& out,
                            IeType type,

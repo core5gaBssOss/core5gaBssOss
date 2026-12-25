@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "nf_config/redis_router.hpp"
+#include "rating_evidence.hpp"
 
 // TS29594_Nchf_SpendingLimitControl's own real types (SpendingLimitContext/Status/
 // PolicyCounterInfo/etc.) now live in TS26510_CommonData_grp.hpp -- adding
@@ -91,6 +92,10 @@ public:
         double amount = 0.0;
         std::optional<std::string> currency;
         double octets = 0.0, service_units = 0.0, seconds = 0.0;
+        std::int64_t rating_group = 0;
+        // ADR-0330: the operator's unit-pooling rates, 0 = not pooled. Kept with the grant so that
+        // Release converts usage at the rate the product was SOLD at.
+        double pool_octets_per_second = 0.0, pool_octets_per_service_unit = 0.0;
     };
     // False: it was added before.
     bool add_grant(const std::string& ref, const std::string& reservation_key, const Grant& grant);
@@ -104,34 +109,15 @@ public:
     // ADR-0849: the currency of the reservations, for the final CDR of the session.
     std::optional<std::string> get_reserved_currency(const std::string& ref);
 
-    // ADR-0297: the units GRANTED alongside the money reserved for them, accumulated by the same
-    // real atomic HINCRBYFLOAT. Release needs both to charge proportionally: money alone cannot
-    // say what fraction of a grant was consumed.
-    //
-    // Two dimensions, tracked separately and never summed, because they are not commensurable --
-    // this project's rating engine grants EITHER `totalVolume` (octets, from a GB/MB price) OR
-    // `serviceSpecificUnits`, never both for one rating group, and adding octets to service units
-    // would produce a ratio that means nothing. A session that somehow mixed them proportions each
-    // dimension against its own grant.
-    // ADR-0304: the third dimension. Duration grants (GrantedUnit.time) are what make CAP's
-    // ApplyChargingReport -- which reports elapsed TIME -- proportionable at all.
-    double get_granted_time(const std::string& ref);
+    // ADR-0297, ADR-0304, ADR-0890: the money held and the units GRANTED for it, of the session and
+    // of each rating group. Octets, service units and seconds are never summed: they are not
+    // commensurable, and one grant has one of them.
+    SessionGrants get_grants(const std::string& ref);
 
-    // ADR-0330: the operator's unit-pooling rates for this session, recorded at Create so Release
-    // converts usage at the rate the product was SOLD at. Re-reading the catalog at Release would
-    // apply a tariff change retroactively to traffic already carried.
-    void set_unit_pooling(const std::string& ref,
-                          double octets_per_second,
-                          double octets_per_service_unit);
-    // Returns {octets_per_second, octets_per_service_unit}; zero for either means "not pooled in
-    // that dimension", matching UnitPooling's own absent-factor convention.
-    std::pair<double, double> get_unit_pooling(const std::string& ref);
     // ADR-0850: records whether this session is postpaid, unless that is recorded already, and
     // returns what is recorded.
     bool pin_postpaid(const std::string& ref, bool postpaid);
     bool is_postpaid(const std::string& ref);
-    double get_granted_volume(const std::string& ref);
-    double get_granted_service_units(const std::string& ref);
 
 private:
     nf_config::RedisRouter redis_;

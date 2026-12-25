@@ -247,7 +247,8 @@ tl::expected<Plan, std::string> plan_modification(const std::vector<smf::pcc::Sd
                                                   std::vector<smf::pcc::SdfFlow> candidates,
                                                   std::uint8_t default_qfi,
                                                   std::uint8_t pdu_session_id,
-                                                  const std::vector<smf::pcc::SdfFlow>& new_rates) {
+                                                  const std::vector<smf::pcc::SdfFlow>& new_rates,
+                                                  bool anchor_endpoint) {
     Plan plan;
     std::set<std::string> installed;
     std::set<std::uint8_t> used_qfi{default_qfi};
@@ -288,10 +289,11 @@ tl::expected<Plan, std::string> plan_modification(const std::vector<smf::pcc::Sd
         used_qfi.insert(qfi);
         used_index.insert(index);
         flow.qos.qfi = qfi;
-        // ADR-0750: at the anchor UPF a flow added later has a downlink PDR only. At a classifier
-        // it needs both (ADR-0883).
-        flow.uplink_pdr_id =
-            flow.local ? static_cast<std::uint16_t>(smf::pcc::kFirstUplinkPdrId + index) : 0;
+        // Without a Traffic Endpoint at the anchor UPF a flow added later has a downlink PDR only
+        // (ADR-0750). At a classifier there always is one (ADR-0883).
+        flow.uplink_pdr_id = flow.local || anchor_endpoint
+                                 ? static_cast<std::uint16_t>(smf::pcc::kFirstUplinkPdrId + index)
+                                 : 0;
         flow.downlink_pdr_id = static_cast<std::uint16_t>(smf::pcc::kFirstDownlinkPdrId + index);
         flow.qer_id = static_cast<std::uint32_t>(smf::pcc::kFirstQerId + index);
         flow.urr_id = static_cast<std::uint32_t>(smf::pcc::kFirstUrrId + index);
@@ -377,42 +379,32 @@ n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
     std::vector<std::uint8_t> ies;
     for (const auto& flow : flows) {
         const bool with_urr = smf::pcc::granted(flow, granted_octets, time_grants);
-        if (flow.local) { // ADR-0883
+        if (flow.uplink_pdr_id != 0) { // ADR-0883, ADR-0890
             put(ies,
                 pfcp_core::IeType::CreatePdr,
                 smf::pcc::uplink_pdr_at_endpoint(flow, with_urr));
         }
-        // ADR-0750: downlink only -- see the declaration.
-        for (const bool uplink : {false}) {
+        {
             std::vector<std::uint8_t> pdi;
             put(pdi,
                 pfcp_core::IeType::SourceInterface,
-                pfcp_core::encode_source_interface(uplink ? pfcp_core::InterfaceValue::Access
-                                                          : pfcp_core::InterfaceValue::Core));
+                pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Core));
             if (!ue.empty()) {
                 put(pdi,
                     pfcp_core::IeType::UeIpAddress,
                     pfcp_core::encode_ue_ip_address(
-                        {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = !uplink}));
+                        {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = true}));
             }
             for (const auto& description : flow.flow_descriptions) {
                 pfcp_core::SdfFilter filter;
                 filter.flow_description = description;
                 put(pdi, pfcp_core::IeType::SdfFilter, pfcp_core::encode_sdf_filter(filter));
             }
-            if (uplink) {
-                put(pdi, pfcp_core::IeType::Qfi, pfcp_core::encode_qfi(flow.qos.qfi));
-            }
             std::vector<std::uint8_t> pdr;
-            put(pdr,
-                pfcp_core::IeType::PdrId,
-                pfcp_core::encode_pdr_id(uplink ? flow.uplink_pdr_id : flow.downlink_pdr_id));
+            put(pdr, pfcp_core::IeType::PdrId, pfcp_core::encode_pdr_id(flow.downlink_pdr_id));
             put(pdr, pfcp_core::IeType::Precedence, pfcp_core::encode_precedence(flow.precedence));
             put(pdr, pfcp_core::IeType::Pdi, pdi);
-            put(pdr,
-                pfcp_core::IeType::FarId,
-                pfcp_core::encode_far_id(uplink ? smf::pcc::kUplinkFarId
-                                                : smf::pcc::kDownlinkFarId));
+            put(pdr, pfcp_core::IeType::FarId, pfcp_core::encode_far_id(smf::pcc::kDownlinkFarId));
             if (with_urr) {
                 put(pdr, pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(flow.urr_id));
             }

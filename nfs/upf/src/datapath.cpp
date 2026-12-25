@@ -210,24 +210,6 @@ bool run_ip_command_in(int netns_fd, const std::string& args) {
 
 using upf::detail::TpduRecord;
 
-// Mirrors nfs/upf/bpf/gtpu_decap.bpf.c's struct urr_state exactly -- same field order/packing
-// requirement as TpduRecord above, since this is written directly into the BPF map's memory via
-// bpf_map_update_elem.
-struct UrrState {
-    std::uint64_t volume_threshold;
-    std::uint64_t volume_quota;
-    std::uint64_t total_octets;
-    std::uint8_t threshold_reported;
-    std::uint8_t quota_reported;
-} __attribute__((packed));
-
-// Mirrors nfs/upf/bpf/gtpu_decap.bpf.c's struct usage_report_event exactly.
-struct UsageReportEventRecord {
-    std::uint32_t teid;
-    std::uint64_t total_octets;
-    std::uint8_t quota_exhausted;
-} __attribute__((packed));
-
 // ADR-0071: mirrors nfs/upf/bpf/gtpu_decap.bpf.c's struct qer_state exactly.
 struct QerState {
     std::uint8_t ul_gate_closed;
@@ -304,7 +286,6 @@ struct Datapath::Impl {
     int tun_fd = -1;
     int n3_peer_netns_fd = -1; // the network namespace of kN3PeerIface
     int teid_map_fd = -1;
-    int urr_map_fd = -1;
     int qer_map_fd = -1; // ADR-0071
     int n3_ifindex = 0;
     std::thread poll_thread;
@@ -408,6 +389,9 @@ struct Datapath::Impl {
             if (over_bit_rate(msg.teid, RateLimiter::Direction::Uplink, sdf_match, tpdu.size())) {
                 continue; // over the flow's MBR or the UL Session-AMBR; dropped, not counted
             }
+            if (!admit(msg.teid, sdf_match, /*uplink=*/true, tpdu.size())) {
+                continue;
+            }
             const auto anchor = anchor_for(msg.teid, sdf_match);
             const ssize_t written = anchor.has_value()
                                         ? send_to_anchor(*anchor, msg.qfi.value_or(0), tpdu)
@@ -423,19 +407,11 @@ struct Datapath::Impl {
                              tpdu.size(),
                              kTunIface,
                              std::strerror(errno));
+                give_back(msg.teid, sdf_match, /*uplink=*/true, tpdu.size());
                 continue;
             }
             if (!anchor.has_value()) {
                 measurements.n6_sent(tpdu.size()); // TS 28.552 5.4.2.2, N6 outgoing
-            }
-            // ADR-0646/0647: a T-PDU forwarded to N6 counts toward the session's URR -- or, when
-            // it matches an SDF PDR with a URR (ADR-0745), toward that URR instead.
-            if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
-                report_sdf(
-                    msg.teid,
-                    sdf.count(msg.teid, *sdf_match->urr_id, true, tpdu.size(), /*kernel=*/false));
-            } else if (usage_meter.add_uplink(msg.teid, tpdu.size())) {
-                report_if_crossed(msg.teid);
             }
         }
     }
@@ -660,46 +636,48 @@ struct Datapath::Impl {
                 fwd.session_teid, RateLimiter::Direction::Downlink, sdf_match, packet.size())) {
             return; // over the flow's MBR or the DL Session-AMBR; dropped, not counted
         }
+        if (!fwd.from_smf && !admit(fwd.session_teid, sdf_match, /*uplink=*/false, packet.size())) {
+            return;
+        }
         if (sdf_match.has_value() && sdf_match->qfi.has_value() && *sdf_match->qfi != fwd.qfi) {
             fwd.gtpu = downlink::encapsulate(fwd.gnb_teid, *sdf_match->qfi, packet);
         }
         if (!send_gtpu(fwd.gnb_ipv4, fwd.gtpu)) {
             spdlog::warn("upf-datapath: downlink sendto failed: {}", std::strerror(errno));
+            if (!fwd.from_smf) {
+                give_back(fwd.session_teid, sdf_match, /*uplink=*/false, packet.size());
+            }
             return;
         }
         measurements.n3_sent(fwd.gtpu.size()); // TS 28.552 5.4.1.2/5.4.1.4
-        if (fwd.from_smf) {
-            return;
-        }
-        // ADR-0646: the forwarded T-PDU counts toward the session's URR, as the XDP program
-        // counts an uplink T-PDU (the IP packet, without the GTP-U encapsulation).
+    }
+
+    // ADR-0891: whether the T-PDU (the IP packet, without the GTP-U encapsulation) may be
+    // forwarded. It is counted then: toward the URR of the SDF PDR that it matches (ADR-0745), else
+    // toward the session's. A packet past the quota is dropped (TS 29.244 5.2.2.2.1), and the first
+    // one makes a usage report.
+    bool admit(std::uint32_t teid,
+               const std::optional<sdf::Match>& sdf_match,
+               bool uplink,
+               std::uint64_t octets) {
         if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
-            report_sdf(fwd.session_teid,
-                       sdf.count(fwd.session_teid,
-                                 *sdf_match->urr_id,
-                                 /*uplink=*/false,
-                                 packet.size(),
-                                 /*kernel=*/false));
-        } else if (usage_meter.add_downlink(fwd.session_teid, packet.size())) {
-            report_if_crossed(fwd.session_teid);
+            const auto decided = sdf.admit(teid, *sdf_match->urr_id, uplink, octets);
+            report_sdf(teid, decided.crossing);
+            return decided.forward;
         }
+        const auto decided = usage_meter.admit(teid, uplink, octets);
+        report(teid, decided.crossing);
+        return decided.forward;
     }
-
-    // ADR-0646: reads the session's uplink count from urr_map and reports a threshold or quota
-    // crossing of uplink + downlink, once (the meter latches it).
-    void report_if_crossed(std::uint32_t teid) {
-        UrrState state{};
-        if (bpf_map_lookup_elem(urr_map_fd, &teid, &state) != 0) {
-            return; // no URR: not measured
+    void give_back(std::uint32_t teid,
+                   const std::optional<sdf::Match>& sdf_match,
+                   bool uplink,
+                   std::uint64_t octets) {
+        if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
+            sdf.give_back(teid, *sdf_match->urr_id, uplink, octets);
+        } else {
+            usage_meter.give_back(teid, uplink, octets);
         }
-        report(teid, usage_meter.check(teid, session_kernel_uplink(teid, state.total_octets)));
-    }
-
-    // ADR-0745: the XDP program counts every uplink T-PDU of the TEID; the octets an SDF PDR's
-    // URR took are not the session URR's.
-    std::uint64_t session_kernel_uplink(std::uint32_t teid, std::uint64_t kernel_total) const {
-        const auto sdf_octets = sdf.kernel_uplink_octets(teid);
-        return kernel_total > sdf_octets ? kernel_total - sdf_octets : 0;
     }
 
     void report(std::uint32_t teid, const std::optional<usage::Crossing>& crossing) {
@@ -720,7 +698,7 @@ struct Datapath::Impl {
         }
         last_time_tick_ms = now;
         for (const auto teid : usage_meter.duration_teids()) {
-            report_if_crossed(teid);
+            report(teid, usage_meter.check(teid));
         }
         for (const auto& [teid, crossing] : sdf.check_time()) {
             report_sdf(teid, crossing);
@@ -750,8 +728,7 @@ struct Datapath::Impl {
             impl->measurements.n3_received(8U + rec.length);
         }
         // ADR-0745: classified before it is forwarded -- a closed SDF QER uplink gate (TS 29.244
-        // 8.2.7) drops the T-PDU uncounted; the kernel's per-TEID count of it is given back to the
-        // session URR as well (session_kernel_uplink()).
+        // 8.2.7) drops the T-PDU uncounted.
         std::optional<sdf::Match> sdf_match;
         if (rec.length <= sizeof(rec.data)) {
             sdf_match = impl->sdf.classify(
@@ -760,7 +737,6 @@ struct Datapath::Impl {
         // ADR-0879: the kernel checked the session's bit rate, the flow's is checked here.
         if ((sdf_match.has_value() && sdf_match->gate_closed) ||
             impl->over_flow_mbr(rec.teid, RateLimiter::Direction::Uplink, sdf_match, rec.length)) {
-            impl->sdf.kernel_uplink_dropped(rec.teid, rec.length);
             return 0;
         }
         if (rec.length <= sizeof(rec.data)) { // ADR-0881, as in run_uplink
@@ -770,9 +746,11 @@ struct Datapath::Impl {
                 static_cast<void>(impl->send_to_anchor(*smf, /*qfi=*/0, tpdu));
             }
             if (smf.has_value() || !impl->sdf.from_ue(rec.teid, tpdu)) {
-                impl->sdf.kernel_uplink_dropped(rec.teid, rec.length);
                 return 0;
             }
+        }
+        if (!impl->admit(rec.teid, sdf_match, /*uplink=*/true, rec.length)) {
+            return 0;
         }
         if (const auto anchor = impl->anchor_for(rec.teid, sdf_match);
             anchor.has_value() && rec.length <= sizeof(rec.data)) { // ADR-0878
@@ -784,49 +762,6 @@ struct Datapath::Impl {
         } else if (detail::process_tpdu_record(rec, data_sz, impl->tun_fd, impl->on_packet)) {
             impl->measurements.n6_sent(rec.length);
         }
-        // ADR-0745: the kernel counted these octets for the TEID; when an SDF PDR's URR takes
-        // them, session_kernel_uplink() gives them back to the session URR.
-        if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
-            impl->report_sdf(
-                rec.teid,
-                impl->sdf.count(rec.teid, *sdf_match->urr_id, true, rec.length, /*kernel=*/true));
-        }
-        // ADR-0646: the kernel only sees the uplink, so once the session has downlink octets an
-        // uplink packet can make uplink + downlink cross a threshold the uplink alone has not.
-        // ADR-0803: since-last-report re-applies the threshold after each report, while the
-        // kernel's latch fires once until the CP re-arms it, so every uplink T-PDU is checked.
-        // ADR-0806: an uplink T-PDU of the session URR keeps its duration measurement running
-        // (the kernel counted its octets, so the meter sees only its time); a URR that measures
-        // duration is checked on every one.
-        const bool measures_time = !(sdf_match.has_value() && sdf_match->urr_id.has_value()) &&
-                                   impl->usage_meter.touch(rec.teid);
-        const auto counted = impl->usage_meter.counts(rec.teid);
-        if (counted.has_value() &&
-            (counted->downlink > 0 || counted->uplink > 0 || measures_time ||
-             impl->usage_meter.mode() == usage::ReportingMode::SinceLastReport)) {
-            impl->report_if_crossed(rec.teid);
-        }
-        return 0;
-    }
-
-    // A static member function (not a free function like handle_tpdu_sample above) specifically
-    // because it needs to name the complete Impl type to reach on_usage_report -- Impl is a
-    // private nested type of Datapath, so only Datapath's own members (this one included) can
-    // refer to it by name at all.
-    static int handle_usage_report_sample(void* ctx, void* data, std::size_t data_sz) {
-        auto* impl = static_cast<Impl*>(ctx);
-        if (data_sz < sizeof(UsageReportEventRecord)) {
-            spdlog::warn("upf-datapath: usage report ring buffer sample too small ({} bytes), "
-                         "ignoring",
-                         data_sz);
-            return 0;
-        }
-        // ADR-0646: the kernel's event is for the uplink alone crossing; the meter adds the
-        // downlink and drops the event when a userspace check already reported the crossing.
-        const auto* rec = static_cast<const UsageReportEventRecord*>(data);
-        impl->report(rec->teid,
-                     impl->usage_meter.check(
-                         rec->teid, impl->session_kernel_uplink(rec->teid, rec->total_octets)));
         return 0;
     }
 
@@ -977,17 +912,12 @@ std::optional<Datapath> Datapath::create(UsageReportHandler on_usage_report,
 
     bpf_map* teid_map = bpf_object__find_map_by_name(dp.impl_->obj, "teid_map");
     bpf_map* ringbuf_map = bpf_object__find_map_by_name(dp.impl_->obj, "tpdu_ringbuf");
-    bpf_map* urr_map = bpf_object__find_map_by_name(dp.impl_->obj, "urr_map");
     bpf_map* qer_map = bpf_object__find_map_by_name(dp.impl_->obj, "qer_map"); // ADR-0071
-    bpf_map* usage_ringbuf_map =
-        bpf_object__find_map_by_name(dp.impl_->obj, "usage_report_ringbuf");
-    if (teid_map == nullptr || ringbuf_map == nullptr || urr_map == nullptr || qer_map == nullptr ||
-        usage_ringbuf_map == nullptr) {
+    if (teid_map == nullptr || ringbuf_map == nullptr || qer_map == nullptr) {
         spdlog::error("upf-datapath: expected BPF maps not found in {}", GTPU_BPF_OBJ_PATH);
         return std::nullopt;
     }
     dp.impl_->teid_map_fd = bpf_map__fd(teid_map);
-    dp.impl_->urr_map_fd = bpf_map__fd(urr_map);
     dp.impl_->qer_map_fd = bpf_map__fd(qer_map);
 
     dp.impl_->rb = ring_buffer__new(
@@ -996,16 +926,6 @@ std::optional<Datapath> Datapath::create(UsageReportHandler on_usage_report,
         spdlog::error("upf-datapath: ring_buffer__new failed");
         return std::nullopt;
     }
-    // Second BPF map added to the *same* ring_buffer manager/poll loop (not a second thread) --
-    // libbpf's ring_buffer__poll() services every map added via ring_buffer__add() together.
-    if (ring_buffer__add(dp.impl_->rb,
-                         bpf_map__fd(usage_ringbuf_map),
-                         Impl::handle_usage_report_sample,
-                         dp.impl_.get()) != 0) {
-        spdlog::error("upf-datapath: ring_buffer__add(usage_report_ringbuf) failed");
-        return std::nullopt;
-    }
-
     Impl* impl_ptr = dp.impl_.get();
     dp.impl_->poll_thread = std::thread([impl_ptr]() {
         while (!impl_ptr->stop_polling) {
@@ -1052,44 +972,20 @@ bool Datapath::register_teid(std::uint32_t teid) {
     return true;
 }
 
-bool Datapath::register_urr(std::uint32_t teid,
+void Datapath::register_urr(std::uint32_t teid,
                             std::uint64_t volume_threshold_octets,
                             std::uint64_t volume_quota_octets) {
-    UrrState state{};
-    state.volume_threshold = volume_threshold_octets;
-    state.volume_quota = volume_quota_octets;
-    state.total_octets = 0;
-    state.threshold_reported = 0;
-    state.quota_reported = 0;
-    if (bpf_map_update_elem(impl_->urr_map_fd, &teid, &state, BPF_ANY) != 0) {
-        spdlog::warn("upf-datapath: failed to register URR for TEID {:#x} with the XDP program",
-                     teid);
-        return false;
-    }
-    impl_->usage_meter.provision(teid, volume_threshold_octets, volume_quota_octets); // ADR-0646
-    return true;
+    impl_->usage_meter.provision(teid, volume_threshold_octets, volume_quota_octets);
 }
 
 bool Datapath::update_urr_thresholds(std::uint32_t teid,
                                      std::uint64_t new_volume_threshold_octets,
                                      std::uint64_t new_volume_quota_octets) {
-    UrrState state{};
-    if (bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &state) != 0) {
+    if (!impl_->usage_meter.update(teid, new_volume_threshold_octets, new_volume_quota_octets)) {
         spdlog::warn("upf-datapath: no URR registered for TEID {:#x}, cannot update thresholds",
                      teid);
         return false;
     }
-    state.volume_threshold = new_volume_threshold_octets;
-    state.volume_quota = new_volume_quota_octets;
-    // total_octets deliberately left as read -- see this method's own header comment. Both latches
-    // reset so the newly-provisioned (necessarily higher) values can be crossed and reported again.
-    state.threshold_reported = 0;
-    state.quota_reported = 0;
-    if (bpf_map_update_elem(impl_->urr_map_fd, &teid, &state, BPF_EXIST) != 0) {
-        spdlog::warn("upf-datapath: failed to update URR thresholds for TEID {:#x}", teid);
-        return false;
-    }
-    impl_->usage_meter.update(teid, new_volume_threshold_octets, new_volume_quota_octets);
     return true;
 }
 
@@ -1159,10 +1055,8 @@ bool Datapath::remove_qer(std::uint32_t teid) {
 }
 
 std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
-    std::optional<usage::Volumes> volumes;
-    UrrState urr_state{};
-    // ADR-0646: the uplink from the kernel, the downlink from the meter. The downlink entry goes
-    // first, so a T-PDU the downlink thread forwards after this point is not counted.
+    // The downlink entry goes first, so a T-PDU the downlink thread forwards after this point is
+    // not counted.
     impl_->downlink_rules.remove(teid);
     impl_->uplink_sessions.remove(teid);            // ADR-0647
     impl_->n9_sessions.remove(teid);                // ADR-0878
@@ -1172,28 +1066,14 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     static_cast<void>(impl_->sdf.packets().wait()); // ADR-0883
     // ADR-0803: the meter reports the session URR's final usage in the configured mode -- the
     // whole session's usage, or the usage since the last Usage Report (TS 29.244 5.2.2.3.1).
-    if (bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) == 0) {
-        volumes = impl_->usage_meter.remove_final(
-            teid, impl_->session_kernel_uplink(teid, urr_state.total_octets));
-    } else {
-        impl_->usage_meter.remove(teid);
-    }
-    bpf_map_delete_elem(impl_->urr_map_fd, &teid);
+    const auto volumes = impl_->usage_meter.remove_final(teid);
     bpf_map_delete_elem(impl_->qer_map_fd, &teid);
     bpf_map_delete_elem(impl_->teid_map_fd, &teid);
     return volumes;
 }
 
 std::optional<usage::Volumes> Datapath::session_volumes(std::uint32_t teid) const {
-    // ADR-0661: the same sum remove_teid reports, read without removing anything.
-    const auto counted = impl_->usage_meter.counts(teid);
-    UrrState urr_state{};
-    if (!counted.has_value() || bpf_map_lookup_elem(impl_->urr_map_fd, &teid, &urr_state) != 0) {
-        return std::nullopt;
-    }
-    const std::uint64_t uplink =
-        impl_->session_kernel_uplink(teid, urr_state.total_octets) + counted->uplink;
-    return usage::Volumes{uplink + counted->downlink, uplink, counted->downlink};
+    return impl_->usage_meter.volumes(teid); // ADR-0661
 }
 
 void Datapath::set_reporting_mode(usage::ReportingMode mode) {

@@ -49,6 +49,7 @@
 #include "location_path.hpp"
 #include "loopback_lemf.hpp"
 #include "ngap_test_gnb.hpp"
+#include "no_charging.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 #include "ue_nas_driver.hpp"

@@ -3,6 +3,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <iterator>
 
 namespace smf {
 
@@ -296,6 +297,43 @@ void ChargingSessions::charged(const std::string& ref, const UsageFigure& report
     }
 }
 
+void ChargingSessions::try_again(const std::string& ref,
+                                 const UsageFigure& report,
+                                 bool may_have_arrived) {
+    const std::lock_guard lock(mutex_);
+    const auto it = sessions_.find(ref);
+    if (it == sessions_.end()) {
+        return;
+    }
+    auto& s = it->second;
+    const auto r = find_report(s.reports, report);
+    if (r == s.reports.end() || !r->update.has_value()) {
+        return;
+    }
+    if (may_have_arrived || s.next_invocation != r->update->invocation + 1) {
+        r->update->repeated = true;
+    } else { // the number is free again (ADR-0889), and so is what the request carried
+        s.next_invocation = r->update->invocation;
+        s.carried_octets += r->update->octets - report.total_volume_octets;
+        s.carried_seconds += r->update->seconds.value_or(0) - report.duration_s.value_or(0);
+        r->update.reset();
+    }
+    save(ref, s);
+}
+
+bool ChargingSessions::has_later(const std::string& ref, const UsageFigure& report) {
+    const std::lock_guard lock(mutex_);
+    const auto it = sessions_.find(ref);
+    if (it == sessions_.end()) {
+        return false;
+    }
+    const auto& reports = it->second.reports;
+    const auto r = find_report(reports, report);
+    return r != reports.end() && std::any_of(std::next(r), reports.end(), [&](const auto& later) {
+               return later.figure.urr_id == report.urr_id;
+           });
+}
+
 void ChargingSessions::not_charged(const std::string& ref, const UsageFigure& report, bool carry) {
     const std::lock_guard lock(mutex_);
     const auto it = sessions_.find(ref);
@@ -346,6 +384,17 @@ std::vector<ChargingSessions::Unfinished> ChargingSessions::unfinished() {
     std::vector<Unfinished> out;
     for (const auto& [ref, s] : sessions_) {
         for (const auto& r : s.reports) {
+            out.push_back({ref, r.cp_seid, r.figure});
+        }
+    }
+    return out;
+}
+
+std::vector<ChargingSessions::Unfinished> ChargingSessions::unfinished(const std::string& ref) {
+    const std::lock_guard lock(mutex_);
+    std::vector<Unfinished> out;
+    if (const auto it = sessions_.find(ref); it != sessions_.end()) {
+        for (const auto& r : it->second.reports) {
             out.push_back({ref, r.cp_seid, r.figure});
         }
     }

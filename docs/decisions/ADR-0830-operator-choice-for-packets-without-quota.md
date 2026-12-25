@@ -49,3 +49,6 @@ session is blocked, asks by itself and passes again after a grant; a session ref
 blocked; a service authorized without units is not blocked. The two blocking tests fail when the
 setting is ignored. `ChfNoBalance` (real NRF and CHF, scripted BSS): only an empty account gives
 `QUOTA_LIMIT_REACHED`. The other no-grant tests pass. Not run with real traffic through a real UPF.
+
+**Update 2026-12-25 (ADR-0891).** `no_quota_action` is gone: packets without quota are always dropped. The UPF stops by itself
+when a quota is used up, and a CHF that does not answer gives no quota either.

@@ -3,7 +3,8 @@
 # github.com/core5gaBssOss/UERANSIM: upstream github.com/aligungr/UERANSIM tag v3.4.0 plus the
 # network-requested PDU session modification patch (gNB PDU Session Resource Modify, UE PDU Session
 # Modification Command; ADR-0747, amending ADR-0016), IPv6 sessions (ADR-0881), handover
-# (ADR-0882) and a new uplink tunnel for a running session (ADR-0883), branch handover.
+# (ADR-0882), a new uplink tunnel for a running session (ADR-0883) and SMS over NAS for a program
+# outside (ADR-0890), branch sms.
 # Fetched on demand, never vendored into this repository's git history, run only as an arms-length
 # external process. The patched source is public in the fork, as AGPL-3.0 section 13 requires.
 set -euo pipefail
@@ -11,7 +12,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENDOR_DIR="${SCRIPT_DIR}/vendor/UERANSIM"
 REPO_URL="https://github.com/core5gaBssOss/UERANSIM.git"
-PINNED_COMMIT="2f342002dc5aa44fd7bfe69157c36c6d92e5fbe7"  # v3.4.0 (29cfa89) + the patches above
+PINNED_COMMIT="f41c57db15aa18b96c4bb87805a4ef4c165a4ee6"  # v3.4.0 (29cfa89) + the patches above
 UPSTREAM_BASE="29cfa8914d2db011ae7573fa09d06271928ccb95"  # aligungr/UERANSIM tag v3.4.0
 
 if [ -d "${VENDOR_DIR}" ]; then

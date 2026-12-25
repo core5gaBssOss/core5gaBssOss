@@ -778,6 +778,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0887](decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md) Our own N3IWF and TNGF in C++
 - [0888](decisions/ADR-0888-a-second-instance-takes-over-and-nothing-is-charged-twice.md) A second instance takes over, and nothing is charged twice
 - [0889](decisions/ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md) Charging answers do not wait for Doris, and the core measured against free5GC v4.3.0
+- [0890](decisions/ADR-0890-paid-voice-and-sms-between-phones-of-other-vendors-and-each.md) Paid voice and SMS between phones of other vendors, and each service settled at its own price
+- [0891](decisions/ADR-0891-no-data-beyond-the-granted-amount.md) No data beyond the granted amount
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

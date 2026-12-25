@@ -535,3 +535,5 @@ Update 2026-12-24: ADR-0886 (the AMF serves a TNGF) and ADR-0887 (our own N3IWF 
 Update 2026-12-24: ADR-0888 (a second CHF takes over, gap OPS-03) goes into v0.4.0.
 
 Update 2026-12-25: ADR-0889 (charging answers do not wait for Doris; first part of the comparison with free5GC, gap PERF-01) goes into v0.4.0.
+Update 2026-12-25: ADR-0890 (paid voice and SMS with other vendors' phones, each service at its own price, gap ADV-02) goes into v0.4.0.
+Update 2026-12-25: ADR-0891 (no data beyond the granted amount, a rule of the user) goes into v0.4.0.

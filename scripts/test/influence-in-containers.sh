@@ -17,12 +17,16 @@ change_configs() {
         "$image" sleep infinity >/dev/null
     [ "${indirect:-0}" = 0 ] || sed -i 's#"bsf_base_url": "[^"]*"#"bsf_base_url": "https://127.0.0.1:7791"#' "$out/nef.json"
     python3 - "$out" <<'EOF'
-import re, sys
+import json, re, sys
 out = sys.argv[1]
 ue = open(f"{out}/ue.yaml").read() # one session: the test counts sessions and their octets
 ue, n = re.subn(r"  - type: 'IPv4'\n    apn: 'ims'\n.*?(?=\nconfigured-nssai)", "", ue, flags=re.S)
 assert n == 1
 open(f"{out}/ue.yaml", "w").write(ue)
+# Small grants at a high rate: half of one lasts until the CHF's answer to the usage report is there (ADR-0891).
+smf = json.load(open(f"{out}/smf.json"))
+smf["quota_threshold_percent"] = 50
+json.dump(smf, open(f"{out}/smf.json", "w"), indent=1)
 EOF
 }
 # shellcheck source=scripts/test/phone-in-containers.sh

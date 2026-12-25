@@ -1,6 +1,11 @@
 #include "rating_evidence.hpp"
 
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <utility>
 
 #include "charging_engine.hpp"
 #include "unit_pooling.hpp"
@@ -8,6 +13,109 @@
 namespace chf {
 
 using nlohmann::json;
+
+namespace {
+
+void add_grant(SettlementInputs& to, const SettlementInputs& from) {
+    to.reserved += from.reserved;
+    to.granted_volume += from.granted_volume;
+    to.granted_service_units += from.granted_service_units;
+    to.granted_time += from.granted_time;
+}
+
+void add_usage(SettlementInputs& to, double volume, double service_units, double time) {
+    to.used_volume += volume;
+    to.used_service_units += service_units;
+    to.used_time += time;
+}
+
+void add_usage(SettlementInputs& to, const Units& used) {
+    add_usage(to,
+              static_cast<double>(used.volume),
+              static_cast<double>(used.service_units),
+              static_cast<double>(used.time));
+}
+
+json snapshot(const SettlementInputs& in) {
+    json out{{"reservedTotal", in.reserved},
+             {"grantedVolume", in.granted_volume},
+             {"grantedServiceUnits", in.granted_service_units},
+             {"grantedTime", in.granted_time},
+             {"usedVolume", in.used_volume},
+             {"usedServiceUnits", in.used_service_units},
+             {"usedTime", in.used_time},
+             {"poolOctetsPerSecond", in.pool_octets_per_second},
+             {"poolOctetsPerServiceUnit", in.pool_octets_per_service_unit}};
+    if (in.rating_group.has_value()) {
+        out["ratingGroup"] = *in.rating_group;
+    }
+    return out;
+}
+
+SettlementInputs from_snapshot(const json& in) {
+    return {.rating_group = in.contains("ratingGroup")
+                                ? std::optional(in.at("ratingGroup").get<std::int64_t>())
+                                : std::nullopt,
+            .reserved = in.at("reservedTotal").get<double>(),
+            .granted_volume = in.at("grantedVolume").get<double>(),
+            .granted_service_units = in.at("grantedServiceUnits").get<double>(),
+            .granted_time = in.at("grantedTime").get<double>(),
+            .used_volume = in.at("usedVolume").get<double>(),
+            .used_service_units = in.at("usedServiceUnits").get<double>(),
+            .used_time = in.at("usedTime").get<double>(),
+            .pool_octets_per_second = in.at("poolOctetsPerSecond").get<double>(),
+            .pool_octets_per_service_unit = in.at("poolOctetsPerServiceUnit").get<double>()};
+}
+
+} // namespace
+
+std::vector<SettlementInputs> settlement_parts(const SessionGrants& grants, const UsedUnits& used) {
+    auto whole = grants.total;
+    add_usage(whole, used);
+    SettlementInputs granted;
+    for (const auto& group : grants.groups) {
+        add_grant(granted, group);
+    }
+    Units counted;
+    for (const auto& [rating_group, units] : used.groups) {
+        counted.volume += units.volume;
+        counted.service_units += units.service_units;
+        counted.time += units.time;
+    }
+    if (grants.groups.empty() || std::abs(granted.reserved - whole.reserved) > 0.5e-6 ||
+        counted.volume != used.volume || counted.service_units != used.service_units ||
+        counted.time != used.time) {
+        return {whole};
+    }
+    auto parts = grants.groups;
+    const auto find = [&parts](auto&& is) {
+        const auto it = std::find_if(parts.begin(), parts.end(), is);
+        return it != parts.end() ? &*it : nullptr;
+    };
+    for (const auto& [rating_group, units] : used.groups) {
+        auto* part = find([&, rg = rating_group](const auto& p) { return p.rating_group == rg; });
+        if (part == nullptr) {
+            part = find([](const auto& p) {
+                return p.pool_octets_per_second > 0.0 || p.pool_octets_per_service_unit > 0.0;
+            });
+        }
+        if (part != nullptr) {
+            add_usage(*part, units);
+        } else if (units.volume + units.service_units + units.time > 0) {
+            spdlog::warn("chf: rating group {} was used without a grant, it is not charged",
+                         rating_group);
+        }
+    }
+    return parts;
+}
+
+double settlement_amount(const std::vector<SettlementInputs>& parts) {
+    double sum = 0.0;
+    for (const auto& part : parts) {
+        sum += settlement_amount(part);
+    }
+    return std::round(sum * 1e6) / 1e6; // each has 6 decimals (ADR-0867), their sum too
+}
 
 double settlement_amount(const SettlementInputs& in) {
     double volume = in.used_volume;
@@ -37,7 +145,7 @@ double settlement_amount(const SettlementInputs& in) {
 
 RatingDecisionRecord settlement_decision(const std::string& charging_data_ref,
                                          const std::string& supi,
-                                         const SettlementInputs& in,
+                                         const std::vector<SettlementInputs>& parts,
                                          double amount,
                                          const std::optional<std::string>& currency) {
     RatingDecisionRecord out{};
@@ -47,16 +155,20 @@ RatingDecisionRecord settlement_decision(const std::string& charging_data_ref,
     out.ruleFiredId = kSettlementRule;
     out.ratedAmount = amount;
     out.currency = currency;
-    out.inputSnapshot = {{"chargingDataRef", charging_data_ref},
-                         {"reservedTotal", in.reserved},
-                         {"grantedVolume", in.granted_volume},
-                         {"grantedServiceUnits", in.granted_service_units},
-                         {"grantedTime", in.granted_time},
-                         {"usedVolume", in.used_volume},
-                         {"usedServiceUnits", in.used_service_units},
-                         {"usedTime", in.used_time},
-                         {"poolOctetsPerSecond", in.pool_octets_per_second},
-                         {"poolOctetsPerServiceUnit", in.pool_octets_per_service_unit}};
+    if (parts.size() == 1) {
+        out.inputSnapshot = snapshot(parts.front());
+    } else {
+        SettlementInputs sum;
+        json groups = json::array();
+        for (const auto& part : parts) {
+            add_grant(sum, part);
+            add_usage(sum, part.used_volume, part.used_service_units, part.used_time);
+            groups.push_back(snapshot(part));
+        }
+        out.inputSnapshot = snapshot(sum);
+        out.inputSnapshot["ratingGroups"] = std::move(groups);
+    }
+    out.inputSnapshot["chargingDataRef"] = charging_data_ref;
     return out;
 }
 
@@ -67,23 +179,21 @@ std::optional<json> rate_again(const std::vector<json>& decisions) {
     const auto same = [](double a, double b) { return std::abs(a - b) < 0.5e-6; };
     double reserved = 0.0;
     double reserved_again = 0.0;
-    std::optional<SettlementInputs> end;
+    std::vector<SettlementInputs> end;
+    double end_reserved = 0.0;
     json out = json::object();
     try {
         for (const auto& decision : decisions) {
             const auto& in = decision.at("input_snapshot");
             if (decision.value("ruleFiredId", "") == kSettlementRule) {
-                end = SettlementInputs{
-                    .reserved = in.at("reservedTotal").get<double>(),
-                    .granted_volume = in.at("grantedVolume").get<double>(),
-                    .granted_service_units = in.at("grantedServiceUnits").get<double>(),
-                    .granted_time = in.at("grantedTime").get<double>(),
-                    .used_volume = in.at("usedVolume").get<double>(),
-                    .used_service_units = in.at("usedServiceUnits").get<double>(),
-                    .used_time = in.at("usedTime").get<double>(),
-                    .pool_octets_per_second = in.at("poolOctetsPerSecond").get<double>(),
-                    .pool_octets_per_service_unit =
-                        in.at("poolOctetsPerServiceUnit").get<double>()};
+                end.clear();
+                if (const auto groups = in.find("ratingGroups"); groups != in.end()) {
+                    std::transform(
+                        groups->begin(), groups->end(), std::back_inserter(end), from_snapshot);
+                } else {
+                    end.push_back(from_snapshot(in));
+                }
+                end_reserved = in.at("reservedTotal").get<double>();
                 out["amount"] = decision.at("ratedAmount");
             } else if (in.value("reserved", false)) {
                 reserved += decision.at("ratedAmount").get<double>();
@@ -99,11 +209,10 @@ std::optional<json> rate_again(const std::vector<json>& decisions) {
     out["reservedAmount"] = reserved;
     out["reservedAmountAgain"] = reserved_again;
     bool agrees = same(reserved, reserved_again);
-    if (end.has_value()) {
-        const auto again = settlement_amount(*end);
+    if (!end.empty()) {
+        const auto again = settlement_amount(end);
         out["amountAgain"] = again;
-        agrees =
-            agrees && same(end->reserved, reserved) && same(out["amount"].get<double>(), again);
+        agrees = agrees && same(end_reserved, reserved) && same(out["amount"].get<double>(), again);
     }
     out["agrees"] = agrees;
     return out;

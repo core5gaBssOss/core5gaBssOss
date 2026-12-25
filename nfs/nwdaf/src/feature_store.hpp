@@ -9,6 +9,7 @@
 // records, with the queries of nfs/chf/*_extract.sql. Connection parameters come from
 // config/nwdaf.json, never from literals (user mandate).
 
+#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <string>
@@ -51,6 +52,8 @@ public:
 
     // ADR-0885. Times are seconds since the epoch, on the database's clock.
     std::expected<std::int64_t, std::string> now();
+    // Whether the last failed query was too much at once for the database's memory.
+    bool short_of_memory() const { return short_of_memory_; }
     // One of `count` equal parts of the subscribers.
     struct Part {
         int number = 0;
@@ -60,8 +63,10 @@ public:
     // volume of an Update record is a running total (the SMF's usage_reporting_mode).
     std::expected<void, std::string>
     refresh_usage(std::int64_t from, std::int64_t window_seconds, bool cumulative, Part part);
-    // Charging records -> subscriber_features, for the days from that of `from` to today.
-    std::expected<void, std::string> refresh_days(std::int64_t from, bool cumulative, Part part);
+    // Charging records -> subscriber_features, for the days from that of `from` to today, or until
+    // `running` clears.
+    std::expected<void, std::string>
+    refresh_days(std::int64_t from, bool cumulative, Part part, const std::atomic<bool>& running);
     // The start of the last window there is; 0: none.
     std::expected<std::int64_t, std::string> last_usage_window(std::int64_t window_seconds);
     // How many windows of use there are from `from` on.
@@ -89,6 +94,7 @@ private:
     FeatureStoreOptions options_;
     MYSQL* conn_ = nullptr;
     std::int64_t max_rows_;
+    bool short_of_memory_ = false;
 };
 
 } // namespace nwdaf

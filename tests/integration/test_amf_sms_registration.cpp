@@ -97,6 +97,8 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls, int max_attempts =
     ASSERT_TRUE(nf_test::wait_amf_registered()) << "the AMF never registered at the NRF";
 }
 
+// ADR-0890: "SMS requested" is no cleartext IE (TS 24.501 4.4.6), so the UE sends it only in the
+// whole request, in the SECURITY MODE COMPLETE.
 // Registers kTestSupi and returns the deciphered RegistrationAccept (and the UE's keys / AMF id).
 void register_ue(NgapTestGnb& gnb,
                  std::uint32_t ran_ue_id,
@@ -105,7 +107,7 @@ void register_ue(NgapTestGnb& gnb,
                  nf_test::NasKeys* keys_out = nullptr,
                  std::uint64_t* amf_ue_id_out = nullptr) {
     gnb.send_raw(gnb.build_initial_ue_message(
-        ran_ue_id, nf_test::build_registration_request(nf_test::kTestSupi, sms_requested)));
+        ran_ue_id, nf_test::build_registration_request(nf_test::kTestSupi)));
 
     const auto challenge_pdu = gnb.receive_raw();
     ASSERT_FALSE(challenge_pdu.empty());
@@ -122,7 +124,10 @@ void register_ue(NgapTestGnb& gnb,
     ASSERT_FALSE(smc_pdu.empty());
     const auto keys = nf_test::derive_nas_keys(*challenge, nf_test::kTestSupi, kServingNetworkName);
     gnb.send_raw(gnb.build_uplink_nas_transport(
-        challenge_nas.amf_ue_id, ran_ue_id, nf_test::build_security_mode_complete(keys, 0)));
+        challenge_nas.amf_ue_id,
+        ran_ue_id,
+        nf_test::build_security_mode_complete(
+            keys, 0, nf_test::build_registration_request(nf_test::kTestSupi, sms_requested))));
 
     const auto accept_pdu = gnb.receive_raw();
     ASSERT_FALSE(accept_pdu.empty()) << "no RegistrationAccept";
@@ -333,6 +338,104 @@ TEST(AmfSmsRegistration, MoSmsRoundTripsThroughAmfAndSmsf) {
         nf_test::build_ul_nas_transport_sms(
             keys, /*uplink_count=*/3, sms_core::encode_cp(sms_core::make_cp_ack(*reply_cp)))));
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
+}
+
+// The next NAS message to `ran_ue_id` whose type is `type`, deciphered. The downlink NAS COUNT goes
+// on with each one opened.
+std::optional<std::vector<std::uint8_t>> next_downlink(NgapTestGnb& gnb,
+                                                       const nf_test::NasKeys& keys,
+                                                       std::uint32_t& downlink_count,
+                                                       std::uint8_t type,
+                                                       std::uint64_t* amf_ue_id = nullptr) {
+    for (int message = 0; message < 6; ++message) {
+        const auto pdu = gnb.receive_raw();
+        NgapTestGnb::DownlinkNas dl;
+        if (pdu.empty() || !NgapTestGnb::extract_downlink_nas(pdu, dl)) {
+            continue; // e.g. the release of the connection before
+        }
+        const auto plain = nf_test::open_secured_downlink(keys, downlink_count, dl.nas_pdu);
+        if (!plain.has_value()) {
+            return std::nullopt;
+        }
+        ++downlink_count;
+        if (plain->size() > 4 && (*plain)[2] == type) {
+            if (amf_ue_id != nullptr) {
+                *amf_ue_id = dl.amf_ue_id;
+            }
+            return plain;
+        }
+    }
+    return std::nullopt;
+}
+
+// ADR-0890, TS 24.501 5.5.1.3.4: what the AMF allowed holds on the UE's later connections, through
+// a registration update that asks again and a service request; an update that does not ask ends it.
+TEST(AmfSmsRegistration, SmsStaysAllowedUntilAnUpdateDoesNotAskForIt) {
+    Lab lab;
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmsfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+
+    std::vector<std::uint8_t> accept;
+    nf_test::NasKeys keys;
+    std::uint64_t amf_ue_id = 0;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 1, true, accept, &keys, &amf_ue_id));
+    ASSERT_EQ(accept[4], 0x09);
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        amf_ue_id, 1, nf_test::build_registration_complete(keys, /*uplink_count=*/1)));
+    auto guti = nf_test::extract_guti_from_registration_accept(accept);
+    ASSERT_TRUE(guti.has_value());
+
+    std::uint32_t downlink_count = 2;
+    const std::vector<std::uint8_t> asks_for_sms{0x53, 0x01, 0x01};
+    gnb.send_raw(gnb.build_initial_ue_message(
+        2, nf_test::build_registration_update_request(keys, 2, *guti, 0b010, asks_for_sms)));
+    auto updated = next_downlink(gnb, keys, downlink_count, 0x42, &amf_ue_id);
+    ASSERT_TRUE(updated.has_value());
+    EXPECT_EQ((*updated)[4], 0x09);
+    guti = nf_test::extract_guti_from_registration_accept(*updated);
+    ASSERT_TRUE(guti.has_value());
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        amf_ue_id, 2, nf_test::build_registration_complete(keys, /*uplink_count=*/3)));
+
+    gnb.send_raw(gnb.build_initial_ue_message(
+        3, nf_test::build_service_request(keys, 4, *guti, /*signalling*/ 0)));
+    NgapTestGnb::DownlinkNas dl;
+    while (true) { // the SERVICE ACCEPT, and the release of the connection before
+        const auto pdu = gnb.receive_raw();
+        ASSERT_FALSE(pdu.empty()) << "no answer to the SERVICE REQUEST";
+        if (NgapTestGnb::extract_downlink_nas(pdu, dl)) {
+            break;
+        }
+    }
+    const auto service_accept = nf_test::open_secured_downlink(keys, downlink_count++, dl.nas_pdu);
+    ASSERT_TRUE(service_accept.has_value());
+    ASSERT_EQ((*service_accept)[2], 0x4E);
+
+    sms_core::RpMessage rp;
+    rp.mti = sms_core::RpMti::DataMsToNetwork;
+    rp.message_reference = 0x2A;
+    rp.destination_address = {0x91, 0x44, 0x77, 0x58, 0x10, 0x06, 0x50};
+    rp.user_data = {0x01, 0x00, 0x0B, 0x91, 0x64, 0x07, 0x28, 0x15, 0x53, 0xF8, 0x00, 0x00, 0x00};
+    sms_core::CpMessage cp;
+    cp.rpdu = sms_core::encode_rp(rp);
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        dl.amf_ue_id,
+        3,
+        nf_test::build_ul_nas_transport_sms(keys, /*uplink_count=*/5, sms_core::encode_cp(cp))));
+    const auto answer = next_downlink(gnb, keys, downlink_count, 0x68);
+    ASSERT_TRUE(answer.has_value()) << "the SMS after the SERVICE REQUEST was dropped";
+    EXPECT_EQ(nf_test::extract_dl_nas_sms(*answer), (sms_core::Bytes{0x89, 0x04})); // CP-ACK
+
+    ASSERT_TRUE(next_downlink(gnb, keys, downlink_count, 0x68).has_value()) << "no RP reply";
+
+    gnb.send_raw(gnb.build_initial_ue_message(
+        4, nf_test::build_registration_update_request(keys, 6, *guti, 0b010)));
+    updated = next_downlink(gnb, keys, downlink_count, 0x42);
+    ASSERT_TRUE(updated.has_value());
+    EXPECT_EQ((*updated)[4], 0x01);
 }
 
 // ADR-0486 increment 4: MT SMS over NAS end to end (TS 23.502 clauses 4.13.3.6-4.13.3.7, TS 23.540

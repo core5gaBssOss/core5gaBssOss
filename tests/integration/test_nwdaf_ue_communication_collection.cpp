@@ -26,6 +26,7 @@
 #include <tuple>
 #include <utility>
 
+#include "no_charging.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 
