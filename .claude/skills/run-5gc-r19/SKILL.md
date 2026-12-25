@@ -28,8 +28,8 @@ D=.claude/skills/run-5gc-r19/driver.sh
 $D up                       # NRF + eir nssf bsf udm pcf smf; waits for each NF's registration (~1 s)
 $D consumer AMF             # registers a stand-in AMF (certs/amf/) with the NRF
 $D disc 5G_EIR              # Nnrf_NFDiscovery as that AMF -> {"nfInstances":[{... "nfType":"5G_EIR"}]}
-$D call GET eir "/n5g-eir-eic/v1/equipment-status?pei=imeisv-3510000000000020"
-                            # -> {"status":"BLACKLISTED"}  HTTP 200
+$D call GET eir "/n5g-eir-eic/v1/equipment-status?pei=imeisv-4370816125816151"
+                            # -> {"status":"WHITELISTED"}  HTTP 200
 $D token nudr-dr UDR        # -> token refused: {"error":"invalid_scope",...}  exit 1
 $D restart nrf              # in-memory registry gone; NFs re-register at their next heartbeat
 $D logs nrf 20

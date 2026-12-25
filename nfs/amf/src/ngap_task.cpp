@@ -159,6 +159,7 @@ namespace {
 // (an all-zero bit pattern is unambiguous regardless of MSB/LSB-first packing convention).
 // 5GMM causes, TS 24.501 table 9.11.3.2.1.
 constexpr std::uint8_t kMmCauseNoNetworkSlicesAvailable = 62;
+constexpr std::uint8_t kMmCauseIllegalMe = 6; // ADR-0894: on the prohibited list
 constexpr std::uint8_t kMmCauseProtocolErrorUnspecified = 111;
 
 constexpr const char* kMcc = "999";
@@ -392,6 +393,7 @@ struct UeAuthState {
     bool sms_allowed = false;
     // ADR-0871: the slices this UE may use, its default ones first.
     Nssai allowed_nssai;
+    std::optional<std::string> pei; // ADR-0894
     // Allocated in Stage 2 (handle_initial_ue_message) and reused for every later
     // DownlinkNASTransport this association sends (Stage 4's SecurityModeCommand, and beyond) --
     // this lab's single-UE-at-a-time scope (ADR-0031) makes storing them here, once, correct.
@@ -1380,6 +1382,7 @@ void handle_service_request(const PeerEndpoints& peers,
     auth_state.allowed_nssai =
         ctx->allowed_nssai.empty() ? Nssai{peers.supported_slices.front()} : ctx->allowed_nssai;
     auth_state.sms_allowed = ctx->sms_allowed;
+    auth_state.pei = ctx->pei;
     auth_state.knas_int = knas_int;
     auth_state.knas_enc = knas_enc;
     auth_state.kamf = ctx->kamf;
@@ -1634,6 +1637,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     new_ctx.sms_allowed =
         info->sms_requested && (ctx->sms_allowed || activate_sms(ctx->supi, ctx->access));
     auth_state.sms_allowed = new_ctx.sms_allowed;
+    auth_state.pei = new_ctx.pei;
     ue_security_contexts.put(new_tmsi, new_ctx);
 
     const auto tai = paging::nr_tai_from_ies(container);
@@ -1940,6 +1944,7 @@ void take_over(const std::shared_ptr<UeAuthState>& state,
         state->nas_algorithms = context.nas_algorithms;
         state->allowed_nssai = context.allowed_nssai;
         state->sms_allowed = context.sms_allowed;
+        state->pei = context.pei;
         state->kamf = context.kamf;
         state->knas_int =
             aka_crypto::derive_knas_int(context.kamf, context.nas_algorithms.integrity);
@@ -2307,7 +2312,8 @@ void handle_uplink_nas_transport(const PeerEndpoints& peers,
     const auto smc_nas = amf::nas::encode_security_mode_command(*auth_state.knas_int,
                                                                 *auth_state.knas_enc,
                                                                 auth_state.ue_security_capability,
-                                                                /*downlink_count=*/0);
+                                                                /*downlink_count=*/0,
+                                                                peers.equipment_check != nullptr);
     send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, smc_nas);
     auth_state.phase = UeAuthState::Phase::AwaitingSecurityModeComplete;
     spdlog::info("amf-ngap: sent DownlinkNASTransport with SecurityModeCommand ({} bytes, "
@@ -2563,6 +2569,13 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
                                             static_cast<std::uint32_t>(auth_state.amf_ue_id));
     synchronize_pdu_sessions(
         peers, smf_client, smf_oauth, ue_contexts, auth_state.supi, /*ue_status=*/0);
+    // ADR-0894: TS 23.502 4.2.2.2.2 step 12, before the UE takes a place in a slice.
+    auth_state.pei = outcome->pei;
+    if (peers.equipment_check != nullptr &&
+        !peers.equipment_check->may_register(auth_state.pei, auth_state.supi)) {
+        reject(kMmCauseIllegalMe, {});
+        return;
+    }
     auto slices = decide_slices_for(peers, auth_state.supi, outcome->requested_nssai);
     if (!slices.has_value()) {
         reject(kMmCauseProtocolErrorUnspecified, {});
@@ -2758,6 +2771,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     ctx.nas_algorithms = auth_state.nas_algorithms;
     ctx.allowed_nssai = auth_state.allowed_nssai;
     ctx.sms_allowed = auth_state.sms_allowed;
+    ctx.pei = auth_state.pei;
     ctx.access = auth_state.access;
     ue_security_contexts.put(tmsi, ctx);
     if (ctx.access == amf::Access::ThreeGpp) { // the key chain is for handovers between gNBs
@@ -2889,6 +2903,7 @@ void handle_uplink_nas_transport_registration_complete(const PeerEndpoints& peer
 
     sbi_gen::PolicyAssociationRequest_Npcf_AMPolicyControl preq{};
     preq.supi = auth_state.supi;
+    preq.pei = auth_state.pei; // TS 23.502 4.2.2.2.1: the AMF passes the PEI to the PCF and the SMF
     // Mandatory per TS 29.507's schema even though nothing here implements a receiver yet -- see
     // the PeerEndpoints comment above.
     preq.notificationUri = peers.self_base + "/namf-callback/v1/am-policy-notify";
@@ -3385,6 +3400,7 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     create_data.smContextStatusUri = amf::peer_uris::sm_context_status_callback(
         peers.self_base, auth_state.supi, outcome->pdu_session_id);
     create_data.supi = auth_state.supi;
+    create_data.pei = auth_state.pei;
     create_data.pduSessionId = outcome->pdu_session_id;
     create_data.dnn = *outcome->dnn;
     const auto snssai = to_json(*slice);

@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 37 |
-| ⚠️ One side only | 13 |
+| ✅ Both sides built | 38 |
+| ⚠️ One side only | 12 |
 | 🕒 Already in Pipeline | 34 |
 | Total | 84 |
 
@@ -30,7 +30,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N15 | AMF ↔ PCF | Npcf_AMPolicyControl / UEPolicyControl | TS 29.507 / 29.525 | ✅ Both sides built | AM policy; the AMF does not use UE policy control |  |
 | N16 | SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | 🕒 Already in Pipeline | home-routed roaming | 8 (the remaining reference points) |
 | N16a | I-SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | 🕒 Already in Pipeline | no I-SMF | 8 (the remaining reference points) |
-| N17 | AMF ↔ 5G-EIR | N5g-eir_EquipmentIdentityCheck | TS 29.511 | ⚠️ One side only | the 5G-EIR serves it; the AMF never calls it | 7 (missing callers) |
+| N17 | AMF ↔ 5G-EIR | N5g-eir_EquipmentIdentityCheck | TS 29.511 | ✅ Both sides built | the AMF asks at the initial registration when equipment_check is on; not for an emergency registration |  |
 | N18 | Any NF ↔ UDSF | Nudsf_DataRepository | TS 29.598 | ⚠️ One side only | the UDSF serves it; no NF stores its data there | 8 (the remaining reference points) |
 | N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | 🕒 Already in Pipeline | 5G LAN | 8 (the remaining reference points) |
 | N20 | AMF ↔ SMSF | Nsmsf_SMService / Namf_MT | TS 29.540 / 29.518 | ✅ Both sides built |  |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-37 of the 37 built points are ready.
+38 of the 38 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -120,6 +120,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N12 | AMF: `ausf_base_url`; AUSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N13 | AUSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N15 | AMF: `pcf_base_url`; PCF: `ue_policy_plmn` | ✅ Ready |  |
+| N17 | AMF: `eir_base_url`, `equipment_check`; EIR: `equipment_lists`, `port`, `advertised_ipv4` | ✅ Ready |  |
 | N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |
 | N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N22 | AMF: `nssf_base_url`, `smf_selection`; NSSF: `network_slices` | ✅ Ready |  |

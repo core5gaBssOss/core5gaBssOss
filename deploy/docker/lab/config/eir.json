@@ -7,5 +7,12 @@
   "scp_base_url": "",
   "sbi_alternatives": [],
   "self_base_url": "https://eir:7792",
+  "equipment_lists": {
+    "permitted": [
+      "43708161"
+    ],
+    "prohibited": [],
+    "tracked": []
+  },
   "oauth2_required": true
 }

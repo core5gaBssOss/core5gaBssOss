@@ -19,6 +19,8 @@
   "supported_slices": [{ "sst": 1, "sd": "000001" }],
   "nsacf_base_url": "https://127.0.0.1:7797",
   "smsf_base_url": "https://127.0.0.1:7793",
+  "eir_base_url": "https://127.0.0.1:7792",
+  "equipment_check": { "enabled": false, "unknown_equipment": "allow", "no_answer": "allow" },
   "redis_url": "tcp://127.0.0.1:6379",
   "redis_mode": "single",
   "redis_pool_size": 8,

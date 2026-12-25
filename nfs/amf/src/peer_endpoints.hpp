@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 
+#include "equipment_check.hpp"
 #include "nas_algorithm_selection.hpp"
 #include "slice_admission.hpp"
 #include "smf_selection.hpp"
@@ -61,6 +62,9 @@ struct PeerEndpoints {
     std::string default_dnn; // for a PDU session request without one (ADR-0873); may be empty
     // Set when `slice_admission` is "subscription"; null, every UE may use supported_slices.
     std::shared_ptr<amf::SliceSubscriptions> slice_subscriptions;
+
+    // ADR-0894: set when `equipment_check` is on; null, no phone is asked for its IMEISV.
+    std::shared_ptr<amf::EquipmentCheck> equipment_check;
 
     // ADR-0877: how many messages of different UEs are handled at the same time; as many requests
     // for new PDU sessions run beside them.

@@ -857,6 +857,37 @@
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
+  },
+  "equipment_check": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Ask the 5G-EIR about each phone when it registers (N17)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Check the phone's IMEISV"
+     },
+     "unknown_equipment": {
+      "type": "string",
+      "title": "A phone that is on no list, or gives no IMEISV",
+      "enum": [
+       "allow",
+       "reject"
+      ]
+     },
+     "no_answer": {
+      "type": "string",
+      "title": "When the 5G-EIR gives no answer",
+      "enum": [
+       "allow",
+       "reject"
+      ]
+     }
+    }
+   }
   }
  },
  "nsacf": {
@@ -1860,6 +1891,41 @@
     "type": "string",
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  },
+  "equipment_lists": {
+   "source": "nfs/eir/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Phones by the beginning of their IMEI: 8 digits for a type, 14 for one phone; the longest that fits decides",
+    "properties": {
+     "permitted": {
+      "type": "array",
+      "title": "Permitted",
+      "items": {
+       "type": "string",
+       "pattern": "^[0-9]{8,14}$"
+      }
+     },
+     "prohibited": {
+      "type": "array",
+      "title": "Prohibited: registration refused",
+      "items": {
+       "type": "string",
+       "pattern": "^[0-9]{8,14}$"
+      }
+     },
+     "tracked": {
+      "type": "array",
+      "title": "Tracked: let in, and logged by the AMF",
+      "items": {
+       "type": "string",
+       "pattern": "^[0-9]{8,14}$"
+      }
+     }
+    }
    }
   }
  },

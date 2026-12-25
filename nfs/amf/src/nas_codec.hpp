@@ -197,7 +197,7 @@ decode_authentication_outcome(const std::vector<std::uint8_t>& nas_pdu);
 // stage's single-UE, single-algorithm-pair happy path needs are encoded --
 // selectedNasSecurityAlgorithms (fixed to 128-NEA2/128-NIA2, this project's only implemented pair),
 // a fresh ngKSI=0, and ue_security_capability replayed verbatim (see RegistrationRequestInfo's own
-// comment). Optional IEs (imeiSvRequest, EPS algorithms, additional5GSecurityInformation,
+// comment). Optional IEs (EPS algorithms, additional5GSecurityInformation,
 // eapMessage, abba, replayedS1UeNetworkCapability) are out of scope -- disclosed simplification,
 // not silently dropped support for a case this build actually hits.
 //
@@ -209,7 +209,8 @@ std::vector<std::uint8_t>
 encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
                              const aka_crypto::NasEncKey& knas_enc,
                              const std::vector<std::uint8_t>& ue_security_capability,
-                             std::uint32_t downlink_count);
+                             std::uint32_t downlink_count,
+                             bool request_imeisv = false); // ADR-0894, 8.2.25.2
 
 struct SecurityModeCompleteOutcome {
     // False means the MAC genuinely didn't verify (wrong keys, a tampered/replayed message, or a
@@ -226,6 +227,9 @@ struct SecurityModeCompleteOutcome {
     // ADR-0890: "SMS requested" of that whole request, which is no cleartext IE either; absent
     // without a container. False when the request has no 5GS update type.
     std::optional<bool> sms_requested;
+    // ADR-0894: the IMEISV IE as a Pei of TS 29.571, "imeisv-" and 16 digits. Absent when the UE
+    // sent none, or one that is no IMEISV.
+    std::optional<std::string> pei;
 };
 
 // Verifies MAC (128-NIA2) and deciphers (128-NEA2) a NAS-PDU carried in UplinkNASTransport,

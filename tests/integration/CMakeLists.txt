@@ -674,6 +674,25 @@ target_compile_definitions(li_nwdaf_e2e_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(li_nwdaf_e2e_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0894: the AMF asks the 5G-EIR about the phone during the initial registration (N17).
+add_executable(amf_equipment_check_tests
+    test_amf_equipment_check.cpp ngap_test_gnb.cpp ue_nas_driver.cpp)
+target_link_libraries(amf_equipment_check_tests PRIVATE
+    sbi_core ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(amf_equipment_check_tests nrf udr udm ausf pcf eir amf)
+target_compile_definitions(amf_equipment_check_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    EIR_PATH="$<TARGET_FILE:eir>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(amf_equipment_check_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0486 increment 3a: Registration with SMS over NAS (TS 23.502 4.13.3.1) through the real AMF
 # over NGAP/NAS, with a real SMSF answering Nsmsf_SMService_Activate.
 add_executable(amf_sms_integration_tests

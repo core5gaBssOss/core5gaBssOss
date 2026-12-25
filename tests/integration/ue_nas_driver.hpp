@@ -100,7 +100,8 @@ bool security_mode_command_is_valid(const NasKeys& keys,
 std::vector<std::uint8_t>
 build_security_mode_complete(const NasKeys& keys,
                              std::uint32_t uplink_count,
-                             const std::vector<std::uint8_t>& registration_request = {});
+                             const std::vector<std::uint8_t>& registration_request = {},
+                             const std::string& imeisv = {}); // 16 digits, ADR-0894
 
 // ADR-0267: the rest of the registration procedure, and this project's only post-registration NAS
 // procedure -- PDU Session Establishment (TS 23.502 §4.3.2.2.1).

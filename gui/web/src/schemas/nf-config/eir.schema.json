@@ -67,6 +67,39 @@
     "self_base_url": {
       "type": "string"
     },
+    "equipment_lists": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Phones by the beginning of their IMEI: 8 digits for a type, 14 for one phone; the longest that fits decides",
+      "properties": {
+        "permitted": {
+          "type": "array",
+          "title": "Permitted",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{8,14}$"
+          }
+        },
+        "prohibited": {
+          "type": "array",
+          "title": "Prohibited: registration refused",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{8,14}$"
+          }
+        },
+        "tracked": {
+          "type": "array",
+          "title": "Tracked: let in, and logged by the AMF",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{8,14}$"
+          }
+        }
+      },
+      "x-parsed-by": "nfs/eir/src/main.cpp"
+    },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "EIR_OAUTH2_REQUIRED",

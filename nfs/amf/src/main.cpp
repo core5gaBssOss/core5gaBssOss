@@ -418,6 +418,26 @@ int main() {
         return 1;
     }
 
+    // ADR-0894: TS 23.502 4.2.2.2.2 step 12.
+    const auto equipment_check =
+        amf::parse_equipment_check(config.value("equipment_check", json::object()));
+    if (!equipment_check.has_value()) {
+        spdlog::critical("amf: equipment_check: {}", equipment_check.error());
+        return 1;
+    }
+    if (equipment_check->enabled) {
+        peers.equipment_check = std::make_shared<amf::EquipmentCheck>(
+            *equipment_check,
+            nf_config::require<std::string>(config, "eir_base_url", "AMF_EIR_BASE_URL"),
+            nrf_base,
+            amf_instance_id,
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/amf/cert.pem",
+                .key_path = CERTS_DIR "/amf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
+    }
+
     sbi_core::http2::TlsConfig server_tls{
         .cert_path = CERTS_DIR "/amf/cert.pem",
         .key_path = CERTS_DIR "/amf/key.pem",

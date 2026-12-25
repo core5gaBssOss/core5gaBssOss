@@ -16,20 +16,9 @@
 // unlike NEF/SCP/BSF/NSSF, this is a real, COMPLETE NF this turn, not a disclosed partial slice:
 //   GET {apiRoot}/equipment-status  GetEquipmentStatus
 //
-// Real, disclosed simplification -- stated up front, not discovered in review: this YAML has no
-// operation anywhere that lets a caller WRITE an equipment's status into the 5G-EIR. The real
-// provisioning of a device's IMEI/PEI into the equipment database (whitelist/blacklist/greylist)
-// is genuinely out of 3GPP's own standardized SBI framework scope here (typically OAM/GSMA IMEI
-// database sync), not just unbuilt -- same structural shape as nfs/nef's/nfs/scp's own disclosed
-// gaps (ADR-0185/ADR-0186). `EquipmentStatusStore` is therefore seed()-only, seeded with real,
-// standardized `EquipmentStatus` enum values (WHITELISTED/BLACKLISTED/GREYLISTED, TS29511's own
-// enum, not fabricated), not live-provisioned data.
-//
-// Real, disclosed, deferred wiring opportunity (not built this turn): TS 23.502 §4.2.2.2.2's own
-// Registration procedure has AMF optionally invoke `N5g-eir_EquipmentIdentityCheck` to verify a
-// UE's PEI during Registration. This project's own AMF (nfs/amf) does not yet call this NF --
-// real, disclosed, deferred wiring, same pattern as NEF's own PFD-management/UPF non-wiring
-// (ADR-0185).
+// The YAML has no operation that writes an equipment's status, so the lists are the operator's
+// setting `equipment_lists` (ADR-0894, equipment_lists.hpp). The AMF asks during the initial
+// registration when its `equipment_check` is on (TS 23.502 4.2.2.2.2 step 12, N17).
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -59,8 +48,8 @@
 #include <vector>
 
 #include "TS29511_N5g-eir_EquipmentIdentityCheck.hpp"
+#include "equipment_lists.hpp"
 #include "nf_config/nf_config.hpp"
-#include "stores.hpp"
 
 namespace {
 
@@ -82,15 +71,6 @@ constexpr const char* kApiRoot = "/n5g-eir-eic/v1";
 
 // Must match nfs/nrf/src/main.cpp's kNrfInstanceId exactly -- see docs/DECISIONS.md ADR-0018.
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
-
-// Real, illustrative seed data -- see this file's own top comment, simplification, for why no
-// live write path exists to populate this instead. Real, standardized PEI format (IMEISV, TS
-// 23.003) used for the example entries, not fabricated.
-void seed_equipment_statuses(eir::EquipmentStatusStore& store) {
-    store.seed("imeisv-3510000000000010", sbi_gen::EquipmentStatus::WHITELISTED);
-    store.seed("imeisv-3510000000000020", sbi_gen::EquipmentStatus::BLACKLISTED);
-    store.seed("imeisv-3510000000000030", sbi_gen::EquipmentStatus::GREYLISTED);
-}
 
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as
 // nfs/ausf/src/main.cpp's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019). The thread is a
@@ -189,6 +169,14 @@ int main() {
         nf_config::require<std::string>(config, "advertised_ipv4", "EIR_ADVERTISED_IPV4"),
         nrf_base);
 
+    const auto equipment =
+        eir::EquipmentLists::parse(config.value("equipment_lists", json::object()));
+    if (!equipment.has_value()) {
+        spdlog::critical("eir: equipment_lists: {}", equipment.error());
+        return 1;
+    }
+    spdlog::info("eir: {} entries in the equipment lists", equipment->size());
+
     sbi_core::init_metrics(metrics_bind_address);
 
     const std::string eir_instance_id = sbi_core::generate_uuid_v4();
@@ -201,9 +189,6 @@ int main() {
     };
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
-
-    eir::EquipmentStatusStore statuses;
-    seed_equipment_statuses(statuses);
 
     auto meter = sbi_core::get_meter("eir");
     auto get_status_counter = meter->CreateUInt64Counter("eir_get_equipment_status_total",
@@ -239,7 +224,7 @@ int main() {
     server.add_route(
         "GET",
         std::string(kApiRoot) + "/equipment-status",
-        [&statuses, &get_status_counter](const sbi_core::http2::Request& req) {
+        [&equipment, &get_status_counter](const sbi_core::http2::Request& req) {
             auto pei_it = req.query_params.find("pei");
             if (pei_it == req.query_params.end()) {
                 // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0633): invalidParams names the absent
@@ -253,7 +238,7 @@ int main() {
             }
             get_status_counter->Add(1);
 
-            auto status = statuses.get(pei_it->second);
+            auto status = equipment->status_of(pei_it->second);
             if (!status.has_value()) {
                 // TS 29.511 6.1.3.2.3.1 / table 6.1.5.3-1: equipment unknown to the EIR.
                 return sbi_core::http2::problem_response(404,

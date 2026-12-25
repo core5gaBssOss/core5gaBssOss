@@ -48,4 +48,13 @@ inline std::string udm_nssai(std::string_view udm_base, std::string_view supi) {
            "/nssai";
 }
 
+// N5g-eir_EquipmentIdentityCheck_Get: GET {apiRoot}/n5g-eir-eic/v1/equipment-status?pei=&supi=
+// (TS29511_N5g-eir_EquipmentIdentityCheck.yaml).
+inline std::string
+eir_equipment_status(std::string_view eir_base, std::string_view pei, std::string_view supi) {
+    return std::string(eir_base) +
+           "/n5g-eir-eic/v1/equipment-status?pei=" + sbi_core::uri::encode_query_value(pei) +
+           "&supi=" + sbi_core::uri::encode_query_value(supi);
+}
+
 } // namespace amf::peer_uris

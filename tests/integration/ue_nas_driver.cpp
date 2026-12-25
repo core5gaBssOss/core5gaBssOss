@@ -302,9 +302,21 @@ bool security_mode_command_is_valid(const NasKeys& keys,
 std::vector<std::uint8_t>
 build_security_mode_complete(const NasKeys& keys,
                              std::uint32_t uplink_count,
-                             const std::vector<std::uint8_t>& registration_request) {
+                             const std::vector<std::uint8_t>& registration_request,
+                             const std::string& imeisv) {
     std::vector<std::uint8_t> inner_plain{
         kEpdMobilityManagement, kSecurityHeaderNotProtected, kMessageTypeSecurityModeComplete};
+    if (imeisv.size() == 16) { // TS 24.501 figure 9.11.3.4.2
+        inner_plain.insert(inner_plain.end(), {0x77, 0x00, 0x09});
+        const auto digit = [&](std::size_t i) {
+            return static_cast<std::uint8_t>(imeisv[i] - '0');
+        };
+        inner_plain.push_back(static_cast<std::uint8_t>((digit(0) << 4) | 0x05));
+        for (std::size_t i = 1; i < 16; i += 2) {
+            const std::uint8_t high = i + 1 < 16 ? digit(i + 1) : 0x0F;
+            inner_plain.push_back(static_cast<std::uint8_t>((high << 4) | digit(i)));
+        }
+    }
     if (!registration_request.empty()) {
         inner_plain.push_back(0x71);
         inner_plain.push_back(static_cast<std::uint8_t>(registration_request.size() >> 8));

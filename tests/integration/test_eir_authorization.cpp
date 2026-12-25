@@ -21,7 +21,7 @@ TEST(EirAuthorization, RequestsNeedATokenForTheEirsOwnServiceAndNfType) {
 
     nf_test::expect_oauth2_enforced({
         .method = "GET",
-        .url = "https://127.0.0.1:7792/n5g-eir-eic/v1/equipment-status?pei=imeisv-3510000000000010",
+        .url = "https://127.0.0.1:7792/n5g-eir-eic/v1/equipment-status?pei=imeisv-4370816125816151",
         .scope = "n5g-eir-eic",
         .nf_type = "5G_EIR",
         .other_scope = "nudm-sdm",

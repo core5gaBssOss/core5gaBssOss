@@ -157,6 +157,40 @@
       "x-env-override": "AMF_SMSF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "eir_base_url": {
+      "type": "string",
+      "x-env-override": "AMF_EIR_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
+    "equipment_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Ask the 5G-EIR about each phone when it registers (N17)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Check the phone's IMEISV"
+        },
+        "unknown_equipment": {
+          "type": "string",
+          "title": "A phone that is on no list, or gives no IMEISV",
+          "enum": [
+            "allow",
+            "reject"
+          ]
+        },
+        "no_answer": {
+          "type": "string",
+          "title": "When the 5G-EIR gives no answer",
+          "enum": [
+            "allow",
+            "reject"
+          ]
+        }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "redis_url": {
       "type": "string",
       "x-env-override": "AMF_REDIS_URL",
@@ -334,6 +368,7 @@
     "amf_region_id",
     "amf_set_id",
     "ausf_base_url",
+    "eir_base_url",
     "metrics_bind_address",
     "ngap_bind_address",
     "ngap_bind_port",

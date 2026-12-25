@@ -442,21 +442,29 @@
    "between": "AMF ↔ 5G-EIR",
    "protocol": "N5g-eir_EquipmentIdentityCheck",
    "spec": "TS 29.511",
-   "state": "one side",
-   "note": "the 5G-EIR serves it; the AMF never calls it",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "the AMF asks at the initial registration when equipment_check is on; not for an emergency registration",
    "evidence": [
     {
      "in": "nfs/eir/src/main.cpp",
      "pattern": "/n5g-eir-eic/v1"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "n5g-eir"
+     "pattern": "/n5g-eir-eic/v1/"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "eir_base_url",
+     "equipment_check"
+    ],
+    "eir": [
+     "equipment_lists",
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N18",
