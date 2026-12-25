@@ -236,6 +236,7 @@
 #include "influence.hpp"
 #include "li_poi.hpp"
 #include "nf_config/nf_config.hpp"
+#include "slice_status.hpp"
 #include "stores.hpp"
 #include "uav_auth.hpp" // ADR-0798
 
@@ -274,6 +275,8 @@ constexpr const char* kAfTrafficInfluenceApiRoot = "/3gpp-traffic-influence/v1";
 constexpr const char* kAfAsSessionWithQosApiRoot = "/3gpp-as-session-with-qos/v1";
 // ADR-0316: the AF-facing event-monitoring API (TS 29.122), third of the 57.
 constexpr const char* kAfMonitoringEventApiRoot = "/3gpp-monitoring-event/v1";
+// In place of a GPSI as the source of an AF's monitoring subscription (AfMonitoringSubStore).
+constexpr const char* kAtNsacf = "nsacf";
 // ADR-0319: the AF-facing UE identifier API (TS 29.522), fourth of the 57.
 constexpr const char* kAfUeIdApiRoot = "/3gpp-ueid/v1";
 // ADR-0321: the AF-facing service-parameter provisioning API (TS 29.522), fifth of the 57.
@@ -905,6 +908,51 @@ int main() {
                                       .udm_base_url = udm_base_url,
                                       .self_base_url = self_base_url},
                                      pcf_client);
+    // ADR-0898: TS 29.522 4.4.2, network slice status, N82.
+    const auto nsacf_base_url = config.value("nsacf_base_url", std::string{});
+    const auto af_services =
+        nef::slice_status::parse_af_services(config.value("af_services", json::object()));
+    if (!af_services.has_value()) {
+        nf_config::fatal("nef: af_services: " + af_services.error());
+    }
+    // A request to the NSACF; its answer, nothing when it did not take it.
+    const auto ask_nsacf = [&udr_client, nsacf_base_url](const std::string& method,
+                                                         const std::string& id,
+                                                         const json& body = {}) {
+        sbi_core::http2::ClientRequest req;
+        req.method = method;
+        req.url =
+            nsacf_base_url + "/nnsacf-slice-ee/v1/subscriptions" + (id.empty() ? "" : "/") + id;
+        if (!body.is_null()) {
+            req.headers.emplace("content-type", "application/json");
+            req.body = body.dump();
+        }
+        auto resp = udr_client.send(req);
+        if (!resp.has_value() || resp->status >= 300) {
+            spdlog::warn("nef: the NSACF did not take {} of slice event subscription {}: {}",
+                         method,
+                         id,
+                         resp ? std::to_string(resp->status) + " " + resp->body : resp.error());
+            return std::optional<sbi_core::http2::ClientResponse>{};
+        }
+        return std::optional(std::move(*resp));
+    };
+    // Ends what an AF's monitoring subscription has at the UDM or the NSACF.
+    const auto end_monitoring = [&udr_client, &ask_nsacf, udm_base_url](const std::string& source,
+                                                                        const std::string& id) {
+        if (source == kAtNsacf) {
+            return ask_nsacf("DELETE", id).has_value();
+        }
+        sbi_core::http2::ClientRequest del;
+        del.method = "DELETE";
+        // ADR-0606: `source` is the GPSI (encoded); `id` is the last segment of the UDM's own
+        // Location, already in URI form, so it is used as given.
+        del.url = udm_base_url + "/nudm-ee/v1/" + sbi_core::uri::encode_path_segment(source) +
+                  "/ee-subscriptions/" + id;
+        const auto resp = udr_client.send(del);
+        return resp.has_value() && resp->status < 300;
+    };
+    // After what its jobs use, so it ends first.
     sbi_core::BoundedWorker influence_worker(1024);
     // ADR-0317: notifications go OUT to Application Functions, which are not NFs in this
     // project's PKI. Its own client, so an AF's TLS behaviour cannot disturb the NF-facing ones.
@@ -7721,6 +7769,166 @@ int main() {
     // af_target_to_gpsi) sit between the AF's request and UDM's -- which is the substance of this
     // slice, not the CRUD around it.
 
+    // ADR-0898: what the NSACF is asked for the AF's subscription `sub_id`.
+    const auto slice_request = [&af_services, nef_instance_id, self_base_url](
+                                   const std::string& af_id,
+                                   const std::string& sub_id,
+                                   const sbi_gen::MonitoringEventSubscription& subscription) {
+        return nef::slice_status::at_nsacf(subscription,
+                                           *af_services,
+                                           nef_instance_id,
+                                           self_base_url + "/nnef-callback/v1/slice-notify/" +
+                                               sbi_core::uri::encode_path_segment(af_id) + "/" +
+                                               sbi_core::uri::encode_path_segment(sub_id));
+    };
+    const auto slice_refused = [](const nef::slice_status::Invalid& invalid) {
+        return sbi_core::http2::problem_response(
+            400,
+            "Bad Request",
+            invalid.attribute.substr(1) + ": " + invalid.reason,
+            invalid.missing ? "MANDATORY_IE_MISSING" : "OPTIONAL_IE_INCORRECT",
+            {sbi_core::invalid_body_ie(json::json_pointer(invalid.attribute), invalid.reason)});
+    };
+    const auto no_nsacf = [] {
+        // TS 29.500 6.4.2.1.
+        return sbi_core::http2::problem_response(
+            502, "Bad Gateway", "the NSACF did not take the request", "INBOUND_SERVER_ERROR");
+    };
+    const auto monitor_slice = [&](const sbi_core::http2::Request& req,
+                                   const sbi_gen::MonitoringEventSubscription& wanted) {
+        const auto af_id = req.path_params.at("scsAsId");
+        // The NSACF's answer: the ID of its subscription and the report, when asked for.
+        const auto create = [&](const sbi_gen::SACEventSubscription& request)
+            -> std::optional<sbi_gen::CreatedSACEventSubscription> {
+            const auto resp = ask_nsacf("POST", "", json(request));
+            if (!resp.has_value()) {
+                return std::nullopt;
+            }
+            try {
+                return json::parse(resp->body).get<sbi_gen::CreatedSACEventSubscription>();
+            } catch (const json::exception& e) {
+                spdlog::error("nef: unusable answer of the NSACF: {}", e.what());
+                return std::nullopt;
+            }
+        };
+        if (nef::slice_status::is_one_time(wanted)) {
+            const auto request = slice_request(af_id, "one-time", wanted);
+            if (!request.has_value()) {
+                return slice_refused(request.error());
+            }
+            const auto created = create(*request);
+            if (created.has_value()) {
+                ask_nsacf("DELETE", sbi_core::uri::encode_path_segment(created->subscriptionId));
+            }
+            if (!created.has_value() || !created->report.has_value()) {
+                return no_nsacf();
+            }
+            return sbi_core::http2::Response::json(
+                200, json(nef::slice_status::af_report(*created->report, wanted)).dump());
+        }
+        json kept = wanted;
+        confirm_expiry(kept, "/monitorExpireTime");
+        const auto confirmed = kept.get<sbi_gen::MonitoringEventSubscription>();
+        if (const auto valid = slice_request(af_id, "", confirmed); !valid.has_value()) {
+            return slice_refused(valid.error());
+        }
+        const auto sub_id = af_monitoring_subs.create(af_id, kept, req.token_sub);
+        if (!sub_id) {
+            return nef_store_refused(req, sub_id.error());
+        }
+        const auto created = create(*slice_request(af_id, *sub_id, confirmed));
+        if (!created.has_value()) {
+            af_monitoring_subs.remove(af_id, *sub_id);
+            return no_nsacf();
+        }
+        af_monitoring_subs.set_ee_subscription(
+            af_id, *sub_id, kAtNsacf, sbi_core::uri::encode_path_segment(created->subscriptionId));
+        if (created->report.has_value()) {
+            kept["monitoringEventReport"] =
+                nef::slice_status::af_report(*created->report, confirmed);
+        }
+        auto resp = sbi_core::http2::Response::json(201, kept.dump());
+        resp.headers.emplace("location",
+                             std::string(kAfMonitoringEventApiRoot) + "/" + af_id +
+                                 "/subscriptions/" + *sub_id);
+        return resp;
+    };
+    // A changed subscription (PUT, PATCH), before the NEF keeps it. The refusal, if any. What a
+    // subscription monitors stays with the NF that monitors it.
+    const auto change_slice = [&](const std::string& af_id,
+                                  const std::string& sub_id,
+                                  const json& changed) -> std::optional<sbi_core::http2::Response> {
+        const auto source = af_monitoring_subs.ee_subscription(af_id, sub_id);
+        const auto wanted = changed.get<sbi_gen::MonitoringEventSubscription>();
+        const bool at_nsacf = source.has_value() && source->first == kAtNsacf;
+        if (at_nsacf != nef::slice_status::is_slice_status(wanted)) {
+            if (!af_monitoring_subs.get(af_id, sub_id).has_value()) {
+                return std::nullopt; // the caller's 404
+            }
+            return slice_refused({"/monitoringType", "cannot be changed to this one"});
+        }
+        if (!at_nsacf) {
+            return std::nullopt;
+        }
+        const auto request = slice_request(af_id, sub_id, wanted);
+        if (!request.has_value()) {
+            return slice_refused(request.error());
+        }
+        if (!ask_nsacf("PUT", source->second, json(*request)).has_value()) {
+            return no_nsacf();
+        }
+        return std::nullopt;
+    };
+    server.add_route(
+        "POST",
+        "/nnef-callback/v1/slice-notify/{afId}/{subscriptionId}",
+        [&af_monitoring_subs, &notify_af, &influence_worker, &end_monitoring, self_base_url](
+            const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body = sbi_core::http2::parse_json_body<sbi_gen::SACEventReport>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto af_id = req.path_params.at("afId");
+            const auto sub_id = req.path_params.at("subscriptionId");
+            const auto kept = af_monitoring_subs.get(af_id, sub_id);
+            if (!kept.has_value()) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No such monitoring subscription", "SUBSCRIPTION_NOT_FOUND");
+            }
+            const auto subscription = kept->get<sbi_gen::MonitoringEventSubscription>();
+            sbi_gen::MonitoringNotification notification{};
+            notification.subscription = self_base_url + std::string(kAfMonitoringEventApiRoot) +
+                                        "/" + af_id + "/subscriptions/" + sub_id;
+            std::vector<sbi_gen::MonitoringEventReport> reports{
+                nef::slice_status::af_report(body->report, subscription)};
+            for (const auto& more :
+                 body->additionReports.value_or(std::vector<sbi_gen::SACEventReportItem>{})) {
+                reports.push_back(nef::slice_status::af_report(more, subscription));
+            }
+            notification.monitoringEventReports = std::move(reports);
+            notify_af(af_id,
+                      kAfMonitoringEventApiRoot,
+                      subscription.notificationDestination,
+                      json(notification).dump(),
+                      "slice status report");
+            // The last report ends the subscription. Later: the NSACF still waits for this answer.
+            if (!body->report.eventState.active) {
+                const auto source = af_monitoring_subs.ee_subscription(af_id, sub_id);
+                af_monitoring_subs.remove(af_id, sub_id);
+                if (source.has_value()) {
+                    (void)influence_worker.try_post([&end_monitoring, source = *source] {
+                        end_monitoring(source.first, source.second);
+                    });
+                }
+            }
+            sbi_core::http2::Response accepted;
+            accepted.status = 204;
+            return accepted;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
+
     server.add_route("GET",
                      std::string(kAfMonitoringEventApiRoot) + "/{scsAsId}/subscriptions",
                      [&af_monitoring_subs](const sbi_core::http2::Request& req) {
@@ -7735,13 +7943,22 @@ int main() {
     server.add_route(
         "POST",
         std::string(kAfMonitoringEventApiRoot) + "/{scsAsId}/subscriptions",
-        [&af_monitoring_subs, &udr_client, udm_base_url, self_base_url, confirm_expiry](
-            const sbi_core::http2::Request& req) {
+        [&af_monitoring_subs,
+         &udr_client,
+         &monitor_slice,
+         nsacf_base_url,
+         udm_base_url,
+         self_base_url,
+         confirm_expiry](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::MonitoringEventSubscription>(req, err);
             if (!body.has_value()) {
                 return err;
+            }
+
+            if (!nsacf_base_url.empty() && nef::slice_status::is_slice_status(*body)) {
+                return monitor_slice(req, *body);
             }
 
             // A monitoring type with no Nudm_EE counterpart is refused rather than stored: a
@@ -7873,7 +8090,7 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kAfMonitoringEventApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-        [&af_monitoring_subs, confirm_expiry](const sbi_core::http2::Request& req) {
+        [&af_monitoring_subs, &change_slice, confirm_expiry](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::MonitoringEventSubscription>(req, err);
@@ -7882,6 +8099,10 @@ int main() {
             }
             json j = *body;
             confirm_expiry(j, "/monitorExpireTime");
+            if (auto refusal = change_slice(
+                    req.path_params.at("scsAsId"), req.path_params.at("subscriptionId"), j)) {
+                return *std::move(refusal);
+            }
             if (!af_monitoring_subs.put(
                     req.path_params.at("scsAsId"), req.path_params.at("subscriptionId"), j)) {
                 return sbi_core::http2::problem_response(
@@ -7896,7 +8117,7 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kAfMonitoringEventApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-        [&af_monitoring_subs, confirm_expiry](const sbi_core::http2::Request& req) {
+        [&af_monitoring_subs, &change_slice, confirm_expiry](const sbi_core::http2::Request& req) {
             // REVIEW-5ae0ef1 SPEC-02: TS29122_MonitoringEvent.yaml patches with
             // application/json-patch+json, a PatchItem array (RFC 6902) -- not a merge patch.
             const auto af_id = req.path_params.at("scsAsId");
@@ -7920,6 +8141,9 @@ int main() {
                     sbi_core::http2::dto_error_cause(e));
             }
             confirm_expiry(*patched, "/monitorExpireTime");
+            if (auto refusal = change_slice(af_id, sub_id, *patched)) {
+                return *std::move(refusal);
+            }
             if (!af_monitoring_subs.put(af_id, sub_id, *patched)) {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "No such monitoring subscription", "SUBSCRIPTION_NOT_FOUND");
@@ -7930,7 +8154,7 @@ int main() {
     server.add_route(
         "DELETE",
         std::string(kAfMonitoringEventApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-        [&af_monitoring_subs, &udr_client, udm_base_url](const sbi_core::http2::Request& req) {
+        [&af_monitoring_subs, &end_monitoring](const sbi_core::http2::Request& req) {
             const auto af_id = req.path_params.at("scsAsId");
             const auto sub_id = req.path_params.at("subscriptionId");
             const auto ee = af_monitoring_subs.ee_subscription(af_id, sub_id);
@@ -7941,17 +8165,11 @@ int main() {
             // UDM must stop reporting: an ee-subscription outliving the AF request that created it
             // would keep pushing events to a NEF callback for a subscription that no longer exists.
             if (ee.has_value()) {
-                sbi_core::http2::ClientRequest del;
-                del.method = "DELETE";
-                // ADR-0606: ee->first is the GPSI (encoded); ee->second is the last segment of
-                // the UDM's own Location, already in URI form, so it is used as given.
-                del.url = udm_base_url + "/nudm-ee/v1/" +
-                          sbi_core::uri::encode_path_segment(ee->first) + "/ee-subscriptions/" +
-                          ee->second;
-                if (auto r = udr_client.send(del); !r.has_value() || r->status >= 300) {
-                    spdlog::warn("nef: UDM ee-subscription {} could not be deleted -- UDM may keep "
+                if (!end_monitoring(ee->first, ee->second)) {
+                    spdlog::warn("nef: subscription {} at {} could not be deleted -- it may keep "
                                  "reporting events for a subscription the AF has removed",
-                                 ee->second);
+                                 ee->second,
+                                 ee->first == kAtNsacf ? "the NSACF" : "the UDM");
                 }
             }
             sbi_core::http2::Response resp;
@@ -8940,8 +9158,7 @@ int main() {
                                  &af_np_config,
                                  &af_5glan_pp,
                                  &af_cp_prov,
-                                 &udr_client,
-                                 udm_base_url,
+                                 &end_monitoring,
                                  store_sweep_interval](const std::stop_token& stop) {
         std::mutex mutex;
         std::condition_variable_any wake;
@@ -8956,15 +9173,11 @@ int main() {
             const auto ee_gone =
                 af_monitoring_subs.sweep([now](json& d) { return nef::expire_monitoring(d, now); });
             removed += ee_gone.size();
-            for (const auto& [ue, ee_id] : ee_gone) {
-                sbi_core::http2::ClientRequest del;
-                del.method = "DELETE";
-                del.url = udm_base_url + "/nudm-ee/v1/" + sbi_core::uri::encode_path_segment(ue) +
-                          "/ee-subscriptions/" + ee_id;
-                if (auto r = udr_client.send(del); !r.has_value() || r->status >= 300) {
-                    spdlog::warn("nef: UDM ee-subscription {} of an expired monitoring "
-                                 "subscription not deleted; its own expiry ends it at the UDM",
-                                 ee_id);
+            for (const auto& [source, id] : ee_gone) {
+                if (!end_monitoring(source, id)) {
+                    spdlog::warn("nef: subscription {} of an expired monitoring subscription not "
+                                 "deleted; its own expiry ends it",
+                                 id);
                 }
             }
             const auto tally = [&](const nef::AfDocumentStore::SweepCount& count) {

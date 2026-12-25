@@ -62,7 +62,7 @@ def fields(section):
         s = re.search(r"[Ss]uperseded by (ADR-\d+)", m.group(1))
         if s:
             sup = s.group(1)
-    m = re.search(r"\*\*Decision:\*\*\s*(.+?)(?:\n\n|$)", section, re.S)
+    m = re.search(r"\*\*Decision[:.]\*\*\s*(?:- )?(.+?)(?:\n- |\n\n|$)", section, re.S)
     if m:
         decision = first_sentence(m.group(1), 160)
     return date, status, decision, sup

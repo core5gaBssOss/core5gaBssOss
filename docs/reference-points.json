@@ -1406,21 +1406,28 @@
    "between": "NEF ↔ NSACF",
    "protocol": "Nnsacf_SliceEventExposure",
    "spec": "TS 29.536",
-   "state": "one side",
-   "note": "the NSACF serves it (the DCCF uses it); the NEF never calls it",
+   "state": "built",
+   "note": "an AF asks the NEF how full a slice is; the NEF subscribes at the NSACF and passes its reports on",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/nsacf/src",
      "pattern": "/nnsacf-slice-ee/v1"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/nef/src",
-     "pattern": "nnsacf-"
+     "pattern": "/nnsacf-slice-ee/v1"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "nsacf_base_url",
+     "af_services"
+    ],
+    "nsacf": [
+     "slices"
+    ]
+   }
   },
   {
    "id": "N83",

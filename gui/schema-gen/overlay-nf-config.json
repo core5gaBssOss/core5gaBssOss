@@ -1351,6 +1351,41 @@
      }
     }
    }
+  },
+  "nsacf_base_url": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https?://.+)?$",
+    "title": "NSACF that reports how full a slice is (N82); empty: not offered"
+   }
+  },
+  "af_services": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Slice behind each AF service identifier, for AFs that are not told the slice",
+    "additionalProperties": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sst"
+     ],
+     "properties": {
+      "sst": {
+       "type": "integer",
+       "title": "SST",
+       "minimum": 0,
+       "maximum": 255
+      },
+      "sd": {
+       "type": "string",
+       "title": "SD",
+       "pattern": "^[A-Fa-f0-9]{6}$"
+      }
+     }
+    }
+   }
   }
  },
  "udm": {

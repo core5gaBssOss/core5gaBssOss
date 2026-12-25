@@ -1,5 +1,5 @@
 add_executable(nef src/main.cpp src/stores.cpp src/expiry.cpp src/li_poi.cpp src/qos_mapping.cpp src/monitoring_mapping.cpp src/influence.cpp
-    src/uav_auth.cpp src/exposure_charging.cpp)
+    src/uav_auth.cpp src/exposure_charging.cpp src/slice_status.cpp)
 target_link_libraries(nef PRIVATE sbi_core sbi_generated nf_config li_core li_poi)
 # See nfs/hello-nf/CMakeLists.txt for why this is a compile-time absolute path.
 # CONFIG_DIR: docs/DECISIONS.md ADR-0077 -- separate checked-in config/nef.json.

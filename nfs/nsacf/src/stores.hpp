@@ -84,6 +84,7 @@ struct SacSubscriptionRecord {
     std::optional<std::int64_t> threshold_percent;
     std::optional<std::int64_t> remain_reports;
     std::int64_t period_seconds = 0;
+    std::optional<std::chrono::system_clock::time_point> expires_at;
     std::optional<std::string> correlation_id;
     bool active = true;
     std::string raw;
@@ -100,7 +101,8 @@ public:
     bool replace(const std::string& id, SacSubscriptionRecord record);
     bool remove(const std::string& id);
 
-    // A snapshot, so the reporting loop never holds the lock while doing HTTP.
+    // A snapshot, so the reporting loop never holds the lock while doing HTTP. Expired
+    // subscriptions are removed first (TS 29.536 SACEventSubscription.expiry, ADR-0898).
     std::vector<SacSubscriptionRecord> active_snapshot();
 
     // Counts one delivered report against maxReports. Returns the remaining count after the

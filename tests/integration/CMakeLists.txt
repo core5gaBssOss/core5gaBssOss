@@ -592,6 +592,19 @@ target_compile_definitions(nef_charging_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nef_charging_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0898: network slice status for an AF, N82, through the real nrf, nef and nsacf.
+add_executable(nef_slice_status_integration_tests test_nef_slice_status.cpp)
+target_link_libraries(nef_slice_status_integration_tests PRIVATE
+    sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(nef_slice_status_integration_tests nrf nef nsacf)
+target_compile_definitions(nef_slice_status_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    NSACF_PATH="$<TARGET_FILE:nsacf>"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nef_slice_status_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0880: repeated charging requests, with a real Valkey.
 add_executable(chf_repeated_requests_tests test_chf_repeated_requests.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/repeated_requests.cpp)

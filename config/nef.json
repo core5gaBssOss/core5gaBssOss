@@ -12,6 +12,8 @@
   "bsf_base_url": "https://127.0.0.1:7789",
   "udm_base_url": "https://127.0.0.1:7780",
   "aanf_base_url": "https://127.0.0.1:7824",
+  "nsacf_base_url": "https://127.0.0.1:7797",
+  "af_services": {},
   "application_functions": {},
   "exposure_charging": {
     "enabled": false,

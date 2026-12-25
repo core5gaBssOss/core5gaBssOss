@@ -786,7 +786,8 @@
   "ADR-0894-the-amf-asks-the-5g-eir-about-a-phone-when-it-registers.md",
   "ADR-0895-the-amf-tells-the-chf-about-registrations.md",
   "ADR-0896-the-amf-registers-at-the-udm-and-the-network-can-deregister.md",
-  "ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md"
+  "ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md",
+  "ADR-0898-the-nef-asks-the-nsacf-how-full-a-slice-is.md"
  ],
  "split_commit": "0530e4f"
 }

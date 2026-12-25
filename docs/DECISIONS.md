@@ -788,6 +788,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0895](decisions/ADR-0895-the-amf-tells-the-chf-about-registrations.md) The AMF tells the CHF about registrations
 - [0896](decisions/ADR-0896-the-amf-registers-at-the-udm-and-the-network-can-deregister.md) The AMF registers at the UDM, and the network can deregister a phone
 - [0897](decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md) API calls through the NEF are charged at the CHF
+- [0898](decisions/ADR-0898-the-nef-asks-the-nsacf-how-full-a-slice-is.md) The NEF asks the NSACF how full a slice is
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

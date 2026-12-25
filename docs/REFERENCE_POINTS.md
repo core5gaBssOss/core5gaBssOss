@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 41 |
-| ⚠️ One side only | 9 |
+| ✅ Both sides built | 42 |
+| ⚠️ One side only | 8 |
 | 🕒 Already in Pipeline | 34 |
 | Total | 84 |
 
@@ -82,7 +82,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N72 | DCSF ↔ HSS | Nhss · IMS data channel | TS 29.562 / 23.228 | 🕒 Already in Pipeline | no DCSF | 8 (the remaining reference points) |
 | N80 | AMF ↔ NSACF | Nnsacf_NSAC · UE admission | TS 29.536 | ✅ Both sides built |  |  |
 | N81 | SMF ↔ NSACF | Nnsacf_NSAC · PDU sessions | TS 29.536 | ✅ Both sides built |  |  |
-| N82 | NEF ↔ NSACF | Nnsacf_SliceEventExposure | TS 29.536 | ⚠️ One side only | the NSACF serves it (the DCCF uses it); the NEF never calls it | 8 (the remaining reference points) |
+| N82 | NEF ↔ NSACF | Nnsacf_SliceEventExposure | TS 29.536 | ✅ Both sides built | an AF asks the NEF how full a slice is; the NEF subscribes at the NSACF and passes its reports on | 8 (the remaining reference points) |
 | N83 | AUSF ↔ NSSAAF | Nnssaaf_AIW · AAA interworking | TS 29.526 | 🕒 Already in Pipeline | no NSSAAF | 8 (the remaining reference points) |
 | N84 | TSCTSF ↔ PCF | Npcf_PolicyAuthorization | TS 29.514 | ✅ Both sides built |  |  |
 | N85 | NEF ↔ TSCTSF | Ntsctsf_QoSandTSCAssistance | TS 29.565 | ✅ Both sides built |  |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-41 of the 41 built points are ready.
+42 of the 42 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -143,6 +143,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N70 | ICSCF: `hss_base_url`, `scscfs`; SCSCF: `hss_base_url`, `server_name`; HSS: `ims_subscriptions`, `subscribers` | ✅ Ready |  |
 | N80 | AMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N81 | SMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
+| N82 | NEF: `nsacf_base_url`, `af_services`; NSACF: `slices` | ✅ Ready |  |
 | N84 | TSCTSF: `bsf_base_url`; PCF: `media_component_policies` | ✅ Ready |  |
 | N85 | NEF: `tsctsf_base_url`; TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N86 | TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
