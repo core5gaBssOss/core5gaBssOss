@@ -39,3 +39,6 @@ in 58 more runs of that test and is not explained. Not tested: a running deploym
 tariff again, and every other reader of the CDR would still see the wrong figure. A second column
 for the settled amount: a schema migration of the largest table, and Release rows have no use for
 the reserved figure, which the Create and Update rows already carry.
+
+**Update 2026-12-25 (ADR-0890).** Each rating group of a session is now settled at its own price, and the amounts are added.
+The final record still has one amount.

@@ -66,3 +66,6 @@ The 950 conformance tests pass. Of the 1339 integration tests one failed, `BsfAu
 service that the BSF does not have, which the NRF now refuses; the test was changed and passes. Those that need Kafka or
 rights that this machine does not give were skipped; the UPF's three datapath tests among them pass in a container.
 The other twelve phone tests (`scripts/test/*-in-containers.sh`) pass too.
+
+**Update 2026-12-25 (ADR-0890).** The main UPF's N3 tunnel is a Traffic Endpoint too, not only the one of the UPF near the
+gNB.

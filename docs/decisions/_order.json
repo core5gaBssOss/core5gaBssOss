@@ -776,7 +776,8 @@
   "ADR-0886-the-amf-serves-a-tngf-phones-on-trusted-wi-fi.md",
   "ADR-0887-our-own-n3iwf-and-tngf-in-c.md",
   "ADR-0888-a-second-instance-takes-over-and-nothing-is-charged-twice.md",
-  "ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md"
+  "ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md",
+  "ADR-0890-paid-voice-and-sms-between-phones-of-other-vendors-and-each.md"
  ],
  "split_commit": "0530e4f"
 }

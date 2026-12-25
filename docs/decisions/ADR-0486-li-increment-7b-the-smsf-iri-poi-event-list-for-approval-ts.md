@@ -177,3 +177,6 @@ RP-ERROR, AMF refusal / CP-ERROR / TR1N failures, TI rotation, congestion and pe
 deciphers the MT CP-DATA with its own keys, answers, gets the closing CP-ACK, and the GMSC's 200
 carries the UE's RP-ACK under its own TI) and `...MtSmsToAUeWithNoNgapAssociationFails` (504, no
 cause; 400 SMS_PAYLOAD_ERROR); `LiSmsfEndToEnd.MtSmsToATargetReportsSmsMessageAndSmsReport`.
+
+**Update 2026-12-25 (ADR-0890).** "SMS requested" is read from the whole registration request in the SECURITY MODE COMPLETE;
+before, a standard phone got no SMS. The answer is kept with the phone's context.
