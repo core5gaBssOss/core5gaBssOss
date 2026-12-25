@@ -263,7 +263,7 @@ TEST(PduSessionModification, N4RemovalNamesOnlyTheRulesTheFlowHas) {
 // downlink one, with no F-TEID anywhere, onto the downlink FAR; the QER; a URR only when granted.
 TEST(PduSessionModification, N4IesAddOnlyTheDownlinkSdfPdrAndAUrrOnlyForAGrantedRatingGroup) {
     auto flow = sdf_flow("call-1", 2);
-    flow.uplink_pdr_id = 10;
+    flow.uplink_pdr_id = 0;
     flow.downlink_pdr_id = 20;
     flow.qer_id = flow.urr_id = 10;
     flow.online = true;
@@ -299,6 +299,36 @@ TEST(PduSessionModification, N4IesAddOnlyTheDownlinkSdfPdrAndAUrrOnlyForAGranted
     EXPECT_NE(pfcp_core::find_ie(children((*charged)[0]),
                                  static_cast<std::uint16_t>(pfcp_core::IeType::UrrId)),
               nullptr);
+}
+
+// ADR-0890: a call's speech goes both ways. At a UPF with Traffic Endpoints the flow gets both
+// PDRs, counted and marked alike; the uplink one names the endpoint and has no F-TEID.
+TEST(PduSessionModification, WithATrafficEndpointAFlowAddedLaterHasBothDirections) {
+    auto flow = sdf_flow("call-1", 0);
+    flow.online = true;
+    flow.rating_group = 2;
+    const auto plan = smf::modification::plan_modification({}, {}, {flow}, 1, 5, {}, true);
+    ASSERT_TRUE(plan.has_value()) << plan.error();
+    ASSERT_EQ(plan->added.size(), 1U);
+    EXPECT_EQ(plan->added[0].uplink_pdr_id, smf::pcc::kFirstUplinkPdrId);
+
+    const auto ies = pfcp_core::decode_ies(smf::modification::n4_modification_ies(
+        plan->added, std::array<std::uint8_t, 4>{10, 46, 0, 1}, {{2, 1000000}}));
+    ASSERT_TRUE(ies.has_value());
+    EXPECT_EQ(count(*ies, pfcp_core::IeType::CreatePdr), 2U);
+    EXPECT_EQ(count(*ies, pfcp_core::IeType::CreateUrr), 1U);
+    const auto up = children((*ies)[0]);
+    const auto find = [](const auto& in, pfcp_core::IeType type) {
+        return pfcp_core::find_ie(in, static_cast<std::uint16_t>(type));
+    };
+    ASSERT_NE(find(up, pfcp_core::IeType::UrrId), nullptr);
+    const auto pdi = children(*find(up, pfcp_core::IeType::Pdi));
+    EXPECT_EQ(find(pdi, pfcp_core::IeType::FTeid), nullptr);
+    ASSERT_NE(find(pdi, pfcp_core::IeType::TrafficEndpointId), nullptr);
+    EXPECT_EQ(find(pdi, pfcp_core::IeType::TrafficEndpointId)->value,
+              std::vector<std::uint8_t>{smf::pcc::kN3EndpointId});
+    EXPECT_EQ(find(up, pfcp_core::IeType::FarId)->value,
+              pfcp_core::encode_far_id(smf::pcc::kUplinkFarId));
 }
 
 // ADR-0879: TS 24.501 9.11.4.12 operation code 011 with all parameters (E=1), and the AN's list.

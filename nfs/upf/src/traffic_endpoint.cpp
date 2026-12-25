@@ -31,12 +31,13 @@ std::optional<std::uint8_t> endpoint_id(const std::vector<pfcp_core::Ie>& ies) {
 }
 
 struct Endpoint {
-    bool choose_f_teid = false;
+    std::optional<std::uint8_t> choose_id; // the UPF chooses the F-TEID, one per CHOOSE ID
     std::optional<pfcp_core::UeIpAddress> ue_ip;
 };
 
-// The PDRs of one endpoint share an F-TEID, as with a CHOOSE ID (8.2.3). The upper half of the
-// range keeps these apart from the SMF's own.
+// The PDRs of one endpoint share an F-TEID, as with a CHOOSE ID (8.2.3); with the SMF's CHOOSE ID
+// in the endpoint also with the PDRs that have it themselves (ADR-0890). Without one: the upper
+// half of the range keeps these apart from the SMF's own.
 std::uint8_t choose_id_of(std::uint8_t endpoint) {
     return static_cast<std::uint8_t>(0x80U | endpoint);
 }
@@ -52,9 +53,8 @@ std::optional<Bytes> expand_pdi(const std::vector<pfcp_core::Ie>& pdi, const End
             pfcp_core::encode_ie(out, ie.type, ie.value);
         }
     }
-    const auto id = endpoint_id(pdi);
-    if (endpoint.choose_f_teid && id.has_value()) {
-        put(out, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(choose_id_of(*id)));
+    if (endpoint.choose_id.has_value()) {
+        put(out, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(*endpoint.choose_id));
     }
     if (endpoint.ue_ip.has_value()) {
         auto ue_ip = *endpoint.ue_ip;
@@ -81,10 +81,11 @@ std::optional<Expanded> expand(const Bytes& establishment_ies) {
         }
         Endpoint endpoint;
         if (const auto* f_teid = find(*inner, IeType::FTeid); f_teid != nullptr) {
-            endpoint.choose_f_teid = pfcp_core::decode_f_teid_is_choose_request(f_teid->value);
-            if (!endpoint.choose_f_teid) {
+            if (!pfcp_core::decode_f_teid_is_choose_request(f_teid->value)) {
                 return std::nullopt; // the UPF allocates them (5.5.1)
             }
+            endpoint.choose_id =
+                pfcp_core::decode_f_teid_choose_id(f_teid->value).value_or(choose_id_of(*id));
         }
         if (const auto* ue_ip = find(*inner, IeType::UeIpAddress); ue_ip != nullptr) {
             endpoint.ue_ip = pfcp_core::decode_ue_ip_address(ue_ip->value);

@@ -1557,7 +1557,9 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     std::optional<std::uint32_t> granted_time_s = std::nullopt,
     const smf::pcc::TimeGrants& time_grants = {},
     // ADR-0881: the SMF's end of N4-u, for a session with IPv6.
-    const std::optional<smf::ulcl::Tunnel>& smf_n4u = std::nullopt) {
+    const std::optional<smf::ulcl::Tunnel>& smf_n4u = std::nullopt,
+    // ADR-0890: the N3 tunnel is a Traffic Endpoint, for the uplink PDRs of flows that come later.
+    bool traffic_endpoint = false) {
 
     std::vector<std::uint8_t> pdi;
     pfcp_core::encode_ie(pdi,
@@ -1565,12 +1567,18 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
                          pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Access));
     // ADR-0745: with SDF flows, every uplink PDR asks for the same F-TEID by CHOOSE ID (TS 29.244
     // 8.2.3), so the voice PDR detects packets on the session's one N3 tunnel.
-    pfcp_core::encode_ie(pdi,
-                         static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
-                         sdf_flows.empty() && !smf_n4u.has_value()
-                             ? pfcp_core::encode_f_teid_choose_ipv4()
-                             : pfcp_core::encode_f_teid_choose_ipv4(smf::pcc::kChooseId));
-    if (!ue.empty()) {
+    if (traffic_endpoint) { // it has the F-TEID and the UE's address
+        pfcp_core::encode_ie(pdi,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::TrafficEndpointId),
+                             {smf::pcc::kN3EndpointId});
+    } else {
+        pfcp_core::encode_ie(pdi,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
+                             sdf_flows.empty() && !smf_n4u.has_value()
+                                 ? pfcp_core::encode_f_teid_choose_ipv4()
+                                 : pfcp_core::encode_f_teid_choose_ipv4(smf::pcc::kChooseId));
+    }
+    if (!ue.empty() && !traffic_endpoint) {
         pfcp_core::encode_ie(
             pdi,
             static_cast<std::uint16_t>(pfcp_core::IeType::UeIpAddress),
@@ -1697,7 +1705,13 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
                                        granted_by_rg,
                                        time_grants,
                                        session_gate_closed.has_value() ||
-                                           mbr_from(ambr_uplink, ambr_downlink).has_value());
+                                           mbr_from(ambr_uplink, ambr_downlink).has_value(),
+                                       traffic_endpoint);
+    if (traffic_endpoint) {
+        pfcp_core::encode_ie(ies,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::CreateTrafficEndpoint),
+                             smf::pcc::n3_endpoint(ue));
+    }
 
     if (smf_n4u.has_value()) {
         smf::n4u::append_from_ue_rules(ies, *smf_n4u);
@@ -3877,8 +3891,15 @@ constexpr const char* kWaitingDecisionKey = "waitingDecision";
 constexpr const char* kTrafficEndpointKey = "trafficEndpoint";
 constexpr const char* kTaiKey = "tai";
 constexpr std::chrono::seconds kPathChangeTimeout{10};
-constexpr std::array kN4Keys{
-    "upSeid", "cpSeid", "upfIp", "upfId", "ulTeid", "ulIpv4", kUpfN4uTeidKey, kUpfN4uIpv4Key};
+constexpr std::array kN4Keys{"upSeid",
+                             "cpSeid",
+                             "upfIp",
+                             "upfId",
+                             "ulTeid",
+                             "ulIpv4",
+                             kUpfN4uTeidKey,
+                             kUpfN4uIpv4Key,
+                             kTrafficEndpointKey};
 
 std::optional<smf::ulcl::Tunnel> uplink_tunnel_from(const json& n4) {
     const auto ipv4 = n4.value("ulIpv4", std::vector<std::uint8_t>{});
@@ -4179,7 +4200,6 @@ bool remove_classifier(ReleaseDeps& d,
     }
     stored.update(anchor);
     stored.erase(kAnchorKey);
-    stored.erase(kTrafficEndpointKey);
     if (const auto charged = stored.value("chargingDataRef", std::string{}); !charged.empty()) {
         d.charging_sessions.set_local_upf(charged, "", {});
     }
@@ -4338,8 +4358,15 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
     const auto pending = stored_flows(*stored, "pendingSdfFlows");
     known.insert(known.end(), pending.begin(), pending.end());
     const auto pdu_session_id = static_cast<std::uint8_t>(stored->value("pduSessionId", 0));
-    auto plan = smf::modification::plan_modification(
-        known, released, std::move(candidates), default_qfi, pdu_session_id, new_rates);
+    const bool anchor_endpoint =
+        (has_classifier ? stored->at(kAnchorKey) : *stored).value(kTrafficEndpointKey, false);
+    auto plan = smf::modification::plan_modification(known,
+                                                     released,
+                                                     std::move(candidates),
+                                                     default_qfi,
+                                                     pdu_session_id,
+                                                     new_rates,
+                                                     anchor_endpoint);
     if (!plan.has_value()) {
         spdlog::warn("smf: new PCC rules for smContextRef {} not installed: {}", ref, plan.error());
         // What ended still has to reach the UE and the AN.
@@ -4362,7 +4389,9 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
         } else {
             for (auto& flow : plan->added) { // they leave at the anchor
                 flow.local = false;
-                flow.uplink_pdr_id = 0;
+                if (!anchor_endpoint) {
+                    flow.uplink_pdr_id = 0;
+                }
             }
         }
     } else if (has_classifier && !some_stay_local && leave.empty() && can_change) {
@@ -6286,10 +6315,10 @@ int main() {
             const auto smf_n4u = ue.ipv6_prefix.has_value() && g_n4u != nullptr
                                      ? std::optional(g_n4u->allocate())
                                      : std::nullopt;
-            const auto establish_at = [&](const std::string& upf_ip) {
+            const auto establish_at = [&](const smf::UpfPool::Upf& at) {
                 return perform_n4_session_establishment(
                     pfcp_peer,
-                    upf_ip,
+                    at.ipv4,
                     static_cast<std::uint8_t>(*body->pduSessionId),
                     granted_total_volume_octets,
                     policy_ambr_ul,
@@ -6305,7 +6334,8 @@ int main() {
                         : std::nullopt,
                     session_time_grant,
                     time_grants,
-                    local_upf.has_value() ? std::nullopt : smf_n4u);
+                    local_upf.has_value() ? std::nullopt : smf_n4u,
+                    at.traffic_endpoints);
             };
             std::optional<N4EstablishmentResult> n4_result;
             std::optional<N4EstablishmentResult> classifier; // ADR-0878, n4_result is the anchor
@@ -6314,7 +6344,7 @@ int main() {
                 if (local_upf.has_value() && local_upf->ipv4 == upf->ipv4) {
                     without_classifier(); // one UPF for both: everything leaves there
                 }
-                n4_result = establish_at(upf->ipv4);
+                n4_result = establish_at(*upf);
                 if (n4_result.has_value() && local_upf.has_value()) {
                     classifier = insert_uplink_classifier(
                         pfcp_peer,
@@ -6344,7 +6374,7 @@ int main() {
                         withdraw_cc();
                         perform_n4_session_deletion(pfcp_peer, upf->ipv4, n4_result->up_seid);
                         without_classifier();
-                        n4_result = establish_at(upf->ipv4);
+                        n4_result = establish_at(*upf);
                     }
                 }
                 if (n4_result.has_value()) {
@@ -6450,8 +6480,9 @@ int main() {
                                 (*stored)[kAnchorKey]["ulTeid"] = *n4_result->ul_teid;
                                 (*stored)[kAnchorKey]["ulIpv4"] = *n4_result->ul_ipv4;
                             }
-                            (*stored)[kTrafficEndpointKey] = local_upf->traffic_endpoints;
+                            (*stored)[kAnchorKey][kTrafficEndpointKey] = upf->traffic_endpoints;
                         }
+                        (*stored)[kTrafficEndpointKey] = n3_upf.traffic_endpoints;
                         if (!tai.is_null()) {
                             (*stored)[kTaiKey] = tai;
                         }

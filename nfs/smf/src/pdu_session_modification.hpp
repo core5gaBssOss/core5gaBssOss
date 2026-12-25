@@ -95,13 +95,16 @@ struct Plan {
 // the session would exceed pcc::kMaxFlows, runs out of QFIs, or a message cannot be encoded.
 // ADR-0879: `new_rates` are flows of `existing` with other bit rates; for the GBR flows among them
 // the messages modify the flow description (operation code 011) and the AN's QoS flow.
+// ADR-0890: `anchor_endpoint`: the session has pcc::kN3EndpointId at the anchor UPF, so an added
+// flow gets an uplink PDR there too.
 tl::expected<Plan, std::string>
 plan_modification(const std::vector<smf::pcc::SdfFlow>& existing,
                   std::vector<smf::pcc::SdfFlow> released,
                   std::vector<smf::pcc::SdfFlow> candidates,
                   std::uint8_t default_qfi,
                   std::uint8_t pdu_session_id,
-                  const std::vector<smf::pcc::SdfFlow>& new_rates = {});
+                  const std::vector<smf::pcc::SdfFlow>& new_rates = {},
+                  bool anchor_endpoint = false);
 
 // ADR-0837: the N4 Session Modification IEs (TS 29.244 7.5.4.6, 7.5.4.8, 7.5.4.9) that take flows
 // away: Remove PDR for each SDF PDR the flow has (`downlink_installed`: the flows from session
@@ -117,11 +120,11 @@ n4_removal_ies(const std::vector<smf::pcc::SdfFlow>& flows,
 // Filters) onto the session's existing downlink FAR; a Create QER (gate open, MBR, QFI); a Create
 // URR only for a flow whose rating group already holds a grant (`granted_octets`, the
 // "grantedByRg" of establishment), the same rule as pcc_flows' establishment IEs.
-// ADR-0750: NO uplink SDF PDR. Its PDI would need the session's N3 F-TEID, and TS 29.244 V19.6.0
-// 5.5.1 makes the UP function reject a CP-provided F-TEID; a CHOOSE ID (5.5.3) only spans one
-// request. Uplink packets of the flow stay on the session's default uplink PDR, so their octets are
-// counted on the session's rating group, not the flow's (disclosed; Traffic Endpoints, 5.5.3, are
-// the follow-up).
+// A flow with an uplink_pdr_id also gets its uplink PDR, which names the session's Traffic Endpoint
+// (ADR-0883, ADR-0890). Without one there is none (ADR-0750): TS 29.244 V19.6.0 5.5.1 makes the UP
+// function reject a CP-provided F-TEID, and a CHOOSE ID (5.5.3) only spans one request. At a UPF
+// without PDIU the flow's uplink packets so stay on the session's default uplink PDR and are
+// counted on the session's rating group (disclosed).
 std::vector<std::uint8_t>
 n4_modification_ies(const std::vector<smf::pcc::SdfFlow>& flows,
                     const pfcp_core::UeAddresses& ue,

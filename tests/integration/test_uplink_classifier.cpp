@@ -6,11 +6,13 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
 
 #include "downlink.hpp"
+#include "n4u.hpp"
 #include "n9.hpp"
 #include "pcc_flows.hpp"
 #include "pfcp_core/ie.hpp"
@@ -211,6 +213,25 @@ TEST(UplinkClassifier, ATrafficEndpointMeansTheSameTunnelAndTakesAFlowLater) {
     EXPECT_EQ(pdr.traffic_endpoint, smf::pcc::kN3EndpointId);
     EXPECT_FALSE(pdr.f_teid_choose);
     EXPECT_EQ(pdr.far_id, smf::pcc::kLocalFarId);
+}
+
+// ADR-0890: the rule for a UE's Router Solicitations (ADR-0881) has the F-TEID of the endpoint, by
+// their CHOOSE ID; the UE's address of the endpoint is not one of its own.
+TEST(UplinkClassifier, AnEndpointAndARuleWithItsChooseIdHaveOneTunnel) {
+    auto s = session();
+    s.traffic_endpoint = true;
+    s.smf = smf::ulcl::Tunnel{0x99, {10, 0, 0, 3}};
+    const auto expanded = upf::endpoint::expand(smf::ulcl::establishment_rules(s));
+    ASSERT_TRUE(expanded.has_value());
+    std::map<std::uint16_t, upf::sdf::ParsedPdr> pdrs;
+    for (const auto* ie :
+         upf::sdf::find_all(pfcp_core::decode_ies(expanded->ies).value(), IeType::CreatePdr)) {
+        const auto pdr = upf::sdf::parse_create_pdr(ie->value).value();
+        pdrs[pdr.pdr_id] = pdr;
+    }
+    const auto& from_ue = pdrs.at(smf::n4u::kFromUePdrId);
+    EXPECT_EQ(from_ue.choose_id, pdrs.at(1).choose_id);
+    EXPECT_FALSE(from_ue.ue_ip.has_value());
 }
 
 TEST(UplinkClassifier, AnEndpointThatNobodyCreatesIsRefused) {

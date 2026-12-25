@@ -523,6 +523,19 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
     }
 }
 
+std::vector<std::uint8_t> n3_endpoint(const pfcp_core::UeAddresses& ue) {
+    std::vector<std::uint8_t> out;
+    put(out, pfcp_core::IeType::TrafficEndpointId, {kN3EndpointId});
+    put(out, pfcp_core::IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4(kChooseId));
+    if (!ue.empty()) {
+        put(out,
+            pfcp_core::IeType::UeIpAddress,
+            pfcp_core::encode_ue_ip_address(
+                {.ipv4 = ue.ipv4, .ipv6 = ue.ipv6_prefix, .destination = false}));
+    }
+    return out;
+}
+
 std::vector<std::uint8_t> uplink_pdr_at_endpoint(const SdfFlow& flow, bool with_urr) {
     return create_pdr(flow,
                       /*uplink=*/true,

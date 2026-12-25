@@ -67,7 +67,7 @@ struct SdfFlow {
     std::optional<std::uint64_t> mbr_dl_bps;
     std::optional<std::int64_t> rating_group; // ChargingData.ratingGroup
     bool online = false;
-    std::uint16_t uplink_pdr_id = 0; // 0: no uplink SDF PDR (a flow added later, ADR-0750)
+    std::uint16_t uplink_pdr_id = 0; // 0: none (added later at a UPF without PDIU, ADR-0750)
     std::uint16_t downlink_pdr_id = 0;
     std::uint32_t qer_id = 0;
     std::uint32_t urr_id = 0;
@@ -158,8 +158,12 @@ void append_establishment_ies(std::vector<std::uint8_t>& ies,
                               // ADR-0883: the uplink PDRs name kN3EndpointId.
                               bool traffic_endpoint = false);
 
-// ADR-0883: the uplink PDR of a flow that leaves at a classifier, for a session that is there
-// already and has the Traffic Endpoint kN3EndpointId.
+// The Create Traffic Endpoint IE's value for kN3EndpointId (Table 7.5.2.7-1): an F-TEID that the
+// UPF chooses, and the UE's address when the session has one.
+std::vector<std::uint8_t> n3_endpoint(const pfcp_core::UeAddresses& ue);
+
+// ADR-0883: the uplink PDR of a flow that comes later, for a session that is there already and has
+// the Traffic Endpoint kN3EndpointId.
 std::vector<std::uint8_t> uplink_pdr_at_endpoint(const SdfFlow& flow, bool with_urr);
 // For the Session Modification Request that installs the downlink FAR: per flow Create PDR
 // (downlink) to FAR kDownlinkFarId with the flow's QER and URR.
