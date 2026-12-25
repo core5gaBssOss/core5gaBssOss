@@ -5793,3 +5793,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0903 | TS 23.502 4.2.2.2.2, TS 29.518 5.2.2.2.1, 5.2.2.2.2, TS 29.510 5.3.2.2 | Context transfer between two AMFs, N14 | `AmfUeContextTransfer.*`, `NrfDiscoveryFilter.AnAmfIsFoundByItsGuami`, `ChangeOfAmf.*` |
 | ADR-0904 | TS 32.260 5.4, 6.4.2, TS 32.291 | IMS calls charged over Nchf, N45 | `ImsGwfNchf.*`, `ChfImsNchfCharging.*` |
 | ADR-0905 | TS 23.501 5.21.2, TS 29.598 | UE contexts at the UDSF, N18 | `AmfUeContextBackup.*`, `LossOfAmf.*` |
+| ADR-0906 | TS 33.535 6.2.1 and B.1.2, TS 24.109 annex K, TS 29.535 | sign-in with AKMA keys, N62 | `AkmaAfDigest.*`, `AkmaEndToEnd.APhoneReadsItsOwnBalanceWithoutAPassword` |

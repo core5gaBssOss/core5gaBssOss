@@ -2548,5 +2548,66 @@
     ]
    }
   }
+ },
+ "akma-af": {
+  "aanf_base_url": {
+   "source": "nfs/akma-af/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "AAnF that gives the application keys (N62)"
+   }
+  },
+  "balance_management_base_url": {
+   "source": "nfs/akma-af/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Balance management of the BSS"
+   }
+  },
+  "fqdn": {
+   "source": "nfs/akma-af/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the application, in its certificate and in the keys"
+   }
+  },
+  "realm_prefix": {
+   "source": "nfs/akma-af/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "enum": [
+     "3GPP-bootstrapping-akma",
+     "3gpp-akma"
+    ],
+    "title": "Realm of the sign-in before the @"
+   }
+  },
+  "context_seconds": {
+   "source": "nfs/akma-af/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Keep a phone's key for this long (s)"
+   }
+  },
+  "nonce_seconds": {
+   "source": "nfs/akma-af/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "A sign-in challenge is good for this long (s)"
+   }
+  },
+  "timeout_ms": {
+   "source": "nfs/akma-af/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Wait for the AAnF and the BSS (ms)"
+   }
+  }
  }
 }

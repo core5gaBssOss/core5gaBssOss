@@ -11,14 +11,18 @@
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
+#include <map>
+#include <pqxx/pqxx>
 #include <sw/redis++/redis++.h>
 #include <thread>
 
 #include "TS29509_Nausf_UEAuthentication.hpp"
 #include "aka_crypto/akma.hpp"
+#include "aka_crypto/eap_aka_prime.hpp"
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "aka_crypto/milenage.hpp"
+#include "digest_auth.hpp"
 #include "location_path.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
@@ -118,6 +122,52 @@ void provision_akma(sbi_core::http2::Client& c, const std::string& udr_token, bo
     ASSERT_TRUE(r.status == 200 || r.status == 204) << r.status << " " << r.body;
 }
 
+// What the UE has after its authentication.
+void authenticate(sbi_core::http2::Client& c,
+                  const std::string& ausf_token,
+                  aka_crypto::Kakma& kakma,
+                  std::string& a_kid) {
+    // 5G-AKA through the AUSF, the test as the UE (same flow as test_ausf_ue_authentication.cpp).
+    sbi_gen::AuthenticationInfo info{};
+    info.supiOrSuci = kSupi;
+    info.servingNetworkName = kServingNetworkName;
+    const auto created = send(c,
+                              "POST",
+                              "https://127.0.0.1:7782/nausf-auth/v1/ue-authentications",
+                              ausf_token,
+                              "application/json",
+                              json(info).dump());
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto av = json::parse(created.body)
+                        .get<sbi_gen::UEAuthenticationCtx>()
+                        .n5gAuthData.get<sbi_gen::Av5gAka>();
+    const auto rand = *aka_crypto::from_hex<16>(av.rand);
+    const auto autn = *aka_crypto::from_hex<16>(av.autn);
+    const auto out = aka_crypto::f2345(test_opc(), test_k(), rand);
+    aka_crypto::Ak48 sqn_xor_ak{};
+    std::copy(autn.begin(), autn.begin() + 6, sqn_xor_ak.begin());
+    const auto res_star =
+        aka_crypto::derive_res_star(out.ck, out.ik, kServingNetworkName, rand, out.res);
+    const auto kausf = aka_crypto::derive_kausf(out.ck, out.ik, kServingNetworkName, sqn_xor_ak);
+    sbi_gen::ConfirmationData confirm{};
+    confirm.resStar = aka_crypto::to_hex(res_star);
+    const auto ctx_url =
+        "https://127.0.0.1:7782" + nf_test::location_path(created.headers.find("location")->second);
+    const auto confirmed = send(c,
+                                "PUT",
+                                ctx_url + "/5g-aka-confirmation",
+                                ausf_token,
+                                "application/json",
+                                json(confirm).dump());
+    ASSERT_EQ(confirmed.status, 200) << confirmed.body;
+    EXPECT_EQ(json::parse(confirmed.body).at("authResult"), "AUTHENTICATION_SUCCESS");
+
+    // The UE side of TS 33.535 6.1 / Annex A: KAKMA, A-TID, A-KID; then KAF for this AF (A.4).
+    kakma = aka_crypto::derive_kakma(kausf, "999700000000001");
+    a_kid = aka_crypto::make_a_kid(
+        kRid, aka_crypto::derive_a_tid(kausf, "999700000000001"), "999", "70");
+}
+
 } // namespace
 
 TEST(AkmaEndToEnd, AusfRegistersKakmaAndTheAanfGivesTheAfTheSameKafTheUeDerives) {
@@ -159,45 +209,9 @@ TEST(AkmaEndToEnd, AusfRegistersKakmaAndTheAanfGivesTheAfTheSameKafTheUeDerives)
     ASSERT_FALSE(ausf_token.empty());
     provision_akma(c, udr_token, true);
 
-    // 5G-AKA through the AUSF, the test as the UE (same flow as test_ausf_ue_authentication.cpp).
-    sbi_gen::AuthenticationInfo info{};
-    info.supiOrSuci = kSupi;
-    info.servingNetworkName = kServingNetworkName;
-    const auto created = send(c,
-                              "POST",
-                              "https://127.0.0.1:7782/nausf-auth/v1/ue-authentications",
-                              ausf_token,
-                              "application/json",
-                              json(info).dump());
-    ASSERT_EQ(created.status, 201) << created.body;
-    const auto av = json::parse(created.body)
-                        .get<sbi_gen::UEAuthenticationCtx>()
-                        .n5gAuthData.get<sbi_gen::Av5gAka>();
-    const auto rand = *aka_crypto::from_hex<16>(av.rand);
-    const auto autn = *aka_crypto::from_hex<16>(av.autn);
-    const auto out = aka_crypto::f2345(test_opc(), test_k(), rand);
-    aka_crypto::Ak48 sqn_xor_ak{};
-    std::copy(autn.begin(), autn.begin() + 6, sqn_xor_ak.begin());
-    const auto res_star =
-        aka_crypto::derive_res_star(out.ck, out.ik, kServingNetworkName, rand, out.res);
-    const auto kausf = aka_crypto::derive_kausf(out.ck, out.ik, kServingNetworkName, sqn_xor_ak);
-    sbi_gen::ConfirmationData confirm{};
-    confirm.resStar = aka_crypto::to_hex(res_star);
-    const auto ctx_url =
-        "https://127.0.0.1:7782" + nf_test::location_path(created.headers.find("location")->second);
-    const auto confirmed = send(c,
-                                "PUT",
-                                ctx_url + "/5g-aka-confirmation",
-                                ausf_token,
-                                "application/json",
-                                json(confirm).dump());
-    ASSERT_EQ(confirmed.status, 200) << confirmed.body;
-    EXPECT_EQ(json::parse(confirmed.body).at("authResult"), "AUTHENTICATION_SUCCESS");
-
-    // The UE side of TS 33.535 6.1 / Annex A: KAKMA, A-TID, A-KID; then KAF for this AF (A.4).
-    const auto kakma = aka_crypto::derive_kakma(kausf, "999700000000001");
-    const auto a_kid = aka_crypto::make_a_kid(
-        kRid, aka_crypto::derive_a_tid(kausf, "999700000000001"), "999", "70");
+    aka_crypto::Kakma kakma{};
+    std::string a_kid;
+    ASSERT_NO_FATAL_FAILURE(authenticate(c, ausf_token, kakma, a_kid));
     EXPECT_EQ(a_kid.rfind("rid678.tid", 0), 0U) << a_kid;
     EXPECT_NE(a_kid.find("@5gc.mnc070.mcc999.3gppnetwork.org"), std::string::npos) << a_kid;
     const auto kaf = aka_crypto::derive_kaf(kakma, *aka_crypto::af_id_octets(kAfId));
@@ -389,4 +403,112 @@ TEST(AkmaEndToEnd, AusfRegistersKakmaAndTheAanfGivesTheAfTheSameKafTheUeDerives)
     EXPECT_EQ(json::parse(again.body).value("cause", ""), "AKMA_CONTEXT_NOT_FOUND");
 
     provision_akma(c, udr_token, false);
+}
+
+// ADR-0906, N62: a phone signs in to the operator's own application with its AKMA key only.
+TEST(AkmaEndToEnd, APhoneReadsItsOwnBalanceWithoutAPassword) {
+    constexpr const char* kFqdn = "self-care.operator.test";
+    constexpr const char* kTarget = "/tmf-api/prepayBalanceManagement/v4/bucket";
+    const std::string app = std::string("https://127.0.0.1:7833") + kTarget;
+    const char* const url = std::getenv("TEST_BALANCE_POSTGRES_URL");
+    pqxx::connection db(url != nullptr ? url : "postgresql://postgres@127.0.0.1:5434/charging");
+    const auto sql = [&](const char* text) {
+        pqxx::work t(db);
+        t.exec(text);
+        t.commit();
+    };
+    constexpr const char* kClear = "DELETE FROM balance_mgmt.bucket WHERE id LIKE 'adr0906-%'";
+    sql(kClear);
+    sql("INSERT INTO balance_mgmt.bucket (id, name, is_shared, remaining_value_amount, "
+        "remaining_value_unit) VALUES ('adr0906-own', 'Own', false, 12.5, 'EUR'), "
+        "('adr0906-family', 'Family', true, 40, 'EUR'), ('adr0906-other', 'Other', false, 99, "
+        "'EUR')");
+    sql("INSERT INTO balance_mgmt.bucket_logical_resource (bucket_id, resource_id) VALUES "
+        "('adr0906-own', 'imsi-999700000000001'), ('adr0906-other', 'imsi-999700000000002')");
+    sql("INSERT INTO balance_mgmt.bucket_related_party (bucket_id, party_id) VALUES "
+        "('adr0906-family', 'imsi-999700000000001'), ('adr0906-family', 'imsi-999700000000002')");
+
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    std::this_thread::sleep_for(200ms);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    nf_test::SpawnedProcess aanf(AANF_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess akma_af(AKMA_AF_PATH);
+    for (const int port : {7781, 7782, 7824, 7786, 7833}) {
+        ASSERT_TRUE(nf_test::wait_tcp_listening(port)) << port;
+    }
+    auto c = make_client();
+    const auto udr_token = token(c, "nudr-dr", "UDR");
+    const auto ausf_token = token(c, "nausf-auth", "AUSF");
+    provision_akma(c, udr_token, true);
+    aka_crypto::Kakma kakma{};
+    std::string a_kid;
+    ASSERT_NO_FATAL_FAILURE(authenticate(c, ausf_token, kakma, a_kid));
+
+    // TS 33.220 H.3: the key is bound to the connection's cipher suite, TLS_AES_256_GCM_SHA384.
+    const auto kaf = aka_crypto::derive_kaf(
+        kakma, *aka_crypto::af_id_octets(std::string(kFqdn) + ".0100011302"));
+    const auto password = aka_crypto::eap::base64_encode({kaf.begin(), kaf.end()});
+
+    auto phone = make_client();
+    const auto ask = [&](const std::string& authorization) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "GET";
+        req.url = app;
+        req.headers.emplace("user-agent", "phone 3gpp-akma");
+        if (!authorization.empty()) {
+            req.headers.emplace("authorization", authorization);
+        }
+        auto resp = phone.send(req);
+        EXPECT_TRUE(resp.has_value()) << resp.error();
+        return resp.value_or(sbi_core::http2::ClientResponse{});
+    };
+    std::map<std::string, std::string> digest;
+    const auto sign = [&](const std::string& user, const std::string& with) {
+        digest["username"] = user;
+        std::string out = "Digest ";
+        for (const char* name : {"username", "realm", "nonce", "uri", "cnonce"}) {
+            out += std::string(name) + "=\"" + digest[name] + "\", ";
+        }
+        return out + "algorithm=SHA-256, qop=auth, nc=" + digest["nc"] + ", response=\"" +
+               akma_af::digest_response(digest, with, "GET", "") + "\"";
+    };
+    const auto first = ask("");
+    ASSERT_EQ(first.status, 401);
+    const auto challenge =
+        akma_af::parse_digest(first.headers.find("www-authenticate")->second).value();
+    EXPECT_EQ(challenge.at("realm"), std::string("3GPP-bootstrapping-akma@") + kFqdn);
+    digest = challenge;
+    digest["qop"] = "auth";
+    digest["uri"] = kTarget;
+    digest["cnonce"] = "0a4f113b";
+    digest["nc"] = "00000001";
+
+    EXPECT_EQ(ask(sign(a_kid, "a guess")).status, 401);
+    const auto nobody = ask(sign("rid0.tid00@5gc.mnc070.mcc999.3gppnetwork.org", password));
+    EXPECT_EQ(nobody.status, 403) << nobody.body;
+    EXPECT_FALSE(nobody.headers.contains("www-authenticate")) << "TS 33.535 B.1.2.2 step 6";
+
+    const auto credentials = sign(a_kid, password);
+    const auto got = ask(credentials);
+    ASSERT_EQ(got.status, 200) << got.body;
+    EXPECT_NE(got.headers.find("authentication-info")
+                  ->second.find(akma_af::digest_response(digest, password, "", got.body)),
+              std::string::npos)
+        << "the application does not prove that it has the key";
+    const auto buckets = json::parse(got.body);
+    ASSERT_EQ(buckets.size(), 2U) << got.body;
+    EXPECT_EQ(buckets.at(0).at("id"), "adr0906-own");
+    EXPECT_EQ(buckets.at(0).at("remainingValue").at("value"), 12.5);
+    EXPECT_EQ(buckets.at(1).at("id"), "adr0906-family");
+    EXPECT_EQ(got.body.find("imsi-"), std::string::npos) << "another customer's identity";
+
+    const auto again = ask(credentials);
+    EXPECT_EQ(again.status, 401) << "the same request a second time";
+    EXPECT_NE(again.headers.find("www-authenticate")->second.find("stale=true"), std::string::npos);
+
+    provision_akma(c, udr_token, false);
+    sql(kClear);
 }

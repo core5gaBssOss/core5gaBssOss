@@ -1282,15 +1282,30 @@
    "between": "Internal AF ↔ AAnF",
    "protocol": "Naanf_AKMA · application key",
    "spec": "TS 29.535 / 33.535",
-   "state": "one side",
-   "note": "the AAnF serves it; there is no internal AF that uses AKMA",
-   "planned_step": "8 (the remaining reference points)",
+   "state": "built",
+   "note": "the operator's own application (`nfs/akma-af`) signs a phone in with the key from the AAnF; the phone reads its balance without a password",
    "evidence": [
     {
      "in": "nfs/aanf/src/main.cpp",
      "pattern": "/naanf-akma/v1"
+    },
+    {
+     "in": "nfs/akma-af/src/key_source.cpp",
+     "pattern": "/naanf-akma/v1/retrieve-applicationkey"
     }
-   ]
+   ],
+   "settings": {
+    "akma-af": [
+     "aanf_base_url",
+     "fqdn",
+     "realm_prefix",
+     "context_seconds"
+    ],
+    "aanf": [
+     "allowed_af_fqdns",
+     "kaf_lifetime_seconds"
+    ]
+   }
   },
   {
    "id": "N63",

@@ -1,6 +1,6 @@
 {
   "port": 7778,
-  "advertised_ipv4": "172.30.0.12",
+  "advertised_ipv4": "172.30.0.13",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9465",
   "nrf_base_url": "https://nrf:7777",
