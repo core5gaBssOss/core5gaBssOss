@@ -14,8 +14,11 @@ set -euo pipefail
 here="$3" there="$4" charging=1 phone=0 own_upf=0 dn2=10.233.77.3
 set -- "$1" "$2" ${5:+"$5"}
 # The simulator's phone sends packets of up to 1400 octets; 44 more are the headers of N3.
-ping -q -c 2 -W 2 -M "do" -s 1416 "$there" >/dev/null || {
-    echo "FAIL: $there does not answer to IP packets of 1444 octets (a VPN with a smaller MTU?)"; exit 1; }
+if ! ping -q -c 2 -W 2 -M "do" -s 1416 "$there" >/dev/null; then
+    ! ping -q -c 2 -W 2 "$there" >/dev/null || {
+        echo "FAIL: IP packets of 1444 octets do not get to $there (a VPN with a smaller MTU?)"; exit 1; }
+    echo "note: $there answers no ping (a firewall?), so the packet size is not checked"
+fi
 # shellcheck disable=SC2034 # used by phone-in-containers.sh
 publish_core=(-p "$here:8805:8805/udp") publish_ran=(-p "$here:2152:2152/udp")
 change_configs() {
