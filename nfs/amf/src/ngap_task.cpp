@@ -365,6 +365,9 @@ private:
 // scope).
 struct UeAuthState {
     std::shared_ptr<UeQueue> queue; // ADR-0877
+    // Called with a new 5G-TMSI before the UE hears of it: the UE may use it at once on another
+    // connection, and that message must come into the same queue.
+    std::function<void(std::uint32_t tmsi)> reached_by = [](std::uint32_t) {};
     std::string supi;
     // ADR-0884: of the association the UE is on. Set before each message is handled.
     amf::Access access = amf::Access::ThreeGpp;
@@ -1592,6 +1595,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     // A new 5G-GUTI (5.5.1.3.4). The stored context is copied to it with the next COUNTs; the
     // old one stays until REGISTRATION COMPLETE, so a UE that misses the Accept can retry.
     const auto new_tmsi = ue_security_contexts.allocate_tmsi();
+    auth_state.reached_by(new_tmsi);
     if (const auto live = ue_ngap_registry.next_downlink_count(ctx->supi)) {
         ue_security_contexts.settle_downlink_count(peek.tmsi, *live);
     }
@@ -2613,6 +2617,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     }
 
     const auto tmsi = ue_security_contexts.allocate_tmsi();
+    auth_state.reached_by(tmsi);
     // ADR-0754: the TAI list (TS 24.501 V19.8.0 table 8.2.7.1.1, 9.11.3.9) -- the TAI of this
     // message's NR User Location Information. Without one the UE's TAI list is empty, so TS 24.501
     // 5.5.1.3.2 a) makes every later RRC connection a mobility registration update.
@@ -4619,6 +4624,11 @@ void handle_association(const PeerEndpoints& peers,
                 known = std::make_shared<UeAuthState>();
                 known->ran_ue_id = *ran_ue_id;
                 known->queue = queue != nullptr ? std::move(queue) : ue_queues.make();
+                known->reached_by = [&ue_queues, own = std::weak_ptr(known->queue)](auto tmsi) {
+                    if (const auto ue_queue = own.lock()) {
+                        ue_queues.remember(0, tmsi, ue_queue);
+                    }
+                };
                 ue_state = known;
             } else if (const auto it = ues.find(*ran_ue_id); it != ues.end()) {
                 ue_state = it->second;
