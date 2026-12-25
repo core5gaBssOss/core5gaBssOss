@@ -72,9 +72,18 @@ PROPERTIES (
     -- Longer than the CDR window: features are small and a model wants more history than a
     -- billing query does.
     "dynamic_partition.start" = "-800",
+    -- The NWDAF also computes the days before this table was created (usage_model.history_days).
+    "dynamic_partition.create_history_partition" = "true",
+    "dynamic_partition.history_partition_num" = "30",
     "dynamic_partition.end" = "3",
     "dynamic_partition.prefix" = "p",
     "dynamic_partition.buckets" = "16"
+);
+
+-- The same for a table of an earlier release; Doris adds the partitions within ten minutes.
+ALTER TABLE subscriber_features SET (
+    "dynamic_partition.create_history_partition" = "true",
+    "dynamic_partition.history_partition_num" = "30"
 );
 
 -- ADR-0885: what a subscriber used per data network in short windows, from nfs/chf/usage_extract.sql.

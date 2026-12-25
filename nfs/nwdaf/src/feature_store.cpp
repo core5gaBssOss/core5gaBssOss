@@ -5,6 +5,7 @@
 #include <errmsg.h>
 #include <mysql.h>
 #include <stdexcept>
+#include <string_view>
 
 #include "feature_sql.hpp"
 
@@ -74,7 +75,11 @@ bool FeatureStore::query(const std::string& sql) {
     if (run()) {
         return true;
     }
-    spdlog::warn("nwdaf: feature store query failed: {}", mysql_error(conn_));
+    const std::string_view reason = mysql_error(conn_);
+    // Doris has one MySQL error number for everything; its own code is in the text.
+    short_of_memory_ =
+        reason.contains("[MEM_LIMIT_EXCEEDED]") || reason.contains("[MEM_ALLOC_FAILED]");
+    spdlog::warn("nwdaf: feature store query failed: {}", reason);
     close_if_lost();
     return conn_ == nullptr && connected() && run();
 }
@@ -226,13 +231,18 @@ std::expected<void, std::string> FeatureStore::refresh_usage(std::int64_t from,
     return {};
 }
 
-std::expected<void, std::string>
-FeatureStore::refresh_days(std::int64_t from, bool cumulative, Part part) {
+std::expected<void, std::string> FeatureStore::refresh_days(std::int64_t from,
+                                                            bool cumulative,
+                                                            Part part,
+                                                            const std::atomic<bool>& running) {
     const auto days = read_number("SELECT DATEDIFF(CURDATE(), DATE(" + time_of(from) + "))");
     if (!days) {
         return std::unexpected(days.error());
     }
     for (auto back = *days; back >= 0; --back) {
+        if (!running) {
+            return std::unexpected("stopped");
+        }
         if (!query(filled(kFeatureExtractSql,
                           {{":feature_date",
                             "DATE_SUB(CURDATE(), INTERVAL " + std::to_string(back) + " DAY)"},

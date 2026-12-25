@@ -9,6 +9,9 @@
 //   3. The burst is over: the first session gets its own rules back.
 //   4. A new model that is worse on the newest data does not replace the one in use.
 //
+// And: a day that the feature tables cannot take is not mistaken for a lack of memory, and the
+// NWDAF stops at once.
+//
 // Skips (not passes) without Doris, Valkey or the sidecar's interpreter.
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -353,4 +356,63 @@ TEST(NwdafUsagePipeline, ChargingRecordsBecomeAModelAndAModelAPolicy) {
     redis->del("nwdaf:mlmodel:ABNORMAL_BEHAVIOUR");
     redis->del("nwdaf:anlf:model:ABNORMAL_BEHAVIOUR");
     std::filesystem::remove_all(dir);
+}
+
+// Found by CI on 2026-12-25: records from before the feature tables' first partition. The NWDAF
+// read them in 2, 4 ... 256 parts, as if Doris had too little memory, and did not stop for SIGTERM.
+TEST(NwdafUsagePipeline, ADayWithoutPartitionIsNoLackOfMemoryAndDoesNotDelayTheStop) {
+    Doris doris;
+    if (!doris.up()) {
+        GTEST_SKIP() << "no Apache Doris at 127.0.0.1:9030 -- skipped, not passed";
+    }
+    std::optional<sw::redis::Redis> redis;
+    try {
+        redis.emplace(env_or("NWDAF_REDIS_URL", "tcp://127.0.0.1:6379"));
+        redis->del({"nwdaf:usage:refresh", "nwdaf:usage:refreshed:10"});
+    } catch (const std::exception& e) {
+        GTEST_SKIP() << "no Valkey (" << e.what() << ") -- skipped, not passed";
+    }
+    // The feature tables go back 30 days, the charging records 400.
+    const auto remove_row = [&doris] {
+        doris.run("DELETE FROM chf_cdr.cdr WHERE subscriber_identifier = '" + supi(99) +
+                  "' AND recorded_date >= DATE_SUB(CURDATE(), INTERVAL 40 DAY)");
+    };
+    remove_row();
+    const auto now = static_cast<std::int64_t>(doris.number("SELECT UNIX_TIMESTAMP(NOW())"));
+    doris.run(kInsert + row(std::to_string(now), 99, 1, 1e6, now - 35 * 86400));
+
+    const auto dir = std::filesystem::temp_directory_path() / ("adv01-stop-" + std::to_string(now));
+    std::filesystem::create_directories(dir);
+    auto config = read_json(CONFIG_DIR "/nwdaf.json");
+    config["role"] = "anlf";
+    config["data_collection_via_dccf"] = false;
+    config["usage_model"]["window_seconds"] = kWindow;
+    config["usage_model"]["refresh_seconds"] = 1;
+    config["usage_model"]["history_days"] = 40;
+    std::ofstream(dir / "nwdaf.json") << config.dump();
+
+    sbi_core::http2::Client c(tls());
+    nf_test::attach_test_tokens(c);
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_TRUE(wait_up(c, "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances"));
+    setenv("NWDAF_CONFIG_FILE", (dir / "nwdaf.json").c_str(), 1);
+    testing::internal::CaptureStdout();
+    std::chrono::steady_clock::time_point stop;
+    bool up = false;
+    {
+        nf_test::SpawnedProcess nwdaf(NWDAF_PATH);
+        unsetenv("NWDAF_CONFIG_FILE");
+        up = wait_up(c, std::string(kNwdaf) + "/nnwdaf-analyticsinfo/v1/analytics");
+        std::this_thread::sleep_for(8s); // several refreshes
+        stop = std::chrono::steady_clock::now();
+    }
+    const auto took = std::chrono::steady_clock::now() - stop;
+    const auto log = testing::internal::GetCapturedStdout();
+    remove_row();
+    redis->del("nwdaf:usage:refresh");
+    std::filesystem::remove_all(dir);
+    EXPECT_TRUE(up);
+    EXPECT_NE(log.find("no partition for this tuple"), std::string::npos) << log;
+    EXPECT_EQ(log.find("parts from now on"), std::string::npos) << log;
+    EXPECT_LT(took, nf_test::readiness_timeout(5s)) << log;
 }

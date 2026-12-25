@@ -71,7 +71,7 @@ public:
     void monitor(MlConsumer& ml);
 
 private:
-    void refresh();
+    void refresh(const std::atomic<bool>& running);
     std::string refreshed_key() const;
 
     const UsageOptions options_;

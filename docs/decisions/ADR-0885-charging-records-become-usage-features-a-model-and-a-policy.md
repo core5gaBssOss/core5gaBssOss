@@ -70,3 +70,16 @@ that the usage is the last running total to the octet, and that a worse model do
 
 With 3 million records of 100,000 subscribers on one machine: the whole history in 9 s, each refresh in about 3 s, the read for
 judging all of them in 1.1 s; the sum of the usage equals the records exactly.
+
+**Update 2026-12-25 (found by CI, #303).** Two defects:
+
+- `subscriber_features` had no partitions for the days before it was created. With charging records older than that, no
+  usage feature was computed, for up to `history_days`. The table now goes back 30 days, like `subscriber_usage`. The schema
+  file also changes a table of an earlier release; Doris adds the partitions in its next cycle (10 minutes by default).
+- The NWDAF took every refusal of Doris for a lack of memory and went up to 256 parts, and did not look at a stop in between.
+  It now divides only for `MEM_LIMIT_EXCEEDED` or `MEM_ALLOC_FAILED`, and stops after the query that is running. One long
+  query still delays the stop.
+
+`history_days` above 30 is refused by both tables (disclosed). Verified: the new test
+`NwdafUsagePipeline.ADayWithoutPartitionIsNoLackOfMemoryAndDoesNotDelayTheStop` fails with the old NWDAF and passes now; the
+change of an existing table was tried on a local Doris (4 partitions before, 34 after).
