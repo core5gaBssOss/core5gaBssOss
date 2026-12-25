@@ -99,9 +99,11 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <aka_crypto/hex.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -568,14 +570,74 @@ int main() {
     spdlog::info("amf: {} UE context(s) restored", ue_contexts.size());
     amf::UeSecurityContextStore ue_security_contexts(redis_router);
     amf::ngap::NgapUeRegistry ue_ngap_registry(
-        [&ue_security_contexts](std::uint32_t tmsi, std::uint32_t next) {
+        [&ue_security_contexts, &peers](std::uint32_t tmsi, std::uint32_t next) {
             try {
                 ue_security_contexts.advance_downlink_count(tmsi, next);
+                if (peers.context_backup != nullptr) {
+                    if (const auto ue = ue_security_contexts.get(tmsi)) {
+                        peers.context_backup->changed(ue->supi);
+                    }
+                }
             } catch (const std::exception& e) {
                 spdlog::error(
                     "amf: downlink NAS COUNT of 5G-TMSI {:08x} not saved: {}", tmsi, e.what());
             }
         });
+    // ADR-0905, N18: a copy of each registered UE's context in the UDSF, for the AMFs of the set.
+    const auto context_backup =
+        amf::parse_context_backup(config.value("context_backup", json::object()));
+    if (!context_backup.has_value()) {
+        spdlog::critical("amf: context_backup: {}", context_backup.error());
+        return 1;
+    }
+    std::optional<amf::UeContextBackup> backup; // ends before the stores it reads
+    if (context_backup->enabled) {
+        const auto& file = context_backup->kek_file;
+        std::ifstream in(file.starts_with("/") ? file : CERTS_DIR "/" + file);
+        std::string digits;
+        in >> digits;
+        const auto kek = aka_crypto::from_hex<32>(digits);
+        if (!kek.has_value()) {
+            spdlog::critical("amf: context_backup: {} is missing or not 64 hexadecimal digits",
+                             file);
+            return 1;
+        }
+        const auto look = [&](const std::string& supi) {
+            amf::UeContextBackup::Now now;
+            const auto known = ue_contexts.get(supi);
+            now.registered = known.has_value();
+            const auto tmsi = json::json_pointer("/registration/tmsi");
+            if (!known.has_value() || !known->contains(tmsi)) {
+                return now;
+            }
+            const auto id = known->at(tmsi).get<std::uint32_t>();
+            if (const auto security = ue_security_contexts.get(id)) {
+                now.copy = amf::UeCopy{.guti_id = amf::ue_context_id(own_guami, id),
+                                       .ue_context = amf::ue_context_for_transfer(
+                                           *security,
+                                           security->uplink_count,
+                                           security->downlink_count,
+                                           *known,
+                                           peers.smf_base + amf::ngap::kSmContextsPath)};
+            }
+            return now;
+        };
+        backup.emplace(*context_backup,
+                       *kek,
+                       amf::ue_context_id(own_guami, 0),
+                       sbi_core::http2::TlsConfig{
+                           .cert_path = CERTS_DIR "/amf/cert.pem",
+                           .key_path = CERTS_DIR "/amf/key.pem",
+                           .ca_path = CERTS_DIR "/ca/ca.crt",
+                       },
+                       look);
+        peers.context_backup = &*backup;
+        ue_contexts.on_change([&backup](const std::string& supi) {
+            if (supi.starts_with("imsi-") || supi.starts_with("nai-")) {
+                backup->changed(supi);
+            }
+        });
+    }
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0090): real cross-association
     // amf_ue_ngap_id -> tmsi index -- see amf_ue_id_index_store.hpp's own header for why
     // PathSwitchRequest needs it. Shares the same Redis connection(s) as ue_security_contexts

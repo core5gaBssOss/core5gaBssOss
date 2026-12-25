@@ -2287,6 +2287,7 @@ protected:
         std::ifstream in(CONFIG_DIR "/amf.json");
         auto config = nlohmann::json::parse(in);
         config["handover"]["source_release_milliseconds"] = 700;
+        change_amf_config(config);
         std::ofstream(path) << config.dump();
         nrf.emplace(NRF_PATH);
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -2321,6 +2322,7 @@ protected:
     }
 
     virtual void before_the_session() {}
+    virtual void change_amf_config(nlohmann::json& /*config*/) {}
 
     static bool wait(const std::function<bool()>& done,
                      std::chrono::milliseconds limit = std::chrono::seconds(5)) {
@@ -2657,13 +2659,20 @@ class ChangeOfAmf : public ChangeOfGnb {
 protected:
     void SetUp() override {
         ASSERT_NO_FATAL_FAILURE(ChangeOfGnb::SetUp());
+        ASSERT_NO_FATAL_FAILURE(start_second_amf());
+    }
+
+    virtual void identity_of_second_amf(json& config) { config["amf_set_id"] = 1; }
+
+    void start_second_amf() {
         const auto path = std::filesystem::path(::testing::TempDir()) / "adr0903_amf.json";
         std::ifstream in(CONFIG_DIR "/amf.json");
         auto config = json::parse(in);
         config["port"] = 7978;
         config["metrics_bind_address"] = "0.0.0.0:9565";
         config["ngap_bind_address"] = kSecondAmfAddress;
-        config["amf_set_id"] = 1;
+        change_amf_config(config);
+        identity_of_second_amf(config);
         config["state_name"] = "amf-0903";
         // A database of its own, at the server the first AMF uses.
         const char* const set = std::getenv("AMF_REDIS_URL");
@@ -2759,3 +2768,102 @@ TEST_F(ChangeOfAmf, TheNewAmfTakesTheUeAndItsSessionFromTheOldOne) {
     EXPECT_EQ(end->at(2), 0x46) << "expected a DEREGISTRATION ACCEPT";
     EXPECT_TRUE(wait([this] { return upf.deletions() == 1; }));
 }
+
+// --- ADR-0905 ---------------------------------------------------------------------------------
+
+namespace {
+
+constexpr const char* kUdsfRecords =
+    "https://127.0.0.1:7830/nudsf-dr/v1/Realm01/Storage01/records/";
+
+// The first AMF dies. `GetParam()`: another AMF of its set takes its place, or one with its GUAMI
+// that has lost its own store.
+class LossOfAmf : public ChangeOfAmf, public ::testing::WithParamInterface<bool> {
+protected:
+    void SetUp() override {
+        kek = std::filesystem::path(::testing::TempDir()) / "adr0905.kek";
+        std::ofstream(kek) << std::string(64, '5');
+        udsf.emplace(UDSF_PATH);
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7830));
+        ASSERT_NO_FATAL_FAILURE(ChangeOfGnb::SetUp());
+    }
+    void change_amf_config(json& config) override {
+        config["context_backup"]["enabled"] = true;
+        config["context_backup"]["kek_file"] = kek.string();
+    }
+    void identity_of_second_amf(json& config) override {
+        if (GetParam()) {
+            config["amf_pointer"] = config.at("amf_pointer").get<int>() ^ 1;
+        }
+    }
+    int record_status() const {
+        sbi_core::http2::Client client(sbi_core::http2::TlsConfig{
+            .cert_path = CERTS_DIR "/af/cert.pem",
+            .key_path = CERTS_DIR "/af/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+        });
+        nf_test::attach_test_tokens(client);
+        sbi_core::http2::ClientRequest req;
+        req.method = "GET";
+        req.url = std::string(kUdsfRecords) + "imsi-999700000000001";
+        const auto resp = client.send(req);
+        if (resp.has_value()) {
+            EXPECT_EQ(resp->body.find("keyAmf"), std::string::npos) << "a key in clear";
+        }
+        return resp.has_value() ? resp->status : 0;
+    }
+
+    std::filesystem::path kek;
+    std::optional<nf_test::SpawnedProcess> udsf;
+};
+
+} // namespace
+
+TEST_P(LossOfAmf, AnotherAmfFindsTheUeAtTheUdsf) {
+    ASSERT_TRUE(wait([this] { return record_status() == 200; })) << "no copy at the UDSF";
+    std::this_thread::sleep_for(std::chrono::milliseconds(500)); // the session is in it too
+    ASSERT_EQ(::kill(amf->pid(), SIGKILL), 0);
+    ASSERT_NO_FATAL_FAILURE(start_second_amf());
+
+    // The copy is no way in for somebody else.
+    NgapTestGnb::DownlinkNas refused;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(come_back(1, /*forged=*/true), refused));
+    ASSERT_GE(refused.nas_pdu.size(), 4U);
+    EXPECT_EQ(refused.nas_pdu.at(2), 0x44) << "expected a REGISTRATION REJECT";
+
+    constexpr std::uint32_t kRanUeId = 2;
+    const auto answer = come_back(kRanUeId, /*forged=*/false);
+    NgapTestGnb::InitialContextSetupRequestInfo setup;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(answer, setup))
+        << "the second AMF did not accept the UE";
+    EXPECT_TRUE(setup.has_pdu_session_list) << "the PDU session did not come along";
+    NgapTestGnb::DownlinkNas accept;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(answer, accept));
+    // As the UE does, from the sequence number: the COUNT is above all it has seen, by less than
+    // 256.
+    const std::uint32_t count = accept.nas_pdu.at(6);
+    EXPECT_GE(count, 3U);
+    const auto plain = nf_test::open_secured_downlink(ue.keys, count, accept.nas_pdu);
+    ASSERT_TRUE(plain.has_value());
+    EXPECT_EQ(plain->at(2), 0x42) << "expected a REGISTRATION ACCEPT";
+    const auto guti = nf_test::extract_guti_from_registration_accept(*plain);
+    ASSERT_TRUE(guti.has_value());
+
+    second_gnb.send_raw(
+        NgapTestGnb::build_initial_context_setup_response(setup.amf_ue_id, kRanUeId));
+    second_gnb.send_raw(second_gnb.build_uplink_nas_transport(
+        setup.amf_ue_id, kRanUeId, nf_test::build_registration_complete(ue.keys, 4)));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_EQ(upf.deletions(), 0U) << "the session was lost";
+    second_gnb.send_raw(second_gnb.build_uplink_nas_transport(
+        setup.amf_ue_id,
+        kRanUeId,
+        nf_test::build_deregistration_request(ue.keys, /*uplink_count=*/5, *guti)));
+    EXPECT_TRUE(wait([this] { return upf.deletions() == 1; }));
+    EXPECT_TRUE(wait([this] { return record_status() == 404; }))
+        << "the copy of a UE that is gone stays";
+}
+
+INSTANTIATE_TEST_SUITE_P(N18, LossOfAmf, ::testing::Bool(), [](const auto& which) {
+    return which.param ? "AnotherOfTheSet" : "OneThatLostItsStore";
+});

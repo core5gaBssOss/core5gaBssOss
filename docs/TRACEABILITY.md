@@ -5792,3 +5792,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0902 | TS 23.502 4.17.4, TS 29.510 5.3.2.2 | Discovery of the UDM and BSF by the TSCTSF, N96 | `TsctsfProducer.*`, `TsctsfEndToEnd.*` |
 | ADR-0903 | TS 23.502 4.2.2.2.2, TS 29.518 5.2.2.2.1, 5.2.2.2.2, TS 29.510 5.3.2.2 | Context transfer between two AMFs, N14 | `AmfUeContextTransfer.*`, `NrfDiscoveryFilter.AnAmfIsFoundByItsGuami`, `ChangeOfAmf.*` |
 | ADR-0904 | TS 32.260 5.4, 6.4.2, TS 32.291 | IMS calls charged over Nchf, N45 | `ImsGwfNchf.*`, `ChfImsNchfCharging.*` |
+| ADR-0905 | TS 23.501 5.21.2, TS 29.598 | UE contexts at the UDSF, N18 | `AmfUeContextBackup.*`, `LossOfAmf.*` |

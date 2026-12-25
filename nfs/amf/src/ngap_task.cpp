@@ -1593,6 +1593,15 @@ nlohmann::json registration_json(const UeAuthState& ue, const std::string& regis
     return out;
 }
 
+void tell_old_amf(const PeerEndpoints& peers,
+                  const std::string& ue_uri,
+                  bool transferred,
+                  const std::vector<std::uint8_t>& released) {
+    if (peers.old_amf != nullptr) {
+        peers.old_amf->update_status(ue_uri, transferred, released);
+    }
+}
+
 // ADR-0903, TS 23.502 4.2.2.2.2 steps 10, 14a and 17: a UE that has proved itself is this AMF's
 // now, with its PDU sessions. False when no slice of it has a place here, or the UDM refuses it.
 // `context` keeps the slices it has a place in here.
@@ -1612,7 +1621,7 @@ bool take_over_from_old_amf(const PeerEndpoints& peers,
                !services.admit(supi, context.access, slice);
     });
     if (context.allowed_nssai.empty()) {
-        peers.old_amf->update_status(from.ue_uri, /*transferred=*/false, {});
+        tell_old_amf(peers, from.ue_uri, /*transferred=*/false, {});
         return false;
     }
     auto sessions = from.ue.sessions;
@@ -1626,7 +1635,7 @@ bool take_over_from_old_amf(const PeerEndpoints& peers,
             sessions["smContextRefs"].erase(psi);
         }
     }
-    peers.old_amf->update_status(from.ue_uri, /*transferred=*/true, lost);
+    tell_old_amf(peers, from.ue_uri, /*transferred=*/true, lost);
 
     const auto registration_id = sbi_core::generate_uuid_v4();
     UeAuthState known;
@@ -1746,23 +1755,41 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     encode_plmn_identity(kMcc, kMnc, own_plmn.data());
     auto known_tmsi = peek.tmsi;
     std::optional<amf::OldAmf::Answer> from_old_amf;
-    if (peek.plmn != own_plmn || peek.amf_region_id != amf_region_id ||
-        peek.amf_set_id != amf_set_id || peek.amf_pointer != amf_pointer) {
-        if (peers.old_amf == nullptr || peek.plmn != own_plmn) {
-            reject("the 5G-GUTI was not assigned by this AMF");
+    const bool own_guti = peek.plmn == own_plmn && peek.amf_region_id == amf_region_id &&
+                          peek.amf_set_id == amf_set_id && peek.amf_pointer == amf_pointer;
+    if (!own_guti || (peers.context_backup != nullptr && !ue_security_contexts.get(peek.tmsi))) {
+        const amf::Guami old_guami{
+            kMcc, kMnc, peek.amf_region_id, peek.amf_set_id, peek.amf_pointer};
+        std::string why = "the 5G-GUTI was not assigned by this AMF";
+        bool ask_udsf = peers.context_backup != nullptr && peek.plmn == own_plmn &&
+                        peek.amf_region_id == amf_region_id && peek.amf_set_id == amf_set_id;
+        if (!own_guti && peers.old_amf != nullptr && peek.plmn == own_plmn) {
+            // ADR-0903, TS 23.502 4.2.2.2.2 steps 4 and 5.
+            auto answer =
+                peers.old_amf->transfer(old_guami, peek.tmsi, auth_state.access, nas_pdu_bytes);
+            if (answer.has_value()) {
+                from_old_amf = std::move(*answer);
+            } else {
+                why = answer.error().why;
+                ask_udsf = ask_udsf && !answer.error().refused;
+            }
+        }
+        // ADR-0905, TS 23.501 5.21.2.3: the UE's AMF, one of this set, is gone, or this one lost
+        // the UE.
+        if (!from_old_amf.has_value() && ask_udsf) {
+            auto copy = peers.context_backup->find(amf::ue_context_id(old_guami, peek.tmsi));
+            if (copy.has_value()) {
+                spdlog::info("amf-ngap: the context of SUPI {} comes from the UDSF",
+                             copy->security.supi);
+                from_old_amf = amf::OldAmf::Answer{.ue_uri = {}, .ue = std::move(*copy)};
+            } else {
+                why += "; " + copy.error();
+            }
+        }
+        if (!from_old_amf.has_value()) {
+            reject(why.c_str());
             return;
         }
-        // ADR-0903, TS 23.502 4.2.2.2.2 steps 4 and 5.
-        auto answer = peers.old_amf->transfer(
-            amf::Guami{kMcc, kMnc, peek.amf_region_id, peek.amf_set_id, peek.amf_pointer},
-            peek.tmsi,
-            auth_state.access,
-            nas_pdu_bytes);
-        if (!answer.has_value()) {
-            reject(answer.error().c_str());
-            return;
-        }
-        from_old_amf = std::move(*answer);
         known_tmsi = ue_security_contexts.allocate_tmsi();
         ue_security_contexts.put(known_tmsi, from_old_amf->ue.security);
     }
@@ -1771,7 +1798,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         reject(why);
         if (from_old_amf.has_value()) {
             ue_security_contexts.remove(known_tmsi);
-            peers.old_amf->update_status(from_old_amf->ue_uri, /*transferred=*/false, {});
+            tell_old_amf(peers, from_old_amf->ue_uri, /*transferred=*/false, {});
         }
     };
     auto ctx = ue_security_contexts.get(known_tmsi);
@@ -2144,6 +2171,9 @@ void handle_ue_context_release_complete(const ngap_core::SctpSocket& assoc,
             auth_state.supi, static_cast<std::uint32_t>(auth_state.amf_ue_id), &assoc);
         if (next_downlink.has_value() && auth_state.tmsi.has_value() && !auth_state.deregistered) {
             ue_security_contexts.settle_downlink_count(*auth_state.tmsi, *next_downlink);
+            if (peers.context_backup != nullptr) {
+                peers.context_backup->changed(auth_state.supi);
+            }
         }
         // ADR-0755, TS 23.502 V19.9.0 4.2.6 step 5: the UE goes CM-IDLE, so its PDU sessions'
         // user plane is deactivated. Only when this context still owned the UE's registry entry:

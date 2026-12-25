@@ -1007,6 +1007,51 @@
      }
     }
    }
+  },
+  "context_backup": {
+   "source": "nfs/amf/src/ue_context_backup.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "enabled"
+    ],
+    "title": "Copies of the phones' contexts at the UDSF (N18)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Keep a copy of each registered phone's context"
+     },
+     "udsf_base_url": {
+      "type": "string",
+      "title": "UDSF address"
+     },
+     "realm_id": {
+      "type": "string",
+      "title": "Realm"
+     },
+     "storage_id": {
+      "type": "string",
+      "title": "Storage, the same for all AMFs of the set"
+     },
+     "kek_file": {
+      "type": "string",
+      "title": "File with the encryption key, the same for all AMFs of the set"
+     },
+     "ttl_seconds": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 31536000,
+      "title": "A copy goes when it was not renewed for this long (s)"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 30000,
+      "title": "Wait for an answer (ms)"
+     }
+    }
+   }
   }
  },
  "nsacf": {
@@ -2470,6 +2515,25 @@
     "type": "string",
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  },
+  "storages": {
+   "source": "nfs/udsf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "minProperties": 1,
+    "title": "Realms and the storages in each",
+    "additionalProperties": {
+     "type": "array",
+     "minItems": 1,
+     "uniqueItems": true,
+     "title": "Storages",
+     "items": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Storage"
+     }
+    }
    }
   }
  },

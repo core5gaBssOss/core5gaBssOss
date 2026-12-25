@@ -64,14 +64,19 @@ public:
     OldAmf(ContextTransferSettings settings, std::string nrf_base, sbi_core::http2::TlsConfig tls);
 
     struct Answer {
-        std::string ue_uri; // of the UE at the old AMF
+        std::string ue_uri; // of the UE at the old AMF; empty: from the UDSF (ADR-0905)
         TransferredUe ue;
     };
-    tl::expected<Answer, std::string> transfer(const Guami& old_amf,
-                                               std::uint32_t tmsi,
-                                               Access access,
-                                               const std::vector<std::uint8_t>& registration);
-    // RegistrationStatusUpdate. `released`: PDU sessions the old AMF is to release.
+    struct NoContext {
+        std::string why;
+        bool refused = false; // the old AMF is there, and the request is not the UE's
+    };
+    tl::expected<Answer, NoContext> transfer(const Guami& old_amf,
+                                             std::uint32_t tmsi,
+                                             Access access,
+                                             const std::vector<std::uint8_t>& registration);
+    // RegistrationStatusUpdate; nothing without a `ue_uri`. `released`: PDU sessions the old AMF is
+    // to release.
     void update_status(const std::string& ue_uri,
                        bool transferred,
                        const std::vector<std::uint8_t>& released);

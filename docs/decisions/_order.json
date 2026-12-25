@@ -793,7 +793,8 @@
   "ADR-0901-pdu-session-status-for-applications-n29.md",
   "ADR-0902-the-tsctsf-finds-its-udm-and-bsf-at-the-nrf-n96.md",
   "ADR-0903-a-phone-that-comes-from-another-amf-keeps-its-registration.md",
-  "ADR-0904-ims-calls-can-be-charged-over-nchf-n45.md"
+  "ADR-0904-ims-calls-can-be-charged-over-nchf-n45.md",
+  "ADR-0905-another-amf-of-the-set-finds-a-phone-at-the-udsf-when-its.md"
  ],
  "split_commit": "0530e4f"
 }

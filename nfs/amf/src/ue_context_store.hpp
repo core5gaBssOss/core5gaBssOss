@@ -51,8 +51,13 @@ public:
     bool change(const std::string& ue_context_id,
                 const std::function<void(nlohmann::json&)>& apply,
                 bool create = false);
+    // Told of every context that changes or goes, after it did (ADR-0905). Set before use.
+    void on_change(std::function<void(const std::string& ue_context_id)> changed);
 
 private:
+    void tell(const std::string& ue_context_id) const;
+
+    std::function<void(const std::string&)> changed_;
     std::mutex mutex_;
     std::unordered_map<std::string, nlohmann::json> contexts_;
     nf_config::StateMap* state_;

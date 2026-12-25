@@ -199,11 +199,14 @@ OldAmf::OldAmf(ContextTransferSettings settings,
     client_.set_timeouts(settings.timeout, settings.timeout);
 }
 
-tl::expected<OldAmf::Answer, std::string>
+tl::expected<OldAmf::Answer, OldAmf::NoContext>
 OldAmf::transfer(const Guami& old_amf,
                  std::uint32_t tmsi,
                  Access access,
                  const std::vector<std::uint8_t>& registration) {
+    const auto no_context = [](std::string why, bool refused = false) {
+        return tl::make_unexpected(NoContext{std::move(why), refused});
+    };
     sbi_core::http2::ClientRequest search;
     search.method = "GET";
     search.url = nrf_base_ +
@@ -212,7 +215,7 @@ OldAmf::transfer(const Guami& old_amf,
                  sbi_core::uri::encode_query_value(guami_of(old_amf).dump());
     const auto found = client_.send(search);
     if (!found.has_value() || found->status != 200) {
-        return tl::make_unexpected("the NRF gave no answer about its old AMF");
+        return no_context("the NRF gave no answer about its old AMF");
     }
     std::optional<std::string> root;
     try {
@@ -227,10 +230,10 @@ OldAmf::transfer(const Guami& old_amf,
             }
         }
     } catch (const json::exception& e) {
-        return tl::make_unexpected(std::string("an unreadable answer of the NRF: ") + e.what());
+        return no_context(std::string("an unreadable answer of the NRF: ") + e.what());
     }
     if (!root.has_value()) {
-        return tl::make_unexpected("no AMF at the NRF has the GUAMI of its 5G-GUTI");
+        return no_context("no AMF at the NRF has the GUAMI of its 5G-GUTI");
     }
 
     Answer out;
@@ -255,18 +258,19 @@ OldAmf::transfer(const Guami& old_amf,
     ask.body = encoded.body;
     const auto said = client_.send(ask);
     if (!said.has_value()) {
-        return tl::make_unexpected("its old AMF did not answer: " + said.error());
+        return no_context("its old AMF did not answer: " + said.error());
     }
     if (said->status != 200) {
-        return tl::make_unexpected("its old AMF answered " + std::to_string(said->status));
+        return no_context("its old AMF answered " + std::to_string(said->status),
+                          said->status == 403);
     }
     const auto body = json::parse(said->body, nullptr, false);
     if (!body.is_object() || !body.contains("ueContext")) {
-        return tl::make_unexpected("its old AMF gave no UE context");
+        return no_context("its old AMF gave no UE context");
     }
     auto ue = read_transferred_ue(body.at("ueContext"));
     if (!ue.has_value()) {
-        return tl::make_unexpected("its old AMF gave " + ue.error());
+        return no_context("its old AMF gave " + ue.error());
     }
     out.ue = std::move(*ue);
     return out;
@@ -275,6 +279,9 @@ OldAmf::transfer(const Guami& old_amf,
 void OldAmf::update_status(const std::string& ue_uri,
                            bool transferred,
                            const std::vector<std::uint8_t>& released) {
+    if (ue_uri.empty()) {
+        return;
+    }
     json body{{"transferStatus", transferred ? "TRANSFERRED" : "NOT_TRANSFERRED"}};
     if (transferred) {
         body["pcfReselectedInd"] = true; // this AMF makes an AM Policy Association of its own

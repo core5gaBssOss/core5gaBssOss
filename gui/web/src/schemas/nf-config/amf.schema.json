@@ -222,6 +222,49 @@
       },
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "context_backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ],
+      "title": "Copies of the phones' contexts at the UDSF (N18)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Keep a copy of each registered phone's context"
+        },
+        "udsf_base_url": {
+          "type": "string",
+          "title": "UDSF address"
+        },
+        "realm_id": {
+          "type": "string",
+          "title": "Realm"
+        },
+        "storage_id": {
+          "type": "string",
+          "title": "Storage, the same for all AMFs of the set"
+        },
+        "kek_file": {
+          "type": "string",
+          "title": "File with the encryption key, the same for all AMFs of the set"
+        },
+        "ttl_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 31536000,
+          "title": "A copy goes when it was not renewed for this long (s)"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30000,
+          "title": "Wait for an answer (ms)"
+        }
+      },
+      "x-parsed-by": "nfs/amf/src/ue_context_backup.cpp"
+    },
     "context_transfer": {
       "type": "object",
       "additionalProperties": false,

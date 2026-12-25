@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- A phone keeps its registration and its PDU sessions when its AMF dies and it comes back with a registration update (N18): with the new AMF setting `context_backup` an encrypted copy of its context is kept at the UDSF, and another AMF of the set goes on from it; needs the key file `amf/context-backup.kek` (`scripts/gen-lab-pki.sh`) ([ADR-0905](docs/decisions/ADR-0905-another-amf-of-the-set-finds-a-phone-at-the-udsf-when-its.md)).
 - The IMS charging gateway can charge calls over the CHF's 5G interface (N45): setting `charging_interface` = `nchf`; as shipped it stays Diameter Ro. The CHF settles an IMS call on the sum of its reports ([ADR-0904](docs/decisions/ADR-0904-ims-calls-can-be-charged-over-nchf-n45.md)).
 - A phone that comes from another AMF keeps its registration and its PDU sessions (N14): the new AMF finds the old one at the NRF by the 5G-GUTI and fetches the phone's context; new AMF setting `context_transfer` ([ADR-0903](docs/decisions/ADR-0903-a-phone-that-comes-from-another-amf-keeps-its-registration.md)).
 - The TSCTSF finds its UDM and BSF at the NRF (N96); `udm_base_url` and `bsf_base_url` are empty as shipped, a URL there is used instead. The UDM lists its services at the NRF ([ADR-0902](docs/decisions/ADR-0902-the-tsctsf-finds-its-udm-and-bsf-at-the-nrf-n96.md)).

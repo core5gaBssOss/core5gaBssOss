@@ -174,6 +174,17 @@ if has_nf aanf; then
     fi
 fi
 
+# ADR-0905: the AMFs of a set encrypt the UE contexts they keep at the UDSF with this key.
+if has_nf amf; then
+    echo "== AMF context backup key-encryption key =="
+    if [ ! -f "${CERTS_DIR}/amf/context-backup.kek" ]; then
+        (umask 027 && openssl rand -hex 32 > "${CERTS_DIR}/amf/context-backup.kek")
+        echo "  generated ${CERTS_DIR}/amf/context-backup.kek"
+    else
+        echo "  ${CERTS_DIR}/amf/context-backup.kek already exists, reusing"
+    fi
+fi
+
 # ADR-0794: the CAPIF core function. Its own CA (TS 33.122 6.1 steps 4-5: the CCF issues each API
 # invoker's and each API provider domain function's client certificate), kept apart from the lab
 # root so that a CCF-issued certificate is never an SBI NF certificate; the bundle its mutual-TLS

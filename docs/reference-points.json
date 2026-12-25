@@ -492,25 +492,30 @@
    "between": "Any NF ↔ UDSF",
    "protocol": "Nudsf_DataRepository",
    "spec": "TS 29.598",
-   "state": "one side",
-   "note": "the UDSF serves it; no NF stores its data there",
+   "state": "built",
+   "note": "the AMF keeps an encrypted copy of each registered phone's context at the UDSF (`context_backup`, off as shipped); another AMF of the set takes the phone over from it",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/udsf/src",
      "pattern": "nudsf-dr"
-    }
-   ],
-   "no_caller_yet": [
-    {
-     "in": "nfs/amf/src",
-     "pattern": "nudsf"
     },
     {
-     "in": "nfs/smf/src",
-     "pattern": "nudsf"
+     "in": "nfs/amf/src/ue_context_backup.cpp",
+     "pattern": "/nudsf-dr/v1/"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "context_backup"
+    ],
+    "udsf": [
+     "port",
+     "storages",
+     "max_record_ttl_seconds",
+     "expiry_sweep_interval_ms"
+    ]
+   }
   },
   {
    "id": "N19",

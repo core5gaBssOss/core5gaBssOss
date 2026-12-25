@@ -795,6 +795,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0902](decisions/ADR-0902-the-tsctsf-finds-its-udm-and-bsf-at-the-nrf-n96.md) The TSCTSF finds its UDM and BSF at the NRF (N96)
 - [0903](decisions/ADR-0903-a-phone-that-comes-from-another-amf-keeps-its-registration.md) A phone that comes from another AMF keeps its registration and its sessions (N14)
 - [0904](decisions/ADR-0904-ims-calls-can-be-charged-over-nchf-n45.md) IMS calls can be charged over Nchf (N45)
+- [0905](decisions/ADR-0905-another-amf-of-the-set-finds-a-phone-at-the-udsf-when-its.md) Another AMF of the set finds a phone at the UDSF when its AMF is gone (N18)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
