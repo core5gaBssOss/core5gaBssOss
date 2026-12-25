@@ -15,11 +15,12 @@
 // Disclosed, not implemented (each listed in ADR-0651):
 //   - targets: anyUE, supi and includeSupiList are matched; groupId is not (needs the UDM's group
 //     membership), gpsi/pei-only subscriptions are not; excludeSupiList is honoured.
+//   - UES_IN_AREA_REPORT: only as an immediate report from the last known locations (ADR-0899).
 //   - triggers: ONE_TIME (also when options is absent, TS 29.518 6.2.6.2.2 options: "absence ...
 //   shall be
 //     interpreted as ONE_TIME") and CONTINUOUS. PERIODIC is stored and never reported.
-//   - immediateFlag / the ONE_TIME LOCATION_REPORT "current location after the subscription" are
-//     not sent: the AMF keeps no per-UE last-known location outside the LI POI.
+//   - immediateFlag for other events than UES_IN_AREA_REPORT, and the ONE_TIME LOCATION_REPORT
+//     "current location after the subscription", are not served.
 //   - event filters (areaList, locationFilterList, ...) are ignored: every matching event reports.
 //   - NR location only; an E-UTRA or non-3GPP location is not reported.
 //   - subscription-change notifications (SUBSCRIPTION_ID_CHANGE/ADDITION) need a second AMF.
@@ -60,6 +61,26 @@ struct UeEvent {
 // (li_location.hpp). nullopt for an E-UTRA-only location (not reported, disclosed above).
 std::optional<sbi_gen::UserLocation> to_sbi_user_location(const li_core::xiri::UserLocation& uli);
 
+// ADR-0899: the last known NR location of each registered UE.
+class UeLocations {
+public:
+    void note(const UeEvent& event);
+    // UEs whose last known location is in one of the areas (tracking areas or NR cells).
+    std::int64_t count_in(const std::vector<sbi_gen::AmfEventArea>& areas) const;
+
+private:
+    mutable std::mutex mutex_;
+    std::unordered_map<std::string, sbi_gen::NrLocation> locations_;
+};
+
+// ADR-0899, TS 29.518 5.3.2.2.2: the reports for the answer to a new subscription: the number of
+// UEs in an area for each UES_IN_AREA_REPORT with immediateFlag. `done` is set when the
+// subscription has nothing more to report (ONE_TIME, and every event is in the answer).
+std::vector<sbi_gen::AmfEventReport> immediate_reports(const sbi_gen::AmfEventSubscription& sub,
+                                                       const UeLocations& locations,
+                                                       std::chrono::system_clock::time_point now,
+                                                       bool& done);
+
 // What one subscription produces for one event. `reports_sent` is how many reports this
 // subscription has already produced; `last` is set when this report exhausts it (ONE_TIME, or
 // CONTINUOUS reaching maxReports), which the caller turns into removing the subscription.
@@ -78,6 +99,7 @@ class EventExposureNotifier {
 public:
     EventExposureNotifier(AmfEventSubscriptionStore& subscriptions,
                           AmfEventSubscriptionStore& set_subscriptions,
+                          UeLocations& locations,
                           sbi_core::http2::TlsConfig client_tls,
                           std::string amf_instance_id,
                           std::size_t queue_capacity);
@@ -94,6 +116,7 @@ private:
 
     AmfEventSubscriptionStore& subscriptions_;
     AmfEventSubscriptionStore& set_subscriptions_;
+    UeLocations& locations_;
     sbi_core::http2::Client client_;
     const std::string amf_instance_id_;
     const std::size_t capacity_;

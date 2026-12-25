@@ -615,6 +615,7 @@ int main() {
     amf::AmfStatusSubscriptionStore amf_status_subs(
         "amfstatussub-", state.map("status-subscriptions"), state.first_id());
     // ADR-0199: Namf_EventExposure's two real, separate resource families -- see subscriptions.hpp.
+    amf::UeLocations ue_locations; // ADR-0899
     amf::AmfEventSubscriptionStore amf_event_subs(
         "evtsub-", state.map("event-subscriptions"), state.first_id());
     amf::AmfEventSubscriptionStore amf_set_event_subs(
@@ -1452,15 +1453,25 @@ int main() {
     server.add_route(
         "POST",
         std::string(kEventExposureApiRoot) + "/subscriptions",
-        [&amf_event_subs, &event_subscribe_counter](const sbi_core::http2::Request& req) {
+        [&amf_event_subs, &ue_locations, &event_subscribe_counter](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
             if (!body.has_value()) {
                 return err;
             }
+            bool done = false;
+            auto reports = amf::immediate_reports(
+                body->subscription, ue_locations, std::chrono::system_clock::now(), done);
             const auto id = amf_event_subs.create(body->subscription);
+            if (done) {
+                amf_event_subs.remove(id); // the answer holds its only report
+            }
             event_subscribe_counter->Add(1);
             sbi_gen::AmfCreatedEventSubscription resp_data;
+            if (!reports.empty()) {
+                resp_data.reportList = std::move(reports);
+            }
             resp_data.subscription = body->subscription;
             resp_data.subscriptionId = id;
             json j = resp_data;
@@ -1844,6 +1855,7 @@ int main() {
     constexpr std::size_t kEventNotifyQueueCapacity = 1024;
     amf::EventExposureNotifier event_notifier(amf_event_subs,
                                               amf_set_event_subs,
+                                              ue_locations,
                                               sbi_core::http2::TlsConfig{
                                                   .cert_path = CERTS_DIR "/amf/cert.pem",
                                                   .key_path = CERTS_DIR "/amf/key.pem",

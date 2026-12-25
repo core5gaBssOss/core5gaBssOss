@@ -121,6 +121,16 @@
       },
       "x-parsed-by": "nfs/nef/src/main.cpp"
     },
+    "amf_base_urls": {
+      "type": "array",
+      "uniqueItems": true,
+      "title": "AMFs that count the UEs in an area (N51); the numbers are added up; empty: not offered",
+      "items": {
+        "type": "string",
+        "pattern": "^https?://"
+      },
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
     "application_functions": {
       "type": "object",
       "title": "AF identifiers each API caller may use, by the NF instance ID in its token; empty: not checked",

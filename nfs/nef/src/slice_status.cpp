@@ -34,7 +34,7 @@ bool is_one_time(const MonitoringEventSubscription& subscription) {
     return subscription.maximumNumberOfReports == 1 && subscription.immediateRep.value_or(false);
 }
 
-tl::expected<sbi_gen::SACEventSubscription, Invalid>
+tl::expected<sbi_gen::SACEventSubscription, InvalidAttribute>
 at_nsacf(const MonitoringEventSubscription& subscription,
          const AfServices& services,
          const std::string& nef_instance_id,
@@ -49,11 +49,12 @@ at_nsacf(const MonitoringEventSubscription& subscription,
     } else if (subscription.afServiceId.has_value()) {
         const auto slice = services.find(*subscription.afServiceId);
         if (slice == services.end()) {
-            return tl::unexpected(Invalid{"/afServiceId", "unknown AF service identifier"});
+            return tl::unexpected(
+                InvalidAttribute{"/afServiceId", "unknown AF service identifier"});
         }
         out.event.eventFilter.push_back(slice->second);
     } else {
-        return tl::unexpected(Invalid{"/snssai", "snssai or afServiceId is needed", true});
+        return tl::unexpected(InvalidAttribute{"/snssai", "snssai or afServiceId is needed", true});
     }
     if (subscription.maximumNumberOfReports.has_value()) {
         out.maxReports = *subscription.maximumNumberOfReports;
@@ -71,19 +72,19 @@ at_nsacf(const MonitoringEventSubscription& subscription,
                   : threshold.numericValNumPduSess.has_value() ||
                         threshold.percValueNumPduSess.has_value())) {
             return tl::unexpected(
-                Invalid{"/tgtNsThreshold", "no threshold for this monitoringType"});
+                InvalidAttribute{"/tgtNsThreshold", "no threshold for this monitoringType"});
         }
         out.event.eventTrigger.emplace().value = sbi_gen::SACEventTrigger::THRESHOLD;
         out.event.notifThreshold = threshold;
     } else if (subscription.repPeriod.has_value()) {
         if (*subscription.repPeriod < 1) {
-            return tl::unexpected(Invalid{"/repPeriod", "must be at least 1 s"});
+            return tl::unexpected(InvalidAttribute{"/repPeriod", "must be at least 1 s"});
         }
         out.event.eventTrigger.emplace().value = sbi_gen::SACEventTrigger::PERIODIC;
         out.event.notificationPeriod = *subscription.repPeriod;
     } else {
         return tl::unexpected(
-            Invalid{"/tgtNsThreshold", "tgtNsThreshold or repPeriod is needed", true});
+            InvalidAttribute{"/tgtNsThreshold", "tgtNsThreshold or repPeriod is needed", true});
     }
     return out;
 }

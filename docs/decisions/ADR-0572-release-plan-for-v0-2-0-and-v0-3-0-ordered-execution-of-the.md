@@ -546,3 +546,4 @@ Update 2026-12-25: ADR-0895 (the AMF tells the CHF about registrations, N41 and 
 Update 2026-12-25: ADR-0896 (the AMF registers at the UDM, network-initiated deregistration, N8) goes into v0.4.0.
 Update 2026-12-25: ADR-0897 (API calls through the NEF are charged at the CHF, N44) goes into v0.4.0.
 Update 2026-12-25: ADR-0898 (the NEF asks the NSACF how full a slice is, N82) goes into v0.4.0.
+Update 2026-12-25: ADR-0899 (the NEF asks the AMFs how many UEs are in an area, N51) goes into v0.4.0.

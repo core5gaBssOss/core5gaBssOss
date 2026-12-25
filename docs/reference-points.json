@@ -1106,21 +1106,28 @@
    "between": "NEF ↔ AMF",
    "protocol": "Namf_EventExposure",
    "spec": "TS 29.518",
-   "state": "one side",
-   "note": "the AMF serves it (the DCCF uses it); the NEF never calls it",
+   "state": "built",
+   "note": "an AF asks the NEF how many UEs are in an area; the NEF asks the AMFs and adds up",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/amf/src/main.cpp",
      "pattern": "/namf-evts/v1"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/nef/src",
-     "pattern": "namf-evts"
+     "pattern": "/namf-evts/v1"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "amf_base_urls"
+    ],
+    "amf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N52",

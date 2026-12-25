@@ -10,8 +10,9 @@
 #include <string>
 #include <tl/expected.hpp>
 
-#include "TS29122_MonitoringEvent.hpp"
 #include "TS26510_CommonData_grp.hpp"
+#include "TS29122_MonitoringEvent.hpp"
+#include "monitoring_mapping.hpp"
 
 namespace nef::slice_status {
 
@@ -27,14 +28,8 @@ bool is_slice_status(const sbi_gen::MonitoringEventSubscription& subscription);
 // One report in the answer and no subscription (TS 29.522 4.4.2 NOTE 3).
 bool is_one_time(const sbi_gen::MonitoringEventSubscription& subscription);
 
-struct Invalid {
-    std::string attribute; // a JSON pointer
-    std::string reason;
-    bool missing = false;
-};
-
 // What the NEF asks of the NSACF for it.
-tl::expected<sbi_gen::SACEventSubscription, Invalid>
+tl::expected<sbi_gen::SACEventSubscription, InvalidAttribute>
 at_nsacf(const sbi_gen::MonitoringEventSubscription& subscription,
          const AfServices& services,
          const std::string& nef_instance_id,

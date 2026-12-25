@@ -1129,6 +1129,121 @@ TEST(AmfNgapTestGnb, RegistrationIsNotifiedToNamfEventExposureSubscribers) {
                               << n.dump();
 }
 
+// ADR-0899, TS 29.522 4.4.2, N51: an AF asks the NEF how many UEs are in an area, before and after
+// one registers. The second AMF of the NEF does not exist: the sum is of those that answer.
+TEST(AmfNgapTestGnb, AnAfLearnsHowManyUesAreInAnArea) {
+    std::ifstream in(NEF_CONFIG_TEMPLATE);
+    auto nef_config = json::parse(in);
+    nef_config["amf_base_urls"] = {"https://127.0.0.1:7778", "https://127.0.0.1:1"};
+    const auto nef_config_file =
+        (std::filesystem::temp_directory_path() / ("nef-area-" + std::to_string(::getpid())))
+            .string();
+    std::ofstream(nef_config_file) << nef_config.dump();
+
+    std::mutex mutex;
+    std::vector<json> notifications;
+    boost::asio::io_context ioc;
+    sbi_core::http2::Server af(ioc,
+                               "127.0.0.1",
+                               0,
+                               {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                .ca_path = CERTS_DIR "/ca/ca.crt",
+                                .verify = {}});
+    af.add_route("POST", "/notify", [&](const sbi_core::http2::Request& req) {
+        const std::lock_guard lock(mutex);
+        notifications.push_back(json::parse(req.body));
+        sbi_core::http2::Response resp;
+        resp.status = 204;
+        return resp;
+    });
+    af.start();
+    struct Runner {
+        boost::asio::io_context& ioc;
+        std::thread thread{[this] { ioc.run(); }};
+        ~Runner() {
+            ioc.stop();
+            thread.join();
+        }
+    } runner{ioc};
+
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    nf_test::SpawnedProcess amf(AMF_PATH);
+    ::setenv("NEF_CONFIG_FILE", nef_config_file.c_str(), 1);
+    nf_test::SpawnedProcess nef(NEF_PATH);
+    ::unsetenv("NEF_CONFIG_FILE");
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe}));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7778));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7790));
+
+    auto client = make_client();
+    nf_test::attach_test_tokens(client);
+    const std::string collection =
+        "https://127.0.0.1:7790/3gpp-monitoring-event/v1/af-0899/subscriptions";
+    const auto post = [&](const std::string& tac, const json& more) {
+        json body{
+            {"notificationDestination",
+             "https://127.0.0.1:" + std::to_string(af.local_port()) + "/notify"},
+            {"monitoringType", "NUMBER_OF_UES_IN_AN_AREA"},
+            {"locationType", "LAST_KNOWN_LOCATION"},
+            {"locationArea5G",
+             {{"nwAreaInfo",
+               {{"tais",
+                 json::array({{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", tac}}})}}}}}};
+        body.update(more);
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = collection;
+        req.headers.emplace("content-type", "application/json");
+        req.body = body.dump();
+        const auto resp = client.send(req);
+        return resp.has_value() ? std::pair(static_cast<int>(resp->status),
+                                            json::parse(resp->body, nullptr, false))
+                                : std::pair(0, json{});
+    };
+    const auto ues_in = [&](const std::string& tac) {
+        const auto [status, body] = post(tac, {{"maximumNumberOfReports", 1}});
+        return status == 200 ? body.at("uePerLocationReport").at("ueCount").get<int>() : -status;
+    };
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return ues_in("000001") == 0; }, std::chrono::seconds(20)));
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kSourceGnbId));
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 1, ue));
+    EXPECT_TRUE(
+        nf_test::wait_until_ready([&] { return ues_in("000001") == 1; }, std::chrono::seconds(5)));
+    EXPECT_EQ(ues_in("000002"), 0);
+
+    // Periodic: two reports, then the subscription is gone.
+    const auto [status, created] =
+        post("000001", {{"repPeriod", 1}, {"maximumNumberOfReports", 2}, {"immediateRep", true}});
+    ASSERT_EQ(status, 201) << created;
+    EXPECT_EQ(created.at("monitoringEventReport").at("uePerLocationReport").at("ueCount"), 1);
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            sbi_core::http2::ClientRequest req;
+            req.method = "GET";
+            req.url = collection;
+            const auto resp = client.send(req);
+            return resp.has_value() && resp->body == "[]";
+        },
+        std::chrono::seconds(10)));
+    const std::lock_guard lock(mutex);
+    ASSERT_EQ(notifications.size(), 2U);
+    EXPECT_EQ(notifications.at(1)
+                  .at("monitoringEventReports")
+                  .at(0)
+                  .at("uePerLocationReport")
+                  .at("ueCount"),
+              1);
+}
+
 // ADR-0278: NSAC is now ENFORCED, not just reported. A UE whose slice NSACF refuses is sent a real
 // RegistrationReject instead of a RegistrationAccept, and is never counted as registered.
 //

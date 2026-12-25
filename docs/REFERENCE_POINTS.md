@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 42 |
-| ⚠️ One side only | 8 |
+| ✅ Both sides built | 43 |
+| ⚠️ One side only | 7 |
 | 🕒 Already in Pipeline | 34 |
 | Total | 84 |
 
@@ -62,7 +62,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N48 | 5G DDNMF ↔ CHF | Nchf · ProSe charging | TS 32.291 / 32.277 | 🕒 Already in Pipeline | the CHF accepts ProSe charging; there is no 5G DDNMF | 8 (the remaining reference points) |
 | N49 | EES ↔ CHF | Nchf · edge charging | TS 32.291 / 32.257 | 🕒 Already in Pipeline | no EES | 8 (the remaining reference points) |
 | N50 | CBCF ↔ AMF | Namf_Communication · PWS | TS 29.518 / 23.041 | 🕒 Already in Pipeline | public warning, ADR-0550 | 8 (the remaining reference points) |
-| N51 | NEF ↔ AMF | Namf_EventExposure | TS 29.518 | ⚠️ One side only | the AMF serves it (the DCCF uses it); the NEF never calls it | 8 (the remaining reference points) |
+| N51 | NEF ↔ AMF | Namf_EventExposure | TS 29.518 | ✅ Both sides built | an AF asks the NEF how many UEs are in an area; the NEF asks the AMFs and adds up | 8 (the remaining reference points) |
 | N52 | NEF ↔ UDM | Nudm_EventExposure / SDM | TS 29.503 | ✅ Both sides built |  |  |
 | N55 | AMF ↔ UCMF | Nucmf_UERCM | TS 29.673 | 🕒 Already in Pipeline | no UCMF | 8 (the remaining reference points) |
 | N56 | NEF ↔ UCMF | Nucmf_Provisioning | TS 29.675 | 🕒 Already in Pipeline | no UCMF | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-42 of the 42 built points are ready.
+43 of the 43 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -137,6 +137,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N42 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N44 | NEF: `exposure_charging`, `application_functions`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |
+| N51 | NEF: `amf_base_urls`; AMF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
 | N61 | AUSF: `akma`; AANF: `kaf_lifetime_seconds` | ✅ Ready |  |
 | N63 | NEF: `aanf_base_url`; AANF: `allowed_af_fqdns`, `gpsi_af_fqdns`, `supi_to_af_without_token`, `deny_roaming_ues` | ✅ Ready |  |

@@ -1386,6 +1386,18 @@
      }
     }
    }
+  },
+  "amf_base_urls": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "AMFs that count the UEs in an area (N51); the numbers are added up; empty: not offered",
+    "items": {
+     "type": "string",
+     "pattern": "^https?://"
+    }
+   }
   }
  },
  "udm": {

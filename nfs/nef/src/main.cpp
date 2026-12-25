@@ -172,6 +172,7 @@
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
+#include "area_count.hpp"
 #include "expiry.hpp"
 #include "exposure_charging.hpp"
 #include "monitoring_mapping.hpp"
@@ -910,6 +911,8 @@ int main() {
                                      pcf_client);
     // ADR-0898: TS 29.522 4.4.2, network slice status, N82.
     const auto nsacf_base_url = config.value("nsacf_base_url", std::string{});
+    // ADR-0899: the AMFs that count UEs in an area, N51.
+    const auto amf_base_urls = config.value("amf_base_urls", std::vector<std::string>{});
     const auto af_services =
         nef::slice_status::parse_af_services(config.value("af_services", json::object()));
     if (!af_services.has_value()) {
@@ -7781,7 +7784,7 @@ int main() {
                                                sbi_core::uri::encode_path_segment(af_id) + "/" +
                                                sbi_core::uri::encode_path_segment(sub_id));
     };
-    const auto slice_refused = [](const nef::slice_status::Invalid& invalid) {
+    const auto monitoring_refused = [](const nef::InvalidAttribute& invalid) {
         return sbi_core::http2::problem_response(
             400,
             "Bad Request",
@@ -7814,7 +7817,7 @@ int main() {
         if (nef::slice_status::is_one_time(wanted)) {
             const auto request = slice_request(af_id, "one-time", wanted);
             if (!request.has_value()) {
-                return slice_refused(request.error());
+                return monitoring_refused(request.error());
             }
             const auto created = create(*request);
             if (created.has_value()) {
@@ -7830,7 +7833,7 @@ int main() {
         confirm_expiry(kept, "/monitorExpireTime");
         const auto confirmed = kept.get<sbi_gen::MonitoringEventSubscription>();
         if (const auto valid = slice_request(af_id, "", confirmed); !valid.has_value()) {
-            return slice_refused(valid.error());
+            return monitoring_refused(valid.error());
         }
         const auto sub_id = af_monitoring_subs.create(af_id, kept, req.token_sub);
         if (!sub_id) {
@@ -7853,26 +7856,169 @@ int main() {
                                  "/subscriptions/" + *sub_id);
         return resp;
     };
+    // ADR-0899, TS 29.122 4.4.2.2.3: the UEs in the area, summed over the AMFs that answer;
+    // nothing when none does.
+    const auto area_request =
+        [nef_instance_id, self_base_url](const sbi_gen::MonitoringEventSubscription& subscription) {
+            return nef::area_count::at_amf(
+                subscription, nef_instance_id, self_base_url + "/nnef-callback/v1/area-notify");
+        };
+    const auto count_area = [&udr_client,
+                             amf_base_urls](const sbi_gen::AmfCreateEventSubscription& request) {
+        std::optional<std::int64_t> ues;
+        for (const auto& amf : amf_base_urls) {
+            sbi_core::http2::ClientRequest req;
+            req.method = "POST";
+            req.url = amf + "/namf-evts/v1/subscriptions";
+            req.headers.emplace("content-type", "application/json");
+            req.body = json(request).dump();
+            const auto resp = udr_client.send(req);
+            std::optional<std::int64_t> here;
+            if (resp.has_value() && resp->status == 201) {
+                try {
+                    here = nef::area_count::count_of(
+                        json::parse(resp->body).get<sbi_gen::AmfCreatedEventSubscription>());
+                } catch (const json::exception& e) {
+                    spdlog::error("nef: unusable answer of the AMF {}: {}", amf, e.what());
+                }
+            }
+            if (here.has_value()) {
+                ues = ues.value_or(0) + *here;
+            } else {
+                spdlog::warn("nef: the AMF {} gave no number of UEs in an area ({}); they are "
+                             "missing in the sum",
+                             amf,
+                             resp ? std::to_string(resp->status) : resp.error());
+            }
+        }
+        return ues;
+    };
+    const auto monitor_area = [&](const sbi_core::http2::Request& req,
+                                  const sbi_gen::MonitoringEventSubscription& wanted) {
+        const auto request = area_request(wanted);
+        if (!request.has_value()) {
+            return monitoring_refused(request.error());
+        }
+        const bool one_time = wanted.maximumNumberOfReports == 1;
+        std::optional<sbi_gen::MonitoringEventReport> report;
+        if (one_time || wanted.immediateRep.value_or(false)) {
+            const auto ues = count_area(*request);
+            if (!ues.has_value()) {
+                return sbi_core::http2::problem_response(
+                    502, "Bad Gateway", "no AMF counted the UEs", "INBOUND_SERVER_ERROR");
+            }
+            report = nef::area_count::af_report(*ues, wanted);
+        }
+        if (one_time) {
+            return sbi_core::http2::Response::json(200, json(*report).dump());
+        }
+        const auto af_id = req.path_params.at("scsAsId");
+        json kept = wanted;
+        confirm_expiry(kept, "/monitorExpireTime");
+        const auto sub_id = af_monitoring_subs.create(af_id, kept, req.token_sub);
+        if (!sub_id) {
+            return nef_store_refused(req, sub_id.error());
+        }
+        if (report.has_value()) {
+            kept["monitoringEventReport"] = *report;
+        }
+        auto resp = sbi_core::http2::Response::json(201, kept.dump());
+        resp.headers.emplace("location",
+                             std::string(kAfMonitoringEventApiRoot) + "/" + af_id +
+                                 "/subscriptions/" + *sub_id);
+        return resp;
+    };
+    // The periodic reports: the NEF asks the AMFs again each time.
+    std::jthread area_reporter([&, self_base_url](const std::stop_token& stop) {
+        if (amf_base_urls.empty()) {
+            return;
+        }
+        struct Schedule {
+            std::chrono::steady_clock::time_point due;
+            std::int64_t sent = 0;
+        };
+        std::map<std::string, Schedule> schedules;
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        std::unique_lock lock(mutex);
+        while (!wake.wait_for(lock, stop, std::chrono::seconds(1), [] { return false; }) &&
+               !stop.stop_requested()) {
+            const auto subscriptions = af_monitoring_subs.all_of([](const json& subscription) {
+                return subscription.value("monitoringType", "") ==
+                       sbi_gen::MonitoringType::NUMBER_OF_UES_IN_AN_AREA;
+            });
+            std::map<std::string, Schedule> kept;
+            for (const auto& [af_id, sub_id, document] : subscriptions) {
+                if (stop.stop_requested()) {
+                    return;
+                }
+                const auto wanted = document.get<sbi_gen::MonitoringEventSubscription>();
+                const auto period = std::chrono::seconds(wanted.repPeriod.value_or(1));
+                const auto now = std::chrono::steady_clock::now();
+                const auto id = af_id + "/" + sub_id;
+                const auto known = schedules.find(id);
+                auto schedule = known != schedules.end() ? known->second : Schedule{now + period};
+                if (now >= schedule.due) {
+                    schedule.due = now + period;
+                    const auto request = area_request(wanted);
+                    const auto ues = request.has_value() ? count_area(*request) : std::nullopt;
+                    if (ues.has_value()) {
+                        sbi_gen::MonitoringNotification notification{};
+                        notification.subscription = self_base_url +
+                                                    std::string(kAfMonitoringEventApiRoot) + "/" +
+                                                    af_id + "/subscriptions/" + sub_id;
+                        notification.monitoringEventReports =
+                            std::vector{nef::area_count::af_report(*ues, wanted)};
+                        notify_af(af_id,
+                                  kAfMonitoringEventApiRoot,
+                                  wanted.notificationDestination,
+                                  json(notification).dump(),
+                                  "UEs in an area");
+                        ++schedule.sent;
+                    }
+                }
+                if (wanted.maximumNumberOfReports.has_value() &&
+                    schedule.sent >= *wanted.maximumNumberOfReports) {
+                    af_monitoring_subs.remove(af_id, sub_id);
+                } else {
+                    kept.emplace(id, schedule);
+                }
+            }
+            schedules = std::move(kept);
+        }
+    });
     // A changed subscription (PUT, PATCH), before the NEF keeps it. The refusal, if any. What a
     // subscription monitors stays with the NF that monitors it.
-    const auto change_slice = [&](const std::string& af_id,
-                                  const std::string& sub_id,
-                                  const json& changed) -> std::optional<sbi_core::http2::Response> {
-        const auto source = af_monitoring_subs.ee_subscription(af_id, sub_id);
-        const auto wanted = changed.get<sbi_gen::MonitoringEventSubscription>();
-        const bool at_nsacf = source.has_value() && source->first == kAtNsacf;
-        if (at_nsacf != nef::slice_status::is_slice_status(wanted)) {
-            if (!af_monitoring_subs.get(af_id, sub_id).has_value()) {
-                return std::nullopt; // the caller's 404
-            }
-            return slice_refused({"/monitoringType", "cannot be changed to this one"});
+    const auto change_monitoring =
+        [&](const std::string& af_id,
+            const std::string& sub_id,
+            const json& changed) -> std::optional<sbi_core::http2::Response> {
+        const auto before = af_monitoring_subs.get(af_id, sub_id);
+        if (!before.has_value()) {
+            return std::nullopt; // the caller's 404
         }
-        if (!at_nsacf) {
+        const auto monitored_by = [](const sbi_gen::MonitoringEventSubscription& subscription) {
+            return nef::slice_status::is_slice_status(subscription) ? "NSACF"
+                   : nef::area_count::is_area_count(subscription)   ? "AMF"
+                                                                    : "UDM";
+        };
+        const auto wanted = changed.get<sbi_gen::MonitoringEventSubscription>();
+        const std::string at = monitored_by(wanted);
+        if (at != monitored_by(before->get<sbi_gen::MonitoringEventSubscription>())) {
+            return monitoring_refused({"/monitoringType", "cannot be changed to this one"});
+        }
+        if (at == "AMF") {
+            const auto request = area_request(wanted);
+            return request.has_value() ? std::nullopt
+                                       : std::optional(monitoring_refused(request.error()));
+        }
+        const auto source = af_monitoring_subs.ee_subscription(af_id, sub_id);
+        if (at != "NSACF" || !source.has_value()) {
             return std::nullopt;
         }
         const auto request = slice_request(af_id, sub_id, wanted);
         if (!request.has_value()) {
-            return slice_refused(request.error());
+            return monitoring_refused(request.error());
         }
         if (!ask_nsacf("PUT", source->second, json(*request)).has_value()) {
             return no_nsacf();
@@ -7946,7 +8092,9 @@ int main() {
         [&af_monitoring_subs,
          &udr_client,
          &monitor_slice,
+         &monitor_area,
          nsacf_base_url,
+         amf_base_urls,
          udm_base_url,
          self_base_url,
          confirm_expiry](const sbi_core::http2::Request& req) {
@@ -7959,6 +8107,9 @@ int main() {
 
             if (!nsacf_base_url.empty() && nef::slice_status::is_slice_status(*body)) {
                 return monitor_slice(req, *body);
+            }
+            if (!amf_base_urls.empty() && nef::area_count::is_area_count(*body)) {
+                return monitor_area(req, *body);
             }
 
             // A monitoring type with no Nudm_EE counterpart is refused rather than stored: a
@@ -8090,7 +8241,8 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kAfMonitoringEventApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-        [&af_monitoring_subs, &change_slice, confirm_expiry](const sbi_core::http2::Request& req) {
+        [&af_monitoring_subs, &change_monitoring, confirm_expiry](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::MonitoringEventSubscription>(req, err);
@@ -8099,7 +8251,7 @@ int main() {
             }
             json j = *body;
             confirm_expiry(j, "/monitorExpireTime");
-            if (auto refusal = change_slice(
+            if (auto refusal = change_monitoring(
                     req.path_params.at("scsAsId"), req.path_params.at("subscriptionId"), j)) {
                 return *std::move(refusal);
             }
@@ -8117,7 +8269,8 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kAfMonitoringEventApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-        [&af_monitoring_subs, &change_slice, confirm_expiry](const sbi_core::http2::Request& req) {
+        [&af_monitoring_subs, &change_monitoring, confirm_expiry](
+            const sbi_core::http2::Request& req) {
             // REVIEW-5ae0ef1 SPEC-02: TS29122_MonitoringEvent.yaml patches with
             // application/json-patch+json, a PatchItem array (RFC 6902) -- not a merge patch.
             const auto af_id = req.path_params.at("scsAsId");
@@ -8141,7 +8294,7 @@ int main() {
                     sbi_core::http2::dto_error_cause(e));
             }
             confirm_expiry(*patched, "/monitorExpireTime");
-            if (auto refusal = change_slice(af_id, sub_id, *patched)) {
+            if (auto refusal = change_monitoring(af_id, sub_id, *patched)) {
                 return *std::move(refusal);
             }
             if (!af_monitoring_subs.put(af_id, sub_id, *patched)) {

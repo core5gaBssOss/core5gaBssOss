@@ -13,6 +13,13 @@
 
 namespace nef {
 
+// Why an AF's subscription cannot be served.
+struct InvalidAttribute {
+    std::string attribute; // a JSON pointer
+    std::string reason;
+    bool missing = false;
+};
+
 struct AfMonitoringPlan {
     std::vector<sbi_gen::MonitoringEventReport> reports;
     std::vector<std::string> not_mapped; // Nudm_EE event types with no AF report in this build

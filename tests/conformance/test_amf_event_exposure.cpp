@@ -173,4 +173,82 @@ TEST(AmfEventExposure, DeregistrationReportsOnlyTheRmState) {
     EXPECT_EQ(j.at("reportList").at(0).at("rmInfoList").at(0).at("rmState"), "DEREGISTERED");
 }
 
+// ADR-0899, TS 29.518 5.3.1 UEs-In-Area-Report.
+json area_event(const json& presence) {
+    return {{"type", "UES_IN_AREA_REPORT"},
+            {"immediateFlag", true},
+            {"areaList", json::array({{{"presenceInfo", presence}}})}};
+}
+json tai(const std::string& tac) {
+    return {{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", tac}};
+}
+
+TEST(AmfEventExposure, UesInAnAreaAreCountedByTheirLastKnownLocation) {
+    amf::UeLocations locations;
+    const auto count = [&](const json& presence) -> std::int64_t {
+        bool done = false;
+        const auto reports = amf::immediate_reports(
+            subscription({{"anyUE", true}, {"eventList", json::array({area_event(presence)})}}),
+            locations,
+            std::chrono::system_clock::now(),
+            done);
+        EXPECT_TRUE(done);
+        const json report = reports.at(0);
+        EXPECT_FALSE(report.contains("supi")); // table 6.2.6.2.5-1 NOTE 1
+        EXPECT_FALSE(report.at("state").at("active").get<bool>());
+        return report.at("numberOfUes").get<std::int64_t>();
+    };
+    const json here{{"trackingAreaList", json::array({tai("000001")})}};
+    EXPECT_EQ(count(here), 0);
+    locations.note(registered(true));
+    auto other = registered(true);
+    other.supi = "imsi-999700000000002";
+    locations.note(other);
+    EXPECT_EQ(count(here), 2);
+    EXPECT_EQ(count({{"trackingAreaList", json::array({tai("000002")})}}), 0);
+    const json cell{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"nrCellId", "000000010"}};
+    EXPECT_EQ(count({{"ncgiList", json::array({cell})}}), 2);
+    // In the area by its cell and by its tracking area: still one UE each.
+    EXPECT_EQ(count({{"ncgiList", json::array({cell})},
+                     {"trackingAreaList", json::array({tai("000001")})}}),
+              2);
+
+    other.kind = amf::UeEvent::Kind::LocationChanged;
+    other.location->nrLocation->tai.tac = "00000A";
+    locations.note(other);
+    EXPECT_EQ(count(here), 1);
+    EXPECT_EQ(count({{"trackingAreaList", json::array({tai("00000a")})}}), 1);
+
+    auto left = registered(false);
+    left.kind = amf::UeEvent::Kind::Deregistered;
+    left.access = amf::Access::NonThreeGpp;
+    locations.note(left);
+    EXPECT_EQ(count(here), 1) << "it is still registered over the gNB";
+    left.access = amf::Access::ThreeGpp;
+    locations.note(left);
+    EXPECT_EQ(count(here), 0);
+}
+
+TEST(AmfEventExposure, AnAreaCountThatWouldBeWrongIsNotReported) {
+    const amf::UeLocations locations;
+    const auto reports = [&](const json& extra, const json& event_extra) {
+        auto event = area_event({{"trackingAreaList", json::array({tai("000001")})}});
+        event.update(event_extra);
+        json sub{{"anyUE", true}, {"eventList", json::array({event})}};
+        sub.update(extra);
+        bool done = false;
+        const auto out = amf::immediate_reports(
+            subscription(sub), locations, std::chrono::system_clock::now(), done);
+        return std::pair(out.size(), done);
+    };
+    EXPECT_EQ(reports(json::object(), {{"immediateFlag", false}}),
+              std::pair(std::size_t{0}, false));
+    EXPECT_EQ(reports(json::object(), {{"ueInAreaFilter", {{"aerialSrvDnnInd", true}}}}),
+              std::pair(std::size_t{0}, false));
+    EXPECT_EQ(reports({{"anyUE", false}, {"supi", kSupi}}, json::object()),
+              std::pair(std::size_t{0}, false));
+    EXPECT_EQ(reports({{"options", {{"trigger", "CONTINUOUS"}}}}, json::object()),
+              std::pair(std::size_t{1}, false));
+}
+
 } // namespace

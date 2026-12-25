@@ -25,7 +25,7 @@
 <td align="right"><b>Standards</b></td>
 <td>
   <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-186%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 186 of 472"></a>
-  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-42%20built%20%7C%208%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 42 built, 8 one side, of 84"></a>
+  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-43%20built%20%7C%207%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 43 built, 7 one side, of 84"></a>
   <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-38-FF6B00.svg" alt="Network functions: 38"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
 </td>
@@ -311,8 +311,8 @@ sides built" means that both ends have code, not that every procedure is covered
 <!-- reference-points:begin -->
 | State | Count | Reference points |
 |---|---|---|
-| ✅ Both sides built | 42 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N15, N17, N20, N21, N22, N23, N28, N30, N32, N33, N35, N36, N37, N40, N41, N42, N44, N46, N52, N61, N63, N70, N80, N81, N82, N84, N85, N86, N87 |
-| ⚠️ One side only | 8 of 84 | N14, N18, N29, N34, N45, N51, N62, N96 |
+| ✅ Both sides built | 43 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N15, N17, N20, N21, N22, N23, N28, N30, N32, N33, N35, N36, N37, N40, N41, N42, N44, N46, N51, N52, N61, N63, N70, N80, N81, N82, N84, N85, N86, N87 |
+| ⚠️ One side only | 7 of 84 | N14, N18, N29, N34, N45, N62, N96 |
 | 🕒 Already in Pipeline | 34 of 84 | N16, N16a, N19, N24, N26, N27, N31, N38, N43, N47, N48, N49, N50, N55, N56, N57, N58, N59, N60, N65, N66, N67, N68, N71, N72, N83, N88, N88a, N89, N91, N92, N97, N99, N100 |
 <!-- reference-points:end -->
 
