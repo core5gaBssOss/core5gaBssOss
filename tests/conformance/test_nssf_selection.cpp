@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../../nfs/nssf/src/selection.hpp"
+#include "../../nfs/nssf/src/slice_load.hpp"
 
 #include <gtest/gtest.h>
 
@@ -189,4 +190,56 @@ TEST(NssfSelection, TaiListCoversATaToo) {
     ASSERT_TRUE(set.has_value());
     ASSERT_EQ(set->size(), 1u);
     EXPECT_FALSE(nssf::ta_supported_snssais({info}, tai("000004")).has_value());
+}
+
+// ADR-0900, TS 23.501 5.15.5.2.1 (B): the load of the slices decides at a registration.
+TEST(NssfSelection, AnOverloadedSliceIsAvoidedWhileAnotherOneIsAllowed) {
+    nssf::SelectionRequest req{.procedure = nssf::SelectionProcedure::Registration,
+                               .requested = std::vector{snssai(1), snssai(2)}};
+    req.overloaded = {snssai(1)};
+    const auto one = nssf::decide_slice_selection(kCatalog, req, {}, kNrfDisc);
+    ASSERT_TRUE(one.has_value());
+    const auto& allowed = one->allowedNssaiList->front().allowedSnssaiList;
+    ASSERT_EQ(allowed.size(), 1U);
+    EXPECT_EQ(allowed.front().allowedSnssai.sst, 2);
+    ASSERT_EQ(one->rejectedNssaiInTa->size(), 1U);
+    EXPECT_EQ(one->rejectedNssaiInTa->front().sst, 1);
+
+    req.overloaded = {snssai(1), snssai(2)};
+    const auto both = nssf::decide_slice_selection(kCatalog, req, {}, kNrfDisc);
+    ASSERT_TRUE(both.has_value());
+    EXPECT_EQ(both->allowedNssaiList->front().allowedSnssaiList.size(), 2U);
+    EXPECT_FALSE(both->rejectedNssaiInTa.has_value());
+
+    req.procedure = nssf::SelectionProcedure::PduSession;
+    req.requested = std::vector{snssai(1)};
+    EXPECT_TRUE(nssf::decide_slice_selection(kCatalog, req, {}, kNrfDisc).has_value());
+}
+
+TEST(NssfSliceLoad, AnOldAnswerOfTheNwdafNoLongerCounts) {
+    using namespace std::chrono_literals;
+    nssf::SliceLoad load({.enabled = true,
+                          .nwdaf_base_url = "https://nwdaf",
+                          .max_load_percent = 80,
+                          .poll_interval = 10s});
+    const auto now = nssf::SliceLoad::Clock::now();
+    EXPECT_TRUE(load.overloaded(now).empty());
+    load.set(
+        nssf::load_levels({{"sliceLoadLevelInfos",
+                            nlohmann::json::array(
+                                {{{"loadLevelInformation", 80}, {"snssais", {{{"sst", 1}}}}},
+                                 {{"loadLevelInformation", 79}, {"snssais", {{{"sst", 2}}}}}})}}),
+        now);
+    ASSERT_EQ(load.overloaded(now).size(), 1U);
+    EXPECT_EQ(load.overloaded(now).front().sst, 1);
+    EXPECT_EQ(load.overloaded(now + 30s).size(), 1U);
+    EXPECT_TRUE(load.overloaded(now + 31s).empty());
+}
+
+TEST(NssfSliceLoad, WrongSettingsAreRefused) {
+    EXPECT_FALSE(nssf::parse_slice_load(nlohmann::json::object())->enabled);
+    EXPECT_FALSE(nssf::parse_slice_load({{"enabled", true}}).has_value());
+    EXPECT_FALSE(nssf::parse_slice_load({{"max_load_percent", 101}}).has_value());
+    EXPECT_FALSE(nssf::parse_slice_load({{"poll_interval_seconds", 0}}).has_value());
+    EXPECT_FALSE(nssf::parse_slice_load({{"enabled", "yes"}}).has_value());
 }

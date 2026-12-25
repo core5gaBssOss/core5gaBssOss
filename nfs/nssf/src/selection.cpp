@@ -141,6 +141,15 @@ decide_slice_selection(const std::vector<sbi_gen::Snssai>& catalog,
         }
     }
 
+    if (request.procedure == SelectionProcedure::Registration &&
+        std::ranges::any_of(allowed,
+                            [&](const auto& s) { return !in_list(request.overloaded, s); })) {
+        const auto avoided = std::ranges::stable_partition(
+            allowed, [&](const auto& s) { return !in_list(request.overloaded, s); });
+        rejected_ta.insert(rejected_ta.end(), avoided.begin(), avoided.end());
+        allowed.erase(avoided.begin(), avoided.end());
+    }
+
     // Registration: none of the Requested NSSAI is permitted -> the subscribed S-NSSAIs marked
     // default that are available in the current TA (TS 29.531 Table 6.1.6.2.2-1 allowedNssaiList,
     // third condition).

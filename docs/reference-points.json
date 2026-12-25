@@ -790,21 +790,28 @@
    "between": "NSSF ↔ NWDAF",
    "protocol": "Nnwdaf_AnalyticsInfo",
    "spec": "TS 29.520",
-   "state": "one side",
-   "note": "the NWDAF serves it; the NSSF never calls it",
+   "state": "built",
+   "note": "the NSSF asks for the load of its slices and avoids a full one at a registration when slice_load is on",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/nwdaf/src",
      "pattern": "nnwdaf-analyticsinfo"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/nssf/src",
-     "pattern": "nnwdaf-"
+     "pattern": "/nnwdaf-analyticsinfo/v1"
     }
-   ]
+   ],
+   "settings": {
+    "nssf": [
+     "slice_load"
+    ],
+    "nwdaf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N35",

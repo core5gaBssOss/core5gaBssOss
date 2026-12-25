@@ -72,6 +72,35 @@
       "x-env-override": "NSSF_OAUTH2_REQUIRED",
       "x-cpp-type": "bool"
     },
+    "slice_load": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Avoid slices with too much load at a registration (N34)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Ask the NWDAF for the load of the slices"
+        },
+        "nwdaf_base_url": {
+          "type": "string",
+          "title": "NWDAF",
+          "pattern": "^https?://"
+        },
+        "max_load_percent": {
+          "type": "integer",
+          "title": "A slice is avoided from this load on, %",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "poll_interval_seconds": {
+          "type": "integer",
+          "title": "Time between two requests, s",
+          "minimum": 1
+        }
+      },
+      "x-parsed-by": "nfs/nssf/src/main.cpp"
+    },
     "network_slices": {
       "type": "array",
       "title": "Slices of this network",

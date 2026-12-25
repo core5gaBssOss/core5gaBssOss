@@ -592,6 +592,18 @@ target_compile_definitions(nef_charging_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nef_charging_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0900: the NSSF asks the NWDAF for the load of its slices, N34.
+add_executable(nssf_slice_load_integration_tests test_nssf_slice_load.cpp)
+target_link_libraries(nssf_slice_load_integration_tests PRIVATE
+    sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(nssf_slice_load_integration_tests nrf nssf)
+target_compile_definitions(nssf_slice_load_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSSF_PATH="$<TARGET_FILE:nssf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nssf_slice_load_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0898: network slice status for an AF, N82, through the real nrf, nef and nsacf.
 add_executable(nef_slice_status_integration_tests test_nef_slice_status.cpp)
 target_link_libraries(nef_slice_status_integration_tests PRIVATE

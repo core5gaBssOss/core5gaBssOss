@@ -790,6 +790,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0897](decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md) API calls through the NEF are charged at the CHF
 - [0898](decisions/ADR-0898-the-nef-asks-the-nsacf-how-full-a-slice-is.md) The NEF asks the NSACF how full a slice is
 - [0899](decisions/ADR-0899-the-nef-asks-the-amfs-how-many-ues-are-in-an-area.md) The NEF asks the AMFs how many UEs are in an area
+- [0900](decisions/ADR-0900-the-nssf-avoids-a-full-slice-with-the-nwdaf-s-load-figures.md) The NSSF avoids a full slice with the NWDAF's load figures
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

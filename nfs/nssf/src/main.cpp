@@ -91,6 +91,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "nf_config/nf_config.hpp"
 #include "selection.hpp"
+#include "slice_load.hpp"
 #include "stores.hpp"
 
 namespace {
@@ -353,6 +354,13 @@ int main() {
     if (nssai_catalog.empty()) {
         nssai_catalog = seed_catalog();
     }
+    // ADR-0900: slice load from the NWDAF, N34.
+    const auto slice_load_settings =
+        nssf::parse_slice_load(config.value("slice_load", json::object()));
+    if (!slice_load_settings.has_value()) {
+        nf_config::fatal("nssf: slice_load: " + slice_load_settings.error());
+    }
+    nssf::SliceLoad slice_load(*slice_load_settings);
     // NsiInformation.nrfId: the API URI of the NRF NFDiscovery service (TS 29.531 Table
     // 6.1.6.2.7-1; TS29510_Nnrf_NFDiscovery.yaml server '{apiRoot}/nnrf-disc/v1'). ADR-0640.
     const std::string nrf_disc_api_uri = nrf_base + "/nnrf-disc/v1";
@@ -406,6 +414,7 @@ int main() {
         std::string(kNsSelectionApiRoot) + "/network-slice-information",
         [&nssai_catalog,
          &network_slices,
+         &slice_load,
          &ns_selection_counter,
          &availability_store,
          &nrf_disc_api_uri](const sbi_core::http2::Request& req) {
@@ -456,6 +465,8 @@ int main() {
                 sel.requested = *other;
             }
             sel.tai = get_json_query_param<sbi_gen::Tai_CommonData>(req, "tai");
+
+            sel.overloaded = slice_load.overloaded(std::chrono::steady_clock::now());
 
             // ADR-0640: the per-TA S-NSSAI support AMFs report through Nnssf_NSSAIAvailability.
             auto result = nssf::decide_slice_selection(
@@ -668,6 +679,13 @@ int main() {
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     std::jthread nrf_lifecycle(run_nrf_lifecycle, nssf_instance_id, nrf_base, profile_ipv4);
+
+    std::jthread load_poller;
+    if (slice_load_settings->enabled) {
+        load_poller = std::jthread([&](const std::stop_token& stop) {
+            slice_load.run(stop, notify_client, nssai_catalog);
+        });
+    }
 
     server.start();
     spdlog::info("nssf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
