@@ -3775,13 +3775,14 @@ void charge_ended_flows(ReleaseDeps& d,
     }
 }
 
-// ADR-0837: takes the flows of `removed` PCC rules off the session: their rules off the UPF, their
-// last usage to the CHF, the flows out of `stored`. Returns every flow the UE and the AN still have
-// to be told about, the ones an earlier attempt left over included.
-std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
-                                                 const std::string& ref,
-                                                 json& stored,
-                                                 const std::set<std::string>& removed) {
+struct RemovedFlows {
+    std::vector<smf::pcc::SdfFlow> to_tell; // the UE and the AN; with what an earlier attempt left
+    std::vector<smf::pcc::SdfFlow> at_upf;
+    std::map<std::int64_t, std::uint64_t> granted;
+};
+
+// ADR-0837: takes the flows of `removed` PCC rules out of `stored`. end_sdf_flows() has to follow.
+RemovedFlows take_sdf_flows(json& stored, const std::set<std::string>& removed) {
     auto unsynced = stored_flows(stored, "unsyncedReleases");
     const auto take = [&](const char* key) {
         std::vector<smf::pcc::SdfFlow> gone;
@@ -3798,10 +3799,22 @@ std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
     // Taken back before the AN answered: nothing is on the UPF yet, and finish_pcc_modification no
     // longer finds it when the AN does answer.
     take("pendingSdfFlows");
-    const auto granted = granted_by_rg_from(stored);
-    const auto ended = take("sdfFlows");
+    auto granted = granted_by_rg_from(stored);
+    auto ended = take("sdfFlows");
+    return {
+        .to_tell = std::move(unsynced), .at_upf = std::move(ended), .granted = std::move(granted)};
+}
+
+// Their rules off the UPF, and their last usage to the CHF. `added` take their place: their rating
+// groups go on.
+void end_sdf_flows(ReleaseDeps& d,
+                   const std::string& ref,
+                   json& stored,
+                   const RemovedFlows& gone,
+                   const std::vector<smf::pcc::SdfFlow>& added) {
+    const auto& ended = gone.at_upf;
     if (ended.empty()) {
-        return unsynced;
+        return;
     }
     std::vector<FinalUsage> usages;
     bool removed_all = true;
@@ -3812,7 +3825,7 @@ std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
                 removed_all = send_n4_modification(d.pfcp_peer,
                                                    n4,
                                                    smf::modification::n4_removal_ies(
-                                                       flows, downlink_installed, granted),
+                                                       flows, downlink_installed, gone.granted),
                                                    "Session Modification (ended SDF QoS flows)",
                                                    &last) &&
                               removed_all;
@@ -3838,8 +3851,9 @@ std::vector<smf::pcc::SdfFlow> release_sdf_flows(ReleaseDeps& d,
             d.blocked_flows.unblock(cp_seid, flow.urr_id);
         }
     }
-    charge_ended_flows(d, ref, stored, ended, stored_flows(stored, "sdfFlows"), usages);
-    return unsynced;
+    auto remaining = stored_flows(stored, "sdfFlows");
+    remaining.insert(remaining.end(), added.begin(), added.end());
+    charge_ended_flows(d, ref, stored, ended, remaining, usages);
 }
 
 // ADR-0879: the flows of the session for which `candidates` has other bit rates and nothing else
@@ -4395,7 +4409,8 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
         (*stored)[kWaitingDecisionKey] = rules;
     }
     const auto new_rates = apply_new_rates(d, ref, *stored, candidates);
-    const auto released = release_sdf_flows(d, ref, *stored, removed);
+    const auto gone = take_sdf_flows(*stored, removed);
+    const auto& released = gone.to_tell;
     // In-flight flows count as installed: a repeated notification must not send them twice.
     auto known = stored_flows(*stored, "sdfFlows");
     const auto pending = stored_flows(*stored, "pendingSdfFlows");
@@ -4417,10 +4432,13 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
             smf::modification::plan_modification(known, released, {}, default_qfi, pdu_session_id);
     }
     if (!plan.has_value() || plan->n1_command.empty()) {
+        end_sdf_flows(d, ref, *stored, gone, {});
         d.sm_contexts.update(ref, *stored);
         return;
     }
+    // Before the flows that they replace end: the CHF's answer takes time, and no packet may wait.
     request_units(d, ref, *stored, plan->added);
+    end_sdf_flows(d, ref, *stored, gone, plan->added);
     // ADR-0883: the new path, before the gNB hears of it.
     bool inserted = false;
     std::optional<smf::ulcl::Tunnel> new_uplink;

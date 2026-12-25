@@ -79,3 +79,6 @@ This replaces the `allow` default of ADR-0830, the step of ADR-0826 after a refu
 
 **Rejected alternatives.** Billing the excess: the user ruled it out. Checking in the kernel: two counts again, or both
 directions there, which is a new data path. Letting data pass for a while when no CHF answers: data without a grant.
+
+**Update 2026-12-25.** A flow that replaces another (a new filter, a new port) gets its quota before the old one ends. Before, the
+traffic had no rule while the CHF answered, about 25 ms (`scripts/test/influence-in-containers.sh`).
