@@ -179,6 +179,7 @@ Totals: 51 built tiles, 42 in pipeline — the same tiles as the complete archit
 The overview follows a subscriber from network access through service activation, charging and analytics.
 It also shows SBI security and roaming boundaries, with a Release 19 roadmap that identifies implemented slices, partial capabilities and pipeline items.
 Each diagram links to the repository snapshot it describes.
+The overview and the core, NWDAF, deployment and charging diagrams show the v0.4.0 state (2026-12-25), with the Wi-Fi gateways, local breakout and voice.
 
 <p align="center">
   <a href="docs/diagrams/the-road-to-6g-32k.png">

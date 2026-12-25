@@ -19,7 +19,9 @@ Each SVG links to the repository snapshot it describes. The PNG versions provide
 
 Since 2026-12-19 (user request) the README overview and the coverage atlas are the dark editions
 from `core5gaBssOss-seamless-diagram-suite-cleaned.zip`, drawn from snapshot `a67eb31e`
-(2026-12-07): they still show CAPIF and UAS as pipeline and 49/44 tiles, as their footers say. The
+(2026-12-07): they still show CAPIF and UAS as pipeline and 49/44 tiles, as their footers say. Since 2026-12-25 the README overview and the core, NWDAF, deployment and charging
+diagrams are drawn again from the v0.4.0 state (`da093e84`), as their footers say; the coverage atlas,
+the SBI trust and the registration diagram are unchanged. The
 README shows web-sized WebP previews from `web/` (1,600 px wide, about 1 MB for the four
 together instead of about 7 MB of PNGs) and links each to its full-resolution PNG and SVG.
 Regenerate a preview whenever its source image changes (Pillow, `quality=85`, 1,600 px wide).
@@ -61,11 +63,11 @@ snapshot in their footer. These corrections were reviewed against `main` at 7d73
 | Diagram | Owed wording | Source on `main` |
 |---|---|---|
 | Hero | The release badge and status panel say v0.3.2; the latest published release is v0.3.3. "AI-assisted volume quota sizing is available and off by default." | `CHANGELOG.md`, README "AI" bullet |
-| README overview, coverage atlas | CAPIF core is built in part (provider and invoker management, publish and discover); it is no longer pipeline-only. The checked map counts 50 built and 43 pipeline tiles, not 49 and 44. | `docs/COMPONENT_STATUS.md` row 46 (ADR-0794), `architecture.json` (`tools/diagrams/check_readme_sync.py`) |
+| Coverage atlas (the README overview was corrected on 2026-12-25) | CAPIF core is built in part (provider and invoker management, publish and discover); it is no longer pipeline-only. The checked map counts 50 built and 43 pipeline tiles, not 49 and 44. | `docs/COMPONENT_STATUS.md` row 46 (ADR-0794), `architecture.json` (`tools/diagrams/check_readme_sync.py`) |
 | Coverage atlas, poster | The NEF relays UAS authentication and authorization (UUAA) to a configured USS over `Naf_Authentication`; integration tests use a USS test double. Partial UAS support, not pipeline-only. | `CHANGELOG.md` (TS 23.256, TS 29.255) |
 | Charging, BSS and OSS | Cumulative usage reporting and release-figure settlement are the defaults; interval reporting and sum-of-intervals settlement are paired opt-in modes (ADR-0803, ADR-0804). | `CHANGELOG.md` [Unreleased] |
 | Deployment topology | The NSSF Helm chart has a configurable replica count (default 1); two replicas were exercised in a kind cluster (ADR-0763). | `CHANGELOG.md` |
-| All crystal diagrams | Each footer names its snapshot (the README overview and the coverage atlas, the suite's dark editions since #252: `MAIN @ A67EB31`, 2026-12-07; the other six: v0.3.1 or earlier); regenerate a footer only when that diagram's wording is re-checked against the new commit. | -- |
+| All crystal diagrams | Each footer names its snapshot (README overview, core, NWDAF, deployment and charging: v0.4.0 at `DA093E8`, 2026-12-25; the coverage atlas: `MAIN @ A67EB31`, 2026-12-07; SBI trust and registration: v0.3.1 or earlier); regenerate a footer only when that diagram's wording is re-checked against the new commit. | -- |
 
 ## Diagram backlog and coverage history
 
