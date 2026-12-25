@@ -102,6 +102,7 @@ struct GutiRegistrationRequestInfo {
     std::optional<std::uint16_t> pdu_session_status; // TS 24.501 9.11.3.44, IEI 0x50
     std::vector<std::uint8_t> ue_security_capability;
     std::optional<Nssai> requested_nssai; // TS 24.501 9.11.3.37, IEI 0x2F
+    bool sms_requested = false;           // ADR-0890: 5GS update type (9.11.3.9A), IEI 0x53
     bool nas_message_container_present = false;
 };
 
@@ -222,6 +223,9 @@ struct SecurityModeCompleteOutcome {
     // ADR-0871: the requested NSSAI of the whole REGISTRATION REQUEST in the NAS message container.
     // It is no cleartext IE (TS 24.501 4.4.6), so a UE without a security context sends it here.
     std::optional<Nssai> requested_nssai;
+    // ADR-0890: "SMS requested" of that whole request, which is no cleartext IE either; absent
+    // without a container. False when the request has no 5GS update type.
+    std::optional<bool> sms_requested;
 };
 
 // Verifies MAC (128-NIA2) and deciphers (128-NEA2) a NAS-PDU carried in UplinkNASTransport,

@@ -564,6 +564,7 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
     out.pdu_session_status = ies.pdu_session_status;
     out.ue_security_capability = std::move(ies.ue_security_capability);
     out.requested_nssai = std::move(ies.requested_nssai);
+    out.sms_requested = ies.sms_requested;
     return out;
 }
 
@@ -750,8 +751,9 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
                 request[2] == kMessageTypeRegistrationRequest) {
                 const std::size_t identity =
                     (static_cast<std::size_t>(request[4]) << 8) | request[5];
-                out.requested_nssai =
-                    walk_registration_request_optional_ies(request, 6 + identity).requested_nssai;
+                const auto ies = walk_registration_request_optional_ies(request, 6 + identity);
+                out.requested_nssai = ies.requested_nssai;
+                out.sms_requested = ies.sms_requested;
             }
         }
         off += 3 + len;

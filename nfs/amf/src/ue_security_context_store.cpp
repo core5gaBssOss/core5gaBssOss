@@ -58,6 +58,7 @@ void UeSecurityContextStore::put(std::uint32_t tmsi, const UeSecurityContext& co
         r.hset(key, "nia", std::to_string(context.nas_algorithms.integrity));
         r.hset(key, "allowed_nssai", to_string(context.allowed_nssai));
         r.hset(key, "access", std::to_string(static_cast<int>(context.access)));
+        r.hset(key, "sms_allowed", context.sms_allowed ? "1" : "0");
         if (context.as_keys.has_value()) {
             r.hset(key, "as_nh", to_hex({context.as_keys->nh.begin(), context.as_keys->nh.end()}));
             r.hset(key, "as_ncc", std::to_string(context.as_keys->ncc));
@@ -82,7 +83,8 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
                  "allowed_nssai",
                  "as_nh",
                  "as_ncc",
-                 "access"},
+                 "access",
+                 "sms_allowed"},
                 std::back_inserter(values));
     });
     // sw::redis::Optional<T> is redis-plus-plus's own pre-C++17 Optional (`explicit operator
@@ -106,6 +108,7 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
     if (values[11] && *values[11] == "2") {
         context.access = Access::NonThreeGpp;
     }
+    context.sms_allowed = values[12] && *values[12] == "1";
     const auto nea = values[6] ? std::stoul(*values[6]) : 2;
     const auto nia = values[7] ? std::stoul(*values[7]) : 2;
     if (nea > 7 || nia > 7 || !aka_crypto::nas_ciphering_implemented(static_cast<uint8_t>(nea)) ||
