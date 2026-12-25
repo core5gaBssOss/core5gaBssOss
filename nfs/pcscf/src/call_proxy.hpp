@@ -98,11 +98,12 @@ private:
     int send_to_ue(resip::SipMessage& m, const UeRef& ue, Way& way);
     std::optional<std::string> take_own_route(resip::SipMessage& m, const resip::Uri& own) const;
     resip::NameAddr own_route(const resip::Uri& own, const std::string& token, bool outbound) const;
+    resip::NameAddr gm_route(const std::string& token, bool outbound, bool tcp) const;
     void track(const std::string& token, const resip::SipMessage& request, Way& way);
     void end(const std::string& token);
     ims_sip::Dialog::Party other(const Entry& entry) const;
-    resip::Uri ue_target(const UeRef& ue, std::uint16_t port) const;
-    resip::Via ue_via() const;
+    resip::Uri ue_target(const UeRef& ue, std::uint16_t port, bool tcp) const;
+    resip::Via ue_via(bool tcp) const;
     std::optional<std::string> offered(const std::string& token, const resip::SipMessage& request);
     void answered(const std::string& token,
                   const resip::SipMessage& response,

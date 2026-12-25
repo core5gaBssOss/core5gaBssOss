@@ -90,6 +90,16 @@ public:
     Socket(const Socket&) = delete;
     Socket& operator=(const Socket&) = delete;
 
+    // TCP: waits for the P-CSCF's connection to this port.
+    void listen() const { ::listen(fd_, 4); }
+    std::unique_ptr<Socket> accept(std::chrono::milliseconds wait) const {
+        pollfd ready{.fd = fd_, .events = POLLIN, .revents = 0};
+        const int fd = ::poll(&ready, 1, static_cast<int>(wait.count())) == 1
+                           ? ::accept4(fd_, nullptr, nullptr, SOCK_CLOEXEC)
+                           : -1;
+        return fd < 0 ? nullptr : std::unique_ptr<Socket>(new Socket(fd));
+    }
+
     bool send(const std::string& bytes, const std::string& ip, std::uint16_t port) {
         const auto to = address(ip, port);
         const auto* target = reinterpret_cast<const sockaddr*>(&to);
@@ -114,12 +124,20 @@ public:
         std::array<char, 65536> buffer{}; // the answers here fit one segment
         sockaddr_in from{};
         socklen_t size = sizeof from;
-        const auto got = ::recvfrom(
+        auto got = ::recvfrom(
             fd_, buffer.data(), buffer.size(), 0, reinterpret_cast<sockaddr*>(&from), &size);
         if (got <= 0) {
             return std::nullopt;
         }
         if (tcp_) {
+            // A message of several segments; nothing here sends two at once.
+            while (::poll(&ready, 1, 50) == 1) {
+                const auto more = ::recv(fd_, buffer.data() + got, buffer.size() - got, 0);
+                if (more <= 0) {
+                    break;
+                }
+                got += more;
+            }
             size = sizeof from;
             ::getpeername(fd_, reinterpret_cast<sockaddr*>(&from), &size);
         }
@@ -128,6 +146,7 @@ public:
     }
 
 private:
+    explicit Socket(int connected) : fd_(connected), tcp_(true), connected_(true) {}
     static sockaddr_in address(const std::string& ip, std::uint16_t port) {
         sockaddr_in out{};
         out.sin_family = AF_INET;

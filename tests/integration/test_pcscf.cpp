@@ -117,8 +117,10 @@ public:
             }
             ipsec_ = make_kernel_ipsec(ue_, all);
         }
-        if (!tcp) {
-            server_ = std::make_unique<Socket>(ue_, server_port_, false);
+        server_ = std::make_unique<Socket>(ue_, server_port_, tcp);
+        if (tcp) {
+            server_->listen();
+            state_.contact += ";transport=TCP";
         }
     }
 
@@ -260,7 +262,11 @@ public:
                 .push_back(resip::NameAddr(resip::Data("<" + contact() + ">")));
             m->header(resip::h_RecordRoutes) = request.header(resip::h_RecordRoutes);
         }
-        send(*m);
+        if (tcp_) { // on the connection of the request
+            EXPECT_TRUE(incoming_ && incoming_->send(encoded(*m), kGm, 0));
+        } else {
+            send(*m);
+        }
     }
     // The next request of this method, or final or ringing answer with this code; what is repeated
     // or provisional meanwhile is passed over.
@@ -268,11 +274,14 @@ public:
     Message wait_for(resip::MethodTypes method, int status = 0, bool must = true) {
         const auto end = std::chrono::steady_clock::now() + 10s;
         while (std::chrono::steady_clock::now() < end) {
-            auto got = server_->receive(1s);
+            if (tcp_ && !incoming_ && !(incoming_ = server_->accept(1s))) {
+                continue;
+            }
+            auto got = (tcp_ ? *incoming_ : *server_).receive(1s);
             if (!got || !got->message) {
                 continue;
             }
-            // 33.203 7.1: whatever comes from the P-CSCF over UDP leaves its client port.
+            // 33.203 7.1: whatever comes from the P-CSCF here leaves its client port.
             EXPECT_EQ(got->from_port, pcscf_.port_client);
             auto& m = *got->message;
             if (status == 0 ? m.isRequest() && m.method() == method
@@ -290,7 +299,7 @@ public:
 private:
     void finish(resip::SipMessage& m) {
         resip::Via via;
-        via.transport() = "UDP";
+        via.transport() = tcp_ ? "TCP" : "UDP";
         via.sentHost() = resip::Data(ue_);
         via.sentPort() = server_port_;
         static_cast<void>(via.param(resip::p_branch).getTransactionId());
@@ -353,6 +362,7 @@ private:
     std::unique_ptr<Ipsec> ipsec_;
     std::unique_ptr<Socket> server_;
     std::unique_ptr<Socket> current_;
+    std::unique_ptr<Socket> incoming_; // the P-CSCF's connection to server_
     SaEnd ports_;
     SaEnd pcscf_;
     unsigned int round_ = 0;
@@ -583,6 +593,36 @@ private:
     std::vector<json> updates_;
     std::jthread thread_;
 };
+
+// TS 33.203 7.1, TCP case: requests to a phone whose contact says TCP come on a connection from the
+// P-CSCF's client port to the phone's server port.
+TEST(PcscfCall, APhoneOnTcpIsCalledOverTcp) {
+    const Network network;
+    const Algorithms gcm{.integrity = "null", .encryption = "aes-gcm-us"};
+    Phone alice(false, gcm);
+    Phone bob(true, gcm, 7300, "999700000000102");
+    ASSERT_NO_FATAL_FAILURE(alice.enroll());
+    ASSERT_NO_FATAL_FAILURE(bob.enroll());
+
+    const auto invite = alice.request(resip::INVITE, bob.user());
+    alice.send(*invite);
+    const auto ringing = bob.wait_for(resip::INVITE);
+    ASSERT_TRUE(ringing);
+    EXPECT_EQ(ringing->header(resip::h_Vias).front().transport(), "TCP");
+    const auto& route = ringing->header(resip::h_RecordRoutes).front().uri();
+    ASSERT_TRUE(route.exists(resip::p_transport));
+    EXPECT_EQ(route.param(resip::p_transport), "tcp");
+    bob.reply(*ringing, 200);
+    const auto ok = alice.wait_for(resip::INVITE, 200);
+    ASSERT_TRUE(ok);
+    alice.send(*alice.later(resip::ACK, *invite, *ok, true));
+    ASSERT_TRUE(bob.wait_for(resip::ACK));
+    alice.send(*alice.later(resip::BYE, *invite, *ok, true));
+    const auto bye = bob.wait_for(resip::BYE);
+    ASSERT_TRUE(bye);
+    bob.reply(*bye, 200);
+    EXPECT_TRUE(alice.wait_for(resip::BYE, 200));
+}
 
 TEST(PcscfCall, ACallGetsItsQosFlowsAndIsReleasedWithThePduSession) {
     if (kRemote) {

@@ -4,6 +4,7 @@
 #include <mutex>
 #include <resip/stack/EventStackThread.hxx>
 #include <resip/stack/SipStack.hxx>
+#include <resip/stack/TcpTransport.hxx>
 #include <resip/stack/TransactionUser.hxx>
 #include <resip/stack/Transport.hxx>
 #include <resip/stack/UdpTransport.hxx>
@@ -89,6 +90,39 @@ private:
     std::map<std::uint16_t, resip::Transport*> client_transports_;
 };
 
+// The same over TCP (TS 33.203 7.1): requests to a UE go on a connection from a client port to the
+// UE's server port. Answers stay on the connection of their request.
+class ProtectedServerTcpTransport : public resip::TcpTransport {
+public:
+    ProtectedServerTcpTransport(resip::Fifo<resip::TransactionMessage>& fifo,
+                                const ProtectedPorts& ports,
+                                resip::IpVersion version,
+                                const resip::Data& address,
+                                std::map<std::uint16_t, resip::Transport*> client_transports)
+        : TcpTransport(fifo, ports.server, version, address), client_towards_(ports.client_towards),
+          client_transports_(std::move(client_transports)) {}
+
+protected:
+    void send(std::unique_ptr<resip::SendData> data) override {
+        const auto ip = resip::Tuple::inet_ntop(data->destination);
+        const auto port =
+            client_towards_
+                ? client_towards_({ip.data(), ip.size()},
+                                  static_cast<std::uint16_t>(data->destination.getPort()))
+                : std::nullopt;
+        const auto transport = port ? client_transports_.find(*port) : client_transports_.end();
+        if (transport != client_transports_.end()) {
+            transport->second->send(std::move(data));
+        } else {
+            TcpTransport::send(std::move(data));
+        }
+    }
+
+private:
+    decltype(ProtectedPorts::client_towards) client_towards_;
+    std::map<std::uint16_t, resip::Transport*> client_transports_;
+};
+
 } // namespace
 
 Source source_of(const resip::SipMessage& message) {
@@ -129,12 +163,25 @@ public:
             }
             if (const auto& ports = config.protected_ports) {
                 std::map<std::uint16_t, resip::Transport*> clients;
+                std::map<std::uint16_t, resip::Transport*> tcp_clients;
                 for (const auto port : ports->clients) {
                     clients[port] = listen(resip::UDP, port);
+                    // Its connections leave from the port itself.
+                    tcp_clients[port] =
+                        stack_->addTransport(resip::TCP,
+                                             port,
+                                             version,
+                                             resip::StunDisabled,
+                                             address,
+                                             resip::Data::Empty,
+                                             resip::Data::Empty,
+                                             resip::SecurityTypes::DynamicTLS,
+                                             RESIP_TRANSPORT_FLAG_SYMMETRIC_CONNECTIONS);
                 }
                 stack_->addTransport(std::make_unique<ProtectedServerTransport>(
                     stack_->stateMacFifo(), *ports, version, address, std::move(clients)));
-                listen(resip::TCP, ports->server);
+                stack_->addTransport(std::make_unique<ProtectedServerTcpTransport>(
+                    stack_->stateMacFifo(), *ports, version, address, std::move(tcp_clients)));
             }
         } catch (const resip::BaseException& error) {
             throw std::runtime_error("SIP endpoint " + config.name + " cannot listen on " +
