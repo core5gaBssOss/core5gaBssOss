@@ -8,6 +8,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
 
 #include <atomic>
 #include <chrono>
@@ -182,6 +183,9 @@ json settings() {
 class ServiceTraffic : public ::testing::Test {
 protected:
     void SetUp() override {
+        // spdlog comes from vcpkg without -fsanitize=thread, so TSan does not see that its registry
+        // is made once. Make it before the generator's threads log (the tool does it in main()).
+        spdlog::default_logger();
         nrf_.emplace(NRF_PATH);
         nf_test::wait_tcp_listening(7777);
         ::setenv("CHF_PRODUCT_CATALOG_BASE", bss.base().c_str(), 1);

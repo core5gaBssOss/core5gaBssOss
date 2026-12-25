@@ -217,9 +217,12 @@ int main() {
 
     std::latch endpoint_ready(1);
     std::unique_ptr<ims_sip::Endpoint> endpoint;
+    // Handlers use this pointer: endpoint.reset() clears the unique_ptr before the endpoint's own
+    // destructor has joined the thread they run on.
+    ims_sip::Endpoint* sip = nullptr;
     EndpointSender sender([&]() -> ims_sip::Endpoint& {
         endpoint_ready.wait();
-        return *endpoint;
+        return *sip;
     });
     imsgwf::Gateway gateway(gateway_config, ro, identities, sender);
 
@@ -235,7 +238,7 @@ int main() {
         if (!trusted.sent(*message)) {
             if (message->method() != resip::ACK) {
                 spdlog::warn("imsgwf: SIP request from outside sip_trusted_networks refused");
-                endpoint->send(ims_sip::make_answer(*message, 403));
+                sip->send(ims_sip::make_answer(*message, 403));
             }
             return;
         }
@@ -243,7 +246,7 @@ int main() {
             waiting.fetch_sub(1);
             shed->Add(1);
             if (message->method() != resip::ACK) {
-                endpoint->send(ims_sip::make_answer(*message, 503));
+                sip->send(ims_sip::make_answer(*message, 503));
             }
             return;
         }
@@ -259,6 +262,7 @@ int main() {
                 config, "sip_bind_address", "IMSGWF_SIP_BIND_ADDRESS"),
             .port = nf_config::require<std::uint16_t>(config, "sip_port", "IMSGWF_SIP_PORT")},
         on_message);
+    sip = endpoint.get();
     endpoint_ready.count_down();
 
     const json profile{{"nfInstanceId", instance_id},

@@ -116,6 +116,10 @@ std::optional<xiri::Plmnid> plmnid_from_snn(const std::string& snn) {
 struct UdmLiPoi::Impl {
     Impl(li_poi::Config cfg, SubscriptionDataFetcher fetch)
         : runtime(std::move(cfg), make_hooks()), fetch_subscription_data(std::move(fetch)) {}
+    // The hooks run on the runtime's threads and use members that are destroyed before it.
+    ~Impl() { runtime.stop(); }
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
 
     li_poi::Hooks make_hooks() {
         li_poi::Hooks h;
