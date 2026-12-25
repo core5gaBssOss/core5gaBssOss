@@ -43,3 +43,9 @@
 `ChfDiameterBase.AWatchdogDoesNotEndTheConnection`; `upf-datapath-in-container.sh` and `traffic-in-containers.sh` under
 Docker's standard profile. By hand, on a fresh clone: installation, v0.3.3 to this version, back, and again, each with a
 phone; the times are in the guide. The loss of a record was seen before the fix: `chg-1` of one phone replaced another.
+
+**Update 2026-12-25.** The first upgrade by a person, on the test machine, stopped after the backup. Docker with the containerd
+image store deletes an image that a build replaces, also when a container still uses it, so there was no image to keep. The script
+makes one from the container now (`docker commit`). Such an image has the container's environment in it, so it stays on the
+machine. The script tells how to start the old version when it stops before the end. Tried with a small project in both states
+(image there, image gone); the upgrade of the whole lab is repeated on the test machine.
