@@ -43,7 +43,7 @@ expect 1 INITIAL
 docker exec "$id-core" sh -c 'kill $(pidof chf)'
 sleep 1
 docker exec "$id-ran" /ransim/nr-cli "$supi" --exec 'deregister normal' > "$out/deregister.txt"
-wait_for 20 "$out/amf.log" 'registration of .* not taken by'
+wait_for 20 "$out/amf.log" 'of imsi-.* not taken by'
 [ "$(amf_cdrs | wc -l)" = 1 ] || fail "a CDR without a CHF"
 start_nf chf
 expect 2 DEREGISTRATION
