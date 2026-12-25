@@ -2,6 +2,7 @@
 # Upgrade the compose lab to this source tree, and go back (ADR-0874, gap OPS-01).
 #
 #   scripts/lab/upgrade.sh backup              only write a backup
+#   scripts/lab/upgrade.sh images              only keep the images in use
 #   scripts/lab/upgrade.sh upgrade             backup, keep the old images, start this version
 #   scripts/lab/upgrade.sh rollback <old tree> start the kept images with the old version's files
 #
@@ -14,7 +15,9 @@
 #     lab-backups/<time>/;
 #   - before v0.4.0 Doris and Valkey had no volume: their files are copied into the new volumes. Else
 #     the charging records and the open charging sessions would go with the old containers;
-#   - the images in use are kept as 5gc-rollback/<service>:<time>, whatever their name was;
+#   - the images in use are kept as 5gc-rollback/<service>:<time>, whatever their name was. A build of
+#     the new version can delete them while the containers use them (Docker with the containerd image
+#     store): then an image is made from the container;
 #   - a rollback keeps the data. Migrations only add (docs/operations/lab-installation.md), so the old
 #     version works on the new schema, and it gets the volumes that its own files do not name.
 set -euo pipefail
@@ -118,26 +121,45 @@ valkey_into_volume() {
 }
 
 keep_images() {
-    local service tag
-    tag=$(basename "$dir" | tr 'A-Z' 'a-z') # one set for each upgrade, so a second try keeps the first
+    local service id image remade=0 tag="$1"
     for service in $(docker ps -a --filter "label=com.docker.compose.project=$project" \
         --format '{{.Label "com.docker.compose.service"}}' | sort -u); do
-        docker tag "$(docker inspect -f '{{.Image}}' "$(container "$service")")" "5gc-rollback/$service:$tag"
+        id=$(container "$service"); image=$(docker inspect -f '{{.Image}}' "$id")
+        if docker image inspect "$image" >/dev/null 2>&1; then
+            docker tag "$image" "5gc-rollback/$service:$tag"
+        else
+            docker commit "$id" "5gc-rollback/$service:$tag" >/dev/null || fail "no image of $service can be kept"
+            remade=$((remade + 1))
+        fi
     done
+    [ "$remade" = 0 ] || echo "   $remade images were gone after the build and are made from their containers"
     echo "   rollback: make lab-rollback FROM=<folder of the old version> TAG=$tag"
 }
 
+stopped_midway() {
+    echo "upgrade: stopped before the end; the data is as it was and the old containers are still there." >&2
+    echo "Start the old version again, then find the cause above and repeat:" >&2
+    echo "  docker start \$(docker ps -aq --filter label=com.docker.compose.project=$project)" >&2
+}
+
 case "${1:-}" in
+images)
+    [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$project")" ] || fail "no lab of project '$project' on this machine"
+    keep_images "$(date -u +%Y%m%dt%H%M%Sz)" ;;
 backup)
     step "stopping what writes"; stop_writers
     step "backup"; backup
     step "starting again"; docker start "$(container doris)" "$(container valkey)" >/dev/null; "${compose[@]}" up -d --no-build ;;
 upgrade)
     check_volumes
+    trap '[ $? = 0 ] || stopped_midway' EXIT
+    trap 'exit 130' INT TERM
     step "stopping what writes"; stop_writers
     step "backup"; backup
     step "charging records and open sessions"; doris_into_volumes; valkey_into_volume
-    step "keeping the images in use as 5gc-rollback/<service>"; keep_images
+    step "keeping the images in use as 5gc-rollback/<service>"
+    keep_images "$(basename "$dir" | tr 'A-Z' 'a-z')" # one set for each upgrade, so a second try keeps the first
+    trap - EXIT
     step "starting this version"
     "${compose[@]}" up -d --remove-orphans ;;
 rollback)
@@ -171,5 +193,5 @@ print(json.dumps(out))' "$tag" "$dir/old-compose.json" > "$override"
     step "starting the kept images with the files of $old"
     "${old_compose[@]}" -f "$override" up -d --no-build --remove-orphans ;;
 *)
-    sed -n '2,9p' "$0"; exit 2 ;;
+    sed -n '2,10p' "$0"; exit 2 ;;
 esac
