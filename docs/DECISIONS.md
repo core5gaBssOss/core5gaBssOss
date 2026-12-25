@@ -783,6 +783,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0890](decisions/ADR-0890-paid-voice-and-sms-between-phones-of-other-vendors-and-each.md) Paid voice and SMS between phones of other vendors, and each service settled at its own price
 - [0891](decisions/ADR-0891-no-data-beyond-the-granted-amount.md) No data beyond the granted amount
 - [0892](decisions/ADR-0892-the-cdr-table-keeps-one-record-for-each-service-and-takes.md) The CDR table keeps one record for each service, and takes and gives records faster
+- [0893](decisions/ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md) The SMF works with another vendor's UPF, and the core and the UPF run on two machines
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

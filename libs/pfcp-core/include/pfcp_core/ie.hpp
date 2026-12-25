@@ -125,6 +125,8 @@ enum class IeType : std::uint16_t {
     CreateTrafficEndpoint = 127,     // Table 7.5.2.7-1 (ADR-0883)
     CreatedTrafficEndpoint = 128,    // Table 7.5.3.5-1
     TrafficEndpointId = 131,         // 8.2.92, one octet
+    PdnType = 113,                   // 8.2.79, one octet
+    InterfaceType3gpp = 160,         // 8.2.118, one octet
 };
 
 struct Ie {

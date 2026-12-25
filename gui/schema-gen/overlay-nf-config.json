@@ -1536,6 +1536,14 @@
     "title": "N6: towards the data network (MTU, UE address pools routed to it)"
    }
   },
+  "n3_bind_address": {
+   "source": "nfs/upf/src/n6_config.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(\\d{1,3}(\\.\\d{1,3}){3})?$",
+    "title": "N3: address of this host to receive on; empty: the advertised one. They differ behind address translation"
+   }
+  },
   "n3_receive_buffer_kilobytes": {
    "source": "nfs/upf/src/n6_config.cpp",
    "schema": {

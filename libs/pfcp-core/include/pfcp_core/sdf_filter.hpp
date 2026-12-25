@@ -69,6 +69,9 @@ struct UeAddresses {
     bool contains(const IpAddress& address) const;
 };
 
+// PDN Type (TS 29.244 Table 8.2.79-1) of a session with these addresses; not for an empty one.
+std::vector<std::uint8_t> encode_pdn_type(const UeAddresses& ue);
+
 // For log lines: "10.45.0.2", "2001:db8:45:1::/64" or both, with a comma.
 std::string to_string(const UeAddresses& ue);
 

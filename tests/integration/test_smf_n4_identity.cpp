@@ -102,6 +102,10 @@ TEST(SmfN4Identity, AssociationSessionReportAndDeletionUseTheConfiguredAddress) 
     ASSERT_TRUE(eventually([&] { return upf.association_node_id().has_value(); }, 15000ms))
         << "no PFCP association";
     EXPECT_EQ(upf.association_node_id(), kSmfN4);
+    // TS 29.244 6.2.2.2: the SMF answers the UPF's Heartbeat Request, with the same start time.
+    ASSERT_TRUE(eventually([&] { return upf.heartbeat_recovery().has_value(); }))
+        << "the SMF does not answer a Heartbeat Request";
+    EXPECT_EQ(upf.heartbeat_recovery(), upf.association_recovery());
 
     sbi_core::http2::Client client(test_tls());
     ASSERT_TRUE(eventually(
@@ -166,6 +170,34 @@ TEST(SmfN4Identity, AssociationSessionReportAndDeletionUseTheConfiguredAddress) 
     ASSERT_TRUE(eventually([&] { return upf.report_responses() >= 1; }))
         << "the SMF did not answer the Session Report Request at its own address";
     EXPECT_EQ(upf.last_report_response_cause(), pfcp_core::Cause::RequestAccepted);
+    // TS 29.244 7.2.2.4.1: the SEID in the header is the receiver's. Open5GS's UPF drops others.
+    EXPECT_EQ(upf.last_report_response_seid(), nf_test::kUpSeid);
+    // Table 7.5.2.1-1, 8.2.79: the PDN Type of an IPv4 session.
+    const auto establishment = pfcp_core::decode_ies(upf.establishment());
+    ASSERT_TRUE(establishment.has_value());
+    const auto* pdn_type =
+        pfcp_core::find_ie(*establishment, static_cast<std::uint16_t>(pfcp_core::IeType::PdnType));
+    ASSERT_NE(pdn_type, nullptr);
+    EXPECT_EQ(pdn_type->value, std::vector<std::uint8_t>{1});
+    // 8.2.118: the uplink rule goes from N3 (3GPP access) to N6. Open5GS's UPF needs both.
+    const auto interface_type = [&](pfcp_core::IeType rule, pfcp_core::IeType part) {
+        const auto* outer = pfcp_core::find_ie(*establishment, static_cast<std::uint16_t>(rule));
+        const auto rule_ies = outer != nullptr ? pfcp_core::decode_ies(outer->value) : std::nullopt;
+        const auto* inner = rule_ies.has_value()
+                                ? pfcp_core::find_ie(*rule_ies, static_cast<std::uint16_t>(part))
+                                : nullptr;
+        const auto part_ies = inner != nullptr ? pfcp_core::decode_ies(inner->value) : std::nullopt;
+        const auto* type =
+            part_ies.has_value()
+                ? pfcp_core::find_ie(
+                      *part_ies, static_cast<std::uint16_t>(pfcp_core::IeType::InterfaceType3gpp))
+                : nullptr;
+        return type != nullptr ? type->value : std::vector<std::uint8_t>{};
+    };
+    EXPECT_EQ(interface_type(pfcp_core::IeType::CreatePdr, pfcp_core::IeType::Pdi),
+              std::vector<std::uint8_t>{11});
+    EXPECT_EQ(interface_type(pfcp_core::IeType::CreateFar, pfcp_core::IeType::ForwardingParameters),
+              std::vector<std::uint8_t>{17});
 
     sbi_core::http2::ClientRequest release;
     release.method = "POST";

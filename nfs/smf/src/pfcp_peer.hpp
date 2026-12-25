@@ -6,6 +6,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <ctime>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -82,6 +83,10 @@ public:
     void set_session_report_handler(SessionReportHandler handler);
     void set_node_report_handler(NodeReportHandler handler);
 
+    // What the answer to a UPF's Heartbeat Request says (TS 29.244 6.2.2): the same time as the
+    // SMF's own requests. Until it is set, the time this peer was made.
+    void set_recovery_time_stamp(std::time_t started_at) { started_at_ = started_at; }
+
     // Allocates a fresh sequence number for a new logical request. Thread-safe; every call site
     // gets a genuinely unique value now that one shared socket serves every concurrent caller
     // (unlike the old per-call-socket code, which could safely hardcode sequence_number=1
@@ -117,6 +122,8 @@ public:
 
 private:
     void receive_loop();
+    void answer_heartbeat(const pfcp_core::Header& request,
+                          const boost::asio::ip::udp::endpoint& sender);
 
     boost::asio::io_context ioc_;
     boost::asio::ip::udp::socket socket_;
@@ -125,6 +132,7 @@ private:
     NodeReportHandler on_node_report_request_;
     std::thread receive_thread_;
     std::atomic<bool> stop_{false};
+    std::atomic<std::time_t> started_at_{std::time(nullptr)};
     std::atomic<std::uint32_t> next_sequence_number_{1};
 
     std::mutex send_mutex_; // guards socket_.send_to against concurrent callers

@@ -34,6 +34,7 @@ std::vector<std::uint8_t> build_downlink_rule_ies(std::uint32_t gnb_teid,
                                                   const pfcp_core::UeAddresses& ue,
                                                   std::uint8_t qfi,
                                                   std::uint32_t qer_id,
-                                                  bool create_qer);
+                                                  bool create_qer,
+                                                  std::optional<std::uint32_t> urr_id = {});
 
 } // namespace smf

@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **The SMF works with another vendor's UPF** ([ADR-0893](docs/decisions/ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md)): tried with Open5GS 2.7.7. Six faults on N4 are gone; with such a UPF downlink data was not charged. New UPF setting `n3_bind_address` for hosts behind address translation. Scripts run the core and the UPF on two machines.
 - **SMF: its N4 address, port and PFCP identity are settings** ([ADR-0859](docs/decisions/ADR-0859-the-smf-s-n4-address-port-and-pfcp-identity-are-settings.md)). It told every UPF its address is 127.0.0.1. **Upgrade:** `config/smf.json` needs `pfcp_bind_address`, `pfcp_bind_port` and `pfcp_advertised_ipv4`; the SMF does not start without them.
 - **CHF: charging records are kept on disk until Doris has them** ([ADR-0861](docs/decisions/ADR-0861-charging-records-are-kept-on-disk-until-doris-has-them.md)). A CHF killed during a Doris outage no longer loses them. Set `cdr_journal_dir`; Compose and Helm do.
 - **SMS charging: no money stays held when a message is lost or the SMSF, CHF or balance system fails** ([ADR-0862](docs/decisions/ADR-0862-sms-charging-leaves-no-money-held-when-a-message-is-lost-or.md)). Settlements are repeated until the balance has them, and move money once; this holds for data and voice too. **Upgrade:** apply `deploy/db/charging/71-balance-idempotency.sql` before the new balance management starts.

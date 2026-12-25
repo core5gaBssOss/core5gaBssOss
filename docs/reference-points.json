@@ -66,6 +66,7 @@
    "settings": {
     "upf": [
      "advertised_ipv4",
+     "n3_bind_address",
      "n3_receive_buffer_kilobytes"
     ]
    }

@@ -540,3 +540,4 @@ Update 2026-12-25: ADR-0891 (no data beyond the granted amount, a rule of the us
 Update 2026-12-25: gap NWA-02 is closed: a phone on simulated trusted Wi-Fi works through our own TNGF (ADR-0886, ADR-0887).
 Update 2026-12-25: ADR-0892 (one charging record for each service, bulk loading, decided by the user) goes into v0.4.0.
 Update 2026-12-25: ADR-0856 and ADR-0857 (traffic, customers, checks and plan of the v0.4.0 run) and `scripts/lab/carry_settings.py` go into v0.4.0.
+Update 2026-12-25: ADR-0893 (the SMF works with Open5GS's UPF, core and UPF on two machines) goes into v0.4.0; the run on two hosts is open.

@@ -6,6 +6,8 @@
 # bss=1 adds customers: subscriber management and provisioning, and the CHF rates each customer from
 # their own products (customer_products); no prices are created. phone=0 stops before the gNB.
 # certs=<folder> puts these certificates in the place of the tree's own, writable.
+# own_upf=0: no UPF here; the caller's function other_upf tells the NRF about one elsewhere. The arrays
+# publish_core and publish_ran are Docker arguments, for ports that another machine reaches.
 # No program on the host gets a capability. Everything is removed when the caller exits.
 #
 # Arguments: <build directory> <UERANSIM build directory> [output directory]. UERANSIM is not part
@@ -26,7 +28,7 @@ fi
 # ipv6=1: the network, the core and the phone have IPv6 too; $core6 and $dn6 are their addresses.
 # indirect=1: the NFs send their requests through the SCP (ADR-0883).
 # keep_state=1: the NRF and the SMF keep their state in the Valkey, as the AMF does (ADR-0873).
-charging="${charging:-0}" bss="${bss:-0}" phone="${phone:-1}" keep_state="${keep_state:-0}" ipv6="${ipv6:-0}" indirect="${indirect:-0}"
+charging="${charging:-0}" bss="${bss:-0}" phone="${phone:-1}" keep_state="${keep_state:-0}" ipv6="${ipv6:-0}" own_upf="${own_upf:-1}" indirect="${indirect:-0}"
 out="$(cd "$out" && pwd)"
 home="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")" # paths compiled in
 id="phone-$$"
@@ -61,6 +63,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 EOD
 
 ipv6_net=() ipv6_core=() ipv6_host=()
+[ -n "${publish_core+x}" ] || publish_core=()
+[ -n "${publish_ran+x}" ] || publish_ran=()
 # No IPv6 at the phone: its own router solicitations would wake it, and the idle test would prove nothing.
 ipv6_ran=(--sysctl net.ipv6.conf.default.disable_ipv6=1 --sysctl net.ipv6.conf.all.disable_ipv6=1)
 if [ "$ipv6" = 1 ]; then
@@ -71,7 +75,7 @@ fi
 docker network create "${ipv6_net[@]}" "$id" >/dev/null
 docker run -d --init --name "$id-core" --network "$id" \
     --cap-add NET_ADMIN --cap-add SYS_ADMIN --cap-add DAC_OVERRIDE --cap-add BPF --cap-add PERFMON \
-    --device /dev/net/tun "${ipv6_core[@]}" \
+    --device /dev/net/tun "${ipv6_core[@]}" "${publish_core[@]}" \
     -v "$home:$home:ro" -v "$build/nfs:$build/nfs:ro" -v "$build/libs:$build/libs:ro" -v "$build/bss:$build/bss:ro" -v "$out:/out" \
     ${certs:+-v "$certs:$home/certs"} \
     "$image" sleep infinity >/dev/null
@@ -91,7 +95,7 @@ if [ "$charging" = 1 ]; then
         postgres -c max_connections=300 >/dev/null
 fi
 docker run -d --init --name "$id-ran" --network "$id" --cap-add NET_ADMIN --device /dev/net/tun \
-    "${ipv6_ran[@]}" \
+    "${ipv6_ran[@]}" "${publish_ran[@]}" \
     -v "$ransim:/ransim:ro" -v "$out:/out" "$image" sleep infinity >/dev/null
 docker run -d --init --name "$id-dn" --network "$id" --cap-add NET_ADMIN "${ipv6_host[@]}" -v "$out:/out" \
     "$image" sleep infinity >/dev/null
@@ -167,8 +171,11 @@ if [ "$charging" = 1 ]; then
     fi
     start_nf chf; wait_for 20 "$out/chf.log" 'registered with NRF \(HTTP 20[01]\)'
 fi
-for nf in udr udm ausf pcf upf smf amf; do start_nf $nf; done
-for nf in udr udm ausf pcf upf smf amf; do wait_for 20 "$out/$nf.log" 'registered with NRF \(HTTP 20[01]\)'; done
+nfs="udr udm ausf pcf upf smf amf"
+[ "$own_upf" = 1 ] || nfs="${nfs/upf /}"
+for nf in $nfs; do start_nf "$nf"; done
+[ "$own_upf" = 1 ] || other_upf
+for nf in $nfs; do wait_for 20 "$out/$nf.log" 'registered with NRF \(HTTP 20[01]\)'; done
 wait_for 30 "$out/smf.log" 'PFCP Sx Association established'
 
 [ "$phone" = 1 ] || return 0

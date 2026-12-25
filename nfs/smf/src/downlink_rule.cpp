@@ -10,7 +10,8 @@ std::vector<std::uint8_t> build_downlink_rule_ies(std::uint32_t gnb_teid,
                                                   const pfcp_core::UeAddresses& ue,
                                                   std::uint8_t qfi,
                                                   std::uint32_t qer_id,
-                                                  bool create_qer) {
+                                                  bool create_qer,
+                                                  std::optional<std::uint32_t> urr_id) {
     std::vector<std::uint8_t> dl_pdi;
     pfcp_core::encode_ie(dl_pdi,
                          static_cast<std::uint16_t>(pfcp_core::IeType::SourceInterface),
@@ -33,6 +34,11 @@ std::vector<std::uint8_t> build_downlink_rule_ies(std::uint32_t gnb_teid,
     pfcp_core::encode_ie(dl_create_pdr,
                          static_cast<std::uint16_t>(pfcp_core::IeType::FarId),
                          pfcp_core::encode_far_id(kDlFarId));
+    if (urr_id.has_value()) {
+        pfcp_core::encode_ie(dl_create_pdr,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::UrrId),
+                             pfcp_core::encode_urr_id(*urr_id));
+    }
     pfcp_core::encode_ie(dl_create_pdr,
                          static_cast<std::uint16_t>(pfcp_core::IeType::QerId),
                          pfcp_core::encode_qer_id(qer_id));

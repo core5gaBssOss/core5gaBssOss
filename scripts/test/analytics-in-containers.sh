@@ -62,6 +62,9 @@ for w in range(180):
         at = f"FROM_UNIXTIME({now - (180 - w) * 10})"
         rows.append(f"(DATE({at}),'imsi-9997008860{i:05}','adv01-{now}-{i}',{w + 1},'PDU','Update',1,{totals[i]},{at},'PDUSession','{info}')")
 print("DELETE FROM chf_cdr.cdr WHERE subscriber_identifier LIKE 'imsi-9997008860%' AND recorded_date >= DATE_SUB(CURDATE(), INTERVAL 1 DAY);")
+# The phone of this test: what an earlier test did with its number would be reported as abnormal.
+print("DELETE FROM chf_features.subscriber_features WHERE subscriber_identifier = 'imsi-999700000000001' AND feature_date >= DATE_SUB(CURDATE(), INTERVAL 1 DAY);")
+print("DELETE FROM chf_cdr.cdr WHERE subscriber_identifier = 'imsi-999700000000001' AND recorded_date >= DATE_SUB(CURDATE(), INTERVAL 1 DAY);")
 print("DELETE FROM chf_features.subscriber_usage WHERE window_seconds = 10 AND window_start >= DATE_SUB(CURDATE(), INTERVAL 2 DAY);")
 print("INSERT INTO chf_cdr.cdr (recorded_date, subscriber_identifier, charging_data_ref, invocation_sequence_number, service_type,"
       " operation, rating_group, used_total_volume, recorded_at, charging_information_type, service_charging_information) VALUES")
