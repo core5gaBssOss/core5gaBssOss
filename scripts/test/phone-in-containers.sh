@@ -19,6 +19,10 @@ ransim="$(cd "$2" && pwd)"
 [ "${radio:-1}" = 0 ] || for p in nr-gnb nr-ue nr-cli; do [ -x "$ransim/$p" ] || { echo "no $p in $ransim"; exit 2; }; done
 out="${3:-$(mktemp -d)}"
 mkdir -p "$out"
+if [ -n "$(ls -A "$out")" ]; then # logs of another run would be read as this one's
+    echo "$out is not empty" >&2
+    exit 1
+fi
 # ipv6=1: the network, the core and the phone have IPv6 too; $core6 and $dn6 are their addresses.
 # indirect=1: the NFs send their requests through the SCP (ADR-0883).
 # keep_state=1: the NRF and the SMF keep their state in the Valkey, as the AMF does (ADR-0873).
