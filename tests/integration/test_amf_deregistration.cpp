@@ -1460,3 +1460,131 @@ TEST(AmfSlowSmf, ANewRegistrationEndsTheSessionThatIsStillStarting) {
     smf_answers.join();
     EXPECT_TRUE(lab.smf.saw("release ref-5")) << "the SMF keeps a session of nobody";
 }
+
+// ADR-0895, N41: the CHF hears of a registration, its update and the deregistration (TS 32.256
+// 5.2.2.2.2 and 5.2.2.2.8). Its first answer is an error: the phone registers all the same, and the
+// request comes again with the same idempotency key.
+namespace {
+
+class ScriptedChf {
+public:
+    ScriptedChf() : server_(ioc_, "127.0.0.1", 0, tls()) {
+        server_.add_route("POST",
+                          "/nchf-convergedcharging/v3/chargingdata",
+                          [this](const sbi_core::http2::Request& req) {
+                              const std::lock_guard<std::mutex> lock(mutex_);
+                              requests_.push_back(req);
+                              return sbi_core::http2::Response::json(
+                                  requests_.size() == 1 ? 503 : 201, "{}");
+                          });
+        server_.start();
+        thread_ = std::thread([this] { ioc_.run(); });
+    }
+    ~ScriptedChf() {
+        ioc_.stop();
+        thread_.join();
+    }
+    ScriptedChf(const ScriptedChf&) = delete;
+    ScriptedChf& operator=(const ScriptedChf&) = delete;
+
+    std::string base() const { return "https://127.0.0.1:" + std::to_string(server_.local_port()); }
+    std::vector<sbi_core::http2::Request> wait_for(std::size_t count) {
+        nf_test::wait_until_ready(
+            [&] {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                return requests_.size() >= count;
+            },
+            std::chrono::seconds(10));
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return requests_;
+    }
+
+private:
+    static sbi_core::http2::TlsConfig tls() {
+        return {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                .key_path = CERTS_DIR "/hello-nf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+                .verify = {}};
+    }
+    boost::asio::io_context ioc_;
+    sbi_core::http2::Server server_;
+    std::thread thread_;
+    std::mutex mutex_;
+    std::vector<sbi_core::http2::Request> requests_;
+};
+
+} // namespace
+
+TEST(AmfRegistrationCharging, TheChfHearsOfRegistrationUpdateAndDeregistration) {
+    ScriptedChf chf;
+    std::ifstream in(std::string(CONFIG_DIR) + "/amf.json");
+    auto config = nlohmann::json::parse(in);
+    config["registration_charging"]["enabled"] = true;
+    config["registration_charging"]["chf_base_url"] = chf.base();
+    config["registration_charging"]["retry_interval_ms"] = 200;
+    config["registration_charging"]["workers"] = 1; // in order
+    const auto path = ::testing::TempDir() + "registration_charging_amf.json";
+    std::ofstream(path) << config.dump(2);
+    ::setenv("AMF_CONFIG_FILE", path.c_str(), 1);
+    const Lab lab;
+    ::unsetenv("AMF_CONFIG_FILE");
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    nf_test::register_test_nf("00000000-0000-4000-8000-000000000895", "CHF");
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, /*ran_ue_id=*/1, ue));
+    ASSERT_EQ(chf.wait_for(2).size(), 2U) << "the refused request did not come again";
+
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        ue.amf_ue_id, 1, nf_test::build_registration_complete(ue.keys, 1)));
+    gnb.send_raw(gnb.build_initial_ue_message(
+        2,
+        nf_test::build_registration_update_request(
+            ue.keys, /*uplink_count=*/2, ue.guti_value, /*periodic*/ 0b011)));
+    const auto accept_pdu = gnb.receive_raw();
+    NgapTestGnb::DownlinkNas accept;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(accept_pdu, accept));
+    const auto plain =
+        nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/2, accept.nas_pdu);
+    ASSERT_TRUE(plain.has_value());
+    const auto guti = nf_test::extract_guti_from_registration_accept(*plain);
+    ASSERT_TRUE(guti.has_value());
+    EXPECT_EQ(NgapTestGnb::release_command_ran_ue_id(gnb.receive_raw()), 1U);
+    gnb.send_raw(NgapTestGnb::build_initial_context_setup_response(accept.amf_ue_id, 2));
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        accept.amf_ue_id, 2, nf_test::build_registration_complete(ue.keys, 3)));
+    gnb.send_raw(gnb.build_uplink_nas_transport(
+        accept.amf_ue_id, 2, nf_test::build_deregistration_request(ue.keys, 4, *guti)));
+
+    const auto requests = chf.wait_for(4);
+    ASSERT_EQ(requests.size(), 4U);
+    EXPECT_EQ(requests[0].body, requests[1].body);
+    EXPECT_EQ(requests[0].headers.find("3gpp-sbi-request-info")->second,
+              requests[1].headers.find("3gpp-sbi-request-info")->second);
+    const std::vector<std::string> types{"INITIAL", "INITIAL", "PERIODIC", "DEREGISTRATION"};
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        SCOPED_TRACE(i);
+        const auto authorization = requests[i].headers.find("authorization");
+        ASSERT_NE(authorization, requests[i].headers.end());
+        EXPECT_TRUE(authorization->second.starts_with("Bearer "));
+        const auto body = nlohmann::json::parse(requests[i].body);
+        EXPECT_EQ(body.at("subscriberIdentifier"), nf_test::kTestSupi);
+        EXPECT_EQ(body.at("nfConsumerIdentification").at("nodeFunctionality"), "AMF");
+        EXPECT_EQ(body.at("oneTimeEvent"), true);
+        EXPECT_EQ(body.at("oneTimeEventType"), "PEC");
+        const auto& info = body.at("registrationChargingInformation");
+        EXPECT_EQ(info.at("registrationMessagetype"), types[i]);
+        EXPECT_EQ(info.at("rATType"), "NR");
+        EXPECT_TRUE(info.at("userLocationinfo").contains("nrLocation"));
+        EXPECT_EQ(info.at("allowedNSSAI").size(), 1U);
+        EXPECT_EQ(info.at("ranUeNgapId"), i < 2 ? 1 : 2);
+        const auto& gnb_id = info.at("ranNodeId").at("gNbId");
+        EXPECT_EQ(std::stoul(gnb_id.at("gNBValue").get<std::string>(), nullptr, 16), kGnbId);
+        EXPECT_EQ(info.at("ranNodeId").at("plmnId"),
+                  (nlohmann::json{{"mcc", "999"}, {"mnc", "70"}}));
+    }
+}

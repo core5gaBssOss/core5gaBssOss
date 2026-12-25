@@ -542,3 +542,4 @@ Update 2026-12-25: ADR-0892 (one charging record for each service, bulk loading,
 Update 2026-12-25: ADR-0856 and ADR-0857 (traffic, customers, checks and plan of the v0.4.0 run) and `scripts/lab/carry_settings.py` go into v0.4.0.
 Update 2026-12-25: ADR-0893 (the SMF works with Open5GS's UPF, core and UPF on two machines) goes into v0.4.0; the run on two hosts is open.
 Update 2026-12-25: ADR-0894 (the AMF asks the 5G-EIR about a phone, N17) goes into v0.4.0.
+Update 2026-12-25: ADR-0895 (the AMF tells the CHF about registrations, N41 and N42) goes into v0.4.0.

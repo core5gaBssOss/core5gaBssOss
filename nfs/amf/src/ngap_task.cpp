@@ -162,8 +162,8 @@ constexpr std::uint8_t kMmCauseNoNetworkSlicesAvailable = 62;
 constexpr std::uint8_t kMmCauseIllegalMe = 6; // ADR-0894: on the prohibited list
 constexpr std::uint8_t kMmCauseProtocolErrorUnspecified = 111;
 
-constexpr const char* kMcc = "999";
-constexpr const char* kMnc = "70";
+constexpr const char* kMcc = kOwnMcc;
+constexpr const char* kMnc = kOwnMnc;
 constexpr const char* kAmfName = "5gc-r19-amf";
 
 // Task #109 (ADR-0273): AUSF's, PCF's and SMF's base URLs, and this AMF's own advertised base,
@@ -373,7 +373,8 @@ struct UeAuthState {
     // ADR-0884: of the association the UE is on. Set before each message is handled.
     amf::Access access = amf::Access::ThreeGpp;
     std::string n3iwf_id;
-    std::string rat_type; // ADR-0886: TS 29.571 RatType of the node; empty for a gNB
+    std::string rat_type;       // ADR-0886: TS 29.571 RatType of the node; empty for a gNB
+    nlohmann::json ran_node_id; // ADR-0895: TS 29.571 GlobalRanNodeId; null when not known
     // The NAS answer that goes out once the N3IWF has the UE's context: until then the UE has no
     // IPsec SA to get it on (TS 33.501 7.2.1 steps 12 to 17).
     std::vector<std::uint8_t> nas_after_context_setup;
@@ -634,6 +635,7 @@ struct RanNode {
     // TS 23.501 5.3.2.3: of a non-3GPP node, its kind says the RAT type. Empty for a gNB, where the
     // cell of the UE does.
     std::string rat_type;
+    nlohmann::json global_id; // ADR-0895: TS 29.571 GlobalRanNodeId; null when not known
 };
 
 std::string hex_of(const BIT_STRING_t& bits) {
@@ -642,6 +644,33 @@ std::string hex_of(const BIT_STRING_t& bits) {
         out += fmt::format("{:02x}", bits.buf[i]);
     }
     return out;
+}
+
+// TS 38.413 9.3.3.5: digit 2 | digit 1, digit 1 of the MNC or 0xF | digit 3, and the MNC.
+nlohmann::json plmn_json(const OCTET_STRING_t& plmn) {
+    if (plmn.size != 3) {
+        return nullptr;
+    }
+    const auto digit = [&](int octet, int shift) {
+        return static_cast<char>('0' + ((plmn.buf[octet] >> shift) & 0xF));
+    };
+    std::string mnc{digit(2, 0), digit(2, 4)};
+    if ((plmn.buf[1] >> 4) != 0xF) {
+        mnc.insert(mnc.begin(), digit(1, 4));
+    }
+    return {{"mcc", std::string{digit(0, 0), digit(0, 4), digit(1, 0)}}, {"mnc", mnc}};
+}
+
+nlohmann::json gnb_global_id(const GlobalGNB_ID_t& id) {
+    const auto plmn = plmn_json(id.pLMNIdentity);
+    if (plmn.is_null() || id.gNB_ID == nullptr || id.gNB_ID->present != GNB_ID_PR_gNB_ID) {
+        return nullptr;
+    }
+    const auto& bits = id.gNB_ID->choice.gNB_ID;
+    return amf::gnb_node_id(plmn.at("mcc").get<std::string>(),
+                            plmn.at("mnc").get<std::string>(),
+                            {bits.buf, bits.buf + bits.size},
+                            bits.size * 8 - static_cast<std::size_t>(bits.bits_unused));
 }
 
 // nullopt for a node that is neither a gNB nor an N3IWF nor a TNGF: an ng-eNB, a TWIF or a W-AGF.
@@ -670,6 +699,7 @@ std::optional<RanNode> ran_node_of(const InitiatingMessage_t& msg) {
             spdlog::warn("amf-ngap: failed to re-encode GlobalGNB-ID as a registry key");
             return std::nullopt;
         }
+        node.global_id = gnb_global_id(*id->choice.globalGNB_ID);
         return node;
     }
     if (id->present == GlobalRANNodeID_PR_globalN3IWF_ID &&
@@ -678,6 +708,8 @@ std::optional<RanNode> ran_node_of(const InitiatingMessage_t& msg) {
         node.access = amf::Access::NonThreeGpp;
         node.rat_type = "WLAN"; // TS 29.571 has one name for untrusted access
         node.n3iwf_id = hex_of(id->choice.globalN3IWF_ID->n3IWF_ID->choice.n3IWF_ID);
+        node.global_id = {{"plmnId", plmn_json(id->choice.globalN3IWF_ID->pLMNIdentity)},
+                          {"n3IwfId", node.n3iwf_id}};
         spdlog::info("amf-ngap: N3IWF {}: untrusted non-3GPP access", node.n3iwf_id);
         return node;
     }
@@ -689,6 +721,10 @@ std::optional<RanNode> ran_node_of(const InitiatingMessage_t& msg) {
         const auto& tngf = id->choice.choice_Extensions->value.choice.GlobalTNGF_ID;
         node.access = amf::Access::NonThreeGpp;
         node.rat_type = "TRUSTED_N3GA";
+        if (tngf.tNGF_ID != nullptr && tngf.tNGF_ID->present == TNGF_ID_PR_tNGF_ID) {
+            node.global_id = {{"plmnId", plmn_json(tngf.pLMNIdentity)},
+                              {"tngfId", hex_of(tngf.tNGF_ID->choice.tNGF_ID)}};
+        }
         spdlog::info("amf-ngap: TNGF {}: trusted non-3GPP access",
                      tngf.tNGF_ID != nullptr && tngf.tNGF_ID->present == TNGF_ID_PR_tNGF_ID
                          ? hex_of(tngf.tNGF_ID->choice.tNGF_ID)
@@ -1489,6 +1525,43 @@ void handle_service_request(const PeerEndpoints& peers,
 // Activates the UE at the SMSF; true when SMS over NAS may be allowed.
 using ActivateSms = std::function<bool(const std::string& supi, amf::Access access)>;
 
+// ADR-0895: TS 32.256 5.2.2.2, after the REGISTRATION ACCEPT and after a deregistration.
+void charge_registration(const PeerEndpoints& peers,
+                         const char* message_type,
+                         const UeAuthState& ue,
+                         const ConcreteProtocolIE_Container* container,
+                         const std::optional<Nssai>& requested = std::nullopt) {
+    if (peers.registration_charging == nullptr) {
+        return;
+    }
+    amf::RegistrationEvent event;
+    event.message_type = message_type;
+    event.supi = ue.supi;
+    event.pei = ue.pei;
+    event.rat_type = ue.rat_type;
+    event.ran_node_id = ue.ran_node_id;
+    event.amf_ue_ngap_id = ue.amf_ue_id;
+    event.ran_ue_ngap_id = ue.ran_ue_id;
+    event.sms_allowed = ue.sms_allowed;
+    for (const auto& slice : requested.value_or(Nssai{})) {
+        event.requested_nssai.push_back(to_json(slice));
+    }
+    for (const auto& slice : ue.allowed_nssai) {
+        event.allowed_nssai.push_back(to_json(slice));
+    }
+    if (const auto at = user_location_from_ies(container)) {
+        if (at->nr.has_value()) {
+            event.rat_type = "NR";
+            event.location = to_sbi_user_location(*at);
+        } else if (at->eutra.has_value()) {
+            event.rat_type = "EUTRA";
+        }
+    } else if (const auto n3ga = amf::n3ga_location_from_ies(container, ue.n3iwf_id)) {
+        event.location = *n3ga;
+    }
+    peers.registration_charging->report(event);
+}
+
 // ADR-0754: the mobility and periodic registration update, same-AMF case (TS 23.502 V19.9.0
 // 4.2.2.2.2; TS 24.501 V19.8.0 5.5.1.3). A registered UE sends it, not a SERVICE REQUEST, when its
 // current TAI is not in its TAI list or when the lower layers report an RRC connection failure
@@ -1735,6 +1808,13 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     auth_state.guti = guti;
     auth_state.next_uplink_count = info->uplink_count + 1;
     auth_state.phase = UeAuthState::Phase::AwaitingRegistrationUpdateComplete;
+    charge_registration(peers,
+                        peek.registration_type == amf::nas::kRegistrationTypeMobilityUpdating
+                            ? "MOBILITY"
+                            : "PERIODIC",
+                        auth_state,
+                        container,
+                        info->requested_nssai);
 
     ue_ngap_registry.register_ue(auth_state.supi,
                                  NgapUeRegistry::Entry{&assoc,
@@ -2732,6 +2812,11 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     // the same point as the LI Registration hook (REGISTRATION ACCEPT sent).
     notify_ue_event(
         UeEvent::Kind::Registered, auth_state.supi, registration_location, auth_state.access);
+    charge_registration(peers,
+                        "INITIAL",
+                        auth_state,
+                        msg.value.choice.UplinkNASTransport.protocolIEs,
+                        outcome->requested_nssai);
     // ADR-0656: what paging needs once the UE is CM-IDLE: the 5G-S-TMSI of the 5G-GUTI just
     // assigned, and the TAI of this message's User Location Information.
     if (g_paging != nullptr) {
@@ -3812,6 +3897,8 @@ void handle_uplink_nas_transport_deregistration(const PeerEndpoints& peers,
 
     // ADR-0651: Namf_EventExposure REGISTRATION_STATE_REPORT (DEREGISTERED).
     notify_ue_event(UeEvent::Kind::Deregistered, auth_state.supi, std::nullopt, auth_state.access);
+    charge_registration(
+        peers, "DEREGISTRATION", auth_state, msg.value.choice.UplinkNASTransport.protocolIEs);
     // ADR-0656: a deregistered UE is not paged.
     if (g_paging != nullptr) {
         g_paging->note_deregistered(auth_state.supi);
@@ -4291,6 +4378,7 @@ void handle_association(const PeerEndpoints& peers,
     amf::Access this_access = amf::Access::ThreeGpp; // ADR-0884
     std::string this_n3iwf_id;
     std::string this_rat_type;
+    nlohmann::json this_global_id;
     // ADR-0877: a limit on memory, not a 3GPP value.
     constexpr std::size_t kMaxUnfinishedMessages = 8192;
     AssociationWork work(kMaxUnfinishedMessages);
@@ -4673,6 +4761,7 @@ void handle_association(const PeerEndpoints& peers,
                 this_access = node.has_value() ? node->access : amf::Access::ThreeGpp;
                 this_n3iwf_id = node.has_value() ? node->n3iwf_id : "";
                 this_rat_type = node.has_value() ? node->rat_type : "";
+                this_global_id = node.has_value() ? node->global_id : nlohmann::json();
                 if (this_gnb_id.has_value()) {
                     gnb_associations.register_gnb(*this_gnb_id, &assoc);
                 }
@@ -4721,7 +4810,8 @@ void handle_association(const PeerEndpoints& peers,
                    session_message,
                    access = this_access,
                    n3iwf_id = this_n3iwf_id,
-                   rat_type = this_rat_type] {
+                   rat_type = this_rat_type,
+                   ran_node_id = this_global_id] {
                       if (!session_message) {
                           queue->starting.wait_all();
                       }
@@ -4729,6 +4819,7 @@ void handle_association(const PeerEndpoints& peers,
                           ue_state->access = access;
                           ue_state->n3iwf_id = n3iwf_id;
                           ue_state->rat_type = rat_type;
+                          ue_state->ran_node_id = ran_node_id;
                       }
                       handle(pdu.get(), bytes, ue_state);
                       if (ue_state != nullptr && !*ue_state->left) {

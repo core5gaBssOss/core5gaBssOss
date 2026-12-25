@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 38 |
-| ⚠️ One side only | 12 |
+| ✅ Both sides built | 40 |
+| ⚠️ One side only | 10 |
 | 🕒 Already in Pipeline | 34 |
 | Total | 84 |
 
@@ -52,8 +52,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N37 | NEF ↔ UDR | Nudr_DataRepository · application | TS 29.504 / 29.519 | ✅ Both sides built |  |  |
 | N38 | I/V-SMF ↔ I/V-SMF | Nsmf_PDUSession · peer relocation | TS 29.502 / 23.502 | 🕒 Already in Pipeline | no I-SMF or V-SMF | 8 (the remaining reference points) |
 | N40 | SMF ↔ CHF | Nchf_ConvergedCharging | TS 32.291 / 32.255 | ✅ Both sides built | usage in octets and, for per-minute voice, seconds (usedUnitContainer.time, ADR-0806) |  |
-| N41 | AMF ↔ H-CHF | Nchf · home charging | TS 32.291 / 32.256 | ⚠️ One side only | the CHF accepts it; the AMF never charges | 7 (missing callers) |
-| N42 | AMF ↔ V-CHF | Nchf · visited charging | TS 32.291 / 32.256 | ⚠️ One side only | the CHF accepts it; the AMF never charges | 7 (missing callers) |
+| N41 | AMF ↔ H-CHF | Nchf · home charging | TS 32.291 / 32.256 | ✅ Both sides built | the AMF reports registrations, updates and deregistrations when registration_charging is on; post event charging only |  |
+| N42 | AMF ↔ V-CHF | Nchf · visited charging | TS 32.291 / 32.256 | ✅ Both sides built | as N41, for the phones of other networks; not tried with a roaming phone |  |
 | N43 | PCF ↔ PCF | Npcf_UEPolicyControl / PolicyAuthorization | TS 29.525 / 29.514 | 🕒 Already in Pipeline | one PCF serves both roles | 8 (the remaining reference points) |
 | N44 | NEF ↔ CHF | Nchf · exposure charging | TS 32.291 / 32.254 | ⚠️ One side only | the CHF accepts it; the NEF never charges | 8 (the remaining reference points) |
 | N45 | IMS node ↔ CHF | Nchf · IMS charging | TS 32.291 / 32.260 | ⚠️ One side only | the CHF accepts it; no IMS node charges yet | 1-3 (calls, voice QoS, voice charging) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-38 of the 38 built points are ready.
+40 of the 40 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -133,6 +133,8 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N36 | PCF: `udr_base_url`, `traffic_influence_policies`, `traffic_influence_resync_seconds`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N37 | NEF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N40 | SMF: `chf_base_url`, `charging_enabled`, `charging_update_retries`, `charging_retry_seconds`, `quota_threshold_percent`, `no_grant_report_octets`, `no_quota_retry_seconds`; CHF: `usage_settlement_mode`, `ai_quota_sizing_enabled`, `idempotency_key_ttl_seconds` | ✅ Ready |  |
+| N41 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N42 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
 | N61 | AUSF: `akma`; AANF: `kaf_lifetime_seconds` | ✅ Ready |  |

@@ -438,6 +438,30 @@ int main() {
             });
     }
 
+    // ADR-0895: TS 32.256 5.2.2.2, N41 and N42.
+    const auto registration_charging =
+        amf::parse_registration_charging(config.value("registration_charging", json::object()));
+    if (!registration_charging.has_value()) {
+        spdlog::critical("amf: registration_charging: {}", registration_charging.error());
+        return 1;
+    }
+    if (registration_charging->enabled) {
+        peers.registration_charging = std::make_shared<amf::RegistrationCharging>(
+            *registration_charging,
+            amf::AmfIdentity{.instance_id = amf_instance_id,
+                             .mcc = amf::ngap::kOwnMcc,
+                             .mnc = amf::ngap::kOwnMnc,
+                             .region_id = amf_region_id,
+                             .set_id = amf_set_id,
+                             .pointer = amf_pointer},
+            nrf_base,
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/amf/cert.pem",
+                .key_path = CERTS_DIR "/amf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
+    }
+
     sbi_core::http2::TlsConfig server_tls{
         .cert_path = CERTS_DIR "/amf/cert.pem",
         .key_path = CERTS_DIR "/amf/key.pem",

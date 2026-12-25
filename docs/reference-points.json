@@ -915,42 +915,54 @@
    "between": "AMF ↔ H-CHF",
    "protocol": "Nchf · home charging",
    "spec": "TS 32.291 / 32.256",
-   "state": "one side",
-   "note": "the CHF accepts it; the AMF never charges",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "the AMF reports registrations, updates and deregistrations when registration_charging is on; post event charging only",
    "evidence": [
     {
      "in": "nfs/chf/src",
      "pattern": "registrationChargingInformation"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "nchf-"
+     "pattern": "/nchf-convergedcharging/"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "registration_charging"
+    ],
+    "chf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N42",
    "between": "AMF ↔ V-CHF",
    "protocol": "Nchf · visited charging",
    "spec": "TS 32.291 / 32.256",
-   "state": "one side",
-   "note": "the CHF accepts it; the AMF never charges",
-   "planned_step": "7 (missing callers)",
+   "state": "built",
+   "note": "as N41, for the phones of other networks; not tried with a roaming phone",
    "evidence": [
     {
      "in": "nfs/chf/src",
      "pattern": "registrationChargingInformation"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/amf/src",
-     "pattern": "nchf-"
+     "pattern": "/nchf-convergedcharging/"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "registration_charging"
+    ],
+    "chf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N43",

@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **The AMF tells the CHF about registrations** ([ADR-0895](docs/decisions/ADR-0895-the-amf-tells-the-chf-about-registrations.md), N41 and N42): a charging record for each registration, update and deregistration. Off by default: set `registration_charging` of the AMF. The CHF now keeps a record of every one-time event, also of one without units.
 - **The AMF asks the 5G-EIR about a phone when it registers** ([ADR-0894](docs/decisions/ADR-0894-the-amf-asks-the-5g-eir-about-a-phone-when-it-registers.md), N17): a prohibited phone is refused. Off by default: set `equipment_check` of the AMF and `equipment_lists` of the 5G-EIR. **Upgrade:** the three example devices in the 5G-EIR's code are gone.
 - **The SMF works with another vendor's UPF** ([ADR-0893](docs/decisions/ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md)): tried with Open5GS 2.7.7. Six faults on N4 are gone; with such a UPF downlink data was not charged. New UPF setting `n3_bind_address` for hosts behind address translation. Scripts run the core and the UPF on two machines.
 - **Architecture diagrams of v0.4.0**: the README overview and the core, NWDAF, deployment and charging diagrams are drawn again from the current state.

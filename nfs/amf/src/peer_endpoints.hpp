@@ -6,6 +6,7 @@
 
 #include "equipment_check.hpp"
 #include "nas_algorithm_selection.hpp"
+#include "registration_charging.hpp"
 #include "slice_admission.hpp"
 #include "smf_selection.hpp"
 
@@ -65,6 +66,9 @@ struct PeerEndpoints {
 
     // ADR-0894: set when `equipment_check` is on; null, no phone is asked for its IMEISV.
     std::shared_ptr<amf::EquipmentCheck> equipment_check;
+
+    // ADR-0895: set when `registration_charging` is on; null, no CHF hears of a registration.
+    std::shared_ptr<amf::RegistrationCharging> registration_charging;
 
     // ADR-0877: how many messages of different UEs are handled at the same time; as many requests
     // for new PDU sessions run beside them.

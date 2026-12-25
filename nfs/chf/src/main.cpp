@@ -1553,6 +1553,11 @@ int main() {
                 }
             }
 
+            if (one_time &&
+                (!body->multipleUnitUsage.has_value() || body->multipleUnitUsage->empty())) {
+                chf::write_unrated_event_cdr(cdr_writer, ref, chf_instance_id, *body);
+            }
+
             // ADR-0848: an event is over at once, and a refused SMS never starts. Either way there
             // is no resource left to update or release.
             const bool deny = (refused || reserve_failed) &&

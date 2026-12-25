@@ -21,6 +21,16 @@
   "smsf_base_url": "https://127.0.0.1:7793",
   "eir_base_url": "https://127.0.0.1:7792",
   "equipment_check": { "enabled": false, "unknown_equipment": "allow", "no_answer": "allow" },
+  "registration_charging": {
+    "enabled": false,
+    "chf_base_url": "https://127.0.0.1:7784",
+    "home_chf_base_urls": {},
+    "charge": ["INITIAL", "MOBILITY", "PERIODIC", "DEREGISTRATION"],
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "workers": 2,
+    "max_queued": 10000
+  },
   "redis_url": "tcp://127.0.0.1:6379",
   "redis_mode": "single",
   "redis_pool_size": 8,

@@ -35,6 +35,10 @@ class PagingStore;
 
 namespace amf::ngap {
 
+// The PLMN of this network, as the AMF broadcasts it to gNBs.
+inline constexpr const char* kOwnMcc = "999";
+inline constexpr const char* kOwnMnc = "70";
+
 // Thread-safe registry mapping a UE's SUPI to enough live state for the SBI HTTP/2 server thread
 // (route handlers, e.g. Namf_Communication N1N2MessageTransfer) to deliver a secured downlink NAS
 // message to that UE's live NGAP association -- a genuine cross-thread handoff, since each NGAP

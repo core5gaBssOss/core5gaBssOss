@@ -113,14 +113,19 @@ protected:
             << "chf never became reachable";
     }
 
-    std::optional<http2::ClientResponse>
-    post(const std::string& url, const json& body, const std::string& token = {}) {
+    std::optional<http2::ClientResponse> post(const std::string& url,
+                                              const json& body,
+                                              const std::string& token = {},
+                                              const std::string& idempotency_key = {}) {
         http2::ClientRequest req;
         req.method = "POST";
         req.url = url;
         req.headers.emplace("content-type", "application/json");
         if (!token.empty()) {
             req.headers.emplace("authorization", "Bearer " + token);
+        }
+        if (!idempotency_key.empty()) {
+            req.headers.emplace("3gpp-sbi-request-info", "idempotency-key=" + idempotency_key);
         }
         req.body = body.dump();
         const auto resp = client_.send(req);
@@ -245,4 +250,26 @@ TEST_F(ReleaseCdrAmount, ACallChargedOverCapReachesTheBill) {
     ASSERT_EQ(items.size(), 1U);
     EXPECT_EQ(items.at(0).at("name"), "Voice call");
     EXPECT_NEAR(items.at(0).at("taxExcludedAmount").at("value").get<double>(), 1.0, 1e-6);
+}
+
+// ADR-0895: the CHF makes a CDR of every one-time event (TS 32.256 5.2.3.2.2), of one that asks for
+// no units too. It costs nothing, and a repeated request makes no second one.
+TEST_F(ReleaseCdrAmount, ARegistrationHasACdrAndIsNotBilled) {
+    const auto supi = subscriber("99976");
+    const json event{
+        {"nfConsumerIdentification", {{"nodeFunctionality", "AMF"}}},
+        {"invocationTimeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
+        {"invocationSequenceNumber", 1},
+        {"subscriberIdentifier", supi},
+        {"oneTimeEvent", true},
+        {"oneTimeEventType", "PEC"},
+        {"registrationChargingInformation", {{"registrationMessagetype", "INITIAL"}}}};
+    for (const std::string key : {"registration-" + supi, "registration-" + supi}) {
+        const auto answer = post(kCharging, event, {}, key);
+        ASSERT_TRUE(answer.has_value());
+        EXPECT_EQ(answer->status, 201) << answer->body;
+    }
+    const auto run = bill(supi, 1);
+    EXPECT_EQ(run.at("cdrsExamined"), 1);
+    EXPECT_TRUE(run.at("appliedCustomerBillingRate").empty());
 }
