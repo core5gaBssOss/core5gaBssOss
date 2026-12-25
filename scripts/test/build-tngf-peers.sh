@@ -15,6 +15,13 @@ fetch() { # name, commit
 }
 fetch tngf a088506fd5f0cffb1f89118a84302c59e5962e15
 fetch tngfue 4e8ad0720fac894858a07ba34d88a2be26ad3a44
+# Two faults of the phone that a strict core refuses (ADR-0887). It names ESP in its offer for IKE (RFC 7296
+# 3.3.1), and it counts on a copy of its NAS COUNT, so that each message after the first is a replay.
+sed -i 's/p->protocol_id = IKEV2_PROTOCOL_ESP;/p->protocol_id = data->state == SA_INIT ? IKEV2_PROTOCOL_IKE : IKEV2_PROTOCOL_ESP;/' \
+    "$dir/src/tngfue/src/eap_peer/ikev2.c"
+grep -q 'define cnt_add' "$dir/src/tngfue/src/eap_peer/count.h" ||
+    sed -i '/^void cnt_add(struct cnt cnt)/,/^}/c #define cnt_add(c) ((c).count = ((c).count + 1) \& 0x00ffffff)' \
+        "$dir/src/tngfue/src/eap_peer/count.h"
 mkdir -p "$dir/cache"
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/w/cache/build -e GOMODCACHE=/w/cache/modules -e CGO_ENABLED=0 \
     -v "$dir:/w" golang:1.26 sh -c 'cd /w/src/tngf && go build -o /w/tngf ./cmd'

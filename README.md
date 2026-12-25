@@ -282,7 +282,7 @@ and a simulated phone or peer behind it, on one machine; its ADR says what is mi
 |---|---|---|
 | A phone moves to another gNB and its traffic goes on | nothing lost in the lab, over N2 and Xn | [ADR-0882](docs/decisions/ADR-0882-handover-moves-the-traffic-over-n2-and-with-a-path-switch.md) |
 | Phones on Wi-Fi | through another vendor's N3IWF, tried with free5GC's | [ADR-0884](docs/decisions/ADR-0884-a-phone-registers-over-an-untrusted-network-through-another.md) |
-| Own Wi-Fi gateways | `n3iwf` for untrusted Wi-Fi, tried with free5GC's phone; `tngf` for trusted Wi-Fi, not tried with a phone yet; no rekeying yet | [ADR-0887](docs/decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md) |
+| Own Wi-Fi gateways | `n3iwf` for untrusted Wi-Fi, tried with free5GC's phone; `tngf` for trusted Wi-Fi, tried with free5GC's phone over simulated Wi-Fi; no rekeying yet | [ADR-0887](docs/decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md) |
 | A second CHF takes over | killed under load: nothing charged twice; Valkey and PostgreSQL are still single | [ADR-0888](docs/decisions/ADR-0888-a-second-instance-takes-over-and-nothing-is-charged-twice.md) |
 | Paid calls and SMS with other vendors' phone software | Asterisk phones talk and libosmocore phones text over the simulated radio; sound, records, balances and bills agree; no commercial phone yet | [ADR-0890](docs/decisions/ADR-0890-paid-voice-and-sms-between-phones-of-other-vendors-and-each.md) |
 | No data beyond the granted amount | the UPF stops at the last granted octet or second; without an answer from a CHF there is no new quota and no new session | [ADR-0891](docs/decisions/ADR-0891-no-data-beyond-the-granted-amount.md) |

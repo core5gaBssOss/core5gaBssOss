@@ -82,4 +82,4 @@ scripts/test/tngf-in-containers.sh build ~/tngf-peers
 ```
 
 They need the `gre` and `xfrm_interface` modules of the Linux kernel on the host, for the phone, and take about a minute each. The
-second one was not run yet ([ADR-0886](../decisions/ADR-0886-the-amf-serves-a-tngf-phones-on-trusted-wi-fi.md)).
+phone for trusted Wi-Fi is built with two corrections, see [ADR-0887](../decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md).

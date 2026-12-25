@@ -160,6 +160,7 @@ EOF
 ctrl_interface=udp
 network={
     ssid="$ssid"
+    scan_freq=2412 2437
     key_mgmt=WPA-EAP
     eap=VENDOR-TEST IKEV2
     identity="type0.rid61695.schid0.userid0000000001"
@@ -171,7 +172,7 @@ EOF
         ip addr add 192.168.5$2.2/24 dev wlan0 && ip route replace $tngf via 192.168.5$2.1"
     docker exec -d "$id-ue" sh -c "cd /tmp/$1 && exec /peers/tngfue -t -dd -i wlan0 -c /out/phone-$1.conf > /out/ue-$1.log 2>&1"
     for _ in $(seq 200); do
-        ue_ip=$(phone ip -o -4 addr show dev greTun0 2>/dev/null | awk '{sub("/.*", "", $4); print $4}')
+        ue_ip=$(phone ip -o -4 addr show dev greTun0 2>/dev/null | awk '{sub("/.*", "", $4); print $4}') || true # not there yet
         [ -n "$ue_ip" ] && break
         sleep 0.2
     done
@@ -215,7 +216,7 @@ grep -q 'pairwise key handshake completed (RSN)' "$out/ap2.log" || fail "not at 
 both_ways back
 [ "$(count "$out/amf.log" 'encode_paging|sent Paging')" = 0 ] || fail "a phone without a 3GPP radio was paged"
 
-echo "== the bill"
+echo "== the bill" # two sessions, each with 1250 packets of 1000 octets both ways
 # The first session ended when the phone registered anew, the second is ended by a third registration.
 stop_phone
 start_phone 3 2
@@ -228,5 +229,5 @@ for _ in $(seq 50); do
     sleep 0.2
 done
 echo "counted by the UPF $counted octets, in the charging records $billed"
-[ "$counted" -gt 9000000 ] && [ "$billed" = "$counted" ] || fail "the charging records differ from the usage report"
+[ "$counted" -gt 5000000 ] && [ "$billed" = "$counted" ] || fail "the charging records differ from the usage report"
 echo "PASS: registered over the TNGF, traffic both ways, back at another access point  logs: $out"

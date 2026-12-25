@@ -67,8 +67,18 @@ algorithms of TS 33.210, the test runs with AES-CBC and SHA-1, and with both set
 
 `tests/conformance/test_non3gpp_gateway.cpp` (24 tests) has a phone, an access point and an AMF in the test: registration, both
 sides' keys, sessions, refusals, loss, NAT, cookies, changed messages, trusted access with K_TNAP and K_TIPSec. It ran with the
-address and undefined-behaviour sanitizers too. **The `tngf` program itself was not run with a phone**: the test for it
-needs the module `mac80211_hwsim` (ADR-0886).
+address and undefined-behaviour sanitizers too. 
+
+`scripts/test/tngf-in-containers.sh`, 2026-12-25, with our `tngf`, two access points (`hostapd`) on the kernel's simulated
+Wi-Fi, free5GC's phone (`4e8ad072`) and the real NFs: the phone signs on to the Wi-Fi with its 5G subscription, registers,
+gets a session, and has UDP traffic up, then down. Its access point goes away, and it comes back at the other one. 5005 of
+5005 packets arrive, and the charging records equal the UPF's count: 5188185 octets. The phone starts anew at the second access
+point; its session does not go on. It offers only NULL, SHA-1 and group 14, and both settings for the Linux kernel are on.
+
+**Two faults of that phone are corrected in our build of it** (`build-tngf-peers.sh`), because our side is right to refuse
+them: its offer for IKE names the protocol ESP (RFC 7296 3.3.1), and it never raises its NAS COUNT, so that each message
+after the first is a replay (TS 33.501 6.4.3). A setting in the gateway for the first was tried and taken out again: a peer's
+fault is no reason for a looser product.
 
 The first runs with free5GC's phone found two defects, both when it starts again with the SPIs it had before: the new
 attempt was ignored, and then the kernel refused its SA while the old one was ending. Each has a test now.
