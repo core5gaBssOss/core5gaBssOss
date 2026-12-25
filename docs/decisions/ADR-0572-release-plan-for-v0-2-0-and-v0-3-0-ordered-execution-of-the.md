@@ -538,3 +538,4 @@ Update 2026-12-25: ADR-0889 (charging answers do not wait for Doris; first part 
 Update 2026-12-25: ADR-0890 (paid voice and SMS with other vendors' phones, each service at its own price, gap ADV-02) goes into v0.4.0.
 Update 2026-12-25: ADR-0891 (no data beyond the granted amount, a rule of the user) goes into v0.4.0.
 Update 2026-12-25: gap NWA-02 is closed: a phone on simulated trusted Wi-Fi works through our own TNGF (ADR-0886, ADR-0887).
+Update 2026-12-25: ADR-0892 (one charging record for each service, bulk loading, decided by the user) goes into v0.4.0.

@@ -5,7 +5,9 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/write.hpp>
+#include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -16,6 +18,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <sys/wait.h>
 #include <thread>
@@ -25,6 +28,7 @@
 
 #include "cdr.hpp"
 #include "cdr_journal.hpp"
+#include "cdr_loader.hpp"
 
 #include <gtest/gtest.h>
 
@@ -129,6 +133,12 @@ private:
     std::vector<std::jthread> pumps_;
 };
 
+// ADR-0892: where Doris takes a Stream Load; the CHF's own setting, with one address.
+std::string load_url() {
+    return nlohmann::json::parse(env_or("CHF_DORIS_LOAD_URLS", R"(["http://127.0.0.1:8040"])"))
+        .at(0);
+}
+
 chf::DorisOptions doris_options() {
     chf::DorisOptions options;
     options.host = env_or("CHF_DORIS_HOST", "127.0.0.1");
@@ -143,7 +153,8 @@ chf::DorisOptions doris_options() {
 void write_through_an_outage(int batch_size,
                              int buffer_rows,
                              std::size_t expected,
-                             const std::string& journal_dir = "") {
+                             const std::string& journal_dir = "",
+                             bool by_load = false) {
     const auto direct = doris_options();
     chf::CdrWriter reader(direct);
     if (!reader.is_connected()) {
@@ -153,6 +164,13 @@ void write_through_an_outage(int batch_size,
     auto options = direct;
     options.host = "127.0.0.1";
     options.port = relay.port();
+    std::optional<Relay> load_relay;
+    if (by_load) {
+        const auto url = load_url();
+        const auto colon = url.rfind(':');
+        load_relay.emplace(url.substr(7, colon - 7), url.substr(colon + 1));
+        options.load_urls = {"http://127.0.0.1:" + std::to_string(load_relay->port())};
+    }
     options.batch_size = batch_size;
     options.flush_interval_ms = 200;
     options.outage_buffer_rows = buffer_rows;
@@ -162,7 +180,7 @@ void write_through_an_outage(int batch_size,
 
     const auto subscriber = "outage-" + std::to_string(::getpid()) + "-" +
                             std::to_string(batch_size) + "-" + std::to_string(buffer_rows) +
-                            (journal_dir.empty() ? "" : "-journal");
+                            (journal_dir.empty() ? "" : "-journal") + (by_load ? "-load" : "");
     const auto now = std::time(nullptr);
     int sequence = 0;
     const auto write_ten = [&] {
@@ -202,6 +220,9 @@ void write_through_an_outage(int batch_size,
     ASSERT_EQ(eventually_stored(10), 10u);
 
     relay.cut();
+    if (load_relay) {
+        load_relay->cut();
+    }
     const auto start = std::chrono::steady_clock::now();
     write_ten();
     EXPECT_LT(std::chrono::steady_clock::now() - start, 3s) << "writers wait for Doris";
@@ -210,6 +231,9 @@ void write_through_an_outage(int batch_size,
     EXPECT_TRUE(writer.detect_gaps(subscriber).empty()) << "held CDRs reported as missing";
 
     relay.restore();
+    if (load_relay) {
+        load_relay->restore();
+    }
     EXPECT_EQ(eventually_stored(expected - 10), expected - 10);
     write_ten();
     EXPECT_EQ(eventually_stored(expected), expected);
@@ -225,6 +249,10 @@ TEST(CdrDorisOutage, UnbatchedCdrsWrittenWhileDorisIsAwayAreStoredLater) {
 
 TEST(CdrDorisOutage, BatchedCdrsWrittenWhileDorisIsAwayAreStoredLater) {
     write_through_an_outage(/*batch_size=*/4, /*buffer_rows=*/1000, 30);
+}
+
+TEST(CdrDorisOutage, LoadedCdrsWrittenWhileDorisIsAwayAreStoredLater) {
+    write_through_an_outage(/*batch_size=*/4, /*buffer_rows=*/1000, 30, "", /*by_load=*/true);
 }
 
 TEST(CdrDorisOutage, PastTheBufferTheOldestCdrsAreLost) {
@@ -510,4 +538,134 @@ TEST(CdrDorisOutage, WithAJournalNoChargingAnswerWaitsForDoris) {
 
     write_releases(writer, subscriber, 21, 30);
     EXPECT_EQ(releases_in_doris(writer, subscriber), 30u);
+}
+
+// ADR-0892, for both ways into Doris.
+class CdrLoading : public testing::TestWithParam<bool> {
+protected:
+    void SetUp() override {
+        options = doris_options();
+        if (!chf::CdrWriter(options).is_connected()) {
+            GTEST_SKIP() << "no Doris reachable; CI has one";
+        }
+        if (GetParam()) {
+            options.load_urls = {load_url()};
+        }
+        options.batch_size = 1000;
+        options.flush_interval_ms = 60000;
+        options.journal_dir = dir.path();
+        subscriber = std::string("loading-") + (GetParam() ? "load-" : "insert-") +
+                     testing::UnitTest::GetInstance()->current_test_info()->name() + "-" +
+                     std::to_string(::getpid());
+        subscriber = subscriber.substr(0, 120);
+    }
+    chf::CdrRecord record(std::int64_t number) const {
+        chf::CdrRecord r{};
+        r.charging_data_ref = "ref-" + std::to_string(::getpid());
+        r.invocation_sequence_number = number;
+        r.service_type = "ConvergedCharging";
+        r.operation = "Release";
+        r.subscriber_identifier = subscriber;
+        r.nf_consumer_node_functionality = "SMF";
+        r.invocation_time_stamp = std::time(nullptr);
+        return r;
+    }
+    std::string refused() const {
+        std::ifstream file(dir.path() + "/refused.sql");
+        return {std::istreambuf_iterator<char>(file), {}};
+    }
+
+    TempDir dir;
+    chf::DorisOptions options;
+    std::string subscriber;
+};
+INSTANTIATE_TEST_SUITE_P(Ways, CdrLoading, testing::Bool(), [](const auto& way) {
+    return way.param ? "StreamLoad" : "Insert";
+});
+
+// One charging request with usage of two rating groups. Before, the second record replaced the
+// first. Sent again, neither is there twice.
+TEST_P(CdrLoading, TwoServicesOfOneRequestAreTwoRecords) {
+    chf::CdrWriter writer(options);
+    for (int time = 0; time < 2; ++time) {
+        for (const int rating_group : {1, 2}) {
+            auto r = record(2);
+            r.rating_group = rating_group;
+            r.used_total_volume = 1000U * static_cast<unsigned>(rating_group);
+            r.reserved_cost = 0.04131869;
+            r.reserved_cost_currency = "EUR";
+            r.is_roaming = true;
+            r.serving_plmn = "999-70";
+            writer.write(r);
+        }
+        writer.flush();
+    }
+    chf::CdrWriter::CdrQuery query{
+        "2000-01-01 00:00:00", "2100-01-01 00:00:00", subscriber, {}, {}};
+    auto found = writer.query(query);
+    ASSERT_EQ(found.size(), 2U);
+    std::ranges::sort(found, {}, &chf::CdrRecord::rating_group);
+    for (const auto& r : found) {
+        EXPECT_EQ(r.used_total_volume, 1000U * static_cast<unsigned>(*r.rating_group));
+        EXPECT_DOUBLE_EQ(r.reserved_cost.value_or(0), 0.04131869);
+        EXPECT_EQ(r.reserved_cost_currency, "EUR");
+        EXPECT_FALSE(r.granted_total_volume.has_value());
+        EXPECT_TRUE(r.is_roaming);
+        EXPECT_EQ(r.serving_plmn, "999-70");
+    }
+}
+
+// A row that Doris can never take (a day before its first partition, a name longer than the column)
+// goes to the refused file. The others of its batch are stored.
+TEST_P(CdrLoading, ABadRowDoesNotCostTheOthers) {
+    if (!GetParam()) {
+        GTEST_SKIP() << "an INSERT does not say that a row is the reason, so the CHF first tries "
+                        "again for about 5 minutes (ADR-0861)";
+    }
+    {
+        chf::CdrWriter writer(options);
+        for (int i = 1; i <= 300; ++i) {
+            auto r = record(i);
+            if (i == 77) {
+                r.invocation_time_stamp = 946684800; // 2000-01-01
+            }
+            if (i == 200) {
+                r.charging_data_ref = std::string(65, 'x');
+            }
+            writer.write(r);
+        }
+        writer.flush();
+        EXPECT_EQ(releases_in_doris(writer, subscriber), 298U);
+    }
+    const auto kept = refused();
+    EXPECT_EQ(std::ranges::count(kept, '\n'), 2);
+    EXPECT_NE(kept.find("('2000-01-01', "), std::string::npos) << kept;
+    EXPECT_EQ(dir.segments(), 0U);
+}
+
+// A CHF before ADR-0892 left VALUES tuples in the journal.
+TEST_P(CdrLoading, RowsOfAnOlderChfInTheJournalAreStored) {
+    {
+        chf::CdrJournal older(dir.path());
+        for (int i = 1; i <= 5; ++i) {
+            older.append(chf::cdr_tuple(chf::cdr_row(record(i))));
+        }
+    }
+    options.flush_interval_ms = 100;
+    chf::CdrWriter writer(options);
+    for (int i = 0; i < 100 && dir.segments() > 0; ++i) {
+        std::this_thread::sleep_for(100ms);
+    }
+    EXPECT_EQ(releases_in_doris(writer, subscriber), 5U);
+}
+
+// Of several backends one does not answer; or none, then the CHF uses INSERT.
+TEST_P(CdrLoading, ABackendThatDoesNotAnswerIsPassedOver) {
+    options.load_urls.insert(options.load_urls.begin(), "http://127.0.0.1:1");
+    chf::CdrWriter writer(options);
+    for (int i = 1; i <= 4; ++i) {
+        writer.write(record(i));
+        writer.flush();
+    }
+    EXPECT_EQ(releases_in_doris(writer, subscriber), 4U);
 }

@@ -327,6 +327,9 @@ chf::DorisOptions chf_doris_options(const nlohmann::json& config) {
         nf_config::require<std::string>(config, "doris_password", "CHF_DORIS_PASSWORD");
     options.database =
         nf_config::require<std::string>(config, "doris_database", "CHF_DORIS_DATABASE");
+    options.load_urls = nf_config::optional<std::vector<std::string>>(
+                            config, "doris_load_urls", "CHF_DORIS_LOAD_URLS")
+                            .value_or(options.load_urls); // ADR-0892
     // ADR-0338, ADR-0889: CDR batching. 0 = automatic: on with a journal, off without one.
     options.batch_size =
         nf_config::optional<int>(config, "cdr_batch_size", "CHF_CDR_BATCH_SIZE").value_or(0);

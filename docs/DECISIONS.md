@@ -780,6 +780,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0889](decisions/ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md) Charging answers do not wait for Doris, and the core measured against free5GC v4.3.0
 - [0890](decisions/ADR-0890-paid-voice-and-sms-between-phones-of-other-vendors-and-each.md) Paid voice and SMS between phones of other vendors, and each service settled at its own price
 - [0891](decisions/ADR-0891-no-data-beyond-the-granted-amount.md) No data beyond the granted amount
+- [0892](decisions/ADR-0892-the-cdr-table-keeps-one-record-for-each-service-and-takes.md) The CDR table keeps one record for each service, and takes and gives records faster
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

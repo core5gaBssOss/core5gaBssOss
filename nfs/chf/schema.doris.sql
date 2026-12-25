@@ -45,9 +45,9 @@ CREATE TABLE IF NOT EXISTS cdr (
     charging_data_ref              VARCHAR(64)  NOT NULL,
     invocation_sequence_number     BIGINT       NOT NULL,
     service_type                   VARCHAR(32)  NOT NULL, -- project-internal: 'ConvergedCharging' | 'OfflineOnlyCharging'
+    rating_group                   BIGINT,                 -- real TS 32.291 field: MultipleUnitUsage.ratingGroup; in the key since ADR-0892, NULL when the request has none
     operation                      VARCHAR(16),            -- project-internal: 'Create' | 'Update' | 'Release'
     nf_consumer_node_functionality VARCHAR(64),             -- real TS 32.291 field: nfConsumerIdentification.nodeFunctionality
-    rating_group                   BIGINT,                  -- real TS 32.291 field: MultipleUnitUsage.ratingGroup
     granted_total_volume           BIGINT,                  -- real TS 32.291 field: GrantedUnit.totalVolume (octets)
     granted_service_specific_units BIGINT,                  -- real TS 32.291 field: GrantedUnit.serviceSpecificUnits
     used_total_volume              BIGINT,                  -- real TS 32.291 field: UsedUnitContainer.totalVolume (octets)
@@ -111,8 +111,12 @@ CREATE TABLE IF NOT EXISTS cdr (
 -- Dedup consequence: the tuple widens, so the same charging_data_ref reported under two different
 -- subscriber identifiers would no longer collapse. That combination is a data error rather than a
 -- retransmission, so the widened key does not weaken real duplicate suppression.
+--
+-- ADR-0892: rating_group ends the key. One charging request can carry usage of several rating groups, and
+-- the CHF writes one record for each; without it in the key, only the last of them stayed. An existing
+-- table gets this key from deploy/db/doris/migrate-cdr-key.sh.
 UNIQUE KEY(recorded_date, subscriber_identifier, charging_data_ref, invocation_sequence_number,
-           service_type)
+           service_type, rating_group)
 PARTITION BY RANGE(recorded_date) ()
 DISTRIBUTED BY HASH(subscriber_identifier) BUCKETS 32
 PROPERTIES (

@@ -10,7 +10,7 @@
 -- and is left NULL here; a consumer needing the BER encoding re-encodes from the columns.
 --
 -- The table is UNIQUE KEY on (recorded_date, subscriber_identifier, charging_data_ref,
--- invocation_sequence_number, service_type), so a redelivered event is a no-op merge, not a
+-- invocation_sequence_number, service_type, rating_group), so a redelivered event is a no-op merge, not a
 -- duplicate row. Exactly-once from the producer (enable.idempotence) plus a key-merging table is
 -- what makes the whole path safe to retry.
 --

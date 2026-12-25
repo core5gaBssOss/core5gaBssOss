@@ -26,6 +26,9 @@
   "redis_pool_size": 8,
   "doris_host": "doris",
   "doris_port": 9030,
+  "doris_load_urls": [
+    "http://doris:8040"
+  ],
   "doris_user": "root",
   "doris_password": "",
   "doris_database": "chf_cdr",

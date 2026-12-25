@@ -13,93 +13,11 @@
 #include <set>
 #include <sstream>
 
-#include "cdr_asn1.hpp"
 #include "cdr_event_producer.hpp"
 #include "cdr_journal.hpp"
+#include "cdr_loader.hpp"
 
 namespace chf {
-
-namespace {
-
-// Real, standard hex encoding -- see this file's own header comment for why (Doris has no native
-// BLOB type, ADR-0192).
-std::string hex_encode(const std::vector<std::uint8_t>& bytes) {
-    static constexpr char kHexDigits[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(bytes.size() * 2);
-    for (const auto b : bytes) {
-        out.push_back(kHexDigits[(b >> 4) & 0x0F]);
-        out.push_back(kHexDigits[b & 0x0F]);
-    }
-    return out;
-}
-
-// mysql_real_escape_string needs a worst-case buffer of 2*len+1 -- the real, documented libmariadb
-// contract, not a guessed size.
-// ADR-0338: one column list, used by both the single-row and batched INSERT paths so they cannot
-// drift into writing different columns.
-constexpr const char* kCdrInsertPrefix =
-    "INSERT INTO cdr (recorded_date, charging_data_ref, invocation_sequence_number, service_type, "
-    "operation, subscriber_identifier, nf_consumer_node_functionality, rating_group, "
-    "granted_total_volume, granted_service_specific_units, used_total_volume, "
-    "reserved_cost, reserved_cost_currency, invocation_time_stamp, serving_plmn, "
-    "is_roaming, charging_information_type, service_charging_information, asn1_cdr) VALUES ";
-
-// ADR-0672: a pure function, not mysql_real_escape_string. That call reads connection state
-// (charset, server status) that a query running on another thread updates, and the batch INSERT now
-// runs outside the lock writers render under. For a UTF-8 connection with backslash escapes (Doris'
-// default) it escapes exactly these bytes; a multi-byte UTF-8 sequence never contains them.
-std::string escape(const std::string& value) {
-    std::string out;
-    out.reserve(value.size() + 8);
-    for (const char c : value) {
-        switch (c) {
-            case '\0':
-                out += "\\0";
-                break;
-            case '\n':
-                out += "\\n";
-                break;
-            case '\r':
-                out += "\\r";
-                break;
-            case '\\':
-                out += "\\\\";
-                break;
-            case '\'':
-                out += "\\'";
-                break;
-            case '"':
-                out += "\\\"";
-                break;
-            case '\x1a':
-                out += "\\Z";
-                break;
-            default:
-                out += c;
-                break;
-        }
-    }
-    return out;
-}
-
-std::string sql_or_null(const std::optional<std::int64_t>& value) {
-    return value.has_value() ? std::to_string(*value) : "NULL";
-}
-
-std::string sql_or_null(const std::optional<std::uint64_t>& value) {
-    return value.has_value() ? std::to_string(*value) : "NULL";
-}
-
-std::string sql_or_null(const std::optional<double>& value) {
-    return value.has_value() ? std::to_string(*value) : "NULL";
-}
-
-std::string sql_string_or_null(const std::optional<std::string>& value) {
-    return value.has_value() ? "'" + escape(*value) + "'" : "NULL";
-}
-
-} // namespace
 
 CdrWriter::CdrWriter(const DorisOptions& options) {
     // ADR-0889: without a size it follows the journal. With one, the CDR is on this host's disk
@@ -133,6 +51,11 @@ CdrWriter::CdrWriter(const DorisOptions& options) {
 
     max_held_rows_ = static_cast<std::size_t>(std::max(options.outage_buffer_rows, 1));
     link_ = options;
+    if (!options.load_urls.empty()) {
+        loader_ = std::make_unique<CdrLoader>(
+            options.load_urls, options.database, options.user, options.password);
+        rows_per_request_ = kRowsPerLoad;
+    }
     if (!direct_insert_) {
         return;
     }
@@ -293,58 +216,8 @@ void CdrWriter::write(const CdrRecord& record) {
         return;
     }
 
-    // ADR-0672: rendering (BER encoding, escaping) needs no lock any more.
-
-    // Gap-closure (task #108, ADR-0089): real TS 32.298 ChargingRecord, BER-encoded, hex-encoded
-    // for storage (ADR-0192, Doris has no BLOB type -- see this file's own header).
-    const auto asn1_bytes = encode_chf_cdr(record, record.recording_network_function_id);
-    const auto asn1_hex = hex_encode(asn1_bytes);
-
-    // ADR-0311: UTC, not local time.
-    //
-    // This wrote `std::localtime` until a billing test caught it: the CDR column is an unqualified
-    // DATETIME, so a local-time value carries no offset and is ambiguous. TS 32.291's
-    // `invocationTimeStamp` is an ABSOLUTE time (RFC 3339 with an offset), and flattening it to
-    // whatever timezone the CHF host happens to run in means two CHF instances in different
-    // regions write incomparable timestamps into the same table -- and a billing period query
-    // silently selects the wrong rows.
-    //
-    // `std::localtime` was also the non-reentrant variant (shared static buffer); `gmtime_r` is
-    // both correct and reentrant.
-    //
-    // Disclosed migration consequence: rows written BEFORE this change hold local time and rows
-    // after hold UTC. In a deployment that has already accumulated CDRs those two are not
-    // comparable, and nothing here rewrites the old rows.
-    std::tm tm{};
-    char ts_buf[32];
-    std::strftime(
-        ts_buf, sizeof(ts_buf), "%Y-%m-%d %H:%M:%S", gmtime_r(&record.invocation_time_stamp, &tm));
-
-    // ADR-0338: the column list is shared between the single-row and batched paths, so the two
-    // cannot drift into writing different columns.
-    // ADR-0348: the partition key. Derived from the SAME instant as invocation_time_stamp rather
-    // than from wall-clock now(), so a record always lands in the partition its own timestamp says
-    // it belongs to -- a late-delivered CDR filed under today would be invisible to a query for the
-    // day it actually happened.
-    char date_buf[16];
-    std::strftime(
-        date_buf, sizeof(date_buf), "%Y-%m-%d", gmtime_r(&record.invocation_time_stamp, &tm));
-
-    std::ostringstream values_tuple;
-    values_tuple << "('" << date_buf << "', '" << escape(record.charging_data_ref) << "', "
-                 << record.invocation_sequence_number << ", '" << escape(record.service_type)
-                 << "', '" << escape(record.operation) << "', '"
-                 << escape(record.subscriber_identifier) << "', '"
-                 << escape(record.nf_consumer_node_functionality) << "', "
-                 << sql_or_null(record.rating_group) << ", "
-                 << sql_or_null(record.granted_total_volume) << ", "
-                 << sql_or_null(record.granted_service_specific_units) << ", "
-                 << sql_or_null(record.used_total_volume) << ", "
-                 << sql_or_null(record.reserved_cost) << ", "
-                 << sql_string_or_null(record.reserved_cost_currency) << ", '" << ts_buf << "', '"
-                 << escape(record.serving_plmn) << "', " << (record.is_roaming ? "TRUE" : "FALSE")
-                 << ", '" << escape(record.charging_information_type) << "', '"
-                 << escape(record.service_charging_information) << "', '" << asn1_hex << "')";
+    // ADR-0672: rendering (BER encoding included) needs no lock.
+    auto rendered = cdr_row(record);
 
     // ADR-0338: without batching (batch_size 1) the row is in Doris when write() returns, unless
     // Doris is away (ADR-0829).
@@ -383,7 +256,7 @@ void CdrWriter::write(const CdrRecord& record) {
                               dropped_);
             }
         }
-        Row row{values_tuple.str()};
+        Row row{std::move(rendered)};
         if (journal_) {
             row.segment = journal_->append(row.values);
         }
@@ -422,15 +295,16 @@ std::size_t CdrWriter::flush_pending(bool now) {
             if (!enabled_ || pending_.empty() || (holding_ && !now && last_flush_ < next_try_)) {
                 return stored;
             }
-            const auto count = std::min(
-                pending_.size(), std::max(static_cast<std::size_t>(batch_size_), kRowsPerInsert));
+            const auto count =
+                std::min(pending_.size(),
+                         std::max(static_cast<std::size_t>(batch_size_), rows_per_request_));
             const auto end = pending_.begin() + static_cast<std::ptrdiff_t>(count);
             rows.assign(std::make_move_iterator(pending_.begin()), std::make_move_iterator(end));
             pending_.erase(pending_.begin(), end);
             ++in_flight_;
         }
         const auto outcome = insert_rows(rows);
-        bool one_by_one = false;
+        bool in_parts = false;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (outcome == Insert::Stored) {
@@ -443,7 +317,7 @@ std::size_t CdrWriter::flush_pending(bool now) {
                 refusals_ = 0;
             } else if (outcome == Insert::Partial ||
                        (outcome == Insert::Refused && ++refusals_ >= kMaxRefusals)) {
-                one_by_one = true;
+                in_parts = true;
                 refusals_ = 0;
             } else {
                 // ADR-0829: kept and sent again. A row Doris did store before the connection broke
@@ -462,10 +336,10 @@ std::size_t CdrWriter::flush_pending(bool now) {
             }
         }
         bool lost_connection = false;
-        if (one_by_one) {
+        if (in_parts) {
             // One bad row must not cost the others.
             std::size_t at = 0;
-            if (!insert_one_by_one(rows, at, stored)) {
+            if (!insert_in_parts(rows, at, stored)) {
                 lost_connection = true;
                 const std::lock_guard<std::mutex> lock(mutex_);
                 holding_ = true;
@@ -485,33 +359,41 @@ std::size_t CdrWriter::flush_pending(bool now) {
             --in_flight_;
         }
         drained_cv_.notify_all();
-        if (lost_connection || (outcome != Insert::Stored && !one_by_one)) {
+        if (lost_connection || (outcome != Insert::Stored && !in_parts)) {
             return stored;
         }
     }
 }
 
-bool CdrWriter::insert_one_by_one(const std::vector<Row>& rows,
-                                  std::size_t& at,
-                                  std::size_t& stored) {
-    for (; at < rows.size(); ++at) {
-        const auto outcome = insert_rows({rows[at]});
+bool CdrWriter::insert_in_parts(const std::vector<Row>& rows,
+                                std::size_t& at,
+                                std::size_t& stored) {
+    for (auto count = rows.size(); at < rows.size();) {
+        count = std::clamp<std::size_t>(count / 2, 1, rows.size() - at);
+        const auto from = rows.begin() + static_cast<std::ptrdiff_t>(at);
+        const auto to = from + static_cast<std::ptrdiff_t>(count);
+        const auto outcome = insert_rows({from, to});
         if (outcome == Insert::NoConnection) {
             return false;
         }
         if (outcome == Insert::Stored) {
-            ++stored;
+            stored += count;
+        } else if (count > 1) {
+            continue; // the bad row is among these
         } else {
-            refuse(rows[at].values);
+            refuse(from->values);
         }
         if (journal_) {
-            journal_->done(rows[at].segment);
+            std::for_each(from, to, [this](const Row& row) { journal_->done(row.segment); });
         }
+        at += count;
+        count *= 4; // twice as many next
     }
     return true;
 }
 
-void CdrWriter::refuse(const std::string& row) {
+void CdrWriter::refuse(const std::string& refused) {
+    const auto row = cdr_tuple(refused);
     if (journal_ && journal_->refuse(row)) {
         spdlog::error("chf: CDR row refused by Doris, kept in the journal's refused.sql");
     } else {
@@ -538,9 +420,9 @@ void CdrWriter::replay_journal() {
             return;
         }
         std::size_t stored = 0;
-        for (std::size_t from = 0; from < segment->rows.size(); from += kRowsPerInsert) {
+        for (std::size_t from = 0; from < segment->rows.size(); from += rows_per_request_) {
             std::vector<Row> rows;
-            for (auto i = from; i < std::min(from + kRowsPerInsert, segment->rows.size()); ++i) {
+            for (auto i = from; i < std::min(from + rows_per_request_, segment->rows.size()); ++i) {
                 rows.push_back(Row{segment->rows[i]});
             }
             const auto outcome = insert_rows(rows);
@@ -553,7 +435,7 @@ void CdrWriter::replay_journal() {
             const bool singly = outcome == Insert::Partial ||
                                 (outcome == Insert::Refused && ++replay_refusals_ >= kMaxRefusals);
             // Otherwise the whole segment is sent again later, which is safe.
-            if (!singly || stopping() || !insert_one_by_one(rows, at, stored)) {
+            if (!singly || stopping() || !insert_in_parts(rows, at, stored)) {
                 return;
             }
             replay_refusals_ = 0;
@@ -564,15 +446,23 @@ void CdrWriter::replay_journal() {
 }
 
 CdrWriter::Insert CdrWriter::insert_rows(const std::vector<Row>& rows) {
-    std::ostringstream batch;
-    batch << kCdrInsertPrefix;
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        if (i != 0) {
-            batch << ',';
+    // Rows that a CHF before ADR-0892 left in the journal are VALUES tuples.
+    if (loader_ && std::ranges::all_of(rows, [](const Row& r) { return is_json_row(r.values); })) {
+        switch (loader_->load(std::vector<std::string_view>(rows.begin(), rows.end()))) {
+            case CdrLoader::Result::Stored:
+                return Insert::Stored;
+            case CdrLoader::Result::BadRow:
+                return Insert::Partial;
+            case CdrLoader::Result::Refused:
+                return Insert::Refused;
+            case CdrLoader::Result::NoAnswer: // from any backend; the INSERT below may do it
+                break;
         }
-        batch << rows[i].values;
     }
-    const auto query = batch.str();
+    auto query = std::string("INSERT INTO cdr (") + kCdrColumns + ") VALUES ";
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        query += (i == 0 ? "" : ",") + cdr_tuple(rows[i].values);
+    }
     std::lock_guard<std::mutex> conn_lock(conn_mutex_);
     if (!ensure_connected_locked()) {
         return Insert::NoConnection;
@@ -754,7 +644,7 @@ CdrWriter::find_gaps(const std::vector<std::string>& charging_data_refs) {
     std::string query = "SELECT DISTINCT charging_data_ref, invocation_sequence_number FROM cdr "
                         "WHERE charging_data_ref IN (";
     for (std::size_t i = 0; i < charging_data_refs.size(); ++i) {
-        query += (i == 0 ? "'" : ",'") + escape(charging_data_refs[i]) + "'";
+        query += (i == 0 ? "'" : ",'") + sql_escape(charging_data_refs[i]) + "'";
     }
     query += ')';
 
@@ -883,13 +773,17 @@ std::vector<CdrRecord> CdrWriter::query(const CdrQuery& q) {
            "granted_total_volume, granted_service_specific_units, used_total_volume, "
            "reserved_cost, reserved_cost_currency, UNIX_TIMESTAMP(invocation_time_stamp), "
            "serving_plmn, is_roaming FROM cdr WHERE operation IN ('Release', 'Event')";
-    sql << " AND invocation_time_stamp >= '" << escape(q.period_start) << "'";
-    sql << " AND invocation_time_stamp < '" << escape(q.period_end) << "'";
+    sql << " AND invocation_time_stamp >= '" << sql_escape(q.period_start) << "'";
+    sql << " AND invocation_time_stamp < '" << sql_escape(q.period_end) << "'";
+    // ADR-0892: write() takes both from one instant, so the days of the period are enough. Without
+    // them Doris searched the partition of every day.
+    sql << " AND recorded_date >= DATE('" << sql_escape(q.period_start) << "')";
+    sql << " AND recorded_date <= DATE('" << sql_escape(q.period_end) << "')";
     if (q.subscriber_identifier.has_value()) {
-        sql << " AND subscriber_identifier = '" << escape(*q.subscriber_identifier) << "'";
+        sql << " AND subscriber_identifier = '" << sql_escape(*q.subscriber_identifier) << "'";
     }
     if (q.serving_plmn.has_value()) {
-        sql << " AND serving_plmn = '" << escape(*q.serving_plmn) << "'";
+        sql << " AND serving_plmn = '" << sql_escape(*q.serving_plmn) << "'";
     }
     if (q.is_roaming.has_value()) {
         sql << " AND is_roaming = " << (*q.is_roaming ? "TRUE" : "FALSE");

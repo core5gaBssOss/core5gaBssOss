@@ -167,6 +167,12 @@
       "x-env-override": "CHF_DORIS_PORT",
       "x-cpp-type": "std::uint16_t"
     },
+    "doris_load_urls": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "doris_user": {
       "type": "string",
       "x-env-override": "CHF_DORIS_USER",
@@ -430,6 +436,7 @@
   "x-review": [
     "product_catalog_base_url: present in the file but no source line visibly reads it",
     "balance_management_base_url: present in the file but no source line visibly reads it",
+    "doris_load_urls: present in the file but no source line visibly reads it",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

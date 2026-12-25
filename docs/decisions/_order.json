@@ -778,7 +778,8 @@
   "ADR-0888-a-second-instance-takes-over-and-nothing-is-charged-twice.md",
   "ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md",
   "ADR-0890-paid-voice-and-sms-between-phones-of-other-vendors-and-each.md",
-  "ADR-0891-no-data-beyond-the-granted-amount.md"
+  "ADR-0891-no-data-beyond-the-granted-amount.md",
+  "ADR-0892-the-cdr-table-keeps-one-record-for-each-service-and-takes.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -1,3 +1,4 @@
+find_package(CURL REQUIRED)
 find_package(RdKafka CONFIG REQUIRED) # ADR-0355
 find_package(redis++ CONFIG REQUIRED) # ADR-0369: the MTLF test clears NWDAF ML state in Valkey
 find_package(libpqxx CONFIG REQUIRED)
@@ -167,6 +168,7 @@ add_executable(integration_tests
     # translation units are compiled in rather than the behaviour being re-implemented in a
     # fake. CHF is an executable, so there is no library target to link instead.
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_loader.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/proportional_debit.cpp
@@ -974,12 +976,13 @@ gtest_discover_tests(smf_usage_reporting_tests PROPERTIES TIMEOUT 30)
 # integration_tests.
 add_executable(cdr_doris_outage_tests test_cdr_doris_outage.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_loader.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_journal.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_asn1.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/cdr_event_producer.cpp)
 target_include_directories(cdr_doris_outage_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(cdr_doris_outage_tests PRIVATE
-    tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ GTest::gtest GTest::gtest_main)
+    tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ CURL::libcurl GTest::gtest GTest::gtest_main)
 gtest_discover_tests(cdr_doris_outage_tests PROPERTIES TIMEOUT 120)
 # ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
 add_executable(smf_no_grant_tests test_smf_no_grant.cpp)

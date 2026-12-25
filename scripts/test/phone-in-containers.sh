@@ -130,7 +130,7 @@ start_nf() { # name, directory
     [ "$indirect" = 1 ] && scp=https://127.0.0.1:7791
     [ "$keep_state" = 1 ] && state="tcp://127.0.0.1:6379"
     docker exec -d ${scp:+-e SBI_SCP_API_ROOT=$scp} -e NEF_CONFIG_FILE=/out/nef.json -e SMF_REDIS_URL="$state" -e NRF_REDIS_URL="$state" -e AMF_CONFIG_FILE=/out/amf.json -e UPF_CONFIG_FILE=/out/upf.json \
-        -e SMF_CONFIG_FILE=/out/smf.json -e PCF_CONFIG_FILE=/out/pcf.json -e CHF_CONFIG_FILE=/out/chf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" "$id-core" \
+        -e SMF_CONFIG_FILE=/out/smf.json -e PCF_CONFIG_FILE=/out/pcf.json -e CHF_CONFIG_FILE=/out/chf.json -e CHF_CDR_JOURNAL_DIR=/tmp/cdr -e CHF_DORIS_HOST="$doris" -e CHF_DORIS_LOAD_URLS="[\"http://$doris:8040\"]" "$id-core" \
         sh -c "exec '$build/${2:-nfs}/$1/$1' > /out/$1.log 2>&1"
 }
 if declare -F change_configs >/dev/null; then change_configs; fi # the caller may edit $out/*.json, gnb.yaml, ue.yaml

@@ -44,3 +44,5 @@ writer waits for Doris. `CdrDorisOutage.ABurstPastTheBufferLosesNothingWhileDori
 
 Gap BSS-03 is closed: the whole `chf` was killed under charging load while Doris was away, and nothing was missing or double
 (`scripts/test/journal-in-containers.sh`, result in ADR-0889).
+
+**Update 2026-12-25 (ADR-0892).** The records go to Doris with Stream Load, and the rows in the journal are JSON; older rows are still read.

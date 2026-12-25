@@ -77,3 +77,4 @@ different partition and will not dedup (a narrow edge case, and the price of bei
 all), and **`replication_num=1` is lab-only** — billing records with one replica have no
 redundancy, and production must raise it.
 
+**Update 2026-12-25 (ADR-0892).** The key of the CDR table has `rating_group` too: one record for each service of a request.

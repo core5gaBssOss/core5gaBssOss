@@ -85,7 +85,8 @@ for _ in $(seq 150); do
     [ "$total" = "$upf_total" ] && [ "$rows" -ge "$sessions" ] && break
     sleep 0.3
 done
-read -r all different holes < <(cdrs "SELECT SUM(n), SUM(d), SUM(hi - lo + 1 - d) FROM (SELECT COUNT(*) n, COUNT(DISTINCT invocation_sequence_number) d,
+read -r all different holes < <(cdrs "SELECT SUM(n), SUM(d), SUM(hi - lo + 1 - numbers) FROM (SELECT COUNT(*) n, COUNT(DISTINCT invocation_sequence_number) numbers,
+    COUNT(DISTINCT CONCAT(invocation_sequence_number, '/', COALESCE(rating_group, -1))) d, -- one for each service (ADR-0892)
     MIN(invocation_sequence_number) lo, MAX(invocation_sequence_number) hi FROM chf_cdr.cdr GROUP BY charging_data_ref) x")
 cost=$(cdrs "SELECT ROUND(SUM(reserved_cost), 4) FROM chf_cdr.cdr WHERE operation = 'Release'")
 read -r held paid < <(db -d charging -t -A -F ' ' -c "SELECT COALESCE(SUM(reserved_value_amount), 0), SUM(1000000 - remaining_value_amount) FROM balance_mgmt.bucket WHERE id LIKE 'imsi-%'")
