@@ -549,3 +549,4 @@ Update 2026-12-25: ADR-0898 (the NEF asks the NSACF how full a slice is, N82) go
 Update 2026-12-25: ADR-0899 (the NEF asks the AMFs how many UEs are in an area, N51) goes into v0.4.0.
 Update 2026-12-25: ADR-0900 (the NSSF avoids a full slice, N34) goes into v0.4.0.
 Update 2026-12-25: ADR-0901 (PDU session status for applications, N29) goes into v0.4.0.
+Update 2026-12-25: ADR-0902 (the TSCTSF finds its UDM and BSF at the NRF, N96) goes into v0.4.0.

@@ -1597,21 +1597,26 @@
    "between": "TSCTSF ↔ NRF",
    "protocol": "Nnrf_NFDiscovery",
    "spec": "TS 29.510",
-   "state": "one side",
-   "note": "the TSCTSF registers at the NRF; it never discovers through it",
+   "state": "built",
+   "note": "the TSCTSF registers at the NRF, and finds its UDM and BSF there",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/tsctsf/src",
      "pattern": "nnrf-nfm"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/tsctsf/src",
      "pattern": "nnrf-disc"
     }
-   ]
+   ],
+   "settings": {
+    "tsctsf": [
+     "nrf_base_url",
+     "udm_base_url",
+     "bsf_base_url"
+    ]
+   }
   },
   {
    "id": "N97",

@@ -2564,23 +2564,28 @@ protected:
                 location != resp->headers.end() ? location->second : resp->body};
     }
 
+    // The UDR's record of whose number it is (TS 29.505 IdentityData).
+    void patch_identity(const json& operation) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "PATCH";
+        req.url = "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/msisdn-9997000001"
+                  "/identity-data";
+        req.headers.emplace("content-type", "application/json-patch+json");
+        req.body = json::array({operation}).dump();
+        const auto resp = client.send(req);
+        ASSERT_TRUE(resp.has_value());
+        ASSERT_LT(resp->status, 300U) << resp->body;
+    }
+    // Other tests share the database, and expect no such record.
+    void TearDown() override { patch_identity({{"op", "remove"}, {"path", "/supiList"}}); }
+
     void before_the_session() override {
         nef.emplace(NEF_PATH);
         ASSERT_TRUE(nf_test::wait_tcp_listening(7790));
         nf_test::attach_test_tokens(client);
-        // The UDR's record of whose number it is (TS 29.505 IdentityData).
-        sbi_core::http2::ClientRequest identity;
-        identity.method = "PATCH";
-        identity.url = "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/msisdn-9997000001"
-                       "/identity-data";
-        identity.headers.emplace("content-type", "application/json-patch+json");
-        identity.body = json::array({json{{"op", "add"},
-                                          {"path", "/supiList"},
-                                          {"value", json::array({"imsi-999700000000001"})}}})
-                            .dump();
-        const auto known = client.send(identity);
-        ASSERT_TRUE(known.has_value());
-        ASSERT_LT(known->status, 300U) << known->body;
+        ASSERT_NO_FATAL_FAILURE(patch_identity({{"op", "add"},
+                                                {"path", "/supiList"},
+                                                {"value", json::array({"imsi-999700000000001"})}}));
         std::pair<int, std::string> other;
         ASSERT_TRUE(wait(
             [&] {

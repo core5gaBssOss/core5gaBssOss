@@ -89,6 +89,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -106,6 +107,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -285,7 +287,8 @@ std::optional<std::string> deconceal_suci_if_needed(const std::string& supi_or_s
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& udm_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       unsigned short port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/udm/cert.pem",
         .key_path = CERTS_DIR "/udm/key.pem",
@@ -318,6 +321,22 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here (the NRF grants a token only for a service in the list), with
+    // info.version of its YAML (ADR-0883): the TSCTSF and an SCP find the UDM by it (ADR-0902).
+    using Service = std::array<const char*, 3>;
+    for (const auto& [name, version, full] : {Service{"nudm-uecm", "v1", "1.4.1"},
+                                              Service{"nudm-sdm", "v2", "2.4.1"},
+                                              Service{"nudm-ueau", "v1", "1.4.0"},
+                                              Service{"nudm-ee", "v1", "1.4.0"},
+                                              Service{"nudm-pp", "v1", "1.4.1"},
+                                              Service{"nudm-mt", "v1", "1.3.0"},
+                                              Service{"nudm-niddau", "v1", "1.3.0"},
+                                              Service{"nudm-rsds", "v1", "1.3.0"},
+                                              Service{"nudm-ssau", "v1", "1.2.0"},
+                                              Service{"nudm-ueid", "v1", "1.1.0"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -4361,7 +4380,8 @@ int main() {
         });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, udm_instance_id, nrf_base_url, profile_ipv4);
+    std::jthread nrf_lifecycle(
+        run_nrf_lifecycle, udm_instance_id, nrf_base_url, profile_ipv4, port);
 
     server.start();
     std::jthread udr_subscription(run_udr_subscription,

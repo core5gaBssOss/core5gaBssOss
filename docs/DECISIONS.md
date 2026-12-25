@@ -792,6 +792,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0899](decisions/ADR-0899-the-nef-asks-the-amfs-how-many-ues-are-in-an-area.md) The NEF asks the AMFs how many UEs are in an area
 - [0900](decisions/ADR-0900-the-nssf-avoids-a-full-slice-with-the-nwdaf-s-load-figures.md) The NSSF avoids a full slice with the NWDAF's load figures
 - [0901](decisions/ADR-0901-pdu-session-status-for-applications-n29.md) PDU session status for applications (N29)
+- [0902](decisions/ADR-0902-the-tsctsf-finds-its-udm-and-bsf-at-the-nrf-n96.md) The TSCTSF finds its UDM and BSF at the NRF (N96)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

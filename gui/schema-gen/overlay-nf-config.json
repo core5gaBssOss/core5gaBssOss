@@ -2414,6 +2414,22 @@
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
+  },
+  "udm_base_url": {
+   "source": "nfs/tsctsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "UDM to use (empty: the one the NRF names, N96)"
+   }
+  },
+  "bsf_base_url": {
+   "source": "nfs/tsctsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "BSF to use (empty: the one the NRF names, N96)"
+   }
   }
  },
  "udr": {

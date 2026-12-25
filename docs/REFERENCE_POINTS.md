@@ -6,8 +6,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 45 |
-| ⚠️ One side only | 5 |
+| ✅ Both sides built | 46 |
+| ⚠️ One side only | 4 |
 | 🕒 Already in Pipeline | 34 |
 | Total | 84 |
 
@@ -93,7 +93,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N89 | TSCTSF ↔ AMF | Namf_EventExposure / Communication | TS 29.518 | 🕒 Already in Pipeline | time synchronization is not built | 8 (the remaining reference points) |
 | N91 | NEF ↔ HSS | Nhss_ImsEE · IMS events | TS 29.562 / 23.228 | 🕒 Already in Pipeline | IMS events | 8 (the remaining reference points) |
 | N92 | NEF ↔ IMS AS | Nimsas_ImsEE · IMS events | TS 29.175 / 23.228 | 🕒 Already in Pipeline | no IMS AS | 8 (the remaining reference points) |
-| N96 | TSCTSF ↔ NRF | Nnrf_NFDiscovery | TS 29.510 | ⚠️ One side only | the TSCTSF registers at the NRF; it never discovers through it | 8 (the remaining reference points) |
+| N96 | TSCTSF ↔ NRF | Nnrf_NFDiscovery | TS 29.510 | ✅ Both sides built | the TSCTSF registers at the NRF, and finds its UDM and BSF there | 8 (the remaining reference points) |
 | N97 | NSACF ↔ NSACF | Nnsacf_NSAC · inter-PLMN | TS 29.536 / 23.501 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
 | N99 | NSACF ↔ NSACF | Nnsacf_NSAC · intra-PLMN | TS 29.536 / 23.501 | 🕒 Already in Pipeline | one NSACF | 8 (the remaining reference points) |
 | N100 | MMS node ↔ CHF | Nchf · MMS charging | TS 32.291 / 32.270 | 🕒 Already in Pipeline | the CHF accepts MMS charging; there is no MMS node | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-45 of the 45 built points are ready.
+46 of the 46 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -151,6 +151,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N85 | NEF: `tsctsf_base_url`; TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N86 | TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N87 | TSCTSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N96 | TSCTSF: `nrf_base_url`, `udm_base_url`, `bsf_base_url` | ✅ Ready |  |
 
 ## Numbers without a reference point
 
