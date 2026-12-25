@@ -85,6 +85,8 @@ TEST(SeedBundles, EveryCustomerGetsTheirBundleThroughTheRealBss) {
                          std::to_string(first - 900000000000000ULL) + " --count 200";
     out = seed("settings --ids " + ids_file + " --config-dir " + dir.string() + numbers, code);
     ASSERT_EQ(code, 0) << out;
+    // The database of this test: it need not be where the settings of config/ have it.
+    ::setenv("PROVISIONING_CHARGING_DATABASE_URL", charging_url().c_str(), 1);
     ::setenv("PROVISIONING_CONFIG_FILE", (dir / "provisioning.json").c_str(), 1);
     nf_test::SpawnedProcess provisioning(PROVISIONING_PATH);
     ::unsetenv("PROVISIONING_CONFIG_FILE");
