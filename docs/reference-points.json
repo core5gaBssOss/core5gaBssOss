@@ -662,9 +662,26 @@
    "between": "V-NRF ↔ H-NRF",
    "protocol": "Nnrf_NFDiscovery",
    "spec": "TS 29.510",
-   "state": "not built",
-   "note": "roaming",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "discovery, tokens and subscriptions between the NRFs of two networks, over N32",
+   "evidence": [
+    {
+     "in": "nfs/nrf/src/other_networks.cpp",
+     "pattern": "/nnrf-disc/v1/nf-instances"
+    },
+    {
+     "in": "nfs/nrf/src/other_networks.cpp",
+     "pattern": "/oauth2/token"
+    }
+   ],
+   "settings": {
+    "nrf": [
+     "home_plmns",
+     "sepp_base_url",
+     "sepp_certificate_names",
+     "partner_networks"
+    ]
+   }
   },
   {
    "id": "N28",

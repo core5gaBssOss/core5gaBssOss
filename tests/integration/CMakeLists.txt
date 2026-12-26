@@ -828,7 +828,9 @@ add_executable(nrf_discovery_authz_tests test_nrf_discovery_authz.cpp test_nrf_t
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/nf_profile.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/aiot_discovery.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/discovery_authz.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/token_authz.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/nf_update.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp)
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/nf_update.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp
+    test_nrf_other_networks_rules.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/other_networks.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/form.cpp)
 target_include_directories(nrf_discovery_authz_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nrf/src)
 target_link_libraries(nrf_discovery_authz_tests PRIVATE sbi_core nf_config GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nrf_discovery_authz_tests PROPERTIES TIMEOUT 60)
@@ -888,6 +890,18 @@ target_compile_definitions(sepp_e2e_integration_tests PRIVATE
     SEPP_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/sepp.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sepp_e2e_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0915: N27, two NRFs behind those two SEPPs. Fixed ports 7777, 7877, 7820-7823.
+find_package(jwt-cpp CONFIG REQUIRED)
+add_executable(nrf_other_networks_integration_tests test_nrf_other_networks.cpp)
+target_link_libraries(nrf_other_networks_integration_tests PRIVATE sbi_core jwt-cpp::jwt-cpp GTest::gtest GTest::gtest_main)
+add_dependencies(nrf_other_networks_integration_tests nrf sepp)
+target_compile_definitions(nrf_other_networks_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SEPP_PATH="$<TARGET_FILE:sepp>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nrf_other_networks_integration_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0495: AKMA end to end -- real UDR, UDM, AUSF (5G-AKA) and AAnF; the test is the UE and the
 # AF. Needs the UDR's PostgreSQL and Valkey (AUSF KAUSF store, AAnF contexts).

@@ -99,6 +99,9 @@ public:
 
     bool remove(const std::string& subscription_id);
 
+    // Its SubscriptionData.
+    std::optional<nlohmann::json> get(const std::string& subscription_id);
+
     struct Subscriber {
         nlohmann::json data; // SubscriptionData
         std::string api_root;

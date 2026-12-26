@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The NRFs of two networks work together (N27), [ADR-0915](docs/decisions/ADR-0915-the-nrfs-of-two-networks-work-together-n27.md): a function finds functions of a partner network, gets a token there and hears of changes, all through the SEPPs. How to set it up: [Roaming partners](docs/operations/roaming.md).
 - Several NSACFs keep one slice limit together (N99), and roamers are held to what their home network allows (N97), [ADR-0914](docs/decisions/ADR-0914-one-slice-limit-for-several-nsacfs-and-for-roamers-n99-and.md). A refusal by another vendor's NSACF is obeyed now: our AMF, SMF and NSACF had the list of refusals in a wrong form. How to set it up: [Slice limits](docs/operations/slice-limits.md).
 - A phone gets the server near it, and its traffic leaves there from the first packet on: the EASDF (N88), [ADR-0913](docs/decisions/ADR-0913-a-phone-gets-the-server-near-it-the-easdf-n88.md). How to set up a site: [Servers near the phone](docs/operations/edge-servers.md). The SMF also gives phones the DNS servers in its settings; before, they got none.
 - A phone joins a WLAN with its SIM, without a password and without the 5G core: the NSWOF (N60), [ADR-0912](docs/decisions/ADR-0912-a-phone-joins-a-wlan-with-its-sim-the-nswof-n60.md). How to connect a WLAN: [Wi-Fi with the SIM](docs/operations/wifi-with-the-sim.md).
