@@ -164,6 +164,8 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29562_Nhss_imsUEAU.yaml
     TS29562_Nhss_imsUECM.yaml
     TS29562_Nhss_imsSDM.yaml
+    TS29562_Nhss_imsEE.yaml
+    TS29175_Nimsas_ImsEE.yaml
     TS29562_Nhss_gbaUEAU.yaml
     TS29562_Nhss_gbaSDM.yaml
     TS29309_Nbsp_GBA.yaml
@@ -368,6 +370,8 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsUEAU.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsUECM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsSDM.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsEE.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29175_Nimsas_ImsEE.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_gbaUEAU.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_gbaSDM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29309_Nbsp_GBA.yaml

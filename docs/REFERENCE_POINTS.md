@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 70 |
+| ✅ Both sides built | 73 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 14 |
+| 🕒 Already in Pipeline | 11 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -78,7 +78,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N67 | Push-NAF ↔ GBA BSF | Nbsp_GBA · GBA Push | TS 29.309 / 33.223 | ✅ Both sides built | the operator's own application gets a key for a phone that did nothing yet, and the push information that brings the phone to the same key; the message that carries it to the phone is the caller's |  |
 | N68 | GBA BSF ↔ UDM | Nudm_UEAuthentication · GetGbaAv | TS 29.503 / 33.220 | ✅ Both sides built | the GBA BSF gets the authentication vector of a phone whose subscriber is at the UDM |  |
 | N70 | I/S-CSCF ↔ HSS | Nhss · IMS registration | TS 29.562 / 23.228 | ✅ Both sides built | callers: S-CSCF and I-CSCF |  |
-| N71 | IMS AS ↔ HSS | Nhss · IMS subscriber data | TS 29.562 / 23.228 | 🕒 Already in Pipeline | no IMS AS | 8 (the remaining reference points) |
+| N71 | IMS AS ↔ HSS | Nhss · IMS subscriber data | TS 29.562 / 23.228 | ✅ Both sides built | the IMS AS registers for a user when the S-CSCF tells it of one; the HSS gives it the event subscriptions |  |
 | N72 | DCSF ↔ HSS | Nhss · IMS data channel | TS 29.562 / 23.228 | 🕒 Already in Pipeline | no DCSF | 8 (the remaining reference points) |
 | N80 | AMF ↔ NSACF | Nnsacf_NSAC · UE admission | TS 29.536 | ✅ Both sides built |  |  |
 | N81 | SMF ↔ NSACF | Nnsacf_NSAC · PDU sessions | TS 29.536 | ✅ Both sides built |  |  |
@@ -91,8 +91,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N88 | SMF ↔ EASDF | Neasdf_DNSContext | TS 29.556 | ✅ Both sides built | the SMF gives the EASDF its rules for a session; an answer with a server near the phone waits until the way there is open |  |
 | N88a | I-SMF ↔ EASDF | Neasdf_DNSContext | TS 29.556 | 🕒 Already in Pipeline | no I-SMF | 8 (the remaining reference points) |
 | N89 | TSCTSF ↔ AMF | Namf_EventExposure / Communication | TS 29.518 | 🕒 Already in Pipeline | time synchronization is not built | 8 (the remaining reference points) |
-| N91 | NEF ↔ HSS | Nhss_ImsEE · IMS events | TS 29.562 / 23.228 | 🕒 Already in Pipeline | IMS events | 8 (the remaining reference points) |
-| N92 | NEF ↔ IMS AS | Nimsas_ImsEE · IMS events | TS 29.175 / 23.228 | 🕒 Already in Pipeline | no IMS AS | 8 (the remaining reference points) |
+| N91 | NEF ↔ HSS | Nhss_ImsEE · IMS events | TS 29.562 / 23.228 | ✅ Both sides built | data channels of named users, for an application function |  |
+| N92 | NEF ↔ IMS AS | Nimsas_ImsEE · IMS events | TS 29.175 / 23.228 | ✅ Both sides built | data channels of any user, at every IMS AS that detects them |  |
 | N96 | TSCTSF ↔ NRF | Nnrf_NFDiscovery | TS 29.510 | ✅ Both sides built | the TSCTSF registers at the NRF, and finds its UDM and BSF there | 8 (the remaining reference points) |
 | N97 | NSACF ↔ NSACF | Nnsacf_NSAC · inter-PLMN | TS 29.536 / 23.501 | ✅ Both sides built | the home network's NSACF gives the limit for its roamers; our AMF and SMF do not send the details of a roamer yet |  |
 | N99 | NSACF ↔ NSACF | Nnsacf_NSAC · intra-PLMN | TS 29.536 / 23.501 | ✅ Both sides built | the primary NSACF gives each NSACF a share of the slice's maximum and takes unused parts back |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-70 of the 70 built points are ready.
+73 of the 73 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -164,6 +164,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N67 | AKMA-AF: `gba_bsf_base_url`, `push_port`, `push_callers`, `push_key_seconds`; GBA-BSF: `nafs`, `push_key_max_seconds` | ✅ Ready |  |
 | N68 | GBA-BSF: `udm_base_url`, `mnc_digits`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N70 | ICSCF: `hss_base_url`, `scscfs`; SCSCF: `hss_base_url`, `server_name`; HSS: `ims_subscriptions`, `subscribers` | ✅ Ready |  |
+| N71 | IMSAS: `hss_base_url`, `sip_route_uri`; HSS: `ims_subscriptions`; SCSCF: `shared_ifc_sets` | ✅ Ready |  |
 | N80 | AMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N81 | SMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N82 | NEF: `nsacf_base_url`, `af_services`; NSACF: `slices` | ✅ Ready |  |
@@ -173,6 +174,8 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N86 | TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N87 | TSCTSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N88 | SMF: `edge_discovery`, `dns`; EASDF: `dns_servers`, `phone_networks`, `dns_address_for_phones`, `smf_answer_time_ms` | ✅ Ready |  |
+| N91 | NEF: `hss_base_url`; HSS: `store_max_entries` | ✅ Ready |  |
+| N92 | NEF: `store_sweep_interval_seconds`; IMSAS: `subscription_max_lifetime_seconds`, `store_max_entries`, `store_max_entries_per_consumer`, `max_calls` | ✅ Ready |  |
 | N96 | TSCTSF: `nrf_base_url`, `udm_base_url`, `bsf_base_url` | ✅ Ready |  |
 | N97 | NSACF: `roaming_partners`, `home_plmns` | ✅ Ready |  |
 | N99 | NSACF: `primary`, `primary_nsacf_base_url`, `nsac_service_area`, `slices` | ✅ Ready |  |

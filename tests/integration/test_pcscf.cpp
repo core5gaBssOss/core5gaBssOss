@@ -1,7 +1,8 @@
 // ADR-0831, ADR-0835: a phone registers, registers again and leaves, and two phones call each
 // other, through real pcscf, icscf, scscf, hss and nrf processes, over UDP and TCP. ADR-0838: a
 // call gets its QoS flows from a real PCF, found through a real BSF, and is released with the PDU
-// session; a scripted SMF takes the PCF's policy updates.
+// session; a scripted SMF takes the PCF's policy updates. ADR-0920: an AF is told, through a real
+// NEF, HSS and IMS AS, that a call has a data channel.
 //
 // Here the P-CSCF runs with ipsec "off": IPsec needs CAP_NET_ADMIN and two network stacks. With
 // PCSCF_TEST_GM_ADDRESS and PCSCF_TEST_UE_ADDRESS set, the test starts no process, talks to a
@@ -48,8 +49,8 @@ constexpr std::uint16_t kGmPort = 5060;
 
 class Network { // the IMS core, unless it runs elsewhere
 public:
-    // `qos`: with a BSF and a PCF.
-    explicit Network(bool qos = false) {
+    // `qos`: with a BSF and a PCF. `data_channels`: with an IMS AS on ISC and a NEF.
+    explicit Network(bool qos = false, bool data_channels = false) {
         if (kRemote) {
             return;
         }
@@ -66,7 +67,10 @@ public:
             std::filesystem::path(::testing::TempDir()) / "pcscf-test-scscf.json";
         std::ifstream scscf_in(CONFIG_DIR "/scscf.json");
         auto scscf_config = json::parse(scscf_in);
-        scscf_config["shared_ifc_sets"] = json::array();
+        auto& shared_sets = scscf_config["shared_ifc_sets"];
+        for (auto it = shared_sets.begin(); it != shared_sets.end();) {
+            it = data_channels && it->at("id") == 2 ? std::next(it) : shared_sets.erase(it);
+        }
         std::ofstream(scscf_path) << scscf_config.dump();
         setenv("SCSCF_CONFIG_FILE", scscf_path.c_str(), 1);
         std::vector<const char*> programs{NRF_PATH, HSS_PATH, SCSCF_PATH, ICSCF_PATH, PCSCF_PATH};
@@ -74,6 +78,10 @@ public:
         if (qos) {
             programs.insert(programs.end(), {BSF_PATH, PCF_PATH});
             ports.insert(ports.end(), {7789, 7783});
+        }
+        if (data_channels) {
+            programs.insert(programs.end(), {IMSAS_PATH, NEF_PATH});
+            ports.insert(ports.end(), {7842, 7790});
         }
         for (const auto* program : programs) {
             processes_.push_back(std::make_unique<nf_test::SpawnedProcess>(program));
@@ -87,6 +95,10 @@ public:
             // The PCF needs a token for the BSF when the PDU session starts.
             EXPECT_TRUE(nf_test::wait_registered("BSF", "nbsf-management"))
                 << "the BSF never registered";
+        }
+        if (data_channels) {
+            EXPECT_TRUE(nf_test::wait_registered("IMS_AS", "nimsas-ee"));
+            EXPECT_TRUE(nf_test::wait_registered("HSS", "nhss-ims-ee"));
         }
     }
 
@@ -593,6 +605,165 @@ private:
     std::vector<json> updates_;
     std::jthread thread_;
 };
+
+// An AF's notifications, by their notifCorrelationId.
+class Af {
+public:
+    static constexpr std::uint16_t kPort = 17842;
+    Af()
+        : server_(ioc_,
+                  "127.0.0.1",
+                  kPort,
+                  sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                             .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                             .ca_path = CERTS_DIR "/ca/ca.crt"}) {
+        server_.add_route("POST", "/ims-events", [this](const sbi_core::http2::Request& req) {
+            {
+                const std::scoped_lock lock(mutex_);
+                got_.push_back(json::parse(req.body));
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+        server_.start();
+        thread_ = std::jthread([this] { ioc_.run(); });
+    }
+    ~Af() { ioc_.stop(); }
+    // "<user> <event>" of each report of one subscription.
+    std::set<std::string> told(const std::string& correlation) {
+        const std::scoped_lock lock(mutex_);
+        std::set<std::string> out;
+        for (const auto& body : got_) {
+            for (const auto& report : body.at("reports")) {
+                if (body.at("notifCorrelationId") == correlation) {
+                    out.insert(body.at("tgtUeId").get<std::string>() + " " +
+                               report.at("imsEvent").get<std::string>());
+                }
+            }
+        }
+        return out;
+    }
+    json first() {
+        const std::scoped_lock lock(mutex_);
+        return got_.empty() ? json() : got_.front();
+    }
+
+private:
+    boost::asio::io_context ioc_;
+    sbi_core::http2::Server server_;
+    std::mutex mutex_;
+    std::vector<json> got_;
+    std::jthread thread_;
+};
+
+// TS 23.228 AD.3, TS 29.522 4.4.47. One subscription for Alice, made before she registers, so the
+// HSS hands it to the IMS AS that registers for her (N71, N91); one for any UE at the IMS AS (N92).
+TEST(PcscfCall, AnAfIsToldOfADataChannelInACall) {
+    if (kRemote) {
+        GTEST_SKIP() << "the IMS core runs elsewhere";
+    }
+    Af af;
+    const Network network(false, true);
+    sbi_core::http2::Client client(sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/af/cert.pem",
+                                                              .key_path = CERTS_DIR "/af/key.pem",
+                                                              .ca_path = CERTS_DIR "/ca/ca.crt"});
+    nf_test::attach_test_tokens(client);
+    const Algorithms gcm{.integrity = "null", .encryption = "aes-gcm-us"};
+    Phone alice(false, gcm);
+    Phone bob(false, gcm, 7300, "999700000000102");
+
+    const auto send = [&](const std::string& method, const std::string& url, const json& body) {
+        sbi_core::http2::ClientRequest req;
+        req.method = method;
+        req.url = url;
+        if (!body.is_null()) {
+            req.headers.emplace("content-type", "application/json");
+            req.body = body.dump();
+        }
+        const auto r = client.send(req);
+        return r ? *r : sbi_core::http2::ClientResponse{};
+    };
+    const auto subscribe = [&](json body, const char* type, const std::string& correlation) {
+        body["eventReqs"] = json::array();
+        for (const char* event : {"ADC_ESTABLISHMENT", "ADC_RELEASE"}) {
+            body["eventReqs"].push_back(
+                {{"imsEventType", type}, {"imsEventConfig", {{"imsEvent", event}}}});
+        }
+        body["imsReptReq"] = {{"reportMode", "ON_EVENT_DETECTION"}};
+        body["notifUri"] = "https://127.0.0.1:" + std::to_string(Af::kPort) + "/ims-events";
+        body["notifCorrelationId"] = correlation;
+        sbi_core::http2::ClientResponse made;
+        // Until the NEF has its tokens.
+        nf_test::wait_until_ready(
+            [&] {
+                made =
+                    send("POST", "https://127.0.0.1:7790/3gpp-ims-ee/v1/af-1/subscriptions", body);
+                return made.status != 500 && made.status != 0 && made.status != 401;
+            },
+            15s);
+        EXPECT_EQ(made.status, 201) << made.body;
+        const auto at = made.headers.find("location");
+        return at == made.headers.end() ? std::string{} : at->second;
+    };
+    const auto of_alice =
+        subscribe({{"tgtUeIds", json::array({alice.user()})}}, "SUBSCRIBER_SPECIFIC", "alice");
+    const auto of_all = subscribe({{"anyUeInd", true}}, "NON_SUBSCRIBER_SPECIFIC", "all");
+    ASSERT_FALSE(of_alice.empty() || of_all.empty());
+
+    ASSERT_NO_FATAL_FAILURE(alice.enroll());
+    ASSERT_NO_FATAL_FAILURE(bob.enroll());
+    const auto serving = [&](const Phone& phone) {
+        const auto r = send("GET",
+                            "https://127.0.0.1:7828/nhss-ims-uecm/v1/impu-" + phone.user() +
+                                "/imsas-registrations",
+                            nullptr);
+        return r.status == 200;
+    };
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return serving(alice) && serving(bob); }, 10s))
+        << "the IMS AS never registered at the HSS";
+
+    const std::string sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\n"
+                            "t=0 0\r\nm=audio 5000 RTP/AVP 96\r\na=rtpmap:96 AMR/8000\r\n"
+                            "m=application 5004 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+                            "a=sctp-port:5001\r\na=dcmap:1000 subprotocol=\"game\"\r\n"
+                            "a=3gpp-req-app:\"game-1\"\r\n";
+    const auto invite = alice.request(resip::INVITE, bob.user());
+    invite->setContents(std::make_unique<resip::GenericContents>(
+        resip::Data(sdp), resip::Mime("application", "sdp")));
+    alice.send(*invite);
+    const auto ringing = bob.wait_for(resip::INVITE);
+    ASSERT_TRUE(ringing);
+    EXPECT_EQ(ringing->header(resip::h_RecordRoutes).size(), 8U)
+        << "the IMS AS is in the path once for each of them, and the S-CSCF on both sides of it";
+    bob.reply(*ringing, 200, sdp);
+    const auto ok = alice.wait_for(resip::INVITE, 200);
+    ASSERT_TRUE(ok);
+    alice.send(*alice.later(resip::ACK, *invite, *ok, true));
+    ASSERT_TRUE(bob.wait_for(resip::ACK));
+
+    const std::set<std::string> alice_up{alice.user() + " ADC_ESTABLISHMENT"};
+    auto both_up = alice_up;
+    both_up.insert(bob.user() + " ADC_ESTABLISHMENT");
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] { return af.told("alice") == alice_up && af.told("all") == both_up; }, 10s))
+        << af.told("alice").size() << " and " << af.told("all").size();
+    const auto first = af.first();
+    ASSERT_TRUE(first.is_object());
+    EXPECT_FALSE(first.value("sessionId", "").empty());
+
+    EXPECT_EQ(send("DELETE", of_all, nullptr).status, 204);
+    alice.send(*alice.later(resip::BYE, *invite, *ok, true));
+    const auto bye = bob.wait_for(resip::BYE);
+    ASSERT_TRUE(bye);
+    bob.reply(*bye, 200);
+    EXPECT_TRUE(alice.wait_for(resip::BYE, 200));
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] { return af.told("alice").contains(alice.user() + " ADC_RELEASE"); }, 10s));
+    EXPECT_EQ(af.told("all"), both_up) << "that subscription was deleted before the call ended";
+    EXPECT_EQ(send("DELETE", of_alice, nullptr).status, 204);
+    EXPECT_EQ(send("GET", of_alice, nullptr).status, 404);
+}
 
 // TS 33.203 7.1, TCP case: requests to a phone whose contact says TCP come on a connection from the
 // P-CSCF's client port to the phone's server port.

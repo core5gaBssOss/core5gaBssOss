@@ -1,7 +1,7 @@
 {
   "port": 7829,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.66",
+  "advertised_ipv4": "172.30.0.67",
   "metrics_bind_address": "0.0.0.0:9501",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://scscf:7829",
@@ -32,7 +32,7 @@
       "id": 1,
       "ifcs": [
         {
-          "priority": 0,
+          "priority": 1,
           "trigger": {
             "conditionType": "CNF",
             "sptList": [
@@ -55,6 +55,59 @@
           "appServer": {
             "asUri": "sip:imsgwf:6070",
             "sessionContinue": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "ifcs": [
+        {
+          "priority": 2,
+          "trigger": {
+            "conditionType": "CNF",
+            "sptList": [
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  0
+                ],
+                "sipMethod": "REGISTER"
+              }
+            ]
+          },
+          "appServer": {
+            "asUri": "sip:imsas:6071",
+            "sessionContinue": true
+          }
+        },
+        {
+          "priority": 3,
+          "trigger": {
+            "conditionType": "CNF",
+            "sptList": [
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  0
+                ],
+                "sipMethod": "INVITE"
+              },
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  1
+                ],
+                "sessionDescription": {
+                  "line": "m",
+                  "content": "webrtc-datachannel"
+                }
+              }
+            ]
+          },
+          "appServer": {
+            "asUri": "sip:imsas:6071",
+            "sessionContinue": true
           }
         }
       ]

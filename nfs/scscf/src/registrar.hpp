@@ -6,7 +6,6 @@
 // tested.
 //
 // DISCLOSED, not built yet:
-//   * Third-party REGISTER to application servers (5.4.1.7).
 //   * Security other than IMS AKA: SIP digest, TLS, NASS and GPRS bundled authentication get 403.
 //   * Multiple registrations (RFC 5626: "reg-id" is ignored and one contact is kept per private
 //     identity), GRUUs, "bnc" contacts and the restoration procedures of TS 23.380.
@@ -68,6 +67,8 @@ enum class End { kUnregistered, kExpired, kDeactivated, kRejected };
 struct Change {
     std::string impi;
     std::vector<std::pair<Binding, End>> ended;
+    std::optional<Binding> bound{};             // what a REGISTER bound or refreshed
+    const resip::SipMessage* request = nullptr; // the REGISTER, if one made the change
 };
 
 class Registrar {
@@ -91,6 +92,9 @@ public:
     // Returns how many registration sets were removed.
     std::size_t deregistered_by_hss(const std::vector<std::string>& impis,
                                     End reason = End::kDeactivated);
+
+    // 5.4.1.5 with this S-CSCF as the one that decides. Blocks on the HSS.
+    std::size_t deregister(const std::string& impi);
 
     // Ends registrations and authentications that ran out. Blocks on the HSS.
     std::size_t expire();
@@ -128,6 +132,7 @@ private:
     std::optional<Binding> binding_of(const std::string& impi, const std::string& impu) const;
     void tell_hss(const std::string& impi, const std::string& impu, Assignment assignment);
     void remove(const std::string& impi, const std::string& default_impu);
+    std::size_t end_all(const std::string& impi, End reason, bool hss_knows);
 
     std::mutex& user_lock(const std::string& impi);
 

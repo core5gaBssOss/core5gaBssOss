@@ -1,0 +1,10 @@
+apiVersion: v2
+name: imsas
+description: >
+  IMS AS -- watches the IMS data channels of calls and reports them, Nimsas_ImsEE (TS 29.175,
+  TS 23.228 Annex AD, ADR-0920). Lab-grade Helm chart, config and certificates as
+  deploy/helm/ausf/Chart.yaml (ADR-0513). Set configOverrides.sip_trusted_networks. Calls and
+  subscriptions are held in memory.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

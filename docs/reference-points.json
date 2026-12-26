@@ -1704,9 +1704,30 @@
    "between": "IMS AS ↔ HSS",
    "protocol": "Nhss · IMS subscriber data",
    "spec": "TS 29.562 / 23.228",
-   "state": "not built",
-   "note": "no IMS AS",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the IMS AS registers for a user when the S-CSCF tells it of one; the HSS gives it the event subscriptions",
+   "evidence": [
+    {
+     "in": "nfs/imsas/src/main.cpp",
+     "pattern": "nhss-ims-uecm"
+    },
+    {
+     "in": "nfs/hss/src/ims_events.cpp",
+     "pattern": "imsas-registrations"
+    }
+   ],
+   "settings": {
+    "imsas": [
+     "hss_base_url",
+     "sip_route_uri"
+    ],
+    "hss": [
+     "ims_subscriptions"
+    ],
+    "scscf": [
+     "shared_ifc_sets"
+    ]
+   }
   },
   {
    "id": "N72",
@@ -1970,18 +1991,55 @@
    "between": "NEF ↔ HSS",
    "protocol": "Nhss_ImsEE · IMS events",
    "spec": "TS 29.562 / 23.228",
-   "state": "not built",
-   "note": "IMS events",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "data channels of named users, for an application function",
+   "evidence": [
+    {
+     "in": "nfs/nef/src/ims_events.cpp",
+     "pattern": "nhss-ims-ee"
+    },
+    {
+     "in": "nfs/hss/src/ims_events.cpp",
+     "pattern": "nhss-ims-ee"
+    }
+   ],
+   "settings": {
+    "nef": [
+     "hss_base_url"
+    ],
+    "hss": [
+     "store_max_entries"
+    ]
+   }
   },
   {
    "id": "N92",
    "between": "NEF ↔ IMS AS",
    "protocol": "Nimsas_ImsEE · IMS events",
    "spec": "TS 29.175 / 23.228",
-   "state": "not built",
-   "note": "no IMS AS",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "data channels of any user, at every IMS AS that detects them",
+   "evidence": [
+    {
+     "in": "libs/sbi-core/src/ims_as_client.cpp",
+     "pattern": "nimsas-ee"
+    },
+    {
+     "in": "nfs/imsas/src/api.cpp",
+     "pattern": "nimsas-ee"
+    }
+   ],
+   "settings": {
+    "nef": [
+     "store_sweep_interval_seconds"
+    ],
+    "imsas": [
+     "subscription_max_lifetime_seconds",
+     "store_max_entries",
+     "store_max_entries_per_consumer",
+     "max_calls"
+    ]
+   }
   },
   {
    "id": "N96",

@@ -810,6 +810,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0917](decisions/ADR-0917-the-pcf-of-a-session-tells-the-pcf-of-its-ue-n43.md) The PCF of a session tells the PCF of its UE: N43
 - [0918](decisions/ADR-0918-the-pcfs-of-two-networks-work-together-n24.md) The PCFs of two networks work together: N24
 - [0919](decisions/ADR-0919-visitors-are-charged-by-their-home-network-n47.md) Visitors are charged by their home network: N47
+- [0920](decisions/ADR-0920-the-network-sees-the-data-channels-of-a-call-an-ims.md) The network sees the data channels of a call: an IMS application server, N71, N91 and N92
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

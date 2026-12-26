@@ -22,7 +22,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf"
 
   nrf:
     build:
@@ -508,6 +508,31 @@ services:
       - "6070:6070/udp"   # SIP (ISC)
       - "6070:6070/tcp"
       - "9504:9504"   # Prometheus /metrics
+
+  # ADR-0920: an IMS AS that watches the data channels of calls and reports them to the HSS's
+  # subscribers and the NEF (N71, N92), reached by the S-CSCF over ISC.
+  imsas:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/imsas.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      hss:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      # ADR-0453: every NF service gets this -- see this file's own header note (top of
+      # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
+      # host takes effect on container restart without an image rebuild.
+      - ../../config:/build/config:ro
+    ports:
+      - "7842:7842"       # Nimsas_ImsEE (TLS 1.3 + mTLS)
+      - "6071:6071/udp"   # SIP (ISC)
+      - "6071:6071/tcp"
+      - "9552:9552"       # Prometheus /metrics
 
   # ADR-0887: the N3IWF, for phones on a network that the operator does not trust (TS 24.502).
   # The IPsec is the kernel's, in the container's own network namespace. IKE (UDP 500, 4500) is not

@@ -2080,6 +2080,14 @@
     "pattern": "^(https?://.+)?$",
     "title": "UCMF that takes the radio capabilities a phone's maker gives (N56); empty: not offered"
    }
+  },
+  "hss_base_url": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "HSS that watches the data channels of named users for applications (N91)"
+   }
   }
  },
  "udm": {
@@ -4253,6 +4261,262 @@
     "type": "integer",
     "minimum": 0,
     "title": "Most answers held for one session"
+   }
+  }
+ },
+ "imsas": {
+  "hss_base_url": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "HSS where this server registers for its users (N71)"
+   }
+  },
+  "sip_route_uri": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^sip:.+$",
+    "title": "Where the S-CSCF reaches this server; the S-CSCF's filter criteria name it"
+   }
+  },
+  "max_calls": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Calls watched at one time; more go on unwatched"
+   }
+  },
+  "subscription_max_lifetime_seconds": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest event subscription (s)"
+   }
+  },
+  "store_max_entries": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Event subscriptions in all (N71, N92)"
+   }
+  },
+  "store_max_entries_per_consumer": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Event subscriptions of one HSS or NEF"
+   }
+  },
+  "sip_worker_threads": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "User registrations handled at one time"
+   }
+  },
+  "sip_max_pending_requests": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "User registrations that may wait; more are refused"
+   }
+  },
+  "sip_max_transactions": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "SIP requests under way at one time"
+   }
+  }
+ },
+ "scscf": {
+  "shared_ifc_sets": {
+   "source": "nfs/scscf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Which requests go to which application server, by the set numbers in the HSS profiles",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "id",
+      "ifcs"
+     ],
+     "properties": {
+      "id": {
+       "type": "integer",
+       "minimum": 0,
+       "title": "Set number"
+      },
+      "ifcs": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "priority",
+         "appServer"
+        ],
+        "properties": {
+         "priority": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Order; the lowest first"
+         },
+         "trigger": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "conditionType",
+           "sptList"
+          ],
+          "properties": {
+           "conditionType": {
+            "type": "string",
+            "enum": [
+             "CNF",
+             "DNF"
+            ],
+            "title": "CNF: one of each group; DNF: all of one group"
+           },
+           "sptList": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+             "type": "object",
+             "additionalProperties": false,
+             "required": [
+              "conditionNegated",
+              "sptGroup"
+             ],
+             "properties": {
+              "conditionNegated": {
+               "type": "boolean",
+               "title": "True when it does not match"
+              },
+              "sptGroup": {
+               "type": "array",
+               "minItems": 1,
+               "items": {
+                "type": "integer",
+                "minimum": 0
+               },
+               "title": "Groups it belongs to"
+              },
+              "sipMethod": {
+               "type": "string",
+               "minLength": 1,
+               "title": "SIP method, e.g. INVITE or REGISTER"
+              },
+              "regType": {
+               "type": "array",
+               "minItems": 1,
+               "maxItems": 2,
+               "title": "Kind of REGISTER",
+               "items": {
+                "type": "string",
+                "enum": [
+                 "INITIAL_REGISTRATION",
+                 "RE_REGISTRATION",
+                 "DE_REGISTRATION"
+                ]
+               }
+              },
+              "requestUri": {
+               "type": "string",
+               "minLength": 1,
+               "title": "Pattern for the Request-URI"
+              },
+              "sessionCase": {
+               "type": "string",
+               "title": "Whose request",
+               "enum": [
+                "ORIGINATING_REGISTERED",
+                "ORIGINATING_UNREGISTERED",
+                "ORIGINATING_CDIV",
+                "TERMINATING_REGISTERED",
+                "TERMINATING_UNREGISTERED"
+               ]
+              },
+              "sipHeader": {
+               "type": "object",
+               "additionalProperties": false,
+               "required": [
+                "header"
+               ],
+               "properties": {
+                "header": {
+                 "type": "string",
+                 "minLength": 1,
+                 "title": "Header name (pattern)"
+                },
+                "content": {
+                 "type": "string",
+                 "minLength": 1,
+                 "title": "Header value (pattern)"
+                }
+               }
+              },
+              "sessionDescription": {
+               "type": "object",
+               "additionalProperties": false,
+               "required": [
+                "line"
+               ],
+               "properties": {
+                "line": {
+                 "type": "string",
+                 "minLength": 1,
+                 "title": "SDP line (pattern), e.g. m"
+                },
+                "content": {
+                 "type": "string",
+                 "minLength": 1,
+                 "title": "What the line holds (pattern)"
+                }
+               }
+              }
+             }
+            },
+            "title": "Conditions"
+           }
+          }
+         },
+         "appServer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "asUri"
+          ],
+          "properties": {
+           "asUri": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Application server",
+            "pattern": "^sips?:.+$"
+           },
+           "sessionContinue": {
+            "type": "boolean",
+            "title": "The call or registration goes on when the server fails"
+           }
+          }
+         }
+        }
+       },
+       "title": "Filter criteria"
+      }
+     }
+    }
    }
   }
  }

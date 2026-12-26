@@ -1168,9 +1168,18 @@ add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/
 target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0920: IMS events for an AF, N91 and N92. No ports.
+add_executable(nef_ims_events_tests test_nef_ims_events.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/ims_events.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/stores.cpp)
+target_include_directories(nef_ims_events_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
+target_link_libraries(nef_ims_events_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nef_ims_events_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0796: the HSS (TS 29.563 Nhss_*). hss_store_tests compiles the HSS's store and vector code
 # directly (no processes); hss_integration_tests runs nrf + hss.
-add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp
+add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp test_hss_ims_events.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/ims_events.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/ims_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/hss_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/av.cpp)
@@ -1192,7 +1201,8 @@ gtest_discover_tests(hss_integration_tests PROPERTIES TIMEOUT 120)
 # ADR-0824, ADR-0832, ADR-0835: the S-CSCF (TS 24.229 5.4.1 to 5.4.5). scscf_registrar_tests drives the
 # registrar and the reg event package with a scripted HSS (no processes); scscf_integration_tests runs nrf + hss + scscf.
 add_executable(scscf_registrar_tests
-    test_scscf_registrar.cpp test_scscf_reg_event.cpp test_scscf_calls.cpp)
+    test_scscf_registrar.cpp test_scscf_reg_event.cpp test_scscf_calls.cpp
+    test_scscf_as_registrations.cpp)
 target_link_libraries(scscf_registrar_tests PRIVATE scscf_core GTest::gtest GTest::gtest_main)
 target_compile_definitions(scscf_registrar_tests PRIVATE SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
@@ -1201,6 +1211,11 @@ gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
 add_executable(imsgwf_tests test_imsgwf.cpp)
 target_link_libraries(imsgwf_tests PRIVATE imsgwf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(imsgwf_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0920: the IMS AS: data channels, event subscriptions and calls (no processes).
+add_executable(imsas_tests test_imsas.cpp)
+target_link_libraries(imsas_tests PRIVATE imsas_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(imsas_tests PROPERTIES TIMEOUT 60)
 
 add_executable(scscf_integration_tests test_scscf.cpp)
 target_link_libraries(scscf_integration_tests PRIVATE ims_sip sbi_core aka_crypto
@@ -1243,7 +1258,7 @@ gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
 
 add_executable(pcscf_integration_tests test_pcscf.cpp)
 target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core sbi_core GTest::gtest GTest::gtest_main)
-add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef)
 target_compile_definitions(pcscf_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     HSS_PATH="$<TARGET_FILE:hss>"
@@ -1252,6 +1267,8 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     PCSCF_PATH="$<TARGET_FILE:pcscf>"
     BSF_PATH="$<TARGET_FILE:bsf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
+    IMSAS_PATH="$<TARGET_FILE:imsas>"
+    NEF_PATH="$<TARGET_FILE:nef>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
 gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)

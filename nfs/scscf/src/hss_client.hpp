@@ -65,6 +65,7 @@ enum class Assignment {
     kReRegistration,
     kUserDeregistration,
     kTimeoutDeregistration,
+    kAdministrativeDeregistration,
     // TS 29.228 6.1.2.1: the HSS stops waiting for this authentication; a registration stays.
     kAuthenticationFailure,
     kAuthenticationTimeout
