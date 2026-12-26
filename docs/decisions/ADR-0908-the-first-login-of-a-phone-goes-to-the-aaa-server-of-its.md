@@ -44,7 +44,7 @@ answer the AMF then got no answer, and each waited for the other. The SBI server
 - `eap-aka-prime-in-containers.sh`: a UERANSIM phone registers with EAP-AKA', after one resynchronisation, and has traffic. Its keys are made
   by code that is not ours.
 - `UpfIdleDatapath.NoPacketForTheAnchorLeavesHereWhenTheSessionEnds`: fails without the correction, passes with it.
-- `AmfSlowSmf.AnAmfThatStopsStillAnswersTheSmfItWaitsFor`: @@
+- `AmfSlowSmf.AnAmfThatStopsStillAnswersTheSmfItWaitsFor`: fails without the correction, passes with it.
 
 **Not done (disclosed).**
 
