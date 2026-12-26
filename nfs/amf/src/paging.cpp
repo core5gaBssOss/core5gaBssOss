@@ -8,6 +8,7 @@
 #include <TAIListForPaging.h>
 #include <TAIListForPagingItem.h>
 #include <UEPagingIdentity.h>
+#include <UERadioCapabilityForPaging.h>
 #include <UserLocationInformation.h>
 #include <UserLocationInformationNR.h>
 #include <cstdlib>
@@ -26,6 +27,7 @@ namespace {
 constexpr long kProcedurePaging = 24;
 constexpr long kIdTaiListForPaging = 103;
 constexpr long kIdUePagingIdentity = 115;
+constexpr long kIdUeRadioCapabilityForPaging = 118;
 constexpr long kIdUserLocationInformation = 121;
 
 void set_octets(OCTET_STRING_t& out, const std::uint8_t* data, std::size_t len) {
@@ -80,7 +82,9 @@ std::optional<Tai> tai_from(const TAI_t* tp) {
 
 } // namespace
 
-std::vector<std::uint8_t> encode_paging(const FiveGSTmsi& ue, const std::vector<Tai>& tais) {
+std::vector<std::uint8_t> encode_paging(const FiveGSTmsi& ue,
+                                        const std::vector<Tai>& tais,
+                                        const std::vector<std::uint8_t>& radio_capability) {
     if (tais.empty()) {
         return {};
     }
@@ -115,6 +119,18 @@ std::vector<std::uint8_t> encode_paging(const FiveGSTmsi& ue, const std::vector<
         msg.protocolIEs,
         ::ngap::make_ie(kIdTaiListForPaging, Criticality_ignore, &asn_DEF_TAIListForPaging, &list));
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_TAIListForPaging, &list);
+
+    if (auto* capability =
+            radio_capability.empty()
+                ? nullptr
+                : ::ngap::decode_value(&asn_DEF_UERadioCapabilityForPaging, radio_capability)) {
+        ::ngap::add_ie(msg.protocolIEs,
+                       ::ngap::make_ie(kIdUeRadioCapabilityForPaging,
+                                       Criticality_ignore,
+                                       &asn_DEF_UERadioCapabilityForPaging,
+                                       capability));
+        ASN_STRUCT_FREE(asn_DEF_UERadioCapabilityForPaging, capability);
+    }
 
     NGAP_PDU_t pdu{};
     pdu.present = NGAP_PDU_PR_initiatingMessage;

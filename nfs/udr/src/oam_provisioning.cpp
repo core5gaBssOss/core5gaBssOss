@@ -43,11 +43,11 @@ bool peer_allowed(const sbi_core::http2::Request& req, const std::vector<std::st
 
 namespace {
 
-// Supi pattern (TS29571_CommonData.yaml) also admits nai-/gci-/gli- forms; this API accepts the
-// IMSI form only, the one bss/provisioning allocates today (disclosed in ADR-0382).
-bool imsi_supi(const std::string& ue_id) {
-    static const std::regex kImsiSupi("^imsi-[0-9]{5,15}$");
-    return std::regex_match(ue_id, kImsiSupi);
+// Supi pattern (TS29571_CommonData.yaml) also admits gci-/gli- forms; this API accepts an IMSI, the
+// form bss/provisioning allocates, and a NAI with the characters the UDM accepts (ADR-0908).
+bool usable_supi(const std::string& ue_id) {
+    static const std::regex kSupi("^(imsi-[0-9]{5,15}|nai-[A-Za-z0-9._+=!~-]+@[A-Za-z0-9.-]+)$");
+    return ue_id.size() <= 253 && std::regex_match(ue_id, kSupi);
 }
 
 } // namespace
@@ -58,8 +58,8 @@ parse_authentication_subscription(const std::string& ue_id, const json& auth) {
     static const std::regex kAmf("^[A-Fa-f0-9]{4}$");
     static const std::regex kSqn("^[A-Fa-f0-9]{12}$");
 
-    if (!imsi_supi(ue_id)) {
-        return bad("ueId must be an IMSI-form SUPI (imsi-<5..15 digits>)");
+    if (!usable_supi(ue_id)) {
+        return bad("ueId must be a SUPI: imsi-<5..15 digits> or nai-<user>@<realm>");
     }
     if (!auth.is_object()) {
         return bad("authenticationSubscription must be an object");
@@ -99,8 +99,8 @@ tl::expected<SubscriberDocuments, std::string> parse_subscriber_documents(const 
                                                                           const json& body) {
     static const std::regex kPlmn("^[0-9]{5,6}$");
 
-    if (!imsi_supi(ue_id)) {
-        return bad("ueId must be an IMSI-form SUPI (imsi-<5..15 digits>)");
+    if (!usable_supi(ue_id)) {
+        return bad("ueId must be a SUPI: imsi-<5..15 digits> or nai-<user>@<realm>");
     }
     if (!body.is_object()) {
         return bad("body must be a JSON object");

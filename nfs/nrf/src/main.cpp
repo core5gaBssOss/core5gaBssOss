@@ -935,10 +935,14 @@ int main() {
             }
             // ADR-0869: what the NF must serve.
             nrf::ServedQuery served;
+            std::string wanted_instance; // ADR-0907: target-nf-instance-id
             if (qpos != std::string::npos) {
                 const auto qs = parse_form_urlencoded(req.path.substr(qpos + 1));
                 if (const auto it = qs.find("dnn"); it != qs.end()) {
                     served.dnn = it->second;
+                }
+                if (const auto it = qs.find("target-nf-instance-id"); it != qs.end()) {
+                    wanted_instance = it->second;
                 }
                 for (const auto& [name, dst, array] :
                      {std::tuple<const char*, json*, bool>{"snssais", &served.snssais, true},
@@ -960,6 +964,10 @@ int main() {
             }
             json instances = json::array();
             for (const auto& profile : nf_registry->search_by_type(target_type)) {
+                if (!wanted_instance.empty() &&
+                    profile.value("nfInstanceId", "") != wanted_instance) {
+                    continue;
+                }
                 if (aiot_area_ids.has_value() &&
                     !nrf::profile_serves_aiot_areas(profile, *aiot_area_ids)) {
                     continue;

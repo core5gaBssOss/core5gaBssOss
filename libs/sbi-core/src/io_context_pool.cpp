@@ -122,7 +122,10 @@ void run_multi_threaded(boost::asio::io_context& ioc) {
     // moment of the signal is dropped rather than completed. A strictly smaller loss than dropping
     // every buffered CDR; a graceful drain is the better answer whenever someone needs it.
     stop_on_shutdown_signal(ioc);
+    run_multi_threaded_until_stopped(ioc);
+}
 
+void run_multi_threaded_until_stopped(boost::asio::io_context& ioc) {
     const unsigned int worker_count = worker_thread_count();
 
     std::vector<std::thread> workers;

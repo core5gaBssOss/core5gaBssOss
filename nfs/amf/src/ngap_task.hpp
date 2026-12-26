@@ -155,7 +155,17 @@ public:
     bool send_deregistration_request(const std::string& supi,
                                      std::uint32_t amf_ue_id,
                                      Access access,
-                                     bool re_registration_required);
+                                     bool re_registration_required,
+                                     const Nssai& not_authorized = {}); // ADR-0907
+    // ADR-0907: protects a plain NAS message and sends it, in a DOWNLINK NAS TRANSPORT (with the
+    // Allowed NSSAI when there is one) or in what `in_ngap` makes of it. False when the UE is not
+    // on that connection.
+    using InNgap = std::function<std::vector<std::uint8_t>(std::vector<std::uint8_t> nas)>;
+    bool send_nas(const std::string& supi,
+                  std::uint32_t amf_ue_id,
+                  const std::vector<std::uint8_t>& message,
+                  const Nssai& allowed_nssai = {},
+                  const InNgap& in_ngap = {});
     // Releases that connection of a deregistered UE and forgets it.
     bool release_deregistered(const std::string& supi, std::uint32_t amf_ue_id);
 
@@ -234,6 +244,9 @@ enum class DeregistrationNoticeAnswer { Accepted, UnknownRegistration, NotRunnin
 DeregistrationNoticeAnswer deregister_on_notice(const std::string& supi,
                                                 const std::string& registration_id,
                                                 const std::string& reason);
+// ADR-0907: the owner of a slice wants the UE authenticated again for it, or takes the slice from
+// it. The work goes on after this has returned. False: no such UE is registered here.
+bool slice_notice(const std::string& supi, const SNssaiBytes& slice, bool revoked);
 // ADR-0903: another AMF has the UE now, with all its PDU sessions but those still in its entry of
 // the UeContextStore, which are released.
 void registration_moved(const std::string& supi, const std::string& registration_id);

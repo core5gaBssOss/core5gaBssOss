@@ -225,4 +225,10 @@ build_service_request(const NasKeys& keys,
                       std::uint8_t service_type,
                       const std::optional<std::vector<std::uint8_t>>& container_ies = {});
 
+// ADR-0907: any plain 5GMM message of a registered UE, integrity protected and ciphered (security
+// header type 2).
+std::vector<std::uint8_t> protect_uplink(const NasKeys& keys,
+                                         std::uint32_t uplink_count,
+                                         const std::vector<std::uint8_t>& message);
+
 } // namespace nf_test

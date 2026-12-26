@@ -31,6 +31,8 @@ extern "C" {
 #include <SecurityKey.h>
 #include <SuccessfulOutcome.h>
 #include <UEAggregateMaximumBitRate.h>
+#include <UERadioCapability.h>
+#include <UERadioCapabilityID.h>
 #include <UESecurityCapabilities.h>
 #include <UnsuccessfulOutcome.h>
 }
@@ -60,6 +62,8 @@ constexpr long kIdSetupListCxtRes = 72;
 constexpr long kIdFailedToSetupListCxtRes = 55;
 constexpr long kIdFailedToSetupListCxtFail = 132;
 constexpr long kIdUeAggregateMaximumBitRate = 110;
+constexpr long kIdUeRadioCapability = 117; // ADR-0909
+constexpr long kIdUeRadioCapabilityId = 264;
 
 void set_octets(OCTET_STRING_t& out, const std::uint8_t* data, std::size_t len) {
     out.buf = static_cast<std::uint8_t*>(std::malloc(len == 0 ? 1 : len));
@@ -236,12 +240,32 @@ std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialCont
                    ::ngap::make_ie(kIdSecurityKey, Criticality_reject, &asn_DEF_SecurityKey, &key));
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_SecurityKey, &key);
 
+    if (!in.radio_capability.empty()) {
+        UERadioCapability_t capability{};
+        set_octets(capability, in.radio_capability.data(), in.radio_capability.size());
+        ::ngap::add_ie(
+            req.protocolIEs,
+            ::ngap::make_ie(
+                kIdUeRadioCapability, Criticality_ignore, &asn_DEF_UERadioCapability, &capability));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UERadioCapability, &capability);
+    }
+
     if (!in.nas_pdu.empty()) {
         NAS_PDU_t nas{};
         set_octets(nas, in.nas_pdu.data(), in.nas_pdu.size());
         ::ngap::add_ie(req.protocolIEs,
                        ::ngap::make_ie(kIdNasPdu, Criticality_ignore, &asn_DEF_NAS_PDU, &nas));
         ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NAS_PDU, &nas);
+    }
+
+    if (!in.radio_capability_id.empty()) {
+        UERadioCapabilityID_t id{};
+        set_octets(id, in.radio_capability_id.data(), in.radio_capability_id.size());
+        ::ngap::add_ie(
+            req.protocolIEs,
+            ::ngap::make_ie(
+                kIdUeRadioCapabilityId, Criticality_reject, &asn_DEF_UERadioCapabilityID, &id));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UERadioCapabilityID, &id);
     }
 
     NGAP_PDU_t pdu{};

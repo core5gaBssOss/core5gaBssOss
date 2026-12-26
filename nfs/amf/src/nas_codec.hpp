@@ -36,7 +36,9 @@ struct RegistrationRequestInfo {
     // "imsi-<mcc><mnc><msin>", reconstructed directly from a null-protection-scheme SUCI's
     // plaintext scheme output -- see decode_registration_request's own comment for why this is a
     // faithful reconstruction, not a fabrication, and why it's the correct string to pass to
-    // AUSF's supiOrSuci today.
+    // AUSF's supiOrSuci today. For a SUPI in NAI format (ADR-0908) the SUCI of TS 29.571
+    // SupiOrSuci, "suci-1-<realm>-<routing indicator>-0-0-<username>": its username may be
+    // anonymous, and the UDM decides who it is.
     std::string supi;
     // Raw TLV *value* bytes (NOT including the 0x2E IEI byte) of the UE Security Capability IE
     // (TS 24.501 §9.11.3.54), captured verbatim so Stage 4's SecurityModeCommand can replay it
@@ -54,10 +56,16 @@ struct RegistrationRequestInfo {
     // ADR-0486: 5GS update type IE (IEI 0x53, TS 24.501 §9.11.3.9A) octet 3 bit 1, "SMS over NAS
     // supported" -- false when the IE is absent (§5.5.1.2.4 treats absent as not requested).
     bool sms_requested = false;
+    bool slice_authentication = false; // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
+    bool racs = false;                 // ADR-0909: 5GMM capability, "RACS"
+    // ADR-0909: 5GS update type, "UE radio capability update needed", and the UE Radio Capability
+    // ID (9.11.3.68) as digits; empty without a usable one.
+    bool radio_update_needed = false;
+    std::string radio_capability_id;
 };
 
 // Returns std::nullopt (the caller logs why) if the NAS-PDU isn't a plain, unprotected
-// RegistrationRequest carrying a null-protection-scheme SUCI encoding an IMSI-format SUPI --
+// RegistrationRequest carrying a null-protection-scheme SUCI of an IMSI or a NAI --
 // every other case (ciphered NAS, GUTI-based registration, a real protection scheme) is
 // explicitly out of scope for this stage, not silently misparsed.
 std::optional<RegistrationRequestInfo>
@@ -104,6 +112,12 @@ struct GutiRegistrationRequestInfo {
     std::vector<std::uint8_t> ue_security_capability;
     std::optional<Nssai> requested_nssai; // TS 24.501 9.11.3.37, IEI 0x2F
     bool sms_requested = false;           // ADR-0890: 5GS update type (9.11.3.9A), IEI 0x53
+    bool slice_authentication = false;    // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
+    bool racs = false;                    // ADR-0909: 5GMM capability, "RACS"
+    // ADR-0909: 5GS update type, "UE radio capability update needed", and the UE Radio Capability
+    // ID (9.11.3.68) as digits; empty without a usable one.
+    bool radio_update_needed = false;
+    std::string radio_capability_id;
     bool nas_message_container_present = false;
 };
 
@@ -141,6 +155,13 @@ struct RegistrationAcceptExtras {
     Nssai allowed_nssai;
     Nssai rejected_nssai;
     Nssai configured_nssai;
+    // ADR-0907: slices that wait for their own authentication, and those that failed it.
+    Nssai pending_nssai;
+    Nssai not_authorized_nssai;
+    // ADR-0909: UE Radio Capability ID (0x67) for the UE to keep, or that it shall delete those of
+    // this network (0xE-).
+    std::string radio_capability_id;
+    bool delete_radio_capability_ids = false;
 };
 
 // ngksi: 0-6, a fresh key set identifier this AMF is allocating for this authentication run (no
@@ -149,10 +170,15 @@ struct RegistrationAcceptExtras {
 std::vector<std::uint8_t> encode_authentication_request(const std::array<std::uint8_t, 16>& rand,
                                                         const std::array<std::uint8_t, 16>& autn,
                                                         int ngksi);
+// ADR-0908: with an EAP request in place of RAND and AUTN (TS 24.501 V19.8.0 5.4.1.2.4.2).
+std::vector<std::uint8_t> encode_authentication_request(const std::vector<std::uint8_t>& eap,
+                                                        int ngksi);
+// 8.2.5; `eap`: the EAP failure, left out when empty.
+std::vector<std::uint8_t> encode_authentication_reject(const std::vector<std::uint8_t>& eap);
 
 // Result of decoding a NAS-PDU carried in UplinkNASTransport in response to a Stage 2
-// AuthenticationRequest -- TS 24.501 defines exactly two real outcomes here (ignoring EAP, out of
-// scope), AuthenticationResponse (success, carries RES*) or AuthenticationFailure (carries a
+// AuthenticationRequest -- TS 24.501 defines exactly two real outcomes here,
+// AuthenticationResponse (success, carries RES*) or AuthenticationFailure (carries a
 // cause and, for a SQN synchronization failure specifically, AUTS). Both are decoded here --
 // not just the success path -- because a real UE talking to this project's currently-seeded test
 // subscriber (see docs/DECISIONS.md ADR-0032) *always* hits the failure path on first contact
@@ -163,6 +189,8 @@ struct AuthenticationOutcome {
     bool success = false;
     // Valid iff success. TS 24.501 §9.11.3.17 AuthenticationResponseParameter -- RES*, 16 octets.
     std::array<std::uint8_t, 16> res_star{};
+    // Or the UE's EAP response (ADR-0908); empty in 5G AKA.
+    std::vector<std::uint8_t> eap;
     // Valid iff !success. TS 24.501 §9.11.3.28 5GMM cause -- e.g. 0x14 MAC_FAILURE,
     // 0x15 SYNCH_FAILURE (numeric values confirmed against
     // simulators/ransim/vendor/UERANSIM/src/lib/nas/enums.hpp's EMmCause, not guessed).
@@ -183,9 +211,8 @@ struct AuthenticationOutcome {
 };
 
 // Returns std::nullopt (the caller logs why) for anything other than a plain, unprotected
-// AuthenticationResponse carrying authenticationResponseParameter (RES*) or a plain
-// AuthenticationFailure -- e.g. an EAP-only AuthenticationResponse is out of scope (this project
-// only implements the 5G-AKA path, not EAP-AKA' end-to-end over NAS).
+// AuthenticationResponse carrying authenticationResponseParameter (RES*) or an EAP message, or a
+// plain AuthenticationFailure.
 std::optional<AuthenticationOutcome>
 decode_authentication_outcome(const std::vector<std::uint8_t>& nas_pdu);
 
@@ -199,7 +226,7 @@ decode_authentication_outcome(const std::vector<std::uint8_t>& nas_pdu);
 // selectedNasSecurityAlgorithms (fixed to 128-NEA2/128-NIA2, this project's only implemented pair),
 // a fresh ngKSI=0, and ue_security_capability replayed verbatim (see RegistrationRequestInfo's own
 // comment). Optional IEs (EPS algorithms, additional5GSecurityInformation,
-// eapMessage, abba, replayedS1UeNetworkCapability) are out of scope -- disclosed simplification,
+// replayedS1UeNetworkCapability) are out of scope -- disclosed simplification,
 // not silently dropped support for a case this build actually hits.
 //
 // downlink_count: this association's NAS downlink COUNT for this message. This project's
@@ -211,7 +238,9 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
                              const aka_crypto::NasEncKey& knas_enc,
                              const std::vector<std::uint8_t>& ue_security_capability,
                              std::uint32_t downlink_count,
-                             bool request_imeisv = false); // ADR-0894, 8.2.25.2
+                             bool request_imeisv = false, // ADR-0894, 8.2.25.2
+                             // ADR-0908: the EAP success; the ABBA goes with it (8.2.25.7, .8).
+                             const std::vector<std::uint8_t>& eap_success = {});
 
 struct SecurityModeCompleteOutcome {
     // False means the MAC genuinely didn't verify (wrong keys, a tampered/replayed message, or a
@@ -231,6 +260,12 @@ struct SecurityModeCompleteOutcome {
     // ADR-0894: the IMEISV IE as a Pei of TS 29.571, "imeisv-" and 16 digits. Absent when the UE
     // sent none, or one that is no IMEISV.
     std::optional<std::string> pei;
+    bool slice_authentication = false; // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
+    bool racs = false;                 // ADR-0909: 5GMM capability, "RACS"
+    // ADR-0909: 5GS update type, "UE radio capability update needed", and the UE Radio Capability
+    // ID (9.11.3.68) as digits; empty without a usable one.
+    bool radio_update_needed = false;
+    std::string radio_capability_id;
 };
 
 // Verifies MAC (128-NIA2) and deciphers (128-NEA2) a NAS-PDU carried in UplinkNASTransport,
@@ -570,7 +605,8 @@ std::vector<std::uint8_t> encode_deregistration_request(const aka_crypto::NasInt
                                                         const aka_crypto::NasEncKey& knas_enc,
                                                         std::uint32_t downlink_count,
                                                         Access access,
-                                                        bool re_registration_required);
+                                                        bool re_registration_required,
+                                                        const Nssai& not_authorized = {});
 
 // DEREGISTRATION ACCEPT (UE terminated), 8.2.15. The uplink NAS COUNT it came with, or nothing when
 // the message is not one or does not verify.
@@ -578,5 +614,38 @@ std::optional<std::uint32_t> decode_deregistration_accept(const aka_crypto::NasI
                                                           const aka_crypto::NasEncKey& knas_enc,
                                                           std::uint32_t uplink_count,
                                                           const std::vector<std::uint8_t>& nas_pdu);
+
+// ADR-0907. A plain message, protected for sending with the next downlink COUNT.
+std::vector<std::uint8_t> protect_downlink(const aka_crypto::NasIntKey& knas_int,
+                                           const aka_crypto::NasEncKey& knas_enc,
+                                           std::uint32_t downlink_count,
+                                           const std::vector<std::uint8_t>& message);
+
+// Plain NETWORK SLICE-SPECIFIC AUTHENTICATION COMMAND or, with `result`, RESULT (TS 24.501 8.2.31,
+// 8.2.33).
+std::vector<std::uint8_t> slice_authentication_message(bool result,
+                                                       const amf::ngap::SNssaiBytes& slice,
+                                                       const std::vector<std::uint8_t>& eap);
+
+// Plain CONFIGURATION UPDATE COMMAND (8.2.19) with new slices; the UE has to acknowledge it.
+std::vector<std::uint8_t> configuration_update_command(const Nssai& allowed,
+                                                       const Nssai& not_authorized,
+                                                       const Nssai& not_available);
+// The same with a UE Radio Capability ID (ADR-0909).
+std::vector<std::uint8_t> configuration_update_command(const std::string& radio_capability_id);
+
+// NETWORK SLICE-SPECIFIC AUTHENTICATION COMPLETE (8.2.32) or CONFIGURATION UPDATE COMPLETE
+// (8.2.20). nullopt: another message.
+struct SliceUplink {
+    enum class What { Malformed, Authentication, ConfigurationUpdated };
+    What what = What::Malformed;
+    std::uint32_t uplink_count = 0;
+    amf::ngap::SNssaiBytes slice;
+    std::vector<std::uint8_t> eap;
+};
+std::optional<SliceUplink> decode_slice_uplink(const aka_crypto::NasIntKey& knas_int,
+                                               const aka_crypto::NasEncKey& knas_enc,
+                                               std::uint32_t uplink_count,
+                                               const std::vector<std::uint8_t>& nas_pdu);
 
 } // namespace amf::nas

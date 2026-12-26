@@ -13,6 +13,7 @@
   "udm_base_url": "https://udm:7780",
   "aanf_base_url": "https://aanf:7824",
   "nsacf_base_url": "https://nsacf:7797",
+  "ucmf_base_url": "",
   "af_services": {},
   "amf_base_urls": [
     "https://amf:7778"

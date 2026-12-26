@@ -97,6 +97,11 @@ for nf in "${NF_NAMES[@]}"; do
         (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")
         echo "  generated ${nf_dir}/radius-secret"
     fi
+    if [ "${nf}" = "nssaaf" ] && [ ! -s "${nf_dir}/radius-secret" ]; then
+        # ADR-0907: what the NSSAAF and the AAA server of a slice share.
+        (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")
+        echo "  generated ${nf_dir}/radius-secret"
+    fi
 
     if [ -f "${nf_dir}/key.pem" ] && lacks_extra_sans "${nf}"; then
         echo "== ${nf}: cert lacks a name in extra_sans, regenerating =="
@@ -233,7 +238,7 @@ fi
 # users are confined to their own keys; every other user is kept to logical database 0 (no
 # SELECT, MOVE, COPY, SWAPDB) while the AAnF's contexts are in database 1 and the CCF's resources
 # in database 2 (ADR-0794), so no other NF can read them.
-VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf)
+VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf)
 # users.acl is rewritten whole, so it lists every Valkey NF named in this run AND every one that
 # already has a password from an earlier run: `gen-lab-pki.sh aanf` must not drop the AMF's user.
 valkey_users=()
@@ -255,7 +260,7 @@ if [ ${#valkey_users[@]} -gt 0 ]; then
         if [ "${nf}" = "aanf" ] || [ "${nf}" = "capif" ]; then
             # Confined to its own keys (the CCF's in logical database 2, ADR-0794).
             rules="resetkeys ~${nf}:* resetchannels +@all -@admin -@dangerous"
-        elif [ "${nf}" = "smf" ] || [ "${nf}" = "nrf" ]; then
+        elif [ "${nf}" = "smf" ] || [ "${nf}" = "nrf" ] || [ "${nf}" = "ucmf" ]; then
             # ADR-0873: its own state, the keys "<state_name>:...".
             rules="resetkeys ~${nf}* resetchannels +@all -@admin -@dangerous -select -move -copy"
         else

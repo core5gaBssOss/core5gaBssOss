@@ -1055,15 +1055,16 @@ bool Datapath::remove_qer(std::uint32_t teid) {
 }
 
 std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
-    // The downlink entry goes first, so a T-PDU the downlink thread forwards after this point is
-    // not counted.
+    // First what makes a packet one of this session. Then each path finishes the packet it has
+    // (ADR-0883), and only then goes what says where a packet is sent: without its anchor, one
+    // under way would leave here and be in nobody's bill (ADR-0908).
     impl_->downlink_rules.remove(teid);
-    impl_->uplink_sessions.remove(teid);            // ADR-0647
-    impl_->n9_sessions.remove(teid);                // ADR-0878
-    impl_->n4u_sessions.remove(teid);               // ADR-0881
-    impl_->forwarding.remove(teid);                 // ADR-0882
-    impl_->session_ambr.remove(teid);               // ADR-0846
-    static_cast<void>(impl_->sdf.packets().wait()); // ADR-0883
+    impl_->uplink_sessions.remove(teid); // ADR-0647
+    static_cast<void>(impl_->sdf.packets().wait());
+    impl_->n9_sessions.remove(teid);  // ADR-0878
+    impl_->n4u_sessions.remove(teid); // ADR-0881
+    impl_->forwarding.remove(teid);   // ADR-0882
+    impl_->session_ambr.remove(teid); // ADR-0846
     // ADR-0803: the meter reports the session URR's final usage in the configured mode -- the
     // whole session's usage, or the usage since the last Usage Report (TS 29.244 5.2.2.3.1).
     const auto volumes = impl_->usage_meter.remove_final(teid);

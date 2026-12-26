@@ -1,6 +1,7 @@
 #include "slice_admission.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <fmt/format.h>
 
 #include "pdu_session_resource_setup.hpp"
@@ -24,16 +25,22 @@ void add(Nssai& nssai, const ngap::SNssaiBytes& slice, std::size_t limit) {
 
 SliceDecision decide_slices(const std::optional<Nssai>& requested,
                             const SubscribedNssai& subscribed,
-                            const Nssai& supported) {
+                            const Nssai& supported,
+                            bool can_authenticate) {
     SliceDecision out;
+    const auto needs_authentication = [&](const ngap::SNssaiBytes& slice) {
+        return contains(subscribed.needs_authentication, slice);
+    };
     for (const auto* part : {&subscribed.defaults, &subscribed.others}) {
         for (const auto& slice : *part) {
-            if (!contains(supported, slice)) {
+            if (!contains(supported, slice) || (needs_authentication(slice) && !can_authenticate)) {
                 continue;
             }
             add(out.configured, slice, kMaxConfiguredNssai);
             if (requested.has_value() && contains(*requested, slice)) {
-                add(out.allowed, slice, kMaxAllowedNssai);
+                add(needs_authentication(slice) ? out.pending : out.allowed,
+                    slice,
+                    kMaxAllowedNssai);
             }
         }
     }
@@ -46,8 +53,10 @@ SliceDecision decide_slices(const std::optional<Nssai>& requested,
     }
     if (out.allowed.empty()) {
         for (const auto& slice : subscribed.defaults) {
-            if (contains(supported, slice)) {
-                add(out.allowed, slice, kMaxAllowedNssai);
+            if (contains(out.configured, slice)) {
+                add(needs_authentication(slice) ? out.pending : out.allowed,
+                    slice,
+                    kMaxAllowedNssai);
             }
         }
     }
@@ -88,8 +97,8 @@ nlohmann::json to_json(const ngap::SNssaiBytes& slice) {
 }
 
 std::optional<ngap::SNssaiBytes> slice_from_json(const nlohmann::json& snssai) {
-    if (!snssai.is_object() || !snssai.contains("sst") || !snssai.at("sst").is_number_unsigned() ||
-        snssai.at("sst").get<std::uint64_t>() > 255) {
+    if (!snssai.is_object() || !snssai.contains("sst") || !snssai.at("sst").is_number_integer() ||
+        snssai.at("sst").get<std::int64_t>() < 0 || snssai.at("sst").get<std::int64_t>() > 255) {
         return std::nullopt;
     }
     ngap::SNssaiBytes out;
@@ -133,29 +142,93 @@ SliceSubscriptions::SliceSubscriptions(std::string udm_base,
     : udm_base_(std::move(udm_base)), client_(std::move(tls)),
       oauth_(client_, nrf_base + "/oauth2/token", amf_instance_id, "nudm-sdm", "UDM") {}
 
-tl::expected<SubscribedNssai, std::string> SliceSubscriptions::get(const std::string& supi) {
+tl::expected<std::optional<nlohmann::json>, std::string>
+SliceSubscriptions::ask(const std::string& url) {
     const auto token = oauth_.get_bearer_token();
     if (!token.has_value()) {
         return tl::make_unexpected("no UDM token: " + token.error());
     }
     sbi_core::http2::ClientRequest req;
     req.method = "GET";
-    req.url = peer_uris::udm_nssai(udm_base_, supi);
+    req.url = url;
     req.headers.emplace("authorization", "Bearer " + *token);
     const auto resp = client_.send(req);
     if (!resp.has_value()) {
         return tl::make_unexpected(resp.error());
     }
     if (resp->status == 404) {
-        return SubscribedNssai{};
+        return std::nullopt;
     }
-    const auto body = nlohmann::json::parse(resp->body, nullptr, /*allow_exceptions=*/false);
+    auto body = nlohmann::json::parse(resp->body, nullptr, /*allow_exceptions=*/false);
     if (resp->status != 200 || !body.is_object()) {
         return tl::make_unexpected("UDM answered " + std::to_string(resp->status));
     }
-    return SubscribedNssai{
-        .defaults = nssai_from_json(body.value("defaultSingleNssais", nlohmann::json::array())),
-        .others = nssai_from_json(body.value("singleNssais", nlohmann::json::array()))};
+    return body;
+}
+
+tl::expected<SubscribedNssai, std::string> SliceSubscriptions::get(const std::string& supi) {
+    const auto body = ask(peer_uris::udm_nssai(udm_base_, supi));
+    if (!body.has_value()) {
+        return tl::make_unexpected(body.error());
+    }
+    if (!body->has_value()) {
+        return SubscribedNssai{};
+    }
+    const auto& nssai = **body;
+    SubscribedNssai out{
+        .defaults = nssai_from_json(nssai.value("defaultSingleNssais", nlohmann::json::array())),
+        .others = nssai_from_json(nssai.value("singleNssais", nlohmann::json::array())),
+        .needs_authentication = {}};
+    // AdditionalSnssaiData by S-NSSAI, "sst" or "sst-sd" (TS 29.571 table 5.4.4.2).
+    for (const auto& [key, data] :
+         nssai.value("additionalSnssaiData", nlohmann::json::object()).items()) {
+        if (!data.is_object() || !data.value("requiredAuthnAuthz", false)) {
+            continue;
+        }
+        for (const auto* part : {&out.defaults, &out.others}) {
+            for (const auto& slice : *part) {
+                const auto as_json = to_json(slice);
+                auto name = std::to_string(slice.sst);
+                if (as_json.contains("sd")) {
+                    name += "-" + as_json.at("sd").get<std::string>();
+                }
+                if (std::ranges::equal(name, key, [](unsigned char a, unsigned char b) {
+                        return std::tolower(a) == std::tolower(b);
+                    })) {
+                    add(out.needs_authentication, slice, kMaxConfiguredNssai);
+                }
+            }
+        }
+    }
+    return out;
+}
+
+tl::expected<std::optional<std::string>, std::string>
+SliceSubscriptions::gpsi(const std::string& supi) {
+    const auto body = ask(peer_uris::udm_am_data(udm_base_, supi));
+    if (!body.has_value()) {
+        return tl::make_unexpected(body.error());
+    }
+    if (body->has_value()) {
+        for (const auto& gpsi : (**body).value("gpsis", nlohmann::json::array())) {
+            if (gpsi.is_string()) {
+                return gpsi.get<std::string>();
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+tl::expected<std::optional<std::string>, std::string>
+SliceSubscriptions::supi_of(const std::string& gpsi) {
+    const auto body = ask(peer_uris::udm_id_translation(udm_base_, gpsi));
+    if (!body.has_value()) {
+        return tl::make_unexpected(body.error());
+    }
+    if (!body->has_value() || !(**body).contains("supi") || !(**body).at("supi").is_string()) {
+        return std::nullopt;
+    }
+    return (**body).at("supi").get<std::string>();
 }
 
 } // namespace amf

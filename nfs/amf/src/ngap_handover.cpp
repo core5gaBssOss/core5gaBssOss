@@ -51,8 +51,7 @@ std::optional<KnownUe> find_ue(const HandoverServices& services, std::uint64_t a
 }
 
 Nssai allowed_slices(const HandoverServices& services, const UeSecurityContext& ue) {
-    return ue.allowed_nssai.empty() ? Nssai{services.peers.supported_slices.front()}
-                                    : ue.allowed_nssai;
+    return allowed_nssai_of(ue, services.peers.supported_slices);
 }
 
 // The SMF's answer to an UpdateSMContext (TS 29.502 5.2.2.3) of a handover.

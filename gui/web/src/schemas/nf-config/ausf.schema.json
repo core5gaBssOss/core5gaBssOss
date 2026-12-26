@@ -69,6 +69,12 @@
       "x-env-override": "AUSF_UDM_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "nssaaf_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "NSSAAF for phones with the login of another company (N83; empty: none)",
+      "x-parsed-by": "nfs/ausf/src/main.cpp"
+    },
     "redis_url": {
       "type": "string",
       "x-env-override": "AUSF_REDIS_URL",

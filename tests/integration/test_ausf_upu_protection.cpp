@@ -131,6 +131,7 @@ UeComputation ue_compute(const aka_crypto::Key128& rand, const std::array<uint8_
 void authenticate(sbi_core::http2::Client& client,
                   const std::string& token,
                   const std::string& supi) {
+    ASSERT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau")); // the AUSF asks it
     sbi_gen::AuthenticationInfo body{};
     body.supiOrSuci = supi;
     body.servingNetworkName = kServingNetworkName;

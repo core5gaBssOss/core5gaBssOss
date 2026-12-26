@@ -3503,7 +3503,7 @@ UETNLABindingReleaseRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 UERadioCapabilityInfoIndication ::= SEQUENCE {
-	protocolIEs			ProtocolIE-Container		{ {UERadioCapabilityInfoIndicationIEs} },
+	protocolIEs			ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per UERadioCapabilityInfoIndicationIEs below, ADR-0031/ADR-0909
 	...
 }
 
@@ -3689,7 +3689,7 @@ ConnectionEstablishmentIndicationIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 UERadioCapabilityIDMappingRequest ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {UERadioCapabilityIDMappingRequestIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per UERadioCapabilityIDMappingRequestIEs below, ADR-0031/ADR-0909
 	...
 }
 
@@ -3705,7 +3705,7 @@ UERadioCapabilityIDMappingRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 UERadioCapabilityIDMappingResponse ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {UERadioCapabilityIDMappingResponseIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per UERadioCapabilityIDMappingResponseIEs below, ADR-0031/ADR-0909
 	...
 }
 

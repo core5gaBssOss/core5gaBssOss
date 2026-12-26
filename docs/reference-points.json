@@ -1202,45 +1202,134 @@
    "between": "AMF ↔ UCMF",
    "protocol": "Nucmf_UERCM",
    "spec": "TS 29.673",
-   "state": "not built",
-   "note": "no UCMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the UCMF gives a phone's radio capabilities a short ID (RACS); the AMF gives it to the phone, and gets the capabilities back for it",
+   "evidence": [
+    {
+     "in": "nfs/ucmf/src/main.cpp",
+     "pattern": "/nucmf-uecm/v1/dic-entries"
+    },
+    {
+     "in": "nfs/amf/src/radio_capability.cpp",
+     "pattern": "/nucmf-uecm/v1/dic-entries"
+    }
+   ],
+   "settings": {
+    "amf": [
+     "ucmf_base_url",
+     "radio_capability_ids"
+    ],
+    "ucmf": [
+     "version_id",
+     "both_formats_required",
+     "manufacturer_operation_tacs",
+     "max_entries",
+     "max_subscriptions",
+     "subscription_max_lifetime_seconds"
+    ]
+   }
   },
   {
    "id": "N56",
    "between": "NEF ↔ UCMF",
    "protocol": "Nucmf_Provisioning",
    "spec": "TS 29.675",
-   "state": "not built",
-   "note": "no UCMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the NEF passes on the radio capabilities that a phone's maker gives for its own IDs",
+   "evidence": [
+    {
+     "in": "nfs/ucmf/src/main.cpp",
+     "pattern": "/nucmf-provisioning/v1/provisionings"
+    },
+    {
+     "in": "nfs/nef/src/racs.cpp",
+     "pattern": "/nucmf-provisioning/v1/provisionings"
+    }
+   ],
+   "settings": {
+    "nef": [
+     "ucmf_base_url"
+    ],
+    "ucmf": [
+     "max_entries"
+    ]
+   }
   },
   {
    "id": "N57",
    "between": "AF ↔ UCMF",
    "protocol": "Nucmf_Provisioning",
    "spec": "TS 29.675",
-   "state": "not built",
-   "note": "no UCMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "a phone's maker gives its radio capabilities to the UCMF itself; the AF is outside the core",
+   "evidence": [
+    {
+     "in": "nfs/ucmf/src/main.cpp",
+     "pattern": "/nucmf-provisioning/v1/provisionings"
+    }
+   ],
+   "settings": {
+    "ucmf": [
+     "self_base_url",
+     "max_entries"
+    ]
+   }
   },
   {
    "id": "N58",
    "between": "AMF ↔ NSSAAF",
    "protocol": "Nnssaaf_NSSAA",
    "spec": "TS 29.526",
-   "state": "not built",
-   "note": "no NSSAAF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "a phone is authenticated for a slice by the AAA server of the slice's owner (EAP over RADIUS); the owner can take the slice back",
+   "evidence": [
+    {
+     "in": "nfs/nssaaf/src/main.cpp",
+     "pattern": "/nnssaaf-nssaa/v1"
+    },
+    {
+     "in": "nfs/amf/src/slice_authentication.cpp",
+     "pattern": "/nnssaaf-nssaa/v1/slice-authentications"
+    }
+   ],
+   "settings": {
+    "amf": [
+     "nssaaf_base_url",
+     "slice_authentication"
+    ],
+    "nssaaf": [
+     "slices",
+     "radius_nas_identifier",
+     "radius_timeout_ms",
+     "radius_attempts",
+     "radius_disconnect_port",
+     "login_seconds",
+     "max_logins"
+    ]
+   }
   },
   {
    "id": "N59",
    "between": "NSSAAF ↔ UDM",
    "protocol": "Nudm_UECM",
    "spec": "TS 29.503",
-   "state": "not built",
-   "note": "no NSSAAF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the NSSAAF asks the UDM for the AMF of a phone by its public number, when an AAA server takes a slice back",
+   "evidence": [
+    {
+     "in": "nfs/udm/src/main.cpp",
+     "pattern": "/nudm-uecm/v1"
+    },
+    {
+     "in": "nfs/nssaaf/src/main.cpp",
+     "pattern": "/nudm-uecm/v1/"
+    }
+   ],
+   "settings": {
+    "nssaaf": [
+     "udm_base_url"
+    ]
+   }
   },
   {
    "id": "N60",
@@ -1501,9 +1590,34 @@
    "between": "AUSF ↔ NSSAAF",
    "protocol": "Nnssaaf_AIW · AAA interworking",
    "spec": "TS 29.526",
-   "state": "not built",
-   "note": "no NSSAAF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the first login of a phone goes to the AAA server of its own company (EAP over RADIUS), by the realm of its identity",
+   "evidence": [
+    {
+     "in": "nfs/nssaaf/src/main.cpp",
+     "pattern": "/nnssaaf-aiw/v1/authentications"
+    },
+    {
+     "in": "nfs/ausf/src/external_logins.cpp",
+     "pattern": "/nnssaaf-aiw/v1/authentications"
+    }
+   ],
+   "settings": {
+    "ausf": [
+     "nssaaf_base_url"
+    ],
+    "nssaaf": [
+     "realms",
+     "radius_nas_identifier",
+     "radius_timeout_ms",
+     "radius_attempts",
+     "login_seconds",
+     "max_logins"
+    ],
+    "udm": [
+     "aaa_realms"
+    ]
+   }
   },
   {
    "id": "N84",

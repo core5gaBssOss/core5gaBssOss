@@ -24,6 +24,21 @@
   ],
   "nsacf_base_url": "https://nsacf:7797",
   "smsf_base_url": "https://smsf:7793",
+  "nssaaf_base_url": "https://nssaaf:7834",
+  "slice_authentication": {
+    "enabled": false,
+    "t3575_ms": 15000,
+    "t3555_ms": 6000,
+    "timeout_ms": 20000,
+    "retry_seconds": 60
+  },
+  "ucmf_base_url": "https://ucmf:7835",
+  "radio_capability_ids": {
+    "enabled": false,
+    "id_to_gnb": false,
+    "timeout_ms": 2000,
+    "max_cached": 10000
+  },
   "eir_base_url": "https://eir:7792",
   "equipment_check": {
     "enabled": false,

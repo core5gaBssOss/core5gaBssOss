@@ -797,6 +797,9 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0904](decisions/ADR-0904-ims-calls-can-be-charged-over-nchf-n45.md) IMS calls can be charged over Nchf (N45)
 - [0905](decisions/ADR-0905-another-amf-of-the-set-finds-a-phone-at-the-udsf-when-its.md) Another AMF of the set finds a phone at the UDSF when its AMF is gone (N18)
 - [0906](decisions/ADR-0906-the-operator-s-own-application-signs-a-phone-in-with-its.md) The operator's own application signs a phone in with its AKMA key (N62)
+- [0907](decisions/ADR-0907-a-phone-is-authenticated-for-a-slice-by-the-slice-s-owner.md) A phone is authenticated for a slice by the slice's owner (N58, N59)
+- [0908](decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md) The first login of a phone goes to the AAA server of its company (N83), and EAP over the air
+- [0909](decisions/ADR-0909-a-phone-s-radio-capabilities-get-a-short-id.md) A phone's radio capabilities get a short ID
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

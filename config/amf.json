@@ -19,6 +19,21 @@
   "supported_slices": [{ "sst": 1, "sd": "000001" }],
   "nsacf_base_url": "https://127.0.0.1:7797",
   "smsf_base_url": "https://127.0.0.1:7793",
+  "nssaaf_base_url": "https://127.0.0.1:7834",
+  "slice_authentication": {
+    "enabled": false,
+    "t3575_ms": 15000,
+    "t3555_ms": 6000,
+    "timeout_ms": 20000,
+    "retry_seconds": 60
+  },
+  "ucmf_base_url": "https://127.0.0.1:7835",
+  "radio_capability_ids": {
+    "enabled": false,
+    "id_to_gnb": false,
+    "timeout_ms": 2000,
+    "max_cached": 10000
+  },
   "eir_base_url": "https://127.0.0.1:7792",
   "equipment_check": { "enabled": false, "unknown_equipment": "allow", "no_answer": "allow" },
   "udm_registration": {

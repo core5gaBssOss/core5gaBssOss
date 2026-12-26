@@ -2240,7 +2240,8 @@ TEST(AmfSliceAdmission, AllowedRejectedAndConfiguredSlices) {
     const amf::ngap::SNssaiBytes one_plain{1, std::nullopt};
     const amf::ngap::SNssaiBytes two{2, std::nullopt};
     const amf::ngap::SNssaiBytes three{3, std::nullopt};
-    const amf::SubscribedNssai customer{.defaults = {two}, .others = {one, three}};
+    const amf::SubscribedNssai customer{
+        .defaults = {two}, .others = {one, three}, .needs_authentication = {}};
 
     auto d = amf::decide_slices(Slices{one, two}, customer, {one, two});
     EXPECT_EQ(d.allowed, (Slices{two, one})) << "the default slice comes first";
@@ -2255,8 +2256,21 @@ TEST(AmfSliceAdmission, AllowedRejectedAndConfiguredSlices) {
     EXPECT_EQ(d.allowed, Slices{one});
     EXPECT_EQ(d.rejected, (Slices{three, one_plain})) << "not served here; another SD";
 
-    d = amf::decide_slices(Slices{one}, {.defaults = {three}, .others = {}}, {one, two});
+    d = amf::decide_slices(
+        Slices{one}, {.defaults = {three}, .others = {}, .needs_authentication = {}}, {one, two});
     EXPECT_TRUE(d.allowed.empty());
+    EXPECT_EQ(d.rejected, Slices{one});
+
+    // ADR-0907: a slice with an authentication of its own.
+    const amf::SubscribedNssai checked{
+        .defaults = {two}, .others = {one}, .needs_authentication = {one}};
+    d = amf::decide_slices(Slices{one, two}, checked, {one, two}, /*can_authenticate=*/true);
+    EXPECT_EQ(d.allowed, Slices{two});
+    EXPECT_EQ(d.pending, Slices{one});
+    EXPECT_TRUE(d.rejected.empty());
+    d = amf::decide_slices(Slices{one, two}, checked, {one, two}, /*can_authenticate=*/false);
+    EXPECT_EQ(d.allowed, Slices{two});
+    EXPECT_TRUE(d.pending.empty());
     EXPECT_EQ(d.rejected, Slices{one});
 
     EXPECT_EQ(amf::session_slice(std::nullopt, {two, one}), two);
@@ -2267,6 +2281,9 @@ TEST(AmfSliceAdmission, AllowedRejectedAndConfiguredSlices) {
     EXPECT_EQ(amf::nssai_from_json(nlohmann::json::parse(amf::to_string({one, two}))),
               (Slices{one, two}));
     EXPECT_FALSE(amf::slice_from_json({{"sst", 256}}).has_value());
+    EXPECT_FALSE(amf::slice_from_json({{"sst", -1}}).has_value());
+    // The generated types hold the SST as a signed number (ADR-0907).
+    EXPECT_TRUE(amf::slice_from_json({{"sst", std::int64_t{1}}}).has_value());
     EXPECT_FALSE(amf::slice_from_json({{"sst", 1}, {"sd", "xyz"}}).has_value());
 }
 

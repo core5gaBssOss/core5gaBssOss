@@ -22,7 +22,7 @@ namespace aka_crypto::eap {
 constexpr uint8_t kTypeAkaPrime = 50; // IANA EAP Method Type registry
 
 enum class Code : uint8_t { kRequest = 1, kResponse = 2, kSuccess = 3, kFailure = 4 };
-enum class Subtype : uint8_t { kChallenge = 1, kClientError = 14 };
+enum class Subtype : uint8_t { kChallenge = 1, kSynchronizationFailure = 4, kClientError = 14 };
 
 struct DerivedKeys {
     std::array<uint8_t, 16> k_encr;
@@ -38,10 +38,8 @@ std::vector<uint8_t>
 prf_prime(const std::vector<uint8_t>& key, const std::vector<uint8_t>& seed, size_t output_len);
 
 // MK = PRF'(IK' || CK', "EAP-AKA'" || Identity); split into K_encr/K_aut/K_re/MSK/EMSK per
-// RFC 5448 Section 3.3. `identity` is the raw SUPI string -- a disclosed simplification versus
-// the full 3GPP NAI/pseudonym-identity format (TS 23.003), which is a stage-3 NAS/USIM concern
-// with no SBI YAML backing it; both AUSF and the UE-role test client use this same convention so
-// the handshake is internally consistent, but it is not the wire-exact NAI a real UE would send.
+// RFC 5448 Section 3.3. `identity` is the SUPI as the SBI writes it. TS 33.501 V19.7.0 F.3: the
+// Identity is the IMSI or the NAI itself, so the prefix "imsi-" or "nai-" is left out (ADR-0908).
 DerivedKeys derive_keys(const std::array<uint8_t, 16>& ck_prime,
                         const std::array<uint8_t, 16>& ik_prime,
                         const std::string& identity);
@@ -82,6 +80,10 @@ struct ChallengeResponseFields {
     std::array<uint8_t, 16> mac;
 };
 std::optional<ChallengeResponseFields> parse_challenge_response(const std::vector<uint8_t>& packet);
+
+// AUTS of a Response/AKA'-Synchronization-Failure (RFC 4187 9.6 and 10.9).
+std::optional<std::array<uint8_t, 14>>
+parse_synchronization_failure(const std::vector<uint8_t>& packet);
 
 // Recomputes AT_MAC over `packet` with its AT_MAC value zeroed and compares against the value
 // actually present in `packet`.

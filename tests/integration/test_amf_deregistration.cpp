@@ -1412,6 +1412,38 @@ TEST(AmfSlowSmf, OneSessionWithoutAnAnswerHoldsUpNothingElse) {
     EXPECT_TRUE(lab.smf.saw("modify ref-5")) << "the gNB's answer for the first session is lost";
 }
 
+// ADR-0908: an SMF may need the AMF (N1N2MessageTransfer) before it can answer it.
+TEST(AmfSlowSmf, AnAmfThatStopsStillAnswersTheSmfItWaitsFor) {
+    LabWithSlowSmf lab({5});
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, /*ran_ue_id=*/1, ue));
+    for (const auto& nas :
+         {nf_test::build_registration_complete(ue.keys, /*uplink_count=*/1),
+          nf_test::build_pdu_session_establishment_request(ue.keys, 2, 5, 1, kDnn, kSst, kSd)}) {
+        gnb.send_raw(gnb.build_uplink_nas_transport(ue.amf_ue_id, 1, nas));
+    }
+    ASSERT_TRUE(lab.smf.saw("create 5"));
+
+    ASSERT_EQ(::kill(lab.amf->pid(), SIGTERM), 0);
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    auto client = make_client();
+    client.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(2));
+    sbi_core::http2::ClientRequest req;
+    req.method = "GET";
+    req.url = "https://127.0.0.1:7778/namf-comm/v1/ue-contexts/x";
+    const auto resp = client.send(req);
+    EXPECT_TRUE(resp.has_value()) << resp.error();
+    lab.smf.go_on();
+    const auto start = std::chrono::steady_clock::now();
+    lab.amf.reset(); // fails when the AMF does not end
+    EXPECT_LT(std::chrono::steady_clock::now() - start,
+              std::chrono::seconds(3) * static_cast<int>(nf_test::kSanitizerReadinessScale));
+}
+
 TEST(AmfSlowSmf, ADeregistrationEndsTheSessionThatIsStillStarting) {
     LabWithSlowSmf lab({5});
     ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe}));

@@ -7494,6 +7494,7 @@ int main() {
          &li_poi,
          &release_deps,
          &handover_settings,
+         &network_releases,
          &later](const sbi_core::http2::Request& req) {
             // Real, both-real-shapes content negotiation (TS29502_Nsmf_PDUSession.yaml's own
             // UpdateSmContext requestBody: application/json "message without binary body part" OR
@@ -7570,6 +7571,18 @@ int main() {
                     (*stored_ctx)["amfBase"] = uri.substr(0, uri.find('/', host + 3));
                 }
                 sm_contexts.update(sm_context_ref, *stored_ctx);
+            }
+
+            // ADR-0907, TS 29.502 5.2.2.3.17: the UE may not use the slice any more.
+            if (body->release.value_or(false) && body->cause.has_value() &&
+                body->cause->value == "REL_DUE_TO_SLICE_NOT_AUTHORIZED") {
+                constexpr std::uint8_t kUserAuthorizationFailed = 29;
+                spdlog::info("smf: smContextRef {} ends, its slice is not authorized",
+                             sm_context_ref);
+                network_releases.end(sm_context_ref, kUserAuthorizationFailed);
+                sbi_core::http2::Response resp;
+                resp.status = 204;
+                return resp;
             }
 
             // ADR-0523, TS 23.502 4.3.4.2: the 5GSM messages of a PDU session release.

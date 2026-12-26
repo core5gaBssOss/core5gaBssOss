@@ -57,6 +57,8 @@ void UeSecurityContextStore::put(std::uint32_t tmsi, const UeSecurityContext& co
         r.hset(key, "nea", std::to_string(context.nas_algorithms.ciphering));
         r.hset(key, "nia", std::to_string(context.nas_algorithms.integrity));
         r.hset(key, "allowed_nssai", to_string(context.allowed_nssai));
+        r.hset(key, "pending_nssai", to_string(context.pending_nssai));
+        r.hset(key, "untold_nssai", to_string(context.untold_nssai));
         r.hset(key, "access", std::to_string(static_cast<int>(context.access)));
         r.hset(key, "sms_allowed", context.sms_allowed ? "1" : "0");
         r.hset(key, "pei", context.pei.value_or(""));
@@ -86,7 +88,9 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
                  "as_ncc",
                  "access",
                  "sms_allowed",
-                 "pei"},
+                 "pei",
+                 "pending_nssai",
+                 "untold_nssai"},
                 std::back_inserter(values));
     });
     // sw::redis::Optional<T> is redis-plus-plus's own pre-C++17 Optional (`explicit operator
@@ -126,9 +130,13 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
         return std::nullopt;
     }
     context.nas_algorithms = {static_cast<std::uint8_t>(nea), static_cast<std::uint8_t>(nia)};
-    if (values[8]) {
-        context.allowed_nssai =
-            nssai_from_json(nlohmann::json::parse(*values[8], nullptr, /*allow_exceptions=*/false));
+    for (const auto& [value, slices] : {std::pair{&values[8], &context.allowed_nssai},
+                                        std::pair{&values[14], &context.pending_nssai},
+                                        std::pair{&values[15], &context.untold_nssai}}) {
+        if (*value) {
+            *slices = nssai_from_json(
+                nlohmann::json::parse(**value, nullptr, /*allow_exceptions=*/false));
+        }
     }
     if (values[9] && values[10]) {
         const auto nh = from_hex(*values[9]);
@@ -212,6 +220,21 @@ AsKeys UeSecurityContextStore::next_as_keys(std::uint32_t tmsi, const UeSecurity
     keys.ncc = static_cast<std::uint8_t>((keys.ncc + 1) & 0x07);
     save_as_keys(tmsi, keys);
     return keys;
+}
+
+void UeSecurityContextStore::set_slices(std::uint32_t tmsi,
+                                        const Nssai& allowed,
+                                        const Nssai& pending,
+                                        const Nssai& untold) {
+    const auto key = context_key(redis_, tmsi);
+    redis_.with_idempotent([&](auto& r) {
+        if (!r.hexists(key, "supi")) { // removed meanwhile
+            return;
+        }
+        r.hset(key, "allowed_nssai", to_string(allowed));
+        r.hset(key, "pending_nssai", to_string(pending));
+        r.hset(key, "untold_nssai", to_string(untold));
+    });
 }
 
 void UeSecurityContextStore::remove(std::uint32_t tmsi) {

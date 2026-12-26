@@ -179,16 +179,16 @@ std::vector<std::uint8_t> encode_chf_cdr(const CdrRecord& record,
     // correct SubscriptionIDType for that, with the "imsi-" prefix stripped since the ASN.1 field
     // itself holds only the digit string, not this project's own URI-style SUPI encoding.
     if (!record.subscriber_identifier.empty()) {
-        std::string imsi_digits = record.subscriber_identifier;
-        constexpr std::string_view kImsiPrefix = "imsi-";
-        if (imsi_digits.rfind(kImsiPrefix, 0) == 0) {
-            imsi_digits.erase(0, kImsiPrefix.size());
+        // ADR-0908: a NAI goes as eND-USER-NAI(3).
+        std::string identity = record.subscriber_identifier;
+        const bool nai = identity.starts_with("nai-");
+        if (nai || identity.starts_with("imsi-")) {
+            identity.erase(0, identity.find('-') + 1);
         }
         std::vector<std::uint8_t> subscription_id;
-        append(subscription_id, context_primitive(0, encode_integer64(1))); // eND-USER-IMSI
+        append(subscription_id, context_primitive(0, encode_integer64(nai ? 3 : 1)));
         append(subscription_id,
-               context_primitive(
-                   1, std::vector<std::uint8_t>(imsi_digits.begin(), imsi_digits.end())));
+               context_primitive(1, std::vector<std::uint8_t>(identity.begin(), identity.end())));
         append(charging_record, context_constructed(2, subscription_id));
     }
 

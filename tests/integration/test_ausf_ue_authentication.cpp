@@ -358,10 +358,9 @@ TEST(AusfIntegration, EapAkaPrimeSuccessfulAuthenticationCrossChecksMacKseafAndM
     ASSERT_EQ(success_packet->size(), 4U);
     EXPECT_EQ((*success_packet)[0], static_cast<uint8_t>(aka_crypto::eap::Code::kSuccess));
 
-    // KAUSF for EAP-AKA': same Annex A.2 KDF as 5G-AKA (derive_kausf, FC=0x6A), keyed on CK'/IK'
-    // instead of CK/IK -- see docs/DECISIONS.md ADR-0027.
-    const auto kausf_expected = aka_crypto::derive_kausf(
-        ck_ik_prime.first, ck_ik_prime.second, kServingNetworkName, sqn_xor_ak);
+    // TS 33.501 6.1.3.1 step 10: the most significant 256 bits of EMSK (ADR-0908).
+    aka_crypto::Kausf kausf_expected{};
+    std::copy_n(keys.emsk.begin(), 32, kausf_expected.begin());
     const auto kseaf_expected = aka_crypto::derive_kseaf(kausf_expected, kServingNetworkName);
     ASSERT_TRUE(eap_result.kSeaf.has_value());
     EXPECT_EQ(*eap_result.kSeaf, aka_crypto::to_hex(kseaf_expected))

@@ -51,7 +51,10 @@ struct FiveGSTmsi {
 // TS 38.413 9.2.4.1 PAGING with its two mandatory IEs, UE Paging Identity (id 115) and TAI List
 // for Paging (id 103). No optional IE is sent. Aligned-PER bytes of the whole NGAP-PDU, or empty
 // when `tais` is empty or the message did not encode.
-std::vector<std::uint8_t> encode_paging(const FiveGSTmsi& ue, const std::vector<Tai>& tais);
+// `radio_capability`: the encoded UE Radio Capability for Paging (9.3.1.68), when known (ADR-0909).
+std::vector<std::uint8_t> encode_paging(const FiveGSTmsi& ue,
+                                        const std::vector<Tai>& tais,
+                                        const std::vector<std::uint8_t>& radio_capability = {});
 
 struct PagingMessage {
     FiveGSTmsi ue;

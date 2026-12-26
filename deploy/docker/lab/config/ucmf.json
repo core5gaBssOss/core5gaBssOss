@@ -1,0 +1,23 @@
+{
+  "port": 7835,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "172.30.0.70",
+  "metrics_bind_address": "0.0.0.0:9534",
+  "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
+  "self_base_url": "https://ucmf:7835",
+  "redis_url": "tcp://valkey:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 8,
+  "state_name": "ucmf",
+  "version_id": 0,
+  "both_formats_required": false,
+  "manufacturer_operation_tacs": [],
+  "max_entries": 1000000,
+  "max_subscriptions": 1000,
+  "subscription_max_lifetime_seconds": 86400,
+  "oauth2_required": true,
+  "redis_user": "ucmf",
+  "redis_password_file": "/build/certs/ucmf/valkey.password"
+}
