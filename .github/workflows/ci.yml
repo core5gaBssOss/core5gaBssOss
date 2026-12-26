@@ -568,6 +568,8 @@ jobs:
           CAPIF_REDIS_URL: tcp://127.0.0.1:16379
           # ADR-0909: the UCMF.
           UCMF_REDIS_URL: tcp://127.0.0.1:16379
+          # ADR-0910: the CBCF.
+          CBCF_REDIS_URL: tcp://127.0.0.1:16379
           DCCF_REDIS_URL: tcp://127.0.0.1:16379
           ADRF_REDIS_URL: tcp://127.0.0.1:16379
           LI_MDF_REDIS_URL: tcp://127.0.0.1:16379
@@ -1053,6 +1055,8 @@ jobs:
           CAPIF_REDIS_URL: tcp://127.0.0.1:16379
           # ADR-0909: the UCMF.
           UCMF_REDIS_URL: tcp://127.0.0.1:16379
+          # ADR-0910: the CBCF.
+          CBCF_REDIS_URL: tcp://127.0.0.1:16379
           DCCF_REDIS_URL: tcp://127.0.0.1:16379
           ADRF_REDIS_URL: tcp://127.0.0.1:16379
           LI_MDF_REDIS_URL: tcp://127.0.0.1:16379
