@@ -6,6 +6,7 @@
 // Naanf_AKMA, TS 29.535, specs/5G_APIs-REL-19/TS29535_Naanf_AKMA.yaml.
 
 #include "sbi_core/advertised_address.hpp"
+#include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -24,6 +25,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <set>
@@ -47,6 +49,9 @@ using nlohmann::json;
 #endif
 
 constexpr const char* kBuckets = "/tmf-api/prepayBalanceManagement/v4/bucket";
+// ADR-0911: this project's own path, not one of 3GPP: how a messaging system asks a Push-NAF for
+// the GBA Push Information of a phone is open in TS 33.223.
+constexpr const char* kPush = "/gba-push/v1/keys";
 
 // On its own thread, joined before main() returns (ADR-0757).
 void run_nrf_lifecycle(const std::stop_token& stop,
@@ -210,6 +215,17 @@ int main() {
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     akma_af::DigestAuth digest_auth(realm, std::chrono::seconds(nonce_seconds));
+    // ADR-0911: UEs that have GBA instead of AKMA. TS 24.109 5.2.2.1: this realm says so to the UE.
+    const auto gba_bsf_base =
+        nf_config::require<std::string>(config, "gba_bsf_base_url", "AKMA_AF_GBA_BSF_BASE_URL");
+    akma_af::DigestAuth gba_auth("3GPP-bootstrapping@" + fqdn, std::chrono::seconds(nonce_seconds));
+    akma_af::GbaKeySource gba_keys(gba_bsf_base,
+                                   nrf_base,
+                                   instance_id,
+                                   fqdn,
+                                   std::chrono::seconds(keep),
+                                   std::chrono::milliseconds(timeout),
+                                   tls);
     akma_af::KeySource keys(aanf_base,
                             nrf_base,
                             instance_id,
@@ -235,44 +251,63 @@ int main() {
         [&](const sbi_core::http2::Request& req) {
             using Verdict = akma_af::DigestAuth::Verdict;
             const auto now = std::chrono::system_clock::now();
+            const auto header = req.headers.find("authorization");
+            const auto digest =
+                header == req.headers.end() ? std::nullopt : akma_af::parse_digest(header->second);
+            const akma_af::DigestRequest request{
+                .method = req.method, .target = req.path, .body = req.body};
+            const auto b_tid =
+                digest && !gba_bsf_base.empty() ? gba_auth.user_of(*digest, request) : std::nullopt;
+            // TS 24.109 5.2.1: the UE says in User-Agent that it has GBA.
+            const auto agent = req.headers.find("user-agent");
+            const bool gba =
+                b_tid.has_value() || (!gba_bsf_base.empty() && agent != req.headers.end() &&
+                                      agent->second.find("3gpp-gba") != std::string::npos);
+            auto& auth = gba ? gba_auth : digest_auth;
             // TS 33.222 5.3.0 step 3.
             const auto challenge = [&](bool stale) {
-                auto resp = sbi_core::http2::problem_response(
-                    401, "Unauthorized", "sign in with AKMA credentials", std::nullopt);
-                resp.headers.emplace("www-authenticate", digest_auth.challenge(stale, now));
+                auto resp = sbi_core::http2::problem_response(401,
+                                                              "Unauthorized",
+                                                              gba ? "sign in with GBA credentials"
+                                                                  : "sign in with AKMA credentials",
+                                                              std::nullopt);
+                resp.headers.emplace("www-authenticate", auth.challenge(stale, now));
                 return resp;
             };
             const auto count = [&](const char* result) { sign_ins->Add(1, {{"result", result}}); };
-            const auto header = req.headers.find("authorization");
             if (header == req.headers.end()) {
                 return challenge(false);
             }
-            const auto digest = akma_af::parse_digest(header->second);
-            const akma_af::DigestRequest request{
-                .method = req.method, .target = req.path, .body = req.body};
-            const auto a_kid = digest ? digest_auth.user_of(*digest, request) : std::nullopt;
+            const auto a_kid = digest && !gba ? digest_auth.user_of(*digest, request) : b_tid;
             if (!a_kid.has_value()) {
                 count("bad_request");
                 return challenge(false);
             }
-            const auto context = keys.get(*a_kid, req.tls_cipher_suite);
+            const auto context = gba ? gba_keys.get(*a_kid, req.tls_cipher_suite)
+                                     : keys.get(*a_kid, req.tls_cipher_suite);
             if (!context.has_value()) {
                 // Step 6: an answer without the realm, so that the UE does not try again with the
                 // same key.
                 count("no_key");
-                spdlog::warn("akma-af: no key for an A-KID: {}", context.error().why);
+                spdlog::warn("akma-af: no key for {}: {}",
+                             gba ? "a B-TID" : "an A-KID",
+                             context.error().why);
+                if (context.error().renew) {
+                    return challenge(false); // TS 24.109 5.2.5: the UE bootstraps again
+                }
                 return context.error().refused
                            ? sbi_core::http2::problem_response(
                                  403,
                                  "Forbidden",
-                                 "AKMA is not possible for this A-KID",
+                                 gba ? "GBA is not possible for this B-TID"
+                                     : "AKMA is not possible for this A-KID",
                                  std::nullopt)
                            : sbi_core::http2::problem_response(503,
                                                                "Service Unavailable",
                                                                "the key cannot be fetched now",
                                                                std::nullopt);
             }
-            const auto verdict = digest_auth.verify(*digest, request, context->password, now);
+            const auto verdict = auth.verify(*digest, request, context->password, now);
             if (verdict != Verdict::Ok) {
                 count(verdict == Verdict::Stale ? "stale" : "wrong");
                 return challenge(verdict == Verdict::Stale);
@@ -292,8 +327,70 @@ int main() {
         },
         sbi_core::http2::RouteAuth::None);
 
+    // ADR-0911: the operator's messaging system fetches a key push for one phone and brings it
+    // there. On a port of its own: phones have no certificate, and this caller has to have one.
+    const auto push_port = nf_config::require<unsigned short>(config, "push_port");
+    sbi_core::http2::Server push_server(ioc, bind_address, push_port, tls);
+    std::set<std::string> pushers;
+    for (const auto& name : nf_config::require<json>(config, "push_callers")) {
+        pushers.insert(name.get<std::string>());
+    }
+    const auto push_seconds = nf_config::require<int>(config, "push_key_seconds");
+    if (push_seconds < 1) {
+        spdlog::critical("akma-af: push_key_seconds cannot be used");
+        return 1;
+    }
+    push_server.add_route(
+        "POST",
+        kPush,
+        [&, push_seconds](const sbi_core::http2::Request& req) {
+            const bool may = pushers.contains(req.peer_cert_cn) ||
+                             std::ranges::any_of(req.peer_cert_dns_names, [&](const auto& name) {
+                                 return name != "localhost" && pushers.contains(name);
+                             });
+            if (!may || gba_bsf_base.empty()) {
+                return sbi_core::http2::problem_response(
+                    403, "Forbidden", "this certificate is not one of push_callers", std::nullopt);
+            }
+            const auto body = json::parse(req.body, nullptr, false);
+            const auto msisdn =
+                body.is_object() && body.contains("msisdn") && body.at("msisdn").is_string()
+                    ? body.at("msisdn").get<std::string>()
+                    : std::string();
+            if (msisdn.size() < 5 || msisdn.size() > 15 ||
+                msisdn.find_first_not_of("0123456789") != std::string::npos) {
+                return sbi_core::http2::problem_response(400,
+                                                         "Bad Request",
+                                                         "msisdn has to be 5 to 15 digits",
+                                                         "MANDATORY_IE_INCORRECT");
+            }
+            const auto pushed = gba_keys.push(msisdn, std::chrono::seconds(push_seconds));
+            sign_ins->Add(1, {{"result", pushed.has_value() ? "pushed" : "not_pushed"}});
+            if (!pushed.has_value()) {
+                const auto& why = pushed.error();
+                spdlog::warn("akma-af: no key to push: {}", why.why);
+                return sbi_core::http2::problem_response(why.renew     ? 404
+                                                         : why.refused ? 403
+                                                                       : 503,
+                                                         why.renew     ? "Not Found"
+                                                         : why.refused ? "Forbidden"
+                                                                       : "Service Unavailable",
+                                                         "no key can be pushed to this phone",
+                                                         std::nullopt);
+            }
+            auto resp = sbi_core::http2::Response::json(
+                200,
+                json{{"gbaPushInfo", pushed->push_info},
+                     {"expires", sbi_core::format_rfc3339(pushed->until)}}
+                    .dump());
+            resp.headers.emplace("cache-control", "no-store");
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4);
     server.start();
+    push_server.start();
     spdlog::info("akma-af: {} listening on https://{}:{}", fqdn, bind_address, port);
     sbi_core::run_multi_threaded(ioc);
     return 0;

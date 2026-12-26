@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Applications of the operator recognise a customer by the SIM, also on Wi-Fi: the GBA bootstrapping function (N65, N66, N67, N68), [ADR-0911](docs/decisions/ADR-0911-applications-know-the-customer-by-the-sim-the-gba.md). How to use it: [Applications that know the customer by the SIM](docs/operations/sim-sign-in.md).
 - Public warnings: an authority sends one to the new CBCF, and all gNBs of the area broadcast it, with update, cancel and end time; the AMF had answered such messages without sending them (N50, [ADR-0910](docs/decisions/ADR-0910-public-warnings-reach-the-phones-of-an-area-cbcf-n50.md)).
 - A phone's radio capabilities get a short ID from the new UCMF, so that a gNB need not ask the phone for them each time; a phone's maker can give its own IDs, through the NEF or directly (N55, N56, N57). The AMF keeps the capabilities of idle phones also without it ([ADR-0909](docs/decisions/ADR-0909-a-phone-s-radio-capabilities-get-a-short-id.md)).
 - Phones with the login of their company (N83): the name `user17@example.com` is sent to the company's AAA server by EAP over RADIUS, by the realms in `aaa_realms` (UDM) and `realms` (NSSAAF); off as shipped ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).

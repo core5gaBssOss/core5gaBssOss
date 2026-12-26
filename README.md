@@ -24,9 +24,9 @@
 <tr>
 <td align="right"><b>Standards</b></td>
 <td>
-  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-190%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 190 of 472"></a>
-  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-57%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 57 built, 0 one side, of 84"></a>
-  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-42-FF6B00.svg" alt="Network functions: 42"></a>
+  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-193%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 193 of 472"></a>
+  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-61%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 61 built, 0 one side, of 84"></a>
+  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-43-FF6B00.svg" alt="Network functions: 43"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
 </td>
 </tr>
@@ -311,9 +311,9 @@ sides built" means that both ends have code, not that every procedure is covered
 <!-- reference-points:begin -->
 | State | Count | Reference points |
 |---|---|---|
-| ✅ Both sides built | 57 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N14, N15, N17, N18, N20, N21, N22, N23, N28, N29, N30, N32, N33, N34, N35, N36, N37, N40, N41, N42, N44, N45, N46, N50, N51, N52, N55, N56, N57, N58, N59, N61, N62, N63, N70, N80, N81, N82, N83, N84, N85, N86, N87, N96 |
+| ✅ Both sides built | 61 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N14, N15, N17, N18, N20, N21, N22, N23, N28, N29, N30, N32, N33, N34, N35, N36, N37, N40, N41, N42, N44, N45, N46, N50, N51, N52, N55, N56, N57, N58, N59, N61, N62, N63, N65, N66, N67, N68, N70, N80, N81, N82, N83, N84, N85, N86, N87, N96 |
 | ⚠️ One side only | 0 of 84 |  |
-| 🕒 Already in Pipeline | 27 of 84 | N16, N16a, N19, N24, N26, N27, N31, N38, N43, N47, N48, N49, N60, N65, N66, N67, N68, N71, N72, N88, N88a, N89, N91, N92, N97, N99, N100 |
+| 🕒 Already in Pipeline | 23 of 84 | N16, N16a, N19, N24, N26, N27, N31, N38, N43, N47, N48, N49, N60, N71, N72, N88, N88a, N89, N91, N92, N97, N99, N100 |
 <!-- reference-points:end -->
 
 By phase:
@@ -603,7 +603,7 @@ clause citations and code evidence: [`docs/SECURITY_COMPLIANCE.md`](docs/SECURIT
 | 33.535 | AKMA | In scope (AAnF, Tier 2) | **Partial** — AAnF built in part: anchor and application keys, context removal, GPSI for AFs and the NEF path, roaming check (ADR-0495–0497); the operator's own application signs phones in with it (N62, ADR-0906); no change notifications |
 | 33.122 | CAPIF security | In scope (Tier 3) | **Partial** — CAPIF core function (`nfs/capif`, ADR-0794) built in part: API invoker onboarding with an OAuth 2.0 onboarding credential over server-certificate TLS, CCF-issued client certificates (CN = API invoker ID / API provider function ID) and mutual TLS for every other CAPIF API (6.1); offboarding without the event to the AEF (6.8 step 7), AEF authentication and authorization (CAPIF-2e, AEF_Security) not built yet |
 | 33.203 | IMS access security | In scope (IMS AS, Tier 3) | Not built yet |
-| 33.220 / 33.224 | GBA / GBA Push | Out of scope (`nfs/bsf` is the 5G BSF of TS 29.521, not GBA's) | — |
+| 33.220 / 33.223 / 33.224 | GBA / GBA Push | In scope (`nfs/gba-bsf`; `nfs/bsf` is the 5G BSF of TS 29.521, not GBA's) | **Partial** — bootstrapping with the SIM, keys for applications, GBA Push up to the push information (N65–N68, ADR-0911); no GBA_Digest, no 2G GBA, no generic push layer (33.224) |
 | 33.102 / 33.401 | 3G / EPS security | Out of scope (no EPC; 4G charging *interfaces* only) | — |
 | 33.106 / 33.107 / 33.108 | 3G/EPS LI | Superseded by 33.126/127/128 per their own Scope | — |
 | 33.246 / 33.511 / 33.256 / 33.536 | MBMS, gNB SCAS, UAS, V2X | Out of scope | — |
@@ -631,6 +631,7 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    nssaaf (authentication for a slice by its owner's AAA server),
                    ucmf (short IDs for the radio capabilities of phones),
                    cbcf (public warnings to the phones of an area),
+                   gba-bsf (keys from the SIM for applications, GBA; not bsf, the Binding Support Function),
                    nwdaf (AnLF/MTLF), dccf, mfaf, adrf, and the Lawful Interception functions
                    li-admf, li-mdf, li-mdf3. nfs/hello-nf is a Phase 0 throwaway, not a real NF.
 bss/<service>/     Standalone TM Forum ODA-layer services (not 3GPP NFs, no NRF registration):

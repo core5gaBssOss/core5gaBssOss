@@ -99,7 +99,7 @@ bool wait_reachable(sbi_core::http2::Client& client, const std::string& url, int
 
 sbi_core::http2::ClientRequest generate_auth_data(const std::string& supi,
                                                   const std::string& token) {
-    sbi_gen::AuthenticationInfoRequest body{};
+    sbi_gen::AuthenticationInfoRequest_Nudm_UEAU body{};
     body.servingNetworkName = kSnn;
     body.ausfInstanceId = "00000000-0000-4000-8000-000000000ddd";
     sbi_core::http2::ClientRequest req;
@@ -153,7 +153,7 @@ TEST(UdmUeauFromUdrIntegration, OnboardedSubscriberGetsAVectorTheUeCanVerify) {
     auto resp = client.send(generate_auth_data(kSupi, token));
     ASSERT_TRUE(resp.has_value());
     ASSERT_EQ(resp->status, 200) << resp->body;
-    const auto result = json::parse(resp->body).get<sbi_gen::AuthenticationInfoResult>();
+    const auto result = json::parse(resp->body).get<sbi_gen::AuthenticationInfoResult_Nudm_UEAU>();
     ASSERT_TRUE(result.authenticationVector.has_value());
     const auto av = result.authenticationVector->get<sbi_gen::Av5GHeAka>();
 
@@ -211,7 +211,7 @@ TEST(UdmUeauFromUdrIntegration, ConcurrentVectorsNeverShareAnSqn) {
             statuses[i] = r->status;
             if (r->status == 200) {
                 const auto av = json::parse(r->body)
-                                    .get<sbi_gen::AuthenticationInfoResult>()
+                                    .get<sbi_gen::AuthenticationInfoResult_Nudm_UEAU>()
                                     .authenticationVector->get<sbi_gen::Av5GHeAka>();
                 autns[i] = av.autn;
                 rands[i] = av.rand;

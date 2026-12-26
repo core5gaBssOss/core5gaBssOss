@@ -1,7 +1,7 @@
 {
   "port": 7828,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.26",
+  "advertised_ipv4": "172.30.0.27",
   "metrics_bind_address": "0.0.0.0:9500",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://hss:7828",
@@ -42,7 +42,29 @@
       },
       "allowedMtcProviders": [
         "mtc-provider-1"
-      ]
+      ],
+      "gba": {
+        "impi": "999700000000101@ims.mnc070.mcc999.3gppnetwork.org",
+        "msisdn": "9997000000101",
+        "guss": {
+          "bsfInfo": {
+            "lifeTime": 3600
+          },
+          "ussList": [
+            {
+              "uss": {
+                "gsId": 0,
+                "gsType": 0,
+                "ueIds": [
+                  {
+                    "ueId": "tel:+9997000000101"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
     },
     {
       "imsi": "999700000000102",

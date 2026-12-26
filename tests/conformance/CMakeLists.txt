@@ -188,6 +188,11 @@ add_executable(cbcf_tests test_cbcf.cpp)
 target_link_libraries(cbcf_tests PRIVATE cbcf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(cbcf_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0911: the GBA BSF: bootstrapping, keys, push information, what a NAF gets.
+add_executable(gba_bsf_tests test_gba_bsf.cpp)
+target_link_libraries(gba_bsf_tests PRIVATE gba_bsf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(gba_bsf_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0888: the SBI client and the other instances of its target. A program of its own, as each test
 # sets the table that a process reads once.
 add_executable(alternatives_tests test_alternatives.cpp)

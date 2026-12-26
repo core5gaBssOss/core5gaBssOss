@@ -519,6 +519,39 @@ sbi_core::http2::Response auth_data_problem(udm::AuthDataError err, const std::s
                                              std::nullopt);
 }
 
+// SQN resynchronisation (TS 33.102 6.3.3, ADR-0037) for whoever forwards the AUTS of a UE: the AUSF
+// or the GBA BSF. An answer only when it failed.
+template <typename Info>
+std::optional<sbi_core::http2::Response> resynchronise(
+    udm::UdrAuthSubscriptionSource& auth_subscriptions, const Info& info, const std::string& supi) {
+    if (!info.has_value()) {
+        return std::nullopt;
+    }
+    const auto rand = aka_crypto::from_hex<16>(info->rand);
+    const auto auts = aka_crypto::from_hex<14>(info->auts);
+    if (!rand.has_value() || !auts.has_value()) {
+        return sbi_core::http2::problem_response(
+            400,
+            "Bad Request",
+            "resynchronizationInfo.rand/auts are not valid hex",
+            "UNSPECIFIED_MSG_FAILURE");
+    }
+    const auto done = auth_subscriptions.resync_sqn(supi, *rand, *auts);
+    if (!done.has_value()) {
+        return auth_data_problem(done.error(), supi);
+    }
+    if (!*done) {
+        return sbi_core::http2::problem_response(
+            400,
+            "Bad Request",
+            "resynchronizationInfo.auts failed to verify for " + supi +
+                " -- wrong subscriber key material, tampered, or the RAND doesn't match the "
+                "AuthenticationRequest the UE is responding to",
+            "UNSPECIFIED_MSG_FAILURE");
+    }
+    return std::nullopt;
+}
+
 // ADR-0535 (REVIEW-5ae0ef1 SUS-02): a create refused because the store is at its configured bound.
 // TS 29.503 defines no cause for it (its only creation refusal, CREATION_NOT_ALLOWED, is for 5G VN
 // groups), so TS 29.500 Table 5.2.7.2-1's INSUFFICIENT_RESOURCES.
@@ -3415,7 +3448,8 @@ int main() {
          &without_subscription](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
-                sbi_core::http2::parse_json_body<sbi_gen::AuthenticationInfoRequest>(req, err);
+                sbi_core::http2::parse_json_body<sbi_gen::AuthenticationInfoRequest_Nudm_UEAU>(req,
+                                                                                               err);
             if (!body.has_value()) {
                 return err;
             }
@@ -3441,7 +3475,7 @@ int main() {
                         return *refused;
                     }
                 }
-                sbi_gen::AuthenticationInfoResult external{};
+                sbi_gen::AuthenticationInfoResult_Nudm_UEAU external{};
                 external.supi = supi_or_suci;
                 external.authType.value = sbi_gen::AuthType_Nudm_UEAU::NONE;
                 external.authAaa = true;
@@ -3453,32 +3487,9 @@ int main() {
             // (a UE's earlier AuthenticationFailure carried AUTS), verify+apply it BEFORE the
             // normal get_and_advance_sqn() read below -- otherwise the vector this call is about
             // to generate would still use the stale, already-desynced SQN.
-            if (body->resynchronizationInfo.has_value()) {
-                const auto resync_rand =
-                    aka_crypto::from_hex<16>(body->resynchronizationInfo->rand);
-                const auto resync_auts =
-                    aka_crypto::from_hex<14>(body->resynchronizationInfo->auts);
-                if (!resync_rand.has_value() || !resync_auts.has_value()) {
-                    return sbi_core::http2::problem_response(
-                        400,
-                        "Bad Request",
-                        "resynchronizationInfo.rand/auts are not valid hex",
-                        "UNSPECIFIED_MSG_FAILURE");
-                }
-                const auto resync_result =
-                    auth_subscriptions.resync_sqn(supi_or_suci, *resync_rand, *resync_auts);
-                if (!resync_result.has_value()) {
-                    return auth_data_problem(resync_result.error(), supi_or_suci);
-                }
-                if (!*resync_result) {
-                    return sbi_core::http2::problem_response(
-                        400,
-                        "Bad Request",
-                        "resynchronizationInfo.auts failed to verify for " + supi_or_suci +
-                            " -- wrong subscriber key material, tampered, or the RAND doesn't "
-                            "match the AuthenticationRequest the UE is responding to",
-                        "UNSPECIFIED_MSG_FAILURE");
-                }
+            if (const auto refused =
+                    resynchronise(auth_subscriptions, body->resynchronizationInfo, supi_or_suci)) {
+                return *refused;
             }
 
             auto sub = auth_subscriptions.get_and_advance_sqn(supi_or_suci);
@@ -3496,7 +3507,7 @@ int main() {
             std::copy(sub->amf.begin(), sub->amf.end(), autn.begin() + 6);
             std::copy(mac_a.begin(), mac_a.end(), autn.begin() + 8);
 
-            sbi_gen::AuthenticationInfoResult result{};
+            sbi_gen::AuthenticationInfoResult_Nudm_UEAU result{};
             result.supi = supi_or_suci;
             // ADR-0495, TS 33.535 6.1 step 2: "If the AKMA indication is included, the UDM shall
             // also include the RID of the UE" -- the subscription's routingId, else the TS 23.003
@@ -3770,6 +3781,14 @@ int main() {
                 return err;
             }
             const auto supi = req.path_params.at("supi");
+            if (body->authType.value != sbi_gen::GbaAuthType::DIGEST_AKAV1_MD5) {
+                return sbi_core::http2::problem_response(
+                    501, "Not Implemented", "only DIGEST_AKAV1_MD5 is supported", std::nullopt);
+            }
+            if (const auto refused =
+                    resynchronise(auth_subscriptions, body->resynchronizationInfo, supi)) {
+                return *refused;
+            }
             auto sub = auth_subscriptions.get_and_advance_sqn(supi);
             if (!sub.has_value()) {
                 return auth_data_problem(sub.error(), supi);

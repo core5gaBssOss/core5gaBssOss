@@ -4,6 +4,7 @@
 
 #include <regex>
 
+#include "TS29562_Nhss_gbaSDM.hpp"
 #include "aka_crypto/hex.hpp"
 
 namespace hss {
@@ -103,14 +104,48 @@ tl::expected<Subscriber, std::string> parse_subscriber(const nlohmann::json& j) 
         s.serving.msc_vlr = n.value("mscVlr", false);
     }
     s.allowed_mtc_providers = j.value("allowedMtcProviders", std::vector<std::string>{});
+    if (const auto gba = j.find("gba"); gba != j.end()) {
+        try {
+            s.gba.impi = gba->value("impi", "");
+            s.gba.msisdn = gba->value("msisdn", "");
+            if (gba->contains("guss")) {
+                s.gba.guss = gba->at("guss").get<sbi_gen::Guss>();
+            }
+        } catch (const nlohmann::json::exception& e) {
+            return tl::unexpected(s.imsi + ": gba: " + e.what());
+        }
+    }
     return s;
 }
 
 SubscriberStore::SubscriberStore(std::vector<Subscriber> subscribers) {
     for (auto& s : subscribers) {
         auto imsi = s.imsi;
+        if (!s.gba.impi.empty()) {
+            imsi_by_impi_.insert_or_assign(s.gba.impi, imsi);
+        }
+        if (!s.gba.msisdn.empty()) {
+            imsi_by_msisdn_.insert_or_assign(s.gba.msisdn, imsi);
+        }
         by_imsi_.insert_or_assign(std::move(imsi), std::move(s));
     }
+}
+
+std::optional<GbaData> SubscriberStore::gba_of(const std::string& imsi) const {
+    std::lock_guard lock(mutex_);
+    const auto it = by_imsi_.find(imsi);
+    return it == by_imsi_.end() ? std::nullopt : std::optional(it->second.gba);
+}
+
+// Both maps are only written by the constructor.
+std::optional<std::string> SubscriberStore::imsi_of_impi(const std::string& impi) const {
+    const auto it = imsi_by_impi_.find(impi);
+    return it == imsi_by_impi_.end() ? std::nullopt : std::optional(it->second);
+}
+
+std::optional<std::string> SubscriberStore::imsi_of_msisdn(const std::string& msisdn) const {
+    const auto it = imsi_by_msisdn_.find(msisdn);
+    return it == imsi_by_msisdn_.end() ? std::nullopt : std::optional(it->second);
 }
 
 bool SubscriberStore::exists(const std::string& imsi) const {

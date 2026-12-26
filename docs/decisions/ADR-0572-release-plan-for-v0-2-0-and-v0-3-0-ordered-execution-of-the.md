@@ -558,3 +558,4 @@ Update 2026-12-26: ADR-0907 (slices with an authentication by their owner, N58 a
 Update 2026-12-26: ADR-0908 (a phone logs in at the AAA server of its company, N83; EAP-AKA' over the air; a packet that nobody paid for) goes into v0.4.0.
 Update 2026-12-26: ADR-0909 (the UCMF, N55, N56, N57) goes into v0.4.0.
 Update 2026-12-26: ADR-0910 (public warnings, N50) goes into v0.4.0.
+Update 2026-12-26: ADR-0911 (GBA bootstrapping function, N65 to N68) goes into v0.4.0.

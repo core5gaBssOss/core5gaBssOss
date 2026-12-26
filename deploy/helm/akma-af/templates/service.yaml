@@ -16,6 +16,10 @@ spec:
       port: 7833
       targetPort: sbi
       protocol: TCP
+    - name: push
+      port: 7839
+      targetPort: push
+      protocol: TCP
     - name: metrics
       port: 9532
       targetPort: metrics

@@ -1,0 +1,38 @@
+{
+  "port": 7837,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "127.0.0.1",
+  "metrics_bind_address": "0.0.0.0:9536",
+  "nrf_base_url": "https://127.0.0.1:7777",
+  "oauth2_required": true,
+  "ub_bind_address": "0.0.0.0",
+  "ub_port": 7838,
+  "bsf_names": [
+    "bsf.mnc070.mcc999.pub.3gppnetwork.org",
+    "bsf.ims.mnc070.mcc999.pub.3gppnetwork.org"
+  ],
+  "hss_base_url": "https://127.0.0.1:7828",
+  "udm_base_url": "https://127.0.0.1:7780",
+  "mnc_digits": 2,
+  "key_lifetime_seconds": 86400,
+  "push_key_max_seconds": 604800,
+  "challenge_seconds": 60,
+  "max_failures": 3,
+  "max_keys": 100000,
+  "timeout_ms": 2000,
+  "nafs": [
+    {
+      "certificate_name": "akma-af",
+      "fqdns": [
+        "self-care.operator.test"
+      ],
+      "gs_ids": [
+        0
+      ],
+      "required_gs_ids": [],
+      "naf_group": "",
+      "private_identity": true,
+      "push": true
+    }
+  ]
+}

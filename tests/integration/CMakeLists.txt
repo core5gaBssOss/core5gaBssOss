@@ -878,10 +878,10 @@ gtest_discover_tests(sepp_e2e_integration_tests PROPERTIES TIMEOUT 120)
 # ADR-0495: AKMA end to end -- real UDR, UDM, AUSF (5G-AKA) and AAnF; the test is the UE and the
 # AF. Needs the UDR's PostgreSQL and Valkey (AUSF KAUSF store, AAnF contexts).
 add_executable(akma_e2e_integration_tests test_akma_e2e.cpp test_aanf_authorization.cpp
-    test_aanf_invalid_params.cpp test_aanf_shutdown.cpp)
+    test_aanf_invalid_params.cpp test_aanf_shutdown.cpp test_gba.cpp)
 target_link_libraries(akma_e2e_integration_tests PRIVATE
     akma_af_core libpqxx::pqxx redis++::redis++_static sbi_core sbi_generated aka_crypto GTest::gtest GTest::gtest_main)
-add_dependencies(akma_e2e_integration_tests nrf udr udm ausf aanf nef akma-af balance-management)
+add_dependencies(akma_e2e_integration_tests nrf udr udm ausf aanf nef akma-af balance-management hss gba-bsf)
 target_compile_definitions(akma_e2e_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     UDR_PATH="$<TARGET_FILE:udr>"
@@ -889,9 +889,12 @@ target_compile_definitions(akma_e2e_integration_tests PRIVATE
     AUSF_PATH="$<TARGET_FILE:ausf>"
     AANF_PATH="$<TARGET_FILE:aanf>"
     AKMA_AF_PATH="$<TARGET_FILE:akma-af>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    GBA_BSF_PATH="$<TARGET_FILE:gba-bsf>"
     BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
     NEF_PATH="$<TARGET_FILE:nef>"
     AANF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/aanf.json"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(akma_e2e_integration_tests PROPERTIES TIMEOUT 120)
 

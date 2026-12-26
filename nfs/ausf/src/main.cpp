@@ -193,8 +193,9 @@ json eap_session_link(const std::string& auth_ctx_id) {
 }
 
 // The EAP-Request/AKA'-Challenge for the vector of `result`, base64; its keys go into `login`.
-std::optional<std::string> aka_prime_challenge(const sbi_gen::AuthenticationInfoResult& result,
-                                               ausf::AuthContext& login) {
+std::optional<std::string>
+aka_prime_challenge(const sbi_gen::AuthenticationInfoResult_Nudm_UEAU& result,
+                    ausf::AuthContext& login) {
     sbi_gen::AvEapAkaPrime av;
     try {
         if (!result.authenticationVector.has_value()) {
@@ -425,7 +426,7 @@ int main() {
         [&](const std::string& supi_or_suci,
             const std::string& serving_network_name,
             const std::optional<sbi_gen::ResynchronizationInfo_Nudm_UEAU>& resync)
-        -> tl::expected<sbi_gen::AuthenticationInfoResult, sbi_core::http2::Response> {
+        -> tl::expected<sbi_gen::AuthenticationInfoResult_Nudm_UEAU, sbi_core::http2::Response> {
         auto token = udm_oauth.get_bearer_token();
         if (!token.has_value()) {
             return tl::make_unexpected(sbi_core::http2::problem_response(
@@ -435,7 +436,7 @@ int main() {
                 "SYSTEM_FAILURE"));
         }
 
-        sbi_gen::AuthenticationInfoRequest udm_req{};
+        sbi_gen::AuthenticationInfoRequest_Nudm_UEAU udm_req{};
         udm_req.servingNetworkName = serving_network_name;
         udm_req.ausfInstanceId = ausf_instance_id;
         // SQN resynchronisation (TS 33.102 §6.3.3, ADR-0037): both AuthenticationInfo (this
@@ -477,9 +478,10 @@ int main() {
                 "SYSTEM_FAILURE"));
         }
 
-        sbi_gen::AuthenticationInfoResult udm_result;
+        sbi_gen::AuthenticationInfoResult_Nudm_UEAU udm_result;
         try {
-            udm_result = json::parse(udm_resp->body).get<sbi_gen::AuthenticationInfoResult>();
+            udm_result =
+                json::parse(udm_resp->body).get<sbi_gen::AuthenticationInfoResult_Nudm_UEAU>();
         } catch (const json::exception& e) {
             return tl::make_unexpected(sbi_core::http2::problem_response(
                 500,

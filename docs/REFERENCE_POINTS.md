@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 57 |
+| ✅ Both sides built | 61 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 27 |
+| 🕒 Already in Pipeline | 23 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -73,10 +73,10 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N61 | AUSF ↔ AAnF | Naanf_AKMA · key registration | TS 29.535 / 33.535 | ✅ Both sides built |  |  |
 | N62 | Internal AF ↔ AAnF | Naanf_AKMA · application key | TS 29.535 / 33.535 | ✅ Both sides built | the operator's own application (`nfs/akma-af`) signs a phone in with the key from the AAnF; the phone reads its balance without a password |  |
 | N63 | NEF ↔ AAnF | Naanf_AKMA · external AF access | TS 29.535 / 33.535 | ✅ Both sides built |  |  |
-| N65 | GBA BSF ↔ HSS | Nhss_GbaUEAuthentication / GbaSDM | TS 29.562 / 33.220 | 🕒 Already in Pipeline | no GBA BSF, ADR-0545 | 8 (the remaining reference points) |
-| N66 | NAF ↔ GBA BSF | Nbsp_GBA · bootstrapping | TS 29.309 / 33.220 | 🕒 Already in Pipeline | no GBA BSF, ADR-0545 | 8 (the remaining reference points) |
-| N67 | Push-NAF ↔ GBA BSF | Nbsp_GBA · GBA Push | TS 29.309 / 33.223 | 🕒 Already in Pipeline | no GBA BSF, ADR-0545 | 8 (the remaining reference points) |
-| N68 | GBA BSF ↔ UDM | Nudm_UEAuthentication · GetGbaAv | TS 29.503 / 33.220 | 🕒 Already in Pipeline | no GBA BSF, ADR-0545 | 8 (the remaining reference points) |
+| N65 | GBA BSF ↔ HSS | Nhss_GbaUEAuthentication / GbaSDM | TS 29.562 / 33.220 | ✅ Both sides built | the GBA BSF gets the authentication vector and the user security settings of a phone that signs in at applications with its SIM |  |
+| N66 | NAF ↔ GBA BSF | Nbsp_GBA · bootstrapping | TS 29.309 / 33.220 | ✅ Both sides built | the operator's own application gets the key of a phone that bootstrapped with its SIM; the phone reads its balance without a password |  |
+| N67 | Push-NAF ↔ GBA BSF | Nbsp_GBA · GBA Push | TS 29.309 / 33.223 | ✅ Both sides built | the operator's own application gets a key for a phone that did nothing yet, and the push information that brings the phone to the same key; the message that carries it to the phone is the caller's |  |
+| N68 | GBA BSF ↔ UDM | Nudm_UEAuthentication · GetGbaAv | TS 29.503 / 33.220 | ✅ Both sides built | the GBA BSF gets the authentication vector of a phone whose subscriber is at the UDM |  |
 | N70 | I/S-CSCF ↔ HSS | Nhss · IMS registration | TS 29.562 / 23.228 | ✅ Both sides built | callers: S-CSCF and I-CSCF |  |
 | N71 | IMS AS ↔ HSS | Nhss · IMS subscriber data | TS 29.562 / 23.228 | 🕒 Already in Pipeline | no IMS AS | 8 (the remaining reference points) |
 | N72 | DCSF ↔ HSS | Nhss · IMS data channel | TS 29.562 / 23.228 | 🕒 Already in Pipeline | no DCSF | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-57 of the 57 built points are ready.
+61 of the 61 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -153,6 +153,10 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N61 | AUSF: `akma`; AANF: `kaf_lifetime_seconds` | ✅ Ready |  |
 | N62 | AKMA-AF: `aanf_base_url`, `fqdn`, `realm_prefix`, `context_seconds`; AANF: `allowed_af_fqdns`, `kaf_lifetime_seconds` | ✅ Ready |  |
 | N63 | NEF: `aanf_base_url`; AANF: `allowed_af_fqdns`, `gpsi_af_fqdns`, `supi_to_af_without_token`, `deny_roaming_ues` | ✅ Ready |  |
+| N65 | GBA-BSF: `hss_base_url`, `timeout_ms`; HSS: `subscribers` | ✅ Ready |  |
+| N66 | AKMA-AF: `gba_bsf_base_url`, `fqdn`, `context_seconds`; GBA-BSF: `nafs`, `key_lifetime_seconds` | ✅ Ready |  |
+| N67 | AKMA-AF: `gba_bsf_base_url`, `push_port`, `push_callers`, `push_key_seconds`; GBA-BSF: `nafs`, `push_key_max_seconds` | ✅ Ready |  |
+| N68 | GBA-BSF: `udm_base_url`, `mnc_digits`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N70 | ICSCF: `hss_base_url`, `scscfs`; SCSCF: `hss_base_url`, `server_name`; HSS: `ims_subscriptions`, `subscribers` | ✅ Ready |  |
 | N80 | AMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N81 | SMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
