@@ -32,12 +32,13 @@ We could lead a flow out at a near UPF (ADR-0883) only when an application funct
 - `scripts/test/edge-dns-in-containers.sh` with UERANSIM's gNB and phone, without charging: a name of the network leads to the central
   server. A name of the site leads to the near one; that answer took 14 to 17 ms with the new path in it, and 2 ms the next time. No
   packet to the near server was lost, and its answers reached the phone through the near UPF only.
+- The same script with charging, the CHF and Doris: 13,210,038 octets over the site's UPF and 13,249,344 over the central one, and
+  the session's final charging record has their sum, 26,459,382.
 - This run found three faults that the other tests had not: the precedence, the closed gate without charging, and a heartbeat of the EASDF
   without a token.
 
 **Not done (disclosed).**
 
-- The run with charging is not done yet.
 - The sites come from the settings of the SMF. Deployment information of an application function (NEF, UDR; TS 23.548 6.2.3.4) is not used.
 - IPv4 only: DNS servers for phones, sites and client subnets.
 - No DNS over TLS or HTTPS between the phone and the EASDF. A phone that uses its own DNS server passes the EASDF by.
