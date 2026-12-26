@@ -21,6 +21,7 @@
       ]
     }
   ],
+  "realms": [],
   "radius_nas_identifier": "nssaaf.operator.test",
   "radius_timeout_ms": 2000,
   "radius_attempts": 3,

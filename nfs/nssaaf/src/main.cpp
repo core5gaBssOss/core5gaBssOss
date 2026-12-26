@@ -1,7 +1,9 @@
 // NSSAAF, TS 23.501 V19.8.0 6.2.17, TS 29.526 V19.4.0 (ADR-0907): the login of a phone at a slice
 // with the AAA server of the slice's owner. Nnssaaf_NSSAA is generated from
 // specs/5G_APIs-REL-19/TS29526_Nnssaaf_NSSAA.yaml. Towards the AAA server it speaks RADIUS, TS
-// 29.561 V19.7.0 clause 16. Nnssaaf_AIW (N83) is not served.
+// 29.561 V19.7.0 clause 16. Nnssaaf_AIW (N83, ADR-0908), from TS29526_Nnssaaf_AIW.yaml: the
+// primary authentication of a phone with the AAA server of its credentials holder, TS 33.501
+// V19.7.0 I.2.2.2.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -34,8 +36,10 @@
 #include <string>
 #include <thread>
 
+#include "TS29526_Nnssaaf_AIW.hpp"
 #include "TS29526_Nnssaaf_NSSAA.hpp"
 #include "aka_crypto/eap_aka_prime.hpp"
+#include "aka_crypto/hex.hpp"
 #include "nf_config/nf_config.hpp"
 #include "slice_logins.hpp"
 #include "withdrawals.hpp"
@@ -55,6 +59,7 @@ using sbi_core::http2::problem_response;
 
 // The issuer of every access token: nfs/nrf/src/main.cpp has the same (ADR-0018).
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
+constexpr const char* kPrimaryLogins = "/nnssaaf-aiw/v1/authentications";
 constexpr const char* kLogins = "/nnssaaf-nssaa/v1/slice-authentications";
 
 // On its own thread, joined before main() returns (ADR-0757).
@@ -91,7 +96,8 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"heartBeatTimer", kHeartbeatSeconds},
         {"nfServices",
          json::array(
-             {sbi_core::nrf::service_entry("nnssaaf-nssaa", "v1", "1.3.0", profile_ipv4, port)})},
+             {sbi_core::nrf::service_entry("nnssaaf-nssaa", "v1", "1.3.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("nnssaaf-aiw", "v1", "1.2.0", profile_ipv4, port)})},
     };
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -123,7 +129,39 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                                   stop);
 }
 
-// The slices with their AAA servers. Throws when a setting cannot be used.
+// The `aaa_servers` of a slice or a realm. Throws when a setting cannot be used.
+std::vector<nssaaf::AaaServer> read_servers(const json& item) {
+    std::vector<nssaaf::AaaServer> out;
+    for (const auto& server : item.at("aaa_servers")) {
+        const auto name = server.at("secret_file").get<std::string>();
+        const auto path = name.starts_with('/') ? name : std::string(CERTS_DIR) + "/" + name;
+        std::ifstream file(path);
+        std::string secret;
+        if (!std::getline(file, secret) || secret.empty()) {
+            throw std::runtime_error("no secret in " + path);
+        }
+        out.push_back({.host = server.at("host").get<std::string>(),
+                       .port = server.value("port", std::uint16_t{1812}),
+                       .secret = {secret.begin(), secret.end()}});
+    }
+    if (out.empty()) {
+        throw std::runtime_error("no aaa_servers for " + item.dump());
+    }
+    return out;
+}
+
+std::vector<nssaaf::RealmAaa> read_realms(const json& config) {
+    std::vector<nssaaf::RealmAaa> out;
+    for (const auto& item : config) {
+        out.push_back(
+            {.realm = item.at("realm").get<std::string>(), .servers = read_servers(item)});
+        if (out.back().realm.empty()) {
+            throw std::runtime_error("a realm without a name");
+        }
+    }
+    return out;
+}
+
 std::vector<nssaaf::SliceAaa> read_slices(const json& config) {
     std::vector<nssaaf::SliceAaa> out;
     for (const auto& item : config) {
@@ -133,21 +171,7 @@ std::vector<nssaaf::SliceAaa> read_slices(const json& config) {
             throw std::runtime_error("not an S-NSSAI: " + item.dump());
         }
         entry.slice = *slice;
-        for (const auto& server : item.at("aaa_servers")) {
-            const auto name = server.at("secret_file").get<std::string>();
-            const auto path = name.starts_with('/') ? name : std::string(CERTS_DIR) + "/" + name;
-            std::ifstream file(path);
-            std::string secret;
-            if (!std::getline(file, secret) || secret.empty()) {
-                throw std::runtime_error("no secret in " + path);
-            }
-            entry.servers.push_back({.host = server.at("host").get<std::string>(),
-                                     .port = server.value("port", std::uint16_t{1812}),
-                                     .secret = {secret.begin(), secret.end()}});
-        }
-        if (entry.servers.empty()) {
-            throw std::runtime_error("no aaa_servers for " + item.dump());
-        }
+        entry.servers = read_servers(item);
         out.push_back(std::move(entry));
     }
     return out;
@@ -273,6 +297,9 @@ sbi_core::http2::Response refused(SliceLogins::Refusal why) {
         case Refusal::SliceNotServed:
             return problem_response(
                 403, "Forbidden", "no AAA server for this slice and UE", "SLICE_AUTH_REJECTED");
+        case Refusal::RealmNotServed:
+            return problem_response(
+                404, "Not Found", "no AAA server for the realm of this SUPI", "USER_NOT_FOUND");
         case Refusal::Unreachable:
             return problem_response(504,
                                     "Gateway Timeout",
@@ -322,8 +349,9 @@ int main() {
     settings.most = nf_config::require<std::size_t>(config, "max_logins");
     try {
         settings.slices = read_slices(nf_config::require<json>(config, "slices"));
+        settings.realms = read_realms(config.value("realms", json::array()));
     } catch (const std::exception& e) {
-        spdlog::critical("nssaaf: slices: {}", e.what());
+        spdlog::critical("nssaaf: slices or realms: {}", e.what());
         return 1;
     }
     if (settings.times.answer.count() < 1 || settings.times.attempts < 1 ||
@@ -341,6 +369,8 @@ int main() {
     sbi_core::init_metrics(metrics_bind_address);
     auto logins_total = sbi_core::get_meter("nssaaf")->CreateUInt64Counter(
         "nssaaf_slice_logins_total", "Slice logins that ended, by result");
+    auto primary_total = sbi_core::get_meter("nssaaf")->CreateUInt64Counter(
+        "nssaaf_primary_logins_total", "Primary authentications that ended, by result");
     auto withdrawals_total = sbi_core::get_meter("nssaaf")->CreateUInt64Counter(
         "nssaaf_slice_withdrawals_total", "Withdrawals by AAA servers, by result");
 
@@ -445,6 +475,72 @@ int main() {
             if (step->result != SliceLogins::Result::Goes_On) {
                 const bool success = step->result == SliceLogins::Result::Success;
                 count(success ? "success" : "failure");
+                out.authResult.emplace().value =
+                    success ? sbi_gen::AuthStatus::EAP_SUCCESS : sbi_gen::AuthStatus::EAP_FAILURE;
+            }
+            return sbi_core::http2::Response::json(200, json(out).dump());
+        });
+
+    // Nnssaaf_AIW, TS 29.526 5.3.2.2.
+    const auto primary_count = [&](const char* result) {
+        primary_total->Add(1, {{"result", result}});
+    };
+    server.add_route("POST", kPrimaryLogins, [&](const sbi_core::http2::Request& req) {
+        sbi_core::http2::Response err;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::AuthInfo>(req, err);
+        if (!body.has_value()) {
+            return err;
+        }
+        const auto eap = aka_crypto::eap::base64_decode(body->eapIdRsp.value_or(""));
+        if (!eap.has_value()) {
+            return wrong("eapIdRsp");
+        }
+        const auto step = logins.begin_primary(body->supi, *eap);
+        if (!step.has_value()) {
+            primary_count("not_done");
+            return refused(step.error());
+        }
+        if (step->result != SliceLogins::Result::Goes_On) {
+            primary_count("failure"); // the EAP message says so, AuthContext has no result
+        }
+        sbi_gen::AuthContext out;
+        out.supi = body->supi;
+        out.authCtxId = step->id;
+        out.eapMessage = text_of(step->eap);
+        auto resp = sbi_core::http2::Response::json(201, json(out).dump());
+        resp.headers.emplace("location", self_base + kPrimaryLogins + "/" + step->id);
+        return resp;
+    });
+    server.add_route(
+        "PUT",
+        std::string(kPrimaryLogins) + "/{authCtxId}",
+        [&](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::AuthConfirmationData>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto eap = aka_crypto::eap::base64_decode(body->eapMessage);
+            if (!eap.has_value()) {
+                return wrong("eapMessage");
+            }
+            const auto step =
+                logins.go_on_primary(req.path_params.at("authCtxId"), body->supi, *eap);
+            if (!step.has_value()) {
+                primary_count("not_done");
+                return refused(step.error());
+            }
+            sbi_gen::AuthConfirmationResponse out;
+            out.supi = body->supi;
+            out.eapMessage = text_of(step->eap);
+            if (step->result == SliceLogins::Result::Success) {
+                out.supi = step->supi;
+                out.msk = aka_crypto::to_hex(step->msk);
+            }
+            if (step->result != SliceLogins::Result::Goes_On) {
+                const bool success = step->result == SliceLogins::Result::Success;
+                primary_count(success ? "success" : "failure");
                 out.authResult.emplace().value =
                     success ? sbi_gen::AuthStatus::EAP_SUCCESS : sbi_gen::AuthStatus::EAP_FAILURE;
             }

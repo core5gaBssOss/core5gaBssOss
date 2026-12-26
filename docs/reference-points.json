@@ -1539,9 +1539,34 @@
    "between": "AUSF ↔ NSSAAF",
    "protocol": "Nnssaaf_AIW · AAA interworking",
    "spec": "TS 29.526",
-   "state": "not built",
-   "note": "the NSSAAF does not offer this service yet",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the first login of a phone goes to the AAA server of its own company (EAP over RADIUS), by the realm of its identity",
+   "evidence": [
+    {
+     "in": "nfs/nssaaf/src/main.cpp",
+     "pattern": "/nnssaaf-aiw/v1/authentications"
+    },
+    {
+     "in": "nfs/ausf/src/external_logins.cpp",
+     "pattern": "/nnssaaf-aiw/v1/authentications"
+    }
+   ],
+   "settings": {
+    "ausf": [
+     "nssaaf_base_url"
+    ],
+    "nssaaf": [
+     "realms",
+     "radius_nas_identifier",
+     "radius_timeout_ms",
+     "radius_attempts",
+     "login_seconds",
+     "max_logins"
+    ],
+    "udm": [
+     "aaa_realms"
+    ]
+   }
   },
   {
    "id": "N84",

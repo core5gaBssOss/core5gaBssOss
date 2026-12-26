@@ -1120,3 +1120,82 @@ TEST(NasCodec, SecurityModeCompleteCarriesTheRequestedNssai) {
     EXPECT_EQ(requested({3, 1, 0, 0}), std::nullopt);
     EXPECT_EQ(requested({4, 1, 0}), std::nullopt);
 }
+
+// ADR-0908: EAP over NAS, and a SUPI that is a NAI (TS 24.501 figure 9.11.3.4.4, TS 23.003 28.7.3).
+namespace {
+
+std::vector<std::uint8_t> registration_as(std::uint8_t identity, const std::string& nai) {
+    std::vector<std::uint8_t> out{0x7e, 0x00, 0x41, 0x71, 0x00};
+    out.push_back(static_cast<std::uint8_t>(nai.size() + 1));
+    out.push_back(identity);
+    out.insert(out.end(), nai.begin(), nai.end());
+    out.insert(out.end(), {0x10, 0x02, 0x00, 0x40, 0x2e, 0x02, 0xe0, 0xe0});
+    return out;
+}
+
+} // namespace
+
+TEST(NasCodec, ReadsTheSuciOfANai) {
+    const auto user = amf::nas::decode_registration_request(
+        registration_as(0x11, "type1.rid678.schid0.useriduser17@example.com"));
+    ASSERT_TRUE(user.has_value());
+    EXPECT_EQ(user->supi, "suci-1-example.com-678-0-0-user17");
+    EXPECT_EQ(user->ue_security_capability, (std::vector<std::uint8_t>{0xe0, 0xe0}));
+    EXPECT_TRUE(user->slice_authentication);
+    // TS 23.003 2.2B: the two forms of an anonymous SUCI.
+    const auto anonymous = amf::nas::decode_registration_request(
+        registration_as(0x11, "type1.rid678.schid0.useridanonymous@example.com"));
+    ASSERT_TRUE(anonymous.has_value());
+    EXPECT_EQ(anonymous->supi, "suci-1-example.com-678-0-0-anonymous");
+    const auto empty = amf::nas::decode_registration_request(
+        registration_as(0x11, "type1.rid678.schid0.userid@example.com"));
+    ASSERT_TRUE(empty.has_value());
+    EXPECT_EQ(empty->supi, "suci-1-example.com-678-0-0-");
+}
+
+TEST(NasCodec, ANaiItCannotReadIsNoRegistration) {
+    for (const char* nai : {"type1.rid678.schid1.hnkey27.ecckey00.cip00.mac00@example.com",
+                            "type1.rid67890.schid0.useriduser17@example.com",
+                            "type1.rid.schid0.useriduser17@example.com",
+                            "type1.rid6a.schid0.useriduser17@example.com",
+                            "type1.rid678.schid0.useriduser17@",
+                            "type1.rid678.schid0.useriduser17",
+                            "type1.rid678.schid0.user@example.com",
+                            "type1.rid678.schid0.useriduser 17@example.com",
+                            "user17@example.com"}) {
+        EXPECT_FALSE(amf::nas::decode_registration_request(registration_as(0x11, nai))) << nai;
+    }
+    // A GCI (SUPI format 2) is not one.
+    EXPECT_FALSE(amf::nas::decode_registration_request(
+        registration_as(0x21, "type1.rid678.schid0.useriduser17@example.com")));
+}
+
+TEST(NasCodec, CarriesEapMessages) {
+    const std::vector<std::uint8_t> request{1, 5, 0, 6, 13, 0x20};
+    EXPECT_EQ(
+        amf::nas::encode_authentication_request(request, 0),
+        (std::vector<std::uint8_t>{0x7e, 0, 0x56, 0, 2, 0, 0, 0x78, 0, 6, 1, 5, 0, 6, 13, 0x20}));
+    EXPECT_EQ(amf::nas::encode_authentication_reject({4, 5, 0, 4}),
+              (std::vector<std::uint8_t>{0x7e, 0, 0x58, 0x78, 0, 4, 4, 5, 0, 4}));
+    EXPECT_EQ(amf::nas::encode_authentication_reject({}),
+              (std::vector<std::uint8_t>{0x7e, 0, 0x58}));
+
+    const auto answer =
+        amf::nas::decode_authentication_outcome({0x7e, 0, 0x57, 0x78, 0, 6, 2, 5, 0, 6, 13, 0});
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_TRUE(answer->success);
+    EXPECT_EQ(answer->eap, (std::vector<std::uint8_t>{2, 5, 0, 6, 13, 0}));
+    // Longer than the message, and shorter than an EAP header.
+    EXPECT_FALSE(amf::nas::decode_authentication_outcome({0x7e, 0, 0x57, 0x78, 0, 7, 2, 5, 0, 6}));
+    EXPECT_FALSE(amf::nas::decode_authentication_outcome({0x7e, 0, 0x57, 0x78, 0, 2, 2, 5}));
+    EXPECT_FALSE(amf::nas::decode_authentication_outcome({0x7e, 0, 0x57, 0x78, 0}));
+}
+
+TEST(NasCodec, TheEapSuccessGoesWithTheAbbaInTheSecurityModeCommand) {
+    aka_crypto::NasIntKey knas_int{};
+    knas_int.fill(0x77);
+    const auto nas = amf::nas::encode_security_mode_command(
+        knas_int, {}, {0xe0, 0xe0}, 0, /*request_imeisv=*/true, {3, 5, 0, 4});
+    const std::vector<std::uint8_t> end(nas.begin() + 15, nas.end());
+    EXPECT_EQ(end, (std::vector<std::uint8_t>{0xe1, 0x78, 0, 4, 3, 5, 0, 4, 0x38, 2, 0, 0}));
+}

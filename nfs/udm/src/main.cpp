@@ -108,13 +108,16 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <stdexcept>
 #include <stop_token>
+#include <string_view>
 #include <thread>
 #include <variant>
 
@@ -233,6 +236,21 @@ constexpr const char* kHnPrivateKeyProfileB =
 // for supiType 1-7 (NAI/GCI/GLI-based SUCI) uses a free-form realm/identifier segment that can
 // itself contain '-', making a simple '-'-split ambiguous; left unsupported here rather than
 // guessed, same "narrow the scope, disclose it" discipline this project already uses elsewhere.
+// ADR-0908: a SUPI in NAI format this core can carry: other NFs put it into URIs and queries as it
+// is, so one with a delimiter is refused here, where every SUPI passes first.
+bool is_usable_nai(std::string_view supi) {
+    return supi.size() <= 253 && supi.starts_with("nai-") && std::ranges::count(supi, '@') == 1 &&
+           std::ranges::all_of(supi, [](char c) {
+               return std::isalnum(static_cast<unsigned char>(c)) != 0 ||
+                      std::string_view("@.-_+=!~").contains(c);
+           });
+}
+
+// TS 23.003 2.2B: an anonymous SUPI has the username "anonymous" or none.
+bool is_anonymous_nai(std::string_view supi) {
+    return supi.starts_with("nai-anonymous@") || supi.starts_with("nai-@");
+}
+
 // Returns the original string unchanged if it isn't SUCI-formatted at all (already a real
 // imsi-/nai-/... SUPI, the existing, correct passthrough), or nullopt if it IS SUCI-formatted but
 // couldn't be de-concealed (malformed, unsupported supiType/protectionScheme, or a real MAC
@@ -240,6 +258,15 @@ constexpr const char* kHnPrivateKeyProfileB =
 std::optional<std::string> deconceal_suci_if_needed(const std::string& supi_or_suci) {
     if (supi_or_suci.rfind("suci-", 0) != 0) {
         return supi_or_suci;
+    }
+    // ADR-0908: a network-specific identifier (TS 23.003 2.2B, SUPI type 1) with the null scheme,
+    // "suci-1-<realm>-<routing indicator>-0-0-<username>". The realm may have hyphens itself.
+    if (supi_or_suci.starts_with("suci-1-")) {
+        static const std::regex form("suci-1-([^@]+?)-[0-9]{1,4}-0-0-([^@]*)");
+        std::smatch part;
+        return supi_or_suci.size() <= 512 && std::regex_match(supi_or_suci, part, form)
+                   ? std::optional("nai-" + part[2].str() + "@" + part[1].str())
+                   : std::nullopt;
     }
     std::vector<std::string> parts;
     std::stringstream ss(supi_or_suci);
@@ -3360,11 +3387,32 @@ int main() {
 
     // --- Nudm_UEAU: authentication data generation + confirmation ---
 
+    // ADR-0908: the realms of credentials holders with an AAA server.
+    const auto aaa_realms = config.value("aaa_realms", std::vector<std::string>{});
+    // The answer for a SUPI that has no subscription here, nothing when it has one.
+    const auto without_subscription =
+        [&fetch_from_udr](
+            const std::string& supi,
+            const sbi_core::http2::Request& req) -> std::optional<sbi_core::http2::Response> {
+        auto found = fetch_from_udr(supi, resolve_serving_plmn_id(req), "am-data");
+        const auto* error = std::get_if<sbi_core::http2::Response>(&found);
+        if (error == nullptr) {
+            return std::nullopt;
+        }
+        return error->status == 404
+                   ? sbi_core::http2::problem_response(
+                         404, "Not Found", "no subscription of " + supi, "USER_NOT_FOUND")
+                   : *error;
+    };
+
     server.add_route(
         "POST",
         std::string(kUeauApiRoot) + "/{supiOrSuci}/security-information/generate-auth-data",
-        [&auth_subscriptions, &generate_auth_data_counter, &li_poi](
-            const sbi_core::http2::Request& req) {
+        [&auth_subscriptions,
+         &generate_auth_data_counter,
+         &li_poi,
+         &aaa_realms,
+         &without_subscription](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::AuthenticationInfoRequest>(req, err);
@@ -3377,6 +3425,29 @@ int main() {
                 return suci_not_deconcealed(raw_supi_or_suci);
             }
             const auto supi_or_suci = *deconcealed;
+
+            // ADR-0908, TS 33.501 I.2.2.2.2 steps 4 and 5: the credentials holder of this realm
+            // runs the authentication with its AAA server.
+            if (supi_or_suci.starts_with("nai-")) {
+                const auto at = supi_or_suci.rfind('@');
+                if (!is_usable_nai(supi_or_suci) ||
+                    std::ranges::find(aaa_realms, supi_or_suci.substr(at + 1)) ==
+                        aaa_realms.end()) {
+                    return sbi_core::http2::problem_response(
+                        404, "Not Found", "no such user: " + supi_or_suci, "USER_NOT_FOUND");
+                }
+                if (!is_anonymous_nai(supi_or_suci)) {
+                    if (auto refused = without_subscription(supi_or_suci, req)) {
+                        return *refused;
+                    }
+                }
+                sbi_gen::AuthenticationInfoResult external{};
+                external.supi = supi_or_suci;
+                external.authType.value = sbi_gen::AuthType_Nudm_UEAU::NONE;
+                external.authAaa = true;
+                generate_auth_data_counter->Add(1);
+                return sbi_core::http2::Response::json(200, json(external).dump());
+            }
 
             // SQN resynchronisation (TS 33.102 §6.3.3, ADR-0037): if AUSF forwarded resync info
             // (a UE's earlier AuthenticationFailure carried AUTS), verify+apply it BEFORE the
@@ -3728,13 +3799,25 @@ int main() {
 
     server.add_route("POST",
                      std::string(kUeauApiRoot) + "/{supi}/auth-events",
-                     [&auth_events, &confirm_auth_counter](const sbi_core::http2::Request& req) {
+                     [&auth_events, &confirm_auth_counter, &without_subscription](
+                         const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
                          auto body = sbi_core::http2::parse_json_body<sbi_gen::AuthEvent>(req, err);
                          if (!body.has_value()) {
                              return err;
                          }
                          const auto supi = req.path_params.at("supi");
+                         // ADR-0908, TS 33.501 I.2.2.2.2 steps 11 to 13: only the AAA server
+                         // knew who the phone is.
+                         if (supi.starts_with("nai-") && body->success) {
+                             if (!is_usable_nai(supi)) {
+                                 return sbi_core::http2::problem_response(
+                                     404, "Not Found", "no such user", "USER_NOT_FOUND");
+                             }
+                             if (auto refused = without_subscription(supi, req)) {
+                                 return *refused;
+                             }
+                         }
                          json j = *body;
                          const auto id = auth_events.create(supi, j, req.token_sub);
                          if (!id) {

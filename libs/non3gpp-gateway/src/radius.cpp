@@ -220,6 +220,7 @@ std::optional<Request> parse_request(View datagram, View secret) {
 Bytes answer(const Request& request, const Answer& answer, View secret) {
     Bytes out{answer.code, request.identifier, 0, 0};
     out.insert(out.end(), request.authenticator.begin(), request.authenticator.end());
+    text_attribute(out, kUserName, answer.user_name);
     eap_attributes(out, answer.eap);
     if (!answer.state.empty()) {
         attribute(out, kState, answer.state);
@@ -289,12 +290,17 @@ parse_answer(View datagram, const std::array<std::uint8_t, 16>& authenticator, V
         } else if (type == kMessageAuthenticator && value.size() == 16) {
             mac_at = at;
         } else if (type == kVendorSpecific && value.size() > 24 &&
-                   ike::get32(value, 0) == kMicrosoft && value[4] == kMppeRecvKey) {
+                   ike::get32(value, 0) == kMicrosoft &&
+                   (value[4] == kMppeRecvKey || value[4] == kMppeSendKey) &&
+                   (value.size() - 8) % 16 == 0) {
             const auto plain =
                 crypt_key(value.subspan(8), value.subspan(6, 2), authenticator, secret, false);
             if (plain[0] < plain.size()) {
-                out.recv_key.assign(plain.begin() + 1, plain.begin() + 1 + plain[0]);
+                (value[4] == kMppeRecvKey ? out.recv_key : out.send_key)
+                    .assign(plain.begin() + 1, plain.begin() + 1 + plain[0]);
             }
+        } else if (type == kUserName) {
+            out.user_name.assign(value.begin(), value.end());
         }
     });
     if (!ok || mac_at == 0 || !verified(datagram, mac_at, authenticator, secret)) {

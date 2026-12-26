@@ -23,6 +23,9 @@
 // route registrations themselves, for the full disclosure (the 5gPrukId-returning-UE path and
 // CP-PRUK/PAnF persistence are both out of scope, no PAnF NF exists in this project).
 //
+// ADR-0908: the login of a phone whose credentials its company holds goes through the NSSAAF to the
+// company's AAA server (Nnssaaf_AIW, N83; TS29526_Nnssaaf_AIW.yaml): external_logins.hpp.
+//
 // Still deliberately deferred, not dropped: /rg-authentications (5G-RG) -- same Tier-1
 // 5G-AKA-for-a-normal-UE boundary ADR-0026 already drew for UDM's Nudm_UEAU turn.
 //
@@ -32,6 +35,8 @@
 // this caller. That wiring is a real design decision of its own (sync-in-the-response-path vs.
 // fire-and-forget, what to do if UDM is unreachable at that point) that wasn't part of the scope
 // agreed for this turn -- left for a dedicated future turn, not silently done or silently skipped.
+// UPDATE (ADR-0908): it does after a login with an AAA server that began with an anonymous SUCI,
+// where TS 33.501 I.2.2.2.2 step 11 needs the UDM's answer.
 // UPDATE (ADR-0070, gap-closure Tier 1c): AuthenticationInfo.supiOrSuci is still passed straight
 // through to UDM unchanged -- that remains correct, since UDM is the real home of the
 // Subscription Identifier De-concealing Function (SIDF, TS 33.501 clause 6.12.5) and now performs
@@ -78,6 +83,7 @@
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "aka_crypto/milenage.hpp"
+#include "external_logins.hpp"
 #include "kausf_store.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/redis.hpp"
@@ -179,6 +185,59 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                                   stop);
 }
 
+json eap_session_link(const std::string& auth_ctx_id) {
+    return json{
+        {"eap-session",
+         json{{"href",
+               std::string(kApiRoot) + "/ue-authentications/" + auth_ctx_id + "/eap-session"}}}};
+}
+
+// The EAP-Request/AKA'-Challenge for the vector of `result`, base64; its keys go into `login`.
+std::optional<std::string> aka_prime_challenge(const sbi_gen::AuthenticationInfoResult& result,
+                                               ausf::AuthContext& login) {
+    sbi_gen::AvEapAkaPrime av;
+    try {
+        if (!result.authenticationVector.has_value()) {
+            return std::nullopt;
+        }
+        av = result.authenticationVector->get<sbi_gen::AvEapAkaPrime>();
+    } catch (const json::exception&) {
+        return std::nullopt;
+    }
+    const auto rand = aka_crypto::from_hex<16>(av.rand);
+    const auto autn = aka_crypto::from_hex<16>(av.autn);
+    const auto xres = aka_crypto::from_hex<8>(av.xres);
+    const auto ck_prime = aka_crypto::from_hex<16>(av.ckPrime);
+    const auto ik_prime = aka_crypto::from_hex<16>(av.ikPrime);
+    if (!rand || !autn || !xres || !ck_prime || !ik_prime) {
+        return std::nullopt;
+    }
+    const auto keys = aka_crypto::eap::derive_keys(*ck_prime, *ik_prime, login.supi);
+    login.rand = *rand;
+    login.k_aut = keys.k_aut;
+    login.xres = *xres;
+    login.msk = keys.msk;
+    std::copy_n(keys.emsk.begin(), 32, login.kausf_eap.begin());
+    // Identifier: derived from the AV's own RAND rather than a separate counter/RNG --
+    // deterministic given this context, and RFC 3748 only requires it be distinct
+    // across concurrent exchanges, not globally unique.
+    const uint8_t identifier = (*rand)[0];
+    return aka_crypto::eap::base64_encode(aka_crypto::eap::build_challenge_request(
+        identifier, *rand, *autn, login.serving_network_name, keys.k_aut));
+}
+
+// TS 29.509 5.2.2.2.3.2 step 4a: the EAP session goes on.
+sbi_core::http2::Response eap_goes_on(const std::string& auth_ctx_id, const std::string& eap) {
+    sbi_gen::EapSession data{};
+    data.eapPayload = eap;
+    data._links = eap_session_link(auth_ctx_id);
+    sbi_core::http2::Response resp;
+    resp.status = 200;
+    resp.headers.emplace("content-type", "application/3gppHal+json");
+    resp.body = json(data).dump();
+    return resp;
+}
+
 } // namespace
 
 int main() {
@@ -204,6 +263,10 @@ int main() {
     const auto udm_base =
         nf_config::require<std::string>(config, "udm_base_url", "AUSF_UDM_BASE_URL");
     const auto redis_url = nf_config::require<std::string>(config, "redis_url", "AUSF_REDIS_URL");
+    // ADR-0908: Nnssaaf_AIW (N83). Empty: no authentication by an AAA server.
+    const auto nssaaf_base =
+        nf_config::optional<std::string>(config, "nssaaf_base_url", "AUSF_NSSAAF_BASE_URL")
+            .value_or("");
     // ADR-0495: AKMA (TS 33.535 6.1). The AAnF to register KAKMA at, and this AUSF's (home) PLMN
     // for the A-KID realm. Without "akma" in config, no AKMA keys are derived.
     std::optional<std::string> aanf_base;
@@ -287,6 +350,17 @@ int main() {
         }
     };
 
+    const ausf::ExternalLogins external_logins(nssaaf_base,
+                                               udm_base,
+                                               ausf_instance_id,
+                                               sbi_core::http2::TlsConfig{
+                                                   .cert_path = CERTS_DIR "/ausf/cert.pem",
+                                                   .key_path = CERTS_DIR "/ausf/key.pem",
+                                                   .ca_path = CERTS_DIR "/ca/ca.crt",
+                                               },
+                                               nrf_base,
+                                               udm_oauth);
+
     ausf::AuthContextStore auth_contexts;
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #104, ADR-0091): see stores.hpp's own
     // header comment for why this is a distinct store from auth_contexts above.
@@ -346,12 +420,82 @@ int main() {
                      tps_limit.burst > 0.0 ? tps_limit.burst : tps_limit.sustained_tps);
     }
 
+    // Nudm_UEAuthentication_Get.
+    const auto generate_auth_data =
+        [&](const std::string& supi_or_suci,
+            const std::string& serving_network_name,
+            const std::optional<sbi_gen::ResynchronizationInfo_Nudm_UEAU>& resync)
+        -> tl::expected<sbi_gen::AuthenticationInfoResult, sbi_core::http2::Response> {
+        auto token = udm_oauth.get_bearer_token();
+        if (!token.has_value()) {
+            return tl::make_unexpected(sbi_core::http2::problem_response(
+                500,
+                "Internal Server Error",
+                "AUSF could not obtain a token for UDM: " + token.error(),
+                "SYSTEM_FAILURE"));
+        }
+
+        sbi_gen::AuthenticationInfoRequest udm_req{};
+        udm_req.servingNetworkName = serving_network_name;
+        udm_req.ausfInstanceId = ausf_instance_id;
+        // SQN resynchronisation (TS 33.102 §6.3.3, ADR-0037): both AuthenticationInfo (this
+        // handler's own request) and AuthenticationInfoRequest (UDM's) declare the identical
+        // ResynchronizationInfo_Nudm_UEAU{rand,auts} type for this field -- AUSF is a pure
+        // passthrough here, UDM is the one that actually verifies AUTS and resets SQN.
+        udm_req.resynchronizationInfo = resync;
+
+        sbi_core::http2::ClientRequest udm_http_req;
+        udm_http_req.method = "POST";
+        // ADR-0603 (ADR-0570 class): supiOrSuci comes from the request body and the
+        // TS29571 SupiOrSuci pattern ends in `|.+`, so it may hold '/', '?', '#' or '%'.
+        // Encode it as one path segment so it cannot name another UDM resource.
+        udm_http_req.url = udm_base + "/nudm-ueau/v1/" +
+                           sbi_core::uri::encode_path_segment(supi_or_suci) +
+                           "/security-information/generate-auth-data";
+        udm_http_req.headers.emplace("content-type", "application/json");
+        udm_http_req.headers.emplace("authorization", "Bearer " + *token);
+        udm_http_req.body = json(udm_req).dump();
+
+        auto udm_resp = udm_client.send(udm_http_req);
+        if (!udm_resp.has_value()) {
+            return tl::make_unexpected(
+                sbi_core::http2::problem_response(500,
+                                                  "Internal Server Error",
+                                                  "AUSF could not reach UDM: " + udm_resp.error(),
+                                                  "SYSTEM_FAILURE"));
+        }
+        if (udm_resp->status == 404) {
+            return tl::make_unexpected(sbi_core::http2::problem_response(
+                404, "Not Found", "User does not exist in the HPLMN", "USER_NOT_FOUND"));
+        }
+        if (udm_resp->status != 200) {
+            return tl::make_unexpected(sbi_core::http2::problem_response(
+                500,
+                "Internal Server Error",
+                "UDM GenerateAuthData returned unexpected status " +
+                    std::to_string(udm_resp->status),
+                "SYSTEM_FAILURE"));
+        }
+
+        sbi_gen::AuthenticationInfoResult udm_result;
+        try {
+            udm_result = json::parse(udm_resp->body).get<sbi_gen::AuthenticationInfoResult>();
+        } catch (const json::exception& e) {
+            return tl::make_unexpected(sbi_core::http2::problem_response(
+                500,
+                "Internal Server Error",
+                "UDM returned a malformed AuthenticationInfoResult: " + std::string(e.what()),
+                "SYSTEM_FAILURE"));
+        }
+        return udm_result;
+    };
+
     // --- Nausf_UEAuthentication: ue-authentications ---
 
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/ue-authentications",
-        [&udm_client, &udm_oauth, &udm_base, &auth_contexts, &ausf_instance_id, &ue_auth_counter](
+        [&generate_auth_data, &auth_contexts, &ue_auth_counter, &external_logins](
             const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::AuthenticationInfo>(req, err);
@@ -359,66 +503,40 @@ int main() {
                 return err;
             }
 
-            auto token = udm_oauth.get_bearer_token();
-            if (!token.has_value()) {
-                return sbi_core::http2::problem_response(500,
-                                                         "Internal Server Error",
-                                                         "AUSF could not obtain a token for UDM: " +
-                                                             token.error(),
-                                                         "SYSTEM_FAILURE");
+            auto generated = generate_auth_data(
+                body->supiOrSuci, body->servingNetworkName, body->resynchronizationInfo);
+            if (!generated.has_value()) {
+                return generated.error();
             }
+            const auto& udm_result = *generated;
+            const std::string supi = udm_result.supi.value_or(body->supiOrSuci);
 
-            sbi_gen::AuthenticationInfoRequest udm_req{};
-            udm_req.servingNetworkName = body->servingNetworkName;
-            udm_req.ausfInstanceId = ausf_instance_id;
-            // SQN resynchronisation (TS 33.102 §6.3.3, ADR-0037): both AuthenticationInfo (this
-            // handler's own request) and AuthenticationInfoRequest (UDM's) declare the identical
-            // ResynchronizationInfo_Nudm_UEAU{rand,auts} type for this field -- AUSF is a pure
-            // passthrough here, UDM is the one that actually verifies AUTS and resets SQN.
-            udm_req.resynchronizationInfo = body->resynchronizationInfo;
+            sbi_gen::UEAuthenticationCtx ctx{};
+            std::string auth_ctx_id;
 
-            sbi_core::http2::ClientRequest udm_http_req;
-            udm_http_req.method = "POST";
-            // ADR-0603 (ADR-0570 class): supiOrSuci comes from the request body and the
-            // TS29571 SupiOrSuci pattern ends in `|.+`, so it may hold '/', '?', '#' or '%'.
-            // Encode it as one path segment so it cannot name another UDM resource.
-            udm_http_req.url = udm_base + "/nudm-ueau/v1/" +
-                               sbi_core::uri::encode_path_segment(body->supiOrSuci) +
-                               "/security-information/generate-auth-data";
-            udm_http_req.headers.emplace("content-type", "application/json");
-            udm_http_req.headers.emplace("authorization", "Bearer " + *token);
-            udm_http_req.body = json(udm_req).dump();
-
-            auto udm_resp = udm_client.send(udm_http_req);
-            if (!udm_resp.has_value()) {
-                return sbi_core::http2::problem_response(500,
-                                                         "Internal Server Error",
-                                                         "AUSF could not reach UDM: " +
-                                                             udm_resp.error(),
-                                                         "SYSTEM_FAILURE");
-            }
-            if (udm_resp->status == 404) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "User does not exist in the HPLMN", "USER_NOT_FOUND");
-            }
-            if (udm_resp->status != 200) {
-                return sbi_core::http2::problem_response(
-                    500,
-                    "Internal Server Error",
-                    "UDM GenerateAuthData returned unexpected status " +
-                        std::to_string(udm_resp->status),
-                    "SYSTEM_FAILURE");
-            }
-
-            sbi_gen::AuthenticationInfoResult udm_result;
-            try {
-                udm_result = json::parse(udm_resp->body).get<sbi_gen::AuthenticationInfoResult>();
-            } catch (const json::exception& e) {
-                return sbi_core::http2::problem_response(
-                    500,
-                    "Internal Server Error",
-                    "UDM returned a malformed AuthenticationInfoResult: " + std::string(e.what()),
-                    "SYSTEM_FAILURE");
+            // ADR-0908, TS 33.501 I.2.2.2.2 steps 5 to 8.
+            if (udm_result.authAaa.value_or(false)) {
+                const auto begun = external_logins.begin(supi);
+                if (!begun.has_value()) {
+                    return begun.error();
+                }
+                ausf::AuthContext store_ctx{};
+                store_ctx.supi = supi;
+                store_ctx.serving_network_name = body->servingNetworkName;
+                store_ctx.akma_ind = udm_result.akmaInd.value_or(false);
+                store_ctx.routing_id = udm_result.routingId.value_or("0");
+                store_ctx.auth_type = ausf::AuthContext::kExternal;
+                store_ctx.nssaaf_login = begun->id;
+                auth_ctx_id = auth_contexts.create(std::move(store_ctx));
+                ctx.authType.value = begun->auth_type;
+                ctx.n5gAuthData = json(begun->eap);
+                ctx._links = eap_session_link(auth_ctx_id);
+                ctx.servingNetworkName = body->servingNetworkName;
+                ue_auth_counter->Add(1);
+                auto resp = sbi_core::http2::Response::json(201, json(ctx).dump());
+                resp.headers.emplace("location",
+                                     std::string(kApiRoot) + "/ue-authentications/" + auth_ctx_id);
+                return resp;
             }
             if (!udm_result.authenticationVector.has_value()) {
                 return sbi_core::http2::problem_response(500,
@@ -426,72 +544,26 @@ int main() {
                                                          "UDM returned no authenticationVector",
                                                          "SYSTEM_FAILURE");
             }
-            const std::string supi = udm_result.supi.value_or(body->supiOrSuci);
-
-            sbi_gen::UEAuthenticationCtx ctx{};
-            std::string auth_ctx_id;
 
             if (udm_result.authType.value == sbi_gen::AuthType_Nudm_UEAU::EAP_AKA_PRIME) {
-                sbi_gen::AvEapAkaPrime av;
-                try {
-                    av = udm_result.authenticationVector->get<sbi_gen::AvEapAkaPrime>();
-                } catch (const json::exception& e) {
-                    return sbi_core::http2::problem_response(
-                        500,
-                        "Internal Server Error",
-                        "UDM returned a malformed AvEapAkaPrime",
-                        "SYSTEM_FAILURE");
-                }
-                const auto rand = aka_crypto::from_hex<16>(av.rand);
-                const auto autn = aka_crypto::from_hex<16>(av.autn);
-                const auto xres = aka_crypto::from_hex<8>(av.xres);
-                const auto ck_prime = aka_crypto::from_hex<16>(av.ckPrime);
-                const auto ik_prime = aka_crypto::from_hex<16>(av.ikPrime);
-                if (!rand || !autn || !xres || !ck_prime || !ik_prime) {
-                    return sbi_core::http2::problem_response(
-                        500,
-                        "Internal Server Error",
-                        "UDM returned malformed hex in AvEapAkaPrime",
-                        "SYSTEM_FAILURE");
-                }
-
-                const auto keys = aka_crypto::eap::derive_keys(*ck_prime, *ik_prime, supi);
-                // KAUSF for EAP-AKA': the same Annex A.2 KDF as 5G-AKA's (FC=0x6A,
-                // aka_crypto::derive_kausf), but keyed on CK'/IK' instead of CK/IK -- NOT RFC
-                // 5448's EMSK (dimensionally inconsistent with every 32-byte Kausf field in the
-                // YAML; confirmed with the user rather than assumed, see docs/DECISIONS.md
-                // ADR-0027). SQN xor AK is AUTN's own first 6 bytes -- AUSF never sees SQN
-                // directly either, same as a real UE/USIM.
-                aka_crypto::Ak48 sqn_xor_ak{};
-                std::copy(autn->begin(), autn->begin() + 6, sqn_xor_ak.begin());
-                const auto kausf_eap = aka_crypto::derive_kausf(
-                    *ck_prime, *ik_prime, body->servingNetworkName, sqn_xor_ak);
-                // Identifier: derived from the AV's own RAND rather than a separate counter/RNG --
-                // deterministic given this context, and RFC 3748 only requires it be distinct
-                // across concurrent exchanges, not globally unique.
-                const uint8_t identifier = (*rand)[0];
-                const auto packet = aka_crypto::eap::build_challenge_request(
-                    identifier, *rand, *autn, body->servingNetworkName, keys.k_aut);
-                const auto eap_payload_b64 = aka_crypto::eap::base64_encode(packet);
-
                 ausf::AuthContext store_ctx{};
                 store_ctx.supi = supi;
                 store_ctx.serving_network_name = body->servingNetworkName;
                 store_ctx.akma_ind = udm_result.akmaInd.value_or(false);
                 store_ctx.routing_id = udm_result.routingId.value_or("0");
                 store_ctx.auth_type = "EAP_AKA_PRIME";
-                store_ctx.k_aut = keys.k_aut;
-                store_ctx.xres = *xres;
-                store_ctx.kausf_eap = kausf_eap;
-                store_ctx.msk = keys.msk;
+                const auto challenge = aka_prime_challenge(udm_result, store_ctx);
+                if (!challenge.has_value()) {
+                    return sbi_core::http2::problem_response(
+                        500,
+                        "Internal Server Error",
+                        "UDM returned a malformed AvEapAkaPrime",
+                        "SYSTEM_FAILURE");
+                }
                 auth_ctx_id = auth_contexts.create(std::move(store_ctx));
-
                 ctx.authType.value = sbi_gen::AuthType_Nausf_UEAuthentication::EAP_AKA_PRIME;
-                ctx.n5gAuthData = json(eap_payload_b64);
-                ctx._links = json{{"eap-session",
-                                   json{{"href",
-                                         std::string(kApiRoot) + "/ue-authentications/" +
-                                             auth_ctx_id + "/eap-session"}}}};
+                ctx.n5gAuthData = json(*challenge);
+                ctx._links = eap_session_link(auth_ctx_id);
             } else {
                 sbi_gen::Av5GHeAka av;
                 try {
@@ -624,8 +696,12 @@ int main() {
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/ue-authentications/{authCtxId}/eap-session",
-        [&auth_contexts, &eap_session_counter, &kausf_store, &register_akma](
-            const sbi_core::http2::Request& req) {
+        [&auth_contexts,
+         &eap_session_counter,
+         &kausf_store,
+         &register_akma,
+         &external_logins,
+         &generate_auth_data](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::EapSession>(req, err);
             if (!body.has_value()) {
@@ -633,10 +709,11 @@ int main() {
             }
             const auto auth_ctx_id = req.path_params.at("authCtxId");
             auto ctx = auth_contexts.get(auth_ctx_id);
-            if (!ctx.has_value() || ctx->auth_type != "EAP_AKA_PRIME") {
+            const bool external = ctx.has_value() && ctx->auth_type == ausf::AuthContext::kExternal;
+            if (!ctx.has_value() || (!external && ctx->auth_type != "EAP_AKA_PRIME")) {
                 return sbi_core::http2::problem_response(404,
                                                          "Not Found",
-                                                         "No EAP-AKA' authentication context " +
+                                                         "No EAP authentication context " +
                                                              auth_ctx_id,
                                                          "CONTEXT_NOT_FOUND");
             }
@@ -651,12 +728,62 @@ int main() {
 
             eap_session_counter->Add(1);
             sbi_gen::EapSession resp_data{};
+            // ADR-0908, TS 33.501 I.2.2.2.2 steps 8 to 15.
+            if (external) {
+                auto step = external_logins.go_on(*ctx, body->eapPayload);
+                if (!step.has_value()) {
+                    auth_contexts.remove(auth_ctx_id); // the NSSAAF has ended it too
+                    return step.error();
+                }
+                resp_data.eapPayload = step->eap;
+                if (!step->ended) {
+                    return eap_goes_on(auth_ctx_id, step->eap);
+                }
+                if (!auth_contexts.remove(auth_ctx_id)) {
+                    return sbi_core::http2::problem_response(404,
+                                                             "Not Found",
+                                                             "No EAP authentication context " +
+                                                                 auth_ctx_id,
+                                                             "CONTEXT_NOT_FOUND");
+                }
+                resp_data.authResult.emplace().value =
+                    step->kausf.has_value()
+                        ? sbi_gen::AuthResult_Nausf_UEAuthentication::AUTHENTICATION_SUCCESS
+                        : sbi_gen::AuthResult_Nausf_UEAuthentication::AUTHENTICATION_FAILURE;
+                if (step->kausf.has_value()) {
+                    ctx->supi = step->supi;
+                    resp_data.supi = step->supi;
+                    resp_data.kSeaf = aka_crypto::to_hex(
+                        aka_crypto::derive_kseaf(*step->kausf, ctx->serving_network_name));
+                    kausf_store.store_fresh_kausf(ctx->supi, *step->kausf);
+                    register_akma(*ctx, *step->kausf);
+                }
+                return sbi_core::http2::Response::json(200, json(resp_data).dump());
+            }
+
+            // RFC 4187 6.3.1: the UE's sequence number is ahead. The UDM checks AUTS and gives a
+            // new vector (TS 33.501 6.1.3.3.2).
+            const auto auts = aka_crypto::eap::parse_synchronization_failure(*packet);
+            if (auts.has_value() && !ctx->resynchronized) {
+                sbi_gen::ResynchronizationInfo_Nudm_UEAU resync;
+                resync.rand = aka_crypto::to_hex(ctx->rand);
+                resync.auts = aka_crypto::to_hex(*auts);
+                const auto again = generate_auth_data(ctx->supi, ctx->serving_network_name, resync);
+                ctx->resynchronized = true;
+                const auto challenge =
+                    again.has_value() ? aka_prime_challenge(*again, *ctx) : std::nullopt;
+                if (challenge.has_value()) {
+                    auth_contexts.replace(auth_ctx_id, *ctx);
+                    return eap_goes_on(auth_ctx_id, *challenge);
+                }
+                spdlog::warn("ausf: no resynchronisation for {}", ctx->supi);
+            }
 
             const bool mac_ok = aka_crypto::eap::verify_mac(*packet, ctx->k_aut);
             const auto parsed = aka_crypto::eap::parse_challenge_response(*packet);
             const bool res_ok =
                 mac_ok && parsed.has_value() && parsed->res.size() == ctx->xres.size() &&
-                std::equal(parsed->res.begin(), parsed->res.end(), ctx->xres.begin());
+                CRYPTO_memcmp(parsed->res.data(), ctx->xres.data(), ctx->xres.size()) == 0;
 
             if (res_ok) {
                 const auto kseaf =
@@ -690,12 +817,12 @@ int main() {
                      [&auth_contexts](const sbi_core::http2::Request& req) {
                          const auto auth_ctx_id = req.path_params.at("authCtxId");
                          auto ctx = auth_contexts.get(auth_ctx_id);
-                         if (!ctx.has_value() || ctx->auth_type != "EAP_AKA_PRIME" ||
+                         if (!ctx.has_value() || ctx->auth_type == "5G_AKA" ||
                              !auth_contexts.remove(auth_ctx_id)) {
                              return sbi_core::http2::problem_response(
                                  404,
                                  "Not Found",
-                                 "No EAP-AKA' authentication context " + auth_ctx_id,
+                                 "No EAP authentication context " + auth_ctx_id,
                                  "CONTEXT_NOT_FOUND");
                          }
                          sbi_core::http2::Response resp;

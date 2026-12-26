@@ -9,6 +9,13 @@ std::string AuthContextStore::create(AuthContext ctx) {
     return id;
 }
 
+void AuthContextStore::replace(const std::string& auth_ctx_id, AuthContext ctx) {
+    const std::lock_guard lock(mutex_);
+    if (const auto it = contexts_.find(auth_ctx_id); it != contexts_.end()) {
+        it->second = std::move(ctx);
+    }
+}
+
 std::optional<AuthContext> AuthContextStore::get(const std::string& auth_ctx_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = contexts_.find(auth_ctx_id);

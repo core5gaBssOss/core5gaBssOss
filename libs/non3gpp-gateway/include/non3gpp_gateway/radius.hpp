@@ -45,12 +45,13 @@ struct Request {
 // Nothing when it is not an Access-Request with EAP and a right Message-Authenticator.
 std::optional<Request> parse_request(View datagram, View secret);
 
-// `pmk`: in an Accept, the 32 octets for the access point, sent as MS-MPPE-Recv-Key, and
-// `send_key` as MS-MPPE-Send-Key.
+// `recv_key`: in an Accept, the first 32 octets of the MSK, sent as MS-MPPE-Recv-Key, and
+// `send_key`, the next 32, as MS-MPPE-Send-Key.
 struct Answer {
     std::uint8_t code = kAccessChallenge;
     Bytes eap, state;
     View recv_key, send_key;
+    std::string user_name = {}; // who it was, RFC 2865 5.1
 };
 Bytes answer(const Request& request, const Answer& answer, View secret);
 
@@ -76,7 +77,8 @@ Bytes access_request(std::uint8_t identifier,
                      std::array<std::uint8_t, 16>& authenticator);
 struct Received {
     std::uint8_t code = 0;
-    Bytes eap, state, recv_key;
+    Bytes eap, state, recv_key, send_key;
+    std::string user_name;
 };
 std::optional<Received>
 parse_answer(View datagram, const std::array<std::uint8_t, 16>& authenticator, View secret);

@@ -10,6 +10,7 @@
 
 #include <arpa/inet.h>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -32,6 +33,7 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/session_ies.hpp"
 #include "spawn_guard.hpp"
+#include "uplink_classifier.hpp"
 
 #include <gtest/gtest.h>
 
@@ -210,6 +212,27 @@ protected:
                cause->value == pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted);
     }
 
+    // The rules of a session, after its Node ID and F-SEID; sets up_seid.
+    std::optional<std::vector<pfcp_core::Ie>> establish_with(const Bytes& rules) {
+        Bytes ies;
+        add(ies, IeType::NodeId, pfcp_core::encode_node_id_ipv4({127, 0, 0, 1}));
+        pfcp_core::FSeid cp;
+        cp.seid = kCpSeid;
+        cp.ipv4 = {127, 0, 0, 1};
+        add(ies, IeType::FSeid, pfcp_core::encode_f_seid_ipv4(cp));
+        ies.insert(ies.end(), rules.begin(), rules.end());
+        auto answer = request(pfcp_core::MessageType::SessionEstablishmentRequest, 0, ies);
+        const auto* seid =
+            accepted(answer)
+                ? pfcp_core::find_ie(*answer, static_cast<std::uint16_t>(IeType::FSeid))
+                : nullptr;
+        if (seid == nullptr) {
+            return std::nullopt;
+        }
+        up_seid = pfcp_core::decode_f_seid_ipv4(seid->value)->seid;
+        return answer;
+    }
+
     void establish() {
         Bytes pdi;
         add(pdi,
@@ -230,20 +253,11 @@ protected:
         add(urr, IeType::ReportingTriggers, pfcp_core::encode_reporting_triggers_volume());
         add(urr, IeType::VolumeThreshold, pfcp_core::encode_volume_total(1'000'000));
         add(urr, IeType::VolumeQuota, pfcp_core::encode_volume_total(2'000'000));
-        Bytes ies;
-        add(ies, IeType::NodeId, pfcp_core::encode_node_id_ipv4({127, 0, 0, 1}));
-        pfcp_core::FSeid cp;
-        cp.seid = kCpSeid;
-        cp.ipv4 = {127, 0, 0, 1};
-        add(ies, IeType::FSeid, pfcp_core::encode_f_seid_ipv4(cp));
-        add(ies, IeType::CreatePdr, pdr);
-        add(ies, IeType::CreateFar, far);
-        add(ies, IeType::CreateUrr, urr);
-        const auto answer = request(pfcp_core::MessageType::SessionEstablishmentRequest, 0, ies);
-        ASSERT_TRUE(accepted(answer));
-        const auto* seid = pfcp_core::find_ie(*answer, static_cast<std::uint16_t>(IeType::FSeid));
-        ASSERT_NE(seid, nullptr);
-        up_seid = pfcp_core::decode_f_seid_ipv4(seid->value)->seid;
+        Bytes rules;
+        add(rules, IeType::CreatePdr, pdr);
+        add(rules, IeType::CreateFar, far);
+        add(rules, IeType::CreateUrr, urr);
+        ASSERT_TRUE(establish_with(rules).has_value());
     }
     // Asks for the forwarding of a handover and returns the UPF's tunnel for it.
     std::optional<std::uint32_t> forward_to(std::uint32_t teid, const Ipv4& gnb) {
@@ -414,4 +428,72 @@ TEST_F(UpfIdleDatapath, AHandoverEndsTheOldTunnelAndForwardsWhatItStillGot) {
         pfcp_core::find_ie(*fields, static_cast<std::uint16_t>(IeType::VolumeMeasurement));
     ASSERT_NE(volume, nullptr);
     EXPECT_EQ(volume->value, pfcp_core::encode_volume_measurement(sent_octets, 0, sent_octets));
+}
+
+// ADR-0908: a session that sends its packets on to the anchor UPF ends while they come. Each one
+// goes to the anchor or nowhere: one that left here would be in nobody's bill.
+TEST_F(UpfIdleDatapath, NoPacketForTheAnchorLeavesHereWhenTheSessionEnds) {
+    const auto left_here = [] {
+        std::uint64_t packets = 0; // what the UPF wrote to its N6 device, the kernel received
+        std::ifstream("/sys/class/net/upf-tun0/statistics/rx_packets") >> packets;
+        return packets;
+    };
+    std::ifstream device("/sys/class/net/upf-tun0/statistics/rx_packets");
+    ASSERT_TRUE(device.good());
+    const Udp anchor{{127, 0, 0, 5}, 2152};
+
+    std::atomic<std::uint32_t> teid{0};
+    std::atomic<bool> stop{false};
+    std::thread phone([&] { // without a pause, on the tunnel of the session of the moment
+        const Udp gnb;
+        while (!stop.load()) {
+            if (const auto now = teid.load(); now != 0) {
+                Bytes g{0x34, 255, 0, 36, 0, 0, 0, 0, 0, 0, 0, 0x85, 1, 0x10, 9, 0}; // QFI 9
+                const Bytes ip{0x45, 0, 0,   28, 0,   0, 0,    0, 64,   17, 0, 0, 10, 45,
+                               0,    2, 198, 51, 100, 5, 0x10, 0, 0x20, 0,  0, 8, 0,  0};
+                g.insert(g.end(), ip.begin(), ip.end());
+                gnb.send(kUpf, 2152, with_teid(g, now));
+            }
+        }
+    });
+    const auto before = left_here();
+    int reached = 0;
+    int sessions = 0;
+    for (; sessions < 400 && !HasFailure(); ++sessions) {
+        smf::ulcl::Session session;
+        session.anchor = {0xabcd, {127, 0, 0, 5}};
+        session.ue = kUe;
+        session.qfi = 9;
+        const auto answer = establish_with(smf::ulcl::establishment_rules(session));
+        if (!answer.has_value()) {
+            ADD_FAILURE() << "session " << sessions << " not established";
+            break;
+        }
+        const auto* created =
+            pfcp_core::find_ie(*answer, static_cast<std::uint16_t>(IeType::CreatedPdr));
+        const auto inner =
+            created != nullptr ? pfcp_core::decode_ies(created->value) : std::nullopt;
+        const auto* f_teid =
+            inner.has_value()
+                ? pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(IeType::FTeid))
+                : nullptr;
+        const auto tunnel = f_teid != nullptr
+                                ? pfcp_core::decode_f_teid_allocated_ipv4(f_teid->value)
+                                : std::nullopt;
+        if (!tunnel.has_value()) {
+            ADD_FAILURE() << "no tunnel";
+            break;
+        }
+        teid = tunnel->teid;
+        std::this_thread::sleep_for(3ms);
+        EXPECT_TRUE(
+            accepted(request(pfcp_core::MessageType::SessionDeletionRequest, up_seid, Bytes{})));
+        while (anchor.receive(1ms).has_value()) {
+            ++reached;
+        }
+    }
+    stop = true;
+    phone.join();
+    EXPECT_GT(reached, sessions) << "the test sent too little";
+    EXPECT_EQ(left_here() - before, 0u) << "of " << reached << " for the anchor";
 }

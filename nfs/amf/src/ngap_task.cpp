@@ -28,6 +28,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29509_Nausf_UEAuthentication.hpp"
 #include "access.hpp"
+#include "aka_crypto/eap_aka_prime.hpp"
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "amf_ue_id_index_store.hpp"
@@ -380,6 +381,10 @@ struct UeAuthState {
     // Full path AUSF returned in UEAuthenticationCtx._links["5g-aka"]["href"] (already includes
     // the auth context id) -- not reconstructed from parts, since AUSF owns that ID's format.
     std::string confirmation_path;
+    // ADR-0908: the identity the UE registers with, until then a SUCI in NAI format may stand in
+    // `supi`; and the EAP request the UE has to answer, empty in 5G AKA.
+    std::string claimed;
+    bool eap = false;
     // Raw UE Security Capability TLV value bytes captured from the RegistrationRequest (Stage 2),
     // replayed verbatim in Stage 4's SecurityModeCommand -- see
     // amf::nas::RegistrationRequestInfo::ue_security_capability's own comment for why.
@@ -508,14 +513,13 @@ void start_slice_checks(SliceChecks& checks, const std::shared_ptr<UeQueue>& que
 // simulators/ransim/vendor/UERANSIM/src/utils/common_types.cpp's own Supi::Parse stripping the
 // "imsi-" prefix before its own KDF calls (e.g. keys.cpp:33's
 // `EncodeKdfString(ueConfig.supi->value)` -- `value` is deliberately prefix-free). Only this
-// project's own "imsi-" prefix convention needs stripping -- a real SUCI-derived, non-IMSI-format
-// SUPI is out of scope (matches decode_registration_request's own existing IMSI-only scope). See
-// docs/DECISIONS.md ADR-0037.
-std::string strip_imsi_prefix(const std::string& supi) {
-    static constexpr char kPrefix[] = "imsi-";
-    static constexpr std::size_t kPrefixLen = sizeof(kPrefix) - 1;
-    if (supi.compare(0, kPrefixLen, kPrefix) == 0) {
-        return supi.substr(kPrefixLen);
+// project's own prefixes need stripping: P0 is the IMSI or the NAI (TS 33.501 A.7.0). See
+// docs/DECISIONS.md ADR-0037 and ADR-0908.
+std::string bare_identity(const std::string& supi) {
+    for (const std::string_view prefix : {"imsi-", "nai-"}) {
+        if (supi.starts_with(prefix)) {
+            return supi.substr(prefix.size());
+        }
     }
     return supi;
 }
@@ -1247,6 +1251,37 @@ void handle_initial_context_setup_outcome(const PeerEndpoints& peers,
     }
 }
 
+// TS 24.501 5.4.1.2.3A.1: a UE that named itself with its SUCI and is not authenticated.
+void reject_authentication(ngap_core::SctpSocket& assoc,
+                           UeAuthState& auth_state,
+                           const std::vector<std::uint8_t>& eap_failure) {
+    spdlog::warn("amf-ngap: AUTHENTICATION REJECT for {}", auth_state.supi);
+    auth_state.confirmation_path.clear();
+    send_downlink_nas_transport(assoc,
+                                auth_state.amf_ue_id,
+                                auth_state.ran_ue_id,
+                                amf::nas::encode_authentication_reject(eap_failure));
+}
+
+// ADR-0908, TS 24.501 5.4.1.2.4.2. `eap`: base64, as the AUSF gave it.
+bool send_eap_request(ngap_core::SctpSocket& assoc,
+                      const UeAuthState& auth_state,
+                      const std::string& eap) {
+    const auto packet = aka_crypto::eap::base64_decode(eap);
+    if (!packet.has_value() || packet->size() < 4 || packet->size() > 1500) {
+        spdlog::error("amf-ngap: AUSF's EAP message for {} cannot be used", auth_state.supi);
+        return false;
+    }
+    send_downlink_nas_transport(assoc,
+                                auth_state.amf_ue_id,
+                                auth_state.ran_ue_id,
+                                amf::nas::encode_authentication_request(*packet, /*ngksi=*/0));
+    spdlog::info("amf-ngap: AUTHENTICATION REQUEST with an EAP message for {}, AMF-UE-NGAP-ID={}",
+                 auth_state.supi,
+                 auth_state.amf_ue_id);
+    return true;
+}
+
 // Calls real AUSF's Nausf_UEAuthentication (POST .../ue-authentications), optionally carrying
 // `resync_info` (TS 33.102 §6.3.3 SQN resynchronisation, ADR-0037 -- set when this call is a
 // resync retry after an AuthenticationFailure, nullopt for a first attempt) and, on success,
@@ -1256,7 +1291,7 @@ void handle_initial_context_setup_outcome(const PeerEndpoints& peers,
 // 5G-AKA is identical. Requires auth_state.supi/amf_ue_id/ran_ue_id already set. Returns false
 // (having already logged why) on any failure; auth_state.confirmation_path/last_auth_rand are
 // only updated on success.
-bool initiate_5g_aka_authentication(
+bool initiate_authentication(
     const PeerEndpoints& peers,
     ngap_core::SctpSocket& assoc,
     sbi_core::http2::Client& ausf_client,
@@ -1290,6 +1325,10 @@ bool initiate_5g_aka_authentication(
         spdlog::error("amf-ngap: AUSF returned unexpected status {} for SUPI {}",
                       resp->status,
                       auth_state.supi);
+        if (auth_state.supi.starts_with("suci-1-") &&
+            (resp->status == 403 || resp->status == 404)) {
+            reject_authentication(assoc, auth_state, {});
+        }
         return false;
     }
 
@@ -1300,11 +1339,16 @@ bool initiate_5g_aka_authentication(
         spdlog::error("amf-ngap: AUSF returned a malformed UEAuthenticationCtx: {}", e.what());
         return false;
     }
-    if (ctx.authType.value != sbi_gen::AuthType_Nausf_UEAuthentication::V5G_AKA) {
-        spdlog::warn("amf-ngap: AUSF returned auth method '{}', only 5G_AKA is supported yet, "
-                     "ignoring",
-                     ctx.authType.value);
-        return false;
+    auth_state.eap = ctx._links.is_object() && ctx._links.contains("eap-session");
+    if (auth_state.eap) {
+        try {
+            auth_state.confirmation_path =
+                ctx._links.at("eap-session").at("href").get<std::string>();
+            return send_eap_request(assoc, auth_state, ctx.n5gAuthData.get<std::string>());
+        } catch (const nlohmann::json::exception& e) {
+            spdlog::error("amf-ngap: AUSF's EAP session cannot be read: {}", e.what());
+            return false;
+        }
     }
 
     // Stage 3 needs this to confirm the eventual AuthenticationResponse/Failure -- AUSF's own
@@ -2334,6 +2378,7 @@ void begin_registration(const PeerEndpoints& peers,
     auth_state.ue_security_capability = reg_info.ue_security_capability;
     auth_state.sms_requested = reg_info.sms_requested;
     auth_state.supi = reg_info.supi;
+    auth_state.claimed = reg_info.supi;
 
     // ADR-0864, TS 33.501 6.7.1.1: the operator's highest-priority algorithms the UE supports too.
     const auto algorithms =
@@ -2353,7 +2398,7 @@ void begin_registration(const PeerEndpoints& peers,
     }
     auth_state.nas_algorithms = *algorithms;
 
-    initiate_5g_aka_authentication(peers, assoc, ausf_client, ausf_oauth, auth_state, std::nullopt);
+    initiate_authentication(peers, assoc, ausf_client, ausf_oauth, auth_state, std::nullopt);
 }
 
 void handle_initial_ue_message(const PeerEndpoints& peers,
@@ -2478,7 +2523,7 @@ bool try_registration_on_connection(const PeerEndpoints& peers,
         const bool authenticating = !auth_state.confirmation_path.empty() &&
                                     (auth_state.phase == Phase::AwaitingAuthenticationResponse ||
                                      auth_state.phase == Phase::AwaitingSecurityModeComplete);
-        if (authenticating && auth_state.supi == reg_info->supi &&
+        if (authenticating && auth_state.claimed == reg_info->supi &&
             auth_state.ue_security_capability == reg_info->ue_security_capability &&
             auth_state.sms_requested == reg_info->sms_requested) {
             spdlog::info("amf-ngap: SUPI {} repeats its REGISTRATION REQUEST, going on",
@@ -2520,6 +2565,105 @@ bool try_registration_on_connection(const PeerEndpoints& peers,
                                      sms_at_smsf,
                                      auth_state.phase != Phase::AwaitingAuthenticationResponse);
     return true;
+}
+
+// The UE is authenticated: KAMF from KSEAF, and the SECURITY MODE COMMAND, with the EAP success
+// when there was an EAP authentication (TS 24.501 5.4.1.2.1).
+void begin_security_mode(const PeerEndpoints& peers,
+                         ngap_core::SctpSocket& assoc,
+                         UeAuthState& auth_state,
+                         const aka_crypto::Kseaf& kseaf,
+                         const std::vector<std::uint8_t>& eap_success) {
+    // Same fixed ABBA=0x0000 this AMF sent in Stage 2's AuthenticationRequest -- KAMF only
+    // converges with the UE's own derivation if both sides used the same ABBA value.
+    const aka_crypto::Abba abba{0x00, 0x00};
+    const auto kamf = aka_crypto::derive_kamf(kseaf, bare_identity(auth_state.supi), abba);
+    spdlog::info("amf-ngap: authentication SUCCESSFUL for SUPI {}, KAMF derived", auth_state.supi);
+    auth_state.kamf = kamf;
+
+    // Stage 4: activate NAS security. KNASenc/KNASint (TS 33.501 Annex A.8) for the algorithms
+    // selected at registration (ADR-0864).
+    auth_state.knas_int = amf::nas_int_key(kamf, auth_state.nas_algorithms, auth_state.access);
+    auth_state.knas_enc = amf::nas_enc_key(kamf, auth_state.nas_algorithms, auth_state.access);
+
+    const auto smc_nas = amf::nas::encode_security_mode_command(*auth_state.knas_int,
+                                                                *auth_state.knas_enc,
+                                                                auth_state.ue_security_capability,
+                                                                /*downlink_count=*/0,
+                                                                peers.equipment_check != nullptr,
+                                                                eap_success);
+    send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, smc_nas);
+    auth_state.phase = UeAuthState::Phase::AwaitingSecurityModeComplete;
+    spdlog::info("amf-ngap: sent DownlinkNASTransport with SecurityModeCommand ({} bytes, "
+                 "NEA{}/NIA{}), AMF-UE-NGAP-ID={}",
+                 smc_nas.size(),
+                 auth_state.nas_algorithms.ciphering,
+                 auth_state.nas_algorithms.integrity,
+                 auth_state.amf_ue_id);
+}
+
+// ADR-0908: the UE's EAP response goes to the AUSF, and what the AUSF says back to the UE
+// (TS 33.501 6.1.3.1 and I.2.2.2.2, TS 29.509 5.2.2.2.3).
+void handle_eap_response(const PeerEndpoints& peers,
+                         ngap_core::SctpSocket& assoc,
+                         sbi_core::http2::Client& ausf_client,
+                         sbi_core::OAuth2Client& ausf_oauth,
+                         UeAuthState& auth_state,
+                         const std::vector<std::uint8_t>& eap) {
+    auto token = ausf_oauth.get_bearer_token();
+    if (!token.has_value()) {
+        spdlog::error("amf-ngap: could not obtain AUSF bearer token: {}", token.error());
+        return;
+    }
+    sbi_gen::EapSession body{};
+    body.eapPayload = aka_crypto::eap::base64_encode(eap);
+    sbi_core::http2::ClientRequest req;
+    req.method = "POST";
+    req.url = peers.ausf_base + auth_state.confirmation_path;
+    req.headers.emplace("content-type", "application/json");
+    req.headers.emplace("authorization", "Bearer " + *token);
+    req.body = nlohmann::json(body).dump();
+    const auto resp = ausf_client.send(req);
+    if (!resp.has_value() || resp->status != 200) {
+        spdlog::error("amf-ngap: AUSF's EAP session of {} ended: {}",
+                      auth_state.supi,
+                      resp ? std::to_string(resp->status) : resp.error());
+        if (resp.has_value() && (resp->status == 403 || resp->status == 404)) {
+            reject_authentication(assoc, auth_state, {});
+        }
+        return;
+    }
+    sbi_gen::EapSession answer;
+    try {
+        answer = nlohmann::json::parse(resp->body).get<sbi_gen::EapSession>();
+    } catch (const nlohmann::json::exception& e) {
+        spdlog::error("amf-ngap: AUSF returned a malformed EapSession: {}", e.what());
+        return;
+    }
+    using Result = sbi_gen::AuthResult_Nausf_UEAuthentication;
+    if (!answer.authResult.has_value() ||
+        answer.authResult->value == Result::AUTHENTICATION_ONGOING) {
+        send_eap_request(assoc, auth_state, answer.eapPayload);
+        return;
+    }
+    const auto packet =
+        aka_crypto::eap::base64_decode(answer.eapPayload).value_or(std::vector<std::uint8_t>{});
+    if (answer.authResult->value != Result::AUTHENTICATION_SUCCESS) {
+        reject_authentication(assoc, auth_state, packet);
+        return;
+    }
+    const auto kseaf = answer.kSeaf ? aka_crypto::from_hex<32>(*answer.kSeaf) : std::nullopt;
+    const auto supi = answer.supi.value_or("");
+    const bool named = supi.starts_with("imsi-") || supi.starts_with("nai-");
+    // A UE that named itself with an IMSI is that one or none.
+    if (!kseaf.has_value() || packet.empty() || !named ||
+        (auth_state.supi.starts_with("imsi-") && supi != auth_state.supi)) {
+        spdlog::error("amf-ngap: AUSF's EAP success for {} lacks the key or the right SUPI",
+                      auth_state.supi);
+        return;
+    }
+    auth_state.supi = supi; // step 15: who the UE is, when its SUCI did not say
+    begin_security_mode(peers, assoc, auth_state, *kseaf, packet);
 }
 
 // Stage 3: decodes the NAS-PDU carried in UplinkNASTransport (the UE's response to Stage 2's
@@ -2576,16 +2720,24 @@ void handle_uplink_nas_transport(const PeerEndpoints& peers,
         resync_info.rand = aka_crypto::to_hex(*auth_state.last_auth_rand);
         resync_info.auts = aka_crypto::to_hex(*outcome->auts);
 
-        initiate_5g_aka_authentication(
-            peers, assoc, ausf_client, ausf_oauth, auth_state, resync_info);
+        initiate_authentication(peers, assoc, ausf_client, ausf_oauth, auth_state, resync_info);
         return; // stay in AwaitingAuthenticationResponse either way -- success just sent a fresh
                 // AuthenticationRequest; failure was already logged by
-                // initiate_5g_aka_authentication itself
+                // initiate_authentication itself
     }
 
     if (auth_state.confirmation_path.empty()) {
         spdlog::warn("amf-ngap: received AuthenticationResponse with no pending authentication "
                      "context (out-of-order message or lost association state), ignoring");
+        return;
+    }
+    if (auth_state.eap == outcome->eap.empty()) {
+        spdlog::warn("amf-ngap: AUTHENTICATION RESPONSE of {} is not for the method in use",
+                     auth_state.supi);
+        return;
+    }
+    if (auth_state.eap) {
+        handle_eap_response(peers, assoc, ausf_client, ausf_oauth, auth_state, outcome->eap);
         return;
     }
 
@@ -2642,31 +2794,7 @@ void handle_uplink_nas_transport(const PeerEndpoints& peers,
         return;
     }
 
-    // Same fixed ABBA=0x0000 this AMF sent in Stage 2's AuthenticationRequest -- KAMF only
-    // converges with the UE's own derivation if both sides used the same ABBA value.
-    const aka_crypto::Abba abba{0x00, 0x00};
-    const auto kamf = aka_crypto::derive_kamf(*kseaf, strip_imsi_prefix(auth_state.supi), abba);
-    spdlog::info("amf-ngap: authentication SUCCESSFUL for SUPI {}, KAMF derived", auth_state.supi);
-    auth_state.kamf = kamf;
-
-    // Stage 4: activate NAS security. KNASenc/KNASint (TS 33.501 Annex A.8) for the algorithms
-    // selected at registration (ADR-0864).
-    auth_state.knas_int = amf::nas_int_key(kamf, auth_state.nas_algorithms, auth_state.access);
-    auth_state.knas_enc = amf::nas_enc_key(kamf, auth_state.nas_algorithms, auth_state.access);
-
-    const auto smc_nas = amf::nas::encode_security_mode_command(*auth_state.knas_int,
-                                                                *auth_state.knas_enc,
-                                                                auth_state.ue_security_capability,
-                                                                /*downlink_count=*/0,
-                                                                peers.equipment_check != nullptr);
-    send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, smc_nas);
-    auth_state.phase = UeAuthState::Phase::AwaitingSecurityModeComplete;
-    spdlog::info("amf-ngap: sent DownlinkNASTransport with SecurityModeCommand ({} bytes, "
-                 "NEA{}/NIA{}), AMF-UE-NGAP-ID={}",
-                 smc_nas.size(),
-                 auth_state.nas_algorithms.ciphering,
-                 auth_state.nas_algorithms.integrity,
-                 auth_state.amf_ue_id);
+    begin_security_mode(peers, assoc, auth_state, *kseaf, {});
 }
 
 // Stage 4 continued: decodes+verifies the NAS-PDU carried in the UplinkNASTransport that follows

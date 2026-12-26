@@ -5795,3 +5795,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0905 | TS 23.501 5.21.2, TS 29.598 | UE contexts at the UDSF, N18 | `AmfUeContextBackup.*`, `LossOfAmf.*` |
 | ADR-0906 | TS 33.535 6.2.1 and B.1.2, TS 24.109 annex K, TS 29.535 | sign-in with AKMA keys, N62 | `AkmaAfDigest.*`, `AkmaEndToEnd.APhoneReadsItsOwnBalanceWithoutAPassword` |
 | ADR-0907 | TS 23.502 4.2.9, TS 24.501 5.4.4 and 5.4.7, TS 29.526, TS 29.561 clause 16 | Slice-specific authentication (N58, N59) | `Nssaaf.*`, `SliceAuthentication.*`, `AmfSliceAdmission.*` |
+| ADR-0908 | TS 33.501 I.2.2.2, 6.1.3.1 and F.3, TS 24.501 5.4.1.2, TS 29.526, TS 29.509 | Login at the AAA server of a company, EAP-AKA' over the air (N83) | `ExternalLogin.*`, `NssaafPrimary.*`, `NasCodec.*`, `EapAkaPrime.*`, `UpfIdleDatapath.NoPacketForTheAnchorLeavesHereWhenTheSessionEnds`, `eap-aka-prime-in-containers.sh` |

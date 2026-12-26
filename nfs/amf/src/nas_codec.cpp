@@ -25,6 +25,7 @@ constexpr std::uint8_t kSecurityHeaderNotProtected = 0x00;
 constexpr std::uint8_t kMessageTypeRegistrationRequest = 0x41;
 constexpr std::uint8_t kMessageTypeAuthenticationRequest = 0x56;
 constexpr std::uint8_t kMessageTypeAuthenticationResponse = 0x57;
+constexpr std::uint8_t kMessageTypeAuthenticationReject = 0x58;
 constexpr std::uint8_t kMessageTypeAuthenticationFailure = 0x59;
 constexpr std::uint8_t kMessageTypeSecurityModeCommand = 0x5D;
 constexpr std::uint8_t kMessageTypeSecurityModeComplete = 0x5E;
@@ -68,6 +69,7 @@ constexpr std::uint8_t kShtIntegrityProtectedAndCipheredWithNewSecurityContext =
 // TS 24.501 IEIs, confirmed against UERANSIM's own onBuild registrations (msg.cpp) for
 // AuthenticationResponse/AuthenticationFailure, not guessed.
 constexpr std::uint8_t kIeiAuthenticationResponseParameter = 0x2D;
+constexpr std::uint8_t kIeiEapMessage = 0x78;
 constexpr std::uint8_t kIeiAuthenticationFailureParameter = 0x30;
 constexpr std::uint8_t kIeiUeSecurityCapability = 0x2E;
 
@@ -389,6 +391,39 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
 
 } // namespace
 
+static void add_optional_ies(RegistrationRequestInfo& info,
+                             const std::vector<std::uint8_t>& p,
+                             std::size_t scan) {
+    auto ies = walk_registration_request_optional_ies(p, scan);
+    info.ue_security_capability = std::move(ies.ue_security_capability);
+    info.sms_requested = ies.sms_requested;
+    info.slice_authentication = ies.slice_authentication;
+}
+
+// ADR-0908: the SUCI NAI of TS 23.003 V19.8.0 28.7.3 with the null scheme,
+// "type1.rid<routing indicator>.schid0.userid<username>@<realm>", as the SBI writes it.
+static std::optional<std::string> suci_of_nai(std::string_view nai) {
+    constexpr std::string_view kStart = "type1.rid", kNull = ".schid0.userid";
+    const auto at = nai.rfind('@');
+    if (!nai.starts_with(kStart) || at == std::string_view::npos || at + 1 == nai.size() ||
+        nai.size() > 253 || std::ranges::any_of(nai, [](char c) { return c <= ' ' || c > '~'; })) {
+        return std::nullopt;
+    }
+    const auto dot = nai.find('.', kStart.size());
+    const auto routing = nai.substr(kStart.size(), dot - kStart.size());
+    if (dot == std::string_view::npos || routing.empty() || routing.size() > 4 ||
+        std::ranges::any_of(routing, [](char c) { return c < '0' || c > '9'; }) ||
+        !nai.substr(dot).starts_with(kNull) || dot + kNull.size() > at) {
+        return std::nullopt;
+    }
+    const auto user = nai.substr(dot + kNull.size(), at - dot - kNull.size());
+    if (user.contains('@')) {
+        return std::nullopt;
+    }
+    return "suci-1-" + std::string(nai.substr(at + 1)) + "-" + std::string(routing) + "-0-0-" +
+           std::string(user);
+}
+
 std::optional<RegistrationRequestInfo>
 decode_registration_request(const std::vector<std::uint8_t>& p) {
     if (p.size() < 4 || p[0] != kEpdMobilityManagement || p[1] != kSecurityHeaderNotProtected ||
@@ -411,8 +446,18 @@ decode_registration_request(const std::vector<std::uint8_t>& p) {
 
     const std::uint8_t* id = &p[off];
     // byte0: bits0-2 identity type (1=SUCI), bit3 odd/even indicator, bits4-6 SUPI format
-    // (0=IMSI). Only the common SUCI+IMSI-format case (encoded as the literal byte 0x01) is in
-    // scope -- everything else (GUTI-based registration, a non-IMSI SUPI format) is unsupported.
+    // (0=IMSI, 1=network specific identifier). Everything else (GUTI-based registration, GCI, GLI)
+    // is not decoded here.
+    if (id[0] == 0x11) { // SUPI format "network specific identifier"
+        auto suci = suci_of_nai({reinterpret_cast<const char*>(id) + 1, id_len - 1});
+        if (!suci.has_value()) {
+            return std::nullopt;
+        }
+        RegistrationRequestInfo info;
+        info.supi = std::move(*suci);
+        add_optional_ies(info, p, off + id_len);
+        return info;
+    }
     if ((id[0] & 0b111) != 0b001 || ((id[0] >> 4) & 0b111) != 0b000) {
         return std::nullopt;
     }
@@ -487,9 +532,7 @@ decode_registration_request(const std::vector<std::uint8_t>& p) {
     // Request's optional IEs, so a UE that sends any of them no longer desyncs it: Type-1 TV
     // (IEI 0x8-/0x9-/0xA-/0xB-/0xC-, one octet), TV 0x52 (Last visited registered TAI, 7 octets),
     // TLV-E (0x70/0x71/0x72/0x74/0x77/0x7B, 2-octet length), everything else TLV.
-    const auto optional_ies = walk_registration_request_optional_ies(p, off + id_len);
-    info.ue_security_capability = optional_ies.ue_security_capability;
-    info.sms_requested = optional_ies.sms_requested;
+    add_optional_ies(info, p, off + id_len);
 
     return info;
 }
@@ -631,6 +674,38 @@ std::vector<std::uint8_t> encode_authentication_request(const std::array<std::ui
     return out;
 }
 
+namespace {
+// EAP message (TS 24.501 9.11.2.2) as an optional IE, TLV-E.
+void append_eap(std::vector<std::uint8_t>& out, const std::vector<std::uint8_t>& eap) {
+    out.push_back(kIeiEapMessage);
+    out.push_back(static_cast<std::uint8_t>(eap.size() >> 8));
+    out.push_back(static_cast<std::uint8_t>(eap.size()));
+    out.insert(out.end(), eap.begin(), eap.end());
+}
+} // namespace
+
+std::vector<std::uint8_t> encode_authentication_request(const std::vector<std::uint8_t>& eap,
+                                                        int ngksi) {
+    std::vector<std::uint8_t> out{kEpdMobilityManagement,
+                                  kSecurityHeaderNotProtected,
+                                  kMessageTypeAuthenticationRequest,
+                                  static_cast<std::uint8_t>(ngksi & 0xF),
+                                  0x02, // ABBA 0x0000, as above
+                                  0x00,
+                                  0x00};
+    append_eap(out, eap);
+    return out;
+}
+
+std::vector<std::uint8_t> encode_authentication_reject(const std::vector<std::uint8_t>& eap) {
+    std::vector<std::uint8_t> out{
+        kEpdMobilityManagement, kSecurityHeaderNotProtected, kMessageTypeAuthenticationReject};
+    if (!eap.empty()) {
+        append_eap(out, eap);
+    }
+    return out;
+}
+
 std::optional<AuthenticationOutcome>
 decode_authentication_outcome(const std::vector<std::uint8_t>& p) {
     if (p.size() < 3 || p[0] != kEpdMobilityManagement || p[1] != kSecurityHeaderNotProtected) {
@@ -648,6 +723,18 @@ decode_authentication_outcome(const std::vector<std::uint8_t>& p) {
             if (off + 2 > p.size())
                 return std::nullopt;
             const std::uint8_t iei = p[off];
+            if (iei == kIeiEapMessage) { // TLV-E, table 8.2.2.1.1
+                if (off + 3 > p.size())
+                    return std::nullopt;
+                const std::size_t size = (static_cast<std::size_t>(p[off + 1]) << 8) | p[off + 2];
+                if (size < 4 || size > 1500 || off + 3 + size > p.size())
+                    return std::nullopt;
+                AuthenticationOutcome out;
+                out.success = true;
+                const auto start = p.begin() + static_cast<std::ptrdiff_t>(off) + 3;
+                out.eap.assign(start, start + static_cast<std::ptrdiff_t>(size));
+                return out;
+            }
             const std::uint8_t len = p[off + 1];
             if (off + 2 + len > p.size())
                 return std::nullopt;
@@ -660,9 +747,9 @@ decode_authentication_outcome(const std::vector<std::uint8_t>& p) {
                 std::copy(value, value + len, out.res_star.begin());
                 return out;
             }
-            off += 2 + len; // skip an IE we don't need (e.g. eapMessage)
+            off += 2 + len; // skip an IE we don't need
         }
-        return std::nullopt; // no RES* present -- an EAP-only response, out of scope
+        return std::nullopt;
     }
 
     if (p[2] == kMessageTypeAuthenticationFailure) {
@@ -719,7 +806,8 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
                              const aka_crypto::NasEncKey& knas_enc,
                              const std::vector<std::uint8_t>& ue_security_capability,
                              std::uint32_t downlink_count,
-                             bool request_imeisv) {
+                             bool request_imeisv,
+                             const std::vector<std::uint8_t>& eap_success) {
     // Inner plaintext message (TS 24.501 §8.2.25): own header (EPD + SHT=NOT_PROTECTED) then
     // mandatory selectedNasSecurityAlgorithms (Type-3, 1 octet: ciphering high nibble | integrity
     // low nibble, confirmed against
@@ -739,6 +827,10 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
 
     if (request_imeisv) {
         inner.push_back(0xE1); // IMEISV request (TV, half octet): IMEISV requested
+    }
+    if (!eap_success.empty()) {
+        append_eap(inner, eap_success);
+        inner.insert(inner.end(), {0x38, 0x02, 0x00, 0x00}); // ABBA 0x0000 (9.11.3.10)
     }
 
     // SecurityModeCommand is integrity-protected only, never ciphered (see this function's own

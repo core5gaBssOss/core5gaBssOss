@@ -126,7 +126,7 @@ add_executable(integration_tests
     test_amf_pdu_session_resource_release.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_release.cpp
     test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
-    test_amf_deregistration.cpp test_slice_authentication.cpp
+    test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp
     test_ngap_codec_presence.cpp
     test_nsacf_slice_admission.cpp
     test_tps_spike_protection.cpp
@@ -236,7 +236,7 @@ set_source_files_properties(test_smf_handover.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
-set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp PROPERTIES
+set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
@@ -775,7 +775,9 @@ gtest_discover_tests(upf_advertised_address_tests)
 
 # ADR-0863: the real upf with its datapath; skipped without the capabilities (see the file).
 add_executable(upf_idle_datapath_tests test_upf_idle_datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/handover.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/smf/src/dl_data_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp)
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/dl_data_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp)
 target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(upf_idle_datapath_tests PRIVATE sbi_generated ngap_core ngap_generated pfcp_core sbi_core cap GTest::gtest GTest::gtest_main)
 add_dependencies(upf_idle_datapath_tests upf)

@@ -1175,6 +1175,14 @@
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
+  },
+  "nssaaf_base_url": {
+   "source": "nfs/ausf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "NSSAAF for phones with the login of another company (N83; empty: none)"
+   }
   }
  },
  "smsf": {
@@ -1576,6 +1584,19 @@
     "items": {
      "type": "string",
      "pattern": "^https?://"
+    }
+   }
+  },
+  "aaa_realms": {
+   "source": "nfs/udm/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Realms whose phones log in at the AAA server of their own company (N83)",
+    "items": {
+     "type": "string",
+     "minLength": 1,
+     "pattern": "^[A-Za-z0-9.-]+$",
+     "title": "Realm, the part of the identity after the @"
     }
    }
   }
@@ -2693,6 +2714,61 @@
        "type": "string",
        "pattern": "^[A-Fa-f0-9]{6}$",
        "title": "Slice differentiator (SD)"
+      },
+      "aaa_servers": {
+       "type": "array",
+       "minItems": 1,
+       "title": "AAA servers, asked in this order",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "host",
+         "port",
+         "secret_file"
+        ],
+        "properties": {
+         "host": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Name or address"
+         },
+         "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "title": "RADIUS port"
+         },
+         "secret_file": {
+          "type": "string",
+          "minLength": 1,
+          "title": "File with the shared secret"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "realms": {
+   "source": "nfs/nssaaf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Companies whose phones log in at their own AAA server (N83)",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "realm",
+      "aaa_servers"
+     ],
+     "properties": {
+      "realm": {
+       "type": "string",
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9.-]+$",
+       "title": "Realm, the part of the identity after the @"
       },
       "aaa_servers": {
        "type": "array",

@@ -188,6 +188,17 @@
       },
       "x-locked": "lawful interception: changed by the LI administration only"
     },
+    "aaa_realms": {
+      "type": "array",
+      "title": "Realms whose phones log in at the AAA server of their own company (N83)",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9.-]+$",
+        "title": "Realm, the part of the identity after the @"
+      },
+      "x-parsed-by": "nfs/udm/src/main.cpp"
+    },
     "home_plmns": {
       "type": "array",
       "items": {

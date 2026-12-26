@@ -36,7 +36,9 @@ struct RegistrationRequestInfo {
     // "imsi-<mcc><mnc><msin>", reconstructed directly from a null-protection-scheme SUCI's
     // plaintext scheme output -- see decode_registration_request's own comment for why this is a
     // faithful reconstruction, not a fabrication, and why it's the correct string to pass to
-    // AUSF's supiOrSuci today.
+    // AUSF's supiOrSuci today. For a SUPI in NAI format (ADR-0908) the SUCI of TS 29.571
+    // SupiOrSuci, "suci-1-<realm>-<routing indicator>-0-0-<username>": its username may be
+    // anonymous, and the UDM decides who it is.
     std::string supi;
     // Raw TLV *value* bytes (NOT including the 0x2E IEI byte) of the UE Security Capability IE
     // (TS 24.501 §9.11.3.54), captured verbatim so Stage 4's SecurityModeCommand can replay it
@@ -58,7 +60,7 @@ struct RegistrationRequestInfo {
 };
 
 // Returns std::nullopt (the caller logs why) if the NAS-PDU isn't a plain, unprotected
-// RegistrationRequest carrying a null-protection-scheme SUCI encoding an IMSI-format SUPI --
+// RegistrationRequest carrying a null-protection-scheme SUCI of an IMSI or a NAI --
 // every other case (ciphered NAS, GUTI-based registration, a real protection scheme) is
 // explicitly out of scope for this stage, not silently misparsed.
 std::optional<RegistrationRequestInfo>
@@ -154,10 +156,15 @@ struct RegistrationAcceptExtras {
 std::vector<std::uint8_t> encode_authentication_request(const std::array<std::uint8_t, 16>& rand,
                                                         const std::array<std::uint8_t, 16>& autn,
                                                         int ngksi);
+// ADR-0908: with an EAP request in place of RAND and AUTN (TS 24.501 V19.8.0 5.4.1.2.4.2).
+std::vector<std::uint8_t> encode_authentication_request(const std::vector<std::uint8_t>& eap,
+                                                        int ngksi);
+// 8.2.5; `eap`: the EAP failure, left out when empty.
+std::vector<std::uint8_t> encode_authentication_reject(const std::vector<std::uint8_t>& eap);
 
 // Result of decoding a NAS-PDU carried in UplinkNASTransport in response to a Stage 2
-// AuthenticationRequest -- TS 24.501 defines exactly two real outcomes here (ignoring EAP, out of
-// scope), AuthenticationResponse (success, carries RES*) or AuthenticationFailure (carries a
+// AuthenticationRequest -- TS 24.501 defines exactly two real outcomes here,
+// AuthenticationResponse (success, carries RES*) or AuthenticationFailure (carries a
 // cause and, for a SQN synchronization failure specifically, AUTS). Both are decoded here --
 // not just the success path -- because a real UE talking to this project's currently-seeded test
 // subscriber (see docs/DECISIONS.md ADR-0032) *always* hits the failure path on first contact
@@ -168,6 +175,8 @@ struct AuthenticationOutcome {
     bool success = false;
     // Valid iff success. TS 24.501 §9.11.3.17 AuthenticationResponseParameter -- RES*, 16 octets.
     std::array<std::uint8_t, 16> res_star{};
+    // Or the UE's EAP response (ADR-0908); empty in 5G AKA.
+    std::vector<std::uint8_t> eap;
     // Valid iff !success. TS 24.501 §9.11.3.28 5GMM cause -- e.g. 0x14 MAC_FAILURE,
     // 0x15 SYNCH_FAILURE (numeric values confirmed against
     // simulators/ransim/vendor/UERANSIM/src/lib/nas/enums.hpp's EMmCause, not guessed).
@@ -188,9 +197,8 @@ struct AuthenticationOutcome {
 };
 
 // Returns std::nullopt (the caller logs why) for anything other than a plain, unprotected
-// AuthenticationResponse carrying authenticationResponseParameter (RES*) or a plain
-// AuthenticationFailure -- e.g. an EAP-only AuthenticationResponse is out of scope (this project
-// only implements the 5G-AKA path, not EAP-AKA' end-to-end over NAS).
+// AuthenticationResponse carrying authenticationResponseParameter (RES*) or an EAP message, or a
+// plain AuthenticationFailure.
 std::optional<AuthenticationOutcome>
 decode_authentication_outcome(const std::vector<std::uint8_t>& nas_pdu);
 
@@ -204,7 +212,7 @@ decode_authentication_outcome(const std::vector<std::uint8_t>& nas_pdu);
 // selectedNasSecurityAlgorithms (fixed to 128-NEA2/128-NIA2, this project's only implemented pair),
 // a fresh ngKSI=0, and ue_security_capability replayed verbatim (see RegistrationRequestInfo's own
 // comment). Optional IEs (EPS algorithms, additional5GSecurityInformation,
-// eapMessage, abba, replayedS1UeNetworkCapability) are out of scope -- disclosed simplification,
+// replayedS1UeNetworkCapability) are out of scope -- disclosed simplification,
 // not silently dropped support for a case this build actually hits.
 //
 // downlink_count: this association's NAS downlink COUNT for this message. This project's
@@ -216,7 +224,9 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
                              const aka_crypto::NasEncKey& knas_enc,
                              const std::vector<std::uint8_t>& ue_security_capability,
                              std::uint32_t downlink_count,
-                             bool request_imeisv = false); // ADR-0894, 8.2.25.2
+                             bool request_imeisv = false, // ADR-0894, 8.2.25.2
+                             // ADR-0908: the EAP success; the ABBA goes with it (8.2.25.7, .8).
+                             const std::vector<std::uint8_t>& eap_success = {});
 
 struct SecurityModeCompleteOutcome {
     // False means the MAC genuinely didn't verify (wrong keys, a tampered/replayed message, or a

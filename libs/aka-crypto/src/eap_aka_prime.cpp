@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
+#include <string_view>
 
 namespace aka_crypto::eap {
 
@@ -174,7 +175,11 @@ DerivedKeys derive_keys(const std::array<uint8_t, 16>& ck_prime,
     // docs/DECISIONS.md ADR-0027.
     static const std::string kEapAkaPrimeLabel = "EAP-AKA'";
     std::vector<uint8_t> seed(kEapAkaPrimeLabel.begin(), kEapAkaPrimeLabel.end());
-    append(seed, std::vector<uint8_t>(identity.begin(), identity.end()));
+    std::size_t prefix = 0;
+    for (const std::string_view name : {"imsi-", "nai-"}) {
+        prefix = identity.starts_with(name) ? name.size() : prefix;
+    }
+    seed.insert(seed.end(), identity.begin() + static_cast<long>(prefix), identity.end());
 
     const auto mk = prf_prime(key, seed, 16 + 32 + 32 + 64 + 64);
 
@@ -336,6 +341,22 @@ parse_challenge_response(const std::vector<uint8_t>& packet) {
               packet.begin() + static_cast<long>(mac_span->value_offset + 18),
               out.mac.begin());
     return out;
+}
+
+std::optional<std::array<uint8_t, 14>>
+parse_synchronization_failure(const std::vector<uint8_t>& packet) {
+    if (packet.size() < 8 || packet[0] != static_cast<uint8_t>(Code::kResponse) ||
+        packet[4] != kTypeAkaPrime ||
+        packet[5] != static_cast<uint8_t>(Subtype::kSynchronizationFailure)) {
+        return std::nullopt;
+    }
+    const auto span = find_attribute(packet, 4);
+    if (!span || span->value_length != 14) {
+        return std::nullopt;
+    }
+    std::array<uint8_t, 14> auts{};
+    std::copy_n(packet.begin() + static_cast<long>(span->value_offset), 14, auts.begin());
+    return auts;
 }
 
 bool verify_mac(const std::vector<uint8_t>& packet, const std::array<uint8_t, 32>& k_aut) {

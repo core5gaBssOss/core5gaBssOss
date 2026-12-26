@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Phones with the login of their company (N83): the name `user17@example.com` is sent to the company's AAA server by EAP over RADIUS, by the realms in `aaa_realms` (UDM) and `realms` (NSSAAF); off as shipped ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).
 - Slices with an authentication of their own (`nfs/nssaaf`, new, port 7834, RADIUS disconnect port 3799/udp): a phone gets such a slice only after the AAA server of the slice's owner lets it in, and the owner can take it back, which ends its sessions (N58, N59). **A slice whose subscription asks for this (`requiredAuthnAuthz`) is refused while `slice_authentication.enabled` of the AMF is off, which is the default; before, it was given.** New certificate and RADIUS secret: `scripts/gen-lab-pki.sh nssaaf` ([ADR-0907](docs/decisions/ADR-0907-a-phone-is-authenticated-for-a-slice-by-the-slice-s-owner.md)).
 - The operator's own application (`nfs/akma-af`, new, port 7833): a phone signs in with the key from its 5G registration, without a password, and reads its own balance (N62). `GET bucket` of the balance service takes the filter `logicalResource.id`. New certificate: `scripts/gen-lab-pki.sh akma-af` ([ADR-0906](docs/decisions/ADR-0906-the-operator-s-own-application-signs-a-phone-in-with-its.md)).
 - A phone keeps its registration and its PDU sessions when its AMF dies and it comes back with a registration update (N18): with the new AMF setting `context_backup` an encrypted copy of its context is kept at the UDSF, and another AMF of the set goes on from it; needs the key file `amf/context-backup.kek` (`scripts/gen-lab-pki.sh`) ([ADR-0905](docs/decisions/ADR-0905-another-amf-of-the-set-finds-a-phone-at-the-udsf-when-its.md)).
@@ -225,6 +226,8 @@ not built. The results are added here and in the README when it ends.
 
 ### Fixed
 
+- UPF: when a session at an uplink classifier ended, a packet under way could leave there without being counted. It goes to the anchor UPF now, where it is counted ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).
+- EAP-AKA': KAUSF is made as TS 33.501 6.1.3.1 says (from the EMSK), and a phone whose counter is ahead of the network's is asked again; the AMF offers EAP-AKA' to phones now ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).
 - The AMF waits for the threads of its base stations when it stops; before, one could use memory that was already freed (ADR-0896).
 - **CHF: ending a charging session no longer waits for Doris** ([ADR-0858](docs/decisions/ADR-0858-the-check-for-missing-cdrs-runs-in-the-background-not.md)). Under load SMS charges were settled too slowly and could be lost. The check for missing CDRs now runs in the background, also after a Doris outage.
 - **Throttled bundles with three speeds** ([ADR-0855](docs/decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md)). Customers of such a bundle go to 100, 10 and 1 Mbps as their monthly spending rises.

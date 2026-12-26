@@ -555,3 +555,4 @@ Update 2026-12-26: ADR-0904 (IMS calls can be charged over Nchf, N45) goes into 
 Update 2026-12-26: ADR-0905 (a phone survives the loss of its AMF if it comes back with a registration update, N18) goes into v0.4.0.
 Update 2026-12-26: ADR-0906 (a phone signs in to the operator's own application with its AKMA key, N62) goes into v0.4.0.
 Update 2026-12-26: ADR-0907 (slices with an authentication by their owner, N58 and N59) goes into v0.4.0.
+Update 2026-12-26: ADR-0908 (a phone logs in at the AAA server of its company, N83; EAP-AKA' over the air; a packet that nobody paid for) goes into v0.4.0.

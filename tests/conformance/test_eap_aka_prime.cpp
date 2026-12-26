@@ -162,3 +162,33 @@ TEST(EapAkaPrime, SuccessAndFailurePacketsAreFourBytes) {
     EXPECT_EQ(success[0], static_cast<uint8_t>(aka_crypto::eap::Code::kSuccess));
     EXPECT_EQ(failure[0], static_cast<uint8_t>(aka_crypto::eap::Code::kFailure));
 }
+
+// TS 33.501 F.3 (ADR-0908): the Identity is the IMSI or the NAI itself, not the SBI's form of it.
+TEST(EapAkaPrime, TheIdentityIsWithoutThePrefixOfTheSbi) {
+    std::array<uint8_t, 16> ck_prime{};
+    std::array<uint8_t, 16> ik_prime{};
+    ck_prime.fill(0x11);
+    ik_prime.fill(0x22);
+    using aka_crypto::eap::derive_keys;
+    EXPECT_EQ(derive_keys(ck_prime, ik_prime, "imsi-999700000000001").emsk,
+              derive_keys(ck_prime, ik_prime, "999700000000001").emsk);
+    EXPECT_EQ(derive_keys(ck_prime, ik_prime, "nai-bob@example.com").emsk,
+              derive_keys(ck_prime, ik_prime, "bob@example.com").emsk);
+}
+
+// RFC 4187 9.6 and 10.9.
+TEST(EapAkaPrime, ReadsAutsOfASynchronizationFailure) {
+    std::vector<uint8_t> packet{2, 7, 0, 24, 50, 4, 0, 0, 4, 4};
+    for (uint8_t i = 1; i <= 14; ++i) {
+        packet.push_back(i);
+    }
+    const auto auts = aka_crypto::eap::parse_synchronization_failure(packet);
+    ASSERT_TRUE(auts.has_value());
+    EXPECT_EQ(auts->front(), 1);
+    EXPECT_EQ(auts->back(), 14);
+    auto other = packet;
+    other[5] = 1;
+    EXPECT_FALSE(aka_crypto::eap::parse_synchronization_failure(other));
+    packet.pop_back();
+    EXPECT_FALSE(aka_crypto::eap::parse_synchronization_failure(packet));
+}

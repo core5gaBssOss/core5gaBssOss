@@ -28,16 +28,19 @@ struct AuthContext {
     std::string supi;
     std::string serving_network_name;
     std::string auth_type; // "5G_AKA" or "EAP_AKA_PRIME" --
-                           // sbi_gen::AuthType_Nausf_UEAuthentication's values
+                           // sbi_gen::AuthType_Nausf_UEAuthentication's values --, or kExternal
+    // ADR-0908: the AAA server of the credentials holder is the EAP server; the NSSAAF's authCtxId.
+    static constexpr const char* kExternal = "external";
+    std::string nssaaf_login;
 
     // 5G-AKA path (PUT .../5g-aka-confirmation compares ConfirmationData.resStar against this).
     aka_crypto::ResStar xres_star{};
     aka_crypto::Kausf kausf_5g_aka{};
 
-    // EAP-AKA' path. kausf_eap is derived via the same Annex A.2 KDF as the 5G-AKA path
-    // (aka_crypto::derive_kausf, FC=0x6A) but keyed on CK'/IK' instead of CK/IK -- NOT RFC 5448's
-    // EMSK, which is the wrong size (64 bytes) for every Kausf field in the YAML (32 bytes). See
-    // docs/DECISIONS.md ADR-0027.
+    // EAP-AKA' path. kausf_eap: the most significant 256 bits of EMSK, TS 33.501 6.1.3.1 step 10
+    // (ADR-0908, which corrects ADR-0027).
+    std::array<uint8_t, 16> rand{};
+    bool resynchronized = false; // once in a login (TS 33.102 6.3.5)
     std::array<uint8_t, 32> k_aut{};
     aka_crypto::Res64 xres{};
     aka_crypto::Kausf kausf_eap{};
@@ -52,6 +55,7 @@ class AuthContextStore {
 public:
     std::string create(AuthContext ctx);
     std::optional<AuthContext> get(const std::string& auth_ctx_id);
+    void replace(const std::string& auth_ctx_id, AuthContext ctx); // nothing when it is gone
     bool remove(const std::string& auth_ctx_id);
     // Nausf_UEAuthentication's deregister operation removes by supi, not authCtxId -- a SEAF/AMF
     // asking to tear down a UE's security context doesn't necessarily still have the authCtxId

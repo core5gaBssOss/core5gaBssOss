@@ -7,6 +7,7 @@
   "scp_base_url": "",
   "sbi_alternatives": [],
   "udm_base_url": "https://udm:7780",
+  "nssaaf_base_url": "https://nssaaf:7834",
   "redis_url": "tcp://valkey:6379",
   "akma": {
     "aanf_base_url": "https://aanf:7824",

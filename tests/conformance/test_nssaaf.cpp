@@ -312,3 +312,110 @@ TEST(Nssaaf, AnAaaServerTakesASliceBack) {
     EXPECT_TRUE(ask(kSecret).empty());
     EXPECT_EQ(taken.size(), 3U);
 }
+
+// ADR-0908: the primary authentication of a phone with its credentials holder (TS 33.501
+// I.2.2.2.2).
+namespace {
+
+constexpr const char* kSupi = "nai-bob@example.com";
+constexpr const char* kAnonymous = "nai-anonymous@example.com";
+
+SliceLogins::Settings realm(std::uint16_t port) {
+    auto out = settings({});
+    out.realms = {{.realm = "example.com",
+                   .servers = {{.host = "127.0.0.1", .port = port, .secret = kSecret}}}};
+    return out;
+}
+
+// The end of a login with `supi`: the Accept has these keys and this name.
+SliceLogins::Step accepted(const std::string& supi,
+                           const Bytes& recv_key,
+                           const Bytes& send_key,
+                           const std::string& user_name) {
+    Exchange aaa;
+    SliceLogins logins(realm(aaa.server.port));
+    auto serving = aaa.serve(radius::kAccessChallenge, eap(1, 9, {25, 1}), {7});
+    const auto begun = logins.begin_primary(supi, {});
+    serving.join();
+    if (!begun.has_value() || begun->result != SliceLogins::Result::Goes_On) {
+        ADD_FAILURE() << "the login does not begin";
+        return {};
+    }
+    serving = std::thread([&] {
+        const auto request = radius::parse_request(aaa.server.receive(), kSecret);
+        if (request.has_value()) {
+            aaa.server.answer(radius::answer(*request,
+                                             {.code = radius::kAccessAccept,
+                                              .eap = eap(3, 9),
+                                              .state = {},
+                                              .recv_key = recv_key,
+                                              .send_key = send_key,
+                                              .user_name = user_name},
+                                             kSecret));
+        }
+    });
+    const auto step = logins.go_on_primary(begun->id, supi, eap(2, 9, {25, 1}));
+    serving.join();
+    return step.value_or(SliceLogins::Step{});
+}
+
+} // namespace
+
+TEST(NssaafPrimary, TheServerOfTheRealmIsAskedWithTheIdentityOfTheSupi) {
+    Exchange aaa;
+    SliceLogins logins(realm(aaa.server.port));
+    auto serving = aaa.serve(radius::kAccessChallenge, eap(1, 9, {13, 0x20}), {7});
+    const auto step = logins.begin_primary(kSupi, {});
+    serving.join();
+    ASSERT_TRUE(step.has_value());
+    EXPECT_EQ(step->eap, eap(1, 9, {13, 0x20}));
+    ASSERT_TRUE(aaa.request.has_value());
+    EXPECT_EQ(aaa.request->user_name, "bob@example.com");
+    const std::string nai = "bob@example.com";
+    Bytes identity{1};
+    identity.insert(identity.end(), nai.begin(), nai.end());
+    EXPECT_EQ(aaa.request->eap, eap(2, 0, identity));
+    EXPECT_FALSE(holds(aaa.datagram, {0, 0, 0x28, 0xAF})) << "nothing of a slice";
+}
+
+TEST(NssaafPrimary, AnotherRealmHasNoServer) {
+    SliceLogins logins(realm(1));
+    for (const char* supi : {"nai-bob@example.org", "nai-bob", "imsi-999700000000001"}) {
+        const auto step = logins.begin_primary(supi, {});
+        ASSERT_FALSE(step.has_value()) << supi;
+        EXPECT_EQ(step.error(), SliceLogins::Refusal::RealmNotServed);
+    }
+}
+
+TEST(NssaafPrimary, ASuccessBringsTheWholeMskAndTheName) {
+    const Bytes first(32, 0xA1), second(32, 0xB2);
+    auto msk = first;
+    msk.insert(msk.end(), second.begin(), second.end());
+    const auto known = accepted(kSupi, first, second, "");
+    EXPECT_EQ(known.result, SliceLogins::Result::Success);
+    EXPECT_EQ(known.msk, msk);
+    EXPECT_EQ(known.supi, kSupi);
+    const auto anonymous = accepted(kAnonymous, first, second, "alice@example.com");
+    EXPECT_EQ(anonymous.result, SliceLogins::Result::Success);
+    EXPECT_EQ(anonymous.supi, "nai-alice@example.com");
+}
+
+TEST(NssaafPrimary, AnAcceptThatProvesNothingIsAFailure) {
+    const Bytes key(32, 0xA1);
+    struct Case {
+        const char* what;
+        const char* supi;
+        Bytes second;
+        const char* name;
+    };
+    for (const auto& c : {Case{"half an MSK", kSupi, Bytes(16, 1), ""},
+                          Case{"somebody else", kSupi, key, "eve@example.com"},
+                          Case{"still nobody", kAnonymous, key, ""},
+                          Case{"still anonymous", kAnonymous, key, "anonymous@example.com"},
+                          Case{"another realm", kAnonymous, key, "alice@example.org"}}) {
+        const auto step = accepted(c.supi, key, c.second, c.name);
+        EXPECT_EQ(step.result, SliceLogins::Result::Failure) << c.what;
+        EXPECT_EQ(step.eap, eap(4, 9)) << c.what;
+        EXPECT_TRUE(step.msk.empty()) << c.what;
+    }
+}

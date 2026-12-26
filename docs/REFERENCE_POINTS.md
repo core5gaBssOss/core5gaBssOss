@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 52 |
+| ✅ Both sides built | 53 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 32 |
+| 🕒 Already in Pipeline | 31 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -83,7 +83,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N80 | AMF ↔ NSACF | Nnsacf_NSAC · UE admission | TS 29.536 | ✅ Both sides built |  |  |
 | N81 | SMF ↔ NSACF | Nnsacf_NSAC · PDU sessions | TS 29.536 | ✅ Both sides built |  |  |
 | N82 | NEF ↔ NSACF | Nnsacf_SliceEventExposure | TS 29.536 | ✅ Both sides built | an AF asks the NEF how full a slice is; the NEF subscribes at the NSACF and passes its reports on | 8 (the remaining reference points) |
-| N83 | AUSF ↔ NSSAAF | Nnssaaf_AIW · AAA interworking | TS 29.526 | 🕒 Already in Pipeline | the NSSAAF does not offer this service yet | 8 (the remaining reference points) |
+| N83 | AUSF ↔ NSSAAF | Nnssaaf_AIW · AAA interworking | TS 29.526 | ✅ Both sides built | the first login of a phone goes to the AAA server of its own company (EAP over RADIUS), by the realm of its identity |  |
 | N84 | TSCTSF ↔ PCF | Npcf_PolicyAuthorization | TS 29.514 | ✅ Both sides built |  |  |
 | N85 | NEF ↔ TSCTSF | Ntsctsf_QoSandTSCAssistance | TS 29.565 | ✅ Both sides built |  |  |
 | N86 | AF ↔ TSCTSF | Ntsctsf_TimeSynchronization | TS 29.565 | ✅ Both sides built | QoS requests only, no time synchronization; the AF is outside the core |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-52 of the 52 built points are ready.
+53 of the 53 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -153,6 +153,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N80 | AMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N81 | SMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N82 | NEF: `nsacf_base_url`, `af_services`; NSACF: `slices` | ✅ Ready |  |
+| N83 | AUSF: `nssaaf_base_url`; NSSAAF: `realms`, `radius_nas_identifier`, `radius_timeout_ms`, `radius_attempts`, `login_seconds`, `max_logins`; UDM: `aaa_realms` | ✅ Ready |  |
 | N84 | TSCTSF: `bsf_base_url`; PCF: `media_component_policies` | ✅ Ready |  |
 | N85 | NEF: `tsctsf_base_url`; TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N86 | TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
