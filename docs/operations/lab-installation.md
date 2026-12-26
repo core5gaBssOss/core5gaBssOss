@@ -74,8 +74,12 @@ An old version without `lab-upgrade`, such as v0.3.3, needs nothing: the command
 does it all. If it says that a volume exists but is not in use, it has changed nothing. Look at both
 sets of data and decide.
 
-If it stops before the end, it prints the command that starts the old version again. The data is as it
-was. Run that command, look at the message above it, and repeat `make lab-upgrade`.
+If it stops before the end, the data is as it was. Look at the message, and repeat `make lab-upgrade`. The
+old version need not run for that: its databases are started if they are down.
+
+The containers read their settings from this folder. A container of the old version that is started after
+`git pull` reads those of the new one, and may not start or not work. To run the old version again, check it
+out in this folder first (`git checkout <old version>`), and then start its containers.
 
 The first upgrade to a version with ADR-0892 copies all charging records into a table with a new key. It
 compares every day before it uses the new table, and keeps the old one. So Doris needs free disk space for
@@ -166,4 +170,14 @@ The gap is closed when somebody else has done this on another machine from this 
 | Date | Who | Machine | Version | Result, and what was unclear |
 |---|---|---|---|---|
 | 2026-12-24 | The commands were run from this page by a script, not typed by a person | 8 threads | `bc23f1a5` | Every step passed, `lab-phone` with 205600 octets. `lab-phone` then waited at a question of `rm` for the log files: corrected. The times of the build on 8 threads, of the first `lab-up` and of the simulator were missing, and so was one command for all: added |
-| | | | | A person, with upgrade and rollback: still to do |
+| 2026-12-26 | A person, with one command: `scripts/lab/upgrade-test.sh` | the same one | `bc23f1a5`, upgraded to images of `da093e84` with the scripts of `9b61a3fb` | Upgrade, rollback and upgrade again passed. After each a phone was charged for the exact 205600 octets, and no price, top-up or record was missing. Three earlier attempts had stopped, see below |
+
+Times of that run: the first upgrade 11 min 20 s, most of it for the old images, which had to be made from the containers' files; the
+rollback 1 min 47 s; the second upgrade 2 min 9 s. Before, on the same machine: clone 49 s, build of all images 3 h 44 min, `lab-up`
+5 min 23 s, simulator 6 min 45 s. The data was tiny here too.
+
+What had stopped the earlier attempts, all without loss of data, and is corrected:
+
+- The build of the new images had deleted the old ones, so there was no way back to keep. `lab-upgrade` makes them from the containers now,
+  and from their files when Docker has deleted the layers too.
+- After `git pull` the containers of the old version read the settings of the new one, and two did not start.

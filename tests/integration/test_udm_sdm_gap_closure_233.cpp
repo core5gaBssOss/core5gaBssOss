@@ -101,9 +101,9 @@ TEST(UdmSdmGapClosure233Integration, TimeSyncAndRangingSlPosReturnRealUdrSeededD
         ASSERT_TRUE(resp.has_value());
         ASSERT_EQ(resp->status, 200) << resp->body;
         const auto result = json::parse(resp->body).get<sbi_gen::TimeSyncSubscriptionData>();
-        ASSERT_TRUE(result.afReqAuthorizations.gptpAllowedInfoList.has_value());
-        ASSERT_EQ(result.afReqAuthorizations.gptpAllowedInfoList->size(), 1u);
-        EXPECT_EQ((*result.afReqAuthorizations.gptpAllowedInfoList)[0].gptpAllowed, true);
+        ASSERT_TRUE(result.afReqAuthorizations.astiAllowedInfo.has_value()); // ADR-0921
+        EXPECT_EQ(result.afReqAuthorizations.astiAllowedInfo->astiAllowed, true);
+        EXPECT_FALSE(result.afReqAuthorizations.gptpAllowedInfoList.has_value());
         ASSERT_EQ(result.serviceIds.size(), 1u);
         EXPECT_EQ(result.serviceIds[0].reference, "ts-service-1");
     }

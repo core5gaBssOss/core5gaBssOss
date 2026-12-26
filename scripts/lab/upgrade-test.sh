@@ -7,8 +7,9 @@
 #   OLD=../core-old                      the folder of the old version (this is the default)
 #   RANSIM=<dir>                         a UERANSIM build in another folder, as for `make lab-phone`
 #
-# The images of the new version must be there (make lab-build-fast). It deletes nothing. After a
-# failure, run it again: it goes on at the step that failed. The report, with the times, is in
+# The images of the new version must be there (make lab-build-fast). It deletes nothing. The folder has
+# the new version's files, but the containers of the old one read their settings from this folder too: they
+# are started with the old version's files, and then the new ones come back. After a failure, run it again: it goes on at the step that failed. The report, with the times, is in
 # lab-backups/upgrade-test/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -25,6 +26,7 @@ say() { echo "$(date -u +%H:%M:%SZ) $1" | tee -a "$report"; }
 fail() { say "FAIL: $1"; exit 1; }
 finished() {
     local status=$?
+    [ ! -e "$state/old-files" ] || new_files || true
     [ "$status" = 0 ] && return
     say "STOPPED in: $current"
     echo
@@ -93,7 +95,13 @@ ensure_running() {
         [ "$(docker inspect -f '{{.State.Running}}' "$(container "$service")")" = true ] || down="$down $service"
     done
     [ -n "$down" ] || return 0
-    say "   not running:$down. Starting the containers of the lab"
+    say "   not running:$down"
+    start_all
+}
+
+start_all() {
+    local i ids
+    say "   starting the containers of the lab"
     mapfile -t ids < <(docker ps -aq "${lab[@]}")
     docker start "${ids[@]}" >/dev/null || true
     for i in 1 2 3 4 5 6; do
@@ -107,8 +115,37 @@ ensure_running() {
         grep -v 'Exited (0)' | xargs)"
 }
 
+# What the containers read from this folder. Not scripts/lab: this script is running.
+mounted=(config deploy/db deploy/docker deploy/keycloak nfs scripts ':!scripts/lab')
+new_files() {
+    local old path
+    old=$(git -C "$OLD" rev-parse HEAD)
+    git restore --worktree -- "${mounted[@]}"
+    # What only the old version has was put here by old_files.
+    git diff --name-only --no-renames --diff-filter=D "$old" HEAD -- "${mounted[@]}" | while IFS= read -r path; do
+        rm -f -- "$path"
+    done
+    rm -f "$state/old-files"
+}
+old_files() {
+    local old
+    old=$(git -C "$OLD" rev-parse HEAD)
+    git cat-file -e "$old^{commit}" 2>/dev/null || git fetch -q "$OLD" HEAD
+    touch "$state/old-files"
+    git restore --worktree --source="$old" -- "${mounted[@]}"
+}
+
+# Also when the lab runs: a container that was started after the checkout has read the new files.
 start_old() {
-    ensure_running; registered; phone
+    local ids
+    mapfile -t ids < <(docker ps "${lab[@]}" --format '{{.ID}} {{.Label "com.docker.compose.service"}}' |
+        awk '$2 !~ /^(postgres-|doris$|valkey|kafka-[0-9])/ {print $1}')
+    [ "${#ids[@]}" = 0 ] || docker stop -t 30 "${ids[@]}" >/dev/null
+    old_files
+    start_all
+    registered
+    new_files
+    phone
     # Doris's own clock: the records carry its time.
     docker exec "$(container doris)" mysql -h 127.0.0.1 -P 9030 -u root -N -e 'SELECT now()' > "$state/began"
     [ -s "$state/began" ] || fail "Doris gave no answer"
@@ -123,7 +160,6 @@ upgrade() {
         make --no-print-directory lab-up
         return
     fi
-    ensure_running
     make --no-print-directory lab-upgrade 2>&1 | tee "$state/$1.txt" || status=$?
     sed -n 's/.*rollback: make lab-rollback .*TAG=\([0-9a-z]*\)$/\1/p' "$state/$1.txt" > "$state/$1.tag"
     [ "$status" = 0 ] || fail "make lab-upgrade ended with an error"
@@ -148,6 +184,10 @@ run() { # name, what it is, command
     touch "$state/$name.done"
 }
 
+# A run that was killed can have left the old version's files.
+[ ! -e "$state/old-files" ] || new_files
+git diff --quiet -- "${mounted[@]}" ||
+    fail "changed files in this folder, which the test would overwrite: $(git diff --name-only -- "${mounted[@]}" | head -5 | xargs)"
 [ -n "$(container nrf)" ] || fail "no lab of project '$project' on this machine"
 [ -f "$OLD/deploy/docker/docker-compose.lab.yml" ] || fail "$OLD is not the folder of the old version; set OLD"
 [ -x "${RANSIM:-simulators/ransim/vendor/UERANSIM/build}/nr-ue" ] ||

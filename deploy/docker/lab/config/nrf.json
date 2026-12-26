@@ -5,6 +5,17 @@
   "access_token_authorization": true,
   "oauth2_required": true,
   "heartbeat_sweep_interval_seconds": 5,
+  "home_plmns": [
+    {
+      "mcc": "999",
+      "mnc": "70"
+    }
+  ],
+  "sepp_base_url": "",
+  "sepp_certificate_names": [
+    "sepp"
+  ],
+  "partner_networks": [],
   "redis_url": "",
   "redis_mode": "single",
   "redis_pool_size": 8,

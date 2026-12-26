@@ -1,6 +1,6 @@
 ## ADR-0874: A clean installation, upgrade and rollback that anyone can repeat
 
-**Date:** 2026-12-24. **Status:** Accepted. Gap OPS-01 of ADR-0860, open until a second person has done it.
+**Date:** 2026-12-24. **Status:** Accepted. Gap OPS-01 of ADR-0860, closed on 2026-12-26.
 
 **Context.** Nobody had installed the lab from a fresh clone. When it was tried, the build stopped at one Dockerfile, and
 `make lab-up` left 7 services down. There was no upgrade. Doris had no volume, so an upgrade deleted the charging records.
@@ -30,7 +30,7 @@
 
 **Not done (disclosed).**
 
-- A second person has not done it yet.
+- On the second machine the steps ran from scripts. A person started them (2026-12-26), but did not type each step from the guide.
 - Kafka's messages are not carried over or backed up. The CHF's record journal and the SMSF's spool are in volumes that stay,
   but are not in the backup.
 - `operator_iam`, `orchestration`, `mediation` and the LI store are backed up, but have no migrations yet.

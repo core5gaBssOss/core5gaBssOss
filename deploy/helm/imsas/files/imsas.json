@@ -1,0 +1,21 @@
+{
+  "port": 7842,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9552",
+  "nrf_base_url": "https://nrf:7777",
+  "self_base_url": "https://imsas:7842",
+  "hss_base_url": "https://hss:7828",
+  "oauth2_required": true,
+  "sip_bind_address": "0.0.0.0",
+  "sip_port": 6071,
+  "sip_route_uri": "sip:imsas:6071",
+  "sip_trusted_networks": [],
+  "sip_worker_threads": 16,
+  "sip_max_pending_requests": 10000,
+  "sip_max_transactions": 100000,
+  "max_calls": 100000,
+  "store_max_entries": 100000,
+  "store_max_entries_per_consumer": 100000,
+  "subscription_max_lifetime_seconds": 604800
+}

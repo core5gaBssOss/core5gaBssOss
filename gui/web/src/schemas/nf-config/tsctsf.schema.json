@@ -83,6 +83,57 @@
       "x-env-override": "TSCTSF_SELF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "time_distribution": {
+      "type": "object",
+      "title": "Network time over the radio for UEs that an application names (N89)",
+      "additionalProperties": false,
+      "required": [
+        "default_error_budget_ns",
+        "serving_plmn",
+        "refresh_seconds",
+        "max_configurations"
+      ],
+      "properties": {
+        "default_error_budget_ns": {
+          "type": "integer",
+          "title": "Largest error over the radio when the application names none, ns",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "serving_plmn": {
+          "type": "object",
+          "title": "PLMN of a coverage area that names none",
+          "additionalProperties": false,
+          "required": [
+            "mcc",
+            "mnc"
+          ],
+          "properties": {
+            "mcc": {
+              "type": "string",
+              "title": "MCC",
+              "pattern": "^[0-9]{3}$"
+            },
+            "mnc": {
+              "type": "string",
+              "title": "MNC",
+              "pattern": "^[0-9]{2,3}$"
+            }
+          }
+        },
+        "refresh_seconds": {
+          "type": "integer",
+          "title": "Look for new AMFs every, s",
+          "minimum": 1
+        },
+        "max_configurations": {
+          "type": "integer",
+          "title": "Most configurations at a time",
+          "minimum": 1
+        }
+      },
+      "x-parsed-by": "nfs/tsctsf/src/main.cpp"
+    },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "TSCTSF_OAUTH2_REQUIRED",
@@ -97,6 +148,7 @@
     "port",
     "sbi_bind_address",
     "self_base_url",
+    "time_distribution",
     "udm_base_url"
   ],
   "x-config-file": "config/tsctsf.json",

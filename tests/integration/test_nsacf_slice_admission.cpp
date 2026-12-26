@@ -167,10 +167,20 @@ TEST(NsacfIntegration, SliceMaximumIsEnforcedAndReleasedCapacityIsReusable) {
         const auto parsed = json::parse(body);
         ASSERT_TRUE(parsed.contains("acuFailureList")) << body;
         ASSERT_FALSE(parsed.at("acuFailureList").empty()) << body;
-        EXPECT_EQ(parsed.at("acuFailureList")[0].at("reason").get<std::string>(),
+        EXPECT_EQ(parsed.at("acuFailureList")
+                      .at("imsi-999700000009999")
+                      .at(0)
+                      .at("reason")
+                      .get<std::string>(),
                   "EXCEED_MAX_UE_NUM")
             << "the spec's own reason for this rejection; body: " << body;
-        EXPECT_EQ(parsed.at("acuFailureList")[0].at("snssai").at("sst").get<int>(), 2);
+        EXPECT_EQ(parsed.at("acuFailureList")
+                      .at("imsi-999700000009999")
+                      .at(0)
+                      .at("snssai")
+                      .at("sst")
+                      .get<int>(),
+                  2);
     }
 
     // Release one, and the slice has room again. This is what distinguishes a real admission

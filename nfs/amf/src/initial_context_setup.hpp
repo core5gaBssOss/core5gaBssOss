@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "am_policy.hpp"
 #include "pdu_session_resource_setup.hpp"
 
 // ADR-0665: NGAP Initial Context Setup (TS 38.413 V19.4.0 8.3.1, procedure code 14). At the end
@@ -18,7 +19,7 @@
 // - no PDU Session Resource Setup List, so no UE Aggregate Maximum Bit Rate either (9.2.2.1:
 //   "C-ifPDUsessionResourceSetup"); PDU sessions keep using PDU Session Resource Setup (8.2.1);
 // - only the mandatory IEs plus the NAS-PDU: no Mobility Restriction List,
-//   Index to RFSP, Masked IMEISV, Trace Activation or the other optional IEs;
+//   Masked IMEISV, Trace Activation or the other optional IEs;
 // - one Allowed NSSAI entry (this AMF's single S-NSSAI).
 namespace amf::ngap {
 
@@ -68,6 +69,8 @@ struct InitialContextSetupInput {
     // id 264); left out when empty.
     std::vector<std::uint8_t> radio_capability;
     std::vector<std::uint8_t> radio_capability_id;
+    std::optional<long> rfsp;       // ADR-0917: Index to RFSP (9.3.1.61, id 31)
+    std::optional<AccessTime> time; // ADR-0921
 };
 
 // Aligned-PER bytes of the whole NGAP-PDU, or empty on an encoding failure.

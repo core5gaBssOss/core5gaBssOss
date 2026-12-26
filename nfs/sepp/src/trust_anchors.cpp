@@ -15,6 +15,10 @@ namespace sepp {
 
 namespace {
 
+// Built before any thread starts: the C++ library fills a table of its own meanwhile.
+const std::regex kDomain(R"((^|\.)5gc\.mnc([0-9]{3})\.mcc([0-9]{3})\.3gppnetwork\.org$)",
+                         std::regex::icase);
+
 std::string plmn_key(const std::string& mcc, std::string mnc) {
     while (mnc.size() < 3) {
         mnc.insert(mnc.begin(), '0');
@@ -105,8 +109,6 @@ std::set<std::string> TrustAnchors::plmns_of(X509* certificate) {
     std::set<std::string> out;
     // TS 23.003 28.2 Home Network Domain, as the trailing labels of a dNSName (a wildcard or a
     // SEPP-id label may precede it).
-    static const std::regex kDomain(R"((^|\.)5gc\.mnc([0-9]{3})\.mcc([0-9]{3})\.3gppnetwork\.org$)",
-                                    std::regex::icase);
     auto* names = static_cast<GENERAL_NAMES*>(
         X509_get_ext_d2i(certificate, NID_subject_alt_name, nullptr, nullptr));
     if (names == nullptr) {

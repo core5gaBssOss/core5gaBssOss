@@ -218,6 +218,8 @@ public:
         std::vector<std::uint8_t> security_key;
         std::vector<std::uint8_t> nas_pdu; // empty when absent
         bool has_ue_ambr = false;
+        std::optional<long> rfsp;        // ADR-0917
+        std::optional<long> time_budget; // ADR-0921, as time_of_context_modification
         bool has_pdu_session_list = false;
         // ADR-0755: the PDU Session Resource Setup Request List items (id 71).
         struct PduSession {
@@ -231,6 +233,18 @@ public:
     };
     static bool parse_initial_context_setup_request(const std::vector<std::uint8_t>& pdu_bytes,
                                                     InitialContextSetupRequestInfo& out);
+    // ADR-0917: the RFSP index of a UE CONTEXT MODIFICATION REQUEST for these two IDs; nullopt for
+    // another message. And its answer.
+    static std::optional<long> rfsp_of_context_modification(const std::vector<std::uint8_t>& pdu,
+                                                            std::uint64_t amf_ue_id,
+                                                            std::uint32_t ran_ue_id);
+    // ADR-0921: its Time Synchronisation Assistance Information: the error budget in ns, 0 for
+    // "disabled".
+    static std::optional<long> time_of_context_modification(const std::vector<std::uint8_t>& pdu,
+                                                            std::uint64_t amf_ue_id,
+                                                            std::uint32_t ran_ue_id);
+    static std::vector<std::uint8_t> build_context_modification_response(std::uint64_t amf_ue_id,
+                                                                         std::uint32_t ran_ue_id);
     // ADR-0665: INITIAL CONTEXT SETUP RESPONSE (9.2.2.2), the two mandatory IDs; ADR-0755: with
     // a PDU Session Resource Setup Response List (id 72) and Failed to Setup List (id 55) when
     // given (PDU session ID, transfer). And INITIAL CONTEXT SETUP FAILURE (9.2.2.3) with a

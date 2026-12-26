@@ -12,6 +12,7 @@
 
 #include "access.hpp"
 #include "aka_crypto/kdf.hpp"
+#include "am_policy.hpp"
 #include "amf_ue_id_index_store.hpp"
 #include "gnb_association_registry.hpp"
 #include "peer_endpoints.hpp"
@@ -177,6 +178,12 @@ public:
     // already established (the source thread is blocked in SctpSocket::receive(), not sending, by
     // the time this is called). Returns false if no live association is registered for this SUPI.
     bool send_raw(const std::string& supi, const std::vector<std::uint8_t>& pdu_bytes);
+
+    // ADR-0917, ADR-0921: a new RFSP index, or network time over the radio, for a connected UE.
+    // False when it has no connection.
+    bool send_policy(const std::string& supi,
+                     std::optional<long> rfsp,
+                     const std::optional<amf::AccessTime>& time);
 
 private:
     // Ends and forgets the connection of a UE that has another AMF-UE-NGAP-ID; mutex_ is held.

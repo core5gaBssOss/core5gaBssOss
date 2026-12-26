@@ -79,8 +79,10 @@
 #include "token_authz.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
+#include "form.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
+#include "other_networks.hpp"
 
 namespace {
 
@@ -123,38 +125,7 @@ std::vector<sbi_core::InvalidParam> missing_body_members(const json& body,
     return missing;
 }
 
-// application/x-www-form-urlencoded parsing for POST /oauth2/token. Minimal: splits on '&'/'=',
-// percent-decodes values. Good enough for the fixed field set AccessTokenReq actually needs here.
-std::string url_decode(const std::string& in) {
-    std::string out;
-    out.reserve(in.size());
-    for (std::size_t i = 0; i < in.size(); ++i) {
-        if (in[i] == '%' && i + 2 < in.size()) {
-            const std::string hex = in.substr(i + 1, 2);
-            out += static_cast<char>(std::stoi(hex, nullptr, 16));
-            i += 2;
-        } else if (in[i] == '+') {
-            out += ' ';
-        } else {
-            out += in[i];
-        }
-    }
-    return out;
-}
-
-std::unordered_map<std::string, std::string> parse_form_urlencoded(const std::string& body) {
-    std::unordered_map<std::string, std::string> fields;
-    std::stringstream ss(body);
-    std::string pair;
-    while (std::getline(ss, pair, '&')) {
-        const auto eq = pair.find('=');
-        if (eq == std::string::npos) {
-            continue;
-        }
-        fields[url_decode(pair.substr(0, eq))] = url_decode(pair.substr(eq + 1));
-    }
-    return fields;
-}
+using nrf::parse_form_urlencoded;
 
 // Returns nullopt if no Authorization header is present at all -- RegisterNFInstance/
 // GetNFInstance/etc. all declare `security: [{}, oAuth2ClientCredentials:[...]]` in the YAML,
@@ -380,6 +351,74 @@ int main() {
     }
     auto stored_searches = std::make_shared<nrf::StoredSearchStore>();
     auto notify_client = std::make_shared<sbi_core::http2::Client>(client_tls);
+    // N27 (ADR-0915).
+    nrf::NetworkSettings networks;
+    try {
+        networks = sbi_core::roaming::parse_settings(config, "nrf_api_root");
+    } catch (const std::exception& e) {
+        nf_config::fatal("nrf: " + std::string(e.what()));
+    }
+    const auto token_response =
+        [&issuer](const auto& form, const std::string& scope, const json& more_claims) {
+            const auto target = form.find("targetNfType");
+            const auto issued = issuer.issue(form.at("nfInstanceId"),
+                                             target == form.end() ? kNfType : target->second,
+                                             scope,
+                                             std::chrono::seconds(3600),
+                                             more_claims);
+            const json body{{"access_token", issued.token},
+                            {"token_type", issued.token_type},
+                            {"expires_in", issued.expires_in.count()},
+                            {"scope", scope}};
+            return sbi_core::http2::Response::json(200, body.dump());
+        };
+    // RFC 6749 5.1/5.2: token responses are never cached.
+    const auto no_store = [](sbi_core::http2::Response r) {
+        r.headers.emplace("cache-control", "no-store");
+        r.headers.emplace("pragma", "no-cache");
+        return r;
+    };
+    nrf::OtherNetworks other_networks(
+        networks,
+        nrf_instance_id,
+        [notify_client](const auto& request) { return notify_client->send(request); },
+        {.wrong_requester = [nf_registry, token_authorization](
+                                const auto& form, const auto& req) -> std::optional<std::string> {
+             auto own = form;
+             own["targetNfType"] = kNfType; // the services are the other network's to check
+             const auto decision =
+                 token_authorization
+                     ? nrf::authorize_token_request(
+                           own,
+                           nrf::TokenRequester{.cert_cn = req.peer_cert_cn,
+                                               .cert_dns_names = req.peer_cert_dns_names},
+                           [&](const std::string& id) { return nf_registry->get(id); },
+                           [&](const std::string& t) { return nf_registry->search_by_type(t); })
+                     : nrf::check_token_request_form(own);
+             return decision.error.empty() ? std::nullopt : std::optional(decision.description);
+         },
+         .foreign_token =
+             [&](const auto& form, const json& plmn_id) {
+                 const auto decision =
+                     nrf::authorize_foreign_token_request(form, plmn_id, [&](const std::string& t) {
+                         return nf_registry->search_by_type(t);
+                     });
+                 if (!decision.error.empty()) {
+                     spdlog::warn("nrf: access token for network {} refused ({}): {}",
+                                  sbi_core::roaming::network_id(plmn_id),
+                                  decision.error,
+                                  decision.description);
+                     return no_store(sbi_core::http2::Response::json(
+                         400, nrf::access_token_err(decision).dump()));
+                 }
+                 return no_store(token_response(form,
+                                                form.at("scope"),
+                                                {{"consumerPlmnId", plmn_id},
+                                                 {"producerPlmnId", networks.home_plmns.front()}}));
+             },
+         .subscription = [sub_registry](const std::string& id) { return sub_registry->get(id); },
+         .keep_search =
+             [stored_searches](json found) { return stored_searches->put(std::move(found)); }});
 
     auto meter = sbi_core::get_meter("nrf");
     auto registrations_counter = meter->CreateUInt64Counter(
@@ -439,15 +478,21 @@ int main() {
         },
         nf_registry.get());
 
-    auto notify = [notify_client, sub_registry](const std::string& nf_instance_id,
-                                                const std::optional<json>& before,
-                                                const std::optional<json>& after) {
+    auto notify = [notify_client, sub_registry, &other_networks, &networks](
+                      const std::string& nf_instance_id,
+                      const std::optional<json>& before,
+                      const std::optional<json>& after) {
         for (const auto& subscriber : sub_registry->active(std::time(nullptr))) {
+            const bool foreign = other_networks.owner(subscriber.data).has_value();
+            const auto shown = [&](const std::optional<json>& profile) {
+                return foreign && profile.has_value() ? nrf::profile_for_other_network(*profile)
+                                                      : profile;
+            };
             const auto body = nrf::notification_for(
                 subscriber.data,
                 subscriber.api_root + "/nnrf-nfm/v1/nf-instances/" + nf_instance_id,
-                before,
-                after);
+                shown(before),
+                shown(after));
             if (!body) {
                 continue;
             }
@@ -457,6 +502,9 @@ int main() {
             req.headers.emplace(sbi_core::headers::kCallback, "Nnrf_NFManagement_NFStatusNotify");
             req.headers.emplace("content-type", "application/json");
             req.body = body->dump();
+            if (foreign) {
+                networks.through_sepp(req);
+            }
             auto resp = notify_client->send(req);
             if (!resp.has_value()) {
                 spdlog::warn("nrf: notification delivery to {} failed: {}", req.url, resp.error());
@@ -586,15 +634,8 @@ int main() {
     server.add_route(
         "POST",
         "/oauth2/token",
-        [&issuer, &tokens_counter, nf_registry, token_authorization](
-            const sbi_core::http2::Request& req) {
+        [&, nf_registry, token_authorization](const sbi_core::http2::Request& req) {
             auto fields = parse_form_urlencoded(req.body);
-            // RFC 6749 5.1/5.2: token responses are never cached.
-            const auto no_store = [](sbi_core::http2::Response r) {
-                r.headers.emplace("cache-control", "no-store");
-                r.headers.emplace("pragma", "no-cache");
-                return r;
-            };
             const std::map<std::string, std::string> form(fields.begin(), fields.end());
             const auto decision =
                 token_authorization
@@ -611,22 +652,8 @@ int main() {
                 return no_store(
                     sbi_core::http2::Response::json(400, nrf::access_token_err(decision).dump()));
             }
-            const std::string target_nf_type =
-                fields.count("targetNfType") != 0 ? fields["targetNfType"] : kNfType;
-
-            auto issued = issuer.issue(fields["nfInstanceId"],
-                                       target_nf_type,
-                                       fields["scope"],
-                                       std::chrono::seconds(3600));
             tokens_counter->Add(1);
-
-            json resp{
-                {"access_token", issued.token},
-                {"token_type", issued.token_type},
-                {"expires_in", issued.expires_in.count()},
-                {"scope", fields["scope"]},
-            };
-            return no_store(sbi_core::http2::Response::json(200, resp.dump()));
+            return no_store(token_response(form, form.at("scope"), json::object()));
         },
         // ADR-0499: TS29510_Nnrf_AccessToken.yaml declares no security scheme: this is where tokens
         // come from.
@@ -1123,6 +1150,9 @@ int main() {
                          return resp;
                      });
 
+    server.set_interceptor([&other_networks](const auto& req, const auto& route, const auto& next) {
+        return other_networks.handle(req, route, next);
+    });
     server.start();
     spdlog::info("nrf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nrf: Prometheus metrics at http://{}/metrics", metrics_bind_address);

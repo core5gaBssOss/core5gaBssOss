@@ -12,6 +12,7 @@ extern "C" {
 #include <AllowedNSSAI.h>
 #include <Cause.h>
 #include <GUAMI.h>
+#include <IndexToRFSP.h>
 #include <InitialContextSetupFailure.h>
 #include <InitialContextSetupRequest.h>
 #include <InitialContextSetupResponse.h>
@@ -250,6 +251,12 @@ std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialCont
         ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UERadioCapability, &capability);
     }
 
+    if (in.rfsp.has_value()) {
+        IndexToRFSP_t index = *in.rfsp;
+        ::ngap::add_ie(req.protocolIEs,
+                       ::ngap::make_ie(31, Criticality_ignore, &asn_DEF_IndexToRFSP, &index));
+    }
+
     if (!in.nas_pdu.empty()) {
         NAS_PDU_t nas{};
         set_octets(nas, in.nas_pdu.data(), in.nas_pdu.size());
@@ -266,6 +273,9 @@ std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialCont
             ::ngap::make_ie(
                 kIdUeRadioCapabilityId, Criticality_reject, &asn_DEF_UERadioCapabilityID, &id));
         ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UERadioCapabilityID, &id);
+    }
+    if (in.time.has_value()) {
+        add_access_time(req.protocolIEs, *in.time);
     }
 
     NGAP_PDU_t pdu{};

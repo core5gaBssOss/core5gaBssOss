@@ -56,7 +56,7 @@ extra_sans() {
     if [ "$1" = "sepp-b" ]; then fqdns="${LAB_SEPP_B_FQDNS}"; fi
     # The wildcard serves telescopic FQDNs "<label>.<SEPP FQDN>" (TS 33.501 13.1, ADR-0492).
     for f in ${fqdns}; do printf ',DNS:%s,DNS:*.%s' "${f}" "${f}"; done
-    if [ "$1" = "imsgwf" ]; then
+    if [ "$1" = "imsgwf" ] || [ "$1" = "imsas" ]; then
         # ADR-0841: the IMS-GWF registers as NFType IMS_AS; the NRF reads the type's "_" as "-".
         printf ',DNS:ims-as'
     fi

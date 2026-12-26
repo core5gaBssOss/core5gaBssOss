@@ -151,9 +151,9 @@ TEST(PcfIntegration, AmPolicyAssociationFullLifecycle) {
         json::parse(update_resp->body).get<sbi_gen::PolicyUpdate_Npcf_AMPolicyControl>();
     ASSERT_TRUE(update_result.ueAmbr.has_value());
     EXPECT_EQ(update_result.ueAmbr->uplink, "500 Mbps");
-    ASSERT_TRUE(update_result.triggers.has_value());
-    ASSERT_EQ(update_result.triggers->size(), 1U);
-    EXPECT_EQ((*update_result.triggers)[0].value, "RFSP_CH");
+    // ADR-0918: "Request Triggers that the PCF subscribes" (TS29507_Npcf_AMPolicyControl.yaml), not
+    // the one that was reported.
+    EXPECT_FALSE(update_result.triggers.has_value());
 
     // Confirm the update is really persisted, not just echoed.
     auto get_after_update = client.send(get_req);

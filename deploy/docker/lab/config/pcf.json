@@ -1,7 +1,7 @@
 {
   "port": 7783,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.52",
+  "advertised_ipv4": "172.30.0.54",
   "metrics_bind_address": "0.0.0.0:9470",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
@@ -193,5 +193,21 @@
         "meteringMethod": "VOLUME"
       }
     }
-  ]
+  ],
+  "access_policies": {
+    "default_rfsp": 1,
+    "sessions": []
+  },
+  "home_plmns": [
+    {
+      "mcc": "999",
+      "mnc": "70"
+    }
+  ],
+  "sepp_base_url": "",
+  "sepp_certificate_names": [
+    "sepp"
+  ],
+  "partner_networks": [],
+  "inter_plmn_fqdn": ""
 }

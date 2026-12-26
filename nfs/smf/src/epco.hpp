@@ -8,8 +8,8 @@
 // REQUEST; the SMF answers with one 000CH "P-CSCF IPv4 Address" container per address in the
 // Accept. The addresses are "locally configured in the SMF" (5.16.3.4), for the IMS DNN only.
 //
-// DISCLOSED: IPv6 P-CSCF addresses (0001H) and P-CSCF discovery through the NRF are not built;
-// every other container in the request is skipped.
+// DISCLOSED: IPv6 P-CSCF addresses (0001H), IPv6 DNS servers (0003H) and P-CSCF discovery through
+// the NRF are not built; every other container in the request is skipped.
 
 #include <nlohmann/json.hpp>
 
@@ -29,6 +29,13 @@ bool requests_pcscf_ipv4(const std::vector<std::uint8_t>& establishment_request)
 // order of TS 24.501 table 8.3.2.1.1.
 void append_pcscf_ipv4(std::vector<std::uint8_t>& accept,
                        const std::vector<std::array<std::uint8_t, 4>>& addresses);
+
+// ADR-0913: the same for DNS servers, 000DH "DNS Server IPv4 Address (Request)".
+bool requests_dns_ipv4(const std::vector<std::uint8_t>& establishment_request);
+
+using Ipv4List = std::vector<std::array<std::uint8_t, 4>>;
+// One EPCO IE with both, as an Accept has one at most.
+void append_servers(std::vector<std::uint8_t>& accept, const Ipv4List& pcscf, const Ipv4List& dns);
 
 // config/smf.json "pcscf": {"dnn": "ims", "ipv4_addresses": ["a.b.c.d", ...]}.
 struct PcscfConfig {

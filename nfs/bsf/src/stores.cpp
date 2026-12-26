@@ -112,6 +112,7 @@ std::vector<std::pair<std::string, nlohmann::json>> BsfSubscriptionStore::list_a
 std::string PcfForUeBindingStore::create(nlohmann::json binding) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "pcfuebinding-" + std::to_string(next_id_++);
+    by_supi_[binding.value("supi", "")] = id;
     bindings_.emplace(id, std::move(binding));
     return id;
 }
@@ -144,18 +145,21 @@ std::optional<nlohmann::json> PcfForUeBindingStore::remove(const std::string& bi
     }
     auto removed = std::move(it->second);
     bindings_.erase(it);
+    if (const auto of_ue = by_supi_.find(removed.value("supi", ""));
+        of_ue != by_supi_.end() && of_ue->second == binding_id) {
+        by_supi_.erase(of_ue);
+    }
     return std::make_optional(std::move(removed));
 }
 
 std::optional<std::pair<std::string, nlohmann::json>>
 PcfForUeBindingStore::find_by_supi(const std::string& supi) {
     std::lock_guard<std::mutex> lock(mutex_);
-    for (const auto& [id, binding] : bindings_) {
-        if (binding.value("supi", "") == supi) {
-            return std::make_optional(std::make_pair(id, binding));
-        }
+    const auto id = by_supi_.find(supi);
+    if (id == by_supi_.end()) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    return std::make_optional(std::make_pair(id->second, bindings_.at(id->second)));
 }
 
 std::vector<nlohmann::json> PcfForUeBindingStore::list_all() {

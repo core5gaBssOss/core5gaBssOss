@@ -1,5 +1,5 @@
 {
-  "advertised_ipv4": "172.30.0.47",
+  "advertised_ipv4": "172.30.0.49",
   "metrics_bind_address": "0.0.0.0:9537",
   "nrf_base_url": "https://nrf:7777",
   "ausf_base_url": "https://ausf:7782",

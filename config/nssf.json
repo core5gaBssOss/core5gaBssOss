@@ -8,6 +8,19 @@
   "sbi_alternatives": [],
   "self_base_url": "https://127.0.0.1:7801",
   "oauth2_required": true,
+  "home_plmns": [
+    {
+      "mcc": "999",
+      "mnc": "70"
+    }
+  ],
+  "sepp_base_url": "",
+  "sepp_certificate_names": [
+    "sepp"
+  ],
+  "partner_networks": [],
+  "inter_plmn_fqdn": "",
+  "inter_plmn_nrf_api_root": "",
   "slice_load": {
     "enabled": false,
     "nwdaf_base_url": "https://127.0.0.1:7798",
@@ -15,9 +28,27 @@
     "poll_interval_seconds": 30
   },
   "network_slices": [
-    {"sNssai": {"sst": 1}},
-    {"sNssai": {"sst": 2}},
-    {"sNssai": {"sst": 1, "sd": "000001"}},
-    {"sNssai": {"sst": 2, "sd": "000001"}}
+    {
+      "sNssai": {
+        "sst": 1
+      }
+    },
+    {
+      "sNssai": {
+        "sst": 2
+      }
+    },
+    {
+      "sNssai": {
+        "sst": 1,
+        "sd": "000001"
+      }
+    },
+    {
+      "sNssai": {
+        "sst": 2,
+        "sd": "000001"
+      }
+    }
   ]
 }

@@ -65,6 +65,11 @@ public:
                 const UsageFigure& report,
                 bool cumulative);
 
+    // ADR-0919: with intervals (not cumulative), what each URR counted so far, in all.
+    std::vector<UsageFigure> counted(const std::string& ref);
+    // The last interval of a flow that ended before the session. Another flow may take its URR ID.
+    void flow_ended(const std::string& ref, UsageFigure last_interval);
+
     struct Update {
         std::int64_t invocation = 0;
         std::uint64_t octets = 0;
@@ -112,6 +117,7 @@ private:
         std::uint64_t carried_octets = 0;
         std::uint64_t carried_seconds = 0;
         std::map<std::uint32_t, UsageFigure> last;                // by URR ID
+        std::map<std::uint32_t, UsageFigure> counted;             // by URR ID, 0: of ended flows
         std::map<std::uint32_t, std::vector<std::uint32_t>> seen; // UR-SEQNs, by URR ID
         std::vector<Report> reports;
     };
@@ -119,6 +125,7 @@ private:
     static nlohmann::json to_json(const Session& session);
     static Session from_json(const nlohmann::json& saved);
     void save(const std::string& ref, const Session& session);
+    static void add_interval(Session& session, const UsageFigure& interval);
 
     mutable std::mutex mutex_;
     std::unordered_map<std::string, Session> sessions_;

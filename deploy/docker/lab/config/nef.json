@@ -1,7 +1,7 @@
 {
   "port": 7790,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.42",
+  "advertised_ipv4": "172.30.0.44",
   "metrics_bind_address": "0.0.0.0:9478",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
@@ -13,6 +13,7 @@
   "udm_base_url": "https://udm:7780",
   "aanf_base_url": "https://aanf:7824",
   "nsacf_base_url": "https://nsacf:7797",
+  "hss_base_url": "https://hss:7828",
   "ucmf_base_url": "",
   "af_services": {},
   "amf_base_urls": [

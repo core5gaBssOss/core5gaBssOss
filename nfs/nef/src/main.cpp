@@ -189,6 +189,7 @@
 #include "TS29122_NIDD.hpp"                   // ADR-0327
 #include "TS29122_NpConfiguration.hpp"        // ADR-0324
 #include "TS29122_ReportingNetworkStatus.hpp" // ADR-0324
+#include "TS29175_Nimsas_ImsEE.hpp"
 #include "TS29256_Nnef_Authentication.hpp"
 #include "TS29522_5GLANParameterProvision.hpp"  // ADR-0323
 #include "TS29522_ACSParameterProvision.hpp"    // ADR-0322
@@ -225,6 +226,7 @@
 #include "TS29522_VFLNFDiscovery.hpp"               // ADR-0327
 #include "TS29522_VFLTraining.hpp"                  // ADR-0326
 #include "TS29541_Nnef_SMContext.hpp"
+#include "TS29565_Ntsctsf_ASTI.hpp"
 #include "TS29577_Nipsmgw_SMService.hpp"
 #include "TS29591_Nnef_EASDeployment.hpp"
 #include "TS29591_Nnef_ECSAddress.hpp"
@@ -234,11 +236,13 @@
 #include "TS29591_Nnef_UEId.hpp"
 #include "TS29591_Nnef_VFLInference.hpp"
 #include "TS29591_Nnef_VFLTraining.hpp"
+#include "ims_events.hpp"
 #include "influence.hpp"
 #include "li_poi.hpp"
 #include "nf_config/nf_config.hpp"
 #include "slice_status.hpp"
 #include "stores.hpp"
+#include "time_distribution.hpp"
 #include "uav_auth.hpp" // ADR-0798
 
 namespace {
@@ -1033,6 +1037,64 @@ int main() {
             spdlog::warn("nef: {} for AF {} not delivered: not granted by the CHF", what, af_id);
         }
     };
+    // ADR-0920: IMS events, N91 and N92.
+    const sbi_core::http2::TlsConfig ims_tls{.cert_path = CERTS_DIR "/nef/cert.pem",
+                                             .key_path = CERTS_DIR "/nef/key.pem",
+                                             .ca_path = CERTS_DIR "/ca/ca.crt"};
+    sbi_core::ImsAsClient ims_application_servers(ims_tls, nrf_base, "NEF");
+    sbi_core::http2::Client hss_client(ims_tls);
+    sbi_core::BoundedWorker ims_notifier(10'000);
+    nef::ImsEvents ims_events(
+        nf_config::require<std::string>(config, "hss_base_url", "NEF_HSS_BASE_URL"),
+        self_base_url,
+        af_ims_event,
+        ims_application_servers,
+        [&hss_client](const std::string& method,
+                      const std::string& url,
+                      const std::string& body) -> std::optional<sbi_core::http2::ClientResponse> {
+            sbi_core::http2::ClientRequest out;
+            out.method = method;
+            out.url = url;
+            if (!body.empty()) {
+                out.headers.emplace("content-type", "application/json");
+                out.body = body;
+            }
+            auto resp = hss_client.send(out);
+            return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+        },
+        [&](const std::string& af_id, const std::string& url, const json& notification) {
+            if (!ims_notifier.try_post([&notify_af, af_id, url, body = notification.dump()] {
+                    notify_af(af_id, kAfImsEventApiRoot, url, body, "IMS event notification");
+                })) {
+                spdlog::warn("nef: IMS event notification for AF {} dropped: queue full", af_id);
+            }
+        });
+    // ADR-0921: network time over the radio, by the TSCTSF.
+    sbi_core::http2::Client tsctsf_client(ims_tls);
+    nef::TimeDistribution time_distribution(
+        tsctsf_base_url,
+        self_base_url,
+        af_asti,
+        [&tsctsf_client](const std::string& method, const std::string& url, const std::string& body)
+            -> std::optional<sbi_core::http2::ClientResponse> {
+            sbi_core::http2::ClientRequest out;
+            out.method = method;
+            out.url = url;
+            if (!body.empty()) {
+                out.headers.emplace("content-type", "application/json");
+                out.body = body;
+            }
+            auto resp = tsctsf_client.send(out);
+            return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+        },
+        [&](const std::string& af_id, const std::string& url, const json& notification) {
+            if (!ims_notifier.try_post([&notify_af, af_id, url, body = notification.dump()] {
+                    notify_af(af_id, kAfAstiApiRoot, url, body, "time distribution notification");
+                })) {
+                spdlog::warn("nef: time distribution notification for AF {} dropped: queue full",
+                             af_id);
+            }
+        });
     // ADR-0798: towards the USS (Naf_Authentication) and back to the consumer's
     // authNotificationURI. Its own client with the USS response timeout. The USS is not an NF of
     // this PKI's NRF: no access token is sent (the YAML allows none, `security: - {}`; TS 33.256
@@ -6185,30 +6247,19 @@ int main() {
                          return resp;
                      });
 
-    // ADR-0325: RetrieveStatusofConfiguration. Registered BEFORE the item routes below on purpose:
-    // sbi_core's matcher is first-registered-wins with no preference for a literal segment over a
-    // parameter one (libs/sbi-core/src/http2_server.cpp:119), so "/configurations/retrieve" and
-    // "/configurations/{configId}" are decided by registration order alone. They do not collide
-    // today -- the item path defines no POST -- but that is a property of the current spec, not of
-    // the router, and relying on it would leave a trap for whoever adds one.
-    //
-    // 501 for the same reason as FetchAnalyticsInfo: the status of an access-time distribution
-    // configuration comes from TSCTSF, which is not wired to NEF here.
-    server.add_route(
-        "POST",
-        std::string(kAfAstiApiRoot) + "/{afId}/configurations/retrieve",
-        [](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::StatusRequestData>(req, err)
-                     .has_value()) {
-                return err;
-            }
-            return sbi_core::http2::problem_response(
-                501,
-                "Not Implemented",
-                "Configuration status retrieval requires TSCTSF, which is not wired to NEF",
-                std::nullopt);
-        });
+    // Registered BEFORE the item routes below on purpose: sbi_core's matcher is
+    // first-registered-wins with no preference for a literal segment over a parameter one
+    // (libs/sbi-core/src/http2_server.cpp), so "/configurations/retrieve" and
+    // "/configurations/{configId}" are decided by registration order alone (ADR-0325).
+    server.add_route("POST",
+                     std::string(kAfAstiApiRoot) + "/{afId}/configurations/retrieve",
+                     [&time_distribution](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::StatusRequestData_ASTI>(req,
+                                                                                               err);
+                         return body ? time_distribution.status(json(*body)) : err;
+                     });
 
     server.add_route("GET",
                      std::string(kAfAstiApiRoot) + "/{afId}/configurations",
@@ -6223,27 +6274,19 @@ int main() {
     server.add_route(
         "POST",
         std::string(kAfAstiApiRoot) + "/{afId}/configurations",
-        [&af_asti](const sbi_core::http2::Request& req) {
+        [&af_asti, &time_distribution](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body =
-                sbi_core::http2::parse_json_body<sbi_gen::AccessTimeDistributionData>(req, err);
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::AccessTimeDistributionData_ASTI>(req,
+                                                                                           err);
             if (!body.has_value()) {
                 return err;
             }
-            const auto af_id = req.path_params.at("afId");
-            json j = *body;
-            const auto id_created = af_asti.create(af_id, j, req.token_sub);
-            if (!id_created) {
-                return nef_store_refused(req, id_created.error());
-            }
-            const auto& id = *id_created;
-            sbi_core::http2::Response resp;
-            resp.status = 201;
-            resp.headers.emplace("content-type", "application/json");
-            resp.headers.emplace(
-                "location", std::string(kAfAstiApiRoot) + "/" + af_id + "/configurations/" + id);
-            resp.body = j.dump();
-            return resp;
+            const auto& af_id = req.path_params.at("afId");
+            const json wanted = *body;
+            const auto id = af_asti.create(af_id, wanted, req.token_sub);
+            return id ? time_distribution.create(af_id, *id, wanted)
+                      : nef_store_refused(req, id.error());
         });
 
     server.add_route("GET",
@@ -6261,34 +6304,39 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kAfAstiApiRoot) + "/{afId}/configurations/{configurationId}",
-        [&af_asti](const sbi_core::http2::Request& req) {
+        [&time_distribution](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body =
-                sbi_core::http2::parse_json_body<sbi_gen::AccessTimeDistributionData>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            json j = *body;
-            if (!af_asti.put(
-                    req.path_params.at("afId"), req.path_params.at("configurationId"), j)) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such ASTI configuration", std::nullopt);
-            }
-            return sbi_core::http2::Response::json(200, j.dump());
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::AccessTimeDistributionData_ASTI>(req,
+                                                                                           err);
+            return body ? time_distribution.replace(req.path_params.at("afId"),
+                                                    req.path_params.at("configurationId"),
+                                                    json(*body))
+                        : err;
         });
 
     server.add_route("DELETE",
                      std::string(kAfAstiApiRoot) + "/{afId}/configurations/{configurationId}",
-                     [&af_asti](const sbi_core::http2::Request& req) {
-                         if (!af_asti.remove(req.path_params.at("afId"),
-                                             req.path_params.at("configurationId"))) {
-                             return sbi_core::http2::problem_response(
-                                 404, "Not Found", "No such ASTI configuration", std::nullopt);
-                         }
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
+                     [&time_distribution](const sbi_core::http2::Request& req) {
+                         return time_distribution.remove(req.path_params.at("afId"),
+                                                         req.path_params.at("configurationId"));
                      });
+
+    server.add_route(
+        "POST",
+        "/nnef-callback/v1/asti-notify/{afId}/{configurationId}",
+        [&time_distribution](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::AstiConfigNotification_Ntsctsf_ASTI>(req,
+                                                                                               err);
+            return body ? time_distribution.notified(req.path_params.at("afId"),
+                                                     req.path_params.at("configurationId"),
+                                                     json(*body))
+                        : err;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
 
     server.add_route("GET",
                      std::string(kAfImsEventApiRoot) + "/{afId}/subscriptions",
@@ -6300,29 +6348,15 @@ int main() {
                          return sbi_core::http2::Response::json(200, out.dump());
                      });
 
+    // ADR-0920: to the HSS or the IMS application servers, and their notifications to the AF.
     server.add_route(
         "POST",
         std::string(kAfImsEventApiRoot) + "/{afId}/subscriptions",
-        [&af_ims_event](const sbi_core::http2::Request& req) {
+        [&ims_events](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::ImsEESubsc>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            const auto af_id = req.path_params.at("afId");
-            json j = *body;
-            const auto id_created = af_ims_event.create(af_id, j, req.token_sub);
-            if (!id_created) {
-                return nef_store_refused(req, id_created.error());
-            }
-            const auto& id = *id_created;
-            sbi_core::http2::Response resp;
-            resp.status = 201;
-            resp.headers.emplace("content-type", "application/json");
-            resp.headers.emplace(
-                "location", std::string(kAfImsEventApiRoot) + "/" + af_id + "/subscriptions/" + id);
-            resp.body = j.dump();
-            return resp;
+            const auto body = sbi_core::http2::parse_json_body<sbi_gen::ImsEESubsc>(req, err);
+            return body ? ims_events.create(req.path_params.at("afId"), req.token_sub, json(*body))
+                        : err;
         });
 
     server.add_route(
@@ -6338,55 +6372,51 @@ int main() {
             return sbi_core::http2::Response::json(200, d->dump());
         });
 
-    server.add_route(
-        "PUT",
-        std::string(kAfImsEventApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_ims_event](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::ImsEESubsc>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            json j = *body;
-            if (!af_ims_event.put(
-                    req.path_params.at("afId"), req.path_params.at("subscriptionId"), j)) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such IMS event subscription", "SUBSCRIPTION_NOT_FOUND");
-            }
-            return sbi_core::http2::Response::json(200, j.dump());
-        });
+    server.add_route("PUT",
+                     std::string(kAfImsEventApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
+                     [&ims_events](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::ImsEESubsc>(req, err);
+                         return body ? ims_events.replace(req.path_params.at("afId"),
+                                                          req.path_params.at("subscriptionId"),
+                                                          json(*body))
+                                     : err;
+                     });
+
+    server.add_route("PATCH",
+                     std::string(kAfImsEventApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
+                     [&ims_events](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::ImsEESubscPatch>(req, err);
+                         return body ? ims_events.patch(req.path_params.at("afId"),
+                                                        req.path_params.at("subscriptionId"),
+                                                        json(*body))
+                                     : err;
+                     });
+
+    server.add_route("DELETE",
+                     std::string(kAfImsEventApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
+                     [&ims_events](const sbi_core::http2::Request& req) {
+                         return ims_events.remove(req.path_params.at("afId"),
+                                                  req.path_params.at("subscriptionId"));
+                     });
 
     server.add_route(
-        "PATCH",
-        std::string(kAfImsEventApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_ims_event](const sbi_core::http2::Request& req) {
+        "POST",
+        "/nnef-callback/v1/ims-event-notify/{afId}/{subscriptionId}",
+        [&ims_events](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::ImsEESubscPatch>(req, err).has_value()) {
-                return err;
-            }
-            auto patched = af_ims_event.merge_patch(req.path_params.at("afId"),
-                                                    req.path_params.at("subscriptionId"),
-                                                    json::parse(req.body));
-            if (!patched.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such IMS event subscription", "SUBSCRIPTION_NOT_FOUND");
-            }
-            return sbi_core::http2::Response::json(200, patched->dump());
-        });
-
-    server.add_route(
-        "DELETE",
-        std::string(kAfImsEventApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_ims_event](const sbi_core::http2::Request& req) {
-            if (!af_ims_event.remove(req.path_params.at("afId"),
-                                     req.path_params.at("subscriptionId"))) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such IMS event subscription", "SUBSCRIPTION_NOT_FOUND");
-            }
-            sbi_core::http2::Response resp;
-            resp.status = 204;
-            return resp;
-        });
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::ImsEventsNotification>(req, err);
+            return body ? ims_events.notified(req.path_params.at("afId"),
+                                              req.path_params.at("subscriptionId"),
+                                              json(*body))
+                        : err;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
 
     // --- ADR-0323: the four `/pp` parameter-provisioning services (TS 29.522) ---
     //
@@ -9244,12 +9274,14 @@ int main() {
                                  &af_5glan_pp,
                                  &af_cp_prov,
                                  &end_monitoring,
+                                 &ims_events,
                                  store_sweep_interval](const std::stop_token& stop) {
         std::mutex mutex;
         std::condition_variable_any wake;
         std::unique_lock lock(mutex);
         while (!wake.wait_for(lock, stop, store_sweep_interval, [] { return false; }) &&
                !stop.stop_requested()) {
+            ims_events.refresh();
             const auto now = nef::Clock::now();
             std::size_t removed = 0;
             std::size_t rewritten = 0;

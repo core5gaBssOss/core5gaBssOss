@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+#include <resip/stack/SipMessage.hxx>
 #include <resip/stack/Uri.hxx>
 #include <string>
 
@@ -10,5 +12,13 @@ namespace ims_sip {
 std::string public_identity(const resip::Uri& uri);
 
 bool valid_sip_uri(const std::string& text);
+
+// Whom an application server serves with a request on ISC, and the session case: P-Served-User
+// (RFC 5502, its sescase), else the asserted identity of an originating request.
+struct ServedUser {
+    std::string user;
+    bool originating = true;
+};
+std::optional<ServedUser> served_user(const resip::SipMessage& request);
 
 } // namespace ims_sip

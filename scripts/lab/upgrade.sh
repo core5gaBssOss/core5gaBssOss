@@ -17,7 +17,7 @@
 #     the charging records and the open charging sessions would go with the old containers;
 #   - the images in use are kept as 5gc-rollback/<service>:<time>, whatever their name was. A build of
 #     the new version can delete them while the containers use them (Docker with the containerd image
-#     store): then an image is made from the container;
+#     store): then an image is made from the container, or from its files when the layers are gone too;
 #   - a rollback keeps the data. Migrations only add (docs/operations/lab-installation.md), so the old
 #     version works on the new schema, and it gets the volumes that its own files do not name.
 set -euo pipefail
@@ -53,6 +53,34 @@ stop_writers() {
         --format '{{.ID}} {{.Label "com.docker.compose.service"}}' |
         awk '$2 !~ /^(postgres-|doris$|valkey|kafka-[0-9])/ {print $1}')
     [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null
+}
+
+# The backup needs the databases, not the old version: in a folder that has the new version's files
+# already, its programs would read those and not start.
+start_databases() {
+    local ids id user i
+    mapfile -t ids < <(docker ps -a --filter "label=com.docker.compose.project=$project" --filter status=exited \
+        --format '{{.ID}} {{.Label "com.docker.compose.service"}}' | awk '$2 ~ /^(postgres-|doris$|valkey$)/ {print $1}')
+    [ "${#ids[@]}" -gt 0 ] || return 0
+    echo "   starting the databases"
+    docker start "${ids[@]}" >/dev/null
+    for id in $(docker ps -q --filter "label=com.docker.compose.project=$project"); do
+        case "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$id")" in
+        postgres-*)
+            user=$(docker exec "$id" sh -c 'echo "${POSTGRES_USER:-postgres}"')
+            for i in $(seq 60); do
+                docker exec "$id" psql -U "$user" -d postgres -c 'SELECT 1' >/dev/null 2>&1 && break
+                [ "$i" -lt 60 ] || fail "a PostgreSQL database does not start: $(docker inspect -f '{{.Name}}' "$id")"
+                sleep 1
+            done ;;
+        doris)
+            for i in $(seq 180); do
+                docker exec "$id" mysql -h 127.0.0.1 -P 9030 -u root -e 'SHOW DATABASES' >/dev/null 2>&1 && break
+                [ "$i" -lt 180 ] || fail "Doris does not start"
+                sleep 1
+            done ;;
+        esac
+    done
 }
 
 backup() {
@@ -120,6 +148,42 @@ valkey_into_volume() {
         cli shutdown save'
 }
 
+# The settings of a container as the --change arguments of `docker import`, one in a line. CMD is last:
+# an ENTRYPOINT resets it.
+settings_of() {
+    docker inspect -f '{{json .Config}}' "$1" | python3 -c '
+import json, sys
+c = json.load(sys.stdin)
+for entry in c.get("Env") or []:
+    name, _, value = entry.partition("=")
+    if "\n" in value:
+        sys.exit(f"{name} has more than one line")
+    for special in ("\\", "\"", "$"):
+        value = value.replace(special, "\\" + special)
+    print(f"ENV {name}=\"{value}\"")
+for port in c.get("ExposedPorts") or {}: print("EXPOSE", port)
+for path in c.get("Volumes") or {}: print("VOLUME", json.dumps([path]))
+if c.get("WorkingDir"): print("WORKDIR", c["WorkingDir"])
+if c.get("User"): print("USER", c["User"])
+if c.get("StopSignal"): print("STOPSIGNAL", c["StopSignal"])
+check = c.get("Healthcheck") or {}
+test = check.get("Test") or []
+if test and test[0] in ("CMD", "CMD-SHELL") and "\n" not in "".join(test):
+    names = {"Interval": "interval", "Timeout": "timeout", "StartPeriod": "start-period"}
+    times = [f"--{names[k]}={check[k]}ns" for k in names if check.get(k)]
+    if check.get("Retries"): times.append("--retries=" + str(check["Retries"]))
+    print("HEALTHCHECK", *times, "CMD", json.dumps(test[1:]) if test[0] == "CMD" else test[1])
+if c.get("Entrypoint"): print("ENTRYPOINT", json.dumps(c["Entrypoint"]))
+if c.get("Cmd"): print("CMD", json.dumps(c["Cmd"]))'
+}
+
+image_from_files() { # container, name of the new image
+    local line settings changes=()
+    settings=$(settings_of "$1") || return 1
+    while IFS= read -r line; do changes+=(--change "$line"); done <<<"$settings"
+    docker export "$1" | docker import "${changes[@]}" - "$2" >/dev/null
+}
+
 keep_images() {
     local service id image remade=0 tag="$1"
     for service in $(docker ps -a --filter "label=com.docker.compose.project=$project" \
@@ -128,7 +192,8 @@ keep_images() {
         if docker image inspect "$image" >/dev/null 2>&1; then
             docker tag "$image" "5gc-rollback/$service:$tag"
         else
-            docker commit "$id" "5gc-rollback/$service:$tag" >/dev/null || fail "no image of $service can be kept"
+            docker commit "$id" "5gc-rollback/$service:$tag" >/dev/null 2>&1 ||
+                image_from_files "$id" "5gc-rollback/$service:$tag" || fail "no image of $service can be kept"
             remade=$((remade + 1))
         fi
     done
@@ -138,7 +203,8 @@ keep_images() {
 
 stopped_midway() {
     echo "upgrade: stopped before the end; the data is as it was and the old containers are still there." >&2
-    echo "Start the old version again, then find the cause above and repeat:" >&2
+    echo "Find the cause above and repeat. The old version starts again with its own files only: check it" >&2
+    echo "out in this folder (git checkout <old version>), and then:" >&2
     echo "  docker start \$(docker ps -aq --filter label=com.docker.compose.project=$project)" >&2
 }
 
@@ -155,6 +221,7 @@ upgrade)
     trap '[ $? = 0 ] || stopped_midway' EXIT
     trap 'exit 130' INT TERM
     step "stopping what writes"; stop_writers
+    start_databases
     step "backup"; backup
     step "charging records and open sessions"; doris_into_volumes; valkey_into_volume
     step "keeping the images in use as 5gc-rollback/<service>"

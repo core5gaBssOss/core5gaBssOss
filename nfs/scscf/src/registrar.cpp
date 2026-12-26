@@ -264,7 +264,7 @@ std::unique_ptr<resip::SipMessage> Registrar::authenticate(const Request& reques
 }
 
 std::unique_ptr<resip::SipMessage> Registrar::bind(const Request& request, bool authenticated) {
-    Change change{.impi = request.impi, .ended = {}};
+    Change change{.impi = request.impi, .ended = {}, .request = &request.message};
     auto response = bind(request, authenticated, change);
     // One report for the whole request: a new contact that replaces the old one is one event.
     if (response->header(resip::h_StatusLine).statusCode() == 200 || !change.ended.empty()) {
@@ -376,6 +376,7 @@ Registrar::bind(const Request& request, bool authenticated, Change& change) {
             impis.push_back(request.impi);
         }
     }
+    change.bound = next;
     bindings_[request.impi].push_back(std::move(next));
     return response;
 }
@@ -390,33 +391,47 @@ std::unique_ptr<resip::SipMessage> Registrar::unbind(const Request& request) {
     // The UE leaves whatever the HSS says; the HSS then still names this S-CSCF.
     tell_hss(request.impi, request.impu, Assignment::kUserDeregistration);
     remove(request.impi, current->profile.identities.front().uri);
-    report({.impi = request.impi, .ended = {{*current, End::kUnregistered}}});
+    report({.impi = request.impi,
+            .ended = {{*current, End::kUnregistered}},
+            .request = &request.message});
     return success(request, *current, seconds(0));
 }
 
 std::size_t Registrar::deregistered_by_hss(const std::vector<std::string>& impis, End reason) {
     std::size_t removed = 0;
     for (const auto& impi : impis) {
-        const std::scoped_lock user(user_lock(impi));
-        std::vector<Binding> sets;
-        {
-            const std::scoped_lock lock(mutex_);
-            challenges_.erase(impi);
-            if (const auto it = bindings_.find(impi); it != bindings_.end()) {
-                sets = it->second;
-            }
-        }
-        Change change{.impi = impi, .ended = {}};
-        for (const auto& set : sets) {
-            remove(impi, set.profile.identities.front().uri);
-            change.ended.emplace_back(set, reason);
-        }
-        if (!sets.empty()) {
-            report(change);
-        }
-        removed += sets.size();
+        removed += end_all(impi, reason, true);
     }
     return removed;
+}
+
+std::size_t Registrar::deregister(const std::string& impi) {
+    return end_all(impi, End::kDeactivated, false);
+}
+
+std::size_t Registrar::end_all(const std::string& impi, End reason, bool hss_knows) {
+    const std::scoped_lock user(user_lock(impi));
+    std::vector<Binding> sets;
+    {
+        const std::scoped_lock lock(mutex_);
+        challenges_.erase(impi);
+        if (const auto it = bindings_.find(impi); it != bindings_.end()) {
+            sets = it->second;
+        }
+    }
+    Change change{.impi = impi, .ended = {}};
+    for (const auto& set : sets) {
+        const auto& name = set.profile.identities.front().uri;
+        if (!hss_knows) {
+            tell_hss(impi, name, Assignment::kAdministrativeDeregistration);
+        }
+        remove(impi, name);
+        change.ended.emplace_back(set, reason);
+    }
+    if (!sets.empty()) {
+        report(change);
+    }
+    return sets.size();
 }
 
 std::size_t Registrar::expire() {
