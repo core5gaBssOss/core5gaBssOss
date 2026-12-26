@@ -29,6 +29,8 @@ needs a token that this network accepts. The specification leads all of it throu
 - `NrfOtherNetworks.*` (4), with two real NRFs and two real SEPPs: discovery, token, subscription with a notification, and the refusals:
   no agreement, a wrong certificate, a service not offered, a change from outside, a network that poses as a third one.
 - `NrfOtherNetworksRules.*` (3): the network ID, what of a profile is shown, settings.
+- The same tests and `SeppE2e` run without a report under the race detector. It found a race in the SEPP, older than this change: two threads
+  built regular expressions at the same time. They are now built at the start.
 
 **Not done (disclosed).**
 

@@ -13,6 +13,9 @@ namespace sepp {
 
 namespace {
 
+// Built before any thread starts: the C++ library fills a table of its own meanwhile.
+const std::regex kDomain(R"((^|\.)(5gc\.mnc[0-9]{3}\.mcc[0-9]{3}\.3gppnetwork\.org)$)");
+
 std::string lower(std::string_view s) {
     std::string out(s);
     std::ranges::transform(
@@ -88,7 +91,6 @@ std::string host_of(std::string_view uri_or_authority) {
 }
 
 std::optional<std::string> network_domain_of_host(std::string_view host) {
-    static const std::regex kDomain(R"((^|\.)(5gc\.mnc[0-9]{3}\.mcc[0-9]{3}\.3gppnetwork\.org)$)");
     const std::string h = lower(host);
     std::smatch m;
     if (std::regex_search(h, m, kDomain)) {
