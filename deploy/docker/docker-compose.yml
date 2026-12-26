@@ -22,7 +22,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf"
 
   nrf:
     build:
@@ -657,6 +657,7 @@ services:
       - ../../config:/build/config:ro
     ports:
       - "7833:7833"   # the application (HTTPS)
+      - "7839:7839"   # key pushes for the operator's messaging system (mTLS, ADR-0911)
       - "9532:9532"   # Prometheus /metrics
 
   # ADR-0907: phones are authenticated for a slice by the AAA server of its owner (N58, N59). The
@@ -700,6 +701,66 @@ services:
     ports:
       - "7835:7835"   # Nucmf_UECapabilityManagement, Nucmf_Provisioning (TLS 1.3 + mTLS)
       - "9534:9534"   # Prometheus /metrics
+
+  # ADR-0911: GBA Bootstrapping Server Function (TS 33.220), N65 to N68. The phone uses 7838.
+  gba-bsf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/gba-bsf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      udm:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+    ports:
+      - "7837:7837"   # keys for the applications (TLS 1.3 + mTLS)
+      - "7838:7838"   # Ub, the phones (HTTP; the keys never cross it)
+      - "9536:9536"   # Prometheus /metrics
+
+  # ADR-0912: Non-Seamless WLAN Offload Function (TS 33.501 annex S), N60 and SWa'.
+  nswof:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/nswof.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      ausf:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+    ports:
+      - "5658:5658"   # Diameter over TLS, WLAN access networks and AAA proxies
+      - "9537:9537"   # Prometheus /metrics
+
+  # ADR-0910: Cell Broadcast Centre Function (TS 23.041 3.4), N50.
+  cbcf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/cbcf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      valkey:
+        condition: service_started
+    environment:
+      CBCF_REDIS_URL: tcp://valkey:6379
+    volumes:
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+    ports:
+      - "7836:7836"   # warnings of cell broadcast entities, notifications of AMFs (TLS 1.3 + mTLS)
+      - "9535:9535"   # Prometheus /metrics
 
   nsacf:
     build:

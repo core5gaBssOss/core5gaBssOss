@@ -267,7 +267,7 @@ TEST(LiUdmEndToEnd, RealUdmEmitsServingSystemCancelLocationAndAuthenticationResp
     }
 
     // 3. Nudm_UEAuthentication generate-auth-data -> UDMUEAuthenticationResponse.
-    sbi_gen::AuthenticationInfoRequest auth_body{};
+    sbi_gen::AuthenticationInfoRequest_Nudm_UEAU auth_body{};
     auth_body.servingNetworkName = "5G:mnc070.mcc999.3gppnetwork.org";
     auth_body.ausfInstanceId = "00000000-0000-4000-8000-000000000ddd";
 

@@ -1,0 +1,20 @@
+{
+  "port": 7836,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "127.0.0.1",
+  "metrics_bind_address": "0.0.0.0:9535",
+  "nrf_base_url": "https://127.0.0.1:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
+  "self_base_url": "https://127.0.0.1:7836",
+  "redis_url": "tcp://127.0.0.1:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 8,
+  "state_name": "cbcf",
+  "cbe_names": [
+    "cbe"
+  ],
+  "amf_refresh_seconds": 60,
+  "amf_retry_seconds": 2,
+  "max_warnings": 500
+}

@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The NF's name: what every peer's config and the NF's certificate (DNS:nswof) use.
+  name: {{ .Values.service.name | default "nswof" }}
+  labels:
+    app.kubernetes.io/name: nswof
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: nswof
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: swa
+      port: 5658
+      targetPort: swa
+      protocol: TCP
+    - name: metrics
+      port: 9537
+      targetPort: metrics
+      protocol: TCP

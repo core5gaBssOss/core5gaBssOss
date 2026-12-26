@@ -3114,7 +3114,7 @@ DownlinkRANConfigurationTransferIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 WriteReplaceWarningRequest ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {WriteReplaceWarningRequestIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per WriteReplaceWarningRequestIEs below, ADR-0031/ADR-0910
 	...
 }
 
@@ -3140,7 +3140,7 @@ WriteReplaceWarningRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 WriteReplaceWarningResponse ::= SEQUENCE {
-	protocolIEs			ProtocolIE-Container		{ {WriteReplaceWarningResponseIEs} },
+	protocolIEs			ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per WriteReplaceWarningResponseIEs below, ADR-0031/ADR-0910
 	...
 }
 
@@ -3165,7 +3165,7 @@ WriteReplaceWarningResponseIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 PWSCancelRequest ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PWSCancelRequestIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PWSCancelRequestIEs below, ADR-0031/ADR-0910
 	...
 }
 
@@ -3184,7 +3184,7 @@ PWSCancelRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 PWSCancelResponse ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PWSCancelResponseIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PWSCancelResponseIEs below, ADR-0031/ADR-0910
 	...
 }
 
@@ -3209,7 +3209,7 @@ PWSCancelResponseIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 PWSRestartIndication ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PWSRestartIndicationIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PWSRestartIndicationIEs below, ADR-0031/ADR-0910
 	...
 }
 
@@ -3234,7 +3234,7 @@ PWSRestartIndicationIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 PWSFailureIndication ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {PWSFailureIndicationIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per PWSFailureIndicationIEs below, ADR-0031/ADR-0910
 	...
 }
 

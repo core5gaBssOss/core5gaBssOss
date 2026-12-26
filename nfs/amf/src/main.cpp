@@ -134,6 +134,7 @@
 #include "ue_context_store.hpp"
 #include "ue_context_transfer.hpp"
 #include "ue_security_context_store.hpp"
+#include "warning_relay.hpp"
 
 namespace {
 
@@ -769,6 +770,13 @@ int main() {
     });
     amf::UeN1N2SubscriptionStore ue_n1n2_subs("n1n2sub-");
     amf::NonUeN2SubscriptionStore non_ue_n2_subs("nonuen2sub-");
+    amf::WarningRelay warnings(gnb_associations, // ADR-0910
+                               non_ue_n2_subs,
+                               {.cert_path = CERTS_DIR "/amf/cert.pem",
+                                .key_path = CERTS_DIR "/amf/key.pem",
+                                .ca_path = CERTS_DIR "/ca/ca.crt",
+                                .verify = {}});
+    peers.warnings = &warnings;
     amf::AmfStatusSubscriptionStore amf_status_subs(
         "amfstatussub-", state.map("status-subscriptions"), state.first_id());
     // ADR-0199: Namf_EventExposure's two real, separate resource families -- see subscriptions.hpp.
@@ -1584,35 +1592,54 @@ int main() {
                          return resp;
                      });
 
-    server.add_route("POST",
-                     std::string(kApiRoot) + "/non-ue-n2-messages/transfer",
-                     [&non_ue_n2_counter](const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body =
-                             parse_json_body<sbi_gen::N2InformationTransferReqData>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         non_ue_n2_counter->Add(1);
-                         // Same "no real N2 delivery pipeline yet" disclosed simplification as
-                         // N1N2MessageTransfer above.
-                         sbi_gen::N2InformationTransferRspData resp_data;
-                         resp_data.result.value =
-                             sbi_gen::N2InformationTransferResult::N2_INFO_TRANSFER_INITIATED;
-                         json j = resp_data;
-                         return sbi_core::http2::Response::json(200, j.dump());
-                     });
+    server.add_route(
+        "POST",
+        std::string(kApiRoot) + "/non-ue-n2-messages/transfer",
+        [&non_ue_n2_counter, &warnings](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto type = req.headers.find("content-type");
+            const bool multipart = type != req.headers.end() &&
+                                   sbi_core::multipart::is_multipart_related(type->second);
+            const auto body =
+                multipart ? sbi_core::http2::parse_multipart_json_body<
+                                sbi_gen::N2InformationTransferReqData>(req, err)
+                          : parse_json_body<sbi_gen::N2InformationTransferReqData>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            non_ue_n2_counter->Add(1);
+            const json data = *body;
+            if (data.at("n2Information").at("n2InformationClass") == "PWS") { // ADR-0910
+                std::vector<std::uint8_t> ngap;
+                const auto wanted = data.value(
+                    "/n2Information/pwsInfo/pwsContainer/ngapData/contentId"_json_pointer, "");
+                if (multipart) {
+                    for (const auto& part :
+                         sbi_core::multipart::parse(type->second, req.body).value()) {
+                        if (part.content_id == wanted) {
+                            ngap.assign(part.body.begin(), part.body.end());
+                        }
+                    }
+                }
+                return warnings.transfer(data, ngap);
+            }
+            // The other classes: "no real N2 delivery pipeline yet", as N1N2MessageTransfer above.
+            sbi_gen::N2InformationTransferRspData resp_data;
+            resp_data.result.value =
+                sbi_gen::N2InformationTransferResult::N2_INFO_TRANSFER_INITIATED;
+            return sbi_core::http2::Response::json(200, json(resp_data).dump());
+        });
 
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/non-ue-n2-messages/subscriptions",
-        [&non_ue_n2_subs](const sbi_core::http2::Request& req) {
+        [&warnings](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = parse_json_body<sbi_gen::NonUeN2InfoSubscriptionCreateData>(req, err);
             if (!body.has_value()) {
                 return err;
             }
-            const auto id = non_ue_n2_subs.create(*body);
+            const auto id = warnings.subscribe(*body);
             sbi_gen::NonUeN2InfoSubscriptionCreatedData resp_data;
             resp_data.n2NotifySubscriptionId = id;
             resp_data.n2InformationClass = body->n2InformationClass;

@@ -1497,6 +1497,7 @@ int main() {
                                              {"encOpcKey", opc},
                                              {"authenticationManagementField", "b9b9"},
                                              {"sequenceNumber", {{"sqn", sqn}}},
+                                             {"nswoAllowed", true}, // ADR-0912
                                              {"supi", supi}});
         };
         seed_auth("imsi-999700000000001", "5G_AKA", "ff9bb4d0b607");

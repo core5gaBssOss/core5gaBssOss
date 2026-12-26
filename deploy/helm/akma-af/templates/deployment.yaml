@@ -32,6 +32,9 @@ spec:
             - name: sbi
               containerPort: 7833
               protocol: TCP
+            - name: push
+              containerPort: 7839
+              protocol: TCP
             - name: metrics
               containerPort: 9532
               protocol: TCP

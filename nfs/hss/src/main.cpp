@@ -17,7 +17,8 @@
 //                           DELETE, PATCH /{ueId}/ee-subscriptions/{id} Unsubscribe, Modify
 //   {apiRoot}/nhss-pp/v1    PUT, DELETE, GET /{ueId}/pp-data-store/{afInstanceId}  (5.6.2)
 //
-// The IMS services of TS 29.562 for the CSCFs (ADR-0819) are in ims_api.hpp.
+// The IMS services of TS 29.562 for the CSCFs (ADR-0819) are in ims_api.hpp, those for the GBA BSF
+// (ADR-0911) in gba_api.hpp.
 //
 // The HSS registers with the NRF as NFType HSS with its HssInfo (groupId, imsiRanges), so the UDM
 // can discover it by IMSI or HSS Group ID (TS 23.632 4.5).
@@ -81,6 +82,7 @@
 #include "TS29563_Nhss_UECM.hpp"
 #include "aka_crypto/hex.hpp"
 #include "av.hpp"
+#include "gba_api.hpp"
 #include "hss_store.hpp"
 #include "ims_api.hpp"
 #include "ims_store.hpp"
@@ -203,7 +205,9 @@ json registration_profile(const std::string& instance_id,
                                service("nhss-pp", "1.0.0"),
                                service("nhss-ims-uecm", "1.3.0"),
                                service("nhss-ims-sdm", "1.3.0"),
-                               service("nhss-ims-ueau", "1.3.0")})}};
+                               service("nhss-ims-ueau", "1.3.0"),
+                               service("nhss-gba-ueau", "1.2.0"),
+                               service("nhss-gba-sdm", "1.2.0")})}};
     if (!hss_info.empty()) {
         profile["hssInfo"] = hss_info;
     }
@@ -353,6 +357,8 @@ int main() {
     hss::PpDataStore pp_entries(store_limits);
     hss::SubscriptionStore ims_sdm_subscriptions(store_limits);
     hss::ImsNotifier ims_notifier(hss_tls());
+    hss::SubscriptionStore gba_sdm_subscriptions(store_limits);
+    hss::GbaApi gba_api{*ims_store, store, gba_sdm_subscriptions, self_base};
     hss::ImsApi ims_api{*ims_store, store, ims_sdm_subscriptions, ims_notifier, self_base};
 
     const std::string instance_id = sbi_core::generate_uuid_v4();
@@ -834,6 +840,7 @@ int main() {
         });
 
     hss::add_ims_routes(server, ims_api);
+    hss::add_gba_routes(server, gba_api);
 
     const json profile = registration_profile(instance_id, profile_ipv4, 30, hss_info);
     std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);

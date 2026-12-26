@@ -45,6 +45,7 @@ struct AuthContext {
     aka_crypto::Res64 xres{};
     aka_crypto::Kausf kausf_eap{};
     std::array<uint8_t, 64> msk{};
+    bool nswo = false; // ADR-0912, TS 33.501 annex S: the WLAN gets the MSK, there is no KAUSF
 
     // ADR-0495, TS 33.535 6.1 step 2-3: the UDM's AKMA indication and the UE's RID.
     bool akma_ind = false;

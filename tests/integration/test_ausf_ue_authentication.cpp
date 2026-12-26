@@ -365,9 +365,8 @@ TEST(AusfIntegration, EapAkaPrimeSuccessfulAuthenticationCrossChecksMacKseafAndM
     ASSERT_TRUE(eap_result.kSeaf.has_value());
     EXPECT_EQ(*eap_result.kSeaf, aka_crypto::to_hex(kseaf_expected))
         << "ausf's KSEAF doesn't match an independent computation from CK'/IK'";
-    ASSERT_TRUE(eap_result.msk.has_value());
-    EXPECT_EQ(*eap_result.msk,
-              aka_crypto::to_hex(std::vector<uint8_t>(keys.msk.begin(), keys.msk.end())));
+    // TS 29.509, attribute msk of EapSession: the MSK is for an NSWOF only (ADR-0912).
+    EXPECT_FALSE(eap_result.msk.has_value());
 
     sbi_core::http2::ClientRequest delete_req;
     delete_req.method = "DELETE";

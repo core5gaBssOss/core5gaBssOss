@@ -35,6 +35,14 @@ struct ServingNodes {
     bool msc_vlr = false;
 };
 
+// ADR-0911, what GBA needs beyond the key: the IMPI of the ISIM, the MSISDN that a Push-NAF may
+// name, and the GBA User Security Settings (Guss of TS29562_Nhss_gbaSDM.yaml; null: none).
+struct GbaData {
+    std::string impi;
+    std::string msisdn;
+    nlohmann::json guss;
+};
+
 struct Subscriber {
     std::string imsi; // digits only, as TS 29.563's request bodies carry it
     aka_crypto::Key128 k{};
@@ -50,6 +58,7 @@ struct Subscriber {
     // The MtcProviderInformation values allowed to provision parameters for this UE (TS 29.563
     // 5.6.2.2.1.1). Empty: every MTC provider is refused.
     std::vector<std::string> allowed_mtc_providers;
+    GbaData gba;
 };
 
 // The key material and SQN for one authentication vector.
@@ -111,9 +120,16 @@ public:
     [[nodiscard]] std::optional<std::vector<std::string>>
     allowed_mtc_providers(const std::string& imsi) const;
 
+    // nullopt: unknown.
+    [[nodiscard]] std::optional<GbaData> gba_of(const std::string& imsi) const;
+    [[nodiscard]] std::optional<std::string> imsi_of_impi(const std::string& impi) const;
+    [[nodiscard]] std::optional<std::string> imsi_of_msisdn(const std::string& msisdn) const;
+
 private:
     mutable std::mutex mutex_;
     std::map<std::string, Subscriber> by_imsi_;
+    std::map<std::string, std::string> imsi_by_impi_;
+    std::map<std::string, std::string> imsi_by_msisdn_;
 };
 
 // Subscriptions of Nhss_SDM (TS 29.563 5.3.2.3-5.3.2.6) and Nhss_EE (5.5.2.2-5.5.2.5), one store

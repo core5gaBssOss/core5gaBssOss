@@ -183,6 +183,21 @@ add_executable(ucmf_tests test_ucmf.cpp)
 target_link_libraries(ucmf_tests PRIVATE ucmf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(ucmf_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0910: the CBCF's text coding and warnings, and the NGAP messages of both.
+add_executable(cbcf_tests test_cbcf.cpp)
+target_link_libraries(cbcf_tests PRIVATE cbcf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(cbcf_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0911: the GBA BSF: bootstrapping, keys, push information, what a NAF gets.
+add_executable(gba_bsf_tests test_gba_bsf.cpp)
+target_link_libraries(gba_bsf_tests PRIVATE gba_bsf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(gba_bsf_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0912: the NSWOF: identities, SWa' messages, logins, Diameter peers.
+add_executable(nswof_tests test_nswof.cpp)
+target_link_libraries(nswof_tests PRIVATE nswof_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nswof_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0888: the SBI client and the other instances of its target. A program of its own, as each test
 # sets the table that a process reads once.
 add_executable(alternatives_tests test_alternatives.cpp)

@@ -49,6 +49,7 @@ struct AuthenticationSubscription {
     // AUSF as AuthenticationInfoResult.akmaInd / routingId (TS 33.535 6.1 step 2).
     bool akma_allowed = false;
     std::string routing_id;
+    bool nswo_allowed = false; // ADR-0912: AuthenticationSubscription.nswoAllowed
 };
 
 // Backs Nudm_UEAU's ConfirmAuth (create) and DeleteAuth (remove). Keyed by a UDM-generated

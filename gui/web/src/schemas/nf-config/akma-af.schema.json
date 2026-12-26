@@ -33,6 +33,36 @@
       "title": "AAnF that gives the application keys (N62)",
       "x-parsed-by": "nfs/akma-af/src/main.cpp"
     },
+    "gba_bsf_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "GBA BSF that gives the keys of phones with GBA (N66, N67); empty: only AKMA",
+      "x-parsed-by": "nfs/akma-af/src/main.cpp"
+    },
+    "push_port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "title": "Port where messaging systems fetch key pushes (mutual TLS)",
+      "x-parsed-by": "nfs/akma-af/src/main.cpp"
+    },
+    "push_callers": {
+      "type": "array",
+      "uniqueItems": true,
+      "title": "Who may fetch a key push for a phone: names in the certificates of the operator's messaging systems",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Common name or DNS name of the certificate"
+      },
+      "x-parsed-by": "nfs/akma-af/src/main.cpp"
+    },
+    "push_key_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "N67: a pushed key is asked for this long (s)",
+      "x-parsed-by": "nfs/akma-af/src/main.cpp"
+    },
     "balance_management_base_url": {
       "type": "string",
       "pattern": "^https://.+$",
@@ -79,10 +109,14 @@
     "balance_management_base_url",
     "context_seconds",
     "fqdn",
+    "gba_bsf_base_url",
     "metrics_bind_address",
     "nonce_seconds",
     "nrf_base_url",
     "port",
+    "push_callers",
+    "push_key_seconds",
+    "push_port",
     "realm_prefix",
     "sbi_bind_address",
     "timeout_ms"

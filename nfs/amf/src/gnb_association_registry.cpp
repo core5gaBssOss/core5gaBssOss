@@ -1,5 +1,7 @@
 #include "gnb_association_registry.hpp"
 
+#include <spdlog/spdlog.h>
+
 #include <utility>
 
 namespace amf::ngap {
@@ -28,8 +30,10 @@ void close(GnbAssociation& assoc) {
 } // namespace
 
 void GnbAssociationRegistry::register_gnb(const std::vector<std::uint8_t>& gnb_id,
-                                          ngap_core::SctpSocket* socket) {
+                                          ngap_core::SctpSocket* socket,
+                                          RanNodeInfo node) {
     auto assoc = std::make_shared<GnbAssociation>();
+    assoc->node = std::move(node);
     assoc->socket = socket;
     std::shared_ptr<GnbAssociation> replaced;
     {
@@ -119,17 +123,28 @@ bool GnbAssociationRegistry::send(const std::vector<std::uint8_t>& gnb_id,
 }
 
 std::size_t GnbAssociationRegistry::send_to_all(const std::vector<std::uint8_t>& pdu_bytes) {
+    return send_to([](const RanNodeInfo&) { return true; }, pdu_bytes);
+}
+
+std::size_t GnbAssociationRegistry::send_to(const std::function<bool(const RanNodeInfo&)>& wanted,
+                                            const std::vector<std::uint8_t>& pdu_bytes) {
     std::vector<std::shared_ptr<GnbAssociation>> targets;
     {
         const std::lock_guard lock(registry_mutex_);
         targets.reserve(associations_.size());
         for (const auto& [id, assoc] : associations_) {
-            targets.push_back(assoc);
+            if (wanted(assoc->node)) {
+                targets.push_back(assoc);
+            }
         }
     }
     std::size_t sent = 0;
     for (const auto& assoc : targets) {
-        sent += send_on(*assoc, pdu_bytes) ? 1 : 0;
+        try {
+            sent += send_on(*assoc, pdu_bytes) ? 1 : 0;
+        } catch (const std::exception& e) { // one that has just gone must not cost the others
+            spdlog::warn("amf-ngap: nothing sent to gNB {}: {}", assoc->node.id.dump(), e.what());
+        }
     }
     return sent;
 }

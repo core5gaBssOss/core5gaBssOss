@@ -42,7 +42,29 @@
       },
       "allowedMtcProviders": [
         "mtc-provider-1"
-      ]
+      ],
+      "gba": {
+        "impi": "999700000000101@ims.mnc070.mcc999.3gppnetwork.org",
+        "msisdn": "9997000000101",
+        "guss": {
+          "bsfInfo": {
+            "lifeTime": 3600
+          },
+          "ussList": [
+            {
+              "uss": {
+                "gsId": 0,
+                "gsType": 0,
+                "ueIds": [
+                  {
+                    "ueId": "tel:+9997000000101"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
     },
     {
       "imsi": "999700000000102",

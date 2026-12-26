@@ -339,6 +339,153 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "gba": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "impi"
+            ],
+            "title": "GBA: this subscriber bootstraps through the HSS (N65)",
+            "properties": {
+              "impi": {
+                "type": "string",
+                "minLength": 3,
+                "title": "Private identity (IMPI)"
+              },
+              "msisdn": {
+                "type": "string",
+                "pattern": "^[0-9]{5,15}$",
+                "title": "Phone number"
+              },
+              "guss": {
+                "type": "object",
+                "properties": {
+                  "bsfInfo": {
+                    "type": "object",
+                    "properties": {
+                      "uiccType": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "GBA",
+                              "GBA_U"
+                            ]
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "lifeTime": {
+                        "type": "integer"
+                      },
+                      "securityFeatures": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "GPL_U"
+                              ]
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "minItems": 1
+                      }
+                    }
+                  },
+                  "ussList": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "uss"
+                      ],
+                      "properties": {
+                        "uss": {
+                          "type": "object",
+                          "required": [
+                            "gsId",
+                            "gsType",
+                            "ueIds"
+                          ],
+                          "properties": {
+                            "gsId": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "gsType": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 4294967295
+                            },
+                            "ueIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "ueId"
+                                ],
+                                "properties": {
+                                  "ueId": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "minItems": 1
+                            },
+                            "nafGroup": {
+                              "type": "string"
+                            },
+                            "flags": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "flag"
+                                ],
+                                "properties": {
+                                  "flag": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 4294967295
+                                  }
+                                }
+                              },
+                              "minItems": 1
+                            },
+                            "keyChoice": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "ME_BASED_KEY",
+                                    "UICC_BASED_KEY",
+                                    "ME_UICC_BASED_KEYS"
+                                  ]
+                                },
+                                {
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "minItems": 1
+                  }
+                },
+                "x-yaml": "TS29562_Nhss_gbaSDM.yaml#/components/schemas/Guss"
+              }
+            }
           }
         }
       },

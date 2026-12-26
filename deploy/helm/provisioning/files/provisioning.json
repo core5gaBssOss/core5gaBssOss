@@ -10,7 +10,8 @@
   "authentication": {
     "method": "5G_AKA",
     "management_field": "8000",
-    "initial_sqn": "000000000000"
+    "initial_sqn": "000000000000",
+    "nswo_allowed": false
   },
   "network_profiles": {
     "default": {

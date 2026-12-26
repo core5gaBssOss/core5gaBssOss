@@ -126,7 +126,7 @@ add_executable(integration_tests
     test_amf_pdu_session_resource_release.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_release.cpp
     test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
-    test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp
+    test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp
     test_ngap_codec_presence.cpp
     test_nsacf_slice_admission.cpp
     test_tps_spike_protection.cpp
@@ -236,7 +236,7 @@ set_source_files_properties(test_smf_handover.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
-set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp PROPERTIES
+set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
@@ -259,10 +259,11 @@ target_include_directories(integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf
                                                     ${CMAKE_SOURCE_DIR}/nfs/udr/src
                                                     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src)
 target_link_libraries(integration_tests PRIVATE non3gpp_gateway libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core imsgwf_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core nf_config GTest::gtest GTest::gtest_main)
-add_dependencies(integration_tests ucmf nssaaf nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp udsf)
+add_dependencies(integration_tests cbcf ucmf nssaaf nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp udsf)
 target_compile_definitions(integration_tests PRIVATE
     NSSAAF_PATH="$<TARGET_FILE:nssaaf>"
     UCMF_PATH="$<TARGET_FILE:ucmf>"
+    CBCF_PATH="$<TARGET_FILE:cbcf>"
     NRF_PATH="$<TARGET_FILE:nrf>"
     AMF_PATH="$<TARGET_FILE:amf>"
     SMF_PATH="$<TARGET_FILE:smf>"
@@ -877,10 +878,10 @@ gtest_discover_tests(sepp_e2e_integration_tests PROPERTIES TIMEOUT 120)
 # ADR-0495: AKMA end to end -- real UDR, UDM, AUSF (5G-AKA) and AAnF; the test is the UE and the
 # AF. Needs the UDR's PostgreSQL and Valkey (AUSF KAUSF store, AAnF contexts).
 add_executable(akma_e2e_integration_tests test_akma_e2e.cpp test_aanf_authorization.cpp
-    test_aanf_invalid_params.cpp test_aanf_shutdown.cpp)
+    test_aanf_invalid_params.cpp test_aanf_shutdown.cpp test_gba.cpp)
 target_link_libraries(akma_e2e_integration_tests PRIVATE
     akma_af_core libpqxx::pqxx redis++::redis++_static sbi_core sbi_generated aka_crypto GTest::gtest GTest::gtest_main)
-add_dependencies(akma_e2e_integration_tests nrf udr udm ausf aanf nef akma-af balance-management)
+add_dependencies(akma_e2e_integration_tests nrf udr udm ausf aanf nef akma-af balance-management hss gba-bsf)
 target_compile_definitions(akma_e2e_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     UDR_PATH="$<TARGET_FILE:udr>"
@@ -888,11 +889,28 @@ target_compile_definitions(akma_e2e_integration_tests PRIVATE
     AUSF_PATH="$<TARGET_FILE:ausf>"
     AANF_PATH="$<TARGET_FILE:aanf>"
     AKMA_AF_PATH="$<TARGET_FILE:akma-af>"
+    HSS_PATH="$<TARGET_FILE:hss>"
+    GBA_BSF_PATH="$<TARGET_FILE:gba-bsf>"
     BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
     NEF_PATH="$<TARGET_FILE:nef>"
     AANF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/aanf.json"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(akma_e2e_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0912: a phone joins a WLAN with its SIM -- real NRF, UDR, UDM, AUSF, NSWOF.
+add_executable(nswo_e2e_integration_tests test_nswo.cpp)
+target_link_libraries(nswo_e2e_integration_tests PRIVATE nswof_core GTest::gtest GTest::gtest_main)
+add_dependencies(nswo_e2e_integration_tests nrf udr udm ausf nswof)
+target_compile_definitions(nswo_e2e_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    NSWOF_PATH="$<TARGET_FILE:nswof>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nswo_e2e_integration_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0498: AF requested QoS through the TSCTSF -- real NRF, UDR, UDM, BSF, PCF, TSCTSF, NEF.
 add_executable(tsctsf_e2e_integration_tests test_tsctsf_e2e.cpp)

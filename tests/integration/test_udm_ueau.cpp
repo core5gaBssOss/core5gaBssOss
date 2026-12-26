@@ -112,7 +112,7 @@ TEST(UdmIntegration, GenerateAuthDataFor5GAkaSubscriberProducesDistinctVectors) 
 
     const std::string supi = "imsi-999700000000001"; // seeded 5G_AKA subscriber, main.cpp
 
-    sbi_gen::AuthenticationInfoRequest body{};
+    sbi_gen::AuthenticationInfoRequest_Nudm_UEAU body{};
     body.servingNetworkName = "5G:mnc070.mcc999.3gppnetwork.org";
     body.ausfInstanceId = "00000000-0000-4000-8000-000000000ddd";
 
@@ -127,7 +127,8 @@ TEST(UdmIntegration, GenerateAuthDataFor5GAkaSubscriberProducesDistinctVectors) 
     auto resp1 = client.send(req);
     ASSERT_TRUE(resp1.has_value());
     EXPECT_EQ(resp1->status, 200);
-    const auto result1 = json::parse(resp1->body).get<sbi_gen::AuthenticationInfoResult>();
+    const auto result1 =
+        json::parse(resp1->body).get<sbi_gen::AuthenticationInfoResult_Nudm_UEAU>();
     EXPECT_EQ(result1.authType.value, sbi_gen::AuthType_Nudm_UEAU::V5G_AKA);
     ASSERT_TRUE(result1.authenticationVector.has_value());
     const auto av1 = result1.authenticationVector->get<sbi_gen::Av5GHeAka>();
@@ -143,7 +144,8 @@ TEST(UdmIntegration, GenerateAuthDataFor5GAkaSubscriberProducesDistinctVectors) 
     auto resp2 = client.send(req);
     ASSERT_TRUE(resp2.has_value());
     EXPECT_EQ(resp2->status, 200);
-    const auto result2 = json::parse(resp2->body).get<sbi_gen::AuthenticationInfoResult>();
+    const auto result2 =
+        json::parse(resp2->body).get<sbi_gen::AuthenticationInfoResult_Nudm_UEAU>();
     const auto av2 = result2.authenticationVector->get<sbi_gen::Av5GHeAka>();
     EXPECT_NE(av1.rand, av2.rand);
     EXPECT_NE(av1.autn, av2.autn);
@@ -174,7 +176,7 @@ TEST(UdmIntegration, GenerateAuthDataForEapAkaPrimeSubscriberReturnsEapAkaPrimeV
 
     const std::string supi = "imsi-999700000000002"; // seeded EAP_AKA_PRIME subscriber, main.cpp
 
-    sbi_gen::AuthenticationInfoRequest body{};
+    sbi_gen::AuthenticationInfoRequest_Nudm_UEAU body{};
     body.servingNetworkName = "5G:mnc070.mcc999.3gppnetwork.org";
     body.ausfInstanceId = "00000000-0000-4000-8000-000000000ddd";
 
@@ -189,7 +191,7 @@ TEST(UdmIntegration, GenerateAuthDataForEapAkaPrimeSubscriberReturnsEapAkaPrimeV
     auto resp = client.send(req);
     ASSERT_TRUE(resp.has_value());
     EXPECT_EQ(resp->status, 200);
-    const auto result = json::parse(resp->body).get<sbi_gen::AuthenticationInfoResult>();
+    const auto result = json::parse(resp->body).get<sbi_gen::AuthenticationInfoResult_Nudm_UEAU>();
     EXPECT_EQ(result.authType.value, sbi_gen::AuthType_Nudm_UEAU::EAP_AKA_PRIME);
     ASSERT_TRUE(result.authenticationVector.has_value());
     const auto av = result.authenticationVector->get<sbi_gen::AvEapAkaPrime>();
@@ -291,7 +293,7 @@ TEST(UdmIntegration, GenerateAuthDataUnknownSupiIs404AndTamperedTokenIs401) {
     const std::string token = fetch_token(client, "nudm-ueau");
     ASSERT_FALSE(token.empty()) << "failed to obtain OAuth2 token from nrf";
 
-    sbi_gen::AuthenticationInfoRequest body{};
+    sbi_gen::AuthenticationInfoRequest_Nudm_UEAU body{};
     body.servingNetworkName = "5G:mnc070.mcc999.3gppnetwork.org";
     body.ausfInstanceId = "00000000-0000-4000-8000-000000000ddd";
 

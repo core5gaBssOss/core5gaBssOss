@@ -34,6 +34,8 @@ add_library(sbi_core STATIC
     src/api_catalog.cpp
     src/advertised_address.cpp
     src/ip_address.cpp
+    src/impi.cpp
+    src/http_digest.cpp
     src/tls_material.cpp
     src/nf_service.cpp
     src/alternatives.cpp

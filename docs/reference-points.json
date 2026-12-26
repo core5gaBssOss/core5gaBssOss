@@ -1142,9 +1142,31 @@
    "between": "CBCF ↔ AMF",
    "protocol": "Namf_Communication · PWS",
    "spec": "TS 29.518 / 23.041",
-   "state": "not built",
-   "note": "public warning, ADR-0550",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the CBCF brings public warnings to the gNBs of an area through the AMFs and hears which cells broadcast them",
+   "evidence": [
+    {
+     "in": "nfs/cbcf/src/distributor.cpp",
+     "pattern": "/namf-comm/v1/non-ue-n2-messages/transfer"
+    },
+    {
+     "in": "nfs/amf/src/main.cpp",
+     "pattern": "warnings\\.transfer"
+    }
+   ],
+   "settings": {
+    "cbcf": [
+     "self_base_url",
+     "cbe_names",
+     "amf_refresh_seconds",
+     "amf_retry_seconds",
+     "max_warnings"
+    ],
+    "amf": [
+     "advertised_ipv4",
+     "nrf_base_url"
+    ]
+   }
   },
   {
    "id": "N51",
@@ -1336,9 +1358,30 @@
    "between": "NSWOF ↔ AUSF",
    "protocol": "Nausf_UEAuthentication",
    "spec": "TS 29.509 / 33.501",
-   "state": "not built",
-   "note": "no NSWOF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the NSWOF takes the login of a phone at a WLAN to the AUSF; the WLAN gets a key and not the subscriber's identity",
+   "evidence": [
+    {
+     "in": "nfs/nswof/src/ausf_client.cpp",
+     "pattern": "/nausf-auth/v1/ue-authentications"
+    },
+    {
+     "in": "nfs/ausf/src/main.cpp",
+     "pattern": "kNswoNetworkName"
+    }
+   ],
+   "settings": {
+    "nswof": [
+     "ausf_base_url",
+     "home_plmns",
+     "wlan_peers",
+     "login_seconds"
+    ],
+    "ausf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N61",
@@ -1426,36 +1469,114 @@
    "between": "GBA BSF ↔ HSS",
    "protocol": "Nhss_GbaUEAuthentication / GbaSDM",
    "spec": "TS 29.562 / 33.220",
-   "state": "not built",
-   "note": "no GBA BSF, ADR-0545",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the GBA BSF gets the authentication vector and the user security settings of a phone that signs in at applications with its SIM",
+   "evidence": [
+    {
+     "in": "nfs/hss/src/gba_api.cpp",
+     "pattern": "generate-auth-data"
+    },
+    {
+     "in": "nfs/gba-bsf/src/subscribers.cpp",
+     "pattern": "nhss-gba-ueau"
+    }
+   ],
+   "settings": {
+    "gba-bsf": [
+     "hss_base_url",
+     "timeout_ms"
+    ],
+    "hss": [
+     "subscribers"
+    ]
+   }
   },
   {
    "id": "N66",
    "between": "NAF ↔ GBA BSF",
    "protocol": "Nbsp_GBA · bootstrapping",
    "spec": "TS 29.309 / 33.220",
-   "state": "not built",
-   "note": "no GBA BSF, ADR-0545",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the operator's own application gets the key of a phone that bootstrapped with its SIM; the phone reads its balance without a password",
+   "evidence": [
+    {
+     "in": "nfs/gba-bsf/src/main.cpp",
+     "pattern": "bootstrapping-info-retrieval"
+    },
+    {
+     "in": "nfs/akma-af/src/key_source.cpp",
+     "pattern": "bootstrapping-info-retrieval"
+    }
+   ],
+   "settings": {
+    "akma-af": [
+     "gba_bsf_base_url",
+     "fqdn",
+     "context_seconds"
+    ],
+    "gba-bsf": [
+     "nafs",
+     "key_lifetime_seconds"
+    ]
+   }
   },
   {
    "id": "N67",
    "between": "Push-NAF ↔ GBA BSF",
    "protocol": "Nbsp_GBA · GBA Push",
    "spec": "TS 29.309 / 33.223",
-   "state": "not built",
-   "note": "no GBA BSF, ADR-0545",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the operator's own application gets a key for a phone that did nothing yet, and the push information that brings the phone to the same key; the message that carries it to the phone is the caller's",
+   "evidence": [
+    {
+     "in": "nfs/gba-bsf/src/main.cpp",
+     "pattern": "push-info-retrieval"
+    },
+    {
+     "in": "nfs/akma-af/src/key_source.cpp",
+     "pattern": "push-info-retrieval"
+    }
+   ],
+   "settings": {
+    "akma-af": [
+     "gba_bsf_base_url",
+     "push_port",
+     "push_callers",
+     "push_key_seconds"
+    ],
+    "gba-bsf": [
+     "nafs",
+     "push_key_max_seconds"
+    ]
+   }
   },
   {
    "id": "N68",
    "between": "GBA BSF ↔ UDM",
    "protocol": "Nudm_UEAuthentication · GetGbaAv",
    "spec": "TS 29.503 / 33.220",
-   "state": "not built",
-   "note": "no GBA BSF, ADR-0545",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the GBA BSF gets the authentication vector of a phone whose subscriber is at the UDM",
+   "evidence": [
+    {
+     "in": "nfs/udm/src/main.cpp",
+     "pattern": "gba-security-information"
+    },
+    {
+     "in": "nfs/gba-bsf/src/subscribers.cpp",
+     "pattern": "gba-security-information"
+    }
+   ],
+   "settings": {
+    "gba-bsf": [
+     "udm_base_url",
+     "mnc_digits"
+    ],
+    "udm": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N70",

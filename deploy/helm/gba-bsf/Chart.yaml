@@ -1,0 +1,8 @@
+apiVersion: v2
+name: gba-bsf
+description: >
+  GBA Bootstrapping Server Function: keys from the SIM for applications (ADR-0911). Lab-grade chart,
+  config and certificates as deploy/helm/ausf/Chart.yaml (ADR-0513).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

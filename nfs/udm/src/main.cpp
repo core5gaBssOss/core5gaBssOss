@@ -282,15 +282,23 @@ std::optional<std::string> deconceal_suci_if_needed(const std::string& supi_or_s
     const std::string& protection_scheme = parts[5];
     const std::string& scheme_output_hex = parts[7];
 
+    if (protection_scheme == "0") {
+        // TS 29.503 V19.7.0 annex C, first example and its NOTE (ADR-0912): the MSIN as decimal
+        // digits, "suci-0-123-45-012-0-0-0123456789", and not packed BCD.
+        const std::string digits = mcc + mnc + scheme_output_hex;
+        return !scheme_output_hex.empty() && digits.size() <= 15 &&
+                       digits.find_first_not_of("0123456789") == std::string::npos
+                   ? std::optional("imsi-" + digits)
+                   : std::nullopt;
+    }
+
     const auto scheme_output = aka_crypto::from_hex(scheme_output_hex);
     if (!scheme_output.has_value()) {
         return std::nullopt;
     }
 
     std::optional<std::vector<std::uint8_t>> plaintext_msin_bcd;
-    if (protection_scheme == "0") {
-        plaintext_msin_bcd = scheme_output; // real null-scheme: output == input (TS 33.501 C.2)
-    } else if (protection_scheme == "1") {
+    if (protection_scheme == "1") {
         if (const auto key = aka_crypto::from_hex<32>(kHnPrivateKeyProfileA); key.has_value()) {
             plaintext_msin_bcd = aka_crypto::deconceal_profile_a(*scheme_output, *key);
         }
@@ -517,6 +525,39 @@ sbi_core::http2::Response auth_data_problem(udm::AuthDataError err, const std::s
                                              "Service Unavailable",
                                              "Authentication data repository (UDR) unavailable",
                                              std::nullopt);
+}
+
+// SQN resynchronisation (TS 33.102 6.3.3, ADR-0037) for whoever forwards the AUTS of a UE: the AUSF
+// or the GBA BSF. An answer only when it failed.
+template <typename Info>
+std::optional<sbi_core::http2::Response> resynchronise(
+    udm::UdrAuthSubscriptionSource& auth_subscriptions, const Info& info, const std::string& supi) {
+    if (!info.has_value()) {
+        return std::nullopt;
+    }
+    const auto rand = aka_crypto::from_hex<16>(info->rand);
+    const auto auts = aka_crypto::from_hex<14>(info->auts);
+    if (!rand.has_value() || !auts.has_value()) {
+        return sbi_core::http2::problem_response(
+            400,
+            "Bad Request",
+            "resynchronizationInfo.rand/auts are not valid hex",
+            "UNSPECIFIED_MSG_FAILURE");
+    }
+    const auto done = auth_subscriptions.resync_sqn(supi, *rand, *auts);
+    if (!done.has_value()) {
+        return auth_data_problem(done.error(), supi);
+    }
+    if (!*done) {
+        return sbi_core::http2::problem_response(
+            400,
+            "Bad Request",
+            "resynchronizationInfo.auts failed to verify for " + supi +
+                " -- wrong subscriber key material, tampered, or the RAND doesn't match the "
+                "AuthenticationRequest the UE is responding to",
+            "UNSPECIFIED_MSG_FAILURE");
+    }
+    return std::nullopt;
 }
 
 // ADR-0535 (REVIEW-5ae0ef1 SUS-02): a create refused because the store is at its configured bound.
@@ -3415,7 +3456,8 @@ int main() {
          &without_subscription](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
-                sbi_core::http2::parse_json_body<sbi_gen::AuthenticationInfoRequest>(req, err);
+                sbi_core::http2::parse_json_body<sbi_gen::AuthenticationInfoRequest_Nudm_UEAU>(req,
+                                                                                               err);
             if (!body.has_value()) {
                 return err;
             }
@@ -3426,9 +3468,18 @@ int main() {
             }
             const auto supi_or_suci = *deconcealed;
 
+            // ADR-0912, TS 33.501 S.3.2 step 7.
+            const bool nswo = body->nswoInd.value_or(false);
+            const auto no_nswo = [] {
+                return sbi_core::http2::problem_response(
+                    403, "Forbidden", "NSWO is not in the subscription", "AUTHENTICATION_REJECTED");
+            };
             // ADR-0908, TS 33.501 I.2.2.2.2 steps 4 and 5: the credentials holder of this realm
             // runs the authentication with its AAA server.
             if (supi_or_suci.starts_with("nai-")) {
+                if (nswo) {
+                    return no_nswo(); // annex I.10.5, for SNPNs, is not built
+                }
                 const auto at = supi_or_suci.rfind('@');
                 if (!is_usable_nai(supi_or_suci) ||
                     std::ranges::find(aaa_realms, supi_or_suci.substr(at + 1)) ==
@@ -3441,7 +3492,7 @@ int main() {
                         return *refused;
                     }
                 }
-                sbi_gen::AuthenticationInfoResult external{};
+                sbi_gen::AuthenticationInfoResult_Nudm_UEAU external{};
                 external.supi = supi_or_suci;
                 external.authType.value = sbi_gen::AuthType_Nudm_UEAU::NONE;
                 external.authAaa = true;
@@ -3453,32 +3504,9 @@ int main() {
             // (a UE's earlier AuthenticationFailure carried AUTS), verify+apply it BEFORE the
             // normal get_and_advance_sqn() read below -- otherwise the vector this call is about
             // to generate would still use the stale, already-desynced SQN.
-            if (body->resynchronizationInfo.has_value()) {
-                const auto resync_rand =
-                    aka_crypto::from_hex<16>(body->resynchronizationInfo->rand);
-                const auto resync_auts =
-                    aka_crypto::from_hex<14>(body->resynchronizationInfo->auts);
-                if (!resync_rand.has_value() || !resync_auts.has_value()) {
-                    return sbi_core::http2::problem_response(
-                        400,
-                        "Bad Request",
-                        "resynchronizationInfo.rand/auts are not valid hex",
-                        "UNSPECIFIED_MSG_FAILURE");
-                }
-                const auto resync_result =
-                    auth_subscriptions.resync_sqn(supi_or_suci, *resync_rand, *resync_auts);
-                if (!resync_result.has_value()) {
-                    return auth_data_problem(resync_result.error(), supi_or_suci);
-                }
-                if (!*resync_result) {
-                    return sbi_core::http2::problem_response(
-                        400,
-                        "Bad Request",
-                        "resynchronizationInfo.auts failed to verify for " + supi_or_suci +
-                            " -- wrong subscriber key material, tampered, or the RAND doesn't "
-                            "match the AuthenticationRequest the UE is responding to",
-                        "UNSPECIFIED_MSG_FAILURE");
-                }
+            if (const auto refused =
+                    resynchronise(auth_subscriptions, body->resynchronizationInfo, supi_or_suci)) {
+                return *refused;
             }
 
             auto sub = auth_subscriptions.get_and_advance_sqn(supi_or_suci);
@@ -3496,17 +3524,21 @@ int main() {
             std::copy(sub->amf.begin(), sub->amf.end(), autn.begin() + 6);
             std::copy(mac_a.begin(), mac_a.end(), autn.begin() + 8);
 
-            sbi_gen::AuthenticationInfoResult result{};
+            sbi_gen::AuthenticationInfoResult_Nudm_UEAU result{};
             result.supi = supi_or_suci;
+            if (nswo && !sub->nswo_allowed) {
+                return no_nswo();
+            }
             // ADR-0495, TS 33.535 6.1 step 2: "If the AKMA indication is included, the UDM shall
             // also include the RID of the UE" -- the subscription's routingId, else the TS 23.003
             // 2.2B default "0".
-            if (sub->akma_allowed) {
+            if (sub->akma_allowed && !nswo) { // no KAUSF, so no AKMA either
                 result.akmaInd = true;
                 result.routingId = sub->routing_id.empty() ? "0" : sub->routing_id;
             }
 
-            if (sub->authentication_method == "EAP_AKA_PRIME") {
+            const bool eap_aka_prime = nswo || sub->authentication_method == "EAP_AKA_PRIME";
+            if (eap_aka_prime) {
                 const auto ck_ik_prime = aka_crypto::derive_ck_ik_prime(
                     out.ck, out.ik, body->servingNetworkName, sqn_xor_ak_value);
                 sbi_gen::AvEapAkaPrime av{};
@@ -3538,7 +3570,7 @@ int main() {
             // AUSF (TS 29.503 6.3.6.2.2), never guessed per-call. No AKMA request field exists on
             // this real AuthenticationInfoRequest body -- akma_indicator left absent, not guessed.
             if (li_poi) {
-                const auto auth_type = sub->authentication_method == "EAP_AKA_PRIME"
+                const auto auth_type = eap_aka_prime
                                            ? li_core::xiri::PrimaryAuthenticationType::EapAkaPrime
                                            : li_core::xiri::PrimaryAuthenticationType::FiveGAka;
                 li_poi->report_ue_authentication_response(
@@ -3770,6 +3802,14 @@ int main() {
                 return err;
             }
             const auto supi = req.path_params.at("supi");
+            if (body->authType.value != sbi_gen::GbaAuthType::DIGEST_AKAV1_MD5) {
+                return sbi_core::http2::problem_response(
+                    501, "Not Implemented", "only DIGEST_AKAV1_MD5 is supported", std::nullopt);
+            }
+            if (const auto refused =
+                    resynchronise(auth_subscriptions, body->resynchronizationInfo, supi)) {
+                return *refused;
+            }
             auto sub = auth_subscriptions.get_and_advance_sqn(supi);
             if (!sub.has_value()) {
                 return auth_data_problem(sub.error(), supi);
