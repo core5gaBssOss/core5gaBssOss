@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <chrono>
 #include <functional>
+#include <mutex>
 #include <netinet/in.h>
 #include <optional>
 #include <sys/socket.h>
@@ -43,7 +44,7 @@ public:
         socklen_t size = sizeof(at);
         ::getsockname(fd_, reinterpret_cast<sockaddr*>(&at), &size);
         port = ntohs(at.sin_port);
-        const timeval wait{.tv_sec = 1, .tv_usec = 0};
+        const timeval wait{.tv_sec = 2, .tv_usec = 0};
         ::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait));
     }
     ~Udp() { ::close(fd_); }
@@ -75,14 +76,16 @@ private:
     sockaddr_in peer_{};
 };
 
-SliceLogins::Settings settings(const std::vector<std::uint16_t>& ports) {
+// `answer`: how long a server may take. Short only where none answers.
+SliceLogins::Settings settings(const std::vector<std::uint16_t>& ports,
+                               std::chrono::milliseconds answer = std::chrono::seconds(3)) {
     SliceLogins::Settings out;
     nssaaf::SliceAaa slice{.slice = kSlice, .servers = {}};
     for (const auto port : ports) {
         slice.servers.push_back({.host = "127.0.0.1", .port = port, .secret = kSecret});
     }
     out.slices = {slice};
-    out.times = {.answer = std::chrono::milliseconds(150), .attempts = 2};
+    out.times = {.answer = answer, .attempts = 2};
     out.nas_identifier = "nssaaf.test";
     return out;
 }
@@ -95,7 +98,11 @@ struct Exchange {
 
     std::thread serve(std::uint8_t code, const Bytes& message, const Bytes& state = {}) {
         return std::thread([this, code, message, state] {
-            datagram = server.receive();
+            // A client that waited too long sends the last request again: that is not the next one.
+            const auto last = datagram;
+            do {
+                datagram = server.receive();
+            } while (!datagram.empty() && datagram == last);
             request = radius::parse_request(datagram, kSecret);
             if (request.has_value()) {
                 server.answer(radius::answer(
@@ -184,18 +191,18 @@ TEST(Nssaaf, TheNextServerIsAskedAndASilentOneIsNamed) {
         nobody = closed.port;
     }
     Exchange aaa;
-    SliceLogins logins(settings({nobody, aaa.server.port}));
+    SliceLogins logins(settings({nobody, aaa.server.port}, std::chrono::milliseconds(300)));
     auto serving = aaa.serve(radius::kAccessChallenge, eap(1, 9, {4, 1}));
     const auto step = logins.begin("msisdn-1", kSlice, kIdentity);
     serving.join();
     ASSERT_TRUE(step.has_value());
     EXPECT_EQ(step->result, SliceLogins::Result::Goes_On);
 
-    SliceLogins unreachable(settings({nobody}));
+    SliceLogins unreachable(settings({nobody}, std::chrono::milliseconds(150)));
     EXPECT_EQ(unreachable.begin("msisdn-1", kSlice, kIdentity).error(),
               SliceLogins::Refusal::Unreachable);
     Udp silent;
-    SliceLogins unanswered(settings({silent.port}));
+    SliceLogins unanswered(settings({silent.port}, std::chrono::milliseconds(150)));
     EXPECT_EQ(unanswered.begin("msisdn-1", kSlice, kIdentity).error(),
               SliceLogins::Refusal::NoAnswer);
     const auto first = silent.receive();
@@ -205,7 +212,7 @@ TEST(Nssaaf, TheNextServerIsAskedAndASilentOneIsNamed) {
 
 TEST(Nssaaf, AnAnswerMadeWithAnotherSecretCountsForNothing) {
     Udp server;
-    SliceLogins logins(settings({server.port}));
+    SliceLogins logins(settings({server.port}, std::chrono::milliseconds(150)));
     std::thread serving([&] {
         for (int i = 0; i < 2; ++i) {
             const auto request = radius::parse_request(server.receive(), kSecret);
@@ -239,8 +246,17 @@ TEST(Nssaaf, LoginsAreBoundedAndEnd) {
 }
 
 TEST(Nssaaf, AnAaaServerTakesASliceBack) {
-    std::vector<std::pair<std::string, radius::SliceId>> taken;
+    std::mutex mutex; // the callback runs in another thread
+    std::vector<std::pair<std::string, radius::SliceId>> all;
     std::optional<std::uint32_t> error;
+    const auto taken_so_far = [&] {
+        const std::lock_guard lock(mutex);
+        return all;
+    };
+    const auto answer_with = [&](std::optional<std::uint32_t> cause) {
+        const std::lock_guard lock(mutex);
+        error = cause;
+    };
     std::uint16_t port = 0;
     {
         const Udp free;
@@ -251,7 +267,8 @@ TEST(Nssaaf, AnAaaServerTakesASliceBack) {
         port,
         settings({1812}).slices,
         [&](const std::string& gpsi, const radius::SliceId& slice) {
-            taken.emplace_back(gpsi, slice);
+            const std::lock_guard lock(mutex);
+            all.emplace_back(gpsi, slice);
             return error;
         });
     Udp aaa;
@@ -272,19 +289,21 @@ TEST(Nssaaf, AnAaaServerTakesASliceBack) {
     ASSERT_GE(ack.size(), 20U);
     EXPECT_EQ(ack[0], radius::kDisconnectAck);
     EXPECT_EQ(ack[1], 5);
+    auto taken = taken_so_far();
     ASSERT_EQ(taken.size(), 1U);
     EXPECT_EQ(taken[0].first, "msisdn-9997000001");
     EXPECT_EQ(taken[0].second, kSlice);
 
     // RFC 5176 2.3: the same request again gets the same answer and is not done twice.
     EXPECT_EQ(ask(kSecret), ack);
-    EXPECT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken_so_far().size(), 1U);
 
     // Without the slice it is the only one of that server; by its external identifier.
     request.slice.reset();
     request.calling_station.clear();
     request.external_identifier = "bob@example.com";
     EXPECT_EQ(ask(kSecret).at(0), radius::kDisconnectAck);
+    taken = taken_so_far();
     ASSERT_EQ(taken.size(), 2U);
     EXPECT_EQ(taken[1].first, "extid-bob@example.com");
     EXPECT_EQ(taken[1].second, kSlice);
@@ -295,22 +314,22 @@ TEST(Nssaaf, AnAaaServerTakesASliceBack) {
                holds(nak, {101, 6, 0, 0, high, low});
     };
     request.identifier = 6;
-    error = nssaaf::kResourcesUnavailable;
+    answer_with(nssaaf::kResourcesUnavailable);
     EXPECT_TRUE(refused_with(ask(kSecret), 1, 250));
-    error.reset();
+    answer_with(std::nullopt);
     request.external_identifier.clear();
     EXPECT_TRUE(refused_with(ask(kSecret), 1, 146)) << "names no UE";
     request.external_identifier = "bob@example.com";
     request.slice = radius::SliceId{.sst = 3, .sd = std::nullopt};
     EXPECT_TRUE(refused_with(ask(kSecret), 1, 245)) << "not a slice of that server";
-    EXPECT_EQ(taken.size(), 3U);
+    EXPECT_EQ(taken_so_far().size(), 3U);
 
     // Another secret, and one from long ago: no answer at all.
     request.slice = kSlice;
     EXPECT_TRUE(ask({'x'}).empty());
     request.event_timestamp = now - 1000;
     EXPECT_TRUE(ask(kSecret).empty());
-    EXPECT_EQ(taken.size(), 3U);
+    EXPECT_EQ(taken_so_far().size(), 3U);
 }
 
 // ADR-0908: the primary authentication of a phone with its credentials holder (TS 33.501
