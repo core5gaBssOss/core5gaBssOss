@@ -74,8 +74,12 @@ An old version without `lab-upgrade`, such as v0.3.3, needs nothing: the command
 does it all. If it says that a volume exists but is not in use, it has changed nothing. Look at both
 sets of data and decide.
 
-If it stops before the end, it prints the command that starts the old version again. The data is as it
-was. Run that command, look at the message above it, and repeat `make lab-upgrade`.
+If it stops before the end, the data is as it was. Look at the message, and repeat `make lab-upgrade`. The
+old version need not run for that: its databases are started if they are down.
+
+The containers read their settings from this folder. A container of the old version that is started after
+`git pull` reads those of the new one, and may not start or not work. To run the old version again, check it
+out in this folder first (`git checkout <old version>`), and then start its containers.
 
 The first upgrade to a version with ADR-0892 copies all charging records into a table with a new key. It
 compares every day before it uses the new table, and keeps the old one. So Doris needs free disk space for

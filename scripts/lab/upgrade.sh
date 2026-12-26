@@ -55,6 +55,28 @@ stop_writers() {
     [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null
 }
 
+# The backup needs the databases, not the old version: in a folder that has the new version's files
+# already, its programs would read those and not start.
+start_databases() {
+    local ids id user i
+    mapfile -t ids < <(docker ps -a --filter "label=com.docker.compose.project=$project" --filter status=exited \
+        --format '{{.ID}} {{.Label "com.docker.compose.service"}}' | awk '$2 ~ /^(postgres-|doris$|valkey$)/ {print $1}')
+    [ "${#ids[@]}" -gt 0 ] || return 0
+    echo "   starting the databases"
+    docker start "${ids[@]}" >/dev/null
+    for id in $(docker ps -q --filter "label=com.docker.compose.project=$project"); do
+        case "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$id")" in
+        postgres-*)
+            user=$(docker exec "$id" sh -c 'echo "${POSTGRES_USER:-postgres}"')
+            for i in $(seq 60); do
+                docker exec "$id" psql -U "$user" -d postgres -c 'SELECT 1' >/dev/null 2>&1 && break
+                [ "$i" -lt 60 ] || fail "a PostgreSQL database does not start: $(docker inspect -f '{{.Name}}' "$id")"
+                sleep 1
+            done ;;
+        esac
+    done
+}
+
 backup() {
     local service id user db free need
     dir="$root/lab-backups/$(date -u +%Y%m%dT%H%M%SZ)"
@@ -138,7 +160,8 @@ keep_images() {
 
 stopped_midway() {
     echo "upgrade: stopped before the end; the data is as it was and the old containers are still there." >&2
-    echo "Start the old version again, then find the cause above and repeat:" >&2
+    echo "Find the cause above and repeat. The old version starts again with its own files only: check it" >&2
+    echo "out in this folder (git checkout <old version>), and then:" >&2
     echo "  docker start \$(docker ps -aq --filter label=com.docker.compose.project=$project)" >&2
 }
 
@@ -155,6 +178,7 @@ upgrade)
     trap '[ $? = 0 ] || stopped_midway' EXIT
     trap 'exit 130' INT TERM
     step "stopping what writes"; stop_writers
+    start_databases
     step "backup"; backup
     step "charging records and open sessions"; doris_into_volumes; valkey_into_volume
     step "keeping the images in use as 5gc-rollback/<service>"
