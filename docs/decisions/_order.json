@@ -807,7 +807,8 @@
   "ADR-0915-the-nrfs-of-two-networks-work-together-n27.md",
   "ADR-0916-the-nssfs-of-two-networks-work-together-n31.md",
   "ADR-0917-the-pcf-of-a-session-tells-the-pcf-of-its-ue-n43.md",
-  "ADR-0918-the-pcfs-of-two-networks-work-together-n24.md"
+  "ADR-0918-the-pcfs-of-two-networks-work-together-n24.md",
+  "ADR-0919-visitors-are-charged-by-their-home-network-n47.md"
  ],
  "split_commit": "0530e4f"
 }

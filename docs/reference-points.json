@@ -1183,9 +1183,30 @@
    "between": "V-SMF ↔ H-CHF",
    "protocol": "Nchf · inter-PLMN charging",
    "spec": "TS 32.291 / 32.255",
-   "state": "not built",
-   "note": "roaming",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "a visitor with local breakout is charged at its home CHF, over N32, and recorded here",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/roaming_charging.cpp",
+     "pattern": "chf_api_root"
+    },
+    {
+     "in": "nfs/chf/src/visited_networks.cpp",
+     "pattern": "servingCNPlmnId"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "home_plmns",
+     "sepp_base_url",
+     "partner_networks"
+    ],
+    "chf": [
+     "home_plmns",
+     "visited_networks",
+     "sepp_certificate_names"
+    ]
+   }
   },
   {
    "id": "N48",

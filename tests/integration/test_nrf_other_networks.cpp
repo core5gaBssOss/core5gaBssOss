@@ -1,5 +1,5 @@
 // ADR-0915: N27, the NRFs of two networks, 001/01 and 001/02, and N31 (ADR-0916), their NSSFs,
-// and N24 (ADR-0918), their PCFs.
+// and N24 (ADR-0918), their PCFs, and N47 (ADR-0919), an SMF and the CHF of the other network.
 // Real: two NRFs and two SEPPs (and two NSSFs or PCFs), so that
 // every request between the networks goes over N32. The test is the AMF of network 01 and registers
 // a UDM in network 02.
@@ -25,6 +25,7 @@
 #include <thread>
 #include <vector>
 
+#include "scripted_upf.hpp"
 #include "spawn_guard.hpp"
 
 #include <gtest/gtest.h>
@@ -130,7 +131,8 @@ protected:
         sepp02["local_nf_routes"] = {
             {"nrf.5gc.mnc002.mcc001.3gppnetwork.org:7777", kNrf02},
             {"nssf.5gc.mnc002.mcc001.3gppnetwork.org:7801", "https://127.0.0.1:7901"},
-            {"pcf.5gc.mnc002.mcc001.3gppnetwork.org:7883", "https://127.0.0.1:7883"}};
+            {"pcf.5gc.mnc002.mcc001.3gppnetwork.org:7883", "https://127.0.0.1:7883"},
+            {"chf.5gc.mnc002.mcc001.3gppnetwork.org:7884", "https://127.0.0.1:7884"}};
         sepp01["local_nf_routes"]["pcf.5gc.mnc001.mcc001.3gppnetwork.org:7783"] =
             "https://127.0.0.1:7783";
         sepp01_.emplace(start(SEPP_PATH, "SEPP_CONFIG_FILE", "sepp01", sepp01));
@@ -630,6 +632,283 @@ TEST_F(NrfOtherNetworks, AVisitorGetsTheUePoliciesOfItsHomeNetwork) {
     EXPECT_EQ(send("DELETE", policies + "/" + id).status, 404);
     home_pcf.reset(); // they still talk to the peers
     visited_pcf.reset();
+    ioc.stop();
+    serving.join();
+}
+
+// TS 32.255 5.2.2.18.2 and 5.2.2.18.4. Real: the SMF of network 01 and the CHF of network 02. The
+// test is the UPF, the AMF, the PCF and the CHF of network 01, and the billing of network 02.
+TEST_F(NrfOtherNetworks, AVisitorIsChargedAtItsHomeNetworkAndRecordedHere) {
+    const std::string supi = "imsi-001020000000919";
+    const std::string charging = "/nchf-convergedcharging/v3/chargingdata";
+    const auto answer = [](int status, const json& body, const std::string& location = {}) {
+        auto resp = http2::Response::json(status, body.dump());
+        if (!location.empty()) {
+            resp.headers.emplace("location", location);
+        }
+        return resp;
+    };
+    std::mutex mutex;
+    std::vector<json> here; // charging requests to the CHF of network 01
+    std::vector<json> reservations, debits;
+    boost::asio::io_context ioc;
+    http2::Server peers(ioc, "127.0.0.1", 0, tls("amf"));
+    const auto rule = [](const char* id, int qi, int group) {
+        return json{{"pccRuleId", id},
+                    {"precedence", 10},
+                    {"flowInfos",
+                     {{{"flowDescription", "permit out 17 from any 5004 to assigned"},
+                       {"flowDirection", "BIDIRECTIONAL"}}}},
+                    {"refQosData", {"qos" + std::to_string(qi)}},
+                    {"refChgData", {"chg" + std::to_string(group)}}};
+    };
+    const json arp{
+        {"priorityLevel", 8}, {"preemptCap", "NOT_PREEMPT"}, {"preemptVuln", "PREEMPTABLE"}};
+    peers.add_route("POST", "/npcf-smpolicycontrol/v1/sm-policies", [&](const http2::Request&) {
+        return answer(
+            201,
+            {{"sessRules",
+              {{"default",
+                {{"sessRuleId", "default"},
+                 {"authSessAmbr", {{"uplink", "10 Mbps"}, {"downlink", "10 Mbps"}}},
+                 {"authDefQos", {{"5qi", 9}, {"arp", arp}}}}}}},
+             {"pccRules", {{"video", rule("video", 7, 2)}}},
+             {"qosDecs", {{"qos7", {{"qosId", "qos7"}, {"5qi", 7}, {"arp", arp}}}}},
+             {"chgDecs", {{"chg2", {{"chgId", "chg2"}, {"ratingGroup", 2}, {"online", true}}}}}},
+            "https://127.0.0.1:1/npcf-smpolicycontrol/v1/sm-policies/1");
+    });
+    peers.add_route(
+        "POST", "/npcf-smpolicycontrol/v1/sm-policies/{id}/delete", [&](const http2::Request&) {
+            http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+    peers.add_route(
+        "POST", "/namf-comm/v1/ue-contexts/{id}/n1-n2-messages", [&](const http2::Request&) {
+            return answer(200, {{"cause", "N1_N2_TRANSFER_INITIATED"}});
+        });
+    peers.add_route("POST", charging, [&](const http2::Request& req) {
+        const std::lock_guard lock(mutex);
+        here.push_back(json::parse(req.body));
+        return answer(201,
+                      {{"invocationTimeStamp", here.back().at("invocationTimeStamp")},
+                       {"invocationSequenceNumber", 1}},
+                      charging + "/chg-1");
+    });
+    peers.add_route("POST", charging + "/{ref}/release", [&](const http2::Request& req) {
+        const std::lock_guard lock(mutex);
+        here.push_back(json::parse(req.body));
+        here.back()["ref"] = req.path_params.at("ref");
+        http2::Response resp;
+        resp.status = 204;
+        return resp;
+    });
+    // 1 USD for 1 MB of each rating group.
+    json prices = json::array();
+    json offered = json::array();
+    for (const int group : {1, 2}) {
+        const auto id = "p" + std::to_string(group);
+        prices.push_back({{"id", id},
+                          {"name", "Data"},
+                          {"price", {{"value", 1.0}, {"unit", "USD"}}},
+                          {"unitOfMeasure", {{"amount", 1.0}, {"units", "MB"}}},
+                          {"prodSpecCharValueUse",
+                           json::array({{{"name", "ratingGroup"},
+                                         {"productSpecCharacteristicValue",
+                                          json::array({{{"value", group}}})}}})}});
+        offered.push_back({{"id", id}});
+    }
+    const json offering{{"id", "o"},
+                        {"name", "Data"},
+                        {"isSellable", true},
+                        {"lifecycleStatus", "Active"},
+                        {"productOfferingPrice", offered}};
+    const std::string catalog = "/tmf-api/productCatalogManagement/v4";
+    const std::string prepay = "/tmf-api/prepayBalanceManagement/v4";
+    const auto ok = [&](const std::string& path, const json& body) {
+        peers.add_route(
+            "GET", path, [&answer, body](const http2::Request&) { return answer(200, body); });
+    };
+    ok(catalog + "/productOffering", json::array({offering}));
+    ok(catalog + "/productOfferingPrice", prices);
+    ok(catalog + "/productOfferingPrice/p1", prices[0]);
+    ok(catalog + "/productOfferingPrice/p2", prices[1]);
+    ok(prepay + "/bucket", json::array());
+    for (auto [path, seen] : {std::pair{prepay + "/reserveBalance", &reservations},
+                              std::pair{prepay + "/adjustBalance", &debits}}) {
+        peers.add_route("POST", path, [&answer, &mutex, seen](const http2::Request& req) {
+            auto body = json::parse(req.body);
+            const std::lock_guard lock(mutex);
+            seen->push_back(body);
+            body["id"] = std::to_string(seen->size());
+            body["status"] = "completed";
+            return answer(201, body);
+        });
+    }
+    peers.start();
+    std::thread serving([&ioc] { ioc.run(); });
+    const std::string peer = "https://127.0.0.1:" + std::to_string(peers.local_port());
+
+    const std::string chf_fqdn = "https://chf.5gc.mnc002.mcc001.3gppnetwork.org:7884";
+    for (const auto& [id, type] : {std::pair{"00000000-0000-4000-8000-000000091901", "PCF"},
+                                   {"00000000-0000-4000-8000-000000091902", "CHF"},
+                                   {"00000000-0000-4000-8000-000000091903", "UPF"}}) {
+        ASSERT_EQ(put(kNrf01,
+                      {{"nfInstanceId", id},
+                       {"nfType", type},
+                       {"nfStatus", "REGISTERED"},
+                       {"ipv4Addresses", {"127.0.0.1"}}}),
+                  201);
+    }
+    auto chf = read("chf.json");
+    chf["port"] = 7884;
+    chf["metrics_bind_address"] = "127.0.0.1:9884";
+    chf["nrf_base_url"] = kNrf02;
+    chf["product_catalog_base_url"] = peer;
+    chf["balance_management_base_url"] = peer;
+    chf["home_plmns"] = json::array({plmn("02")});
+    chf["visited_networks"] = json::array({plmn("01")});
+    chf["sepp_certificate_names"] = {"sepp-b"};
+    std::optional home_chf = start(CHF_PATH, "CHF_CONFIG_FILE", "chf02", chf);
+    std::optional<nf_test::ScriptedUpf> upf(std::in_place);
+    auto smf = read("smf.json");
+    smf["nrf_base_url"] = kNrf01;
+    for (const char* key : {"pcf_base_url", "amf_base_url", "chf_base_url"}) {
+        smf[key] = peer;
+    }
+    smf["home_plmns"] = json::array({plmn("01")});
+    smf["sepp_base_url"] = kSepp01;
+    smf["partner_networks"] = json::array({{{"plmn", plmn("02")}, {"chf_api_root", chf_fqdn}}});
+    std::optional visited_smf = start(SMF_PATH, "SMF_CONFIG_FILE", "smf01", smf);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7884));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7779));
+    const auto registered = [this](const std::string& nrf, const std::string& type) {
+        const auto found = send("GET",
+                                nrf + "/nnrf-disc/v1/nf-instances?target-nf-type=" + type +
+                                    "&requester-nf-type=AMF");
+        return found.status == 200 && !json::parse(found.body).at("nfInstances").empty();
+    };
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            return registered(kNrf02, "CHF") && registered(kNrf01, "SMF") &&
+                   upf->association_node_id().has_value();
+        },
+        20s));
+    std::this_thread::sleep_for(300ms); // the SMF has the answer to its association request
+    token_ = json::parse(token({{"targetNfType", "SMF"}, {"scope", "nsmf-pdusession"}}).body)
+                 .at("access_token")
+                 .get<std::string>();
+
+    const std::string sessions = "https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts";
+    const auto open = [&](const std::string& of) {
+        const auto body =
+            sbi_core::multipart::encode({{.content_type = "application/json",
+                                          .content_id = std::nullopt,
+                                          .body = json{{"servingNfId", kAmf},
+                                                       {"servingNetwork", plmn("01")},
+                                                       {"anType", "3GPP_ACCESS"},
+                                                       {"ratType", "NR"},
+                                                       {"smContextStatusUri", peer + "/status"},
+                                                       {"supi", of},
+                                                       {"pduSessionId", 5},
+                                                       {"dnn", "internet"},
+                                                       {"sNssai", {{"sst", 1}}},
+                                                       {"n1SmMsg", {{"contentId", "n1"}}}}
+                                                      .dump()},
+                                         {.content_type = "application/vnd.3gpp.5gnas",
+                                          .content_id = "n1",
+                                          .body = "\x2E\x05\x01\xC1"}});
+        return send("POST", sessions, body.body, body.content_type_header);
+    };
+    const auto opened = open(supi);
+    ASSERT_EQ(opened.status, 201) << opened.body;
+    {
+        const std::lock_guard lock(mutex);
+        // Here: the session without a request for units.
+        ASSERT_EQ(here.size(), 1U);
+        EXPECT_EQ(here[0].at("subscriberIdentifier"), supi);
+        EXPECT_TRUE(here[0].contains("roamingQBCInformation"));
+        EXPECT_FALSE(here[0].contains("multipleUnitUsage"));
+        EXPECT_EQ(
+            here[0].at("pDUSessionChargingInformation").at("pduSessionInformation").at("hPlmnId"),
+            plmn("02"));
+        // At home: units for both rating groups.
+        EXPECT_EQ(reservations.size(), 2U);
+    }
+
+    // The UPF counted 600 kB of the default flow and 200 kB of the video.
+    upf->final_usage({{1, 600'000}, {10, 200'000}});
+    const auto at = opened.headers.find("location")->second;
+    const auto closed = send("POST", sessions + at.substr(at.rfind('/')) + "/release", "{}");
+    EXPECT_EQ(closed.status, 204) << closed.body;
+    {
+        const std::lock_guard lock(mutex);
+        ASSERT_EQ(here.size(), 2U);
+        EXPECT_EQ(here[1].at("ref"), "chg-1");
+        EXPECT_EQ(here[1].at("invocationSequenceNumber"), 2);
+        EXPECT_FALSE(here[1].contains("multipleUnitUsage"));
+        std::map<int, int> octets; // by QFI
+        for (const auto& flow : here[1].at("roamingQBCInformation").at("multipleQFIcontainer")) {
+            octets[flow.at("qFIContainerInformation").at("qFI")] = flow.at("totalVolume");
+        }
+        EXPECT_EQ(octets, (std::map<int, int>{{9, 600'000}, {7, 200'000}})) << here[1].dump(1);
+    }
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const std::lock_guard lock(mutex);
+            return !debits.empty();
+        },
+        10s))
+        << "the home network charged nothing";
+    {
+        const std::lock_guard lock(mutex);
+        EXPECT_NE(debits.back().dump().find("0.8"), std::string::npos) << debits.back().dump(1);
+    }
+
+    // Another network charges its own visitors here only, and in its own sessions.
+    token_ = json::parse(token({{"targetNfType", "CHF"},
+                                {"scope", "nchf-convergedcharging"},
+                                {"requesterPlmn", plmn("01").dump()},
+                                {"targetPlmn", plmn("02").dump()}})
+                             .body)
+                 .value("access_token", "");
+    const std::multimap<std::string, std::string> there{{"3gpp-Sbi-Target-apiRoot", chf_fqdn}};
+    const auto ask = [&](const std::string& path, const std::string& of, const char* served_by) {
+        return send("POST",
+                    kSepp01 + charging + path,
+                    json{{"nfConsumerIdentification", {{"nodeFunctionality", "SMF"}}},
+                         {"invocationTimeStamp", "2026-12-26T12:00:00Z"},
+                         {"invocationSequenceNumber", 1},
+                         {"subscriberIdentifier", of},
+                         {"pDUSessionChargingInformation",
+                          {{"pduSessionInformation",
+                            {{"pduSessionID", 5},
+                             {"dnnId", "internet"},
+                             {"servingCNPlmnId", plmn(served_by)}}}}}}
+                        .dump(),
+                    "application/json",
+                    there)
+            .status;
+    };
+    EXPECT_EQ(ask("", supi, "01"), 201);
+    EXPECT_EQ(ask("", supi, "03"), 403) << "served by a third network";
+    EXPECT_EQ(ask("", "imsi-001030000000001", "01"), 403) << "no subscriber of this network";
+    EXPECT_EQ(ask("/chg-0/release", supi, "01"), 404) << "not a session of that network";
+    EXPECT_EQ(send("GET", kSepp01 + "/tmf-api/x", {}, {}, there).status / 100, 4);
+
+    // Without the home network's CHF there is no session, and the record here ends.
+    home_chf.reset();
+    token_ = json::parse(token({{"targetNfType", "SMF"}, {"scope", "nsmf-pdusession"}}).body)
+                 .at("access_token")
+                 .get<std::string>();
+    EXPECT_GE(open(supi).status, 400);
+    {
+        const std::lock_guard lock(mutex);
+        ASSERT_EQ(here.size(), 4U);
+        EXPECT_EQ(here[3].value("ref", ""), "chg-1");
+    }
+    visited_smf.reset(); // it still talks to the peers
+    upf.reset();
     ioc.stop();
     serving.join();
 }

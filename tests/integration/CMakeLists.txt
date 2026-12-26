@@ -896,16 +896,30 @@ gtest_discover_tests(sepp_e2e_integration_tests PROPERTIES TIMEOUT 120)
 # ADR-0915: N27, two NRFs behind those two SEPPs. Fixed ports 7777, 7877, 7820-7823.
 find_package(jwt-cpp CONFIG REQUIRED)
 add_executable(nrf_other_networks_integration_tests test_nrf_other_networks.cpp)
-target_link_libraries(nrf_other_networks_integration_tests PRIVATE sbi_core jwt-cpp::jwt-cpp GTest::gtest GTest::gtest_main)
-add_dependencies(nrf_other_networks_integration_tests nrf nssf pcf sepp)
+target_link_libraries(nrf_other_networks_integration_tests PRIVATE pfcp_core sbi_core jwt-cpp::jwt-cpp GTest::gtest GTest::gtest_main)
+add_dependencies(nrf_other_networks_integration_tests nrf nssf pcf sepp smf chf)
 target_compile_definitions(nrf_other_networks_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     NSSF_PATH="$<TARGET_FILE:nssf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
     SEPP_PATH="$<TARGET_FILE:sepp>"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nrf_other_networks_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0919: N47, the rules of the visited SMF and of the home CHF.
+add_executable(visited_charging_tests test_visited_charging.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/roaming_charging.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/charging_sessions.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/pdu_session_charging_info.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/visited_networks.cpp)
+target_include_directories(visited_charging_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(visited_charging_tests PRIVATE sbi_generated sbi_core nf_config
+    redis++::redis++_static GTest::gtest GTest::gtest_main)
+gtest_discover_tests(visited_charging_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0495: AKMA end to end -- real UDR, UDM, AUSF (5G-AKA) and AAnF; the test is the UE and the
 # AF. Needs the UDR's PostgreSQL and Valkey (AUSF KAUSF store, AAnF contexts).

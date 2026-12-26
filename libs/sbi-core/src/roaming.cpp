@@ -15,6 +15,7 @@ using nlohmann::json;
 
 constexpr const char* kTargetApiRoot = "3gpp-Sbi-Target-apiRoot";
 constexpr std::chrono::milliseconds kTimeout{5000};
+const std::string kNoToken = "no token for network ";
 
 std::string lower(std::string text) {
     std::ranges::transform(
@@ -152,12 +153,12 @@ tl::expected<std::string, std::string> PartnerClient::token_for(const Partner& p
     }
     const auto answer = send_(req);
     if (!answer.has_value()) {
-        return tl::make_unexpected("no token for network " + id + ": " + answer.error());
+        return tl::make_unexpected(kNoToken + id + ": " + answer.error());
     }
     const auto body = json::parse(answer->body, nullptr, false);
     if (answer->status != 200 || !body.is_object() || !body.contains("access_token")) {
-        return tl::make_unexpected("no token for network " + id + ": " +
-                                   std::to_string(answer->status) + " " + answer->body);
+        return tl::make_unexpected(kNoToken + id + ": " + std::to_string(answer->status) + " " +
+                                   answer->body);
     }
     const std::chrono::seconds lifetime(body.value("expires_in", 60));
     auto token = body.at("access_token").get<std::string>();
@@ -187,6 +188,10 @@ tl::expected<http2::ClientResponse, std::string> PartnerClient::send(const Partn
         return answer;
     }
     std::unreachable();
+}
+
+bool PartnerClient::never_sent(const std::string& error) {
+    return error.starts_with(kNoToken) || http2::Client::never_sent(error);
 }
 
 } // namespace sbi_core::roaming

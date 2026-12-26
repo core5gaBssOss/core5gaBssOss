@@ -188,6 +188,17 @@ std::optional<std::string> ChargingDataStore::get_supi(const std::string& ref) {
     return *value;
 }
 
+void ChargingDataStore::set_visited_network(const std::string& ref, const std::string& network) {
+    const auto key = charging_data_content_key(redis_, ref);
+    redis_.with([&](auto& r) { r.hset(key, "visited_network", network); });
+}
+
+std::optional<std::string> ChargingDataStore::visited_network(const std::string& ref) {
+    const auto key = charging_data_content_key(redis_, ref);
+    const auto value = redis_.with([&](auto& r) { return r.hget(key, "visited_network"); });
+    return value ? std::optional<std::string>(*value) : std::nullopt;
+}
+
 bool ChargingDataStore::add_grant(const std::string& ref,
                                   const std::string& reservation_key,
                                   const Grant& grant) {

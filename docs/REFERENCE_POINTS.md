@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 69 |
+| ✅ Both sides built | 70 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 15 |
+| 🕒 Already in Pipeline | 14 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -58,7 +58,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N44 | NEF ↔ CHF | Nchf · exposure charging | TS 32.291 / 32.254 | ✅ Both sides built | the NEF charges the API calls of an AF and its notifications to it when exposure_charging is on | 8 (the remaining reference points) |
 | N45 | IMS node ↔ CHF | Nchf · IMS charging | TS 32.291 / 32.260 | ✅ Both sides built | the IMS charging gateway (IMS-GWF) charges calls over Nchf when `charging_interface` is `nchf`; as shipped it uses Diameter Ro | 1-3 (calls, voice QoS, voice charging) |
 | N46 | SMSF ↔ CHF | Nchf · SMS charging | TS 32.291 / 32.274 | ✅ Both sides built | the CHF is configured, not chosen by charging characteristics |  |
-| N47 | V-SMF ↔ H-CHF | Nchf · inter-PLMN charging | TS 32.291 / 32.255 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
+| N47 | V-SMF ↔ H-CHF | Nchf · inter-PLMN charging | TS 32.291 / 32.255 | ✅ Both sides built | a visitor with local breakout is charged at its home CHF, over N32, and recorded here |  |
 | N48 | 5G DDNMF ↔ CHF | Nchf · ProSe charging | TS 32.291 / 32.277 | 🕒 Already in Pipeline | the CHF accepts ProSe charging; there is no 5G DDNMF | 8 (the remaining reference points) |
 | N49 | EES ↔ CHF | Nchf · edge charging | TS 32.291 / 32.257 | 🕒 Already in Pipeline | no EES | 8 (the remaining reference points) |
 | N50 | CBCF ↔ AMF | Namf_Communication · PWS | TS 29.518 / 23.041 | ✅ Both sides built | the CBCF brings public warnings to the gNBs of an area through the AMFs and hears which cells broadcast them |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-69 of the 69 built points are ready.
+70 of the 70 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -146,6 +146,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N44 | NEF: `exposure_charging`, `application_functions`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N45 | IMSGWF: `charging_interface`, `chf_base_url`, `ro_answer_timeout_ms`, `rating_group`, `requested_seconds`, `reauthorise_before_seconds`, `charge_terminating`, `continue_uncharged`; CHF: `port` | ✅ Ready |  |
 | N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |
+| N47 | SMF: `home_plmns`, `sepp_base_url`, `partner_networks`; CHF: `home_plmns`, `visited_networks`, `sepp_certificate_names` | ✅ Ready |  |
 | N50 | CBCF: `self_base_url`, `cbe_names`, `amf_refresh_seconds`, `amf_retry_seconds`, `max_warnings`; AMF: `advertised_ipv4`, `nrf_base_url` | ✅ Ready |  |
 | N51 | NEF: `amf_base_urls`; AMF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |

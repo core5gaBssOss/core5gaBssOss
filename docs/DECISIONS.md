@@ -809,6 +809,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0916](decisions/ADR-0916-the-nssfs-of-two-networks-work-together-n31.md) The NSSFs of two networks work together: N31
 - [0917](decisions/ADR-0917-the-pcf-of-a-session-tells-the-pcf-of-its-ue-n43.md) The PCF of a session tells the PCF of its UE: N43
 - [0918](decisions/ADR-0918-the-pcfs-of-two-networks-work-together-n24.md) The PCFs of two networks work together: N24
+- [0919](decisions/ADR-0919-visitors-are-charged-by-their-home-network-n47.md) Visitors are charged by their home network: N47
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

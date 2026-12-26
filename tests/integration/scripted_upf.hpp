@@ -78,6 +78,11 @@ public:
         std::lock_guard lock(mutex_);
         return association_node_id_;
     }
+    // The Usage Reports in its answer to a Session Deletion Request, by URR ID.
+    void final_usage(std::vector<std::pair<std::uint32_t, std::uint64_t>> octets) {
+        std::lock_guard lock(mutex_);
+        final_usage_ = std::move(octets);
+    }
     std::size_t deletions() {
         std::lock_guard lock(mutex_);
         return deletions_;
@@ -352,15 +357,31 @@ private:
                 }
                 case pfcp_core::MessageType::SessionDeletionRequest: {
                     std::uint64_t cp_seid = 0;
+                    auto ies = accepted;
                     {
                         std::lock_guard lock(mutex_);
                         ++deletions_;
                         cp_seid = cp_seid_.value_or(0);
+                        for (const auto& [urr_id, octets] : final_usage_) {
+                            std::vector<std::uint8_t> report;
+                            const auto put = [&report](pfcp_core::IeType type, const auto& value) {
+                                pfcp_core::encode_ie(
+                                    report, static_cast<std::uint16_t>(type), value);
+                            };
+                            put(pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(urr_id));
+                            put(pfcp_core::IeType::UrSeqn, pfcp_core::encode_ur_seqn(9));
+                            put(pfcp_core::IeType::VolumeMeasurement,
+                                pfcp_core::encode_volume_measurement(octets, octets, 0));
+                            pfcp_core::encode_ie(ies,
+                                                 static_cast<std::uint16_t>(
+                                                     pfcp_core::IeType::UsageReportSessionDeletion),
+                                                 report);
+                        }
                     }
                     reply(sender,
                           *header,
                           pfcp_core::MessageType::SessionDeletionResponse,
-                          accepted,
+                          ies,
                           cp_seid);
                     break;
                 }
@@ -405,6 +426,7 @@ private:
     std::optional<pfcp_core::FSeid> cp_f_seid_;
     std::optional<std::array<std::uint8_t, 4>> association_node_id_;
     std::size_t deletions_ = 0;
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> final_usage_;
     std::vector<std::uint8_t> establishment_;
     std::size_t establishments_ = 0;
     std::vector<std::vector<std::uint8_t>> modifications_;

@@ -69,6 +69,8 @@ public:
     // `request.url` is the path. The error says why there is no answer.
     tl::expected<http2::ClientResponse, std::string> send(const Partner& partner,
                                                           http2::ClientRequest request);
+    // Whether this error of send() says that the partner cannot have got the request.
+    static bool never_sent(const std::string& error);
 
 private:
     tl::expected<std::string, std::string> token_for(const Partner& partner);
