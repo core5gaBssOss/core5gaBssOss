@@ -1,9 +1,11 @@
-// ADR-0913: the EASDF: DNS messages (RFC 1035, RFC 6891, RFC 7871).
+// ADR-0913: the EASDF: DNS messages (RFC 1035, RFC 6891, RFC 7871) and what is done with them
+// (TS 29.556 5.2.3).
 
 #include <algorithm>
 #include <string>
 
 #include "dns.hpp"
+#include "resolver.hpp"
 
 #include <gtest/gtest.h>
 
@@ -123,6 +125,363 @@ TEST(EasdfDns, RefusesWhatIsBroken) {
     auto two = query("a.example");
     two[5] = 2;
     EXPECT_FALSE(parse(two).has_value());
+}
+
+using nlohmann::json;
+using namespace std::chrono_literals;
+
+const Bytes kPhone{10, 45, 0, 7};
+
+// The world of a resolver: what it asks and reports, and what the phone gets.
+struct World {
+    struct Asked {
+        std::vector<Bytes> servers;
+        Bytes query;
+        Resolver::Answered answered;
+    };
+    std::vector<Asked> asked;
+    std::vector<json> reports;
+    std::vector<Bytes> got;
+    Resolver resolver;
+
+    explicit World(Resolver::Limits limits = {})
+        : resolver({.ask =
+                        [this](const std::vector<Bytes>& servers,
+                               const Bytes& packet,
+                               Resolver::Answered answered) {
+                            asked.push_back({servers, packet, std::move(answered)});
+                        },
+                    .report =
+                        [this](const std::string&,
+                               const std::string& uri,
+                               const sbi_gen::DnsContextNotification& report) {
+                            EXPECT_EQ(uri, "https://smf/n");
+                            for (const auto& one : json(report).at("eventreportList")) {
+                                reports.push_back(one);
+                            }
+                        }},
+                   limits) {}
+    void ask(const std::string& name, const Bytes& from = kPhone) {
+        resolver.query(from, query(name), [this](const Bytes& out) { got.push_back(out); });
+    }
+    void answer_last(const std::vector<Bytes>& addresses, const Bytes& server = {9, 9, 9, 9}) {
+        const auto last = asked.back();
+        last.answered(answer(last.query, addresses, 60), server);
+    }
+    std::vector<Bytes> last_addresses() const { return parse(got.back())->addresses; }
+};
+
+json ends_with(const std::string& text) {
+    return json{
+        {"stringMatchingRule",
+         {{"stringMatchingConditions",
+           json::array({json{{"matchingString", text}, {"matchingOperator", "ENDS_WITH"}}})}}}};
+}
+json on_query(const std::string& id, int precedence, const std::string& end, const json& actions) {
+    return json{{"dnsRuleId", id},
+                {"precedence", precedence},
+                {"dnsQueryMdtList",
+                 {{"q", {{"mdtId", "q"}, {"fqdnPatternList", json::array({ends_with(end)})}}}}},
+                {"actionList", actions}};
+}
+json context(const json& rules) {
+    return json{{"ueIpv4Addr", "10.45.0.7"},
+                {"dnn", "internet"},
+                {"sNssai", {{"sst", 1}}},
+                {"notifyUri", "https://smf/n"},
+                {"dnsRules", rules}};
+}
+const json kForward{{"a", {{"applyAction", "FORWARD"}}}};
+
+TEST(EasdfRules, OptionAAndOptionB) {
+    World world;
+    const json subnet{
+        {"a",
+         {{"applyAction", "FORWARD"},
+          {"fwdParas",
+           {{"ecsOptionInfo",
+             {{"ecsOption",
+               {{"sourcePrefixLength", 24}, {"ipAddr", {{"ipv4Addr", "198.51.100.9"}}}}}}}}}}}};
+    const json local{
+        {"a",
+         {{"applyAction", "FORWARD"},
+          {"fwdParas",
+           {{"dnsServerAddressInfo",
+             {{"dnsServerAddressList", json::array({json{{"ipv4Addr", "192.0.2.53"}}})}}}}}}}};
+    ASSERT_TRUE(world.resolver
+                    .create(context({{"1", on_query("1", 20, ".example.com", subnet)},
+                                     {"2", on_query("2", 10, "video.example.com", local)}}))
+                    .has_value());
+    world.ask("www.example.com");
+    ASSERT_EQ(world.asked.size(), 1U);
+    EXPECT_TRUE(world.asked[0].servers.empty()) << "the servers of the settings";
+    EXPECT_EQ(parse(world.asked[0].query)->subnet, kSubnet);
+    world.answer_last({{192, 0, 2, 7}});
+    ASSERT_EQ(world.got.size(), 1U);
+    EXPECT_EQ(world.last_addresses(), (std::vector<Bytes>{{192, 0, 2, 7}}));
+    EXPECT_FALSE(parse(world.got[0])->edns) << "the phone did not ask with EDNS";
+
+    world.ask("VIDEO.example.com");
+    EXPECT_EQ(world.asked[1].servers, (std::vector<Bytes>{{192, 0, 2, 53}}))
+        << "the lower value goes first";
+    EXPECT_FALSE(parse(world.asked[1].query)->subnet.has_value());
+
+    // No rule, and no context: the servers of the settings.
+    world.ask("www.example.org");
+    world.ask("www.example.com", {10, 45, 0, 8});
+    ASSERT_EQ(world.asked.size(), 4U);
+    EXPECT_EQ(world.asked[2].query, query("www.example.org"));
+    EXPECT_EQ(world.asked[3].query, query("www.example.com"));
+}
+
+TEST(EasdfRules, ThePhonesOwnSubnetDoesNotLeaveAndComesBack) {
+    World world;
+    const ClientSubnet own{.family = 1, .source_prefix = 32, .address = {10, 45, 0, 7}};
+    world.resolver.query(kPhone, with_subnet(query("a.example"), own), [&](const Bytes& out) {
+        world.got.push_back(out);
+    });
+    EXPECT_FALSE(parse(world.asked.at(0).query)->subnet.has_value());
+    world.asked[0].answered(with_subnet(answer(world.asked[0].query, {{1, 2, 3, 4}}, 60), kSubnet),
+                            {9, 9, 9, 9});
+    EXPECT_EQ(parse(world.got.at(0))->subnet, own);
+}
+
+json responses(const json& actions) {
+    return json{{"dnsRuleId", "7"},
+                {"precedence", 5},
+                {"dnsRspMdtList",
+                 {{"r",
+                   {{"mdtId", "r"},
+                    {"easIpv4AddrRanges",
+                     json::array({json{{"start", "192.0.2.0"}, {"end", "192.0.2.15"}}})}}}}},
+                {"actionList", actions}};
+}
+
+TEST(EasdfRules, TheSmfHearsOfTheServerBeforeThePhoneDoes) {
+    World world;
+    const json hold{{"b", {{"applyAction", "BUFFER"}}}, {"r", {{"applyAction", "REPORT"}}}};
+    const auto data = context({{"r", responses(hold)}});
+    const auto id = world.resolver.create(data);
+    ASSERT_TRUE(id.has_value());
+    world.ask("a.example");
+    world.answer_last({{203, 0, 113, 1}});
+    EXPECT_EQ(world.got.size(), 1U) << "another address: nothing to wait for";
+    EXPECT_TRUE(world.reports.empty());
+
+    world.ask("a.example");
+    world.answer_last({{192, 0, 2, 9}});
+    EXPECT_EQ(world.got.size(), 1U) << "the phone waits";
+    ASSERT_EQ(world.reports.size(), 1U);
+    EXPECT_EQ(world.reports[0]["dnsRspReport"],
+              (json{{"fqdn", "a.example"}, {"easIpv4Addresses", json::array({"192.0.2.9"})}}));
+    EXPECT_EQ(world.reports[0]["dnsRuleId"], 7);
+    const auto message = world.reports[0].at("dnsMsgId").get<std::string>();
+
+    auto once = data;
+    once["dnsRules"]["go"] = json{{"dnsMsgId", message}, {"actionList", kForward}};
+    ASSERT_FALSE(world.resolver.replace(*id, once).has_value());
+    ASSERT_EQ(world.got.size(), 2U);
+    EXPECT_EQ(world.last_addresses(), (std::vector<Bytes>{{192, 0, 2, 9}}));
+    EXPECT_EQ(world.resolver.get(*id), data) << "a One-Time DNS rule is not kept";
+    EXPECT_TRUE(world.resolver.replace(*id, once).has_value()) << "the message is gone";
+
+    // New actions of the rule are for what waits, too.
+    world.ask("a.example");
+    world.answer_last({{192, 0, 2, 9}});
+    EXPECT_EQ(world.got.size(), 2U);
+    ASSERT_FALSE(world.resolver.replace(*id, context({{"r", responses(kForward)}})).has_value());
+    EXPECT_EQ(world.got.size(), 3U);
+}
+
+TEST(EasdfRules, ASilentSmfDoesNotLeaveThePhoneWithoutAnAnswer) {
+    World world({.buffer_time = 500ms});
+    ASSERT_TRUE(
+        world.resolver.create(context({{"r", responses({{"b", {{"applyAction", "BUFFER"}}}})}}))
+            .has_value());
+    world.ask("a.example");
+    world.answer_last({{192, 0, 2, 9}});
+    world.resolver.tick(Clock::now());
+    EXPECT_TRUE(world.got.empty());
+    world.resolver.tick(Clock::now() + 1s);
+    EXPECT_EQ(world.got.size(), 1U);
+
+    world.ask("b.example");
+    world.asked.back().answered(std::nullopt, {});
+    EXPECT_EQ(world.got.back()[3] & 0x0F, kServFail) << "no server answered";
+}
+
+TEST(EasdfRules, ReportsOnceUntilTheSmfResetsIt) {
+    World world;
+    const auto rule = [](bool reset) {
+        json report{{"applyAction", "REPORT"}, {"reportingOnceInd", true}};
+        if (reset) {
+            report["resetReportingOnceInd"] = true;
+        }
+        return context(
+            {{"1",
+              on_query("1", 1, "example", {{"r", report}, {"f", {{"applyAction", "FORWARD"}}}})}});
+    };
+    const auto id = world.resolver.create(rule(false));
+    world.ask("a.example");
+    world.ask("b.example");
+    EXPECT_EQ(world.asked.size(), 2U);
+    ASSERT_EQ(world.reports.size(), 1U);
+    EXPECT_EQ(world.reports[0]["dnsQueryReport"]["fqdn"], "a.example");
+    ASSERT_FALSE(world.resolver.replace(*id, rule(false)).has_value());
+    world.ask("c.example");
+    EXPECT_EQ(world.reports.size(), 1U);
+    ASSERT_FALSE(world.resolver.replace(*id, rule(true)).has_value());
+    world.ask("d.example");
+    world.ask("e.example");
+    EXPECT_EQ(world.reports.size(), 2U);
+    EXPECT_EQ(world.resolver.get(*id), rule(false)) << "the reset counts once";
+}
+
+TEST(EasdfRules, AnswersDiscardsAndAsksAnother) {
+    World world;
+    const json respond{{"a",
+                        {{"applyAction", "RESPOND"},
+                         {"respParas", {{"easIpv4Addresses", json::array({"192.0.2.77"})}}}}}};
+    const json another{
+        {"a",
+         {{"applyAction", "SEND_ANOTHER_DNS_QUERY"},
+          {"fwdParas",
+           {{"dnsServerAddressInfo",
+             {{"dnsServerAddressList", json::array({json{{"ipv4Addr", "192.0.2.54"}}})}}}}}}}};
+    ASSERT_TRUE(
+        world.resolver
+            .create(context(
+                {{"1", on_query("1", 1, "common.example", respond)},
+                 {"2", on_query("2", 2, "bad.example", {{"a", {{"applyAction", "DISCARD"}}}})},
+                 {"3", responses(another)}}))
+            .has_value());
+    world.ask("common.example");
+    EXPECT_EQ(world.last_addresses(), (std::vector<Bytes>{{192, 0, 2, 77}}));
+    world.ask("bad.example");
+    EXPECT_TRUE(world.asked.empty());
+    EXPECT_EQ(world.got.size(), 1U);
+
+    world.ask("a.example");
+    for (std::size_t i = 1; i < 10 && world.got.size() == 1; ++i) {
+        world.answer_last({{192, 0, 2, 9}});
+    }
+    EXPECT_EQ(world.got.size(), 2U) << "rules cannot make a circle";
+    EXPECT_EQ(world.asked.size(), 4U);
+    EXPECT_EQ(world.asked[1].servers, (std::vector<Bytes>{{192, 0, 2, 54}}));
+}
+
+TEST(EasdfRules, ABaselinePatternIsForAllContexts) {
+    World world;
+    const std::string path = "/base-dns-patterns/smf-1/edge";
+    const auto pattern = [](const std::string& server) {
+        return json{{"baseDnsMdtList",
+                     {{"m",
+                       {{"mdtId", "m"},
+                        {"dnsQueryMdtList",
+                         {{"q",
+                           {{"mdtId", "q"},
+                            {"fqdnPatternList", json::array({ends_with("example")})}}}}}}}}},
+                    {"baseDnsAitList",
+                     {{"i",
+                       {{"aitId", "i"},
+                        {"dnsServerAddressList", json::array({json{{"ipv4Addr", server}}})}}}}}};
+    };
+    const std::string uri = "https://easdf/neasdf-baselinednspattern/v1" + path;
+    json rule{
+        {"dnsRuleId", "1"},
+        {"precedence", 1},
+        {"baseDnsQueryMdtList",
+         json::array({json{{"baseDnsMdtList",
+                            json::array({json{{"baseDnsPatternUri", uri}, {"mdtId", "m"}}})}}})},
+        {"actionList",
+         {{"a",
+           {{"applyAction", "FORWARD"},
+            {"fwdParas",
+             {{"dnsServerAddressInfo",
+               {{"baseDnsAitId", {{"baseDnsPatternUri", uri}, {"aitId", "i"}}}}}}}}}}}};
+    const auto unknown = world.resolver.create(context({{"1", rule}}));
+    ASSERT_FALSE(unknown.has_value());
+    EXPECT_EQ(unknown.error().cause, "BASELINE_DNS_PATTERN_UNKNOWN");
+    EXPECT_EQ(world.resolver.put_pattern(path, pattern("192.0.2.1")), true);
+    ASSERT_TRUE(world.resolver.create(context({{"1", rule}})).has_value());
+    rule["baseDnsQueryMdtList"][0]["baseDnsMdtList"][0]["mdtId"] = "x";
+    EXPECT_EQ(world.resolver.create(context({{"1", rule}})).error().cause,
+              "BASELINE_DNS_MDT_UNKNOWN");
+
+    world.ask("a.example");
+    EXPECT_EQ(world.asked.back().servers, (std::vector<Bytes>{{192, 0, 2, 1}}));
+    EXPECT_EQ(world.resolver.put_pattern(path, pattern("192.0.2.2")), false);
+    world.ask("a.example");
+    EXPECT_EQ(world.asked.back().servers, (std::vector<Bytes>{{192, 0, 2, 2}}));
+    EXPECT_TRUE(world.resolver.remove_pattern(path));
+    world.ask("a.example");
+    EXPECT_TRUE(world.asked.back().servers.empty());
+}
+
+TEST(EasdfRules, OneContextForASession) {
+    World world({.contexts = 2});
+    const json rules{{"1", on_query("1", 1, "example", {{"a", {{"applyAction", "DISCARD"}}}})}};
+    const auto first = world.resolver.create(context(rules));
+    const auto second = world.resolver.create(context(rules));
+    EXPECT_FALSE(world.resolver.get(*first).has_value()) << "the later one replaces it";
+    EXPECT_TRUE(world.resolver.get(*second).has_value());
+    auto later = context(rules);
+    later["ueIpv4Addr"] = "0.0.0.0";
+    const auto unspecified = world.resolver.create(later);
+    ASSERT_TRUE(unspecified.has_value());
+    world.ask("a.example", {0, 0, 0, 0});
+    EXPECT_EQ(world.asked.size(), 1U) << "it matches nothing";
+    EXPECT_EQ(world.resolver.create(later).error().status, 503);
+    later["ueIpv4Addr"] = "10.45.0.9";
+    ASSERT_FALSE(world.resolver.replace(*unspecified, later).has_value());
+    world.ask("a.example", {10, 45, 0, 9});
+    EXPECT_EQ(world.asked.size(), 1U);
+    EXPECT_TRUE(world.resolver.remove(*second));
+    EXPECT_FALSE(world.resolver.remove(*second));
+    world.ask("a.example");
+    EXPECT_EQ(world.asked.size(), 2U);
+    EXPECT_EQ(world.resolver.replace(*second, later)->cause, "DNS_CONTEXT_NOT_FOUND");
+}
+
+TEST(EasdfRules, AnIpv6PhoneIsKnownByItsPrefix) {
+    World world;
+    auto data =
+        context({{"1", on_query("1", 1, "example", {{"a", {{"applyAction", "DISCARD"}}}})}});
+    data.erase("ueIpv4Addr");
+    data["ueIpv6Prefix"] = "2001:db8:1:2::/64";
+    ASSERT_TRUE(world.resolver.create(data).has_value());
+    world.ask("a.example", address_of("2001:db8:1:2::55"));
+    EXPECT_TRUE(world.asked.empty());
+    world.ask("a.example", address_of("2001:db8:1:3::55"));
+    EXPECT_EQ(world.asked.size(), 1U);
+}
+
+TEST(EasdfRules, RefusesRulesThatCannotBe) {
+    World world;
+    const auto refused = [&](const json& rule) {
+        return !world.resolver.create(context({{"1", rule}})).has_value();
+    };
+    const auto good = on_query("1", 1, "example", kForward);
+    EXPECT_FALSE(refused(good));
+    auto bad = good;
+    bad.erase("precedence");
+    EXPECT_TRUE(refused(bad));
+    bad = good;
+    bad["dnsRspMdtList"] = responses(kForward)["dnsRspMdtList"];
+    EXPECT_TRUE(refused(bad)) << "for queries and responses";
+    bad = good;
+    bad["dnsQueryMdtList"]["q"]["fqdnPatternList"][0] = json{{"regex", "("}};
+    EXPECT_TRUE(refused(bad));
+    bad = good;
+    bad["actionList"]["a"]["applyAction"] = "RESPOND";
+    EXPECT_TRUE(refused(bad)) << "without an address";
+    bad["actionList"]["a"]["applyAction"] = "SING";
+    EXPECT_TRUE(refused(bad));
+    EXPECT_TRUE(refused(json{{"dnsMsgId", "1"}, {"actionList", kForward}}));
+    EXPECT_TRUE(refused(json("x")));
+    auto silent = context({{"1", on_query("1", 1, "e", {{"r", {{"applyAction", "REPORT"}}}})}});
+    silent.erase("notifyUri");
+    EXPECT_FALSE(world.resolver.create(silent).has_value());
 }
 
 } // namespace

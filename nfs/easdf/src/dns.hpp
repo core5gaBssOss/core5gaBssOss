@@ -32,6 +32,7 @@ struct DnsMessage {
     std::uint16_t type = 0;
     std::vector<std::string> answer_names;
     std::vector<Bytes> addresses; // of A and AAAA answers, 4 or 16 octets
+    bool edns = false;            // has an OPT record
     std::optional<ClientSubnet> subnet;
 };
 
@@ -44,6 +45,8 @@ void set_id(Bytes& packet, std::uint16_t id);
 // Replaces or adds the option, or takes it out. Records behind the OPT record, which are optional
 // or a signature that does not hold any more, are left out when it changes.
 Bytes with_subnet(const Bytes& packet, const std::optional<ClientSubnet>& subnet);
+// Without the OPT record, for one who did not send one (RFC 6891 6.1.1).
+Bytes without_edns(const Bytes& packet);
 // An answer to `query` with those of the addresses that are of the type it asks for.
 Bytes answer(const Bytes& query, const std::vector<Bytes>& addresses, std::uint32_t ttl);
 Bytes failure(const Bytes& query, std::uint8_t rcode);

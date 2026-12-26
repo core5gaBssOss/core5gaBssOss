@@ -150,6 +150,7 @@ std::optional<Layout> read(const Bytes& in) {
                 return std::nullopt;
             }
             out.opt = start;
+            message.edns = true;
             out.opt_end = at + length;
             out.additional_before_opt = i - before_additional;
             for (std::size_t option = at; option < out.opt_end;) {
@@ -243,6 +244,16 @@ Bytes with_subnet(const Bytes& packet, const std::optional<ClientSubnet>& subnet
     }
     set16(out, options - 2, out.size() - options);
     set16(out, 10, got->additional_before_opt + 1);
+    return out;
+}
+
+Bytes without_edns(const Bytes& packet) {
+    const auto got = read(packet);
+    if (!got.has_value() || got->opt == 0) {
+        return packet;
+    }
+    Bytes out(packet.begin(), packet.begin() + static_cast<std::ptrdiff_t>(got->opt));
+    set16(out, 10, got->additional_before_opt);
     return out;
 }
 
