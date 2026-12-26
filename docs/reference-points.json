@@ -1043,11 +1043,25 @@
   {
    "id": "N43",
    "between": "PCF ↔ PCF",
-   "protocol": "Npcf_UEPolicyControl / PolicyAuthorization",
-   "spec": "TS 29.525 / 29.514",
-   "state": "not built",
-   "note": "one PCF serves both roles",
-   "planned_step": "8 (the remaining reference points)"
+   "protocol": "Npcf_PolicyAuthorization notification / Npcf_AMPolicyControl",
+   "spec": "TS 29.514 / 29.507",
+   "state": "built",
+   "note": "the PCF of a session tells the PCF of its UE that it began or ended; that one sets the RFSP index",
+   "evidence": [
+    {
+     "in": "nfs/pcf/src/access_policies.cpp",
+     "pattern": "Npcf_PolicyAuthorization_eventNotificationPduSession"
+    },
+    {
+     "in": "nfs/amf/src/main.cpp",
+     "pattern": "/namf-callback/v1/am-policy-notify/{supi}/update"
+    }
+   ],
+   "settings": {
+    "pcf": [
+     "access_policies"
+    ]
+   }
   },
   {
    "id": "N44",

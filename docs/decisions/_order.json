@@ -805,7 +805,8 @@
   "ADR-0913-a-phone-gets-the-server-near-it-the-easdf-n88.md",
   "ADR-0914-one-slice-limit-for-several-nsacfs-and-for-roamers-n99-and.md",
   "ADR-0915-the-nrfs-of-two-networks-work-together-n27.md",
-  "ADR-0916-the-nssfs-of-two-networks-work-together-n31.md"
+  "ADR-0916-the-nssfs-of-two-networks-work-together-n31.md",
+  "ADR-0917-the-pcf-of-a-session-tells-the-pcf-of-its-ue-n43.md"
  ],
  "split_commit": "0530e4f"
 }

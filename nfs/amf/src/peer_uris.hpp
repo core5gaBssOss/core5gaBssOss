@@ -43,6 +43,13 @@ inline std::string sm_context_status_callback(std::string_view self_base,
            sbi_core::uri::encode_path_segment(supi) + "/" + std::to_string(pdu_session_id);
 }
 
+// The notificationUri the AMF gives the PCF of the UE (TS 29.507, ADR-0917); the PCF appends
+// "/update".
+inline std::string am_policy_callback(std::string_view self_base, std::string_view supi) {
+    return std::string(self_base) + "/namf-callback/v1/am-policy-notify/" +
+           sbi_core::uri::encode_path_segment(supi);
+}
+
 // Nudm_SDM_Get of the Slice Selection Subscription Data: GET {apiRoot}/nudm-sdm/v2/{supi}/nssai
 // (TS29503_Nudm_SDM.yaml path `/{supi}/nssai`).
 inline std::string udm_nssai(std::string_view udm_base, std::string_view supi) {

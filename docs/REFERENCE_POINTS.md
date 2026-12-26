@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 67 |
+| ✅ Both sides built | 68 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 17 |
+| 🕒 Already in Pipeline | 16 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -54,7 +54,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N40 | SMF ↔ CHF | Nchf_ConvergedCharging | TS 32.291 / 32.255 | ✅ Both sides built | usage in octets and, for per-minute voice, seconds (usedUnitContainer.time, ADR-0806) |  |
 | N41 | AMF ↔ H-CHF | Nchf · home charging | TS 32.291 / 32.256 | ✅ Both sides built | the AMF reports registrations, updates and deregistrations when registration_charging is on; post event charging only |  |
 | N42 | AMF ↔ V-CHF | Nchf · visited charging | TS 32.291 / 32.256 | ✅ Both sides built | as N41, for the phones of other networks; not tried with a roaming phone |  |
-| N43 | PCF ↔ PCF | Npcf_UEPolicyControl / PolicyAuthorization | TS 29.525 / 29.514 | 🕒 Already in Pipeline | one PCF serves both roles | 8 (the remaining reference points) |
+| N43 | PCF ↔ PCF | Npcf_PolicyAuthorization notification / Npcf_AMPolicyControl | TS 29.514 / 29.507 | ✅ Both sides built | the PCF of a session tells the PCF of its UE that it began or ended; that one sets the RFSP index |  |
 | N44 | NEF ↔ CHF | Nchf · exposure charging | TS 32.291 / 32.254 | ✅ Both sides built | the NEF charges the API calls of an AF and its notifications to it when exposure_charging is on | 8 (the remaining reference points) |
 | N45 | IMS node ↔ CHF | Nchf · IMS charging | TS 32.291 / 32.260 | ✅ Both sides built | the IMS charging gateway (IMS-GWF) charges calls over Nchf when `charging_interface` is `nchf`; as shipped it uses Diameter Ro | 1-3 (calls, voice QoS, voice charging) |
 | N46 | SMSF ↔ CHF | Nchf · SMS charging | TS 32.291 / 32.274 | ✅ Both sides built | the CHF is configured, not chosen by charging characteristics |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-67 of the 67 built points are ready.
+68 of the 68 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -141,6 +141,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N40 | SMF: `chf_base_url`, `charging_enabled`, `charging_update_retries`, `charging_retry_seconds`, `quota_threshold_percent`, `no_grant_report_octets`, `no_quota_retry_seconds`; CHF: `usage_settlement_mode`, `ai_quota_sizing_enabled`, `idempotency_key_ttl_seconds` | ✅ Ready |  |
 | N41 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N42 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N43 | PCF: `access_policies` | ✅ Ready |  |
 | N44 | NEF: `exposure_charging`, `application_functions`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N45 | IMSGWF: `charging_interface`, `chf_base_url`, `ro_answer_timeout_ms`, `rating_group`, `requested_seconds`, `reauthorise_before_seconds`, `charge_terminating`, `continue_uncharged`; CHF: `port` | ✅ Ready |  |
 | N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |

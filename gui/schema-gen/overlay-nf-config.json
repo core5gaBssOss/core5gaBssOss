@@ -505,6 +505,55 @@
     "pattern": "^(https://.+)?$",
     "title": "NWDAF whose analytics the PCF uses (empty: none)"
    }
+  },
+  "access_policies": {
+   "source": "nfs/pcf/src/access_policies.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "default_rfsp",
+     "sessions"
+    ],
+    "title": "Radio priority by session (N43)",
+    "properties": {
+     "default_rfsp": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 256,
+      "title": "RFSP index of a UE without such a session"
+     },
+     "sessions": {
+      "type": "array",
+      "title": "Sessions that change it; the first one that a UE has counts",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "dnn",
+        "snssai",
+        "rfsp"
+       ],
+       "properties": {
+        "dnn": {
+         "type": "string",
+         "minLength": 1,
+         "title": "DNN"
+        },
+        "snssai": {
+         "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+        },
+        "rfsp": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 256,
+         "title": "RFSP index"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "smf": {

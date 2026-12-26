@@ -1936,7 +1936,7 @@ UEContextSuspendFailureIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 UEContextModificationRequest ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {UEContextModificationRequestIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per UEContextModificationRequestIEs below, ADR-0031/ADR-0917
 	...
 }
 
@@ -1981,7 +1981,7 @@ UEContextModificationRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 UEContextModificationResponse ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {UEContextModificationResponseIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per UEContextModificationResponseIEs below, ADR-0031/ADR-0917
 	...
 }
 
@@ -2001,7 +2001,7 @@ UEContextModificationResponseIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 UEContextModificationFailure ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {UEContextModificationFailureIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per UEContextModificationFailureIEs below, ADR-0031/ADR-0917
 	...
 }
 

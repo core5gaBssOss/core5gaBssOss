@@ -126,6 +126,8 @@ add_executable(integration_tests
     test_amf_pdu_session_resource_release.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_release.cpp
     test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
+    test_access_policies.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/am_policy.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/pcf/src/access_policies.cpp
     test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp
     test_ngap_codec_presence.cpp
     test_nsacf_slice_admission.cpp

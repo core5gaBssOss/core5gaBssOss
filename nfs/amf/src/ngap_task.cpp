@@ -31,6 +31,7 @@
 #include "aka_crypto/eap_aka_prime.hpp"
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
+#include "am_policy.hpp"
 #include "amf_ue_id_index_store.hpp"
 #include "event_exposure.hpp"
 #include "gnb_association_registry.hpp"
@@ -1240,6 +1241,10 @@ amf::UeRadio stored_radio(UeContextStore& ue_contexts, const std::string& supi) 
                ? amf::radio_from_json(context->at("radio"))
                : amf::UeRadio{};
 }
+std::optional<long> stored_rfsp(UeContextStore& ue_contexts, const std::string& supi) { // ADR-0917
+    const auto context = ue_contexts.get(supi);
+    return context.has_value() ? amf::rfsp_of(*context) : std::nullopt;
+}
 void store_radio(UeContextStore& ue_contexts, const UeAuthState& ue) {
     ue_contexts.change(ue.supi, [&](nlohmann::json& c) { c["radio"] = amf::to_json(ue.radio); });
 }
@@ -1381,7 +1386,8 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     std::vector<amf::ngap::InitialContextSetupInput::PduSession> pdu_sessions,
     const Nssai& allowed_nssai,
     const PeerEndpoints& peers,
-    const amf::UeRadio& radio) {
+    const amf::UeRadio& radio,
+    std::optional<long> rfsp) {
     const auto security_caps = amf::ngap::ngap_security_capabilities(ue_security_capability);
     if (!security_caps.has_value() || allowed_nssai.empty()) { // TS 38.413 9.3.1.31: one to eight
         return {};
@@ -1399,6 +1405,7 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     ics.nas_pdu = std::move(nas_pdu);
     ics.pdu_sessions = std::move(pdu_sessions);
     add_radio(ics, peers, radio);
+    ics.rfsp = rfsp;
     return amf::ngap::encode_initial_context_setup_request(ics);
 }
 
@@ -1780,7 +1787,8 @@ void handle_service_request(const PeerEndpoints& peers,
                                                std::move(activation.sessions),
                                                auth_state.allowed_nssai,
                                                peers,
-                                               auth_state.radio);
+                                               auth_state.radio,
+                                               stored_rfsp(ue_contexts, ctx->supi));
     if (!ics_bytes.empty()) {
         if (ctx->access == amf::Access::ThreeGpp) {
             ue_security_contexts.start_as_keys(*tmsi, ctx->kamf, info->uplink_count);
@@ -2314,7 +2322,8 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                                      std::move(activation.sessions),
                                                      auth_state.allowed_nssai,
                                                      peers,
-                                                     auth_state.radio);
+                                                     auth_state.radio,
+                                                     stored_rfsp(ue_contexts, ctx->supi));
     if (!ics_bytes.empty()) {
         if (ctx->access == amf::Access::ThreeGpp) {
             ue_security_contexts.start_as_keys(new_tmsi, ctx->kamf, info->uplink_count);
@@ -3569,6 +3578,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
             *auth_state.kamf, /*uplink_nas_count=*/0, static_cast<std::uint8_t>(auth_state.access));
         ics.nas_pdu = nas_for_context_setup(auth_state, reg_accept_nas);
         add_radio(ics, peers, auth_state.radio);
+        ics.rfsp = stored_rfsp(ue_contexts, auth_state.supi);
         ics_bytes = amf::ngap::encode_initial_context_setup_request(ics);
     }
     if (!ics_bytes.empty()) {
@@ -3753,15 +3763,8 @@ void establish_am_policy(const PeerEndpoints& peers,
     sbi_gen::PolicyAssociationRequest_Npcf_AMPolicyControl preq{};
     preq.supi = auth_state.supi;
     preq.pei = auth_state.pei; // TS 23.502 4.2.2.2.1: the AMF passes the PEI to the PCF and the SMF
-    // Mandatory per TS 29.507's schema even though nothing here implements a receiver yet -- see
-    // the PeerEndpoints comment above.
-    preq.notificationUri = peers.self_base + "/namf-callback/v1/am-policy-notify";
-    // Mandatory (TS 29.571 §5.2.2 SupportedFeatures, a hex-encoded optional-feature bitmask) --
-    // empty string means "none of PCF's optional features requested," the correct value given
-    // this project doesn't implement any of them. Found via a real POST to PCF returning 400
-    // "key 'suppFeat' not found" before this field was added -- not assumed correct from the
-    // schema alone.
-    preq.suppFeat = "";
+    preq.notificationUri = amf::peer_uris::am_policy_callback(peers.self_base, auth_state.supi);
+    preq.suppFeat = "200"; // TS 29.507 5.8: feature 10, AMInfluence (ADR-0917)
     preq.accessType = sbi_gen::AccessType_CommonData{};
     preq.accessType->value = amf::sbi_name(auth_state.access);
 
@@ -4353,6 +4356,11 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     create_data.pduSessionId = outcome->pdu_session_id;
     create_data.dnn = *outcome->dnn;
     const auto snssai = to_json(*slice);
+    if (const auto context = ue_contexts.get(auth_state.supi)) { // N43 (ADR-0917)
+        if (const auto pcf = amf::pcf_to_tell_of(*context, *outcome->dnn, snssai); !pcf.is_null()) {
+            create_data.pcfUeCallbackInfo = pcf.get<sbi_gen::PcfUeCallbackInfo>();
+        }
+    }
     create_data.sNssai = snssai.get<sbi_gen::Snssai>();
     // Real N1 SM content (ADR-0038), not the opaque-and-dropped gap ADR-0036 disclosed: the
     // payload container bytes decode_ul_nas_transport captured verbatim, forwarded to SMF as the
@@ -5517,6 +5525,10 @@ void handle_association(const PeerEndpoints& peers,
                                                *ue_state,
                                                *pdu->choice.successfulOutcome);
         } else {
+            if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
+                pdu->choice.successfulOutcome->procedureCode == 40 /* id-UEContextModification */) {
+                return; // ADR-0917: the gNB took the RFSP index
+            }
             spdlog::warn("amf-ngap: received NGAP PDU (present={}) with no handler yet, ignoring",
                          static_cast<int>(pdu->present));
         }
@@ -6065,6 +6077,21 @@ bool NgapUeRegistry::send_raw(const std::string& supi, const std::vector<std::ui
         return false;
     }
     it->second.socket->send(pdu_bytes);
+    return true;
+}
+
+bool NgapUeRegistry::send_rfsp(const std::string& supi, long rfsp) {
+    const std::lock_guard lock(mutex_);
+    const auto it = entries_.find(supi);
+    if (it == entries_.end() || it->second.socket == nullptr) {
+        return false;
+    }
+    const auto& entry = it->second;
+    const auto bytes = amf::ngap::encode_rfsp_change(entry.amf_ue_id, entry.ran_ue_id, rfsp);
+    if (bytes.empty()) {
+        return false;
+    }
+    entry.socket->send(bytes);
     return true;
 }
 
@@ -6833,6 +6860,7 @@ private:
                        access = ue.access,
                        count = ue.kgnb_count,
                        allowed = ue.allowed_nssai,
+                       rfsp = stored_rfsp(n_.ue_contexts, ue.supi),
                        radio = ue.radio](std::vector<std::uint8_t> nas) {
                 return encode_reconnect_initial_context_setup(connection,
                                                               ran_ue_id,
@@ -6847,7 +6875,8 @@ private:
                                                               {},
                                                               allowed,
                                                               n_.peers,
-                                                              radio);
+                                                              radio,
+                                                              rfsp);
             };
         }
         spdlog::info("amf-ngap: SUPI {} is told its slices: allowed {}, not authorized {}",

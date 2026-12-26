@@ -6317,6 +6317,10 @@ int main() {
             pcf_req.notificationUri = self_base_url + std::string(kApiRoot) + "/sm-contexts/" +
                                       sm_context_ref + "/pcf-notify";
             pcf_req.sliceInfo = *body->sNssai;
+            if (body->pcfUeCallbackInfo.has_value()) { // N43 (ADR-0917)
+                pcf_req.pcfUeInfo = body->pcfUeCallbackInfo;
+                pcf_req.suppFeat = "400000000000000"; // TS 29.512 5.8: feature 59, AMInfluence
+            }
 
             sbi_core::http2::ClientRequest pcf_http_req;
             pcf_http_req.method = "POST";

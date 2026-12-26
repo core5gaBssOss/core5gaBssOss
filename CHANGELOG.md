@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The radio priority of a phone can depend on its sessions (N43), [ADR-0917](docs/decisions/ADR-0917-the-pcf-of-a-session-tells-the-pcf-of-its-ue-n43.md): the PCF of a session tells the PCF of the phone, and that one gives the AMF and the gNB another RFSP index. The AMF now takes policy updates from the PCF. New PCF setting `access_policies`, empty by default.
 - The NSSFs of two networks work together (N31), [ADR-0916](docs/decisions/ADR-0916-the-nssfs-of-two-networks-work-together-n31.md): for a session that runs through the subscriber's network, the visited network gets the slice and the NRF there. How to set it up: [Roaming partners](docs/operations/roaming.md).
 - The NRFs of two networks work together (N27), [ADR-0915](docs/decisions/ADR-0915-the-nrfs-of-two-networks-work-together-n27.md): a function finds functions of a partner network, gets a token there and hears of changes, all through the SEPPs. How to set it up: [Roaming partners](docs/operations/roaming.md).
 - Several NSACFs keep one slice limit together (N99), and roamers are held to what their home network allows (N97), [ADR-0914](docs/decisions/ADR-0914-one-slice-limit-for-several-nsacfs-and-for-roamers-n99-and.md). A refusal by another vendor's NSACF is obeyed now: our AMF, SMF and NSACF had the list of refusals in a wrong form. How to set it up: [Slice limits](docs/operations/slice-limits.md).

@@ -118,6 +118,7 @@
 #include "TS29518_Namf_MT.hpp"
 #include "TS29526_Nnssaaf_NSSAA.hpp"
 #include "TS29673_Nucmf_UERCM.hpp"
+#include "am_policy.hpp"
 #include "event_exposure.hpp"
 #include "li_poi.hpp"
 #include "nas_alg_provider/loader.hpp"
@@ -1185,6 +1186,48 @@ int main() {
                                             "Service Unavailable",
                                             "The AMF is starting or stopping",
                                             "NF_CONGESTION");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
+    // ADR-0917, TS 29.507 4.2.4.2: the PCF changed the access policy of a UE.
+    server.add_route(
+        "POST",
+        "/namf-callback/v1/am-policy-notify/{supi}/update",
+        [&ue_contexts, &ue_ngap_registry](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body = parse_json_body<sbi_gen::PolicyUpdate_Npcf_AMPolicyControl>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto& supi = req.path_params.at("supi");
+            const auto update = json::parse(req.body); // with its nulls, which remove a member
+            bool known = false;
+            bool changed = false;
+            std::optional<long> rfsp;
+            ue_contexts.change(supi, [&](json& context) {
+                const auto registration = context.value("registration", json::object());
+                const auto& uri = body->resourceUri;
+                known = uri.substr(uri.rfind('/') + 1) == registration.value("polAssoId", "");
+                if (known) {
+                    changed = amf::take_policy_update(context, update);
+                    rfsp = amf::rfsp_of(context);
+                }
+            });
+            if (!known) {
+                return problem_response(
+                    404, "Not Found", "No such policy association of " + supi, "CONTEXT_NOT_FOUND");
+            }
+            // An idle UE's gNB gets it with the next INITIAL CONTEXT SETUP REQUEST.
+            if (changed && rfsp.has_value()) {
+                const bool sent = ue_ngap_registry.send_rfsp(supi, *rfsp);
+                spdlog::info("amf: RFSP index {} for SUPI {}{}",
+                             *rfsp,
+                             supi,
+                             sent ? "" : ", once it is connected");
             }
             sbi_core::http2::Response resp;
             resp.status = 204;

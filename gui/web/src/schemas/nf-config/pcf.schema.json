@@ -8144,6 +8144,68 @@
       },
       "x-unique": "medType",
       "x-parsed-by": "nfs/pcf/src/media_policy.cpp"
+    },
+    "access_policies": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default_rfsp",
+        "sessions"
+      ],
+      "title": "Radio priority by session (N43)",
+      "properties": {
+        "default_rfsp": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "title": "RFSP index of a UE without such a session"
+        },
+        "sessions": {
+          "type": "array",
+          "title": "Sessions that change it; the first one that a UE has counts",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dnn",
+              "snssai",
+              "rfsp"
+            ],
+            "properties": {
+              "dnn": {
+                "type": "string",
+                "minLength": 1,
+                "title": "DNN"
+              },
+              "snssai": {
+                "type": "object",
+                "properties": {
+                  "sst": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "sd": {
+                    "type": "string",
+                    "pattern": "^[A-Fa-f0-9]{6}$"
+                  }
+                },
+                "required": [
+                  "sst"
+                ],
+                "x-yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+              },
+              "rfsp": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 256,
+                "title": "RFSP index"
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "nfs/pcf/src/access_policies.cpp"
     }
   },
   "required": [

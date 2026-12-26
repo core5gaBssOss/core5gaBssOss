@@ -178,6 +178,9 @@ public:
     // the time this is called). Returns false if no live association is registered for this SUPI.
     bool send_raw(const std::string& supi, const std::vector<std::uint8_t>& pdu_bytes);
 
+    // ADR-0917: a new RFSP index for a connected UE. False when it has no connection.
+    bool send_rfsp(const std::string& supi, long rfsp);
+
 private:
     // Ends and forgets the connection of a UE that has another AMF-UE-NGAP-ID; mutex_ is held.
     void release_unless(const std::string& supi, std::uint32_t amf_ue_id);

@@ -156,6 +156,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29537_Npcf_MBSPolicyAuthorization.hpp"
 #include "TS29537_Npcf_MBSPolicyControl.hpp"
+#include "access_policies.hpp"
 #include "analytics.hpp"
 #include "bsf_bindings.hpp"
 #include "dnn_policy.hpp"
@@ -821,6 +822,25 @@ int main() {
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
     sbi_core::http2::Client sm_policy_notify_client(std::move(sm_notify_tls));
+    // N43 (ADR-0917).
+    pcf::AccessPolicySettings access_settings;
+    try {
+        access_settings = pcf::parse_access_policies(config);
+    } catch (const std::exception& e) {
+        nf_config::fatal("pcf: " + std::string(e.what()));
+    }
+    pcf::AccessPolicies access_policies(std::move(access_settings),
+                                        self_base_url + std::string(pcf::updp::kNotifyRoot) +
+                                            "/am-policies");
+    pcf::Notifier notifier([&sm_policy_notify_client](const sbi_core::http2::ClientRequest& req) {
+        const auto resp = sm_policy_notify_client.send(req);
+        if (resp.has_value() && resp->status != 204 && resp->status != 200) {
+            spdlog::warn("pcf: {} answered {}: {}", req.url, resp->status, resp->body);
+        }
+        return resp.has_value() && resp->status < 500;
+    });
+    json own_address{
+        {"pcfIpEndPoints", json::array({{{"ipv4Address", profile_ipv4}, {"port", port}}})}};
     pcf::SpendingLimitTrackingStore spending_limit_tracking;
     pcf::AppSessionStore app_sessions;
     pcf::AppSessionBindings app_bindings; // ADR-0526
@@ -1254,32 +1274,39 @@ int main() {
 
     // --- Npcf_AMPolicyControl ---
 
-    server.add_route("POST",
-                     std::string(kAmApiRoot) + "/policies",
-                     [&am_policies, &am_create_counter](const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body = sbi_core::http2::parse_json_body<
-                             sbi_gen::PolicyAssociationRequest_Npcf_AMPolicyControl>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
+    server.add_route(
+        "POST",
+        std::string(kAmApiRoot) + "/policies",
+        [&am_policies, &access_policies, &am_create_counter](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            auto body = sbi_core::http2::parse_json_body<
+                sbi_gen::PolicyAssociationRequest_Npcf_AMPolicyControl>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
 
-                         sbi_gen::PolicyAssociation_Npcf_AMPolicyControl association{};
-                         association.request = *body;
-                         association.ueAmbr = body->ueAmbr.value_or(default_session_ambr());
-                         association.suppFeat = body->suppFeat;
-                         json j = association;
-                         const auto id = am_policies.create(j);
-                         am_create_counter->Add(1);
+            sbi_gen::PolicyAssociation_Npcf_AMPolicyControl association{};
+            association.request = *body;
+            association.ueAmbr = body->ueAmbr.value_or(default_session_ambr());
+            const bool sessions = pcf::has_feature(body->suppFeat, pcf::kAmInfluence);
+            association.suppFeat = sessions ? "200" : "0";
+            association.rfsp = body->rfsp; // TS 29.507 4.2.2.2 b)
+            json j = association;
+            const auto id = am_policies.create(j);
+            if (sessions) {
+                access_policies.add(id, body->notificationUri, body->rfsp);
+                access_policies.ask_for_sessions(id, j);
+                am_policies.put(id, j);
+            }
+            am_create_counter->Add(1);
 
-                         sbi_core::http2::Response resp;
-                         resp.status = 201;
-                         resp.headers.emplace("content-type", "application/json");
-                         resp.headers.emplace("location",
-                                              std::string(kAmApiRoot) + "/policies/" + id);
-                         resp.body = j.dump();
-                         return resp;
-                     });
+            sbi_core::http2::Response resp;
+            resp.status = 201;
+            resp.headers.emplace("content-type", "application/json");
+            resp.headers.emplace("location", std::string(kAmApiRoot) + "/policies/" + id);
+            resp.body = j.dump();
+            return resp;
+        });
 
     server.add_route("GET",
                      std::string(kAmApiRoot) + "/policies/{polAssoId}",
@@ -1296,22 +1323,23 @@ int main() {
                          return sbi_core::http2::Response::json(200, association->dump());
                      });
 
-    server.add_route("DELETE",
-                     std::string(kAmApiRoot) + "/policies/{polAssoId}",
-                     [&am_policies, &am_delete_counter](const sbi_core::http2::Request& req) {
-                         const auto pol_asso_id = req.path_params.at("polAssoId");
-                         if (!am_policies.remove(pol_asso_id)) {
-                             return sbi_core::http2::problem_response(
-                                 404,
-                                 "Not Found",
-                                 "No AM policy association " + pol_asso_id,
-                                 "POLICY_ASSOCIATION_NOT_FOUND");
-                         }
-                         am_delete_counter->Add(1);
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
+    server.add_route(
+        "DELETE",
+        std::string(kAmApiRoot) + "/policies/{polAssoId}",
+        [&am_policies, &access_policies, &am_delete_counter](const sbi_core::http2::Request& req) {
+            const auto pol_asso_id = req.path_params.at("polAssoId");
+            if (!am_policies.remove(pol_asso_id)) {
+                return sbi_core::http2::problem_response(404,
+                                                         "Not Found",
+                                                         "No AM policy association " + pol_asso_id,
+                                                         "POLICY_ASSOCIATION_NOT_FOUND");
+            }
+            access_policies.remove(pol_asso_id);
+            am_delete_counter->Add(1);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
 
     server.add_route(
         "POST",
@@ -1353,6 +1381,47 @@ int main() {
             return sbi_core::http2::Response::json(200, j.dump());
         });
 
+    // N43 (ADR-0917), TS 29.514 4.2.5.22: the PCF of a session tells the PCF of its UE.
+    server.add_route(
+        "POST",
+        std::string(pcf::updp::kNotifyRoot) + "/am-policies/{polAssoId}/pdu-session",
+        [&access_policies, &notifier, &am_policies, self_base_url](
+            const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::PduSessionEventNotification>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto id = req.path_params.at("polAssoId");
+            std::optional<pcf::AccessPolicies::Change> change;
+            if (!access_policies.session_event(id, json::parse(req.body), change)) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No AM policy association " + id, "SUBSCRIPTION_NOT_FOUND");
+            }
+            if (change.has_value()) {
+                if (auto association = am_policies.get(id)) {
+                    (*association)["rfsp"] = change->rfsp;
+                    am_policies.put(id, std::move(*association));
+                }
+                sbi_core::http2::ClientRequest update;
+                update.method = "POST";
+                update.url = change->notification_uri + "/update";
+                update.headers.emplace("content-type", "application/json");
+                update.headers.emplace(sbi_core::headers::kCallback,
+                                       "Npcf_AMPolicyControl_policyUpdateNotification");
+                update.body = json{{"resourceUri",
+                                    self_base_url + std::string(kAmApiRoot) + "/policies/" + id},
+                                   {"rfsp", change->rfsp}}
+                                  .dump();
+                notifier.post(std::move(update));
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
     // --- Npcf_SMPolicyControl ---
 
     server.add_route(
@@ -1373,6 +1442,8 @@ int main() {
          &register_binding,
          &influence,
          &analytics,
+         &notifier,
+         &own_address,
          &dnn_decisions](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::SmPolicyContextData>(req, err);
@@ -1391,6 +1462,9 @@ int main() {
             control.policy = decision;
             sm_create_counter->Add(1);
             register_binding(id, *body);
+            if (auto told = pcf::session_notification(json(*body), true, own_address)) {
+                notifier.post(std::move(*told));
+            }
 
             // ADR-0072 (gap-closure: real N28 end-to-end). Real, fail-open best-effort: fetches
             // this subscriber's real SmPolicyDnnData from UDR for the request's own S-NSSAI+DNN,
@@ -1536,10 +1610,13 @@ int main() {
          &app_sessions,
          &app_bindings,
          &sm_policy_notify_client,
+         &notifier,
+         &own_address,
          self_base_url](const sbi_core::http2::Request& req) {
             // SmPolicyDeleteData has no mandatory fields (TS29512) -- accept whatever
             // body is sent without requiring it to parse as a specific typed DTO.
             const auto sm_policy_id = req.path_params.at("smPolicyId");
+            const auto ended = sm_policies.get(sm_policy_id);
             if (!sm_policies.remove(sm_policy_id)) {
                 return sbi_core::http2::problem_response(404,
                                                          "Not Found",
@@ -1548,6 +1625,12 @@ int main() {
             }
             sm_delete_counter->Add(1);
             bsf_bindings.remove(sm_policy_id);
+            if (ended.has_value()) {
+                if (auto told =
+                        pcf::session_notification(ended->at("context"), false, own_address)) {
+                    notifier.post(std::move(*told));
+                }
+            }
             // ADR-0526, TS 29.514 4.2.5.3: the PDU session is gone, so every AF
             // session bound to it is no longer valid -- the PCF requests its
             // termination at "{notifUri}/terminate" (terminationRequest callback),

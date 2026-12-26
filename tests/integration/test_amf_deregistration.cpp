@@ -1840,6 +1840,78 @@ TEST(AmfSliceAdmission, APhoneWhoseSliceIsFullIsRejected) {
     EXPECT_EQ(phone.ue.accept_plain, (std::vector<std::uint8_t>{0x7e, 0x00, 0x44, 0x45}));
 }
 
+// ADR-0917, N43, TS 23.502 4.16.14.2: the PCF of the session tells the PCF of the UE that there is
+// a session, and that one changes the RFSP index at the AMF, which tells the gNB.
+TEST(AmfAccessPolicy, TheRadioPriorityFollowsThePhonesSessions) {
+    const auto path = ::testing::TempDir() + "n43_pcf.json";
+    {
+        std::ifstream in(std::string(CONFIG_DIR) + "/pcf.json");
+        auto config = json::parse(in);
+        config["access_policies"] = {
+            {"default_rfsp", 3},
+            {"sessions",
+             json::array(
+                 {{{"dnn", kDnn}, {"snssai", {{"sst", 1}, {"sd", "000001"}}}, {"rfsp", 7}}})}};
+        std::ofstream(path) << config.dump(2);
+    }
+    ::setenv("PCF_CONFIG_FILE", path.c_str(), 1);
+    const Lab lab;
+    ::unsetenv("PCF_CONFIG_FILE");
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 1, ue));
+    EXPECT_EQ(ue.ics.rfsp, std::nullopt) << "the PCF gave none";
+
+    // The change and the session's own messages come in any order.
+    std::uint32_t ran_id = 1;
+    const auto new_rfsp = [&](int other_messages) {
+        std::optional<long> rfsp;
+        for (int others = 0; !rfsp.has_value() || others < other_messages;) {
+            const auto pdu = gnb.receive_raw();
+            if (pdu.empty()) {
+                break;
+            }
+            if (const auto got =
+                    NgapTestGnb::rfsp_of_context_modification(pdu, ue.amf_ue_id, ran_id)) {
+                rfsp = got;
+                gnb.send_raw(
+                    NgapTestGnb::build_context_modification_response(ue.amf_ue_id, ran_id));
+            } else {
+                ++others;
+            }
+        }
+        return rfsp;
+    };
+    const auto say = [&](const std::vector<std::uint8_t>& nas) {
+        gnb.send_raw(gnb.build_uplink_nas_transport(ue.amf_ue_id, ran_id, nas));
+    };
+    say(nf_test::build_registration_complete(ue.keys, 1));
+    say(nf_test::build_pdu_session_establishment_request(ue.keys, 2, 5, 1, kDnn, kSst, kSd));
+    EXPECT_EQ(new_rfsp(/*other_messages=*/1), 7);
+
+    // An idle phone's gNB has forgotten it; the next connection starts with it.
+    gnb.send_raw(NgapTestGnb::build_ue_context_release_request(ue.amf_ue_id, ran_id, 20));
+    ASSERT_FALSE(gnb.receive_raw().empty());
+    gnb.send_raw(gnb.build_ue_context_release_complete(ue.amf_ue_id, ran_id));
+    ran_id = 2;
+    gnb.send_raw(gnb.build_initial_ue_message(
+        ran_id, nf_test::build_service_request(ue.keys, 3, ue.guti_value, /*signalling*/ 0)));
+    NgapTestGnb::InitialContextSetupRequestInfo ics;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(gnb.receive_raw(), ics));
+    EXPECT_EQ(ics.rfsp, 7);
+    ue.amf_ue_id = ics.amf_ue_id;
+
+    // The last session ends.
+    say(nf_test::build_ul_nas_transport_sm(ue.keys, 4, 5, {0x2E, 5, 2, 0xD1}));
+    ASSERT_FALSE(gnb.receive_raw().empty()) << "no PDU SESSION RELEASE COMMAND";
+    say(nf_test::build_ul_nas_transport_sm(ue.keys, 5, 5, {0x2E, 5, 2, 0xD4}));
+    EXPECT_EQ(new_rfsp(0), 3);
+}
+
 TEST(AmfUdmRegistration, AWithdrawnSubscriptionDeregistersThePhone) {
     const ChangedAmf changed({{"udm_registration", {{"t3522_ms", 400}}}});
     const Lab lab;
