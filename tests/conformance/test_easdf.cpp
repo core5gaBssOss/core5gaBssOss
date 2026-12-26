@@ -1,10 +1,23 @@
 // ADR-0913: the EASDF: DNS messages (RFC 1035, RFC 6891, RFC 7871) and what is done with them
 // (TS 29.556 5.2.3).
 
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/udp.hpp>
+#include <boost/asio/read.hpp>
+#include <boost/asio/write.hpp>
+
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <optional>
 #include <string>
+#include <thread>
 
 #include "dns.hpp"
+#include "dns_server.hpp"
 #include "resolver.hpp"
 
 #include <gtest/gtest.h>
@@ -482,6 +495,126 @@ TEST(EasdfRules, RefusesRulesThatCannotBe) {
     auto silent = context({{"1", on_query("1", 1, "e", {{"r", {{"applyAction", "REPORT"}}}})}});
     silent.erase("notifyUri");
     EXPECT_FALSE(world.resolver.create(silent).has_value());
+}
+
+// A DNS server of the network and the EASDF in front of it, on real sockets.
+class Network : public ::testing::Test {
+protected:
+    boost::asio::io_context ioc;
+    boost::asio::executor_work_guard<boost::asio::io_context::executor_type> work =
+        boost::asio::make_work_guard(ioc);
+    std::vector<std::jthread> threads;
+    std::optional<DnsServer> upstream;
+    std::optional<DnsServer> server;
+    std::atomic<int> asked = 0;
+
+    void SetUp() override {
+        for (int i = 0; i < 3; ++i) {
+            threads.emplace_back([this] { ioc.run(); });
+        }
+        DnsServer::Config config;
+        config.listen = {"127.0.0.1"};
+        config.port = 0;
+        upstream.emplace(
+            ioc, config, [this](const Bytes&, const Bytes& packet, const DnsServer::Reply& reply) {
+                ++asked;
+                const auto name = parse(packet)->name;
+                if (name != "silent.example") {
+                    reply(answer(
+                        packet,
+                        std::vector<Bytes>(name == "long.example" ? 60U : 1U, Bytes{192, 0, 2, 7}),
+                        60));
+                }
+            });
+        config.servers = {{.address = {127, 0, 0, 1}, .port = closed_port()},
+                          {.address = {127, 0, 0, 1}, .port = upstream->port()}};
+        config.timeout = 400ms;
+        server.emplace(
+            ioc, config, [this](const Bytes& from, const Bytes& packet, DnsServer::Reply reply) {
+                EXPECT_EQ(from, (Bytes{127, 0, 0, 1}));
+                server->ask({}, packet, [packet, reply](const auto& out, const Bytes&) {
+                    reply(out.value_or(failure(packet, kServFail)));
+                });
+            });
+    }
+    void TearDown() override {
+        ioc.stop();
+        threads.clear();
+    }
+    unsigned short closed_port() {
+        boost::asio::ip::udp::socket free(ioc, {boost::asio::ip::make_address("127.0.0.1"), 0});
+        return free.local_endpoint().port();
+    }
+    Bytes over_udp(const Bytes& packet) {
+        boost::asio::ip::udp::socket socket(ioc, {boost::asio::ip::make_address("127.0.0.1"), 0});
+        const timeval limit{.tv_sec = 5, .tv_usec = 0};
+        ::setsockopt(socket.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+        const boost::asio::ip::udp::endpoint to(boost::asio::ip::make_address("127.0.0.1"),
+                                                server->port());
+        socket.send_to(boost::asio::buffer(packet), to);
+        Bytes out(4096);
+        const auto got = ::recv(socket.native_handle(), out.data(), out.size(), 0);
+        out.resize(got > 0 ? static_cast<std::size_t>(got) : 0);
+        return out;
+    }
+};
+
+TEST_F(Network, AnswersOverUdpFromTheServerThatWorks) {
+    const auto got = parse(over_udp(query("a.example")));
+    ASSERT_TRUE(got.has_value());
+    EXPECT_EQ(got->id, 0x1234) << "the number of the phone, not ours";
+    EXPECT_EQ(got->addresses, (std::vector<Bytes>{{192, 0, 2, 7}}));
+    EXPECT_EQ(over_udp(query("silent.example"))[3] & 0x0F, kServFail);
+}
+
+TEST_F(Network, ASilentServerIsAskedLastNextTime) {
+    // Reads nothing and refuses nothing.
+    const boost::asio::ip::udp::socket mute(ioc, {boost::asio::ip::make_address("127.0.0.1"), 0});
+    DnsServer::Config config;
+    config.servers = {{.address = {127, 0, 0, 1}, .port = mute.local_endpoint().port()},
+                      {.address = {127, 0, 0, 1}, .port = upstream->port()}};
+    config.timeout = 400ms;
+    DnsServer asking(ioc, config, [](const Bytes&, const Bytes&, const DnsServer::Reply&) {});
+    const auto took = [&] {
+        const auto begin = std::chrono::steady_clock::now();
+        std::promise<bool> done;
+        asking.ask({}, query("a.example"), [&](const auto& out, const Bytes&) {
+            done.set_value(out.has_value());
+        });
+        EXPECT_TRUE(done.get_future().get());
+        return std::chrono::steady_clock::now() - begin;
+    };
+    EXPECT_GE(took(), 400ms);
+    EXPECT_LT(took(), 300ms);
+}
+
+TEST_F(Network, ALongAnswerComesOverTcp) {
+    const auto cut = over_udp(query("long.example"));
+    ASSERT_GE(cut.size(), 12U);
+    EXPECT_NE(cut[2] & 0x02, 0);
+    boost::asio::ip::tcp::socket socket(ioc);
+    socket.connect({boost::asio::ip::make_address("127.0.0.1"), server->port()});
+    for (int i = 0; i < 2; ++i) { // the connection stays
+        const auto packet = query("long.example");
+        Bytes out{0, static_cast<std::uint8_t>(packet.size())};
+        out.insert(out.end(), packet.begin(), packet.end());
+        boost::asio::write(socket, boost::asio::buffer(out));
+        Bytes length(2);
+        boost::asio::read(socket, boost::asio::buffer(length));
+        Bytes in(static_cast<std::size_t>(length[0]) << 8 | length[1]);
+        boost::asio::read(socket, boost::asio::buffer(in));
+        EXPECT_EQ(parse(in)->addresses.size(), 60U);
+    }
+}
+
+TEST_F(Network, OnePhoneDoesNotHoldTheOthers) {
+    const auto begin = std::chrono::steady_clock::now();
+    std::jthread slow([this] { (void)over_udp(query("silent.example")); });
+    for (int i = 0; i < 20; ++i) {
+        EXPECT_TRUE(parse(over_udp(query("a.example"))).has_value());
+    }
+    EXPECT_LT(std::chrono::steady_clock::now() - begin, 3s);
+    EXPECT_TRUE(over_udp(query("a.example")).size() > 12);
 }
 
 } // namespace
