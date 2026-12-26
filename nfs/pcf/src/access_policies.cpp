@@ -96,6 +96,14 @@ void AccessPolicies::add(const std::string& association_id,
                                      .rfsp = rfsp};
 }
 
+void AccessPolicies::set_notification_uri(const std::string& association_id,
+                                          std::string notification_uri) {
+    const std::lock_guard lock(mutex_);
+    if (const auto found = associations_.find(association_id); found != associations_.end()) {
+        found->second.notification_uri = std::move(notification_uri);
+    }
+}
+
 void AccessPolicies::remove(const std::string& association_id) {
     const std::lock_guard lock(mutex_);
     associations_.erase(association_id);

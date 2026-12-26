@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 68 |
+| ✅ Both sides built | 69 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 16 |
+| 🕒 Already in Pipeline | 15 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -37,7 +37,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N21 | SMSF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | no Nudm_SDM_Subscribe: the UDM sends no notification when subscription data changes |  |
 | N22 | AMF ↔ NSSF | Nnssf_NSSelection | TS 29.531 | ✅ Both sides built | the AMF asks for the NRF of a session's slice when smf_selection is nrf; not yet at registration |  |
 | N23 | PCF ↔ NWDAF | Nnwdaf_EventsSubscription · Nnwdaf_AnalyticsInfo | TS 29.520 | ✅ Both sides built | the PCF subscribes to ABNORMAL_BEHAVIOUR for any UE and may lower the session AMBR (ADR-0885); it uses no other analytics |  |
-| N24 | V-PCF ↔ H-PCF | Npcf_UEPolicyControl | TS 29.525 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
+| N24 | V-PCF ↔ H-PCF | Npcf_UEPolicyControl | TS 29.525 | ✅ Both sides built | the UE policies of a visitor come from its home network, over N32 |  |
 | N26 | AMF ↔ MME | GTPv2-C · EPS interworking | TS 29.274 | 🕒 Already in Pipeline | EPC interworking, ADR-0550 | 8 (the remaining reference points) |
 | N27 | V-NRF ↔ H-NRF | Nnrf_NFDiscovery | TS 29.510 | ✅ Both sides built | discovery, tokens and subscriptions between the NRFs of two networks, over N32 |  |
 | N28 | PCF ↔ CHF | Nchf_SpendingLimitControl | TS 29.594 | ✅ Both sides built | the status follows the subscriber's spending (ADR-0833) |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-68 of the 68 built points are ready.
+69 of the 69 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -127,6 +127,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N22 | AMF: `nssf_base_url`, `smf_selection`; NSSF: `network_slices` | ✅ Ready |  |
 | N23 | PCF: `nwdaf_base_url`, `analytics_actions`, `analytics_resync_seconds`; NWDAF: `usage_model` | ✅ Ready |  |
+| N24 | PCF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks`, `inter_plmn_fqdn` | ✅ Ready |  |
 | N27 | NRF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks` | ✅ Ready |  |
 | N28 | CHF: `policy_counters`; PCF: `chf_base_url`, `policy_counter_actions` | ✅ Ready |  |
 | N29 | UDM: `smf_base_urls`; SMF: `port`, `advertised_ipv4` | ✅ Ready |  |

@@ -165,6 +165,7 @@
 #include "media_policy.hpp"
 #include "stores.hpp"
 #include "ue_policy_delivery.hpp"
+#include "ue_policy_roaming.hpp"
 #include "v2x.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
@@ -409,7 +410,8 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& pcf_instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4,
-                       std::uint16_t port) {
+                       std::uint16_t port,
+                       const std::string& inter_plmn_fqdn) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/pcf/cert.pem",
         .key_path = CERTS_DIR "/pcf/key.pem",
@@ -457,6 +459,10 @@ void run_nrf_lifecycle(const std::stop_token& stop,
           std::array{"npcf-bdtpolicycontrol", "v1", "1.4.0"}}) {
         profile["nfServices"].push_back(
             sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
+
+    if (!inter_plmn_fqdn.empty()) {
+        profile["interPlmnFqdn"] = inter_plmn_fqdn;
     }
 
     while (!stop.stop_requested()) {
@@ -932,6 +938,53 @@ int main() {
     // ADR-0555 (P3, P4): V2XP / A2XP UE policy delivery over N1 -- the UDR service parameters,
     // the UDR change subscription and the AMF N1MessageNotify (UPDP) subscription per association.
     pcf::updp::DeliveryStore updp_store;
+    // N24 (ADR-0918): the PCFs of the partner networks.
+    sbi_core::roaming::Settings networks;
+    try {
+        networks = sbi_core::roaming::parse_settings(config, "pcf_api_root");
+    } catch (const std::exception& e) {
+        nf_config::fatal("pcf: " + std::string(e.what()));
+    }
+    const auto inter_plmn_fqdn = config.value("inter_plmn_fqdn", std::string{});
+    const auto api_root_outside = inter_plmn_fqdn.empty()
+                                      ? self_base_url
+                                      : "https://" + inter_plmn_fqdn + ":" + std::to_string(port);
+    sbi_core::http2::Client partner_http(sbi_core::http2::TlsConfig{
+        .cert_path = CERTS_DIR "/pcf/cert.pem",
+        .key_path = CERTS_DIR "/pcf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    });
+    sbi_core::roaming::PartnerClient partner_pcfs(
+        networks,
+        {.token_endpoint = nrf_base_url + "/oauth2/token",
+         .nf_instance_id = pcf_instance_id,
+         .nf_type = kNfType,
+         .target_nf_type = kNfType,
+         .scope = "npcf-ue-policy-control"},
+        [&partner_http](const auto& request) { return partner_http.send(request); });
+    // A UE policy notification to an AMF or, through the SEPP, to the PCF of another network.
+    const auto notify_ue_policy = [&sm_policy_notify_client, &networks](const std::string& url,
+                                                                        const json& body,
+                                                                        bool other_network) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = url;
+        req.headers.emplace(sbi_core::headers::kCallback, "Npcf_UEPolicyControl_UpdateNotify");
+        req.headers.emplace("content-type", "application/json");
+        req.body = body.dump();
+        if (other_network) {
+            networks.through_sepp(req);
+        }
+        const auto resp = sm_policy_notify_client.send(req);
+        const bool taken = resp.has_value() && (resp->status == 200 || resp->status == 204);
+        if (!taken) {
+            spdlog::warn("pcf: a UE policy notification to {} failed: {}",
+                         url,
+                         resp.has_value() ? "status " + std::to_string(resp->status)
+                                          : resp.error());
+        }
+        return taken;
+    };
     pcf::updp::DeliveryDeps updp_deps{
         .udr_client = udr_client,
         .udr_oauth = udr_oauth,
@@ -941,16 +994,35 @@ int main() {
         .amf_base_url = amf_base_url,
         .self_base_url = self_base_url,
         .nf_instance_id = pcf_instance_id,
+        .tell_visited =
+            [&notify_ue_policy](const std::string& url, const json& body) {
+                return notify_ue_policy(url, body, true);
+            },
     };
+    std::optional<pcf::updp::VisitorPolicies> visitors; // outlives the worker, which uses it
     sbi_core::BoundedWorker v2x_worker(1024);
+    visitors.emplace(
+        networks,
+        [&partner_pcfs](const auto& home, auto request) {
+            return partner_pcfs.send(home, std::move(request));
+        },
+        updp_deps,
+        updp_store,
+        v2x_worker,
+        [&notify_ue_policy](const std::string& url, const json& body) {
+            notify_ue_policy(url, body, false);
+        },
+        api_root_outside);
     // ADR-0563 (P7): TS 23.502 §4.2.4.3 -- after a UE Policy delivery failure the PCF adds the
     // "Connectivity state changes" trigger (CON_STATE_CH) to the UE policy association with the
     // PCF-initiated modification of §4.16.12.2: Npcf_UEPolicyControl_UpdateNotify, POST
     // "{notificationUri}/update" with a PolicyUpdate (TS 29.525 §4.2.4.2). Runs on the V2X worker.
     // Nothing is sent when the trigger is already provisioned. Disclosed simplification: the
     // read-modify-write of the stored association is not atomic against a concurrent Update.
-    const auto notify_delivery_failure = [&ue_policies, &sm_policy_notify_client](
-                                             const std::string& pol_asso_id) {
+    const auto notify_delivery_failure = [&ue_policies,
+                                          &sm_policy_notify_client,
+                                          &networks,
+                                          &updp_store](const std::string& pol_asso_id) {
         using Trigger = sbi_gen::RequestTrigger_Npcf_UEPolicyControl;
         auto stored = ue_policies.get(pol_asso_id);
         if (!stored.has_value()) {
@@ -978,6 +1050,9 @@ int main() {
         req.headers.emplace(sbi_core::headers::kCallback, "Npcf_UEPolicyControl_UpdateNotify");
         req.headers.emplace("content-type", "application/json");
         req.body = json(update).dump();
+        if (const auto a = updp_store.get(pol_asso_id); a.has_value() && !a->visited_uri.empty()) {
+            networks.through_sepp(req);
+        }
         auto resp = sm_policy_notify_client.send(req);
         if (resp.has_value() && (resp->status == 307 || resp->status == 308)) {
             // §4.2.4.2 (307/308 per the TS 29.525 YAML callback responses): resend the failed
@@ -1032,7 +1107,10 @@ int main() {
             bool v2x_ok = false;
             bool a2x_ok = false;
             if (v2x) {
-                const auto r = pcf::v2x::provision_v2x(v2x_deps, supi, supp_feat);
+                const auto here = updp_store.get(pol_asso_id);
+                const auto r = here.has_value() && !here->visited_uri.empty()
+                                   ? pcf::v2x::check_v2x(v2x_deps, supi)
+                                   : pcf::v2x::provision_v2x(v2x_deps, supi, supp_feat);
                 v2x_ok = r == ProvisionResult::kSent || r == ProvisionResult::kNothingToSend;
             }
             if (a2x) {
@@ -1344,7 +1422,7 @@ int main() {
     server.add_route(
         "POST",
         std::string(kAmApiRoot) + "/policies/{polAssoId}/update",
-        [&am_policies, &am_update_counter](const sbi_core::http2::Request& req) {
+        [&am_policies, &access_policies, &am_update_counter](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<
                 sbi_gen::PolicyAssociationUpdateRequest_Npcf_AMPolicyControl>(req, err);
@@ -1366,14 +1444,18 @@ int main() {
             if (body->servAreaRes.has_value()) {
                 association.servAreaRes = body->servAreaRes;
             }
-            if (body->triggers.has_value()) {
-                association.triggers = body->triggers;
+            if (body->notificationUri.has_value()) { // the UE has another AMF
+                if (association.request.has_value()) {
+                    association.request->notificationUri = *body->notificationUri;
+                }
+                access_policies.set_notification_uri(pol_asso_id, *body->notificationUri);
             }
             am_policies.put(pol_asso_id, json(association));
 
             sbi_gen::PolicyUpdate_Npcf_AMPolicyControl update{};
             update.resourceUri = std::string(kAmApiRoot) + "/policies/" + pol_asso_id;
-            update.triggers = body->triggers;
+            // The ones that the PCF wants reported, not the ones that this request reports.
+            update.triggers = association.triggers;
             update.servAreaRes = association.servAreaRes;
             update.ueAmbr = association.ueAmbr;
             am_update_counter->Add(1);
@@ -2127,13 +2209,92 @@ int main() {
                          return resp;
                      });
 
+    // A UE policy delivery service message of the UE, from the AMF or from the PCF of the network
+    // that it visits (N24). What is wrong with it, if anything.
+    const auto on_ue_message =
+        [&updp_store, &updp_deps, &v2x_worker, &notify_delivery_failure](
+            const std::string& pol_asso_id,
+            const pcf::updp::Bytes& nas_bytes) -> std::optional<std::string> {
+        if (nas_bytes.size() >= 2 && nas_bytes[1] == pcf::updp::kUePolicyProvisioningRequest) {
+            const auto a = updp_store.get(pol_asso_id);
+            if (!a.has_value()) {
+                spdlog::warn("pcf: UE policy request for unknown association {}", pol_asso_id);
+            } else {
+                auto preq = pcf::updp::parse_provisioning_request(nas_bytes);
+                const bool queued = v2x_worker.try_post([&updp_deps,
+                                                         &updp_store,
+                                                         &notify_delivery_failure,
+                                                         pol_asso_id,
+                                                         association = *a,
+                                                         pti = nas_bytes[0],
+                                                         preq = std::move(preq)] {
+                    if (!preq.has_value()) {
+                        // TS 24.587 §5.3.2.4: #96 invalid mandatory information.
+                        spdlog::warn(
+                            "pcf: UE policy request of {}: {}", association.supi, preq.error());
+                        pcf::updp::send_provisioning_reject(
+                            updp_deps,
+                            association,
+                            pti,
+                            pcf::updp::kUpdsInvalidMandatoryInformation);
+                        return;
+                    }
+                    if (pcf::updp::answer_provisioning_request(
+                            updp_deps, updp_store, pol_asso_id, *preq) ==
+                        pcf::updp::DeliveryResult::kNotDelivered) {
+                        notify_delivery_failure(pol_asso_id);
+                    }
+                });
+                if (!queued) {
+                    // The UE retransmits on T5040 expiry (TS 24.587 §5.3.2.6).
+                    spdlog::warn("pcf: V2X queue full; UE policy request of {} dropped",
+                                 pol_asso_id);
+                }
+            }
+            return std::nullopt;
+        }
+        const auto msg = pcf::updp::parse_ue_policy_message(nas_bytes);
+        if (!msg.has_value()) {
+            return msg.error();
+        }
+        if (!updp_store.answer(pol_asso_id, *msg)) {
+            spdlog::warn("pcf: UE policy answer type {} PTI {} for {} matches no pending command",
+                         msg->type,
+                         msg->pti,
+                         pol_asso_id);
+        } else if (msg->type == pcf::updp::kManageUePolicyComplete) {
+            spdlog::info("pcf: UE accepted the V2XP/A2XP policy of {}", pol_asso_id);
+        } else {
+            spdlog::warn("pcf: UE rejected the V2XP/A2XP policy of {} (message type {})",
+                         pol_asso_id,
+                         msg->type);
+        }
+        return std::nullopt;
+    };
+    const auto on_delivery_failure = [&updp_store, &v2x_worker, &notify_delivery_failure](
+                                         const std::string& pol_asso_id) {
+        updp_store.release_pti(pol_asso_id);
+        updp_store.set_delivery_failure(pol_asso_id, true);
+        if (!v2x_worker.try_post([&notify_delivery_failure, pol_asso_id] {
+                notify_delivery_failure(pol_asso_id);
+            })) {
+            spdlog::warn("pcf: V2X queue full; CON_STATE_CH for {} not provisioned", pol_asso_id);
+        }
+    };
+
     // --- Npcf_UEPolicyControl (ADR-0204, gap-closure task #163) ---
 
     server.add_route(
         "POST",
         std::string(kUePolicyApiRoot) + "/policies",
-        [&ue_policies, &ue_policy_create_counter, &schedule_v2x, &updp_store, &ue_policy_plmn](
-            const sbi_core::http2::Request& req) {
+        [&ue_policies,
+         &ue_policy_create_counter,
+         &schedule_v2x,
+         &updp_store,
+         &networks,
+         &visitors,
+         &ue_policy_plmn,
+         api_root_outside](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<
                 sbi_gen::PolicyAssociationRequest_Npcf_UEPolicyControl>(req, err);
@@ -2149,6 +2310,30 @@ int main() {
             json j = association;
             const auto id = ue_policies.create(j);
             ue_policy_create_counter->Add(1);
+            const auto created = [&id](const json& body) {
+                auto resp = sbi_core::http2::Response::json(201, body.dump());
+                resp.headers.emplace("location", std::string(kUePolicyApiRoot) + "/policies/" + id);
+                return resp;
+            };
+            const auto network = networks.sent_by_network(req);
+            if (const auto* home = pcf::updp::home_of(networks, body->supi);
+                home != nullptr && network.empty()) {
+                // A visitor: its policies are those of its home network (TS 29.525 4.2.2.1).
+                updp_store.put(id,
+                               pcf::updp::Association{
+                                   .supi = body->supi,
+                                   .plmn = {home->plmn_id.at("mcc"), home->plmn_id.at("mnc")},
+                                   .visitor = true});
+                if (const auto at_home = visitors->create(id, json::parse(req.body), *home)) {
+                    for (const char* key : {"triggers", "pras"}) {
+                        if (at_home->contains(key)) {
+                            j[key] = at_home->at(key);
+                        }
+                    }
+                    ue_policies.put(id, j);
+                }
+                return created(j);
+            }
             // ADR-0551 P1: a UE that reports PC5 / A2X capability on a V2X / A2X association gets
             // its eligibility checked at the UDM, then (P5) the N2 PC5 policy.
             // ADR-0555: the PLMN the V2XP / A2XP section is for -- the serving PLMN, else config.
@@ -2157,7 +2342,18 @@ int main() {
                 plmn = pcf::updp::Plmn{body->servingPlmn->mcc, body->servingPlmn->mnc};
             }
             if (plmn.has_value()) {
-                updp_store.put(id, pcf::updp::Association{.supi = body->supi, .plmn = *plmn});
+                pcf::updp::Association own{.supi = body->supi, .plmn = *plmn};
+                if (!network.empty()) {
+                    // From the PCF of another network, for our subscriber there. A PCF has
+                    // policies of its own network only (TS 29.525 4.2.2.2.1.0).
+                    const auto& here = networks.home_plmns.front();
+                    own.plmn = {here.at("mcc"), here.at("mnc")};
+                    own.visited_uri = body->notificationUri;
+                    own.visited_network = network;
+                    own.resource_uri =
+                        api_root_outside + std::string(kUePolicyApiRoot) + "/policies/" + id;
+                }
+                updp_store.put(id, std::move(own));
             }
             schedule_v2x(id,
                          body->supi,
@@ -2166,13 +2362,7 @@ int main() {
                              body->pc5Capab.has_value(),
                          pcf::v2x::has_feature(association.suppFeat, pcf::v2x::kFeatureA2x) &&
                              body->a2xCapab.has_value() && !body->a2xCapab->empty());
-
-            sbi_core::http2::Response resp;
-            resp.status = 201;
-            resp.headers.emplace("content-type", "application/json");
-            resp.headers.emplace("location", std::string(kUePolicyApiRoot) + "/policies/" + id);
-            resp.body = j.dump();
-            return resp;
+            return created(j);
         });
 
     server.add_route("GET",
@@ -2193,7 +2383,7 @@ int main() {
     server.add_route(
         "DELETE",
         std::string(kUePolicyApiRoot) + "/policies/{polAssoId}",
-        [&ue_policies, &ue_policy_delete_counter, &updp_store, &updp_deps, &v2x_worker](
+        [&ue_policies, &ue_policy_delete_counter, &updp_store, &updp_deps, &visitors, &v2x_worker](
             const sbi_core::http2::Request& req) {
             const auto pol_asso_id = req.path_params.at("polAssoId");
             if (!ue_policies.remove(pol_asso_id)) {
@@ -2202,6 +2392,7 @@ int main() {
                                                          "No UE policy association " + pol_asso_id,
                                                          "POLICY_ASSOCIATION_NOT_FOUND");
             }
+            visitors->remove(pol_asso_id);
             // ADR-0555: drop the UDR and AMF subscriptions of the association, off-thread.
             if (auto a = updp_store.take(pol_asso_id);
                 a.has_value() && (!a->udr_subscription.empty() || !a->amf_subscription.empty())) {
@@ -2225,6 +2416,10 @@ int main() {
          &schedule_v2x,
          &updp_store,
          &v2x_worker,
+         &visitors,
+         &networks,
+         &on_ue_message,
+         &on_delivery_failure,
          &deliver_updp](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<
@@ -2240,10 +2435,39 @@ int main() {
                                                          "No UE policy association " + pol_asso_id,
                                                          "POLICY_ASSOCIATION_NOT_FOUND");
             }
-            auto association = stored->get<sbi_gen::PolicyAssociation_Npcf_UEPolicyControl>();
-            if (body->triggers.has_value()) {
-                association.triggers = body->triggers;
+            const auto uri = std::string(kUePolicyApiRoot) + "/policies/" + pol_asso_id;
+            if (visitors->knows(pol_asso_id)) { // N24
+                json answer{{"resourceUri", uri}};
+                const auto at_home = visitors->update(pol_asso_id, json::parse(req.body));
+                for (const char* key : {"triggers", "pras"}) {
+                    if (at_home.has_value() && at_home->contains(key)) {
+                        answer[key] = at_home->at(key);
+                    }
+                }
+                ue_policy_update_counter->Add(1);
+                return sbi_core::http2::Response::json(200, answer.dump());
             }
+            if (!networks.sent_by_network(req).empty()) {
+                // The PCF of the visited network passes on what the UE said, or that it could not
+                // be reached (TS 29.525 4.2.3.1, items 4, 12 and 16).
+                for (const auto& message : {body->uePolDelResult, body->uePolReq}) {
+                    if (!message.has_value()) {
+                        continue;
+                    }
+                    const auto nas = pcf::updp::base64_decode(json(*message).get<std::string>());
+                    if (const auto wrong = nas.has_value()
+                                               ? on_ue_message(pol_asso_id, *nas)
+                                               : std::optional<std::string>("not base64");
+                        wrong.has_value()) {
+                        return sbi_core::http2::problem_response(
+                            400, "Bad Request", *wrong, "INVALID_MSG_FORMAT");
+                    }
+                }
+                if (body->uePolTransFailNotif.has_value()) {
+                    on_delivery_failure(pol_asso_id);
+                }
+            }
+            auto association = stored->get<sbi_gen::PolicyAssociation_Npcf_UEPolicyControl>();
             // ADR-0551 P2: a changed pc5Capab / a2xCapab (TS 29.525 4.2.3.1), or PLMN_CH when
             // "PlmnChange" was negotiated (4.2.3.2 NOTE 1), makes the PCF re-determine the policy.
             bool v2x_again = false;
@@ -2313,11 +2537,48 @@ int main() {
             // Nudm_NIDDAU/Nudm_SSAU (ADR-0202).
             sbi_gen::PolicyUpdate_Npcf_UEPolicyControl update{};
             update.resourceUri = std::string(kUePolicyApiRoot) + "/policies/" + pol_asso_id;
-            update.triggers = body->triggers;
+            // The ones that the PCF wants reported, not the ones that this request reports
+            // (5.6.2.4, 5.6.2.5).
+            update.triggers = association.triggers;
             ue_policy_update_counter->Add(1);
             json j = update;
             return sbi_core::http2::Response::json(200, j.dump());
         });
+
+    // N24 (ADR-0918): a visitor's home PCF gives a UE policy or other triggers, or ends the
+    // association (TS 29.525 4.2.4). Without a token, as every callback.
+    for (const bool ends : {false, true}) {
+        server.add_route(
+            "POST",
+            std::string(pcf::updp::kNotifyRoot) + "/home/{polAssoId}" +
+                (ends ? "/terminate" : "/update"),
+            [&visitors, &networks, &ue_policies, ends](const sbi_core::http2::Request& req) {
+                sbi_core::http2::Response err;
+                if (ends ? !sbi_core::http2::parse_json_body<
+                                sbi_gen::TerminationNotification_Npcf_UEPolicyControl>(req, err)
+                                .has_value()
+                         : !sbi_core::http2::parse_json_body<
+                                sbi_gen::PolicyUpdate_Npcf_UEPolicyControl>(req, err)
+                                .has_value()) {
+                    return err;
+                }
+                const auto& id = req.path_params.at("polAssoId");
+                if (!visitors->from_home(
+                        id, networks.sent_by_network(req), json::parse(req.body), ends)) {
+                    return sbi_core::http2::problem_response(404,
+                                                             "Not Found",
+                                                             "No UE policy association " + id,
+                                                             "POLICY_ASSOCIATION_NOT_FOUND");
+                }
+                if (ends) {
+                    ue_policies.remove(id);
+                }
+                sbi_core::http2::Response resp;
+                resp.status = 204;
+                return resp;
+            },
+            sbi_core::http2::RouteAuth::None);
+    }
 
     // ADR-0555 (P3): UDR application data change notification (TS 29.519
     // ApplicationDataChangeNotif array). A change of a UE's service parameters re-delivers the
@@ -2372,7 +2633,7 @@ int main() {
     server.add_route(
         "POST",
         std::string(pcf::updp::kNotifyRoot) + "/n1n2-failure/{polAssoId}",
-        [&updp_store, &v2x_worker, &notify_delivery_failure](const sbi_core::http2::Request& req) {
+        [&updp_store, &visitors, &on_delivery_failure](const sbi_core::http2::Request& req) {
             const auto pol_asso_id = req.path_params.at("polAssoId");
             sbi_core::http2::Response err;
             auto body =
@@ -2384,13 +2645,10 @@ int main() {
                 spdlog::info("pcf: N1N2 transfer failure for {} (cause {})",
                              pol_asso_id,
                              json(body->cause).dump());
-                updp_store.release_pti(pol_asso_id);
-                updp_store.set_delivery_failure(pol_asso_id, true);
-                if (!v2x_worker.try_post([&notify_delivery_failure, pol_asso_id] {
-                        notify_delivery_failure(pol_asso_id);
-                    })) {
-                    spdlog::warn("pcf: V2X queue full; CON_STATE_CH for {} not provisioned",
-                                 pol_asso_id);
+                if (visitors->knows(pol_asso_id)) {
+                    visitors->not_delivered(pol_asso_id, json(body->cause).get<std::string>());
+                } else {
+                    on_delivery_failure(pol_asso_id);
                 }
             } else {
                 // TS 29.518 YAML lists 404 on the n1n2FailureTxfNotifURI callback. TS 29.518
@@ -2412,8 +2670,7 @@ int main() {
     server.add_route(
         "POST",
         std::string(pcf::updp::kNotifyRoot) + "/n1-msg/{polAssoId}",
-        [&updp_store, &updp_deps, &v2x_worker, &notify_delivery_failure](
-            const sbi_core::http2::Request& req) {
+        [&visitors, &on_ue_message](const sbi_core::http2::Request& req) {
             const auto pol_asso_id = req.path_params.at("polAssoId");
             const auto ct = req.headers.find("content-type");
             if (ct == req.headers.end() || !sbi_core::multipart::is_multipart_related(ct->second)) {
@@ -2436,59 +2693,12 @@ int main() {
                     400, "Malformed notification", "no 5GS NAS part", "INVALID_MSG_FORMAT");
             }
             const pcf::updp::Bytes nas_bytes(nas->body.begin(), nas->body.end());
-            if (nas_bytes.size() >= 2 && nas_bytes[1] == pcf::updp::kUePolicyProvisioningRequest) {
-                const auto a = updp_store.get(pol_asso_id);
-                if (!a.has_value()) {
-                    spdlog::warn("pcf: UE policy request for unknown association {}", pol_asso_id);
-                } else {
-                    auto preq = pcf::updp::parse_provisioning_request(nas_bytes);
-                    const bool queued = v2x_worker.try_post([&updp_deps,
-                                                             &updp_store,
-                                                             &notify_delivery_failure,
-                                                             pol_asso_id,
-                                                             supi = a->supi,
-                                                             pti = nas_bytes[0],
-                                                             preq = std::move(preq)] {
-                        if (!preq.has_value()) {
-                            // TS 24.587 §5.3.2.4: #96 invalid mandatory information.
-                            spdlog::warn("pcf: UE policy request of {}: {}", supi, preq.error());
-                            pcf::updp::send_provisioning_reject(
-                                updp_deps, supi, pti, pcf::updp::kUpdsInvalidMandatoryInformation);
-                            return;
-                        }
-                        if (pcf::updp::answer_provisioning_request(
-                                updp_deps, updp_store, pol_asso_id, *preq) ==
-                            pcf::updp::DeliveryResult::kNotDelivered) {
-                            notify_delivery_failure(pol_asso_id);
-                        }
-                    });
-                    if (!queued) {
-                        // The UE retransmits on T5040 expiry (TS 24.587 §5.3.2.6).
-                        spdlog::warn("pcf: V2X queue full; UE policy request of {} dropped",
-                                     pol_asso_id);
-                    }
-                }
-                sbi_core::http2::Response resp;
-                resp.status = 204;
-                return resp;
-            }
-            const auto msg = pcf::updp::parse_ue_policy_message(nas_bytes);
-            if (!msg.has_value()) {
+            if (visitors->knows(pol_asso_id)) {
+                visitors->from_ue(pol_asso_id, nas_bytes);
+            } else if (const auto wrong = on_ue_message(pol_asso_id, nas_bytes);
+                       wrong.has_value()) {
                 return sbi_core::http2::problem_response(
-                    400, "Malformed notification", msg.error(), "INVALID_MSG_FORMAT");
-            }
-            if (!updp_store.answer(pol_asso_id, *msg)) {
-                spdlog::warn(
-                    "pcf: UE policy answer type {} PTI {} for {} matches no pending command",
-                    msg->type,
-                    msg->pti,
-                    pol_asso_id);
-            } else if (msg->type == pcf::updp::kManageUePolicyComplete) {
-                spdlog::info("pcf: UE accepted the V2XP/A2XP policy of {}", pol_asso_id);
-            } else {
-                spdlog::warn("pcf: UE rejected the V2XP/A2XP policy of {} (message type {})",
-                             pol_asso_id,
-                             msg->type);
+                    400, "Malformed notification", *wrong, "INVALID_MSG_FORMAT");
             }
             sbi_core::http2::Response resp;
             resp.status = 204;
@@ -3120,7 +3330,33 @@ int main() {
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     std::jthread nrf_lifecycle(
-        run_nrf_lifecycle, pcf_instance_id, nrf_base_url, profile_ipv4, port);
+        run_nrf_lifecycle, pcf_instance_id, nrf_base_url, profile_ipv4, port, inter_plmn_fqdn);
+
+    // N24 (ADR-0918): another network may use the UE policies of its own associations, no more.
+    server.set_interceptor([&networks, &updp_store](
+                               const auto& req, const std::string& route, const auto& next) {
+        const auto network = networks.sent_by_network(req);
+        const auto policies = std::string(kUePolicyApiRoot) + "/policies";
+        if (network.empty() || route.starts_with(std::string(pcf::updp::kNotifyRoot) + "/home/")) {
+            return next(req);
+        }
+        const auto plmn_id = sbi_core::roaming::plmn_of_network_id(network);
+        if (!plmn_id.has_value() || networks.partner(*plmn_id) == nullptr ||
+            !route.starts_with(policies)) {
+            return sbi_core::http2::problem_response(
+                403, "Forbidden", "not for network " + network, std::nullopt);
+        }
+        if (const auto id = req.path_params.find("polAssoId"); id != req.path_params.end()) {
+            const auto association = updp_store.get(id->second);
+            if (!association.has_value() || association->visited_network != network) {
+                return sbi_core::http2::problem_response(404,
+                                                         "Not Found",
+                                                         "No UE policy association " + id->second,
+                                                         "POLICY_ASSOCIATION_NOT_FOUND");
+            }
+        }
+        return next(req);
+    });
 
     server.start();
     spdlog::info("pcf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

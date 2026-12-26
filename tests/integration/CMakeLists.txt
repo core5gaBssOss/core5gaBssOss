@@ -897,10 +897,11 @@ gtest_discover_tests(sepp_e2e_integration_tests PROPERTIES TIMEOUT 120)
 find_package(jwt-cpp CONFIG REQUIRED)
 add_executable(nrf_other_networks_integration_tests test_nrf_other_networks.cpp)
 target_link_libraries(nrf_other_networks_integration_tests PRIVATE sbi_core jwt-cpp::jwt-cpp GTest::gtest GTest::gtest_main)
-add_dependencies(nrf_other_networks_integration_tests nrf nssf sepp)
+add_dependencies(nrf_other_networks_integration_tests nrf nssf pcf sepp)
 target_compile_definitions(nrf_other_networks_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     NSSF_PATH="$<TARGET_FILE:nssf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
     SEPP_PATH="$<TARGET_FILE:sepp>"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")

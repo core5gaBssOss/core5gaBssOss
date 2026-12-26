@@ -56,6 +56,7 @@ public:
     void add(const std::string& association_id,
              std::string notification_uri,
              std::optional<int> subscribed_rfsp = {});
+    void set_notification_uri(const std::string& association_id, std::string notification_uri);
     void remove(const std::string& association_id);
 
 private:

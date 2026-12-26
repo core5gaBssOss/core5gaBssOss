@@ -5805,3 +5805,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0915 | TS 29.510 5.2.2.5.3, 5.3.2.2.3; TS 33.501 13.4.1.2.2; TS 29.500 5.2.3.2.15 | `nfs/nrf/src/other_networks.cpp`; `nfs/sepp/src/main.cpp` | `NrfOtherNetworks.*`, `NrfOtherNetworksRules.*` |
 | ADR-0916 | TS 23.502 4.3.2.2.3.3; TS 29.531 5.2.2.2.3 | `nfs/nssf/src/home_nssf.cpp`; `libs/sbi-core/src/roaming.cpp` | `NrfOtherNetworks.TheVisitedNssfGetsTheSliceOfAHomeRoutedSessionFromTheHomeNssf` |
 | ADR-0917 | TS 23.502 4.16.14.2, TS 29.507 4.2.4.2, TS 29.514 4.2.5.22, TS 38.413 UE CONTEXT MODIFICATION | N43: PCF of the session, PCF of the UE, AMF and gNB | `AmfAccessPolicy.*`, `PcfAccessPolicies.*`, `PcfOfTheSession.*`, `PcfNotifier.*`, `AmfAmPolicy.*` |
+| ADR-0918 | TS 23.502 4.16.11 to 4.16.13, TS 29.525 4.2.2 to 4.2.5 | N24: visited PCF and home PCF, over N32 | `NrfOtherNetworks.AVisitorGetsTheUePoliciesOfItsHomeNetwork` |

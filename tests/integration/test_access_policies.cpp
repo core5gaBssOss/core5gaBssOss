@@ -69,6 +69,12 @@ TEST_F(PcfAccessPolicies, TheSubscribedIndexStandsForTheDefault) {
     EXPECT_EQ(after(event("TERMINATED", "10.0.0.1")), 200);
 }
 
+TEST_F(PcfAccessPolicies, ANewAmfGetsTheChange) {
+    policies.add("1", "https://old-amf/notify");
+    policies.set_notification_uri("1", "https://amf/notify");
+    EXPECT_EQ(after(event("ESTABLISHED", "10.0.0.1", "internet")), 4);
+}
+
 TEST_F(PcfAccessPolicies, AnEndedAssociationIsUnknown) {
     policies.add("1", "https://amf/notify");
     policies.remove("1");

@@ -95,6 +95,8 @@ enum class ProvisionResult {
 // server thread.
 ProvisionResult
 provision_v2x(ProvisionDeps& deps, const std::string& supi, const std::string& supp_feat);
+// The eligibility alone, for a UE in another network (ADR-0918).
+ProvisionResult check_v2x(ProvisionDeps& deps, const std::string& supi);
 ProvisionResult check_a2x(ProvisionDeps& deps, const std::string& supi);
 
 } // namespace pcf::v2x

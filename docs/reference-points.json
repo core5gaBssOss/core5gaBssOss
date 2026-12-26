@@ -644,9 +644,27 @@
    "between": "V-PCF ↔ H-PCF",
    "protocol": "Npcf_UEPolicyControl",
    "spec": "TS 29.525",
-   "state": "not built",
-   "note": "roaming",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the UE policies of a visitor come from its home network, over N32",
+   "evidence": [
+    {
+     "in": "nfs/pcf/src/ue_policy_roaming.cpp",
+     "pattern": "uePolDelResult"
+    },
+    {
+     "in": "nfs/pcf/src/ue_policy_delivery.cpp",
+     "pattern": "visited_uri"
+    }
+   ],
+   "settings": {
+    "pcf": [
+     "home_plmns",
+     "sepp_base_url",
+     "sepp_certificate_names",
+     "partner_networks",
+     "inter_plmn_fqdn"
+    ]
+   }
   },
   {
    "id": "N26",

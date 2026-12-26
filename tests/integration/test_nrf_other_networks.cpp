@@ -1,16 +1,19 @@
-// ADR-0915: N27, the NRFs of two networks, 001/01 and 001/02, and N31 (ADR-0916), their NSSFs.
-// Real: two NRFs and two SEPPs (and two NSSFs), so that
+// ADR-0915: N27, the NRFs of two networks, 001/01 and 001/02, and N31 (ADR-0916), their NSSFs,
+// and N24 (ADR-0918), their PCFs.
+// Real: two NRFs and two SEPPs (and two NSSFs or PCFs), so that
 // every request between the networks goes over N32. The test is the AMF of network 01 and registers
 // a UDM in network 02.
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/multipart.hpp"
 #include "sbi_core/uri.hpp"
 
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -126,7 +129,10 @@ protected:
                                         {"initiate", false}}});
         sepp02["local_nf_routes"] = {
             {"nrf.5gc.mnc002.mcc001.3gppnetwork.org:7777", kNrf02},
-            {"nssf.5gc.mnc002.mcc001.3gppnetwork.org:7801", "https://127.0.0.1:7901"}};
+            {"nssf.5gc.mnc002.mcc001.3gppnetwork.org:7801", "https://127.0.0.1:7901"},
+            {"pcf.5gc.mnc002.mcc001.3gppnetwork.org:7883", "https://127.0.0.1:7883"}};
+        sepp01["local_nf_routes"]["pcf.5gc.mnc001.mcc001.3gppnetwork.org:7783"] =
+            "https://127.0.0.1:7783";
         sepp01_.emplace(start(SEPP_PATH, "SEPP_CONFIG_FILE", "sepp01", sepp01));
         sepp02_.emplace(start(SEPP_PATH, "SEPP_CONFIG_FILE", "sepp02", sepp02));
 
@@ -415,6 +421,217 @@ TEST_F(NrfOtherNetworks, TheVisitedNssfGetsTheSliceOfAHomeRoutedSessionFromTheHo
             {{"3gpp-Sbi-Target-apiRoot", "https://nssf.5gc.mnc002.mcc001.3gppnetwork.org:7801"}})
             .status,
         403);
+}
+
+// TS 23.502 4.16.11 to 4.16.13: the visited PCF has no policies for a visitor and gets them from
+// the home PCF. The test is the visited AMF and the UE, and the UDM and the UDR of the home
+// network.
+TEST_F(NrfOtherNetworks, AVisitorGetsTheUePoliciesOfItsHomeNetwork) {
+    const std::string supi = "imsi-001020000000918";
+    const auto answer = [](int status, const json& body) {
+        auto resp = http2::Response::json(status, body.dump());
+        if (status == 201) {
+            resp.headers.emplace("location", "https://127.0.0.1:1/nudr-dr/v2/x/1");
+        }
+        return resp;
+    };
+    std::mutex mutex;
+    std::vector<std::string> for_ue; // UE policy messages at the AMF
+    std::vector<json> updates;       // PolicyUpdates at the AMF
+    json n1_subscription;
+    int n1n2_status = 200;
+    boost::asio::io_context ioc;
+    http2::Server peers(ioc, "127.0.0.1", 0, tls("amf"));
+    peers.add_route("GET", "/nudm-sdm/v2/{supi}/v2x-data", [&](const http2::Request&) {
+        return answer(200, {{"nrV2xServicesAuth", {{"vehicleUeAuth", "AUTHORIZED"}}}});
+    });
+    peers.add_route(
+        "GET", "/nudr-dr/v2/application-data/serviceParamData", [&](const http2::Request&) {
+            return answer(200, json::array({{{"supi", supi}, {"paramOverPc5", "AQID"}}}));
+        });
+    peers.add_route("POST",
+                    "/nudr-dr/v2/application-data/subs-to-notify",
+                    [&](const http2::Request& req) { return answer(201, json::parse(req.body)); });
+    peers.add_route("POST",
+                    "/namf-comm/v1/ue-contexts/{id}/n1-n2-messages/subscriptions",
+                    [&](const http2::Request& req) {
+                        const std::lock_guard lock(mutex);
+                        n1_subscription = json::parse(req.body);
+                        return answer(201, {{"n1n2NotifySubscriptionId", "1"}});
+                    });
+    peers.add_route(
+        "POST", "/namf-comm/v1/ue-contexts/{id}/n1-n2-messages", [&](const http2::Request& req) {
+            const auto parts =
+                sbi_core::multipart::parse(req.headers.find("content-type")->second, req.body);
+            const std::lock_guard lock(mutex);
+            for_ue.push_back(parts.has_value() && parts->size() == 2 ? parts->at(1).body : "");
+            return answer(n1n2_status, {{"cause", "N1_N2_TRANSFER_INITIATED"}});
+        });
+    peers.add_route("POST", "/amf/update", [&](const http2::Request& req) {
+        const std::lock_guard lock(mutex);
+        updates.push_back(json::parse(req.body));
+        http2::Response resp;
+        resp.status = 204;
+        return resp;
+    });
+    peers.start();
+    std::thread serving([&ioc] { ioc.run(); });
+    const std::string peer = "https://127.0.0.1:" + std::to_string(peers.local_port());
+
+    const auto config = [&peer](const char* own, const char* other, int port, bool home) {
+        auto out = read("pcf.json");
+        const auto name = [](const char* mnc) {
+            return "pcf.5gc.mnc0" + std::string(mnc) + ".mcc001.3gppnetwork.org";
+        };
+        out["port"] = port;
+        out["metrics_bind_address"] = "127.0.0.1:" + std::to_string(port + 2000);
+        out["self_base_url"] = "https://127.0.0.1:" + std::to_string(port);
+        out["nrf_base_url"] = home ? kNrf02 : kNrf01;
+        for (const char* key : {"udr_base_url", "udm_base_url", "amf_base_url"}) {
+            out[key] = peer;
+        }
+        out["home_plmns"] = json::array({plmn(own)});
+        out["sepp_base_url"] = home ? "https://127.0.0.1:7822" : "https://127.0.0.1:7820";
+        out["sepp_certificate_names"] = json::array({home ? "sepp-b" : "sepp"});
+        out["inter_plmn_fqdn"] = name(own);
+        out["partner_networks"] =
+            json::array({{{"plmn", plmn(other)},
+                          {"pcf_api_root",
+                           "https://" + name(other) + ":" + std::to_string(home ? 7783 : 7883)}}});
+        return out;
+    };
+    // The PCFs get tokens for what is registered.
+    for (const auto& [nrf, type, service] :
+         {std::array{kNrf01, std::string("AMF"), std::string("namf-comm")},
+          {kNrf02, "UDM", "nudm-sdm"},
+          {kNrf02, "UDR", "nudr-dr"}}) {
+        auto profile = udm(kUdm, false);
+        profile["nfInstanceId"] = type == "UDM"   ? "00000000-0000-4000-8000-000000091801"
+                                  : type == "UDR" ? "00000000-0000-4000-8000-000000091802"
+                                                  : "00000000-0000-4000-8000-000000091803";
+        profile["nfType"] = type;
+        profile.erase("plmnList");
+        auto& entry = profile["nfServices"][0];
+        entry["serviceName"] = service;
+        entry.erase("allowedPlmns");
+        entry.erase("allowedNfTypes");
+        ASSERT_EQ(put(nrf, profile), 201);
+    }
+    std::optional home_pcf =
+        start(PCF_PATH, "PCF_CONFIG_FILE", "pcf02", config("02", "01", 7883, true));
+    std::optional visited_pcf =
+        start(PCF_PATH, "PCF_CONFIG_FILE", "pcf01", config("01", "02", 7783, false));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7883));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7783));
+    const auto registered = [this](const std::string& nrf) {
+        const auto found = send(
+            "GET", nrf + "/nnrf-disc/v1/nf-instances?target-nf-type=PCF&requester-nf-type=AMF");
+        return found.status == 200 && !json::parse(found.body).at("nfInstances").empty();
+    };
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return registered(kNrf01) && registered(kNrf02); }, 20s));
+    token_ = json::parse(token({{"targetNfType", "PCF"}, {"scope", "npcf-ue-policy-control"}}).body)
+                 .at("access_token")
+                 .get<std::string>();
+
+    // MANAGE UE POLICY COMMAND (TS 24.501 D.5.1) with the V2X policy of network 001-02.
+    const auto command = [](const std::string& message) {
+        return message.size() > 2 ? message.substr(1) : std::string{};
+    };
+    const std::string expected{"\x01\x00\x12\x00\x10\x00\xf1\x20\x00\x0b\x00\x01\x00\x07"
+                               "\x03\x01\x00\x03\x01\x02\x03",
+                               21};
+    const auto messages = [&](std::size_t count) {
+        nf_test::wait_until_ready(
+            [&] {
+                const std::lock_guard lock(mutex);
+                return for_ue.size() >= count;
+            },
+            10s);
+        const std::lock_guard lock(mutex);
+        return for_ue;
+    };
+    const std::string policies = "https://127.0.0.1:7783/npcf-ue-policy-control/v1/policies";
+    const auto created = send("POST",
+                              policies,
+                              json{{"supi", supi},
+                                   {"notificationUri", peer + "/amf"},
+                                   {"guami", {{"plmnId", plmn("01")}, {"amfId", "000000"}}},
+                                   {"pc5Capab", "NR_PC5"},
+                                   {"suppFeat", "8"}}
+                                  .dump());
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto id = created.headers.find("location")
+                        ->second.substr(created.headers.find("location")->second.rfind('/') + 1);
+    auto got = messages(1);
+    ASSERT_EQ(got.size(), 1U) << "no UE policy";
+    EXPECT_EQ(command(got[0]), expected);
+    EXPECT_GE(static_cast<unsigned char>(got[0][0]), 0x80);
+
+    // From the UE, by the AMF.
+    const auto from_ue = [&](const std::string& nas) {
+        const auto body = sbi_core::multipart::encode(
+            {{.content_type = "application/json",
+              .content_id = std::nullopt,
+              .body = R"({"n1MessageContainer":{"n1MessageClass":"UPDP",)"
+                      R"("n1MessageContent":{"contentId":"n1"}}})"},
+             {.content_type = "application/vnd.3gpp.5gnas", .content_id = "n1", .body = nas}});
+        std::string uri;
+        {
+            const std::lock_guard lock(mutex);
+            uri = n1_subscription.value("n1NotifyCallbackUri", "");
+        }
+        return send("POST", uri, body.body, body.content_type_header).status;
+    };
+    // UE POLICY PROVISIONING REQUEST for V2X over PC5 (TS 24.587 7.2.1). It has the UE's PTI, which
+    // the answer of the home network carries.
+    EXPECT_EQ(from_ue(std::string("\x07\x05\x02\x01\x00", 5)), 204);
+    got = messages(2);
+    ASSERT_EQ(got.size(), 2U) << "no answer to the UE's request";
+    EXPECT_EQ(got[1][0], 0x07);
+    EXPECT_EQ(command(got[1]), expected);
+    EXPECT_EQ(from_ue(std::string("\x07\x02", 2)), 204); // MANAGE UE POLICY COMPLETE
+
+    // The UE cannot be reached: the home PCF hears of it, and wants to know when it is back.
+    {
+        const std::lock_guard lock(mutex);
+        n1n2_status = 504;
+    }
+    EXPECT_EQ(from_ue(std::string("\x08\x05\x02\x01\x00", 5)), 204);
+    ASSERT_EQ(messages(3).size(), 3U);
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const std::lock_guard lock(mutex);
+            return !updates.empty();
+        },
+        10s))
+        << "no CON_STATE_CH from the home PCF";
+    {
+        const std::lock_guard lock(mutex);
+        EXPECT_EQ(updates[0].at("triggers"), json::array({"CON_STATE_CH"}));
+        EXPECT_EQ(updates[0].at("resourceUri"), policies + "/" + id);
+        n1n2_status = 200;
+    }
+    const auto back =
+        send("POST",
+             policies + "/" + id + "/update",
+             json{{"triggers", {"CON_STATE_CH"}}, {"connectState", "CONNECTED"}}.dump());
+    EXPECT_EQ(back.status, 200) << back.body;
+    got = messages(4);
+    ASSERT_EQ(got.size(), 4U) << "the policy is not sent again";
+    EXPECT_EQ(command(got[3]), expected);
+
+    // Another network has the UE policies of its own visitors only.
+    const std::multimap<std::string, std::string> there{
+        {"3gpp-Sbi-Target-apiRoot", "https://pcf.5gc.mnc002.mcc001.3gppnetwork.org:7883"}};
+    EXPECT_EQ(send("GET", kSepp01 + "/npcf-smpolicycontrol/v1/sm-policies/1", {}, {}, there).status,
+              403);
+    EXPECT_EQ(send("DELETE", policies + "/" + id).status, 204);
+    EXPECT_EQ(send("DELETE", policies + "/" + id).status, 404);
+    home_pcf.reset(); // they still talk to the peers
+    visited_pcf.reset();
+    ioc.stop();
+    serving.join();
 }
 
 } // namespace

@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The PCFs of two networks work together (N24), [ADR-0918](docs/decisions/ADR-0918-the-pcfs-of-two-networks-work-together-n24.md): a visiting phone gets the UE policies of its home network, for example for V2X, and our subscribers abroad get ours. How to set it up: [Roaming partners](docs/operations/roaming.md). Also fixed: the PCF took a trigger that an AMF reported for one that it had asked for.
 - The radio priority of a phone can depend on its sessions (N43), [ADR-0917](docs/decisions/ADR-0917-the-pcf-of-a-session-tells-the-pcf-of-its-ue-n43.md): the PCF of a session tells the PCF of the phone, and that one gives the AMF and the gNB another RFSP index. The AMF now takes policy updates from the PCF. New PCF setting `access_policies`, empty by default.
 - The NSSFs of two networks work together (N31), [ADR-0916](docs/decisions/ADR-0916-the-nssfs-of-two-networks-work-together-n31.md): for a session that runs through the subscriber's network, the visited network gets the slice and the NRF there. How to set it up: [Roaming partners](docs/operations/roaming.md).
 - The NRFs of two networks work together (N27), [ADR-0915](docs/decisions/ADR-0915-the-nrfs-of-two-networks-work-together-n27.md): a function finds functions of a partner network, gets a token there and hears of changes, all through the SEPPs. How to set it up: [Roaming partners](docs/operations/roaming.md).

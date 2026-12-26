@@ -15,7 +15,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -56,6 +58,10 @@ inline constexpr std::uint8_t kA2xpInfoUu = 5;
 // simplification -- one section per UE per PLMN, replaced on each delivery).
 inline constexpr std::uint16_t kV2xSectionCode = 0x0001;
 
+// The largest message this PCF passes on from another network: a NAS payload container (TS 24.501
+// 9.11.3.39).
+inline constexpr std::size_t kMaxUePolicyOctets = 65535;
+
 struct Plmn {
     std::string mcc; // 3 digits
     std::string mnc; // 2 or 3 digits
@@ -68,6 +74,7 @@ struct PolicyInfo {
 
 // RFC 4648 base64 (standard alphabet, padding optional); nullopt on any other character.
 std::optional<Bytes> base64_decode(std::string_view in);
+std::string base64_encode(const Bytes& in);
 
 // TS 24.501 D.6.2 PLMN ID (3 octets, BCD, MNC digit 3 = 0xF for a 2-digit MNC).
 tl::expected<Bytes, std::string> encode_plmn(const Plmn& plmn);
@@ -140,6 +147,13 @@ struct Association {
     // 504 answer); re-delivered when the AMF reports CON_STATE_CH to CONNECTED (TS 23.502
     // §4.2.4.3).
     bool delivery_failure_pending = false;
+    // N24 (ADR-0918). Of our subscriber in another network: the notificationUri of the PCF there,
+    // which gets the messages for the UE, that network and this association's URI.
+    std::string visited_uri;
+    std::string visited_network;
+    std::string resource_uri;
+    // Of a visitor: its policies come from its home PCF, and our UDR has none.
+    bool visitor = false;
 };
 
 // Thread-safe association table plus the PTI allocator over 0x80-0xFE (TS 24.501 D.2: values
@@ -184,6 +198,8 @@ struct DeliveryDeps {
     std::string amf_base_url;
     std::string self_base_url;
     std::string nf_instance_id;
+    // N24: sends a PolicyUpdate to the PCF of another network. False: not taken.
+    std::function<bool(const std::string& url, const nlohmann::json& body)> tell_visited;
 };
 
 // Callback paths on the PCF (this project's choice of notification URIs).
@@ -196,6 +212,15 @@ inline constexpr std::string_view kNotifyRoot = "/npcf-ue-policy-control/v1/call
 // kNotDelivered: the AMF answered N1N2MessageTransfer with 409 or 504, read here as "UE not
 // reachable now" (simplification: the N1N2MessageTransferError cause is not inspected).
 enum class DeliveryResult { kSent, kNothingToSend, kFailed, kRejected, kNotDelivered };
+
+// kNotDelivered: the UE could not be reached now.
+enum class N1Send { kOk, kNotDelivered, kError };
+// One UE policy delivery service message through the AMF (N1N2MessageTransfer). With an ID of an
+// association the AMF reports a later failure for it. Blocking.
+N1Send send_to_ue(DeliveryDeps& deps,
+                  const std::string& supi,
+                  const std::string& pol_asso_id,
+                  const Bytes& nas);
 
 // P3: GET serviceParamData for the UE (supis query); entries for other SUPIs are dropped.
 tl::expected<std::vector<nlohmann::json>, std::string>
@@ -223,7 +248,7 @@ DeliveryResult answer_provisioning_request(DeliveryDeps& deps,
 // P6a: sends a UE POLICY PROVISIONING REJECT through N1N2MessageTransfer. A failed transfer
 // aborts the procedure (TS 24.587 §5.3.2.5): logged, no state kept. Blocking.
 DeliveryResult send_provisioning_reject(DeliveryDeps& deps,
-                                        const std::string& supi,
+                                        const Association& association,
                                         std::uint8_t pti,
                                         std::uint8_t cause);
 

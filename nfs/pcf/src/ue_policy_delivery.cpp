@@ -4,6 +4,7 @@
 #include "sbi_core/multipart.hpp"
 #include "sbi_core/uri.hpp"
 
+#include <openssl/evp.h>
 #include <spdlog/spdlog.h>
 
 #include <array>
@@ -90,6 +91,14 @@ std::optional<Bytes> base64_decode(std::string_view in) {
     // A single leftover sextet cannot encode a whole octet (RFC 4648 §4).
     if (bits == 6)
         return std::nullopt;
+    return out;
+}
+
+std::string base64_encode(const Bytes& in) {
+    std::string out(4 * ((in.size() + 2) / 3) + 1, '\0'); // EVP_EncodeBlock ends it with a NUL
+    const int size = EVP_EncodeBlock(
+        reinterpret_cast<unsigned char*>(out.data()), in.data(), static_cast<int>(in.size()));
+    out.resize(static_cast<std::size_t>(size));
     return out;
 }
 
@@ -398,7 +407,7 @@ void subscribe(DeliveryDeps& deps, DeliveryStore& store, const std::string& pol_
     const auto a = store.get(pol_asso_id);
     if (!a.has_value())
         return;
-    if (a->udr_subscription.empty()) {
+    if (a->udr_subscription.empty() && !a->visitor) {
         if (auto token = deps.udr_oauth.get_bearer_token(); !token.has_value()) {
             spdlog::warn("pcf: no UDR token for subs-to-notify: {}", token.error());
         } else {
@@ -426,7 +435,7 @@ void subscribe(DeliveryDeps& deps, DeliveryStore& store, const std::string& pol_
             }
         }
     }
-    if (a->amf_subscription.empty()) {
+    if (a->amf_subscription.empty() && a->visited_uri.empty()) {
         if (auto token = deps.amf_oauth.get_bearer_token(); !token.has_value()) {
             spdlog::warn("pcf: no AMF token for N1N2MessageSubscribe: {}", token.error());
         } else {
@@ -497,18 +506,14 @@ void unsubscribe(DeliveryDeps& deps, const Association& a) {
     }
 }
 
-namespace {
-
-enum class N1Send { kOk, kNotDelivered, kError };
-
 // N1N2MessageTransfer of one UPDP message (TS 29.518 N1MessageContainer, class UPDP). kOk on
 // 200 / 202; kNotDelivered on 409 / 504 (the UE could not be reached now); kError otherwise.
 // With a pol_asso_id the request carries n1n2FailureTxfNotifURI so that the AMF reports a
 // later delivery failure (P7). Failures are logged.
-N1Send send_n1(DeliveryDeps& deps,
-               const std::string& supi,
-               const std::string& pol_asso_id,
-               const Bytes& nas) {
+N1Send send_to_ue(DeliveryDeps& deps,
+                  const std::string& supi,
+                  const std::string& pol_asso_id,
+                  const Bytes& nas) {
     auto token = deps.amf_oauth.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("pcf: no AMF token for N1N2MessageTransfer: {}", token.error());
@@ -549,6 +554,22 @@ N1Send send_n1(DeliveryDeps& deps,
     return N1Send::kError;
 }
 
+namespace {
+
+// To the UE through its AMF, or through the PCF of the network that it visits (N24).
+N1Send send_n1(DeliveryDeps& deps,
+               const Association& a,
+               const std::string& pol_asso_id,
+               const Bytes& nas) {
+    if (a.visited_uri.empty())
+        return send_to_ue(deps, a.supi, pol_asso_id, nas);
+    // A lost message counts as not delivered: the UE's answer would never come.
+    return deps.tell_visited(a.visited_uri + "/update",
+                             {{"resourceUri", a.resource_uri}, {"uePolicy", base64_encode(nas)}})
+               ? N1Send::kOk
+               : N1Send::kError;
+}
+
 DeliveryResult failed_send(DeliveryStore& store, const std::string& pol_asso_id, N1Send sent) {
     store.release_pti(pol_asso_id);
     if (sent == N1Send::kNotDelivered) {
@@ -587,7 +608,7 @@ DeliveryResult deliver(DeliveryDeps& deps, DeliveryStore& store, const std::stri
         store.release_pti(pol_asso_id);
         return DeliveryResult::kFailed;
     }
-    if (const auto sent = send_n1(deps, a->supi, pol_asso_id, *command); sent != N1Send::kOk)
+    if (const auto sent = send_n1(deps, *a, pol_asso_id, *command); sent != N1Send::kOk)
         return failed_send(store, pol_asso_id, sent);
     spdlog::info("pcf: MANAGE UE POLICY COMMAND (PTI {:#04x}, {} part(s)) sent for {}",
                  *pti,
@@ -597,10 +618,11 @@ DeliveryResult deliver(DeliveryDeps& deps, DeliveryStore& store, const std::stri
 }
 
 DeliveryResult send_provisioning_reject(DeliveryDeps& deps,
-                                        const std::string& supi,
+                                        const Association& association,
                                         std::uint8_t pti,
                                         std::uint8_t cause) {
-    if (send_n1(deps, supi, {}, build_provisioning_reject(pti, cause)) != N1Send::kOk) {
+    const auto& supi = association.supi;
+    if (send_n1(deps, association, {}, build_provisioning_reject(pti, cause)) != N1Send::kOk) {
         // TS 24.587 §5.3.2.5: the procedure is aborted; nothing is kept.
         spdlog::warn("pcf: UE POLICY PROVISIONING REJECT (PTI {:#04x}, #{}) for {} not "
                      "transferred; procedure aborted",
@@ -624,31 +646,30 @@ DeliveryResult answer_provisioning_request(DeliveryDeps& deps,
     // §5.3.2.4 #35: the PTI is pending on a network-initiated COMMAND. A PTI pending from the
     // UE's own earlier request is its T5040 retransmission (§5.3.2.6): answered again below.
     if (store.pti_in_use(pol_asso_id, req.pti))
-        return send_provisioning_reject(deps, a->supi, req.pti, kUpdsPtiAlreadyInUse);
+        return send_provisioning_reject(deps, *a, req.pti, kUpdsPtiAlreadyInUse);
     const PolicySelection sel{req.v2x_pc5 && a->v2x, req.v2x_uu && a->v2x, req.a2x && a->a2x};
     if (!sel.v2x_pc5 && !sel.v2x_uu && !sel.a2x) {
         spdlog::info("pcf: UE policy request of {} asks for nothing it is authorized for", a->supi);
-        return send_provisioning_reject(deps, a->supi, req.pti, kUpdsServiceOptionNotSupported);
+        return send_provisioning_reject(deps, *a, req.pti, kUpdsServiceOptionNotSupported);
     }
     const auto params = fetch_service_params(deps, a->supi);
     if (!params.has_value()) {
         spdlog::warn("pcf: V2X/A2X service parameters for {}: {}", a->supi, params.error());
-        return send_provisioning_reject(
-            deps, a->supi, req.pti, kUpdsServiceOptionTemporarilyOutOfOrder);
+        return send_provisioning_reject(deps, *a, req.pti, kUpdsServiceOptionTemporarilyOutOfOrder);
     }
     const auto parts = parts_from_service_params(*params, sel);
     if (parts.empty()) {
         spdlog::info("pcf: no requested V2XP/A2XP service parameters for {}", a->supi);
-        return send_provisioning_reject(deps, a->supi, req.pti, kUpdsRequestRejectedUnspecified);
+        return send_provisioning_reject(deps, *a, req.pti, kUpdsRequestRejectedUnspecified);
     }
     const auto command = build_manage_ue_policy_command(req.pti, a->plmn, kV2xSectionCode, parts);
     if (!command.has_value()) {
         spdlog::error("pcf: MANAGE UE POLICY COMMAND not built: {}", command.error());
-        return send_provisioning_reject(deps, a->supi, req.pti, kUpdsRequestRejectedUnspecified);
+        return send_provisioning_reject(deps, *a, req.pti, kUpdsRequestRejectedUnspecified);
     }
     if (!store.claim_requested_pti(pol_asso_id, req.pti))
         return DeliveryResult::kNothingToSend;
-    if (const auto sent = send_n1(deps, a->supi, pol_asso_id, *command); sent != N1Send::kOk)
+    if (const auto sent = send_n1(deps, *a, pol_asso_id, *command); sent != N1Send::kOk)
         return failed_send(store, pol_asso_id, sent);
     spdlog::info("pcf: MANAGE UE POLICY COMMAND (requested, PTI {:#04x}, {} part(s)) sent for {}",
                  req.pti,
