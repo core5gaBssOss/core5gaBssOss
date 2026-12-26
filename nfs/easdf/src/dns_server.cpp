@@ -4,7 +4,6 @@
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/connect.hpp>
 #include <boost/asio/detached.hpp>
-#include <boost/asio/experimental/awaitable_operators.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ip/udp.hpp>
 #include <boost/asio/ip/v6_only.hpp>
@@ -66,7 +65,6 @@ struct DnsServer::Shared {
 namespace {
 
 using SharedPtr = std::shared_ptr<DnsServer::Shared>;
-using asio::experimental::awaitable_operators::operator||;
 
 constexpr std::size_t kLargestUdp = 4096;
 
@@ -94,6 +92,39 @@ asio::awaitable<void> wait(std::chrono::milliseconds time) {
     asio::steady_timer timer(co_await asio::this_coro::executor, time);
     co_await timer.async_wait(asio::use_awaitable);
 }
+
+// Closes the socket when the time is over, so that whatever waits for it fails. Lives on the strand
+// of the socket. Not `||` of Asio's awaitable_operators: with GCC 15 a coroutine that is destroyed
+// while it waits there also destroys a result that was never made, and the program crashes at its
+// end.
+template <class Socket> class Deadline {
+public:
+    Deadline(Socket& socket, std::chrono::milliseconds time)
+        : state_(
+              std::make_shared<State>(asio::steady_timer(socket.get_executor(), time), &socket)) {
+        state_->timer.async_wait([state = state_](const boost::system::error_code& cancelled) {
+            if (!cancelled && state->socket != nullptr) {
+                boost::system::error_code ignored;
+                state->socket->close(ignored);
+            }
+        });
+    }
+    ~Deadline() {
+        state_->socket = nullptr;
+        state_->timer.cancel();
+    }
+    Deadline(const Deadline&) = delete;
+    Deadline& operator=(const Deadline&) = delete;
+    Deadline(Deadline&&) = delete;
+    Deadline& operator=(Deadline&&) = delete;
+
+private:
+    struct State {
+        asio::steady_timer timer;
+        Socket* socket;
+    };
+    std::shared_ptr<State> state_;
+};
 
 // Runs on the strand of the socket.
 asio::awaitable<void> serve_udp(SharedPtr shared, std::shared_ptr<udp::socket> socket) {
@@ -140,14 +171,19 @@ asio::awaitable<void> write_tcp(tcp::socket& socket, const Bytes& packet) {
     co_await asio::async_write(socket, asio::buffer(out), asio::use_awaitable);
 }
 
-// One question after the other of a phone.
+// One question after the other of a phone. An error or the end of the time ends it with an
+// exception.
 asio::awaitable<void> converse(SharedPtr shared, tcp::socket socket) {
     const auto executor = co_await asio::this_coro::executor;
     boost::system::error_code failed;
     const auto source = bytes_of(socket.remote_endpoint(failed).address());
     while (!failed) {
-        const auto got = co_await (read_tcp(socket) || wait(shared->config.idle));
-        if (got.index() != 0 || !std::get<0>(got).has_value()) {
+        std::optional<Bytes> got;
+        {
+            const Deadline deadline(socket, shared->config.idle);
+            got = co_await read_tcp(socket);
+        }
+        if (!got.has_value()) {
             co_return;
         }
         struct Waiting {
@@ -157,7 +193,7 @@ asio::awaitable<void> converse(SharedPtr shared, tcp::socket socket) {
         // No answer at all is possible (DISCARD): then the connection ends.
         auto waiting =
             std::make_shared<Waiting>(asio::steady_timer(executor, shared->config.idle), Bytes{});
-        shared->query(source, *std::get<0>(got), [waiting, executor](const Bytes& answer) {
+        shared->query(source, *got, [waiting, executor](const Bytes& answer) {
             asio::post(executor, [waiting, answer] {
                 waiting->answer = answer;
                 waiting->timer.cancel();
@@ -168,11 +204,8 @@ asio::awaitable<void> converse(SharedPtr shared, tcp::socket socket) {
         if (waiting->answer.empty()) {
             co_return;
         }
-        const auto sent =
-            co_await (write_tcp(socket, waiting->answer) || wait(shared->config.idle));
-        if (sent.index() != 0) {
-            co_return;
-        }
+        const Deadline deadline(socket, shared->config.idle);
+        co_await write_tcp(socket, waiting->answer);
     }
 }
 
@@ -201,11 +234,15 @@ bool answers(const DnsMessage& asked, const std::optional<DnsMessage>& got) {
            got->type == asked.type;
 }
 
-// Both give an empty one at an error: `||` with a timer would go on waiting after an exception.
-asio::awaitable<Bytes> ask_udp(udp::endpoint server, const Bytes& query, const DnsMessage& asked) {
+// Both give an empty one at an error and at the end of the time.
+asio::awaitable<Bytes> ask_udp(udp::endpoint server,
+                               const Bytes& query,
+                               const DnsMessage& asked,
+                               std::chrono::milliseconds time) {
     try {
         // A socket and so a port of its own for each question, against forged answers (RFC 5452).
         udp::socket socket(co_await asio::this_coro::executor);
+        const Deadline deadline(socket, time);
         co_await socket.async_connect(server, asio::use_awaitable);
         co_await socket.async_send(asio::buffer(query), asio::use_awaitable);
         while (true) {
@@ -220,9 +257,13 @@ asio::awaitable<Bytes> ask_udp(udp::endpoint server, const Bytes& query, const D
     }
 }
 
-asio::awaitable<Bytes> ask_tcp(tcp::endpoint server, const Bytes& query, const DnsMessage& asked) {
+asio::awaitable<Bytes> ask_tcp(tcp::endpoint server,
+                               const Bytes& query,
+                               const DnsMessage& asked,
+                               std::chrono::milliseconds time) {
     try {
         tcp::socket socket(co_await asio::this_coro::executor);
+        const Deadline deadline(socket, time);
         co_await socket.async_connect(server, asio::use_awaitable);
         co_await write_tcp(socket, query);
         auto out = co_await read_tcp(socket);
@@ -243,16 +284,10 @@ asio::awaitable<void> ask_all(SharedPtr shared,
                               DnsServer::Answered answered) {
     for (const auto& server : servers) {
         const auto address = address_from(server.address);
-        Bytes out;
-        auto got = co_await (ask_udp({address, server.port}, query, asked) ||
-                             wait(shared->config.timeout));
-        if (got.index() == 0) {
-            out = std::move(std::get<0>(got));
-            if (!out.empty() && (out[2] & 0x02) != 0) { // TC: the whole answer is there over TCP
-                auto whole = co_await (ask_tcp({address, server.port}, query, asked) ||
-                                       wait(shared->config.timeout));
-                out = whole.index() == 0 ? std::move(std::get<0>(whole)) : Bytes{};
-            }
+        const auto time = shared->config.timeout;
+        Bytes out = co_await ask_udp({address, server.port}, query, asked, time);
+        if (!out.empty() && (out[2] & 0x02) != 0) { // TC: the whole answer is there over TCP
+            out = co_await ask_tcp({address, server.port}, query, asked, time);
         }
         shared->remember(server, !out.empty());
         if (!out.empty()) {

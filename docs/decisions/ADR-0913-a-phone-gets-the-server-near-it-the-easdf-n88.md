@@ -36,6 +36,10 @@ We could lead a flow out at a near UPF (ADR-0883) only when an application funct
   the session's final charging record has their sum, 26,459,382.
 - This run found three faults that the other tests had not: the precedence, the closed gate without charging, and a heartbeat of the EASDF
   without a token.
+- CI's address sanitizer found a fourth: the server crashed when it ended while a TCP connection was open. Asio's `||` of two waits
+  destroys, with GCC 15, a result that was never made when the waiting coroutine is destroyed. A time limit that closes the socket has
+  taken its place; it also ends a connection at once after an error, where `||` went on until the time was over. With the address
+  sanitizer `Network.ALongAnswerComesOverTcp` failed in 23 of 25 runs before, and in none of 25 after.
 
 **Not done (disclosed).**
 

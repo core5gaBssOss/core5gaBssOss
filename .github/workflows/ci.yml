@@ -634,8 +634,9 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: [self-hosted, linux, x64, 5gc-lab]
     # ADR-0468: bounded well under GitHub's 6 h default so a stuck job fails fast. Measured on the lab
-    # runner: ~34 min (build), ~40 min (sanitize legs); 240 leaves room for a cold ccache/vcpkg cache.
-    timeout-minutes: 240
+    # runner: ~34 min (build), ~40 min (sanitize legs). A cold ccache cost 172 min of compiling on the slowest
+    # runner (2026-12-26), and 240 cut the tests off.
+    timeout-minutes: 330
     strategy:
       # fail-fast: false (ADR-0222) -- real, observed waste: default fail-fast:true cancelled a
       # still-running, unrelated `tsan` leg the moment `asan-ubsan` failed from a GitHub-infra-level

@@ -607,6 +607,24 @@ TEST_F(Network, ALongAnswerComesOverTcp) {
     }
 }
 
+TEST_F(Network, AConnectionThatSendsNothingIsClosed) {
+    DnsServer::Config config;
+    config.listen = {"127.0.0.1"};
+    config.port = 0;
+    config.idle = 1s;
+    const DnsServer brief(ioc, config, [](const Bytes&, const Bytes&, const DnsServer::Reply&) {});
+    boost::asio::ip::tcp::socket socket(ioc);
+    socket.connect({boost::asio::ip::make_address("127.0.0.1"), brief.port()});
+    const auto begin = std::chrono::steady_clock::now();
+    Bytes in(1);
+    boost::system::error_code ended;
+    boost::asio::read(socket, boost::asio::buffer(in), ended);
+    EXPECT_TRUE(ended);
+    const auto took = std::chrono::steady_clock::now() - begin;
+    EXPECT_GE(took, 900ms);
+    EXPECT_LT(took, 5s);
+}
+
 TEST_F(Network, OnePhoneDoesNotHoldTheOthers) {
     const auto begin = std::chrono::steady_clock::now();
     std::jthread slow([this] { (void)over_udp(query("silent.example")); });
