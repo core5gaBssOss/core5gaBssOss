@@ -145,11 +145,13 @@
 
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29542_Nsmf_NIDD.hpp"
+#include "TS29556_Neasdf_DNSContext.hpp"
 #include "ambr.hpp"
 #include "charging_sessions.hpp"
 #include "charging_update_queue.hpp"
 #include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
+#include "edge_dns.hpp"
 #include "ee_relay.hpp"
 #include "epco.hpp"
 #include "event_subscription_store.hpp"
@@ -3118,6 +3120,11 @@ std::vector<std::uint64_t> cp_seids_of(const json& stored) {
     return seids;
 }
 
+// ADR-0913: the session's DNS context at the EASDF, and the sites whose DNS answers wait there
+// until the way to them is ready.
+constexpr const char* kDnsContextKey = "dnsContext";
+constexpr const char* kSitesInWorkKey = "edgeSitesInWork";
+
 struct ReleaseDeps {
     smf::SmContextStore& sm_contexts;
     smf::UeIpPool& ue_ip_pool;
@@ -3150,6 +3157,7 @@ struct ReleaseDeps {
     smf::SessionSubscriptions& subscriptions;       // ADR-0876
     smf::UpfPool& upf_pool;                         // ADR-0883
     smf::handover::Later* path_changes = nullptr;   // ADR-0883, set after this
+    smf::edge::EdgeDns* edge = nullptr;             // ADR-0913, set after this
 };
 
 // Set when a release starts: the gNB holds resources for the session (ADR-0872).
@@ -3351,6 +3359,9 @@ void delete_sm_policy(ReleaseDeps& d, const json& stored) {
 void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& stored) {
     d.sm_contexts.remove(ref);
     d.subscriptions.forget(ref);
+    if (d.edge != nullptr && stored.contains(kDnsContextKey)) { // ADR-0913
+        d.edge->remove(stored.at(kDnsContextKey).get<std::string>());
+    }
     // ADR-0662: PDU_SES_REL, and the session's UPF_EVENT subscriptions withdrawn.
     on_session_released(d.ee, smf::ee::session_info(ref, stored));
     // ADR-0525, TS 23.502 4.3.4.2 step 2: the UE's IP address goes back to the DNN's pool.
@@ -4343,6 +4354,42 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
                                                    AnAnswer answer);
 void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& update);
 
+// ADR-0913, TS 23.548 6.2.3.2.2: the way to a site is ready, or there will be none: the phone gets
+// the DNS answers with servers there.
+void settle_edge_sites(ReleaseDeps& d, const std::string& ref) {
+    auto ctx = d.sm_contexts.get(ref);
+    if (d.edge == nullptr || !ctx.has_value() || !ctx->contains(kSitesInWorkKey)) {
+        return;
+    }
+    const json waiting = ctx->value(kWaitingDecisionKey, json::object());
+    const json waiting_rules = waiting.value("pccRules", json::object());
+    json still = json::array();
+    std::vector<const smf::edge::Site*> done;
+    for (const auto& dnai : ctx->at(kSitesInWorkKey)) {
+        const auto* site = d.edge->settings().site(dnai.get<std::string>());
+        if (site == nullptr) {
+            continue; // the settings changed
+        }
+        const auto rule = smf::edge::rule_id(*site);
+        const auto pending = stored_flows(*ctx, "pendingSdfFlows");
+        if (waiting_rules.contains(rule) ||
+            std::ranges::any_of(pending, [&](const auto& f) { return f.pcc_rule_id == rule; })) {
+            still.push_back(dnai);
+        } else {
+            done.push_back(site);
+        }
+    }
+    if (still.empty()) {
+        ctx->erase(kSitesInWorkKey);
+    } else {
+        (*ctx)[kSitesInWorkKey] = still;
+    }
+    d.sm_contexts.update(ref, *ctx);
+    for (const auto* site : done) {
+        d.edge->let_through(ctx->value(kDnsContextKey, std::string{}), *site);
+    }
+}
+
 // PCC rules that waited go on now. Not in the caller's thread: it may still owe the AMF an answer.
 void run_waiting(ReleaseDeps& d, const std::string& ref) {
     const auto ctx = d.sm_contexts.get(ref);
@@ -4716,8 +4763,35 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
                      ref);
     }
     d.sm_contexts.update(ref, *ctx);
+    settle_edge_sites(d, ref); // ADR-0913
     run_waiting(d, ref);
     return error;
+}
+
+// ADR-0913, TS 23.548 6.2.3.2.2: the phone is about to use a server at this site. Its traffic gets
+// a flow of its own that leaves there, with an uplink classifier (TS 23.502 4.3.5.4) if need be.
+void use_edge_site(ReleaseDeps& d, const std::string& ref, const smf::edge::Site& site) {
+    auto ctx = d.sm_contexts.get(ref);
+    if (!ctx.has_value()) {
+        return;
+    }
+    auto in_work = ctx->value(kSitesInWorkKey, json::array());
+    if (std::ranges::find(in_work, json(site.dnai)) == in_work.end()) {
+        in_work.push_back(site.dnai);
+    }
+    (*ctx)[kSitesInWorkKey] = in_work;
+    d.sm_contexts.update(ref, *ctx);
+    bool there = false;
+    for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
+        for (const auto& flow : stored_flows(*ctx, key)) {
+            there = there || flow.pcc_rule_id == smf::edge::rule_id(site);
+        }
+    }
+    if (!there) {
+        spdlog::info("smf: smContextRef {} looks for a server at site {}", ref, site.dnai);
+        start_pcc_modification(d, ref, smf::edge::policy_for(site));
+    }
+    settle_edge_sites(d, ref);
 }
 
 // TS 24.501 6.3.3.2 5GSM cause for a PCF-requested release. TS 29.512's SmPolicyAssociationRelease
@@ -5744,6 +5818,16 @@ int main() {
     }
     // ADR-0818: the P-CSCF addresses a UE gets on the IMS DNN (TS 23.501 5.16.3.4).
     const auto pcscf = smf::epco::parse_config(config);
+    // ADR-0913: the DNS servers that phones get, and the sites at the edge.
+    smf::edge::EdgeDns edge_dns(smf::edge::parse_settings(config),
+                                nrf_base_url,
+                                smf_instance_id,
+                                sbi_core::http2::TlsConfig{
+                                    .cert_path = CERTS_DIR "/smf/cert.pem",
+                                    .key_path = CERTS_DIR "/smf/key.pem",
+                                    .ca_path = CERTS_DIR "/ca/ca.crt",
+                                    .verify = {},
+                                });
 
     // LI IRI-POI (TS 33.127 6.2.3, ADR-0463), disabled unless config/smf.json's li_poi.enabled is
     // true. Process lifetime; nullptr keeps the SMF's behaviour unchanged.
@@ -5946,6 +6030,7 @@ int main() {
          &home_plmns,
          &ue_ip_pool,
          &pcscf,
+         &edge_dns,
          &create_counter,
          &pcf_client,
          &pcf_oauth,
@@ -6805,14 +6890,49 @@ int main() {
                                                                       type_sel.accept_cause);
                     }
                     // ADR-0818: P-CSCF address delivery (TS 23.501 5.16.3.4), when the UE asked.
+                    smf::epco::Ipv4List pcscf_for_ue;
+                    smf::epco::Ipv4List dns_for_ue;
                     if (body->dnn == pcscf.dnn && smf::epco::requests_pcscf_ipv4(n1_sm_bytes)) {
-                        smf::epco::append_pcscf_ipv4(accept_bytes, pcscf.ipv4_addresses);
+                        pcscf_for_ue = pcscf.ipv4_addresses;
                         spdlog::info("smf: pduSessionId {} on DNN {}: UE requested P-CSCF IPv4 "
                                      "addresses, {} sent",
                                      *body->pduSessionId,
                                      pcscf.dnn,
                                      pcscf.ipv4_addresses.size());
                     }
+                    // ADR-0913: the EASDF as the DNS server (TS 23.548 6.2.3.2.2), or those of the
+                    // DNN.
+                    if (ue_ipv4.has_value() && smf::epco::requests_dns_ipv4(n1_sm_bytes)) {
+                        const auto& edge = edge_dns.settings();
+                        if (const auto it = edge.dns.find(*body->dnn); it != edge.dns.end()) {
+                            dns_for_ue = it->second;
+                        }
+                        std::vector<const smf::edge::Site*> sites;
+                        if (edge.used_for(*body->dnn)) {
+                            for (const auto& site : edge.sites) {
+                                if (upf_pool.select(snssai, *body->dnn, tai, {}, site.dnai)
+                                        .has_value()) {
+                                    sites.push_back(&site);
+                                }
+                            }
+                        }
+                        if (!sites.empty()) {
+                            const auto made = edge_dns.create(
+                                smf::edge::dns_context(smf::UeIpPool::to_string(*ue_ipv4),
+                                                       *body->dnn,
+                                                       snssai,
+                                                       self_base_url + kApiRoot + "/sm-contexts/" +
+                                                           sm_context_ref + "/easdf-notify",
+                                                       sites));
+                            auto stored = sm_contexts.get(sm_context_ref);
+                            if (made.has_value() && stored.has_value()) {
+                                dns_for_ue = {made->dns_server};
+                                (*stored)[kDnsContextKey] = made->uri;
+                                sm_contexts.update(sm_context_ref, *stored);
+                            }
+                        }
+                    }
+                    smf::epco::append_servers(accept_bytes, pcscf_for_ue, dns_for_ue);
 
                     auto amf_token = amf_oauth.get_bearer_token();
                     if (!amf_token.has_value()) {
@@ -6999,6 +7119,7 @@ int main() {
                              upf_pool};
     smf::handover::Later path_changes; // ends before what it uses
     release_deps.path_changes = &path_changes;
+    release_deps.edge = &edge_dns;
     release_deps_of_create = &release_deps;
     NetworkReleases network_releases(release_deps);
     subscriptions.start([&network_releases](const std::string& ref, std::uint8_t sm_cause) {
@@ -7267,6 +7388,35 @@ int main() {
                          "downlink data discarded",
                          body->cause.value,
                          ref);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
+    // ADR-0913: Neasdf_DNSContext_Notify (TS 29.556 5.2.2.5), at the notifyUri of the SMF's own.
+    server.add_route(
+        "POST",
+        std::string(kApiRoot) + "/sm-contexts/{smContextRef}/easdf-notify",
+        [&sm_contexts, &edge_dns, &path_changes, &release_deps](
+            const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::DnsContextNotification>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto ref = req.path_params.at("smContextRef");
+            const auto ctx = sm_contexts.get(ref);
+            if (!ctx.has_value() || !ctx->contains(kDnsContextKey)) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No SM context " + ref, "DNS_CONTEXT_NOT_FOUND");
+            }
+            for (const auto* site : smf::edge::sites_in(edge_dns.settings(), json(*body))) {
+                path_changes.run_after(std::chrono::milliseconds(0), [&release_deps, ref, site] {
+                    use_edge_site(release_deps, ref, *site);
+                });
+            }
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;

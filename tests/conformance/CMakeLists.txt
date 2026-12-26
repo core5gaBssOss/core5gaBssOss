@@ -199,7 +199,10 @@ target_link_libraries(nswof_tests PRIVATE nswof_core GTest::gtest GTest::gtest_m
 gtest_discover_tests(nswof_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0913: the EASDF: DNS messages.
-add_executable(easdf_tests test_easdf.cpp)
+add_executable(easdf_tests test_easdf.cpp test_smf_edge_discovery.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/edge_discovery.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/epco.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/ue_ip_pool.cpp)
+target_include_directories(easdf_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(easdf_tests PRIVATE easdf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(easdf_tests PROPERTIES TIMEOUT 60)
 
