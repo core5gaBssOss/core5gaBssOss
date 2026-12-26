@@ -101,13 +101,18 @@ TEST(SmfEdgeDiscovery, TheEasdfTakesTheRulesAndHoldsTheAnswerUntilTheWayIsReady)
 
 TEST(SmfEdgeDiscovery, TheTrafficOfASiteHasItsRouteAndItsRatingGroup) {
     const auto edge = smf::edge::parse_settings(settings());
-    const auto policy = smf::edge::policy_for(edge.sites[1]);
+    const auto policy = smf::edge::policy_for(edge.sites[1], true);
     EXPECT_NO_THROW(static_cast<void>(policy.get<sbi_gen::SmPolicyDecision>()));
     const auto id = smf::edge::rule_id(edge.sites[1]);
     EXPECT_EQ(policy["pccRules"][id]["flowInfos"][0]["flowDescription"],
               "permit out ip from 203.0.113.7/32 to assigned");
+    // The default rule of the session has 100; with the same value the UPF would never take this
+    // one.
+    EXPECT_LT(policy["pccRules"][id]["precedence"], 100);
     EXPECT_EQ(policy["chgDecs"][id]["ratingGroup"], 21);
     EXPECT_EQ(policy["chgDecs"][id]["online"], true);
+    // With charging switched off nobody would ever grant the flow anything.
+    EXPECT_EQ(smf::edge::policy_for(edge.sites[1], false)["chgDecs"][id]["online"], false);
     EXPECT_EQ(policy["traffContDecs"][id]["routeToLocs"][0]["dnai"], "city-2");
     EXPECT_EQ(policy["qosDecs"][id]["5qi"], 80);
 }

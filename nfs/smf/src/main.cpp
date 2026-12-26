@@ -3158,6 +3158,7 @@ struct ReleaseDeps {
     smf::UpfPool& upf_pool;                         // ADR-0883
     smf::handover::Later* path_changes = nullptr;   // ADR-0883, set after this
     smf::edge::EdgeDns* edge = nullptr;             // ADR-0913, set after this
+    bool charging_enabled = true;                   // set after this
 };
 
 // Set when a release starts: the gNB holds resources for the session (ADR-0872).
@@ -4789,7 +4790,7 @@ void use_edge_site(ReleaseDeps& d, const std::string& ref, const smf::edge::Site
     }
     if (!there) {
         spdlog::info("smf: smContextRef {} looks for a server at site {}", ref, site.dnai);
-        start_pcc_modification(d, ref, smf::edge::policy_for(site));
+        start_pcc_modification(d, ref, smf::edge::policy_for(site, d.charging_enabled));
     }
     settle_edge_sites(d, ref);
 }
@@ -7120,6 +7121,7 @@ int main() {
     smf::handover::Later path_changes; // ends before what it uses
     release_deps.path_changes = &path_changes;
     release_deps.edge = &edge_dns;
+    release_deps.charging_enabled = charging_enabled;
     release_deps_of_create = &release_deps;
     NetworkReleases network_releases(release_deps);
     subscriptions.start([&network_releases](const std::string& ref, std::uint8_t sm_cause) {

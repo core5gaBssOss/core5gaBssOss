@@ -64,8 +64,10 @@ nlohmann::json let_through(const Site& site);
 // The sites whose servers are in the answers of a DnsContextNotification.
 std::vector<const Site*> sites_in(const Settings& settings, const nlohmann::json& notification);
 
-// The part of an SmPolicyDecision with the one rule for the traffic to a site.
+// The part of an SmPolicyDecision with the one rule for the traffic to a site. `charged` is false
+// only when the operator switched charging off: an online flow without a grant stays closed
+// (ADR-0830).
 std::string rule_id(const Site& site);
-nlohmann::json policy_for(const Site& site);
+nlohmann::json policy_for(const Site& site, bool charged);
 
 } // namespace smf::edge

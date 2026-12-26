@@ -251,7 +251,10 @@ std::string rule_id(const Site& site) {
     return "edge-" + site.dnai;
 }
 
-json policy_for(const Site& site) {
+json policy_for(const Site& site, bool charged) {
+    // Before the session's default rule, which has 100: the UPF takes a rule only when its value is
+    // lower (TS 29.244 5.2.1). After what the PCF decides for single services.
+    constexpr int kPrecedence = 90;
     const auto id = rule_id(site);
     json flows = json::array();
     for (const auto& prefix : site.servers) {
@@ -261,26 +264,26 @@ json policy_for(const Site& site) {
                               std::to_string(length) + " to assigned"},
                          {"flowDirection", "BIDIRECTIONAL"}});
     }
-    return {
-        {"pccRules",
-         {{id,
-           {{"pccRuleId", id},
-            {"precedence", 100},
-            {"flowInfos", flows},
-            {"refQosData", json::array({id})},
-            {"refChgData", json::array({id})},
-            {"refTcData", json::array({id})}}}}},
-        {"qosDecs",
-         {{id,
-           {{"qosId", id},
-            {"5qi", site.five_qi},
-            {"arp",
-             {{"priorityLevel", site.priority_level},
-              {"preemptCap", "NOT_PREEMPT"},
-              {"preemptVuln", "PREEMPTABLE"}}}}}}},
-        {"chgDecs", {{id, {{"chgId", id}, {"ratingGroup", site.rating_group}, {"online", true}}}}},
-        {"traffContDecs",
-         {{id, {{"tcId", id}, {"routeToLocs", json::array({json{{"dnai", site.dnai}}})}}}}}};
+    return {{"pccRules",
+             {{id,
+               {{"pccRuleId", id},
+                {"precedence", kPrecedence},
+                {"flowInfos", flows},
+                {"refQosData", json::array({id})},
+                {"refChgData", json::array({id})},
+                {"refTcData", json::array({id})}}}}},
+            {"qosDecs",
+             {{id,
+               {{"qosId", id},
+                {"5qi", site.five_qi},
+                {"arp",
+                 {{"priorityLevel", site.priority_level},
+                  {"preemptCap", "NOT_PREEMPT"},
+                  {"preemptVuln", "PREEMPTABLE"}}}}}}},
+            {"chgDecs",
+             {{id, {{"chgId", id}, {"ratingGroup", site.rating_group}, {"online", charged}}}}},
+            {"traffContDecs",
+             {{id, {{"tcId", id}, {"routeToLocs", json::array({json{{"dnai", site.dnai}}})}}}}}};
 }
 
 } // namespace smf::edge

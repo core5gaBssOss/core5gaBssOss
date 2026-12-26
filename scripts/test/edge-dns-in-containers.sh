@@ -48,11 +48,11 @@ import socket, sys, time
 server, name, interface = sys.argv[1:]
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(5)
 s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode())
-q = b"\\\\x12\\\\x34\\\\x01\\\\x00\\\\x00\\\\x01" + bytes(6)
+q = bytes([0x12, 0x34, 1, 0, 0, 1]) + bytes(6)
 q += b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + bytes([0, 0, 1, 0, 1])
 then = time.time(); s.sendto(q, (server, 53)); a = s.recv(4096)
 print(socket.inet_ntoa(a[-4:]), round((time.time() - then) * 1000))
-'''.replace("\\\\\\\\", "\\\\"))
+''')
 EOF
 }
 # shellcheck source=scripts/test/phone-in-containers.sh
