@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <netinet/in.h>
 #include <optional>
 #include <pqxx/pqxx>
@@ -85,9 +86,15 @@ public:
 
     std::uint16_t port = 0;
     std::array<std::uint8_t, 64> msk{};
-    std::string who; // what the Accept says; set before the login
     std::atomic<int> logins = 0;
-    std::string asked_as; // the User-Name of the last login
+    void accept_as(const std::string& name) { // what the Accept says; before the login
+        const std::lock_guard lock(mutex_);
+        who_ = name;
+    }
+    std::string asked_as() { // the User-Name of the last login
+        const std::lock_guard lock(mutex_);
+        return asked_as_;
+    }
 
 private:
     void serve(const std::stop_token& stop) {
@@ -105,11 +112,12 @@ private:
             if (!request.has_value()) {
                 continue;
             }
+            const std::lock_guard lock(mutex_);
             radius::Answer answer;
             const auto id = request->eap.at(1);
             const auto next = static_cast<std::uint8_t>(id + 1);
             if (request->state.empty()) {
-                asked_as = request->user_name;
+                asked_as_ = request->user_name;
                 ++logins;
                 answer.eap = {1, next, 0, 6, 21, 0x20};
                 answer.state = {1};
@@ -123,7 +131,7 @@ private:
                 if (right) {
                     answer.recv_key = radius::View(msk).first(32);
                     answer.send_key = radius::View(msk).subspan(32);
-                    answer.user_name = who;
+                    answer.user_name = who_;
                 }
             }
             const auto out = radius::answer(*request, answer, kSecret);
@@ -131,6 +139,9 @@ private:
         }
     }
 
+    std::mutex mutex_;
+    std::string who_;
+    std::string asked_as_;
     int fd_;
     std::jthread thread_;
 };
@@ -315,16 +326,16 @@ TEST_F(ExternalLogin, ThePhoneRegistersAndHasASession) {
     ASSERT_NO_FATAL_FAILURE(begin());
     const auto command = log_in(kSuciOfUser, 0x2A);
     EXPECT_EQ(holder.logins, 1);
-    EXPECT_EQ(holder.asked_as, "user17@example.com");
+    EXPECT_EQ(holder.asked_as(), "user17@example.com");
     keys = keys_of_msk();
     finish(command, 2);
 }
 
 TEST_F(ExternalLogin, OnlyTheServerKnowsWhoAnAnonymousPhoneIs) {
     ASSERT_NO_FATAL_FAILURE(begin());
-    holder.who = "user17@example.com";
+    holder.accept_as("user17@example.com");
     const auto command = log_in(kAnonymousSuci, 0x2A);
-    EXPECT_EQ(holder.asked_as, "anonymous@example.com");
+    EXPECT_EQ(holder.asked_as(), "anonymous@example.com");
     keys = keys_of_msk(); // with the SUPI the server told
     finish(command, 2);
 }
@@ -348,7 +359,7 @@ TEST_F(ExternalLogin, WhoHasNoSubscriptionHereIsRejected) {
 
 TEST_F(ExternalLogin, AnAnonymousPhoneWithoutSubscriptionIsRejectedAfterItsLogin) {
     ASSERT_NO_FATAL_FAILURE(begin(/*subscribed=*/false));
-    holder.who = "user17@example.com";
+    holder.accept_as("user17@example.com");
     EXPECT_EQ(log_in(kAnonymousSuci, 0x2A), (Bytes{0x7E, 0, 0x58}));
 }
 
