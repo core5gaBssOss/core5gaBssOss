@@ -49,6 +49,7 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29675_Nucmf_Provisioning.yaml
     TS29556_Neasdf_DNSContext.yaml
     TS29556_Neasdf_BaselineDNSPattern.yaml
+    TS29565_Ntsctsf_ASTI.yaml
     TS29565_Ntsctsf_QoSandTSCAssistance.yaml
     TS29573_N32_Handshake.yaml
     TS29573_JOSEProtectedMessageForwarding.yaml

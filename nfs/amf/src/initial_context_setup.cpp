@@ -274,6 +274,9 @@ std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialCont
                 kIdUeRadioCapabilityId, Criticality_reject, &asn_DEF_UERadioCapabilityID, &id));
         ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UERadioCapabilityID, &id);
     }
+    if (in.time.has_value()) {
+        add_access_time(req.protocolIEs, *in.time);
+    }
 
     NGAP_PDU_t pdu{};
     pdu.present = NGAP_PDU_PR_initiatingMessage;

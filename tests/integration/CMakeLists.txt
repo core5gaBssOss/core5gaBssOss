@@ -1176,6 +1176,14 @@ target_include_directories(nef_ims_events_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/
 target_link_libraries(nef_ims_events_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_ims_events_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0921: the network time over the radio (N89) with scripted peers.
+add_executable(time_distribution_tests test_time_distribution.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/tsctsf/src/asti.cpp ${CMAKE_SOURCE_DIR}/nfs/tsctsf/src/producer.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/time_distribution.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/stores.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/pcf/src/access_time.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/am_policy.cpp)
+target_link_libraries(time_distribution_tests PRIVATE sbi_core sbi_generated ngap_core ngap_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(time_distribution_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0796: the HSS (TS 29.563 Nhss_*). hss_store_tests compiles the HSS's store and vector code
 # directly (no processes); hss_integration_tests runs nrf + hss.
 add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp test_hss_ims_events.cpp

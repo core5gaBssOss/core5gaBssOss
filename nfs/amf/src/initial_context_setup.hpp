@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "am_policy.hpp"
 #include "pdu_session_resource_setup.hpp"
 
 // ADR-0665: NGAP Initial Context Setup (TS 38.413 V19.4.0 8.3.1, procedure code 14). At the end
@@ -68,7 +69,8 @@ struct InitialContextSetupInput {
     // id 264); left out when empty.
     std::vector<std::uint8_t> radio_capability;
     std::vector<std::uint8_t> radio_capability_id;
-    std::optional<long> rfsp; // ADR-0917: Index to RFSP (9.3.1.61, id 31)
+    std::optional<long> rfsp;       // ADR-0917: Index to RFSP (9.3.1.61, id 31)
+    std::optional<AccessTime> time; // ADR-0921
 };
 
 // Aligned-PER bytes of the whole NGAP-PDU, or empty on an encoding failure.

@@ -157,6 +157,7 @@
 #include "TS29537_Npcf_MBSPolicyAuthorization.hpp"
 #include "TS29537_Npcf_MBSPolicyControl.hpp"
 #include "access_policies.hpp"
+#include "access_time.hpp"
 #include "analytics.hpp"
 #include "bsf_bindings.hpp"
 #include "dnn_policy.hpp"
@@ -845,6 +846,38 @@ int main() {
         }
         return resp.has_value() && resp->status < 500;
     });
+    pcf::AccessTime access_time; // ADR-0921
+    // TS 29.507 4.2.4.2: a new policy for the AMF.
+    const auto tell_amf = [&notifier, self_base_url](const std::string& notification_uri,
+                                                     const std::string& association_id,
+                                                     json update) {
+        sbi_core::http2::ClientRequest request;
+        request.method = "POST";
+        request.url = notification_uri + "/update";
+        request.headers.emplace("content-type", "application/json");
+        request.headers.emplace(sbi_core::headers::kCallback,
+                                "Npcf_AMPolicyControl_policyUpdateNotification");
+        update["resourceUri"] =
+            self_base_url + std::string(kAmApiRoot) + "/policies/" + association_id;
+        request.body = update.dump();
+        notifier.post(std::move(request));
+    };
+    const auto give_time = [&am_policies,
+                            tell_amf](const std::optional<pcf::AccessTime::Update>& update) {
+        if (!update.has_value()) {
+            return;
+        }
+        if (auto association = am_policies.get(update->association_id)) {
+            (*association)["asTimeDisParam"] = update->param;
+            if (update->param.is_null()) {
+                association->erase("asTimeDisParam");
+            }
+            am_policies.put(update->association_id, std::move(*association));
+        }
+        tell_amf(update->notification_uri,
+                 update->association_id,
+                 json{{"asTimeDisParam", update->param}});
+    };
     json own_address{
         {"pcfIpEndPoints", json::array({{{"ipv4Address", profile_ipv4}, {"port", port}}})}};
     pcf::SpendingLimitTrackingStore spending_limit_tracking;
@@ -902,6 +935,9 @@ int main() {
     });
     sbi_core::OAuth2Client bsf_oauth(
         bsf_client, nrf_base_url + "/oauth2/token", pcf_instance_id, "nbsf-management", "BSF");
+    sbi_core::http2::Client bsf_ue_client(bsf_client.tls()); // ADR-0921
+    sbi_core::OAuth2Client bsf_ue_oauth(
+        bsf_ue_client, nrf_base_url + "/oauth2/token", pcf_instance_id, "nbsf-management", "BSF");
     // ADR-0551 (P5): outbound UDM / AMF calls for V2X/A2X provisioning, run on one bounded worker
     // so a slow UDM or AMF never holds an SBI server thread.
     sbi_core::http2::Client v2x_udm_client(sbi_core::http2::TlsConfig{
@@ -1145,11 +1181,18 @@ int main() {
                                       }
                                       return bsf_client.send(req);
                                   });
-    const auto register_binding = [&](const std::string& sm_policy_id,
-                                      const sbi_gen::SmPolicyContextData& ctx) {
-        if (bsf_base_url.empty() || (!ctx.ipv4Address && !ctx.ipv6AddressPrefix)) {
-            return; // no BSF, or a session without an IP address
-        }
+    // ADR-0921: this PCF as the PCF for the UE, TS 23.502 4.15.9.4 step 7.
+    pcf::BsfBindings ue_bindings(
+        bsf_base_url,
+        std::chrono::seconds(bsf_retry_seconds),
+        [&bsf_ue_client, &bsf_ue_oauth](sbi_core::http2::ClientRequest req) {
+            if (auto token = bsf_ue_oauth.get_bearer_token()) {
+                req.headers.emplace("authorization", "Bearer " + *token);
+            }
+            return bsf_ue_client.send(req);
+        },
+        "pcf-ue-bindings");
+    const auto own_end_points = [&]() {
         const auto scheme = self_base_url.find("://");
         const auto host =
             scheme == std::string::npos ? self_base_url : self_base_url.substr(scheme + 3);
@@ -1162,14 +1205,19 @@ int main() {
                 spdlog::warn("pcf: self_base_url {} has no numeric port", self_base_url);
             }
         }
+        return json::array({json{
+            {"ipv4Address", host.substr(0, colon)}, {"transport", "TCP"}, {"port", pcf_port}}});
+    };
+    const auto register_binding = [&](const std::string& sm_policy_id,
+                                      const sbi_gen::SmPolicyContextData& ctx) {
+        if (bsf_base_url.empty() || (!ctx.ipv4Address && !ctx.ipv6AddressPrefix)) {
+            return; // no BSF, or a session without an IP address
+        }
         json binding{{"supi", ctx.supi},
                      {"dnn", ctx.dnn},
                      {"snssai", json(ctx.sliceInfo)},
                      {"pcfId", pcf_instance_id},
-                     {"pcfIpEndPoints",
-                      json::array({json{{"ipv4Address", host.substr(0, colon)},
-                                        {"transport", "TCP"},
-                                        {"port", pcf_port}}})}};
+                     {"pcfIpEndPoints", own_end_points()}};
         if (ctx.ipv4Address) {
             binding["ipv4Addr"] = *ctx.ipv4Address;
         }
@@ -1353,9 +1401,7 @@ int main() {
     // --- Npcf_AMPolicyControl ---
 
     server.add_route(
-        "POST",
-        std::string(kAmApiRoot) + "/policies",
-        [&am_policies, &access_policies, &am_create_counter](const sbi_core::http2::Request& req) {
+        "POST", std::string(kAmApiRoot) + "/policies", [&](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<
                 sbi_gen::PolicyAssociationRequest_Npcf_AMPolicyControl>(req, err);
@@ -1367,7 +1413,8 @@ int main() {
             association.request = *body;
             association.ueAmbr = body->ueAmbr.value_or(default_session_ambr());
             const bool sessions = pcf::has_feature(body->suppFeat, pcf::kAmInfluence);
-            association.suppFeat = sessions ? "200" : "0";
+            const bool time = pcf::has_feature(body->suppFeat, pcf::kAccessStratumTime);
+            association.suppFeat = time ? (sessions ? "1200" : "1000") : (sessions ? "200" : "0");
             association.rfsp = body->rfsp; // TS 29.507 4.2.2.2 b)
             json j = association;
             const auto id = am_policies.create(j);
@@ -1375,6 +1422,19 @@ int main() {
                 access_policies.add(id, body->notificationUri, body->rfsp);
                 access_policies.ask_for_sessions(id, j);
                 am_policies.put(id, j);
+            }
+            if (time) {
+                const auto given = access_time.associated(id, body->supi, body->notificationUri);
+                if (!given.param.is_null()) {
+                    j["asTimeDisParam"] = given.param;
+                    am_policies.put(id, j);
+                }
+                if (given.first && !bsf_base_url.empty()) {
+                    ue_bindings.add_later(body->supi,
+                                          json{{"supi", body->supi},
+                                               {"pcfId", pcf_instance_id},
+                                               {"pcfForUeIpEndPoints", own_end_points()}});
+                }
             }
             am_create_counter->Add(1);
 
@@ -1404,7 +1464,7 @@ int main() {
     server.add_route(
         "DELETE",
         std::string(kAmApiRoot) + "/policies/{polAssoId}",
-        [&am_policies, &access_policies, &am_delete_counter](const sbi_core::http2::Request& req) {
+        [&](const sbi_core::http2::Request& req) {
             const auto pol_asso_id = req.path_params.at("polAssoId");
             if (!am_policies.remove(pol_asso_id)) {
                 return sbi_core::http2::problem_response(404,
@@ -1413,6 +1473,22 @@ int main() {
                                                          "POLICY_ASSOCIATION_NOT_FOUND");
             }
             access_policies.remove(pol_asso_id);
+            const auto ended = access_time.ended(pol_asso_id);
+            if (ended.last) {
+                ue_bindings.remove(ended.supi);
+            }
+            for (const auto& [context_id, termination_uri] : ended.contexts) {
+                app_am_contexts.remove(context_id);
+                sbi_core::http2::ClientRequest notice; // TS 29.534 4.2.7.3
+                notice.method = "POST";
+                notice.url = termination_uri;
+                notice.headers.emplace("content-type", "application/json");
+                notice.headers.emplace(sbi_core::headers::kCallback,
+                                       "Npcf_AMPolicyAuthorization_terminationRequest");
+                notice.body =
+                    json{{"appAmContextId", context_id}, {"termCause", "UE_DEREGISTERED"}}.dump();
+                notifier.post(std::move(notice));
+            }
             am_delete_counter->Add(1);
             sbi_core::http2::Response resp;
             resp.status = 204;
@@ -1422,7 +1498,8 @@ int main() {
     server.add_route(
         "POST",
         std::string(kAmApiRoot) + "/policies/{polAssoId}/update",
-        [&am_policies, &access_policies, &am_update_counter](const sbi_core::http2::Request& req) {
+        [&am_policies, &access_policies, &access_time, &am_update_counter](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<
                 sbi_gen::PolicyAssociationUpdateRequest_Npcf_AMPolicyControl>(req, err);
@@ -1449,6 +1526,7 @@ int main() {
                     association.request->notificationUri = *body->notificationUri;
                 }
                 access_policies.set_notification_uri(pol_asso_id, *body->notificationUri);
+                access_time.set_notification_uri(pol_asso_id, *body->notificationUri);
             }
             am_policies.put(pol_asso_id, json(association));
 
@@ -1467,8 +1545,7 @@ int main() {
     server.add_route(
         "POST",
         std::string(pcf::updp::kNotifyRoot) + "/am-policies/{polAssoId}/pdu-session",
-        [&access_policies, &notifier, &am_policies, self_base_url](
-            const sbi_core::http2::Request& req) {
+        [&access_policies, &am_policies, tell_amf](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             const auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::PduSessionEventNotification>(req, err);
@@ -1486,17 +1563,7 @@ int main() {
                     (*association)["rfsp"] = change->rfsp;
                     am_policies.put(id, std::move(*association));
                 }
-                sbi_core::http2::ClientRequest update;
-                update.method = "POST";
-                update.url = change->notification_uri + "/update";
-                update.headers.emplace("content-type", "application/json");
-                update.headers.emplace(sbi_core::headers::kCallback,
-                                       "Npcf_AMPolicyControl_policyUpdateNotification");
-                update.body = json{{"resourceUri",
-                                    self_base_url + std::string(kAmApiRoot) + "/policies/" + id},
-                                   {"rfsp", change->rfsp}}
-                                  .dump();
-                notifier.post(std::move(update));
+                tell_amf(change->notification_uri, id, json{{"rfsp", change->rfsp}});
             }
             sbi_core::http2::Response resp;
             resp.status = 204;
@@ -2791,14 +2858,26 @@ int main() {
     server.add_route(
         "POST",
         std::string(kAmPolicyAuthApiRoot) + "/app-am-contexts",
-        [&app_am_contexts, &am_auth_create_counter](const sbi_core::http2::Request& req) {
+        [&app_am_contexts, &access_time, give_time, &am_auth_create_counter](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::AppAmContextData>(req, err);
             if (!body.has_value()) {
                 return err;
             }
             json j = *body;
+            // TS 29.534 4.2.2.2. DISCLOSED: only a request for the time is bound to the AM policy
+            // association; the others are stored.
+            if (j.contains("asTimeDisParam") && !access_time.has_association(body->supi)) {
+                return sbi_core::http2::problem_response(500,
+                                                         "Internal Server Error",
+                                                         "No AM policy association of " +
+                                                             body->supi + " can have the time",
+                                                         "POLICY_ASSOCIATION_NOT_AVAILABLE");
+            }
             const auto id = app_am_contexts.create(j);
+            give_time(access_time.set(
+                id, body->supi, body->termNotifUri, j.value("asTimeDisParam", json())));
             am_auth_create_counter->Add(1);
 
             sbi_core::http2::Response resp;
@@ -2833,7 +2912,8 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kAmPolicyAuthApiRoot) + "/app-am-contexts/{appAmContextId}",
-        [&app_am_contexts, &am_auth_update_counter](const sbi_core::http2::Request& req) {
+        [&app_am_contexts, &access_time, give_time, &am_auth_update_counter](
+            const sbi_core::http2::Request& req) {
             const auto id = req.path_params.at("appAmContextId");
             auto stored = app_am_contexts.get(id);
             if (!stored.has_value()) {
@@ -2860,9 +2940,6 @@ int main() {
             if (body->covReq.has_value()) {
                 context.covReq = body->covReq;
             }
-            if (body->asTimeDisParam.has_value()) {
-                context.asTimeDisParam = body->asTimeDisParam;
-            }
             if (body->sliceReplReq.has_value()) {
                 context.sliceReplReq = body->sliceReplReq;
             }
@@ -2872,6 +2949,10 @@ int main() {
             // subscription, an object merges into it -- read from the raw body, since the DTO
             // cannot tell null from absent. The result must still be an AmEventsSubscData.
             const json raw = json::parse(req.body);
+            if (raw.contains("asTimeDisParam")) { // AsTimeDistributionParam with its nulls
+                json changes{{"asTimeDisParam", raw.at("asTimeDisParam")}};
+                j.merge_patch(changes);
+            }
             if (raw.contains("evSubsc")) {
                 if (raw.at("evSubsc").is_null()) {
                     j.erase("evSubsc");
@@ -2898,27 +2979,36 @@ int main() {
                     j["evSubsc"] = std::move(ev);
                 }
             }
-            app_am_contexts.put(id, j);
-            am_auth_update_counter->Add(1);
-            return sbi_core::http2::Response::json(200, j.dump());
-        });
-
-    server.add_route(
-        "DELETE",
-        std::string(kAmPolicyAuthApiRoot) + "/app-am-contexts/{appAmContextId}",
-        [&app_am_contexts, &am_auth_delete_counter](const sbi_core::http2::Request& req) {
-            const auto id = req.path_params.at("appAmContextId");
-            if (!app_am_contexts.remove(id)) {
+            if (!app_am_contexts.put(id, j)) { // ended meanwhile
                 return sbi_core::http2::problem_response(404,
                                                          "Not Found",
                                                          "No application AM context " + id,
                                                          "APPLICATION_AM_CONTEXT_NOT_FOUND");
             }
-            am_auth_delete_counter->Add(1);
-            sbi_core::http2::Response resp;
-            resp.status = 204;
-            return resp;
+            give_time(access_time.set(
+                id, context.supi, context.termNotifUri, j.value("asTimeDisParam", json())));
+            am_auth_update_counter->Add(1);
+            return sbi_core::http2::Response::json(200, j.dump());
         });
+
+    server.add_route("DELETE",
+                     std::string(kAmPolicyAuthApiRoot) + "/app-am-contexts/{appAmContextId}",
+                     [&app_am_contexts, &access_time, give_time, &am_auth_delete_counter](
+                         const sbi_core::http2::Request& req) {
+                         const auto id = req.path_params.at("appAmContextId");
+                         if (!app_am_contexts.remove(id)) {
+                             return sbi_core::http2::problem_response(
+                                 404,
+                                 "Not Found",
+                                 "No application AM context " + id,
+                                 "APPLICATION_AM_CONTEXT_NOT_FOUND");
+                         }
+                         give_time(access_time.remove(id));
+                         am_auth_delete_counter->Add(1);
+                         sbi_core::http2::Response resp;
+                         resp.status = 204;
+                         return resp;
+                     });
 
     server.add_route(
         "PUT",

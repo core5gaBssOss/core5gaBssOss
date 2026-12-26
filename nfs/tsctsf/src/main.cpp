@@ -30,9 +30,11 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/bounded_worker.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
+#include "sbi_core/json_body.hpp"
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
@@ -59,6 +61,9 @@
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
+#include "TS29521_Nbsf_Management.hpp"
+#include "TS29565_Ntsctsf_ASTI.hpp"
+#include "asti.hpp"
 #include "nf_config/nf_config.hpp"
 #include "producer.hpp"
 
@@ -257,6 +262,74 @@ int main() {
 
     std::mutex mutex;
     std::map<std::string, Context> contexts;
+
+    // ---- Ntsctsf_ASTI (ADR-0921) ----------------------------------------------------------------
+    const auto time_settings =
+        nf_config::require<json>(config, "time_distribution", "TSCTSF_TIME_DISTRIBUTION");
+    const auto refresh_seconds = time_settings.at("refresh_seconds").get<int>();
+    const auto budget_ns = time_settings.at("default_error_budget_ns").get<std::int64_t>();
+    if (refresh_seconds < 1 || budget_ns < 1 || budget_ns > 1'000'000) {
+        nf_config::fatal("tsctsf: time_distribution needs refresh_seconds of 1 or more and "
+                         "default_error_budget_ns of 1 to 1000000");
+    }
+    tsctsf::Producer amfs(client, nrf_base, {}, "AMF", "namf-evts");
+    http2::Client asti_client(client.tls());
+    http2::Client notify_client(client.tls());
+    auto asti_jobs = std::make_unique<sbi_core::BoundedWorker>(100'000);
+    auto asti_notifier = std::make_unique<sbi_core::BoundedWorker>(100'000);
+    const auto call = [](const auto& send) {
+        return [send](const std::string& method,
+                      const std::string& target,
+                      const std::string& body) -> tsctsf::Asti::Answer {
+            http2::ClientRequest request;
+            request.method = method;
+            if (!body.empty()) {
+                request.headers.emplace("content-type",
+                                        method == "PATCH" ? "application/merge-patch+json"
+                                                          : "application/json");
+                request.body = body;
+            }
+            auto resp = send(std::move(request), target);
+            return resp ? std::optional(std::move(*resp)) : std::nullopt;
+        };
+    };
+    tsctsf::Asti asti(
+        {.self_base = self_base,
+         .instance_id = instance_id,
+         .default_error_budget_ns = budget_ns,
+         .serving_plmn = time_settings.at("serving_plmn"),
+         .max_configurations = time_settings.at("max_configurations").get<std::size_t>()},
+        {.udm = call([&udm](auto request, const auto& path) { return udm.send(request, path); }),
+         .bsf = call([&bsf](auto request, const auto& path) { return bsf.send(request, path); }),
+         .direct = call([&asti_client](auto request, const auto& url) {
+             request.url = url;
+             return asti_client.send(request);
+         }),
+         .amfs = [&amfs](const json& areas) -> std::optional<std::vector<tsctsf::Amf>> {
+             const auto answer = amfs.discover();
+             return answer ? std::optional(tsctsf::amfs_serving(*answer, areas, "namf-evts"))
+                           : std::nullopt;
+         },
+         .notify =
+             [&](const std::string& url, const json& body) {
+                 http2::ClientRequest request;
+                 request.method = "POST";
+                 request.url = url;
+                 request.headers.emplace("content-type", "application/json");
+                 request.headers.emplace(sbi_core::headers::kCallback, "Ntsctsf_ASTI_UpdateNotify");
+                 request.body = body.dump();
+                 if (!asti_notifier->try_post([&notify_client, request = std::move(request)] {
+                         const auto resp = notify_client.send(request);
+                         if (!resp || resp->status >= 300) {
+                             spdlog::warn("tsctsf: ASTI notification to {} not taken ({})",
+                                          request.url,
+                                          resp ? std::to_string(resp->status) : resp.error());
+                         }
+                     })) {
+                     spdlog::warn("tsctsf: ASTI notification to {} dropped: queue full", url);
+                 }
+             },
+         .now = [] { return std::chrono::system_clock::now(); }});
 
     const auto bearer = [](sbi_core::OAuth2Client& o, http2::ClientRequest& r) {
         if (auto t = o.get_bearer_token()) {
@@ -612,6 +685,88 @@ int main() {
                          return r;
                      });
 
+    // ---- Ntsctsf_ASTI (TS 29.565 5.4, ADR-0921) -------------------------------------------------
+    constexpr const char* kAsti = "/ntsctsf-asti/v1/configurations";
+    server.add_route("POST", std::string(kAsti) + "/retrieve", [&asti](const http2::Request& req) {
+        http2::Response err;
+        const auto body = http2::parse_json_body<sbi_gen::StatusRequestData_Ntsctsf_ASTI>(req, err);
+        return body ? asti.status(json(*body)) : err;
+    });
+    server.add_route("POST", kAsti, [&asti](const http2::Request& req) {
+        http2::Response err;
+        const auto body =
+            http2::parse_json_body<sbi_gen::AccessTimeDistributionData_Ntsctsf_ASTI>(req, err);
+        return body ? asti.create(json(*body)) : err;
+    });
+    server.add_route("PUT", std::string(kAsti) + "/{configId}", [&asti](const http2::Request& req) {
+        http2::Response err;
+        const auto body =
+            http2::parse_json_body<sbi_gen::AccessTimeDistributionData_Ntsctsf_ASTI>(req, err);
+        return body ? asti.replace(req.path_params.at("configId"), json(*body)) : err;
+    });
+    server.add_route(
+        "DELETE", std::string(kAsti) + "/{configId}", [&asti](const http2::Request& req) {
+            return asti.remove(req.path_params.at("configId"));
+        });
+    const auto later = [&asti_jobs](std::function<void()> job) {
+        if (!asti_jobs->try_post(std::move(job))) {
+            spdlog::warn("tsctsf: a notification is dropped: queue full");
+        }
+    };
+    // Notifications of the BSF, the AMFs and the PCFs: no token (TS 33.501 13.4.1.0). The answer
+    // does not wait for what follows from them.
+    const auto taken = [] {
+        http2::Response r;
+        r.status = 204;
+        return r;
+    };
+    server.add_route(
+        "POST",
+        "/ntsctsf-callback/v1/pcf-for-ue/{supi}",
+        [&asti, &later, taken](const http2::Request& req) {
+            http2::Response err;
+            const auto body = http2::parse_json_body<sbi_gen::BsfNotification>(req, err);
+            if (!body) {
+                return err;
+            }
+            later([&asti, supi = req.path_params.at("supi"), body = json(*body)] {
+                asti.pcf_for_ue(supi, body);
+            });
+            return taken();
+        },
+        http2::RouteAuth::None);
+    server.add_route(
+        "POST",
+        "/ntsctsf-callback/v1/presence/{configId}",
+        [&asti, &later, taken](const http2::Request& req) {
+            http2::Response err;
+            const auto body = http2::parse_json_body<sbi_gen::AmfEventNotification>(req, err);
+            if (!body) {
+                return err;
+            }
+            later([&asti, id = req.path_params.at("configId"), body = json(*body)] {
+                asti.presence(id, body);
+            });
+            return taken();
+        },
+        http2::RouteAuth::None);
+    server.add_route(
+        "POST",
+        "/ntsctsf-callback/v1/pcf-ended/{configId}/{supi}",
+        [&asti, &later, taken](const http2::Request& req) {
+            http2::Response err;
+            const auto body = http2::parse_json_body<sbi_gen::AmTerminationInfo>(req, err);
+            if (!body) {
+                return err;
+            }
+            later([&asti,
+                   id = req.path_params.at("configId"),
+                   supi = req.path_params.at("supi"),
+                   body = json(*body)] { asti.pcf_ended(id, supi, body); });
+            return taken();
+        },
+        http2::RouteAuth::None);
+
     // Npcf_PolicyAuthorization_Notify target given to the PCFs (accepted; events not relayed).
     // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
     server.add_route(
@@ -626,8 +781,21 @@ int main() {
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4);
+    std::jthread asti_clock([&asti, refresh_seconds](const std::stop_token& stop) {
+        for (int second = 1; sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(1));
+             ++second) {
+            asti.tick();
+            if (second % refresh_seconds == 0) {
+                asti.refresh();
+            }
+        }
+    });
     server.start();
     spdlog::info("tsctsf: listening on https://{}:{} (TLS 1.3 + mTLS)", bind, port);
     sbi_core::run_multi_threaded(ioc);
+    asti_clock.request_stop(); // these use `asti`
+    asti_clock.join();
+    asti_jobs.reset();
+    asti_notifier.reset();
     return 0;
 }

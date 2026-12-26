@@ -1774,13 +1774,19 @@ int main() {
     // yet" reasoning as above. Real schema TimeSyncSubscriptionData (TS29503_Nudm_SDM.yaml)
     // requires both afReqAuthorizations (oneOf gptpAllowedInfoList/astiAllowedInfo) and
     // serviceIds; the minimal real-shaped seed below uses gptpAllowedInfoList (an array of
-    // GptpAllowedInfo, every field inside optional) and a single TimeSyncServiceId (its own
-    // `reference` field is the only required one), this project's own representative test choice.
+    // GptpAllowedInfo, every field inside optional) or astiAllowedInfo, and a single
+    // TimeSyncServiceId (its own `reference` field is the only required one), this project's own
+    // representative test choice.
     for (const std::string& supi :
          {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
         json time_sync;
-        time_sync["afReqAuthorizations"]["gptpAllowedInfoList"] =
-            json::array({json{{"dnn", "internet"}, {"gptpAllowed", true}}});
+        if (supi == "imsi-999700000000002") {
+            time_sync["afReqAuthorizations"]["gptpAllowedInfoList"] =
+                json::array({json{{"dnn", "internet"}, {"gptpAllowed", true}}});
+        } else { // ADR-0921: one that an AF may give the network time over the radio
+            time_sync["afReqAuthorizations"]["astiAllowedInfo"] = {{"astiAllowed", true},
+                                                                   {"uuTimeSyncErrBdgt", 500}};
+        }
         time_sync["serviceIds"] = json::array({json{{"reference", "ts-service-1"}}});
         time_sync_data.seed(supi, time_sync);
     }

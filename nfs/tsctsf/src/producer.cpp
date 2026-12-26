@@ -42,6 +42,23 @@ std::vector<std::string> api_roots(const json& search_result, const std::string&
     return roots;
 }
 
+std::vector<Amf>
+amfs_serving(const json& search_result, const json& areas, const std::string& service) {
+    std::vector<Amf> out;
+    for (const auto& profile : search_result.value("nfInstances", json::array())) {
+        const auto info = profile.value("amfInfo", json::object());
+        const bool may_serve = !info.contains("taiList") || info.contains("taiRangeList") ||
+                               std::ranges::any_of(info.at("taiList"), [&](const json& tai) {
+                                   return std::ranges::find(areas, tai) != areas.end();
+                               });
+        const auto roots = api_roots({{"nfInstances", json::array({profile})}}, service);
+        if (may_serve && !roots.empty()) {
+            out.push_back({.instance = profile.value("nfInstanceId", ""), .root = roots.front()});
+        }
+    }
+    return out;
+}
+
 Producer::Producer(sbi_core::http2::Client& client,
                    std::string nrf_base,
                    std::string configured,
@@ -49,6 +66,23 @@ Producer::Producer(sbi_core::http2::Client& client,
                    std::string service)
     : client_(client), nrf_base_(std::move(nrf_base)), configured_(std::move(configured)),
       nf_type_(std::move(nf_type)), service_(std::move(service)) {}
+
+std::optional<json> Producer::discover() {
+    sbi_core::http2::ClientRequest req;
+    req.method = "GET";
+    req.url = nrf_base_ + "/nnrf-disc/v1/nf-instances?target-nf-type=" + nf_type_ +
+              "&requester-nf-type=TSCTSF&service-names=" + service_;
+    const auto resp = client_.send(req);
+    auto answer =
+        resp.has_value() && resp->status == 200 ? json::parse(resp->body, nullptr, false) : json();
+    if (!answer.is_object()) {
+        spdlog::warn("tsctsf: the NRF named no {} ({})",
+                     nf_type_,
+                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+        return std::nullopt;
+    }
+    return std::make_optional<json>(std::move(answer));
+}
 
 std::vector<std::string> Producer::roots() {
     if (!configured_.empty()) {
@@ -61,23 +95,15 @@ std::vector<std::string> Producer::roots() {
             return found_;
         }
     }
-    sbi_core::http2::ClientRequest req;
-    req.method = "GET";
-    req.url = nrf_base_ + "/nnrf-disc/v1/nf-instances?target-nf-type=" + nf_type_ +
-              "&requester-nf-type=TSCTSF&service-names=" + service_;
-    const auto resp = client_.send(req);
-    if (!resp.has_value() || resp->status != 200) {
-        spdlog::warn("tsctsf: the NRF named no {} ({})",
-                     nf_type_,
-                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+    const auto answer = discover();
+    if (!answer.has_value()) {
         return {};
     }
     std::vector<std::string> found;
     std::int64_t valid = 0;
     try {
-        const auto answer = json::parse(resp->body);
-        found = api_roots(answer, service_);
-        valid = std::clamp<std::int64_t>(answer.value("validityPeriod", 0), 0, 3600);
+        found = api_roots(*answer, service_);
+        valid = std::clamp<std::int64_t>(answer->value("validityPeriod", 0), 0, 3600);
     } catch (const json::exception& e) {
         spdlog::warn("tsctsf: unreadable discovery answer for {}: {}", nf_type_, e.what());
         return {};

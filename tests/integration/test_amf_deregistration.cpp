@@ -1912,6 +1912,109 @@ TEST(AmfAccessPolicy, TheRadioPriorityFollowsThePhonesSessions) {
     EXPECT_EQ(new_rfsp(0), 3);
 }
 
+// ADR-0921, N89, TS 23.502 4.15.9.4: an AF asks the NEF for the network time over the radio, in one
+// tracking area. The TSCTSF asks the AMF who is there and the BSF for the PCF of the UE; that PCF
+// changes the policy at the AMF, which tells the gNB. The AF hears of it.
+TEST(AmfTimeDistribution, AnApplicationTurnsTheTimeOverTheRadioOnAndOff) {
+    const Lab lab;
+    const nf_test::SpawnedProcess bsf{BSF_PATH};
+    const nf_test::SpawnedProcess tsctsf{TSCTSF_PATH};
+    const nf_test::SpawnedProcess nef{NEF_PATH};
+    for (const int port : {7789, 7825, 7790}) {
+        nf_test::wait_tcp_listening(port);
+    }
+    sbi_core::http2::Response taken;
+    taken.status = 204;
+    ScriptedPeer af({{"POST", "/time"}}, taken);
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    EXPECT_EQ(phone.ue.ics.time_budget, std::nullopt) << "nobody asked for it";
+
+    const json wanted{
+        {"gpsis", {"msisdn-9997000001"}},
+        {"asTimeDisParam", {{"asTimeDisEnabled", true}, {"timeSyncErrBdgt", 800}}},
+        {"coverageArea",
+         {{"trackingAreaList",
+           json::array({{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", "000001"}}})}}},
+        {"astiNotifUri", af.base() + "/time"},
+        {"astiNotifId", "time-1"},
+        {"suppFeat", "16"}};
+    { // the number's SUPI, for the UDM
+        auto client = make_client();
+        nf_test::attach_test_tokens(client);
+        sbi_core::http2::ClientRequest req;
+        req.method = "PATCH";
+        req.url = "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/msisdn-9997000001/"
+                  "identity-data";
+        req.headers.emplace("content-type", "application/json-patch+json");
+        req.body = json::array({{{"op", "add"},
+                                 {"path", "/supiList"},
+                                 {"value", json::array({nf_test::kTestSupi})}}})
+                       .dump();
+        const auto resp = client.send(req);
+        ASSERT_TRUE(resp.has_value() && resp->status < 300);
+    }
+    const std::string api = "https://127.0.0.1:7790/3gpp-asti/v1/af-time/configurations";
+    std::optional<sbi_core::http2::ClientResponse> made;
+    // The PCF and the TSCTSF find their peers at the NRF when those have registered.
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            made = at_udm("POST", api, wanted);
+            return made.has_value() && made->status == 201;
+        },
+        std::chrono::seconds(20),
+        std::chrono::milliseconds(500)))
+        << (made ? made->body : "no answer");
+    const auto location = made->headers.find("location")->second;
+
+    const auto gnb_hears = [&] {
+        const auto pdu = phone.gnb.receive_raw();
+        const auto budget =
+            NgapTestGnb::time_of_context_modification(pdu, phone.ue.amf_ue_id, phone.ran_id);
+        if (budget.has_value()) {
+            phone.gnb.send_raw(
+                NgapTestGnb::build_context_modification_response(phone.ue.amf_ue_id, phone.ran_id));
+        }
+        return budget;
+    };
+    EXPECT_EQ(gnb_hears(), 800);
+    EXPECT_TRUE(af.saw("POST /time", "ASTI_ENABLED"));
+    EXPECT_TRUE(af.saw("POST /time", "msisdn-9997000001"));
+    const auto state = at_udm("POST", api + "/retrieve", json{{"gpsis", {"msisdn-9997000001"}}});
+    ASSERT_TRUE(state.has_value());
+    EXPECT_EQ(json::parse(state->body),
+              (json{{"activeUes",
+                     json::array({{{"gpsi", "msisdn-9997000001"}, {"timeSyncErrBdgt", 800}}})}}));
+
+    // An idle phone's gNB has forgotten it; the next connection starts with it.
+    phone.gnb.send_raw(
+        NgapTestGnb::build_ue_context_release_request(phone.ue.amf_ue_id, phone.ran_id, 20));
+    ASSERT_FALSE(phone.gnb.receive_raw().empty());
+    phone.gnb.send_raw(
+        phone.gnb.build_ue_context_release_complete(phone.ue.amf_ue_id, phone.ran_id));
+    phone.ran_id = 2;
+    phone.gnb.send_raw(phone.gnb.build_initial_ue_message(
+        phone.ran_id,
+        nf_test::build_service_request(phone.ue.keys, 3, phone.ue.guti_value, /*signalling*/ 0)));
+    NgapTestGnb::InitialContextSetupRequestInfo ics;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(phone.gnb.receive_raw(), ics));
+    EXPECT_EQ(ics.time_budget, 800);
+    phone.ue.amf_ue_id = ics.amf_ue_id;
+
+    // Another area: the phone is not there.
+    auto elsewhere = wanted;
+    elsewhere["coverageArea"]["trackingAreaList"][0]["tac"] = "0000FE";
+    const auto changed = at_udm("PUT", location, elsewhere);
+    ASSERT_TRUE(changed.has_value());
+    EXPECT_EQ(changed->status, 200) << changed->body;
+    EXPECT_EQ(gnb_hears(), 0);
+    EXPECT_TRUE(af.saw("POST /time", "ASTI_DISABLED"));
+
+    const auto ended = at_udm("DELETE", location);
+    ASSERT_TRUE(ended.has_value());
+    EXPECT_EQ(ended->status, 204);
+}
+
 TEST(AmfUdmRegistration, AWithdrawnSubscriptionDeregistersThePhone) {
     const ChangedAmf changed({{"udm_registration", {{"t3522_ms", 400}}}});
     const Lab lab;

@@ -99,6 +99,7 @@ extern "C" {
 #include <TargetID.h>
 #include <TargetRANNodeID.h>
 #include <TargetToSource-TransparentContainer.h>
+#include <TimeSyncAssistanceInfo.h>
 #include <UE-NGAP-ID-pair.h>
 #include <UE-NGAP-IDs.h>
 #include <UEContextModificationRequest.h>
@@ -1106,8 +1107,33 @@ std::optional<long> number_ie(const Container& container, long id, asn_TYPE_desc
 
 } // namespace
 
-std::optional<long> NgapTestGnb::rfsp_of_context_modification(
-    const std::vector<std::uint8_t>& pdu_bytes, std::uint64_t amf_ue_id, std::uint32_t ran_ue_id) {
+namespace {
+
+template <typename IEs> std::optional<long> time_budget_of(const IEs& ies) { // id 326, 9.3.1.220
+    const auto* ie = ::ngap::find_ie(ies, 326);
+    auto* v = ie == nullptr ? nullptr
+                            : static_cast<TimeSyncAssistanceInfo_t*>(
+                                  ::ngap::decode_ie_value(&asn_DEF_TimeSyncAssistanceInfo, *ie));
+    if (v == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<long> out;
+    if (v->timeDistributionIndication ==
+        TimeSyncAssistanceInfo__timeDistributionIndication_disabled) {
+        out = 0;
+    } else if (v->uUTimeSyncErrorBudget != nullptr) {
+        out = *v->uUTimeSyncErrorBudget;
+    }
+    ASN_STRUCT_FREE(asn_DEF_TimeSyncAssistanceInfo, v);
+    return out;
+}
+
+// What `read` finds in the UE CONTEXT MODIFICATION REQUEST for these two IDs.
+template <typename Read>
+std::optional<long> of_context_modification(const std::vector<std::uint8_t>& pdu_bytes,
+                                            std::uint64_t amf_ue_id,
+                                            std::uint32_t ran_ue_id,
+                                            Read read) {
     NGAP_PDU_t* pdu = ::ngap::decode_pdu(pdu_bytes);
     if (pdu == nullptr) {
         return std::nullopt;
@@ -1130,11 +1156,26 @@ std::optional<long> NgapTestGnb::rfsp_of_context_modification(
         }
         if (id == amf_ue_id &&
             number_ie<RAN_UE_NGAP_ID_t>(ies, 85, asn_DEF_RAN_UE_NGAP_ID) == long{ran_ue_id}) {
-            out = number_ie<IndexToRFSP_t>(ies, 31, asn_DEF_IndexToRFSP);
+            out = read(ies);
         }
     }
     ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
     return out;
+}
+
+} // namespace
+
+std::optional<long> NgapTestGnb::rfsp_of_context_modification(
+    const std::vector<std::uint8_t>& pdu_bytes, std::uint64_t amf_ue_id, std::uint32_t ran_ue_id) {
+    return of_context_modification(pdu_bytes, amf_ue_id, ran_ue_id, [](const auto& ies) {
+        return number_ie<IndexToRFSP_t>(ies, 31, asn_DEF_IndexToRFSP);
+    });
+}
+
+std::optional<long> NgapTestGnb::time_of_context_modification(
+    const std::vector<std::uint8_t>& pdu_bytes, std::uint64_t amf_ue_id, std::uint32_t ran_ue_id) {
+    return of_context_modification(
+        pdu_bytes, amf_ue_id, ran_ue_id, [](const auto& ies) { return time_budget_of(ies); });
 }
 
 std::vector<std::uint8_t>
@@ -1181,6 +1222,7 @@ bool NgapTestGnb::parse_initial_context_setup_request(const std::vector<std::uin
     // NAS-PDU 38, PDUSessionResourceSetupListCxtReq 71, RAN-UE-NGAP-ID 85, SecurityKey 94,
     // UEAggregateMaximumBitRate 110, UESecurityCapabilities 119.
     out.rfsp = number_ie<IndexToRFSP_t>(container, 31, asn_DEF_IndexToRFSP);
+    out.time_budget = time_budget_of(container);
     int mandatory = 0;
     if (const auto* ie = ::ngap::find_ie(container, 10); ie != nullptr) {
         auto* v =

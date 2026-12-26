@@ -1241,9 +1241,16 @@ amf::UeRadio stored_radio(UeContextStore& ue_contexts, const std::string& supi) 
                ? amf::radio_from_json(context->at("radio"))
                : amf::UeRadio{};
 }
-std::optional<long> stored_rfsp(UeContextStore& ue_contexts, const std::string& supi) { // ADR-0917
+// ADR-0917, ADR-0921: what the PCF says of the UE at the gNB.
+struct RadioPolicy {
+    std::optional<long> rfsp;
+    std::optional<amf::AccessTime> time;
+};
+RadioPolicy stored_policy(UeContextStore& ue_contexts, const std::string& supi) {
     const auto context = ue_contexts.get(supi);
-    return context.has_value() ? amf::rfsp_of(*context) : std::nullopt;
+    return context.has_value()
+               ? RadioPolicy{.rfsp = amf::rfsp_of(*context), .time = amf::access_time_of(*context)}
+               : RadioPolicy{};
 }
 void store_radio(UeContextStore& ue_contexts, const UeAuthState& ue) {
     ue_contexts.change(ue.supi, [&](nlohmann::json& c) { c["radio"] = amf::to_json(ue.radio); });
@@ -1387,7 +1394,7 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     const Nssai& allowed_nssai,
     const PeerEndpoints& peers,
     const amf::UeRadio& radio,
-    std::optional<long> rfsp) {
+    const RadioPolicy& policy) {
     const auto security_caps = amf::ngap::ngap_security_capabilities(ue_security_capability);
     if (!security_caps.has_value() || allowed_nssai.empty()) { // TS 38.413 9.3.1.31: one to eight
         return {};
@@ -1405,7 +1412,8 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     ics.nas_pdu = std::move(nas_pdu);
     ics.pdu_sessions = std::move(pdu_sessions);
     add_radio(ics, peers, radio);
-    ics.rfsp = rfsp;
+    ics.rfsp = policy.rfsp;
+    ics.time = policy.time;
     return amf::ngap::encode_initial_context_setup_request(ics);
 }
 
@@ -1788,7 +1796,7 @@ void handle_service_request(const PeerEndpoints& peers,
                                                auth_state.allowed_nssai,
                                                peers,
                                                auth_state.radio,
-                                               stored_rfsp(ue_contexts, ctx->supi));
+                                               stored_policy(ue_contexts, ctx->supi));
     if (!ics_bytes.empty()) {
         if (ctx->access == amf::Access::ThreeGpp) {
             ue_security_contexts.start_as_keys(*tmsi, ctx->kamf, info->uplink_count);
@@ -2323,7 +2331,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                                      auth_state.allowed_nssai,
                                                      peers,
                                                      auth_state.radio,
-                                                     stored_rfsp(ue_contexts, ctx->supi));
+                                                     stored_policy(ue_contexts, ctx->supi));
     if (!ics_bytes.empty()) {
         if (ctx->access == amf::Access::ThreeGpp) {
             ue_security_contexts.start_as_keys(new_tmsi, ctx->kamf, info->uplink_count);
@@ -3578,7 +3586,9 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
             *auth_state.kamf, /*uplink_nas_count=*/0, static_cast<std::uint8_t>(auth_state.access));
         ics.nas_pdu = nas_for_context_setup(auth_state, reg_accept_nas);
         add_radio(ics, peers, auth_state.radio);
-        ics.rfsp = stored_rfsp(ue_contexts, auth_state.supi);
+        const auto policy = stored_policy(ue_contexts, auth_state.supi);
+        ics.rfsp = policy.rfsp;
+        ics.time = policy.time;
         ics_bytes = amf::ngap::encode_initial_context_setup_request(ics);
     }
     if (!ics_bytes.empty()) {
@@ -3764,7 +3774,8 @@ void establish_am_policy(const PeerEndpoints& peers,
     preq.supi = auth_state.supi;
     preq.pei = auth_state.pei; // TS 23.502 4.2.2.2.1: the AMF passes the PEI to the PCF and the SMF
     preq.notificationUri = amf::peer_uris::am_policy_callback(peers.self_base, auth_state.supi);
-    preq.suppFeat = "200"; // TS 29.507 5.8: feature 10, AMInfluence (ADR-0917)
+    // TS 29.507 5.8: features 10, AMInfluence (ADR-0917), and 13, 5GAccessStratumTime (ADR-0921).
+    preq.suppFeat = "1200";
     preq.accessType = sbi_gen::AccessType_CommonData{};
     preq.accessType->value = amf::sbi_name(auth_state.access);
 
@@ -6080,14 +6091,17 @@ bool NgapUeRegistry::send_raw(const std::string& supi, const std::vector<std::ui
     return true;
 }
 
-bool NgapUeRegistry::send_rfsp(const std::string& supi, long rfsp) {
+bool NgapUeRegistry::send_policy(const std::string& supi,
+                                 std::optional<long> rfsp,
+                                 const std::optional<amf::AccessTime>& time) {
     const std::lock_guard lock(mutex_);
     const auto it = entries_.find(supi);
     if (it == entries_.end() || it->second.socket == nullptr) {
         return false;
     }
     const auto& entry = it->second;
-    const auto bytes = amf::ngap::encode_rfsp_change(entry.amf_ue_id, entry.ran_ue_id, rfsp);
+    const auto bytes =
+        amf::ngap::encode_policy_change(entry.amf_ue_id, entry.ran_ue_id, rfsp, time);
     if (bytes.empty()) {
         return false;
     }
@@ -6860,7 +6874,7 @@ private:
                        access = ue.access,
                        count = ue.kgnb_count,
                        allowed = ue.allowed_nssai,
-                       rfsp = stored_rfsp(n_.ue_contexts, ue.supi),
+                       policy = stored_policy(n_.ue_contexts, ue.supi),
                        radio = ue.radio](std::vector<std::uint8_t> nas) {
                 return encode_reconnect_initial_context_setup(connection,
                                                               ran_ue_id,
@@ -6876,7 +6890,7 @@ private:
                                                               allowed,
                                                               n_.peers,
                                                               radio,
-                                                              rfsp);
+                                                              policy);
             };
         }
         spdlog::info("amf-ngap: SUPI {} is told its slices: allowed {}, not authorized {}",

@@ -404,6 +404,9 @@ Bytes encode_handover_request(const HandoverRequest& in) {
     set_bits(guami.aMFPointer, in.amf_pointer, 6);
     add(ies, kGuami, Criticality_reject, asn_DEF_GUAMI, guami);
     add_raw(ies, kSourceToTarget, Criticality_reject, in.source_to_target);
+    if (in.time.has_value()) {
+        add_access_time(ies, *in.time);
+    }
     return finish(pdu);
 }
 
@@ -569,6 +572,9 @@ Bytes encode_path_switch_acknowledge(const PathSwitchAcknowledge& in) {
         &PDUSessionResourceReleasedItemPSAck_t::pathSwitchRequestUnsuccessfulTransfer,
         in.released);
     add_allowed_nssai(ies, in.allowed_nssai);
+    if (in.time.has_value()) {
+        add_access_time(ies, *in.time);
+    }
     return finish(pdu);
 }
 

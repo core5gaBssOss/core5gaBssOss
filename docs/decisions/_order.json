@@ -809,7 +809,8 @@
   "ADR-0917-the-pcf-of-a-session-tells-the-pcf-of-its-ue-n43.md",
   "ADR-0918-the-pcfs-of-two-networks-work-together-n24.md",
   "ADR-0919-visitors-are-charged-by-their-home-network-n47.md",
-  "ADR-0920-the-network-sees-the-data-channels-of-a-call-an-ims.md"
+  "ADR-0920-the-network-sees-the-data-channels-of-a-call-an-ims.md",
+  "ADR-0921-applications-can-give-phones-the-network-time-over-the.md"
  ],
  "split_commit": "0530e4f"
 }

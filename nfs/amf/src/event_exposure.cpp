@@ -76,6 +76,57 @@ bool is_in(const sbi_gen::NrLocation& at, const sbi_gen::AmfEventArea& area) {
            });
 }
 
+// The state of a UE in each area of a PRESENCE_IN_AOI_REPORT. `at`: nullptr when it is not here.
+std::vector<std::string> states_in(const std::vector<sbi_gen::AmfEventArea>& areas,
+                                   const sbi_gen::NrLocation* at) {
+    std::vector<std::string> out;
+    for (const auto& area : areas) {
+        const bool known = at != nullptr && area.presenceInfo.has_value() &&
+                           (area.presenceInfo->trackingAreaList.has_value() ||
+                            area.presenceInfo->ncgiList.has_value());
+        out.push_back(!known             ? sbi_gen::PresenceState::UNKNOWN
+                      : is_in(*at, area) ? sbi_gen::PresenceState::IN_AREA
+                                         : sbi_gen::PresenceState::OUT_OF_AREA);
+    }
+    return out;
+}
+
+bool in_any(const std::vector<std::string>& states) {
+    return std::ranges::find(states, sbi_gen::PresenceState::IN_AREA) != states.end();
+}
+
+// A filter that is not applied would report UEs that nobody asked for.
+bool is_presence(const sbi_gen::AmfEvent& event) {
+    return event.type.value == sbi_gen::AmfEventType::PRESENCE_IN_AOI_REPORT &&
+           event.areaList.has_value() && !event.notifyForGroupList.has_value() &&
+           !event.notifyForSnssaiDnnList.has_value();
+}
+
+sbi_gen::AmfEventReport presence_report(const sbi_gen::AmfEvent& event,
+                                        const std::vector<std::string>& states,
+                                        const std::string& supi,
+                                        bool any_ue,
+                                        std::chrono::system_clock::time_point at) {
+    sbi_gen::AmfEventReport report;
+    report.type = event.type;
+    report.timeStamp = sbi_core::format_rfc3339(at);
+    report.areaList = event.areaList;
+    for (std::size_t i = 0; i < states.size(); ++i) {
+        auto& area = (*report.areaList)[i];
+        if (!area.presenceInfo.has_value()) {
+            area.presenceInfo.emplace();
+        }
+        area.presenceInfo->presenceState = sbi_gen::PresenceState{.value = states[i]};
+    }
+    if (!supi.empty()) {
+        report.supi = supi;
+    }
+    if (any_ue) {
+        report.anyUe = true;
+    }
+    return report;
+}
+
 bool covers_type(const sbi_gen::AmfEvent& ev, const UeEvent& event) {
     using T = sbi_gen::AmfEventType;
     switch (event.kind) {
@@ -131,23 +182,141 @@ std::int64_t UeLocations::count_in(const std::vector<sbi_gen::AmfEventArea>& are
     });
 }
 
+std::optional<sbi_gen::NrLocation> UeLocations::of(const std::string& supi) const {
+    const std::lock_guard lock(mutex_);
+    const auto found = locations_.find(supi);
+    return found == locations_.end() ? std::nullopt : std::optional(found->second);
+}
+
+std::vector<std::pair<std::string, sbi_gen::NrLocation>> UeLocations::all() const {
+    const std::lock_guard lock(mutex_);
+    return {locations_.begin(), locations_.end()};
+}
+
+std::vector<sbi_gen::AmfEventReport>
+AreaPresence::first(const std::string& id,
+                    const sbi_gen::AmfEventSubscription& sub,
+                    const UeLocations& locations,
+                    std::chrono::system_clock::time_point now) {
+    const bool any_ue = sub.anyUE.value_or(false);
+    std::vector<sbi_gen::AmfEventReport> reports;
+    const std::lock_guard lock(mutex_); // before the locations: a later one comes as an event
+    auto& told = told_[id];
+    for (std::size_t i = 0; i < sub.eventList.size(); ++i) {
+        const auto& event = sub.eventList[i];
+        if (!is_presence(event) || !event.immediateFlag.value_or(false)) {
+            continue;
+        }
+        std::vector<std::pair<std::string, sbi_gen::NrLocation>> ues;
+        std::vector<std::string> named = sub.includeSupiList.value_or(std::vector<std::string>{});
+        if (sub.supi.has_value()) {
+            named.push_back(*sub.supi);
+        }
+        if (any_ue && event.notifyForSupiList.has_value()) {
+            named = *event.notifyForSupiList;
+        } else if (any_ue) {
+            ues = locations.all();
+        }
+        for (const auto& supi : named) {
+            if (auto at = locations.of(supi)) {
+                ues.emplace_back(supi, std::move(*at));
+            }
+        }
+        const auto before = reports.size();
+        for (const auto& [supi, at] : ues) {
+            const auto states = states_in(*event.areaList, &at);
+            if (!covers_ue(sub, supi) || (any_ue && !in_any(states))) {
+                continue;
+            }
+            told[{supi, i}] = states;
+            reports.push_back(presence_report(event, states, supi, any_ue, now));
+        }
+        if (any_ue && reports.size() == before) {
+            reports.push_back(presence_report(
+                event,
+                std::vector<std::string>(event.areaList->size(), sbi_gen::PresenceState::IN_AREA),
+                {},
+                true,
+                now));
+        }
+    }
+    return reports;
+}
+
+std::vector<sbi_gen::AmfEventReport> AreaPresence::changed(const std::string& id,
+                                                           const sbi_gen::AmfEventSubscription& sub,
+                                                           const UeEvent& event) {
+    const bool gone = event.kind == UeEvent::Kind::Deregistered;
+    if (!covers_ue(sub, event.supi) || event.access != Access::ThreeGpp ||
+        (!gone && (!event.location.has_value() || !event.location->nrLocation.has_value()))) {
+        return {};
+    }
+    const bool any_ue = sub.anyUE.value_or(false);
+    std::vector<sbi_gen::AmfEventReport> reports;
+    const std::lock_guard lock(mutex_);
+    for (std::size_t i = 0; i < sub.eventList.size(); ++i) {
+        const auto& wanted = sub.eventList[i];
+        if (!is_presence(wanted) || (wanted.notifyForSupiList.has_value() &&
+                                     !contains(wanted.notifyForSupiList, event.supi))) {
+            continue;
+        }
+        const auto states =
+            states_in(*wanted.areaList, gone ? nullptr : &*event.location->nrLocation);
+        auto& told = told_[id];
+        const std::pair key{event.supi, i};
+        const auto before = told.find(key);
+        // Of any UE, one that was never reported is known to be outside.
+        const bool same =
+            before != told.end() ? before->second == states : gone || (any_ue && !in_any(states));
+        if (same) {
+            continue;
+        }
+        if (gone) {
+            told.erase(before);
+        } else {
+            told[key] = states;
+        }
+        reports.push_back(presence_report(wanted, states, event.supi, any_ue, event.at));
+    }
+    return reports;
+}
+
+void AreaPresence::forget_if(const std::function<bool(const std::string&)>& gone) {
+    const std::lock_guard lock(mutex_);
+    std::erase_if(told_, [&](const auto& one) { return gone(one.first); });
+}
+
 std::vector<sbi_gen::AmfEventReport> immediate_reports(const sbi_gen::AmfEventSubscription& sub,
                                                        const UeLocations& locations,
                                                        std::chrono::system_clock::time_point now,
-                                                       bool& done) {
+                                                       bool& done,
+                                                       AreaPresence* presence,
+                                                       const std::string& id) {
     done = false;
     // TS 29.518 5.3.2.2.2: a subscription for a third NF gets no report in the answer.
-    if (!sub.anyUE.value_or(false) || sub.subsChangeNotifyUri.has_value()) {
+    if (sub.subsChangeNotifyUri.has_value()) {
         return {};
     }
     const bool one_time = !sub.options.has_value() ||
                           sub.options->trigger.value == sbi_gen::AmfEventTrigger::ONE_TIME;
     std::vector<sbi_gen::AmfEventReport> reports;
+    std::size_t answered = 0;
+    if (presence != nullptr) {
+        reports = presence->first(id, sub, locations, now);
+        for (auto& report : reports) {
+            report.state.active = !one_time;
+        }
+        answered =
+            static_cast<std::size_t>(std::ranges::count_if(sub.eventList, [&](const auto& event) {
+                return is_presence(event) && event.immediateFlag.value_or(false) &&
+                       !reports.empty();
+            }));
+    }
     for (const auto& event : sub.eventList) {
         // A filter that is not applied would give a wrong number.
         if (event.type.value != sbi_gen::AmfEventType::UES_IN_AREA_REPORT ||
-            !event.immediateFlag.value_or(false) || !event.areaList.has_value() ||
-            event.ueInAreaFilter.has_value()) {
+            !sub.anyUE.value_or(false) || !event.immediateFlag.value_or(false) ||
+            !event.areaList.has_value() || event.ueInAreaFilter.has_value()) {
             continue;
         }
         sbi_gen::AmfEventReport report;
@@ -158,8 +327,9 @@ std::vector<sbi_gen::AmfEventReport> immediate_reports(const sbi_gen::AmfEventSu
         report.areaList = event.areaList;
         report.numberOfUes = locations.count_in(*event.areaList);
         reports.push_back(std::move(report));
+        ++answered;
     }
-    done = one_time && !reports.empty() && reports.size() == sub.eventList.size();
+    done = one_time && answered == sub.eventList.size();
     return reports;
 }
 
@@ -168,7 +338,8 @@ build_notification(const sbi_gen::AmfEventSubscription& sub,
                    const UeEvent& event,
                    std::int64_t reports_sent,
                    const std::string& amf_instance_id,
-                   bool& last) {
+                   bool& last,
+                   std::vector<sbi_gen::AmfEventReport> presence) {
     last = false;
     if (!covers_ue(sub, event.supi)) {
         return std::nullopt;
@@ -190,7 +361,7 @@ build_notification(const sbi_gen::AmfEventSubscription& sub,
         }
     }
 
-    std::vector<sbi_gen::AmfEventReport> reports;
+    auto reports = std::move(presence);
     for (const auto& ev : sub.eventList) {
         if (!covers_type(ev, event)) {
             continue;
@@ -254,12 +425,14 @@ build_notification(const sbi_gen::AmfEventSubscription& sub,
 EventExposureNotifier::EventExposureNotifier(AmfEventSubscriptionStore& subscriptions,
                                              AmfEventSubscriptionStore& set_subscriptions,
                                              UeLocations& locations,
+                                             AreaPresence& presence,
                                              sbi_core::http2::TlsConfig client_tls,
                                              std::string amf_instance_id,
                                              std::size_t queue_capacity)
     : subscriptions_(subscriptions), set_subscriptions_(set_subscriptions), locations_(locations),
-      client_(std::move(client_tls)), amf_instance_id_(std::move(amf_instance_id)),
-      capacity_(queue_capacity), thread_([this](std::stop_token st) { run(st); }) {}
+      presence_(presence), client_(std::move(client_tls)),
+      amf_instance_id_(std::move(amf_instance_id)), capacity_(queue_capacity),
+      thread_([this](std::stop_token st) { run(st); }) {}
 
 EventExposureNotifier::~EventExposureNotifier() = default;
 
@@ -301,8 +474,12 @@ void EventExposureNotifier::deliver(const UeEvent& event) {
 void EventExposureNotifier::deliver_from(AmfEventSubscriptionStore& store, const UeEvent& event) {
     for (const auto& [id, sub] : store.snapshot()) {
         bool last = false;
-        const auto notification =
-            build_notification(sub, event, reports_sent_[id], amf_instance_id_, last);
+        const auto notification = build_notification(sub,
+                                                     event,
+                                                     reports_sent_[id],
+                                                     amf_instance_id_,
+                                                     last,
+                                                     presence_.changed(id, sub, event));
         if (!notification.has_value()) {
             if (last) {
                 store.remove(id);
@@ -352,10 +529,11 @@ void EventExposureNotifier::deliver_from(AmfEventSubscriptionStore& store, const
         }
     }
     // Forget counters of subscriptions deleted by their consumer.
-    std::erase_if(reports_sent_, [&](const auto& kv) {
-        return !subscriptions_.get(kv.first).has_value() &&
-               !set_subscriptions_.get(kv.first).has_value();
-    });
+    const auto deleted = [&](const std::string& id) {
+        return !subscriptions_.get(id).has_value() && !set_subscriptions_.get(id).has_value();
+    };
+    std::erase_if(reports_sent_, [&](const auto& kv) { return deleted(kv.first); });
+    presence_.forget_if(deleted);
 }
 
 } // namespace amf

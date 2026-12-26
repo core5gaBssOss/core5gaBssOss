@@ -1921,7 +1921,7 @@
    "protocol": "Nudm_SDM · subscription data",
    "spec": "TS 29.503",
    "state": "built",
-   "note": "identifier translation only",
+   "note": "identifier translation, and who may have the network time over the radio",
    "evidence": [
     {
      "in": "nfs/tsctsf/src/main.cpp",
@@ -1980,11 +1980,29 @@
   {
    "id": "N89",
    "between": "TSCTSF ↔ AMF",
-   "protocol": "Namf_EventExposure / Communication",
+   "protocol": "Namf_EventExposure",
    "spec": "TS 29.518",
-   "state": "not built",
-   "note": "time synchronization is not built",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "who is in the area where an application wants the network time over the radio; the PCF turns it on at the AMF",
+   "evidence": [
+    {
+     "in": "nfs/tsctsf/src/asti.cpp",
+     "pattern": "/namf-evts/v1/subscriptions"
+    },
+    {
+     "in": "nfs/amf/src/event_exposure.cpp",
+     "pattern": "PRESENCE_IN_AOI_REPORT"
+    }
+   ],
+   "settings": {
+    "tsctsf": [
+     "time_distribution"
+    ],
+    "amf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N91",

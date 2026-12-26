@@ -48,7 +48,8 @@
 //    `nlohmann::json::merge_patch()`.
 // 4. `CreateIndividualSubcription`'s own response never proactively computes "already-met events"
 //    (the real `BsfSubscriptionResp`'s own doc: "may contain the notification of the already met
-//    events") -- this project always echoes the created `BsfSubscription` back, a real, disclosed
+//    events") -- since ADR-0921 with a PCF for the UE that is registered already; for the other
+//    events this project echoes the created `BsfSubscription` back, a real, disclosed
 //    narrower scope than the spec's optional immediate-notification path.
 // 5. `GetPCFForUeBindings` enforces at most one `PcfForUeBinding` per real `supi` (no documented
 //    multi-binding-per-UE case exists in the spec, unlike per-PDU-session bindings, which are
@@ -181,6 +182,36 @@ bool matches_pcf_binding_filter(const json& binding, const sbi_core::http2::Requ
     return true;
 }
 
+// PcfForUeInfo of a PcfForUeBinding (TS29521_Nbsf_Management.yaml), ADR-0921.
+json pcf_for_ue_info(const json& binding) {
+    json out = json::object();
+    for (const auto& [from, to] : {std::pair{"pcfForUeFqdn", "pcfFqdn"},
+                                   {"pcfForUeIpEndPoints", "pcfIpEndPoints"},
+                                   {"pcfId", "pcfId"},
+                                   {"pcfSetId", "pcfSetId"},
+                                   {"bindLevel", "bindLevel"}}) {
+        if (binding.contains(from)) {
+            out[to] = binding.at(from);
+        }
+    }
+    return out;
+}
+
+// TS 23.502 4.15.9.4 step 8, BsfSubscriptionResp: a PCF for the UE that is registered already is
+// in the answer to the subscription.
+void add_met_events(json& subscription, bsf::PcfForUeBindingStore& bindings) {
+    const auto& events = subscription.at("events");
+    if (std::ranges::find(events, json(sbi_gen::BsfEvent::PCF_UE_BINDING_REGISTRATION)) ==
+        events.end()) {
+        return;
+    }
+    if (const auto found = bindings.find_by_supi(subscription.at("supi").get<std::string>())) {
+        subscription["eventNotifs"] =
+            json::array({json{{"event", sbi_gen::BsfEvent::PCF_UE_BINDING_REGISTRATION},
+                              {"pcfForUeInfo", pcf_for_ue_info(found->second)}}});
+    }
+}
+
 // Real `myNotification` delivery (the callback CreateIndividualSubcription's own POST declares:
 // `{$request.body#/notifUri}`). Same synchronous, best-effort, non-blocking-to-the-caller
 // precedent as nfs/udr's onDataChange (ADR-0171) and nfs/nssf's nssaiAvailabilityNotification. A
@@ -189,12 +220,14 @@ bool matches_pcf_binding_filter(const json& binding, const sbi_core::http2::Requ
 // subscription named specific `snssaiDnnPairs`/`addSnssaiDnnPairs`, the fired dnn+snssai pair is
 // one of them (no snssaiDnnPairs at all means "every DNN/S-NSSAI for this supi", a real, spec-
 // documented optional field, not a fabricated wildcard).
+// `pcf_for_ue`: the PcfForUeBinding of a PCF_UE_BINDING event (ADR-0921), else nullptr.
 void deliver_bsf_notification(sbi_core::http2::Client& notify_client,
                               bsf::BsfSubscriptionStore& subs,
                               const std::string& event,
                               const std::string& supi,
                               const std::optional<std::string>& dnn,
-                              const json& snssai_or_null) {
+                              const json& snssai_or_null,
+                              const json* pcf_for_ue = nullptr) {
     for (const auto& [sub_id, sub_json] : subs.list_all()) {
         sbi_gen::BsfSubscription sub;
         try {
@@ -237,6 +270,9 @@ void deliver_bsf_notification(sbi_core::http2::Client& notify_client,
             info.dnn = *dnn;
             info.snssai = snssai_or_null.get<sbi_gen::Snssai>();
             event_notif.pcfForPduSessInfos = std::vector<sbi_gen::PcfForPduSessionInfo>{info};
+        }
+        if (pcf_for_ue != nullptr) {
+            event_notif.pcfForUeInfo = pcf_for_ue_info(*pcf_for_ue).get<sbi_gen::PcfForUeInfo>();
         }
 
         sbi_gen::BsfNotification notif;
@@ -597,7 +633,8 @@ int main() {
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/subscriptions",
-        [&subscriptions, &sub_create_counter](const sbi_core::http2::Request& req) {
+        [&subscriptions, &pcf_ue_bindings, &sub_create_counter](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::BsfSubscription>(req, err);
             if (!body.has_value()) {
@@ -607,6 +644,7 @@ int main() {
             sub_create_counter->Add(1);
             json j = *body;
             const auto id = subscriptions.create(j);
+            add_met_events(j, pcf_ue_bindings); // after create(): a new binding is not missed
 
             sbi_core::http2::Response resp;
             resp.status = 201;
@@ -619,7 +657,8 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kApiRoot) + "/subscriptions/{subId}",
-        [&subscriptions, &sub_replace_counter](const sbi_core::http2::Request& req) {
+        [&subscriptions, &pcf_ue_bindings, &sub_replace_counter](
+            const sbi_core::http2::Request& req) {
             const auto id = req.path_params.at("subId");
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::BsfSubscription>(req, err);
@@ -632,6 +671,7 @@ int main() {
                     404, "Not Found", "No subscription " + id, "SUBSCRIPTION_NOT_FOUND");
             }
             sub_replace_counter->Add(1);
+            add_met_events(j, pcf_ue_bindings);
             return sbi_core::http2::Response::json(200, j.dump());
         });
 
@@ -681,7 +721,8 @@ int main() {
                                      sbi_gen::BsfEvent::PCF_UE_BINDING_REGISTRATION,
                                      body->supi,
                                      std::nullopt,
-                                     json());
+                                     json(),
+                                     &j);
 
             sbi_core::http2::Response resp;
             resp.status = 201;
@@ -699,10 +740,13 @@ int main() {
             const auto supi_filter = get_string_query_param(req, "supi");
             const auto gpsi_filter = get_string_query_param(req, "gpsi");
             json results = json::array();
-            for (const auto& binding : pcf_ue_bindings.list_all()) {
-                if (supi_filter.has_value() && binding.value("supi", "") != *supi_filter) {
-                    continue;
-                }
+            std::vector<json> candidates;
+            if (!supi_filter.has_value()) {
+                candidates = pcf_ue_bindings.list_all();
+            } else if (auto of_ue = pcf_ue_bindings.find_by_supi(*supi_filter)) {
+                candidates.push_back(std::move(of_ue->second));
+            }
+            for (const auto& binding : candidates) {
                 if (gpsi_filter.has_value() && binding.value("gpsi", "") != *gpsi_filter) {
                     continue;
                 }
@@ -729,7 +773,8 @@ int main() {
                                  sbi_gen::BsfEvent::PCF_UE_BINDING_DEREGISTRATION,
                                  removed->at("supi").get<std::string>(),
                                  std::nullopt,
-                                 json());
+                                 json(),
+                                 &*removed);
                          }
                          sbi_core::http2::Response resp;
                          resp.status = 204;

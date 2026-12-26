@@ -781,7 +781,8 @@ int main() {
     amf::AmfStatusSubscriptionStore amf_status_subs(
         "amfstatussub-", state.map("status-subscriptions"), state.first_id());
     // ADR-0199: Namf_EventExposure's two real, separate resource families -- see subscriptions.hpp.
-    amf::UeLocations ue_locations; // ADR-0899
+    amf::UeLocations ue_locations;   // ADR-0899
+    amf::AreaPresence area_presence; // ADR-0921
     amf::AmfEventSubscriptionStore amf_event_subs(
         "evtsub-", state.map("event-subscriptions"), state.first_id());
     amf::AmfEventSubscriptionStore amf_set_event_subs(
@@ -1208,13 +1209,21 @@ int main() {
             bool known = false;
             bool changed = false;
             std::optional<long> rfsp;
+            std::optional<amf::AccessTime> time;
             ue_contexts.change(supi, [&](json& context) {
                 const auto registration = context.value("registration", json::object());
                 const auto& uri = body->resourceUri;
                 known = uri.substr(uri.rfind('/') + 1) == registration.value("polAssoId", "");
                 if (known) {
+                    const auto before = amf::access_time_of(context);
                     changed = amf::take_policy_update(context, update);
                     rfsp = amf::rfsp_of(context);
+                    time = amf::access_time_of(context);
+                    if (time == before) {
+                        time.reset();
+                    } else if (!time.has_value()) {
+                        time = amf::AccessTime{}; // the gNB keeps the time on until it is told
+                    }
                 }
             });
             if (!known) {
@@ -1222,12 +1231,21 @@ int main() {
                     404, "Not Found", "No such policy association of " + supi, "CONTEXT_NOT_FOUND");
             }
             // An idle UE's gNB gets it with the next INITIAL CONTEXT SETUP REQUEST.
-            if (changed && rfsp.has_value()) {
-                const bool sent = ue_ngap_registry.send_rfsp(supi, *rfsp);
-                spdlog::info("amf: RFSP index {} for SUPI {}{}",
-                             *rfsp,
-                             supi,
-                             sent ? "" : ", once it is connected");
+            if (!changed) {
+                rfsp.reset();
+            }
+            if (rfsp.has_value() || time.has_value()) {
+                const bool sent = ue_ngap_registry.send_policy(supi, rfsp, time);
+                const auto* later = sent ? "" : ", once it is connected";
+                if (rfsp.has_value()) {
+                    spdlog::info("amf: RFSP index {} for SUPI {}{}", *rfsp, supi, later);
+                }
+                if (time.has_value()) {
+                    spdlog::info("amf: network time over the radio {} for SUPI {}{}",
+                                 time->enabled ? "on" : "off",
+                                 supi,
+                                 later);
+                }
             }
             sbi_core::http2::Response resp;
             resp.status = 204;
@@ -1834,39 +1852,43 @@ int main() {
 
     // ---- TS29518_Namf_EventExposure.yaml (ADR-0199) ----
 
-    server.add_route(
-        "POST",
-        std::string(kEventExposureApiRoot) + "/subscriptions",
-        [&amf_event_subs, &ue_locations, &event_subscribe_counter](
-            const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            bool done = false;
-            auto reports = amf::immediate_reports(
-                body->subscription, ue_locations, std::chrono::system_clock::now(), done);
-            const auto id = amf_event_subs.create(body->subscription);
-            if (done) {
-                amf_event_subs.remove(id); // the answer holds its only report
-            }
-            event_subscribe_counter->Add(1);
-            sbi_gen::AmfCreatedEventSubscription resp_data;
-            if (!reports.empty()) {
-                resp_data.reportList = std::move(reports);
-            }
-            resp_data.subscription = body->subscription;
-            resp_data.subscriptionId = id;
-            json j = resp_data;
-            sbi_core::http2::Response resp;
-            resp.status = 201;
-            resp.headers.emplace("content-type", "application/json");
-            resp.headers.emplace("location",
-                                 std::string(kEventExposureApiRoot) + "/subscriptions/" + id);
-            resp.body = j.dump();
-            return resp;
-        });
+    server.add_route("POST",
+                     std::string(kEventExposureApiRoot) + "/subscriptions",
+                     [&amf_event_subs, &ue_locations, &area_presence, &event_subscribe_counter](
+                         const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
+                         if (!body.has_value()) {
+                             return err;
+                         }
+                         bool done = false;
+                         const auto id = amf_event_subs.create(body->subscription);
+                         auto reports = amf::immediate_reports(body->subscription,
+                                                               ue_locations,
+                                                               std::chrono::system_clock::now(),
+                                                               done,
+                                                               &area_presence,
+                                                               id);
+                         if (done) {
+                             amf_event_subs.remove(id); // the answer holds its only report
+                         }
+                         event_subscribe_counter->Add(1);
+                         sbi_gen::AmfCreatedEventSubscription resp_data;
+                         if (!reports.empty()) {
+                             resp_data.reportList = std::move(reports);
+                         }
+                         resp_data.subscription = body->subscription;
+                         resp_data.subscriptionId = id;
+                         json j = resp_data;
+                         sbi_core::http2::Response resp;
+                         resp.status = 201;
+                         resp.headers.emplace("content-type", "application/json");
+                         resp.headers.emplace("location",
+                                              std::string(kEventExposureApiRoot) +
+                                                  "/subscriptions/" + id);
+                         resp.body = j.dump();
+                         return resp;
+                     });
 
     server.add_route(
         "PATCH",
@@ -2251,6 +2273,7 @@ int main() {
     amf::EventExposureNotifier event_notifier(amf_event_subs,
                                               amf_set_event_subs,
                                               ue_locations,
+                                              area_presence,
                                               sbi_core::http2::TlsConfig{
                                                   .cert_path = CERTS_DIR "/amf/cert.pem",
                                                   .key_path = CERTS_DIR "/amf/key.pem",
