@@ -82,4 +82,11 @@ private:
 Bytes address_of(const std::string& text);
 std::string text_of(const Bytes& address);
 
+struct Network { // "10.45.0.0/16", or one address
+    Bytes address;
+    std::size_t length = 0;
+    [[nodiscard]] bool has(const Bytes& other) const;
+};
+std::optional<Network> network_of(const std::string& text);
+
 } // namespace easdf

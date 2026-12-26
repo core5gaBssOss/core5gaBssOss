@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <arpa/inet.h>
+#include <array>
+#include <charconv>
 #include <format>
 #include <regex>
 #include <set>
@@ -33,6 +35,34 @@ std::string text_of(const Bytes& address) {
     }
     ::inet_ntop(address.size() == 4 ? AF_INET : AF_INET6, address.data(), out.data(), out.size());
     return out.data();
+}
+
+bool Network::has(const Bytes& other) const {
+    if (other.size() != address.size()) {
+        return false;
+    }
+    for (std::size_t bit = 0; bit < length; ++bit) {
+        if (((address[bit / 8] ^ other[bit / 8]) & (0x80 >> (bit % 8))) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::optional<Network> network_of(const std::string& text) {
+    const auto slash = text.find('/');
+    Network out{.address = address_of(text.substr(0, slash))};
+    out.length = out.address.size() * 8;
+    if (slash != std::string::npos) {
+        std::size_t length = 0;
+        const auto* end = text.data() + text.size();
+        const auto got = std::from_chars(text.data() + slash + 1, end, length);
+        if (got.ec != std::errc{} || got.ptr != end || length > out.length) {
+            return std::nullopt;
+        }
+        out.length = length;
+    }
+    return out.address.empty() ? std::nullopt : std::optional(out);
 }
 
 namespace {

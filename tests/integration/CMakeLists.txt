@@ -912,6 +912,17 @@ target_compile_definitions(nswo_e2e_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nswo_e2e_integration_tests PROPERTIES TIMEOUT 120)
 
+# ADR-0913: DNS for phones at the edge -- real NRF, EASDF.
+add_executable(easdf_e2e_integration_tests test_easdf_e2e.cpp)
+target_link_libraries(easdf_e2e_integration_tests PRIVATE easdf_core GTest::gtest GTest::gtest_main)
+add_dependencies(easdf_e2e_integration_tests nrf easdf)
+target_compile_definitions(easdf_e2e_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    EASDF_PATH="$<TARGET_FILE:easdf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(easdf_e2e_integration_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0498: AF requested QoS through the TSCTSF -- real NRF, UDR, UDM, BSF, PCF, TSCTSF, NEF.
 add_executable(tsctsf_e2e_integration_tests test_tsctsf_e2e.cpp)
 target_link_libraries(tsctsf_e2e_integration_tests PRIVATE sbi_core provisioning_store GTest::gtest GTest::gtest_main)
