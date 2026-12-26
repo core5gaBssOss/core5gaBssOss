@@ -32,6 +32,9 @@ struct SelectionRequest {
     std::optional<std::vector<sbi_gen::SubscribedSnssai>> subscribed;
     // The `tai` query parameter.
     std::optional<sbi_gen::Tai_CommonData> tai;
+    // ADR-0900: slices with too much load. At a registration they are not allowed as long as
+    // another slice is (TS 23.501 5.15.5.2.1).
+    std::vector<sbi_gen::Snssai> overloaded = {};
 };
 
 // True if `snssai` falls under one ExtSnssai (TS29571_CommonData.yaml): same sst, and the same sd,

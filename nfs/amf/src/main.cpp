@@ -87,6 +87,7 @@
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/multipart.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -98,7 +99,11 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <aka_crypto/hex.hpp>
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -113,6 +118,8 @@
 #include "event_exposure.hpp"
 #include "li_poi.hpp"
 #include "nas_alg_provider/loader.hpp"
+#include "nas_codec.hpp"
+#include "nas_keys.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/redis.hpp"
 #include "nf_config/redis_router.hpp"
@@ -122,6 +129,7 @@
 #include "pdu_session_resource_setup.hpp"
 #include "subscriptions.hpp"
 #include "ue_context_store.hpp"
+#include "ue_context_transfer.hpp"
 #include "ue_security_context_store.hpp"
 
 namespace {
@@ -175,7 +183,9 @@ using sbi_core::http2::problem_response;
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& amf_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       unsigned short port,
+                       const json& amf_info) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/amf/cert.pem",
         .key_path = CERTS_DIR "/amf/key.pem",
@@ -208,7 +218,21 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         // ADR-0518: advertised_ipv4 resolved to a literal at startup (the NRF requires one).
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
+        {"amfInfo", amf_info}, // ADR-0903: another AMF finds this one by its GUAMI
     };
+    // Every service with routes here (the NRF grants a token only for a service in the list), with
+    // info.version of its YAML (ADR-0883).
+    using Service = std::array<const char*, 3>;
+    for (const auto& [name, version, full] : {Service{"namf-aiot", "v1", "1.0.0"},
+                                              Service{"namf-comm", "v1", "1.4.1"},
+                                              Service{"namf-evts", "v1", "1.4.1"},
+                                              Service{"namf-loc", "v1", "1.4.0"},
+                                              Service{"namf-mbs-bc", "v1", "1.2.0"},
+                                              Service{"namf-mbs-comm", "v1", "1.2.0"},
+                                              Service{"namf-mt", "v1", "1.4.0"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -469,6 +493,23 @@ int main() {
         spdlog::critical("amf: udm_registration: {}", udm_registration.error());
         return 1;
     }
+    const amf::Guami own_guami{
+        amf::ngap::kOwnMcc, amf::ngap::kOwnMnc, amf_region_id, amf_set_id, amf_pointer};
+    const auto context_transfer =
+        amf::parse_context_transfer(config.value("context_transfer", json::object()));
+    if (!context_transfer.has_value()) {
+        spdlog::critical("amf: context_transfer: {}", context_transfer.error());
+        return 1;
+    }
+    if (context_transfer->enabled) {
+        peers.old_amf = std::make_shared<amf::OldAmf>(*context_transfer,
+                                                      nrf_base,
+                                                      sbi_core::http2::TlsConfig{
+                                                          .cert_path = CERTS_DIR "/amf/cert.pem",
+                                                          .key_path = CERTS_DIR "/amf/key.pem",
+                                                          .ca_path = CERTS_DIR "/ca/ca.crt",
+                                                      });
+    }
     if (udm_registration->enabled) {
         peers.udm_registration = std::make_shared<amf::UdmRegistration>(
             *udm_registration,
@@ -529,14 +570,74 @@ int main() {
     spdlog::info("amf: {} UE context(s) restored", ue_contexts.size());
     amf::UeSecurityContextStore ue_security_contexts(redis_router);
     amf::ngap::NgapUeRegistry ue_ngap_registry(
-        [&ue_security_contexts](std::uint32_t tmsi, std::uint32_t next) {
+        [&ue_security_contexts, &peers](std::uint32_t tmsi, std::uint32_t next) {
             try {
                 ue_security_contexts.advance_downlink_count(tmsi, next);
+                if (peers.context_backup != nullptr) {
+                    if (const auto ue = ue_security_contexts.get(tmsi)) {
+                        peers.context_backup->changed(ue->supi);
+                    }
+                }
             } catch (const std::exception& e) {
                 spdlog::error(
                     "amf: downlink NAS COUNT of 5G-TMSI {:08x} not saved: {}", tmsi, e.what());
             }
         });
+    // ADR-0905, N18: a copy of each registered UE's context in the UDSF, for the AMFs of the set.
+    const auto context_backup =
+        amf::parse_context_backup(config.value("context_backup", json::object()));
+    if (!context_backup.has_value()) {
+        spdlog::critical("amf: context_backup: {}", context_backup.error());
+        return 1;
+    }
+    std::optional<amf::UeContextBackup> backup; // ends before the stores it reads
+    if (context_backup->enabled) {
+        const auto& file = context_backup->kek_file;
+        std::ifstream in(file.starts_with("/") ? file : CERTS_DIR "/" + file);
+        std::string digits;
+        in >> digits;
+        const auto kek = aka_crypto::from_hex<32>(digits);
+        if (!kek.has_value()) {
+            spdlog::critical("amf: context_backup: {} is missing or not 64 hexadecimal digits",
+                             file);
+            return 1;
+        }
+        const auto look = [&](const std::string& supi) {
+            amf::UeContextBackup::Now now;
+            const auto known = ue_contexts.get(supi);
+            now.registered = known.has_value();
+            const auto tmsi = json::json_pointer("/registration/tmsi");
+            if (!known.has_value() || !known->contains(tmsi)) {
+                return now;
+            }
+            const auto id = known->at(tmsi).get<std::uint32_t>();
+            if (const auto security = ue_security_contexts.get(id)) {
+                now.copy = amf::UeCopy{.guti_id = amf::ue_context_id(own_guami, id),
+                                       .ue_context = amf::ue_context_for_transfer(
+                                           *security,
+                                           security->uplink_count,
+                                           security->downlink_count,
+                                           *known,
+                                           peers.smf_base + amf::ngap::kSmContextsPath)};
+            }
+            return now;
+        };
+        backup.emplace(*context_backup,
+                       *kek,
+                       amf::ue_context_id(own_guami, 0),
+                       sbi_core::http2::TlsConfig{
+                           .cert_path = CERTS_DIR "/amf/cert.pem",
+                           .key_path = CERTS_DIR "/amf/key.pem",
+                           .ca_path = CERTS_DIR "/ca/ca.crt",
+                       },
+                       look);
+        peers.context_backup = &*backup;
+        ue_contexts.on_change([&backup](const std::string& supi) {
+            if (supi.starts_with("imsi-") || supi.starts_with("nai-")) {
+                backup->changed(supi);
+            }
+        });
+    }
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0090): real cross-association
     // amf_ue_ngap_id -> tmsi index -- see amf_ue_id_index_store.hpp's own header for why
     // PathSwitchRequest needs it. Shares the same Redis connection(s) as ue_security_contexts
@@ -615,6 +716,7 @@ int main() {
     amf::AmfStatusSubscriptionStore amf_status_subs(
         "amfstatussub-", state.map("status-subscriptions"), state.first_id());
     // ADR-0199: Namf_EventExposure's two real, separate resource families -- see subscriptions.hpp.
+    amf::UeLocations ue_locations; // ADR-0899
     amf::AmfEventSubscriptionStore amf_event_subs(
         "evtsub-", state.map("event-subscriptions"), state.first_id());
     amf::AmfEventSubscriptionStore amf_set_event_subs(
@@ -781,30 +883,79 @@ int main() {
                          return sbi_core::http2::Response::json(200, j.dump());
                      });
 
-    server.add_route("POST",
-                     std::string(kApiRoot) + "/ue-contexts/{ueContextId}/transfer",
-                     [&ue_contexts, &transfer_counter](const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body = parse_json_body<sbi_gen::UeContextTransferReqData>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         const auto ue_context_id = req.path_params.at("ueContextId");
-                         if (!ue_contexts.get(ue_context_id).has_value()) {
-                             return problem_response(404,
-                                                     "Not Found",
-                                                     "No UE context with id " + ue_context_id,
-                                                     "CONTEXT_NOT_FOUND");
-                         }
-                         transfer_counter->Add(1);
-                         // Unreachable today (see file header): if it ever runs, only the mandatory
-                         // ueContext field is populated (all-optional-empty is schema-valid) --
-                         // there is no real stored UE context content yet to transfer.
-                         sbi_gen::UeContextTransferRspData resp_data;
-                         resp_data.ueContext = sbi_gen::UeContext{};
-                         json j = resp_data;
-                         return sbi_core::http2::Response::json(200, j.dump());
-                     });
+    // ADR-0903, TS 29.518 5.2.2.2.1.1: another AMF asks for a UE that has come to it. The UE's own
+    // REGISTRATION REQUEST, integrity protected, is what permits it.
+    server.add_route(
+        "POST",
+        std::string(kApiRoot) + "/ue-contexts/{ueContextId}/transfer",
+        [&](const sbi_core::http2::Request& req) {
+            const auto content_type = req.headers.find("content-type");
+            std::vector<sbi_core::multipart::Part> parts;
+            if (content_type != req.headers.end() &&
+                sbi_core::multipart::is_multipart_related(content_type->second)) {
+                parts = sbi_core::multipart::parse(content_type->second, req.body)
+                            .value_or(std::vector<sbi_core::multipart::Part>{});
+            }
+            auto data = req;
+            if (!parts.empty()) {
+                data.body = parts.front().body;
+            }
+            sbi_core::http2::Response err;
+            const auto body = parse_json_body<sbi_gen::UeContextTransferReqData>(data, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto not_found = [&] {
+                return problem_response(404,
+                                        "Not Found",
+                                        "No UE context with id " +
+                                            req.path_params.at("ueContextId"),
+                                        "CONTEXT_NOT_FOUND");
+            };
+            const auto tmsi = amf::tmsi_of(req.path_params.at("ueContextId"), own_guami);
+            const auto security = tmsi ? ue_security_contexts.get(*tmsi) : std::nullopt;
+            const auto known = security ? ue_contexts.get(security->supi) : std::nullopt;
+            if (!known.has_value()) {
+                return not_found();
+            }
+            const auto registration = known->value("registration", json::object());
+            if (registration.value("tmsi", std::uint32_t{0}) != *tmsi) {
+                return not_found(); // a 5G-GUTI the UE had before
+            }
+            std::optional<amf::nas::GutiRegistrationRequestInfo> verified;
+            if (body->regRequest.has_value()) {
+                for (const auto& part : parts) {
+                    if (part.content_id == body->regRequest->n1MessageContent.contentId) {
+                        verified = amf::nas::decode_guti_registration_request(
+                            amf::nas_int_key(
+                                security->kamf, security->nas_algorithms, security->access),
+                            amf::nas_enc_key(
+                                security->kamf, security->nas_algorithms, security->access),
+                            security->uplink_count,
+                            {part.body.begin(), part.body.end()});
+                    }
+                }
+            }
+            if (!verified.has_value() || !verified->mac_valid) {
+                return problem_response(403,
+                                        "Forbidden",
+                                        "the registration request is not proved to be the UE's",
+                                        "INTEGRITY_CHECK_FAIL");
+            }
+            transfer_counter->Add(1);
+            // The stored COUNT of a connected UE is one reserved ahead.
+            const auto downlink = ue_ngap_registry.next_downlink_count(security->supi)
+                                      .value_or(security->downlink_count);
+            return sbi_core::http2::Response::json(
+                200,
+                json{{"ueContext",
+                      amf::ue_context_for_transfer(*security,
+                                                   verified->uplink_count,
+                                                   downlink,
+                                                   *known,
+                                                   peers.smf_base + amf::ngap::kSmContextsPath)}}
+                    .dump());
+        });
 
     server.add_route(
         "POST",
@@ -857,27 +1008,58 @@ int main() {
             return resp;
         });
 
-    server.add_route("POST",
-                     std::string(kApiRoot) + "/ue-contexts/{ueContextId}/transfer-update",
-                     [&ue_contexts, &reg_status_counter](const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body = parse_json_body<sbi_gen::UeRegStatusUpdateReqData>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         const auto ue_context_id = req.path_params.at("ueContextId");
-                         if (!ue_contexts.get(ue_context_id).has_value()) {
-                             return problem_response(404,
-                                                     "Not Found",
-                                                     "No UE context with id " + ue_context_id,
-                                                     "CONTEXT_NOT_FOUND");
-                         }
-                         reg_status_counter->Add(1);
-                         sbi_gen::UeRegStatusUpdateRspData resp_data;
-                         resp_data.regStatusTransferComplete = true;
-                         json j = resp_data;
-                         return sbi_core::http2::Response::json(200, j.dump());
-                     });
+    // ADR-0903, TS 29.518 5.2.2.2.2: how it went. The UE is no longer this AMF's when the other one
+    // has it.
+    server.add_route(
+        "POST",
+        std::string(kApiRoot) + "/ue-contexts/{ueContextId}/transfer-update",
+        [&](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body = parse_json_body<sbi_gen::UeRegStatusUpdateReqData>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto tmsi = amf::tmsi_of(req.path_params.at("ueContextId"), own_guami);
+            const auto security = tmsi ? ue_security_contexts.get(*tmsi) : std::nullopt;
+            if (!security.has_value() || !ue_contexts.get(security->supi).has_value()) {
+                return problem_response(404,
+                                        "Not Found",
+                                        "No UE context with id " +
+                                            req.path_params.at("ueContextId"),
+                                        "CONTEXT_NOT_FOUND");
+            }
+            reg_status_counter->Add(1);
+            if (body->transferStatus.value == "TRANSFERRED") {
+                std::string registration_id;
+                ue_contexts.change(security->supi, [&](json& c) {
+                    if (!c.contains("registration")) {
+                        return;
+                    }
+                    auto& registration = c["registration"];
+                    registration_id = registration.value("id", "");
+                    // The NSACF and the SMSF know the UE by its SUPI: the other AMF has its places
+                    // in the slices and its SMS now.
+                    registration["nssai"] = json::array();
+                    registration["smsAllowed"] = false;
+                    if (!body->pcfReselectedInd.value_or(false)) {
+                        registration.erase("polAssoId");
+                    }
+                    // Only the sessions to release stay (toReleaseSessionList).
+                    const auto refs = c.value("smContextRefs", json::object());
+                    c["smContextRefs"] = json::object();
+                    for (const auto id : body->toReleaseSessionList.value_or(
+                             decltype(body->toReleaseSessionList)::value_type{})) {
+                        const auto psi = std::to_string(id);
+                        if (refs.contains(psi)) {
+                            c["smContextRefs"][psi] = refs.at(psi);
+                        }
+                    }
+                });
+                amf::ngap::registration_moved(security->supi, registration_id);
+            }
+            return sbi_core::http2::Response::json(
+                200, json{{"regStatusTransferComplete", true}}.dump());
+        });
 
     // ADR-0523, TS 23.502 4.3.4.2 step 11: Nsmf_PDUSession_SMContextStatusNotify at the
     // smContextStatusUri this AMF gave the SMF (one per PDU session). RELEASED drops the AMF's
@@ -1452,15 +1634,25 @@ int main() {
     server.add_route(
         "POST",
         std::string(kEventExposureApiRoot) + "/subscriptions",
-        [&amf_event_subs, &event_subscribe_counter](const sbi_core::http2::Request& req) {
+        [&amf_event_subs, &ue_locations, &event_subscribe_counter](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
             if (!body.has_value()) {
                 return err;
             }
+            bool done = false;
+            auto reports = amf::immediate_reports(
+                body->subscription, ue_locations, std::chrono::system_clock::now(), done);
             const auto id = amf_event_subs.create(body->subscription);
+            if (done) {
+                amf_event_subs.remove(id); // the answer holds its only report
+            }
             event_subscribe_counter->Add(1);
             sbi_gen::AmfCreatedEventSubscription resp_data;
+            if (!reports.empty()) {
+                resp_data.reportList = std::move(reports);
+            }
             resp_data.subscription = body->subscription;
             resp_data.subscriptionId = id;
             json j = resp_data;
@@ -1809,7 +2001,17 @@ int main() {
                      });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, amf_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(
+        run_nrf_lifecycle,
+        amf_instance_id,
+        nrf_base,
+        profile_ipv4,
+        port,
+        json{{"amfRegionId", fmt::format("{:02x}", amf_region_id)},
+             {"amfSetId", fmt::format("{:03x}", amf_set_id)},
+             {"guamiList",
+              json::array({amf::guami_json(
+                  own_guami.mcc, own_guami.mnc, amf_region_id, amf_set_id, amf_pointer)})}});
 
     // LI IRI-POI (ADR-0377), disabled unless config/amf.json's li_poi.enabled is true. Lives for
     // the process lifetime (main blocks in run_multi_threaded below), so run_ngap_lifecycle's
@@ -1844,6 +2046,7 @@ int main() {
     constexpr std::size_t kEventNotifyQueueCapacity = 1024;
     amf::EventExposureNotifier event_notifier(amf_event_subs,
                                               amf_set_event_subs,
+                                              ue_locations,
                                               sbi_core::http2::TlsConfig{
                                                   .cert_path = CERTS_DIR "/amf/cert.pem",
                                                   .key_path = CERTS_DIR "/amf/key.pem",

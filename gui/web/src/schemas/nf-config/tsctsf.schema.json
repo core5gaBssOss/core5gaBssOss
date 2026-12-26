@@ -68,13 +68,15 @@
     },
     "udm_base_url": {
       "type": "string",
-      "x-env-override": "TSCTSF_UDM_BASE_URL",
-      "x-cpp-type": "std::string"
+      "pattern": "^(https://.+)?$",
+      "title": "UDM to use (empty: the one the NRF names, N96)",
+      "x-parsed-by": "nfs/tsctsf/src/main.cpp"
     },
     "bsf_base_url": {
       "type": "string",
-      "x-env-override": "TSCTSF_BSF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "pattern": "^(https://.+)?$",
+      "title": "BSF to use (empty: the one the NRF names, N96)",
+      "x-parsed-by": "nfs/tsctsf/src/main.cpp"
     },
     "self_base_url": {
       "type": "string",

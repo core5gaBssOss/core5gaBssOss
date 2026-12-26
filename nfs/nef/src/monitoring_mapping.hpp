@@ -13,6 +13,13 @@
 
 namespace nef {
 
+// Why an AF's subscription cannot be served.
+struct InvalidAttribute {
+    std::string attribute; // a JSON pointer
+    std::string reason;
+    bool missing = false;
+};
+
 struct AfMonitoringPlan {
     std::vector<sbi_gen::MonitoringEventReport> reports;
     std::vector<std::string> not_mapped; // Nudm_EE event types with no AF report in this build
@@ -34,5 +41,11 @@ struct AfMonitoringPlan {
 // Any other eventType goes to `not_mapped`.
 AfMonitoringPlan af_monitoring_reports(const nlohmann::json& udm_reports,
                                        const sbi_gen::MonitoringEventSubscription& sub);
+
+// ADR-0901: the PDU session status events in the SMF's own notification (TS 29.508
+// NsmfEventExposureNotification, N29) as reports of PDN_CONNECTIVITY_STATUS. The UE is the one of
+// the AF's subscription; its SUPI stays inside.
+AfMonitoringPlan af_session_reports(const nlohmann::json& smf_notification,
+                                    const sbi_gen::MonitoringEventSubscription& sub);
 
 } // namespace nef

@@ -391,21 +391,28 @@
    "between": "AMF ↔ AMF",
    "protocol": "Namf_Communication",
    "spec": "TS 29.518",
-   "state": "one side",
-   "note": "the AMF serves the context transfer; no AMF asks another one",
+   "state": "built",
+   "note": "a phone that comes from another AMF is taken over with its registration and its PDU sessions",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/amf/src/main.cpp",
      "pattern": "/ue-contexts/\\{ueContextId\\}/transfer"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
-     "in": "nfs/amf/src/ngap_task.cpp",
+     "in": "nfs/amf/src/ue_context_transfer.cpp",
      "pattern": "/namf-comm/v1/ue-contexts"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "context_transfer",
+     "amf_region_id",
+     "amf_set_id",
+     "amf_pointer",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N15",
@@ -485,25 +492,30 @@
    "between": "Any NF ↔ UDSF",
    "protocol": "Nudsf_DataRepository",
    "spec": "TS 29.598",
-   "state": "one side",
-   "note": "the UDSF serves it; no NF stores its data there",
+   "state": "built",
+   "note": "the AMF keeps an encrypted copy of each registered phone's context at the UDSF (`context_backup`, off as shipped); another AMF of the set takes the phone over from it",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/udsf/src",
      "pattern": "nudsf-dr"
-    }
-   ],
-   "no_caller_yet": [
-    {
-     "in": "nfs/amf/src",
-     "pattern": "nudsf"
     },
     {
-     "in": "nfs/smf/src",
-     "pattern": "nudsf"
+     "in": "nfs/amf/src/ue_context_backup.cpp",
+     "pattern": "/nudsf-dr/v1/"
     }
-   ]
+   ],
+   "settings": {
+    "amf": [
+     "context_backup"
+    ],
+    "udsf": [
+     "port",
+     "storages",
+     "max_record_ttl_seconds",
+     "expiry_sweep_interval_ms"
+    ]
+   }
   },
   {
    "id": "N19",
@@ -686,8 +698,8 @@
    "between": "NEF ↔ SMF",
    "protocol": "Nsmf_EventExposure / NIDD",
    "spec": "TS 29.508 / 29.542",
-   "state": "one side",
-   "note": "the SMF serves it; the NEF never calls it",
+   "state": "built",
+   "note": "an AF asks the NEF for the PDU session status of a UE; the UDM asks the SMFs, and they report to the NEF; NIDD: the SMF's side only",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
@@ -697,14 +709,21 @@
     {
      "in": "nfs/smf/src/main.cpp",
      "pattern": "/nsmf-nidd/v1"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/nef/src",
-     "pattern": "nsmf-"
+     "pattern": "af_session_reports"
     }
-   ]
+   ],
+   "settings": {
+    "udm": [
+     "smf_base_urls"
+    ],
+    "smf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N30",
@@ -790,21 +809,28 @@
    "between": "NSSF ↔ NWDAF",
    "protocol": "Nnwdaf_AnalyticsInfo",
    "spec": "TS 29.520",
-   "state": "one side",
-   "note": "the NWDAF serves it; the NSSF never calls it",
+   "state": "built",
+   "note": "the NSSF asks for the load of its slices and avoids a full one at a registration when slice_load is on",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/nwdaf/src",
      "pattern": "nnwdaf-analyticsinfo"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/nssf/src",
-     "pattern": "nnwdaf-"
+     "pattern": "/nnwdaf-analyticsinfo/v1"
     }
-   ]
+   ],
+   "settings": {
+    "nssf": [
+     "slice_load"
+    ],
+    "nwdaf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N35",
@@ -1027,15 +1053,34 @@
    "between": "IMS node ↔ CHF",
    "protocol": "Nchf · IMS charging",
    "spec": "TS 32.291 / 32.260",
-   "state": "one side",
-   "note": "the CHF accepts it; no IMS node charges yet",
+   "state": "built",
+   "note": "the IMS charging gateway (IMS-GWF) charges calls over Nchf when `charging_interface` is `nchf`; as shipped it uses Diameter Ro",
    "planned_step": "1-3 (calls, voice QoS, voice charging)",
    "evidence": [
     {
      "in": "nfs/chf/src",
      "pattern": "iMSChargingInformation"
+    },
+    {
+     "in": "nfs/imsgwf/src/nchf_client.cpp",
+     "pattern": "/nchf-convergedcharging/v3/chargingdata"
     }
-   ]
+   ],
+   "settings": {
+    "imsgwf": [
+     "charging_interface",
+     "chf_base_url",
+     "ro_answer_timeout_ms",
+     "rating_group",
+     "requested_seconds",
+     "reauthorise_before_seconds",
+     "charge_terminating",
+     "continue_uncharged"
+    ],
+    "chf": [
+     "port"
+    ]
+   }
   },
   {
    "id": "N46",
@@ -1106,21 +1151,28 @@
    "between": "NEF ↔ AMF",
    "protocol": "Namf_EventExposure",
    "spec": "TS 29.518",
-   "state": "one side",
-   "note": "the AMF serves it (the DCCF uses it); the NEF never calls it",
+   "state": "built",
+   "note": "an AF asks the NEF how many UEs are in an area; the NEF asks the AMFs and adds up",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/amf/src/main.cpp",
      "pattern": "/namf-evts/v1"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/nef/src",
-     "pattern": "namf-evts"
+     "pattern": "/namf-evts/v1"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "amf_base_urls"
+    ],
+    "amf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N52",
@@ -1230,15 +1282,30 @@
    "between": "Internal AF ↔ AAnF",
    "protocol": "Naanf_AKMA · application key",
    "spec": "TS 29.535 / 33.535",
-   "state": "one side",
-   "note": "the AAnF serves it; there is no internal AF that uses AKMA",
-   "planned_step": "8 (the remaining reference points)",
+   "state": "built",
+   "note": "the operator's own application (`nfs/akma-af`) signs a phone in with the key from the AAnF; the phone reads its balance without a password",
    "evidence": [
     {
      "in": "nfs/aanf/src/main.cpp",
      "pattern": "/naanf-akma/v1"
+    },
+    {
+     "in": "nfs/akma-af/src/key_source.cpp",
+     "pattern": "/naanf-akma/v1/retrieve-applicationkey"
     }
-   ]
+   ],
+   "settings": {
+    "akma-af": [
+     "aanf_base_url",
+     "fqdn",
+     "realm_prefix",
+     "context_seconds"
+    ],
+    "aanf": [
+     "allowed_af_fqdns",
+     "kaf_lifetime_seconds"
+    ]
+   }
   },
   {
    "id": "N63",
@@ -1406,21 +1473,28 @@
    "between": "NEF ↔ NSACF",
    "protocol": "Nnsacf_SliceEventExposure",
    "spec": "TS 29.536",
-   "state": "one side",
-   "note": "the NSACF serves it (the DCCF uses it); the NEF never calls it",
+   "state": "built",
+   "note": "an AF asks the NEF how full a slice is; the NEF subscribes at the NSACF and passes its reports on",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/nsacf/src",
      "pattern": "/nnsacf-slice-ee/v1"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/nef/src",
-     "pattern": "nnsacf-"
+     "pattern": "/nnsacf-slice-ee/v1"
     }
-   ]
+   ],
+   "settings": {
+    "nef": [
+     "nsacf_base_url",
+     "af_services"
+    ],
+    "nsacf": [
+     "slices"
+    ]
+   }
   },
   {
    "id": "N83",
@@ -1569,21 +1643,26 @@
    "between": "TSCTSF ↔ NRF",
    "protocol": "Nnrf_NFDiscovery",
    "spec": "TS 29.510",
-   "state": "one side",
-   "note": "the TSCTSF registers at the NRF; it never discovers through it",
+   "state": "built",
+   "note": "the TSCTSF registers at the NRF, and finds its UDM and BSF there",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
      "in": "nfs/tsctsf/src",
      "pattern": "nnrf-nfm"
-    }
-   ],
-   "no_caller_yet": [
+    },
     {
      "in": "nfs/tsctsf/src",
      "pattern": "nnrf-disc"
     }
-   ]
+   ],
+   "settings": {
+    "tsctsf": [
+     "nrf_base_url",
+     "udm_base_url",
+     "bsf_base_url"
+    ]
+   }
   },
   {
    "id": "N97",

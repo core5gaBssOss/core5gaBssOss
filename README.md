@@ -25,8 +25,8 @@
 <td align="right"><b>Standards</b></td>
 <td>
   <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-186%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 186 of 472"></a>
-  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-41%20built%20%7C%209%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 41 built, 9 one side, of 84"></a>
-  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-38-FF6B00.svg" alt="Network functions: 38"></a>
+  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-50%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 50 built, 0 one side, of 84"></a>
+  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-39-FF6B00.svg" alt="Network functions: 39"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
 </td>
 </tr>
@@ -40,7 +40,7 @@
 <tr>
 <td align="right"><b>Engineering</b></td>
 <td>
-  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-770%2B%20ADRs-00599C.svg" alt="Decisions: 770 ADRs or more"></a>
+  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-780%2B%20ADRs-00599C.svg" alt="Decisions: 780 ADRs or more"></a>
   <a href="deploy/docker"><img src="https://img.shields.io/badge/Docker-Compose%20lab-064F8C.svg" alt="Docker Compose lab"></a>
   <a href="deploy/helm"><img src="https://img.shields.io/badge/Kubernetes-Helm%20charts-064F8C.svg" alt="Kubernetes Helm charts"></a>
 </td>
@@ -311,8 +311,8 @@ sides built" means that both ends have code, not that every procedure is covered
 <!-- reference-points:begin -->
 | State | Count | Reference points |
 |---|---|---|
-| ✅ Both sides built | 41 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N15, N17, N20, N21, N22, N23, N28, N30, N32, N33, N35, N36, N37, N40, N41, N42, N44, N46, N52, N61, N63, N70, N80, N81, N84, N85, N86, N87 |
-| ⚠️ One side only | 9 of 84 | N14, N18, N29, N34, N45, N51, N62, N82, N96 |
+| ✅ Both sides built | 50 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N14, N15, N17, N18, N20, N21, N22, N23, N28, N29, N30, N32, N33, N34, N35, N36, N37, N40, N41, N42, N44, N45, N46, N51, N52, N61, N62, N63, N70, N80, N81, N82, N84, N85, N86, N87, N96 |
+| ⚠️ One side only | 0 of 84 |  |
 | 🕒 Already in Pipeline | 34 of 84 | N16, N16a, N19, N24, N26, N27, N31, N38, N43, N47, N48, N49, N50, N55, N56, N57, N58, N59, N60, N65, N66, N67, N68, N71, N72, N83, N88, N88a, N89, N91, N92, N97, N99, N100 |
 <!-- reference-points:end -->
 
@@ -600,7 +600,7 @@ clause citations and code evidence: [`docs/SECURITY_COMPLIANCE.md`](docs/SECURIT
 | 33.117 | SCAS general catalogue | **Core** | **Partial** — overload, fuzzing, safe JSON parsing ✓; duplicate JSON keys rejected with 400 in the SBI server (§4.3.6.3, ADR-0476; the detector is unit-tested, the server hook compile-checked only); management-plane baseline not yet assessed |
 | 33.126 / 33.127 / 33.128 | Lawful Interception | **Core** | **Partial — still a deployment blocker.** Built and tested: the **ADMF** (`nfs/li-admf`, ADR-0462: the LI_HI1 receiver for the LEA per ETSI TS 103 120 with the six LI lifecycle workflows of Annex H.5, warrants in its own PostgreSQL, an append-only audit trail, and the LIPF that provisions the POIs and MDF2 over LI_X1 incl. keepalives and NE reports), the MDF2 mediation & delivery path (`nfs/li-mdf`: LI_X1 provisioning, LI_X2 xIRI intake, LI_HI2 delivery to the LEMF; ADR-0373–0377) and the **AMF IRI-POI** (`nfs/amf` `li_poi`: Registration, Deregistration, LocationUpdate, IdentifierAssociation/Deassociation and StartOfInterception-with-registered-UE xIRIs, each proven through the real AMF process, ADR-0378/0393/0440/0457/0460/0461), the **SMF IRI-POI** (`nfs/smf` `li_poi`: PDU-session establishment, modification, release, start-of-interception and unsuccessful xIRIs, ADR-0463), the **UDM IRI-POI** (`nfs/udm` `li_poi`: serving-system, start-of-interception, cancel-location and UE-authentication-response xIRIs, ADR-0475), the **SMSF IRI-POI** (`nfs/smsf` `li_poi`: SMSMessage and SMSReport for SMS-MO from and SMS-MT to a target, with TruncateTPUserData redaction; MO and MT SMS over NAS run end to end through the real AMF and SMSF, MT over the SBI path Nsmsf_SMService_MtForwardSm with the test as SMS-GMSC, ADR-0486 -- MAP MT-FORWARD-SHORT-MESSAGE is not built), the **NEF IRI-POI** (`nfs/nef` `li_poi`: NEFAFSessionWithQoSProvision for an AF's AsSessionWithQoS create/update/revoke naming a target GPSI, ADR-0487 -- the other NEF LI cases wait on NEF functionality), the **CHF IRI-POI** (`nfs/chf` `li_poi`: ChargingDataEvent for Nchf ChargingDataRequests and Rf ACRs, ADR-0488 -- TS 33.128 j70's ASN.1 makes roamerInOut mandatory while its table makes it optional; by decision the ASN.1 is followed, so a request without roamerInOut, i.e. every home-network one today, is withheld; Rf carries no roamerInOut and is reported), the **NWDAF IRI-POI** (`nfs/nwdaf` `li_poi`: NWDAFEventsSubscription, NWDAFEventsNotification and NWDAFAnalyticsInfoQuery for a single target SUPI, ADR-0489 -- the mandatory consumer NF type comes from the request's User-Agent, which every NF here sends since ADR-0490; a subscription without one, or from a type outside the record's enumeration, is withheld; roaming analytics records need Nnwdaf_RoamingAnalytics, not served) and the **content-of-communication chain** (ADR-0464: the SMF's CC-TF triggers a CC-POI in the UPF over LI_X1, packets leave as LI_X3 PDUs, `nfs/li-mdf3` delivers HI3 CC to the LEMF), proven by `LiCcChain.*` with test-fed packets. **Not real interception yet:** nothing in the UPF datapath calls the CC-POI (the eBPF program is uplink decapsulation only and cannot attach in CI), so `cc_capable` stays false for the UPF in any real deployment. Still missing: the AMF's PathSwitchRequest LocationUpdate end-to-end test and Unsuccessful-procedure event, an SMS-GMSC/IWMSC (the SMSF's MT path is driven only by tests and MO SMS is answered RP-ERROR), the rest of the NEF POI (AF-session-with-QoS notification, NIDD, device triggering, MSISDN-less MO SMS, parameter and 5G LAN provisioning), the CHF POI's Translated records, the UPF datapath hook and a privileged-host packet-capture verification (ADR-0463 stage 4), the LI_MDF packet-header-report approach (TS 33.127 6.2.3.9.1 approach 2), the NRF SIRF and HI1 JSON/signing — so no real user-plane content is intercepted, and an ADMF task that needs CC is refused for any element that is not `cc_capable` rather than downgraded. A licensed operator still cannot deploy without these. |
 | 33.528 | SCAS for PCF | Core | Unapproved shell — the document itself says "shall not be implemented"; defers to 33.117 |
-| 33.535 | AKMA | In scope (AAnF, Tier 2) | **Partial** — AAnF built in part: anchor and application keys, context removal, GPSI for AFs and the NEF path, roaming check (ADR-0495–0497); no change notifications |
+| 33.535 | AKMA | In scope (AAnF, Tier 2) | **Partial** — AAnF built in part: anchor and application keys, context removal, GPSI for AFs and the NEF path, roaming check (ADR-0495–0497); the operator's own application signs phones in with it (N62, ADR-0906); no change notifications |
 | 33.122 | CAPIF security | In scope (Tier 3) | **Partial** — CAPIF core function (`nfs/capif`, ADR-0794) built in part: API invoker onboarding with an OAuth 2.0 onboarding credential over server-certificate TLS, CCF-issued client certificates (CN = API invoker ID / API provider function ID) and mutual TLS for every other CAPIF API (6.1); offboarding without the event to the AEF (6.8 step 7), AEF authentication and authorization (CAPIF-2e, AEF_Security) not built yet |
 | 33.203 | IMS access security | In scope (IMS AS, Tier 3) | Not built yet |
 | 33.220 / 33.224 | GBA / GBA Push | Out of scope (`nfs/bsf` is the 5G BSF of TS 29.521, not GBA's) | — |
@@ -627,6 +627,7 @@ libs/sbi-core/     Shared SBI infrastructure: HTTP/2 server+client, OAuth2 clien
                    Every NF links this; no NF includes another NF's private headers.
 nfs/<nf>/          One independent binary + library per Network Function: nrf, amf, smf, udm, udr,
                    ausf, pcf, upf, chf, nssf, bsf, nef, scp, sepp, aanf, tsctsf, hss, scscf, icscf, pcscf, imsgwf, n3iwf, tngf, eir, smsf, smsc, gmlc, lmf, nsacf, udsf,
+                   akma-af (the operator's own application, sign-in with AKMA keys),
                    nwdaf (AnLF/MTLF), dccf, mfaf, adrf, and the Lawful Interception functions
                    li-admf, li-mdf, li-mdf3. nfs/hello-nf is a Phase 0 throwaway, not a real NF.
 bss/<service>/     Standalone TM Forum ODA-layer services (not 3GPP NFs, no NRF registration):

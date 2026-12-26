@@ -58,6 +58,8 @@ public:
     // Returns std::nullopt when the subscriber belongs to no shared bucket, which is the ordinary
     // case and is what keeps every existing per-SUPI bucket working untouched.
     std::optional<bss_sid::Bucket> find_shared_bucket_for(const std::string& party_id);
+    // ADR-0906: the buckets of one subscriber (logicalResource, the SUPI).
+    std::vector<bss_sid::Bucket> find_buckets_of_resource(const std::string& resource_id);
 
     // Real TMF654 AccumulatedBalance query: aggregates every Bucket belonging to party_account_id
     // into a single totalBalance. Disclosed simplification: sums remainingValue only (not

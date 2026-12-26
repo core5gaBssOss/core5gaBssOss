@@ -1,5 +1,5 @@
 {
-  "advertised_ipv4": "172.30.0.25",
+  "advertised_ipv4": "172.30.0.26",
   "metrics_bind_address": "0.0.0.0:9502",
   "nrf_base_url": "https://nrf:7777",
   "hss_base_url": "https://hss:7828",

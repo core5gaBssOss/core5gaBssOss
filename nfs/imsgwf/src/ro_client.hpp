@@ -21,7 +21,8 @@
 
 namespace imsgwf {
 
-// What sends a CCR and waits for its CCA: the CHF over TCP, or a test.
+// What asks the CHF for a call's units and waits for the answer: Diameter Ro below, Nchf
+// (nchf_client.hpp), or a test.
 class Ro {
 public:
     virtual ~Ro() = default;

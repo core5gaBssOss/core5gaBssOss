@@ -942,7 +942,8 @@ int main() {
                 }
                 for (const auto& [name, dst, array] :
                      {std::tuple<const char*, json*, bool>{"snssais", &served.snssais, true},
-                      std::tuple<const char*, json*, bool>{"tai", &served.tai, false}}) {
+                      std::tuple<const char*, json*, bool>{"tai", &served.tai, false},
+                      std::tuple<const char*, json*, bool>{"guami", &served.guami, false}}) {
                     if (const auto it = qs.find(name); it != qs.end()) {
                         *dst = json::parse(it->second, nullptr, false);
                         if (array ? !dst->is_array() || dst->empty() : !dst->is_object()) {

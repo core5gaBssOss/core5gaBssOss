@@ -277,6 +277,16 @@ std::optional<bss_sid::Bucket> BalanceStore::find_shared_bucket_for(const std::s
     return std::move(all.front());
 }
 
+std::vector<bss_sid::Bucket>
+BalanceStore::find_buckets_of_resource(const std::string& resource_id) {
+    auto lease = pool_.acquire();
+    pqxx::work txn(lease.conn());
+    return load_buckets(txn,
+                        "WHERE EXISTS (SELECT 1 FROM balance_mgmt.bucket_logical_resource lr WHERE "
+                        "lr.bucket_id = b.id AND lr.resource_id = $1) ORDER BY b.id",
+                        pqxx::params{resource_id});
+}
+
 bss_sid::AccumulatedBalance
 BalanceStore::get_accumulated_balance(const std::string& party_account_id) {
     auto lease = pool_.acquire();

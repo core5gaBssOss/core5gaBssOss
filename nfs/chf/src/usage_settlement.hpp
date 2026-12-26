@@ -35,6 +35,12 @@ enum class UsageSettlementMode {
 // "release_figure" | "sum_of_intervals"; std::nullopt for anything else (the caller fails start).
 std::optional<UsageSettlementMode> parse_usage_settlement_mode(std::string_view value);
 
+// The mode for one session. `configured` says how the SMF reports; an IMS node always reports the
+// time since its last report, so an IMS call is the sum of its reports (ADR-0904).
+UsageSettlementMode
+settlement_mode_of(UsageSettlementMode configured,
+                   const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request);
+
 // Units as TS 32.291 reports them (Uint64 octets/units, Uint32 seconds), summed over every
 // usedUnitContainer of every rating group in one request.
 struct Units {

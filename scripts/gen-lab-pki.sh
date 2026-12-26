@@ -64,6 +64,10 @@ extra_sans() {
         # ADR-0844: the SMSC registers as NFType SMS_IWMSC; the NRF reads the type's "_" as "-".
         printf ',DNS:sms-iwmsc'
     fi
+    if [ "$1" = "akma-af" ]; then
+        # ADR-0906: NFType AF at the NRF, and the FQDN that the UE and the AAnF know it by.
+        printf ',DNS:af,DNS:%s' "${LAB_AKMA_AF_FQDN:-self-care.operator.test}"
+    fi
     if [ "$1" = "nwdaf" ]; then
         # ADR-0517: the MTLF runs the NWDAF binary with this identity (CERTS_DIR/nwdaf/) behind the
         # name nwdaf-mtlf, which the AnLF's mtlf_base_url names and the SBI client verifies.
@@ -171,6 +175,17 @@ if has_nf aanf; then
         echo "  generated ${CERTS_DIR}/aanf/kakma.kek"
     else
         echo "  ${CERTS_DIR}/aanf/kakma.kek already exists, reusing"
+    fi
+fi
+
+# ADR-0905: the AMFs of a set encrypt the UE contexts they keep at the UDSF with this key.
+if has_nf amf; then
+    echo "== AMF context backup key-encryption key =="
+    if [ ! -f "${CERTS_DIR}/amf/context-backup.kek" ]; then
+        (umask 027 && openssl rand -hex 32 > "${CERTS_DIR}/amf/context-backup.kek")
+        echo "  generated ${CERTS_DIR}/amf/context-backup.kek"
+    else
+        echo "  ${CERTS_DIR}/amf/context-backup.kek already exists, reusing"
     fi
 fi
 

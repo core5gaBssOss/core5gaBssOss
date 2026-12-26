@@ -95,4 +95,39 @@ AfMonitoringPlan af_monitoring_reports(const nlohmann::json& udm_reports,
     return plan;
 }
 
+AfMonitoringPlan af_session_reports(const nlohmann::json& smf_notification,
+                                    const sbi_gen::MonitoringEventSubscription& sub) {
+    using nlohmann::json;
+    AfMonitoringPlan plan;
+    for (const auto& n : smf_notification.at("eventNotifs")) {
+        const auto event = n.at("event").get<std::string>();
+        if (event != "PDU_SES_EST" && event != "PDU_SES_REL") {
+            plan.not_mapped.push_back(event);
+            continue;
+        }
+        json connection{{"status", event == "PDU_SES_EST" ? "CREATED" : "RELEASED"}};
+        const auto type = n.value("pduSessType", std::string{});
+        // TS 29.571 PduSessionType: its other names are the same in TS 29.122 PdnType.
+        connection["pdnType"] = type == "UNSTRUCTURED" ? "NON_IP" : type;
+        if (n.contains("dnn")) {
+            connection["apn"] = n.at("dnn");
+        }
+        for (const char* member : {"ipv4Addr", "ipv6Addrs", "ratType"}) {
+            if (n.contains(member)) {
+                connection[member] = n.at(member);
+            }
+        }
+        json out{{"monitoringType", sub.monitoringType},
+                 {"eventTime", n.at("timeStamp")},
+                 {"pdnConnInfoList", json::array({std::move(connection)})}};
+        if (sub.externalId.has_value()) {
+            out["externalId"] = *sub.externalId;
+        } else if (sub.msisdn.has_value()) {
+            out["msisdn"] = *sub.msisdn;
+        }
+        plan.reports.push_back(out.get<sbi_gen::MonitoringEventReport>());
+    }
+    return plan;
+}
+
 } // namespace nef

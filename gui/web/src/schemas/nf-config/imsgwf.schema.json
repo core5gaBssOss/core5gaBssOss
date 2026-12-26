@@ -66,6 +66,19 @@
       "type": "integer",
       "x-cpp-type": "std::size_t"
     },
+    "charging_interface": {
+      "type": "string",
+      "enum": [
+        "ro",
+        "nchf"
+      ],
+      "x-parsed-by": "nfs/imsgwf/src/main.cpp"
+    },
+    "chf_base_url": {
+      "type": "string",
+      "x-env-override": "IMSGWF_CHF_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
     "chf_diameter_host": {
       "type": "string",
       "x-env-override": "IMSGWF_CHF_DIAMETER_HOST",
@@ -120,6 +133,8 @@
   "required": [
     "advertised_ipv4",
     "charge_terminating",
+    "charging_interface",
+    "chf_base_url",
     "chf_diameter_host",
     "chf_diameter_port",
     "continue_uncharged",

@@ -1,6 +1,6 @@
 {
   "port": 7778,
-  "advertised_ipv4": "172.30.0.12",
+  "advertised_ipv4": "172.30.0.13",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9465",
   "nrf_base_url": "https://nrf:7777",
@@ -35,6 +35,19 @@
     "no_answer": "allow",
     "timeout_ms": 3000,
     "t3522_ms": 6000
+  },
+  "context_backup": {
+    "enabled": false,
+    "udsf_base_url": "https://udsf:7830",
+    "realm_id": "Realm01",
+    "storage_id": "Storage01",
+    "kek_file": "amf/context-backup.kek",
+    "ttl_seconds": 86400,
+    "timeout_ms": 1000
+  },
+  "context_transfer": {
+    "enabled": true,
+    "timeout_ms": 3000
   },
   "registration_charging": {
     "enabled": false,

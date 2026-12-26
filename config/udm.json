@@ -8,6 +8,7 @@
   "sbi_alternatives": [],
   "udr_base_url": "https://127.0.0.1:7781",
   "self_base_url": "https://127.0.0.1:7780",
+  "smf_base_urls": ["https://127.0.0.1:7779"],
   "amf_deregistration_notice": {
     "enabled": true,
     "timeout_ms": 3000,

@@ -145,6 +145,10 @@ bool SacSubscriptionStore::replace(const std::string& id, SacSubscriptionRecord 
 
 std::vector<SacSubscriptionRecord> SacSubscriptionStore::active_snapshot() {
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto now = std::chrono::system_clock::now();
+    std::erase_if(subscriptions_, [now](const auto& entry) {
+        return entry.second.expires_at.has_value() && *entry.second.expires_at <= now;
+    });
     std::vector<SacSubscriptionRecord> out;
     out.reserve(subscriptions_.size());
     for (const auto& [id, record] : subscriptions_) {

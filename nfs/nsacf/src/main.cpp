@@ -71,6 +71,7 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -138,6 +139,7 @@ sbi_gen::SACEventReportItem make_report_item(const std::string& event_type,
                                              std::int64_t sst,
                                              const std::optional<std::string>& sd,
                                              std::int64_t current,
+                                             std::int64_t maximum, // 0: not known
                                              std::optional<std::int64_t> remaining,
                                              bool still_active) {
     sbi_gen::SACEventReportItem item;
@@ -155,11 +157,17 @@ sbi_gen::SACEventReportItem make_report_item(const std::string& event_type,
     // because it is what goes on the wire.
     sbi_gen::SACEventStatus status;
     sbi_gen::SACInfo reached;
+    std::optional<std::int64_t> percent;
+    if (maximum > 0) {
+        percent = std::min<std::int64_t>(current * 100 / maximum, 100);
+    }
     if (event_type == sbi_gen::SACEventType::NUM_OF_REGD_UES) {
         reached.numericValNumUes = current;
+        reached.percValueNumUes = percent;
         status.reachedNumUes = reached;
     } else {
         reached.numericValNumPduSess = current;
+        reached.percValueNumPduSess = percent;
         status.reachedNumPduSess = reached;
     }
     item.sliceStautsInfo = status;
@@ -187,12 +195,14 @@ void deliver_report(sbi_core::http2::Client& notify_client,
                     const nsacf::SacSubscriptionRecord& sub,
                     std::int64_t sst,
                     const std::optional<std::string>& sd,
-                    std::int64_t current) {
+                    std::int64_t current,
+                    std::int64_t maximum) {
     const auto remaining = subscriptions.record_report_sent(sub.id);
     const bool still_active = !remaining.has_value() || *remaining > 0;
 
     sbi_gen::SACEventReport report;
-    report.report = make_report_item(sub.event_type, sst, sd, current, remaining, still_active);
+    report.report =
+        make_report_item(sub.event_type, sst, sd, current, maximum, remaining, still_active);
     if (sub.correlation_id.has_value()) {
         report.notifyCorrelationId = *sub.correlation_id;
     }
@@ -249,7 +259,7 @@ void report_threshold_events(sbi_core::http2::Client& notify_client,
         if (!watches_slice || !threshold_reached(sub, current, maximum)) {
             continue;
         }
-        deliver_report(notify_client, subscriptions, sub, sst, sd, current);
+        deliver_report(notify_client, subscriptions, sub, sst, sd, current, maximum);
     }
 }
 
@@ -301,7 +311,14 @@ void run_periodic_reporting(nsacf::SacSubscriptionStore& subscriptions,
             for (const auto& [sst, sd] : sub.slices) {
                 const auto key = nsacf::slice_key(sst, sd);
                 const std::int64_t current = is_ue ? slices.ue_count(key) : slices.pdu_count(key);
-                deliver_report(notify_client, subscriptions, sub, sst, sd, current);
+                const auto quotas = slices.quotas(key).value_or(std::pair{0, 0});
+                deliver_report(notify_client,
+                               subscriptions,
+                               sub,
+                               sst,
+                               sd,
+                               current,
+                               is_ue ? quotas.first : quotas.second);
             }
         }
     }
@@ -395,6 +412,11 @@ nsacf::SacSubscriptionRecord to_record(const sbi_gen::SACEventSubscription& sub,
         record.period_seconds = *sub.event.notificationPeriod;
     }
     record.correlation_id = sub.notifyCorrelationId;
+    if (sub.expiry.has_value()) {
+        // An unreadable time counts as expired, as at the AMF (ADR-0651).
+        record.expires_at =
+            sbi_core::parse_rfc3339(*sub.expiry).value_or(std::chrono::system_clock::time_point{});
+    }
     record.raw = raw;
     return record;
 }
@@ -820,11 +842,13 @@ int main() {
                 const auto key = nsacf::slice_key(first.sst, first.sd);
                 const bool is_ue =
                     body->event.eventType.value == sbi_gen::SACEventType::NUM_OF_REGD_UES;
+                const auto quotas = slices.quotas(key).value_or(std::pair{0, 0});
                 created.report =
                     make_report_item(body->event.eventType.value,
                                      first.sst,
                                      first.sd,
                                      is_ue ? slices.ue_count(key) : slices.pdu_count(key),
+                                     is_ue ? quotas.first : quotas.second,
                                      body->maxReports,
                                      true);
             }

@@ -1,4 +1,5 @@
-// nfs/imsgwf: IMS-GWF. Online charging of IMS calls over Diameter Ro towards the CHF, as a SIP
+// nfs/imsgwf: IMS-GWF. Online charging of IMS calls towards the CHF, over Diameter Ro or over
+// Nchf (N45, ADR-0904; setting `charging_interface`), as a SIP
 // application server that the S-CSCF reaches over ISC with the served user's initial filter
 // criteria (ADR-0841, ADR-0840).
 //
@@ -49,6 +50,7 @@
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
 #include "ims_sip/trusted_networks.hpp"
+#include "nchf_client.hpp"
 #include "nf_config/nf_config.hpp"
 #include "ro_client.hpp"
 
@@ -195,20 +197,36 @@ int main() {
     const std::string instance_id = sbi_core::generate_uuid_v4();
     spdlog::info("imsgwf: starting, nfInstanceId={}", instance_id);
 
-    imsgwf::RoClient ro(
-        {.host = nf_config::require<std::string>(
-             config, "chf_diameter_host", "IMSGWF_CHF_DIAMETER_HOST"),
-         .port = nf_config::require<std::uint16_t>(
-             config, "chf_diameter_port", "IMSGWF_CHF_DIAMETER_PORT"),
-         .self = {.origin_host = origin_host,
-                  .origin_realm = nf_config::require<std::string>(config, "diameter_origin_realm"),
-                  .destination_realm =
-                      nf_config::require<std::string>(config, "diameter_destination_realm"),
-                  .host_ipv4 = ipv4_host_order(profile_ipv4)},
-         .answer_within = std::chrono::milliseconds(
-             nf_config::require<std::uint32_t>(config, "ro_answer_timeout_ms")),
-         .watchdog = std::chrono::seconds(
-             nf_config::require<std::uint32_t>(config, "diameter_watchdog_seconds"))});
+    const auto chf_answer_within = std::chrono::milliseconds(
+        nf_config::require<std::uint32_t>(config, "ro_answer_timeout_ms"));
+    const auto interface =
+        nf_config::require<std::string>(config, "charging_interface", "IMSGWF_CHARGING_INTERFACE");
+    std::unique_ptr<imsgwf::Ro> charging;
+    if (interface == "nchf") {
+        charging = std::make_unique<imsgwf::NchfClient>(
+            imsgwf_tls(),
+            imsgwf::NchfClient::Config{.chf_base_url = nf_config::require<std::string>(
+                                           config, "chf_base_url", "IMSGWF_CHF_BASE_URL"),
+                                       .nf_instance_id = instance_id,
+                                       .answer_within = chf_answer_within});
+    } else if (interface == "ro") {
+        charging = std::make_unique<imsgwf::RoClient>(imsgwf::RoClient::Config{
+            .host = nf_config::require<std::string>(
+                config, "chf_diameter_host", "IMSGWF_CHF_DIAMETER_HOST"),
+            .port = nf_config::require<std::uint16_t>(
+                config, "chf_diameter_port", "IMSGWF_CHF_DIAMETER_PORT"),
+            .self = {.origin_host = origin_host,
+                     .origin_realm =
+                         nf_config::require<std::string>(config, "diameter_origin_realm"),
+                     .destination_realm =
+                         nf_config::require<std::string>(config, "diameter_destination_realm"),
+                     .host_ipv4 = ipv4_host_order(profile_ipv4)},
+            .answer_within = chf_answer_within,
+            .watchdog = std::chrono::seconds(
+                nf_config::require<std::uint32_t>(config, "diameter_watchdog_seconds"))});
+    } else {
+        nf_config::fatal("imsgwf: charging_interface must be \"ro\" or \"nchf\"");
+    }
     imsgwf::HssIdentities identities(
         imsgwf_tls(),
         {.hss_base = nf_config::require<std::string>(config, "hss_base_url", "IMSGWF_HSS_BASE_URL"),
@@ -224,7 +242,7 @@ int main() {
         endpoint_ready.wait();
         return *sip;
     });
-    imsgwf::Gateway gateway(gateway_config, ro, identities, sender);
+    imsgwf::Gateway gateway(gateway_config, *charging, identities, sender);
 
     // An initial INVITE waits for the HSS and the CHF, so requests leave the endpoint's thread.
     boost::asio::thread_pool pool(workers);

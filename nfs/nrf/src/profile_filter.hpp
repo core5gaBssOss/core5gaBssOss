@@ -41,6 +41,7 @@ struct ServedQuery {
     nlohmann::json snssais; // `snssais`, an array, or null
     nlohmann::json tai;     // `tai`, or null
     std::string dnn;        // `dnn`, or empty
+    nlohmann::json guami;   // `guami`, for an AMF (ADR-0903), or null
 };
 
 // The profile with its sNssais reduced to those asked for, or nullopt when it does not serve what

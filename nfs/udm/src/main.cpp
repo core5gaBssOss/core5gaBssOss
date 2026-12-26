@@ -89,6 +89,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -106,6 +107,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -130,6 +132,7 @@
 #include "li_poi.hpp"
 #include "map_client.hpp"
 #include "map_server.hpp"
+#include "session_events.hpp"
 #include "stores.hpp"
 #include "tbcd_core/tbcd.hpp"
 #include "udr_auth_source.hpp"
@@ -284,7 +287,8 @@ std::optional<std::string> deconceal_suci_if_needed(const std::string& supi_or_s
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& udm_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       unsigned short port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/udm/cert.pem",
         .key_path = CERTS_DIR "/udm/key.pem",
@@ -317,6 +321,22 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here (the NRF grants a token only for a service in the list), with
+    // info.version of its YAML (ADR-0883): the TSCTSF and an SCP find the UDM by it (ADR-0902).
+    using Service = std::array<const char*, 3>;
+    for (const auto& [name, version, full] : {Service{"nudm-uecm", "v1", "1.4.1"},
+                                              Service{"nudm-sdm", "v2", "2.4.1"},
+                                              Service{"nudm-ueau", "v1", "1.4.0"},
+                                              Service{"nudm-ee", "v1", "1.4.0"},
+                                              Service{"nudm-pp", "v1", "1.4.1"},
+                                              Service{"nudm-mt", "v1", "1.3.0"},
+                                              Service{"nudm-niddau", "v1", "1.3.0"},
+                                              Service{"nudm-rsds", "v1", "1.3.0"},
+                                              Service{"nudm-ssau", "v1", "1.2.0"},
+                                              Service{"nudm-ueid", "v1", "1.1.0"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -601,6 +621,19 @@ void run_udr_subscription(const std::stop_token& stop,
     }
 }
 
+// ADR-0901: ends the SMF subscriptions of an ee-subscription.
+void end_at_smfs(sbi_core::http2::Client& client, const std::vector<std::string>& subscriptions) {
+    for (const auto& url : subscriptions) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "DELETE";
+        req.url = url;
+        if (const auto resp = client.send(req);
+            !resp || (resp->status >= 300 && resp->status != 404)) {
+            spdlog::warn("udm: event subscription {} not ended at the SMF", url);
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -765,6 +798,8 @@ int main() {
     // GPSI, TS 23.540 5.1.2 step 3) and by an EE subscription for an SMS event made with a GPSI
     // (TS 23.540 5.1.5 step 11). A SUPI is returned as it is. nullopt: the UDR knows no SUPI for
     // it.
+    // ADR-0901: the SMFs that report the status of PDU sessions.
+    const auto smf_base_urls = config.value("smf_base_urls", std::vector<std::string>{});
     auto resolve_supi = [&udr_client, &udr_oauth, &udr_base_url](
                             const std::string& ue_id) -> std::optional<std::string> {
         if (is_supi_shaped(ue_id)) {
@@ -3721,6 +3756,9 @@ int main() {
          &amf_registrations,
          &home_plmns,
          &resolve_supi,
+         &notify_client,
+         &smf_base_urls,
+         &udm_instance_id,
          subscription_max_lifetime](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::EeSubscription_Nudm_EE>(req, err);
@@ -3803,13 +3841,53 @@ int main() {
                 expires_at = udm::Clock::now();
                 j["reportingOptions"]["expiry"] = sbi_core::format_rfc3339(expires_at);
             }
+            // ADR-0901: TS 29.503 5.5.2.2, events that the SMF detects.
+            std::vector<std::string> at_smfs;
+            if (auto wanted = udm::smf_subscription(j, "", udm_instance_id)) {
+                const auto supi = resolve_supi(ue_identity);
+                if (!supi) {
+                    return sbi_core::http2::problem_response(404,
+                                                             "Not Found",
+                                                             "no SUPI is associated with " +
+                                                                 ue_identity,
+                                                             "USER_NOT_FOUND");
+                }
+                (*wanted)["supi"] = *supi;
+                for (const auto& smf : smf_base_urls) {
+                    const std::string root = smf + "/nsmf-event-exposure/v1/subscriptions";
+                    sbi_core::http2::ClientRequest ask;
+                    ask.method = "POST";
+                    ask.url = root;
+                    ask.headers.emplace("content-type", "application/json");
+                    ask.body = wanted->dump();
+                    const auto answer = notify_client.send(ask);
+                    if (answer.has_value() && answer->status == 201 &&
+                        answer->headers.contains("location")) {
+                        const auto& location = answer->headers.find("location")->second;
+                        at_smfs.push_back(root + location.substr(location.rfind('/')));
+                    } else {
+                        spdlog::warn("udm: the SMF {} did not take an event subscription ({})",
+                                     smf,
+                                     answer ? std::to_string(answer->status) : answer.error());
+                    }
+                }
+                if (at_smfs.empty()) {
+                    return sbi_core::http2::problem_response(
+                        502,
+                        "Bad Gateway",
+                        "no SMF took the subscription to the PDU session status",
+                        "INBOUND_SERVER_ERROR");
+                }
+            }
             const auto id =
                 ee_subscriptions.create(udm::EeSubscriptionEntry{.ue_identity = ue_identity,
                                                                  .data = j,
                                                                  .expires_at = expires_at,
-                                                                 .resolved_supi = resolved_supi},
+                                                                 .resolved_supi = resolved_supi,
+                                                                 .at_smfs = at_smfs},
                                         req.token_sub);
             if (!id) {
+                end_at_smfs(notify_client, at_smfs);
                 return store_full("EE subscriptions");
             }
             ee_subscribe_counter->Add(1);
@@ -3833,7 +3911,8 @@ int main() {
 
     server.add_route("DELETE",
                      std::string(kEeApiRoot) + "/{ueIdentity}/ee-subscriptions/{subscriptionId}",
-                     [&ee_subscriptions, &ee_delete_counter](const sbi_core::http2::Request& req) {
+                     [&ee_subscriptions, &ee_delete_counter, &notify_client](
+                         const sbi_core::http2::Request& req) {
                          const auto ue_identity = req.path_params.at("ueIdentity");
                          const auto subscription_id = req.path_params.at("subscriptionId");
                          auto existing = ee_subscriptions.get(subscription_id);
@@ -3844,6 +3923,7 @@ int main() {
                                                                       "SUBSCRIPTION_NOT_FOUND");
                          }
                          ee_subscriptions.remove(subscription_id);
+                         end_at_smfs(notify_client, existing->at_smfs);
                          ee_delete_counter->Add(1);
                          sbi_core::http2::Response resp;
                          resp.status = 204;
@@ -4300,7 +4380,8 @@ int main() {
         });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, udm_instance_id, nrf_base_url, profile_ipv4);
+    std::jthread nrf_lifecycle(
+        run_nrf_lifecycle, udm_instance_id, nrf_base_url, profile_ipv4, port);
 
     server.start();
     std::jthread udr_subscription(run_udr_subscription,

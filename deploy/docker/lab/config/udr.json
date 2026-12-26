@@ -1,7 +1,7 @@
 {
   "port": 7781,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.69",
+  "advertised_ipv4": "172.30.0.70",
   "metrics_bind_address": "0.0.0.0:9468",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",

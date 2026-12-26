@@ -41,6 +41,7 @@
 #include "sbi_core/otel.hpp"
 #include "sbi_core/problem_details.hpp"
 #include "sbi_core/sbi_headers.hpp"
+#include "sbi_core/uri.hpp"
 #include "sbi_core/uuid.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -59,6 +60,7 @@
 
 #include "TS26510_CommonData_grp.hpp"
 #include "nf_config/nf_config.hpp"
+#include "producer.hpp"
 
 namespace {
 
@@ -225,6 +227,7 @@ int main() {
         "tsctsf",
         nf_config::require<std::string>(config, "advertised_ipv4", "TSCTSF_ADVERTISED_IPV4"),
         nrf_base);
+    // ADR-0902: empty = found at the NRF.
     const auto udm_base =
         nf_config::require<std::string>(config, "udm_base_url", "TSCTSF_UDM_BASE_URL");
     const auto bsf_base =
@@ -249,6 +252,9 @@ int main() {
     sbi_core::OAuth2Client pcf_oauth(
         client, nrf_base + "/oauth2/token", instance_id, "npcf-policyauthorization", "PCF");
 
+    tsctsf::Producer udm(client, nrf_base, udm_base, "UDM", "nudm-sdm");
+    tsctsf::Producer bsf(client, nrf_base, bsf_base, "BSF", "nbsf-management");
+
     std::mutex mutex;
     std::map<std::string, Context> contexts;
 
@@ -263,9 +269,8 @@ int main() {
     const auto discover = [&](const std::string& query) -> std::optional<json> {
         http2::ClientRequest r;
         r.method = "GET";
-        r.url = bsf_base + "/nbsf-management/v1/pcfBindings?" + query;
         bearer(bsf_oauth, r);
-        const auto resp = client.send(r);
+        const auto resp = bsf.send(r, "/nbsf-management/v1/pcfBindings?" + query);
         if (!resp || resp->status != 200) {
             return std::nullopt;
         }
@@ -386,8 +391,10 @@ int main() {
                 // 5.3.2.2.8: the SUPI for the GPSI from the UDM (Nudm_SDM).
                 http2::ClientRequest t;
                 t.method = "GET";
-                t.url = udm_base + "/nudm-sdm/v2/" + *body.ueId + "/id-translation-result";
-                const auto tr = client.send(t);
+                const auto tr =
+                    udm.send(t,
+                             "/nudm-sdm/v2/" + sbi_core::uri::encode_path_segment(*body.ueId) +
+                                 "/id-translation-result");
                 if (tr && tr->status == 200) {
                     const auto j = json::parse(tr->body, nullptr, false);
                     if (j.is_object() && j.contains("supi")) {

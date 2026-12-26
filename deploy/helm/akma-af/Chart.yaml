@@ -1,0 +1,8 @@
+apiVersion: v2
+name: akma-af
+description: >
+  The operator's own application that signs customers in with AKMA keys (ADR-0906). Lab-grade chart,
+  config and certificates as deploy/helm/ausf/Chart.yaml (ADR-0513).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

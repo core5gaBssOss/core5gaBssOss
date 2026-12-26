@@ -786,7 +786,16 @@
   "ADR-0894-the-amf-asks-the-5g-eir-about-a-phone-when-it-registers.md",
   "ADR-0895-the-amf-tells-the-chf-about-registrations.md",
   "ADR-0896-the-amf-registers-at-the-udm-and-the-network-can-deregister.md",
-  "ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md"
+  "ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md",
+  "ADR-0898-the-nef-asks-the-nsacf-how-full-a-slice-is.md",
+  "ADR-0899-the-nef-asks-the-amfs-how-many-ues-are-in-an-area.md",
+  "ADR-0900-the-nssf-avoids-a-full-slice-with-the-nwdaf-s-load-figures.md",
+  "ADR-0901-pdu-session-status-for-applications-n29.md",
+  "ADR-0902-the-tsctsf-finds-its-udm-and-bsf-at-the-nrf-n96.md",
+  "ADR-0903-a-phone-that-comes-from-another-amf-keeps-its-registration.md",
+  "ADR-0904-ims-calls-can-be-charged-over-nchf-n45.md",
+  "ADR-0905-another-amf-of-the-set-finds-a-phone-at-the-udsf-when-its.md",
+  "ADR-0906-the-operator-s-own-application-signs-a-phone-in-with-its.md"
  ],
  "split_commit": "0530e4f"
 }

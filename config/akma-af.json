@@ -1,0 +1,14 @@
+{
+  "port": 7833,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "127.0.0.1",
+  "metrics_bind_address": "0.0.0.0:9532",
+  "nrf_base_url": "https://127.0.0.1:7777",
+  "aanf_base_url": "https://127.0.0.1:7824",
+  "balance_management_base_url": "https://127.0.0.1:7786",
+  "fqdn": "self-care.operator.test",
+  "realm_prefix": "3GPP-bootstrapping-akma",
+  "context_seconds": 300,
+  "nonce_seconds": 300,
+  "timeout_ms": 2000
+}

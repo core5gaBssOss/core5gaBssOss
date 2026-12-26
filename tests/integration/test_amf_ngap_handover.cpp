@@ -1129,6 +1129,121 @@ TEST(AmfNgapTestGnb, RegistrationIsNotifiedToNamfEventExposureSubscribers) {
                               << n.dump();
 }
 
+// ADR-0899, TS 29.522 4.4.2, N51: an AF asks the NEF how many UEs are in an area, before and after
+// one registers. The second AMF of the NEF does not exist: the sum is of those that answer.
+TEST(AmfNgapTestGnb, AnAfLearnsHowManyUesAreInAnArea) {
+    std::ifstream in(NEF_CONFIG_TEMPLATE);
+    auto nef_config = json::parse(in);
+    nef_config["amf_base_urls"] = {"https://127.0.0.1:7778", "https://127.0.0.1:1"};
+    const auto nef_config_file =
+        (std::filesystem::temp_directory_path() / ("nef-area-" + std::to_string(::getpid())))
+            .string();
+    std::ofstream(nef_config_file) << nef_config.dump();
+
+    std::mutex mutex;
+    std::vector<json> notifications;
+    boost::asio::io_context ioc;
+    sbi_core::http2::Server af(ioc,
+                               "127.0.0.1",
+                               0,
+                               {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                                .key_path = CERTS_DIR "/hello-nf/key.pem",
+                                .ca_path = CERTS_DIR "/ca/ca.crt",
+                                .verify = {}});
+    af.add_route("POST", "/notify", [&](const sbi_core::http2::Request& req) {
+        const std::lock_guard lock(mutex);
+        notifications.push_back(json::parse(req.body));
+        sbi_core::http2::Response resp;
+        resp.status = 204;
+        return resp;
+    });
+    af.start();
+    struct Runner {
+        boost::asio::io_context& ioc;
+        std::thread thread{[this] { ioc.run(); }};
+        ~Runner() {
+            ioc.stop();
+            thread.join();
+        }
+    } runner{ioc};
+
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::SpawnedProcess ausf(AUSF_PATH);
+    nf_test::SpawnedProcess amf(AMF_PATH);
+    ::setenv("NEF_CONFIG_FILE", nef_config_file.c_str(), 1);
+    nf_test::SpawnedProcess nef(NEF_PATH);
+    ::unsetenv("NEF_CONFIG_FILE");
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe}));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7778));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7790));
+
+    auto client = make_client();
+    nf_test::attach_test_tokens(client);
+    const std::string collection =
+        "https://127.0.0.1:7790/3gpp-monitoring-event/v1/af-0899/subscriptions";
+    const auto post = [&](const std::string& tac, const json& more) {
+        json body{
+            {"notificationDestination",
+             "https://127.0.0.1:" + std::to_string(af.local_port()) + "/notify"},
+            {"monitoringType", "NUMBER_OF_UES_IN_AN_AREA"},
+            {"locationType", "LAST_KNOWN_LOCATION"},
+            {"locationArea5G",
+             {{"nwAreaInfo",
+               {{"tais",
+                 json::array({{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", tac}}})}}}}}};
+        body.update(more);
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = collection;
+        req.headers.emplace("content-type", "application/json");
+        req.body = body.dump();
+        const auto resp = client.send(req);
+        return resp.has_value() ? std::pair(static_cast<int>(resp->status),
+                                            json::parse(resp->body, nullptr, false))
+                                : std::pair(0, json{});
+    };
+    const auto ues_in = [&](const std::string& tac) {
+        const auto [status, body] = post(tac, {{"maximumNumberOfReports", 1}});
+        return status == 200 ? body.at("uePerLocationReport").at("ueCount").get<int>() : -status;
+    };
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return ues_in("000001") == 0; }, std::chrono::seconds(20)));
+
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kSourceGnbId));
+    RegisteredUe ue;
+    ASSERT_NO_FATAL_FAILURE(register_ue(gnb, 1, ue));
+    EXPECT_TRUE(
+        nf_test::wait_until_ready([&] { return ues_in("000001") == 1; }, std::chrono::seconds(5)));
+    EXPECT_EQ(ues_in("000002"), 0);
+
+    // Periodic: two reports, then the subscription is gone.
+    const auto [status, created] =
+        post("000001", {{"repPeriod", 1}, {"maximumNumberOfReports", 2}, {"immediateRep", true}});
+    ASSERT_EQ(status, 201) << created;
+    EXPECT_EQ(created.at("monitoringEventReport").at("uePerLocationReport").at("ueCount"), 1);
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            sbi_core::http2::ClientRequest req;
+            req.method = "GET";
+            req.url = collection;
+            const auto resp = client.send(req);
+            return resp.has_value() && resp->body == "[]";
+        },
+        std::chrono::seconds(10)));
+    const std::lock_guard lock(mutex);
+    ASSERT_EQ(notifications.size(), 2U);
+    EXPECT_EQ(notifications.at(1)
+                  .at("monitoringEventReports")
+                  .at(0)
+                  .at("uePerLocationReport")
+                  .at("ueCount"),
+              1);
+}
+
 // ADR-0278: NSAC is now ENFORCED, not just reported. A UE whose slice NSACF refuses is sent a real
 // RegistrationReject instead of a RegistrationAccept, and is never counted as registered.
 //
@@ -2172,6 +2287,7 @@ protected:
         std::ifstream in(CONFIG_DIR "/amf.json");
         auto config = nlohmann::json::parse(in);
         config["handover"]["source_release_milliseconds"] = 700;
+        change_amf_config(config);
         std::ofstream(path) << config.dump();
         nrf.emplace(NRF_PATH);
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -2192,6 +2308,7 @@ protected:
         ASSERT_TRUE(target.connect(kAmfNgapAddress, kAmfNgapPort));
         ASSERT_TRUE(target.ng_setup(kTargetGnbId));
         ASSERT_NO_FATAL_FAILURE(register_ue(source, kUeRanId, ue));
+        ASSERT_NO_FATAL_FAILURE(before_the_session());
         ASSERT_NO_FATAL_FAILURE(establish_pdu_session(source, ue, kUeRanId, kSession, /*pti=*/1));
         const auto before = upf.modifications().size();
         source.send_raw(source.build_pdu_session_resource_setup_response(
@@ -2203,6 +2320,9 @@ protected:
             << "the source gNB's tunnel never reached the UPF";
         seen = upf.modifications().size();
     }
+
+    virtual void before_the_session() {}
+    virtual void change_amf_config(nlohmann::json& /*config*/) {}
 
     static bool wait(const std::function<bool()>& done,
                      std::chrono::milliseconds limit = std::chrono::seconds(5)) {
@@ -2394,3 +2514,356 @@ TEST_F(ChangeOfGnb, APathSwitchWithoutAnySessionFails) {
     EXPECT_EQ(new_modifications(), Modifications{});
     expect_served(source, ue, kUeRanId);
 }
+
+// --- ADR-0901 ---------------------------------------------------------------------------------
+
+namespace {
+
+// An AF monitors the PDU session status of the UE from before its session on: AF -> NEF -> UDM ->
+// SMF, and the SMF reports to the NEF (N29, TS 23.502 4.15.3.2.3 steps 3c and 6e).
+class SessionStatusForAnAf : public ChangeOfGnb {
+protected:
+    SessionStatusForAnAf()
+        : af(ioc,
+             "127.0.0.1",
+             0,
+             {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+              .key_path = CERTS_DIR "/hello-nf/key.pem",
+              .ca_path = CERTS_DIR "/ca/ca.crt",
+              .verify = {}}) {
+        af.add_route("POST", "/notify", [this](const sbi_core::http2::Request& req) {
+            const std::lock_guard lock(mutex);
+            reports.push_back(json::parse(req.body).at("monitoringEventReports").at(0));
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+        af.start();
+        thread = std::thread([this] { ioc.run(); });
+    }
+    ~SessionStatusForAnAf() override {
+        ioc.stop();
+        thread.join();
+    }
+
+    std::pair<int, std::string> subscribe(const json& more) {
+        json body{{"notificationDestination",
+                   "https://127.0.0.1:" + std::to_string(af.local_port()) + "/notify"},
+                  {"monitoringType", "PDN_CONNECTIVITY_STATUS"},
+                  {"msisdn", "9997000001"}};
+        body.update(more);
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = "https://127.0.0.1:7790/3gpp-monitoring-event/v1/af-0901/subscriptions";
+        req.headers.emplace("content-type", "application/json");
+        req.body = body.dump();
+        const auto resp = client.send(req);
+        if (!resp.has_value()) {
+            return {0, ""};
+        }
+        const auto location = resp->headers.find("location");
+        return {static_cast<int>(resp->status),
+                location != resp->headers.end() ? location->second : resp->body};
+    }
+
+    // The UDR's record of whose number it is (TS 29.505 IdentityData).
+    void patch_identity(const json& operation) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "PATCH";
+        req.url = "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/msisdn-9997000001"
+                  "/identity-data";
+        req.headers.emplace("content-type", "application/json-patch+json");
+        req.body = json::array({operation}).dump();
+        const auto resp = client.send(req);
+        ASSERT_TRUE(resp.has_value());
+        ASSERT_LT(resp->status, 300U) << resp->body;
+    }
+    // Other tests share the database, and expect no such record.
+    void TearDown() override { patch_identity({{"op", "remove"}, {"path", "/supiList"}}); }
+
+    void before_the_session() override {
+        nef.emplace(NEF_PATH);
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7790));
+        nf_test::attach_test_tokens(client);
+        ASSERT_NO_FATAL_FAILURE(patch_identity({{"op", "add"},
+                                                {"path", "/supiList"},
+                                                {"value", json::array({"imsi-999700000000001"})}}));
+        std::pair<int, std::string> other;
+        ASSERT_TRUE(wait(
+            [&] {
+                other = subscribe(json::object({{"dnn", "other"}}));
+                return other.first == 201;
+            },
+            std::chrono::seconds(20)))
+            << other.first << " " << other.second;
+        ASSERT_EQ(subscribe(json::object({{"maximumNumberOfReports", 1}})).first, 201);
+        const auto [status, location] = subscribe(json::object());
+        ASSERT_EQ(status, 201) << location;
+        const auto [second, ended] = subscribe(json::object());
+        ASSERT_EQ(second, 201) << ended;
+        sbi_core::http2::ClientRequest req;
+        req.method = "DELETE";
+        req.url = ended.starts_with("http") ? ended : "https://127.0.0.1:7790" + ended;
+        const auto resp = client.send(req);
+        ASSERT_TRUE(resp.has_value());
+        ASSERT_EQ(resp->status, 204);
+        EXPECT_EQ(subscribe(json::object({{"msisdn", "9990000000"}})).first, 404);
+    }
+
+    std::size_t count() {
+        const std::lock_guard lock(mutex);
+        return reports.size();
+    }
+
+    boost::asio::io_context ioc;
+    sbi_core::http2::Server af;
+    std::thread thread;
+    std::mutex mutex;
+    std::vector<json> reports;
+    sbi_core::http2::Client client = make_client();
+    std::optional<nf_test::SpawnedProcess> nef;
+};
+
+} // namespace
+
+TEST_F(SessionStatusForAnAf, TheSmfReportsTheStartAndTheEndOfASession) {
+    // The one with one report, and the one without a limit. Not the other DNN, nor the ended one.
+    ASSERT_TRUE(wait([this] { return count() >= 2; }));
+    {
+        const std::lock_guard lock(mutex);
+        const auto& report = reports.at(0);
+        EXPECT_EQ(report.at("monitoringType"), "PDN_CONNECTIVITY_STATUS");
+        EXPECT_EQ(report.at("msisdn"), "9997000001");
+        const auto& session = report.at("pdnConnInfoList").at(0);
+        EXPECT_EQ(session.at("status"), "CREATED");
+        EXPECT_EQ(session.at("pdnType"), "IPV4");
+        EXPECT_TRUE(session.contains("ipv4Addr"));
+        EXPECT_FALSE(report.dump().contains("imsi-")) << "the SUPI left the network";
+    }
+    expect_served(source, ue, kUeRanId); // deregistration ends the session
+    ASSERT_TRUE(wait([this] { return count() >= 3; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const std::lock_guard lock(mutex);
+    ASSERT_EQ(reports.size(), 3U);
+    EXPECT_EQ(reports.at(2).at("pdnConnInfoList").at(0).at("status"), "RELEASED");
+}
+
+// --- ADR-0903 ---------------------------------------------------------------------------------
+
+namespace {
+
+constexpr const char* kSecondAmfAddress = "127.0.0.6";
+
+// Another AMF of the same network, with a gNB of its own (`target`).
+class ChangeOfAmf : public ChangeOfGnb {
+protected:
+    void SetUp() override {
+        ASSERT_NO_FATAL_FAILURE(ChangeOfGnb::SetUp());
+        ASSERT_NO_FATAL_FAILURE(start_second_amf());
+    }
+
+    virtual void identity_of_second_amf(json& config) { config["amf_set_id"] = 1; }
+
+    void start_second_amf() {
+        const auto path = std::filesystem::path(::testing::TempDir()) / "adr0903_amf.json";
+        std::ifstream in(CONFIG_DIR "/amf.json");
+        auto config = json::parse(in);
+        config["port"] = 7978;
+        config["metrics_bind_address"] = "0.0.0.0:9565";
+        config["ngap_bind_address"] = kSecondAmfAddress;
+        change_amf_config(config);
+        identity_of_second_amf(config);
+        config["state_name"] = "amf-0903";
+        // A database of its own, at the server the first AMF uses.
+        const char* const set = std::getenv("AMF_REDIS_URL");
+        const std::optional<std::string> given =
+            set != nullptr ? std::optional<std::string>(set) : std::nullopt;
+        const std::string server = given.value_or(config.at("redis_url").get<std::string>());
+        ::setenv("AMF_REDIS_URL", (server + "/1").c_str(), 1);
+        std::ofstream(path) << config.dump();
+        ::setenv("AMF_CONFIG_FILE", path.c_str(), 1);
+        second_amf.emplace(AMF_PATH);
+        ::unsetenv("AMF_CONFIG_FILE");
+        if (given) {
+            ::setenv("AMF_REDIS_URL", given->c_str(), 1);
+        } else {
+            ::unsetenv("AMF_REDIS_URL");
+        }
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7978));
+        ASSERT_TRUE(wait([this] { return second_gnb.connect(kSecondAmfAddress, kAmfNgapPort); }));
+        ASSERT_TRUE(second_gnb.ng_setup(kTargetGnbId));
+    }
+
+    // The mobility registration update of the UE at the second AMF, and what comes back. Uplink
+    // COUNT 3: the UE has sent three messages to its first AMF.
+    std::vector<std::uint8_t> come_back(std::uint32_t ran_ue_id, bool forged) {
+        // Uplink data status and PDU session status: session 5.
+        const std::vector<std::uint8_t> container{0x40, 0x02, 0x20, 0x00, 0x50, 0x02, 0x20, 0x00};
+        auto request = nf_test::build_registration_update_request(ue.keys,
+                                                                  /*uplink_count=*/3,
+                                                                  ue.guti_value,
+                                                                  /*mobility updating*/ 0b010,
+                                                                  container);
+        if (forged) {
+            request.back() ^= 0x01;
+        }
+        second_gnb.send_raw(second_gnb.build_initial_ue_message(ran_ue_id, request));
+        return second_gnb.receive_raw();
+    }
+
+    std::optional<nf_test::SpawnedProcess> second_amf;
+    NgapTestGnb second_gnb;
+};
+
+} // namespace
+
+TEST_F(ChangeOfAmf, TheNewAmfTakesTheUeAndItsSessionFromTheOldOne) {
+    // Somebody else with the UE's 5G-GUTI gets nothing, and the UE loses nothing.
+    NgapTestGnb::DownlinkNas refused;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(come_back(1, /*forged=*/true), refused));
+    ASSERT_GE(refused.nas_pdu.size(), 4U);
+    EXPECT_EQ(refused.nas_pdu.at(2), 0x44) << "expected a REGISTRATION REJECT";
+    EXPECT_EQ(refused.nas_pdu.at(3), 9);
+
+    constexpr std::uint32_t kRanUeId = 2;
+    const auto answer = come_back(kRanUeId, /*forged=*/false);
+    NgapTestGnb::DownlinkNas accept;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(answer, accept));
+    NgapTestGnb::InitialContextSetupRequestInfo setup;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(answer, setup))
+        << "the second AMF did not accept the UE";
+    // The same KAMF and the next downlink COUNT: no new authentication.
+    const auto plain =
+        nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/3, accept.nas_pdu);
+    ASSERT_TRUE(plain.has_value());
+    EXPECT_EQ(plain->at(2), 0x42) << "expected a REGISTRATION ACCEPT";
+    const auto guti = nf_test::extract_guti_from_registration_accept(*plain);
+    ASSERT_TRUE(guti.has_value());
+    EXPECT_NE(std::vector(guti->begin() + 4, guti->begin() + 7),
+              std::vector(ue.guti_value.begin() + 4, ue.guti_value.begin() + 7))
+        << "the 5G-GUTI is not one of the second AMF";
+    EXPECT_TRUE(setup.has_pdu_session_list) << "the PDU session did not come along";
+
+    // The first AMF gives the UE up, with its connection.
+    const auto release = source.receive_raw();
+    ASSERT_FALSE(release.empty());
+    EXPECT_EQ(NgapTestGnb::summarize(release).procedure_code, NgapTestGnb::kProcUeContextRelease);
+
+    second_gnb.send_raw(
+        NgapTestGnb::build_initial_context_setup_response(setup.amf_ue_id, kRanUeId));
+    second_gnb.send_raw(second_gnb.build_uplink_nas_transport(
+        setup.amf_ue_id, kRanUeId, nf_test::build_registration_complete(ue.keys, 4)));
+    // The session is still there, and ends only with the UE's deregistration at the second AMF.
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_EQ(upf.deletions(), 0U);
+    second_gnb.send_raw(second_gnb.build_uplink_nas_transport(
+        setup.amf_ue_id,
+        kRanUeId,
+        nf_test::build_deregistration_request(ue.keys, /*uplink_count=*/5, *guti)));
+    NgapTestGnb::DownlinkNas farewell;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(second_gnb.receive_raw(), farewell));
+    const auto end =
+        nf_test::open_secured_downlink(ue.keys, /*downlink_count=*/4, farewell.nas_pdu);
+    ASSERT_TRUE(end.has_value());
+    EXPECT_EQ(end->at(2), 0x46) << "expected a DEREGISTRATION ACCEPT";
+    EXPECT_TRUE(wait([this] { return upf.deletions() == 1; }));
+}
+
+// --- ADR-0905 ---------------------------------------------------------------------------------
+
+namespace {
+
+constexpr const char* kUdsfRecords =
+    "https://127.0.0.1:7830/nudsf-dr/v1/Realm01/Storage01/records/";
+
+// The first AMF dies. `GetParam()`: another AMF of its set takes its place, or one with its GUAMI
+// that has lost its own store.
+class LossOfAmf : public ChangeOfAmf, public ::testing::WithParamInterface<bool> {
+protected:
+    void SetUp() override {
+        kek = std::filesystem::path(::testing::TempDir()) / "adr0905.kek";
+        std::ofstream(kek) << std::string(64, '5');
+        udsf.emplace(UDSF_PATH);
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7830));
+        ASSERT_NO_FATAL_FAILURE(ChangeOfGnb::SetUp());
+    }
+    void change_amf_config(json& config) override {
+        config["context_backup"]["enabled"] = true;
+        config["context_backup"]["kek_file"] = kek.string();
+    }
+    void identity_of_second_amf(json& config) override {
+        if (GetParam()) {
+            config["amf_pointer"] = config.at("amf_pointer").get<int>() ^ 1;
+        }
+    }
+    int record_status() const {
+        sbi_core::http2::Client client(sbi_core::http2::TlsConfig{
+            .cert_path = CERTS_DIR "/af/cert.pem",
+            .key_path = CERTS_DIR "/af/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+        });
+        nf_test::attach_test_tokens(client);
+        sbi_core::http2::ClientRequest req;
+        req.method = "GET";
+        req.url = std::string(kUdsfRecords) + "imsi-999700000000001";
+        const auto resp = client.send(req);
+        if (resp.has_value()) {
+            EXPECT_EQ(resp->body.find("keyAmf"), std::string::npos) << "a key in clear";
+        }
+        return resp.has_value() ? resp->status : 0;
+    }
+
+    std::filesystem::path kek;
+    std::optional<nf_test::SpawnedProcess> udsf;
+};
+
+} // namespace
+
+TEST_P(LossOfAmf, AnotherAmfFindsTheUeAtTheUdsf) {
+    ASSERT_TRUE(wait([this] { return record_status() == 200; })) << "no copy at the UDSF";
+    std::this_thread::sleep_for(std::chrono::milliseconds(500)); // the session is in it too
+    ASSERT_EQ(::kill(amf->pid(), SIGKILL), 0);
+    ASSERT_NO_FATAL_FAILURE(start_second_amf());
+
+    // The copy is no way in for somebody else.
+    NgapTestGnb::DownlinkNas refused;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(come_back(1, /*forged=*/true), refused));
+    ASSERT_GE(refused.nas_pdu.size(), 4U);
+    EXPECT_EQ(refused.nas_pdu.at(2), 0x44) << "expected a REGISTRATION REJECT";
+
+    constexpr std::uint32_t kRanUeId = 2;
+    const auto answer = come_back(kRanUeId, /*forged=*/false);
+    NgapTestGnb::InitialContextSetupRequestInfo setup;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(answer, setup))
+        << "the second AMF did not accept the UE";
+    EXPECT_TRUE(setup.has_pdu_session_list) << "the PDU session did not come along";
+    NgapTestGnb::DownlinkNas accept;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(answer, accept));
+    // As the UE does, from the sequence number: the COUNT is above all it has seen, by less than
+    // 256.
+    const std::uint32_t count = accept.nas_pdu.at(6);
+    EXPECT_GE(count, 3U);
+    const auto plain = nf_test::open_secured_downlink(ue.keys, count, accept.nas_pdu);
+    ASSERT_TRUE(plain.has_value());
+    EXPECT_EQ(plain->at(2), 0x42) << "expected a REGISTRATION ACCEPT";
+    const auto guti = nf_test::extract_guti_from_registration_accept(*plain);
+    ASSERT_TRUE(guti.has_value());
+
+    second_gnb.send_raw(
+        NgapTestGnb::build_initial_context_setup_response(setup.amf_ue_id, kRanUeId));
+    second_gnb.send_raw(second_gnb.build_uplink_nas_transport(
+        setup.amf_ue_id, kRanUeId, nf_test::build_registration_complete(ue.keys, 4)));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_EQ(upf.deletions(), 0U) << "the session was lost";
+    second_gnb.send_raw(second_gnb.build_uplink_nas_transport(
+        setup.amf_ue_id,
+        kRanUeId,
+        nf_test::build_deregistration_request(ue.keys, /*uplink_count=*/5, *guti)));
+    EXPECT_TRUE(wait([this] { return upf.deletions() == 1; }));
+    EXPECT_TRUE(wait([this] { return record_status() == 404; }))
+        << "the copy of a UE that is gone stays";
+}
+
+INSTANTIATE_TEST_SUITE_P(N18, LossOfAmf, ::testing::Bool(), [](const auto& which) {
+    return which.param ? "AnotherOfTheSet" : "OneThatLostItsStore";
+});

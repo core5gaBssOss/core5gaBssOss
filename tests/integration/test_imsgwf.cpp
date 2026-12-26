@@ -10,6 +10,7 @@
 #include "gateway.hpp"
 #include "identities.hpp"
 #include "ims_sip/charging_vector.hpp"
+#include "nchf_client.hpp"
 #include "ro.hpp"
 
 #include <gtest/gtest.h>
@@ -175,6 +176,9 @@ protected:
 };
 
 TEST_F(ImsGwf, AnOriginatingCallIsReservedBeforeItGoesOnAndEndedByBye) {
+    auto first = FakeRo::granted(60);
+    first.resource = "https://chf.test/chargingdata/1"; // over Nchf
+    ro.answers.emplace_back(first);
     gateway.request(parse(*invite()));
     ASSERT_EQ(ro.requests.size(), 1U);
     const auto initial = ro.requests[0]; // the vector grows below
@@ -186,6 +190,7 @@ TEST_F(ImsGwf, AnOriginatingCallIsReservedBeforeItGoesOnAndEndedByBye) {
     EXPECT_TRUE(initial.originating);
     EXPECT_EQ(initial.called_party, kBob);
     EXPECT_EQ(initial.icid, "icid-1");
+    EXPECT_FALSE(initial.call_id.empty());
     EXPECT_EQ(initial.rating_group, 2U);
     EXPECT_TRUE(initial.session_id.starts_with("gwf.ims.test;")) << "RFC 6733 8.8";
     EXPECT_EQ(initial.requested_s, std::optional<std::uint32_t>(300));
@@ -206,6 +211,7 @@ TEST_F(ImsGwf, AnOriginatingCallIsReservedBeforeItGoesOnAndEndedByBye) {
     EXPECT_EQ(ro.requests[1].type, dict::Dcc::CcRequestType::kTermination);
     EXPECT_EQ(ro.requests[1].number, 1U);
     EXPECT_EQ(ro.requests[1].session_id, initial.session_id);
+    EXPECT_EQ(ro.requests[1].resource, first.resource);
     EXPECT_EQ(ro.requests[1].used_s, std::optional<std::uint32_t>(42));
     EXPECT_FALSE(ro.requests[1].requested_s.has_value());
     EXPECT_EQ(gateway.calls(), 0U);
@@ -398,6 +404,65 @@ TEST(ImsGwfRo, AnAnswerIsReadForItsRatingGroup) {
     EXPECT_EQ(a->unit_result, 2001) << "the other rating group's 4012 is not this call's";
     EXPECT_EQ(a->granted_s, std::optional<std::uint32_t>(300));
     EXPECT_TRUE(a->final_units);
+}
+
+// ADR-0904, N45 (TS 32.260 table 6.4.2.2.1, TS32291_Nchf_ConvergedCharging.yaml).
+TEST(ImsGwfNchf, ARequestCarriesTheImsChargingInformation) {
+    imsgwf::ChargingRequest call{.session_id = "gw;1",
+                                 .call_id = "abc@ims.test",
+                                 .type = dict::Dcc::CcRequestType::kUpdate,
+                                 .number = 3,
+                                 .imsi = kImsi,
+                                 .served_user = kBob,
+                                 .originating = false,
+                                 .calling_party = kAlice,
+                                 .called_party = kBob,
+                                 .icid = "icid-1",
+                                 .rating_group = 12,
+                                 .requested_s = 300,
+                                 .used_s = 55};
+    const auto body = imsgwf::charging_data_request(call, "gw-1", "2026-12-26T10:00:00Z");
+    EXPECT_EQ(body.at("subscriberIdentifier"), std::string("imsi-") + kImsi);
+    EXPECT_EQ(body.at("invocationSequenceNumber"), 3);
+    EXPECT_EQ(body.at("nfConsumerIdentification").at("nodeFunctionality"), "IMS_Node");
+    const auto& usage = body.at("multipleUnitUsage").at(0);
+    EXPECT_EQ(usage.at("ratingGroup"), 12);
+    EXPECT_EQ(usage.at("requestedUnit").at("time"), 300);
+    EXPECT_EQ(usage.at("usedUnitContainer").at(0).at("time"), 55);
+    const auto& ims = body.at("iMSChargingInformation");
+    EXPECT_EQ(ims.at("iMSNodeFunctionality"), "IMS_GWF");
+    EXPECT_EQ(ims.at("roleOfNode"), "TERMINATING");
+    EXPECT_EQ(ims.at("userSessionID"), "abc@ims.test");
+    EXPECT_EQ(ims.at("userInformation").at("servedGPSI"), "msisdn-15550100");
+    EXPECT_EQ(ims.at("callingPartyAddresses").at(0), kAlice);
+    EXPECT_EQ(ims.at("imsChargingIdentifier"), "icid-1");
+}
+
+TEST(ImsGwfNchf, AnAnswerIsReadForItsRatingGroup) {
+    const auto answer = [](const std::string& groups) {
+        return R"({"invocationTimeStamp":"2026-12-26T10:00:00Z","invocationSequenceNumber":0,)"
+               R"("multipleUnitInformation":[)" +
+               groups + "]}";
+    };
+    const auto last = imsgwf::read_charging_data_response(
+        answer(R"({"ratingGroup":9,"resultCode":"QUOTA_LIMIT_REACHED"},)"
+               R"({"ratingGroup":12,"grantedUnit":{"time":300},)"
+               R"("finalUnitIndication":{"finalUnitAction":"TERMINATE"}})"),
+        12);
+    ASSERT_TRUE(last.has_value());
+    EXPECT_EQ(last->granted_s, std::optional<std::uint32_t>(300));
+    EXPECT_EQ(last->unit_result, 0);
+    EXPECT_TRUE(last->final_units);
+    const auto refused = [&](const char* code) {
+        return imsgwf::read_charging_data_response(
+                   answer(R"({"ratingGroup":12,"resultCode":")" + std::string(code) + "\"}"), 12)
+            ->unit_result;
+    };
+    EXPECT_EQ(refused("QUOTA_LIMIT_REACHED"), 4012);
+    EXPECT_EQ(refused("QUOTA_MANAGEMENT_NOT_APPLICABLE"), 4011) << "the call goes on uncharged";
+    EXPECT_EQ(refused("END_USER_SERVICE_DENIED"), 4010);
+    EXPECT_EQ(refused("RATING_FAILED"), 5012);
+    EXPECT_FALSE(imsgwf::read_charging_data_response("{}", 12).has_value());
 }
 
 TEST(ImsGwfIdentities, TheImsiOfPrivateIdentities) {

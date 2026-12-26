@@ -8,6 +8,12 @@
   "sbi_alternatives": [],
   "self_base_url": "https://127.0.0.1:7801",
   "oauth2_required": true,
+  "slice_load": {
+    "enabled": false,
+    "nwdaf_base_url": "https://127.0.0.1:7798",
+    "max_load_percent": 90,
+    "poll_interval_seconds": 30
+  },
   "network_slices": [
     {"sNssai": {"sst": 1}},
     {"sNssai": {"sst": 2}},

@@ -1,7 +1,7 @@
 {
   "metrics_bind_address": "0.0.0.0:9504",
   "nrf_base_url": "https://nrf:7777",
-  "advertised_ipv4": "172.30.0.26",
+  "advertised_ipv4": "172.30.0.27",
   "hss_base_url": "https://hss:7828",
   "identity_cache_seconds": 300,
   "sip_bind_address": "0.0.0.0",
@@ -14,6 +14,8 @@
   "sip_max_pending_requests": 10000,
   "sip_max_transactions": 100000,
   "max_calls": 100000,
+  "charging_interface": "ro",
+  "chf_base_url": "https://chf:7784",
   "chf_diameter_host": "chf",
   "chf_diameter_port": 3868,
   "diameter_origin_host": "imsgwf.ims.mnc070.mcc999.3gppnetwork.org",

@@ -545,3 +545,12 @@ Update 2026-12-25: ADR-0894 (the AMF asks the 5G-EIR about a phone, N17) goes in
 Update 2026-12-25: ADR-0895 (the AMF tells the CHF about registrations, N41 and N42) goes into v0.4.0.
 Update 2026-12-25: ADR-0896 (the AMF registers at the UDM, network-initiated deregistration, N8) goes into v0.4.0.
 Update 2026-12-25: ADR-0897 (API calls through the NEF are charged at the CHF, N44) goes into v0.4.0.
+Update 2026-12-25: ADR-0898 (the NEF asks the NSACF how full a slice is, N82) goes into v0.4.0.
+Update 2026-12-25: ADR-0899 (the NEF asks the AMFs how many UEs are in an area, N51) goes into v0.4.0.
+Update 2026-12-25: ADR-0900 (the NSSF avoids a full slice, N34) goes into v0.4.0.
+Update 2026-12-25: ADR-0901 (PDU session status for applications, N29) goes into v0.4.0.
+Update 2026-12-25: ADR-0902 (the TSCTSF finds its UDM and BSF at the NRF, N96) goes into v0.4.0.
+Update 2026-12-26: ADR-0903 (a phone that comes from another AMF keeps its registration and its sessions, N14) goes into v0.4.0.
+Update 2026-12-26: ADR-0904 (IMS calls can be charged over Nchf, N45) goes into v0.4.0.
+Update 2026-12-26: ADR-0905 (a phone survives the loss of its AMF if it comes back with a registration update, N18) goes into v0.4.0.
+Update 2026-12-26: ADR-0906 (a phone signs in to the operator's own application with its AKMA key, N62) goes into v0.4.0.

@@ -39,6 +39,7 @@ struct UdmRegistrationRequest {
     std::string rat_type; // empty: NR
     std::optional<std::string> pei;
     std::string dereg_callback_uri;
+    bool initial = true; // false: it comes from another AMF (ADR-0903)
     std::string amf_instance_id;
     nlohmann::json guami;
     bool ims_voice_over_ps = false;

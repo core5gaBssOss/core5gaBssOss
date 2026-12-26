@@ -313,6 +313,9 @@ private:
                 spdlog::warn("sbi-core: TLS exporter '{}' failed", e.label);
             }
         }
+        if (const auto* cipher = SSL_get_current_cipher(socket_.native_handle())) {
+            tls_cipher_suite_ = SSL_CIPHER_get_protocol_id(cipher);
+        }
         boost::system::error_code ep_ec;
         const auto ep = socket_.lowest_layer().remote_endpoint(ep_ec);
         if (!ep_ec) {
@@ -542,6 +545,7 @@ private:
         req->peer_address = peer_address_;
         req->peer_cert_dns_names = peer_cert_dns_names_;
         req->tls_exports = tls_exports_;
+        req->tls_cipher_suite = tls_cipher_suite_;
 
         const auto path_only = ctx.path.substr(0, ctx.path.find('?'));
         const auto segments = split_path(path_only);
@@ -908,6 +912,7 @@ private:
     std::shared_ptr<const Authorizer> authorizer_;
     std::size_t max_body_bytes_;
     std::map<std::string, std::vector<std::uint8_t>> tls_exports_;
+    std::uint16_t tls_cipher_suite_ = 0;
     std::unordered_map<std::int32_t, StreamContext> streams_;
 };
 

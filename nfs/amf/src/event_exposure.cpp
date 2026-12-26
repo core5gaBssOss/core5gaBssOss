@@ -7,6 +7,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <utility>
 
@@ -48,6 +49,33 @@ bool covers_ue(const sbi_gen::AmfEventSubscription& sub, const std::string& supi
     return contains(sub.includeSupiList, supi);
 }
 
+bool same_hex(const std::string& a, const std::string& b) {
+    return std::ranges::equal(
+        a, b, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+}
+
+bool same_plmn(const sbi_gen::PlmnId_CommonData& a, const sbi_gen::PlmnId_CommonData& b) {
+    return a.mcc == b.mcc && a.mnc == b.mnc;
+}
+
+bool is_in(const sbi_gen::NrLocation& at, const sbi_gen::AmfEventArea& area) {
+    if (!area.presenceInfo.has_value()) {
+        return false;
+    }
+    const auto& info = *area.presenceInfo;
+    const auto here = [](const auto& list, const auto& same) {
+        return list.has_value() && std::ranges::any_of(*list, same);
+    };
+    return here(info.trackingAreaList,
+                [&](const auto& tai) {
+                    return same_plmn(tai.plmnId, at.tai.plmnId) && same_hex(tai.tac, at.tai.tac);
+                }) ||
+           here(info.ncgiList, [&](const auto& cell) {
+               return same_plmn(cell.plmnId, at.ncgi.plmnId) &&
+                      same_hex(cell.nrCellId, at.ncgi.nrCellId);
+           });
+}
+
 bool covers_type(const sbi_gen::AmfEvent& ev, const UeEvent& event) {
     using T = sbi_gen::AmfEventType;
     switch (event.kind) {
@@ -83,6 +111,56 @@ std::optional<sbi_gen::UserLocation> to_sbi_user_location(const li_core::xiri::U
     sbi_gen::UserLocation out;
     out.nrLocation = std::move(loc);
     return out;
+}
+
+void UeLocations::note(const UeEvent& event) {
+    const std::lock_guard lock(mutex_);
+    if (event.kind == UeEvent::Kind::Deregistered) {
+        if (event.access == Access::ThreeGpp) {
+            locations_.erase(event.supi);
+        }
+    } else if (event.location.has_value() && event.location->nrLocation.has_value()) {
+        locations_[event.supi] = *event.location->nrLocation;
+    }
+}
+
+std::int64_t UeLocations::count_in(const std::vector<sbi_gen::AmfEventArea>& areas) const {
+    const std::lock_guard lock(mutex_);
+    return std::ranges::count_if(locations_, [&](const auto& ue) {
+        return std::ranges::any_of(areas, [&](const auto& area) { return is_in(ue.second, area); });
+    });
+}
+
+std::vector<sbi_gen::AmfEventReport> immediate_reports(const sbi_gen::AmfEventSubscription& sub,
+                                                       const UeLocations& locations,
+                                                       std::chrono::system_clock::time_point now,
+                                                       bool& done) {
+    done = false;
+    // TS 29.518 5.3.2.2.2: a subscription for a third NF gets no report in the answer.
+    if (!sub.anyUE.value_or(false) || sub.subsChangeNotifyUri.has_value()) {
+        return {};
+    }
+    const bool one_time = !sub.options.has_value() ||
+                          sub.options->trigger.value == sbi_gen::AmfEventTrigger::ONE_TIME;
+    std::vector<sbi_gen::AmfEventReport> reports;
+    for (const auto& event : sub.eventList) {
+        // A filter that is not applied would give a wrong number.
+        if (event.type.value != sbi_gen::AmfEventType::UES_IN_AREA_REPORT ||
+            !event.immediateFlag.value_or(false) || !event.areaList.has_value() ||
+            event.ueInAreaFilter.has_value()) {
+            continue;
+        }
+        sbi_gen::AmfEventReport report;
+        report.type = event.type;
+        report.state.active = !one_time;
+        report.timeStamp = sbi_core::format_rfc3339(now);
+        report.anyUe = true;
+        report.areaList = event.areaList;
+        report.numberOfUes = locations.count_in(*event.areaList);
+        reports.push_back(std::move(report));
+    }
+    done = one_time && !reports.empty() && reports.size() == sub.eventList.size();
+    return reports;
 }
 
 std::optional<sbi_gen::AmfEventNotification>
@@ -175,16 +253,18 @@ build_notification(const sbi_gen::AmfEventSubscription& sub,
 
 EventExposureNotifier::EventExposureNotifier(AmfEventSubscriptionStore& subscriptions,
                                              AmfEventSubscriptionStore& set_subscriptions,
+                                             UeLocations& locations,
                                              sbi_core::http2::TlsConfig client_tls,
                                              std::string amf_instance_id,
                                              std::size_t queue_capacity)
-    : subscriptions_(subscriptions), set_subscriptions_(set_subscriptions),
+    : subscriptions_(subscriptions), set_subscriptions_(set_subscriptions), locations_(locations),
       client_(std::move(client_tls)), amf_instance_id_(std::move(amf_instance_id)),
       capacity_(queue_capacity), thread_([this](std::stop_token st) { run(st); }) {}
 
 EventExposureNotifier::~EventExposureNotifier() = default;
 
 void EventExposureNotifier::on_event(UeEvent event) {
+    locations_.note(event); // also when the queue is full
     {
         std::lock_guard lock(mutex_);
         if (queue_.size() >= capacity_) {

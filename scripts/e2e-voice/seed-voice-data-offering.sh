@@ -7,7 +7,7 @@
 #   - RG 2, voice: per 1 MB    (the PCF's voice PCC rule, chgDecs chg-voice: ratingGroup 2,
 #                               online, meteringMethod VOLUME -- so voice is rated by volume here,
 #                               not by minutes)
-#   - RG 12, IMS voice: per minute, scoped {"protocol":"Ro"} (the IMS-GWF's Diameter Ro charging of
+#   - RG 12, IMS voice: per minute, scoped {"chargingInformationType":"IMS"} (the IMS-GWF's charging of
 #                               each call, config/imsgwf.json rating_group; ADR-0841, user decision
 #                               2026-12-21: its own rating group). RG 2 still prices the bearer.
 # The CHF matches a price by its `ratingGroup` characteristic and takes the FIRST Active/isSellable
@@ -64,9 +64,9 @@ if [[ "${SKIP_CATALOG:-0}" != 1 ]]; then
   }
   data_price=$(price 1 "Data" "${DATA_MB:-100}" MB 1.00)
   voice_price=$(price 2 "Voice media (volume)" 1 MB 0.10)
-  # The CHF rates a Ro CCR only against a price scoped to protocol Ro (ADR-0839).
-  ims_price=$(price 12 "IMS voice (Ro, time)" 1 MIN 0.02 \
-    "{\"id\": \"sc-e2e-12\", \"name\": \"chargingScope\", \"productSpecCharacteristicValue\": [{\"value\": {\"protocol\": \"Ro\"}}]}")
+  # The price of a call, over Diameter Ro or over Nchf (ADR-0904).
+  ims_price=$(price 12 "IMS voice (time)" 1 MIN 0.02 \
+    "{\"id\": \"sc-e2e-12\", \"name\": \"chargingScope\", \"productSpecCharacteristicValue\": [{\"value\": {\"chargingInformationType\": \"IMS\"}}]}")
   offering=$("${CURL[@]}" -X POST "$CATALOG/productOffering" -d "{
       \"name\": \"LAB E2E voice+data (ADR-0745)\",
       \"lifecycleStatus\": \"Active\", \"isSellable\": true,

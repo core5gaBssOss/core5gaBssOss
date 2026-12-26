@@ -702,6 +702,19 @@ bool AfMonitoringSubStore::put(const std::string& af_id,
     return true;
 }
 
+std::vector<AfMonitoringSubStore::Kept>
+AfMonitoringSubStore::all_of(const std::function<bool(const nlohmann::json&)>& wanted) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<Kept> out;
+    for (const auto& [k, v] : subscriptions_) {
+        if (wanted(v)) {
+            const auto slash = k.rfind('/'); // the AF's identifier may hold one
+            out.push_back({k.substr(0, slash), k.substr(slash + 1), v});
+        }
+    }
+    return out;
+}
+
 bool AfMonitoringSubStore::remove(const std::string& af_id, const std::string& sub_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     ee_subs_.erase(key(af_id, sub_id));

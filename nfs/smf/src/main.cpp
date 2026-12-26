@@ -1347,6 +1347,11 @@ std::vector<std::uint8_t> setup_request_transfer_from(const json& ctx) {
 // N1N2TransferFailure Notification Target Address. The callback URI is the SMF's own choice
 // (TS 29.518 lets the consumer pick it); the YAML's callback is '{n1n2FailureTxfNotifURI}' with
 // nothing appended.
+// ADR-0903: the AMF of a PDU session, once another one than the SMF's own has taken the UE over.
+std::string amf_of(const json& ctx, const std::string& configured) {
+    return ctx.value("amfBase", configured);
+}
+
 smf::dl_paging::AmfAnswer request_paging_via_amf(sbi_core::http2::Client& amf_client,
                                                  sbi_core::OAuth2Client& amf_oauth,
                                                  const std::string& amf_base_url,
@@ -1392,7 +1397,7 @@ smf::dl_paging::AmfAnswer request_paging_via_amf(sbi_core::http2::Client& amf_cl
 
     sbi_core::http2::ClientRequest r;
     r.method = "POST";
-    r.url = amf_base_url + "/namf-comm/v1/ue-contexts/" +
+    r.url = amf_of(ctx, amf_base_url) + "/namf-comm/v1/ue-contexts/" +
             sbi_core::uri::encode_path_segment(ctx.value("supi", std::string{})) +
             "/n1-n2-messages";
     r.headers.emplace("content-type", encoded.content_type_header);
@@ -2883,6 +2888,8 @@ struct EeDeps {
     smf::EventSubscriptionStore& event_subs;
     smf::ee::UpfLinks& upf_links;
     smf::ee::Dispatcher& dispatcher;
+    // PDU_SES_EST and PDU_SES_REL reports per subscription. Only the dispatcher's thread uses it.
+    std::unordered_map<std::string, std::int64_t> session_reports = {};
 };
 
 std::string ee_timestamp() {
@@ -3007,15 +3014,36 @@ void unsubscribe_upf(EeDeps& d, const std::vector<smf::ee::UpfLinks::Link>& link
     }
 }
 
+// Reports a session event to its subscribers. Ends the subscriptions that have expired or have
+// sent their maxReportNbr reports (TS 29.508 4.2.3.1). On the dispatcher.
+void report_session_event(EeDeps& d, const char* event, const smf::ee::SessionInfo& session) {
+    auto subs = d.event_subs.snapshot();
+    std::erase_if(subs, [&](const json& sub) {
+        const bool over = smf::ee::expired(sub, std::chrono::system_clock::now());
+        if (over) {
+            const auto id = sub.value("subId", std::string{});
+            d.event_subs.remove(id);
+            unsubscribe_upf(d, d.upf_links.take_subscription(id));
+        }
+        return over;
+    });
+    for (const auto& n :
+         smf::ee::session_event_notifications(subs, event, session, ee_timestamp())) {
+        ee_notify(d.client, n);
+        if (n.max_reports.has_value() && ++d.session_reports[n.sub_id] >= *n.max_reports) {
+            d.event_subs.remove(n.sub_id);
+        }
+    }
+    std::erase_if(d.session_reports,
+                  [&](const auto& sent) { return !d.event_subs.get(sent.first).has_value(); });
+}
+
 // PDU session establishment (TS 23.502 4.3.2.2.1) done: PDU_SES_EST notifications, and the UPF
 // subscriptions of every UPF_EVENT subscription that targets this session. On the dispatcher.
 void on_session_established(EeDeps& d, smf::ee::SessionInfo session) {
     const bool queued = d.dispatcher.post([&d, session = std::move(session)] {
+        report_session_event(d, smf::ee::kPduSesEst, session);
         const auto subs = d.event_subs.snapshot();
-        for (const auto& n : smf::ee::session_event_notifications(
-                 subs, smf::ee::kPduSesEst, session, ee_timestamp())) {
-            ee_notify(d.client, n);
-        }
         for (const auto& sub : subs) {
             if (smf::ee::has_upf_event(sub) && smf::ee::targets(sub, session)) {
                 if (const auto failure =
@@ -3035,10 +3063,7 @@ void on_session_established(EeDeps& d, smf::ee::SessionInfo session) {
 // PDU session release: PDU_SES_REL notifications, and the session's UPF subscriptions removed.
 void on_session_released(EeDeps& d, smf::ee::SessionInfo session) {
     const bool queued = d.dispatcher.post([&d, session = std::move(session)] {
-        for (const auto& n : smf::ee::session_event_notifications(
-                 d.event_subs.snapshot(), smf::ee::kPduSesRel, session, ee_timestamp())) {
-            ee_notify(d.client, n);
-        }
+        report_session_event(d, smf::ee::kPduSesRel, session);
         unsubscribe_upf(d, d.upf_links.take_session(session.sm_context_ref));
     });
     if (!queued) {
@@ -3451,7 +3476,7 @@ bool send_release_command_via_amf(ReleaseDeps& d,
     r.method = "POST";
     // ADR-0604 (ADR-0570 class): the stored SUPI came from the CreateSMContext body and the TS29571
     // Supi pattern ends in `|.+`, so it may hold '/', '?', '#' or '%'. One path segment, encoded.
-    r.url = d.amf_base_url + "/namf-comm/v1/ue-contexts/" +
+    r.url = amf_of(stored, d.amf_base_url) + "/namf-comm/v1/ue-contexts/" +
             sbi_core::uri::encode_path_segment(stored.value("supi", std::string{})) +
             "/n1-n2-messages";
     r.headers.emplace("content-type", encoded.content_type_header);
@@ -3693,7 +3718,7 @@ bool send_modification_via_amf(ReleaseDeps& d,
 
     sbi_core::http2::ClientRequest r;
     r.method = "POST";
-    r.url = d.amf_base_url + "/namf-comm/v1/ue-contexts/" +
+    r.url = amf_of(stored, d.amf_base_url) + "/namf-comm/v1/ue-contexts/" +
             sbi_core::uri::encode_path_segment(stored.value("supi", std::string{})) +
             "/n1-n2-messages";
     r.headers.emplace("content-type", encoded.content_type_header);
@@ -7528,7 +7553,7 @@ int main() {
                 }
             }
             const auto sm_context_ref = req.path_params.at("smContextRef");
-            const auto stored_ctx = sm_contexts.get(sm_context_ref);
+            auto stored_ctx = sm_contexts.get(sm_context_ref);
             if (!stored_ctx.has_value()) {
                 return sbi_core::http2::problem_response(404,
                                                          "Not Found",
@@ -7536,6 +7561,16 @@ int main() {
                                                          "CONTEXT_NOT_FOUND");
             }
             update_counter->Add(1);
+            // ADR-0903, TS 23.502 4.2.2.2.2 step 17: another AMF has the UE. Its callback URI is
+            // also where it is reached.
+            if (body->smContextStatusUri.has_value()) {
+                const auto& uri = *body->smContextStatusUri;
+                (*stored_ctx)["smContextStatusUri"] = uri;
+                if (const auto host = uri.find("://"); host != std::string::npos) {
+                    (*stored_ctx)["amfBase"] = uri.substr(0, uri.find('/', host + 3));
+                }
+                sm_contexts.update(sm_context_ref, *stored_ctx);
+            }
 
             // ADR-0523, TS 23.502 4.3.4.2: the 5GSM messages of a PDU session release.
             //   PDU SESSION RELEASE REQUEST (trigger 1a): step 2 (+2ch), then 3a -- this response

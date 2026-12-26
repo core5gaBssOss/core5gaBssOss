@@ -259,7 +259,7 @@ target_include_directories(integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf
                                                     ${CMAKE_SOURCE_DIR}/nfs/udr/src
                                                     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src)
 target_link_libraries(integration_tests PRIVATE libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core imsgwf_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core nf_config GTest::gtest GTest::gtest_main)
-add_dependencies(integration_tests nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp)
+add_dependencies(integration_tests nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp udsf)
 target_compile_definitions(integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     AMF_PATH="$<TARGET_FILE:amf>"
@@ -290,6 +290,7 @@ target_compile_definitions(integration_tests PRIVATE
     NSSF_PATH="$<TARGET_FILE:nssf>"
     BSF_PATH="$<TARGET_FILE:bsf>"
     SMSF_PATH="$<TARGET_FILE:smsf>"
+    UDSF_PATH="$<TARGET_FILE:udsf>"
     TSCTSF_PATH="$<TARGET_FILE:tsctsf>"
     SCP_PATH="$<TARGET_FILE:scp>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
@@ -592,6 +593,31 @@ target_compile_definitions(nef_charging_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nef_charging_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0900: the NSSF asks the NWDAF for the load of its slices, N34.
+add_executable(nssf_slice_load_integration_tests test_nssf_slice_load.cpp)
+target_link_libraries(nssf_slice_load_integration_tests PRIVATE
+    sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(nssf_slice_load_integration_tests nrf nssf)
+target_compile_definitions(nssf_slice_load_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSSF_PATH="$<TARGET_FILE:nssf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nssf_slice_load_integration_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0898: network slice status for an AF, N82, through the real nrf, nef and nsacf.
+add_executable(nef_slice_status_integration_tests test_nef_slice_status.cpp)
+target_link_libraries(nef_slice_status_integration_tests PRIVATE
+    sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(nef_slice_status_integration_tests nrf nef nsacf)
+target_compile_definitions(nef_slice_status_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    NSACF_PATH="$<TARGET_FILE:nsacf>"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nef_slice_status_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0880: repeated charging requests, with a real Valkey.
 add_executable(chf_repeated_requests_tests test_chf_repeated_requests.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/repeated_requests.cpp)
@@ -849,14 +875,16 @@ gtest_discover_tests(sepp_e2e_integration_tests PROPERTIES TIMEOUT 120)
 add_executable(akma_e2e_integration_tests test_akma_e2e.cpp test_aanf_authorization.cpp
     test_aanf_invalid_params.cpp test_aanf_shutdown.cpp)
 target_link_libraries(akma_e2e_integration_tests PRIVATE
-    redis++::redis++_static sbi_core sbi_generated aka_crypto GTest::gtest GTest::gtest_main)
-add_dependencies(akma_e2e_integration_tests nrf udr udm ausf aanf nef)
+    akma_af_core libpqxx::pqxx redis++::redis++_static sbi_core sbi_generated aka_crypto GTest::gtest GTest::gtest_main)
+add_dependencies(akma_e2e_integration_tests nrf udr udm ausf aanf nef akma-af balance-management)
 target_compile_definitions(akma_e2e_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     UDR_PATH="$<TARGET_FILE:udr>"
     UDM_PATH="$<TARGET_FILE:udm>"
     AUSF_PATH="$<TARGET_FILE:ausf>"
     AANF_PATH="$<TARGET_FILE:aanf>"
+    AKMA_AF_PATH="$<TARGET_FILE:akma-af>"
+    BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
     NEF_PATH="$<TARGET_FILE:nef>"
     AANF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/aanf.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")

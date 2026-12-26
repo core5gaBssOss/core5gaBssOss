@@ -264,6 +264,12 @@ public:
     std::vector<nlohmann::json> list(const std::string& af_id);
     bool put(const std::string& af_id, const std::string& sub_id, nlohmann::json subscription);
     bool remove(const std::string& af_id, const std::string& sub_id);
+    struct Kept {
+        std::string af_id;
+        std::string sub_id;
+        nlohmann::json subscription;
+    };
+    std::vector<Kept> all_of(const std::function<bool(const nlohmann::json&)>& wanted);
     // The UDM ee-subscription this created: "{ueIdentity}/{subscriptionId}", so DELETE can remove
     // the right one. Same reasoning as ADR-0315's app-session tracking -- a monitoring
     // subscription the AF deleted must not keep UDM reporting events to a NEF callback for a

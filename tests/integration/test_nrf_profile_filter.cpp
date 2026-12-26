@@ -297,3 +297,20 @@ TEST(NrfDiscoveryFilter, TheProfileAnSmfRegistersIsFoundByItsSlices) {
     EXPECT_FALSE(any.contains("sNssais"));
     EXPECT_FALSE(any.contains("smfInfo"));
 }
+
+TEST(NrfDiscoveryFilter, AnAmfIsFoundByItsGuami) {
+    const auto guami = [](const char* id) {
+        return json::object({{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"amfId", id}});
+    };
+    json info = json::object({{"amfRegionId", "ab"}, {"amfSetId", "3ff"}});
+    info["guamiList"] = json::array({guami("abffff")});
+    const json amf = json::object({{"nfType", "AMF"}, {"amfInfo", info}});
+    const auto found = [](const json& profile, const json& asked) {
+        return nrf::profile_serving(profile, {.snssais = {}, .tai = {}, .dnn = {}, .guami = asked})
+            .has_value();
+    };
+    EXPECT_TRUE(found(amf, guami("abffff")));
+    EXPECT_FALSE(found(amf, guami("ab007f")));
+    EXPECT_FALSE(found(json::object({{"nfType", "AMF"}}), guami("abffff")))
+        << "an AMF that does not state its GUAMI cannot be the one asked for";
+}
