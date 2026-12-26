@@ -46,6 +46,7 @@ struct UdrAdapterConfig {
     std::string authentication_method;           // AuthMethod, e.g. "5G_AKA"
     std::string authentication_management_field; // 4 hex digits
     std::string initial_sqn;                     // 12 hex digits, used when the order has none
+    bool nswo_allowed = false;                   // nswoAllowed: joins WLANs with the SIM (ADR-0912)
     std::map<std::string, NetworkProfile> network_profiles; // key: offering id, or "default"
 };
 

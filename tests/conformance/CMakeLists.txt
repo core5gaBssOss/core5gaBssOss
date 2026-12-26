@@ -193,6 +193,11 @@ add_executable(gba_bsf_tests test_gba_bsf.cpp)
 target_link_libraries(gba_bsf_tests PRIVATE gba_bsf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(gba_bsf_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0912: the NSWOF: identities, SWa' messages, logins, Diameter peers.
+add_executable(nswof_tests test_nswof.cpp)
+target_link_libraries(nswof_tests PRIVATE nswof_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nswof_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0888: the SBI client and the other instances of its target. A program of its own, as each test
 # sets the table that a process reads once.
 add_executable(alternatives_tests test_alternatives.cpp)

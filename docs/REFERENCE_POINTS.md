@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 61 |
+| ✅ Both sides built | 62 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 23 |
+| 🕒 Already in Pipeline | 22 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -69,7 +69,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N57 | AF ↔ UCMF | Nucmf_Provisioning | TS 29.675 | ✅ Both sides built | a phone's maker gives its radio capabilities to the UCMF itself; the AF is outside the core |  |
 | N58 | AMF ↔ NSSAAF | Nnssaaf_NSSAA | TS 29.526 | ✅ Both sides built | a phone is authenticated for a slice by the AAA server of the slice's owner (EAP over RADIUS); the owner can take the slice back |  |
 | N59 | NSSAAF ↔ UDM | Nudm_UECM | TS 29.503 | ✅ Both sides built | the NSSAAF asks the UDM for the AMF of a phone by its public number, when an AAA server takes a slice back |  |
-| N60 | NSWOF ↔ AUSF | Nausf_UEAuthentication | TS 29.509 / 33.501 | 🕒 Already in Pipeline | no NSWOF | 8 (the remaining reference points) |
+| N60 | NSWOF ↔ AUSF | Nausf_UEAuthentication | TS 29.509 / 33.501 | ✅ Both sides built | the NSWOF takes the login of a phone at a WLAN to the AUSF; the WLAN gets a key and not the subscriber's identity |  |
 | N61 | AUSF ↔ AAnF | Naanf_AKMA · key registration | TS 29.535 / 33.535 | ✅ Both sides built |  |  |
 | N62 | Internal AF ↔ AAnF | Naanf_AKMA · application key | TS 29.535 / 33.535 | ✅ Both sides built | the operator's own application (`nfs/akma-af`) signs a phone in with the key from the AAnF; the phone reads its balance without a password |  |
 | N63 | NEF ↔ AAnF | Naanf_AKMA · external AF access | TS 29.535 / 33.535 | ✅ Both sides built |  |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-61 of the 61 built points are ready.
+62 of the 62 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -150,6 +150,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N57 | UCMF: `self_base_url`, `max_entries` | ✅ Ready |  |
 | N58 | AMF: `nssaaf_base_url`, `slice_authentication`; NSSAAF: `slices`, `radius_nas_identifier`, `radius_timeout_ms`, `radius_attempts`, `radius_disconnect_port`, `login_seconds`, `max_logins` | ✅ Ready |  |
 | N59 | NSSAAF: `udm_base_url` | ✅ Ready |  |
+| N60 | NSWOF: `ausf_base_url`, `home_plmns`, `wlan_peers`, `login_seconds`; AUSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N61 | AUSF: `akma`; AANF: `kaf_lifetime_seconds` | ✅ Ready |  |
 | N62 | AKMA-AF: `aanf_base_url`, `fqdn`, `realm_prefix`, `context_seconds`; AANF: `allowed_af_fqdns`, `kaf_lifetime_seconds` | ✅ Ready |  |
 | N63 | NEF: `aanf_base_url`; AANF: `allowed_af_fqdns`, `gpsi_af_fqdns`, `supi_to_af_without_token`, `deny_roaming_ues` | ✅ Ready |  |

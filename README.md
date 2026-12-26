@@ -25,8 +25,8 @@
 <td align="right"><b>Standards</b></td>
 <td>
   <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-193%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 193 of 472"></a>
-  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-61%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 61 built, 0 one side, of 84"></a>
-  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-43-FF6B00.svg" alt="Network functions: 43"></a>
+  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-62%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 62 built, 0 one side, of 84"></a>
+  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-44-FF6B00.svg" alt="Network functions: 44"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
 </td>
 </tr>
@@ -311,9 +311,9 @@ sides built" means that both ends have code, not that every procedure is covered
 <!-- reference-points:begin -->
 | State | Count | Reference points |
 |---|---|---|
-| ✅ Both sides built | 61 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N14, N15, N17, N18, N20, N21, N22, N23, N28, N29, N30, N32, N33, N34, N35, N36, N37, N40, N41, N42, N44, N45, N46, N50, N51, N52, N55, N56, N57, N58, N59, N61, N62, N63, N65, N66, N67, N68, N70, N80, N81, N82, N83, N84, N85, N86, N87, N96 |
+| ✅ Both sides built | 62 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N14, N15, N17, N18, N20, N21, N22, N23, N28, N29, N30, N32, N33, N34, N35, N36, N37, N40, N41, N42, N44, N45, N46, N50, N51, N52, N55, N56, N57, N58, N59, N60, N61, N62, N63, N65, N66, N67, N68, N70, N80, N81, N82, N83, N84, N85, N86, N87, N96 |
 | ⚠️ One side only | 0 of 84 |  |
-| 🕒 Already in Pipeline | 23 of 84 | N16, N16a, N19, N24, N26, N27, N31, N38, N43, N47, N48, N49, N60, N71, N72, N88, N88a, N89, N91, N92, N97, N99, N100 |
+| 🕒 Already in Pipeline | 22 of 84 | N16, N16a, N19, N24, N26, N27, N31, N38, N43, N47, N48, N49, N71, N72, N88, N88a, N89, N91, N92, N97, N99, N100 |
 <!-- reference-points:end -->
 
 By phase:
@@ -632,6 +632,7 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    ucmf (short IDs for the radio capabilities of phones),
                    cbcf (public warnings to the phones of an area),
                    gba-bsf (keys from the SIM for applications, GBA; not bsf, the Binding Support Function),
+                   nswof (phones join a WLAN with their SIM, without the 5G core),
                    nwdaf (AnLF/MTLF), dccf, mfaf, adrf, and the Lawful Interception functions
                    li-admf, li-mdf, li-mdf3. nfs/hello-nf is a Phase 0 throwaway, not a real NF.
 bss/<service>/     Standalone TM Forum ODA-layer services (not 3GPP NFs, no NRF registration):

@@ -1,0 +1,23 @@
+{
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9537",
+  "nrf_base_url": "https://nrf:7777",
+  "ausf_base_url": "https://ausf:7782",
+  "timeout_ms": 5000,
+  "swa_bind_address": "0.0.0.0",
+  "swa_port": 5658,
+  "swa_tls": true,
+  "origin_host": "nswof.5gc-nswo.mnc070.mcc999.3gppnetwork.org",
+  "origin_realm": "5gc-nswo.mnc070.mcc999.3gppnetwork.org",
+  "wlan_peers": [],
+  "home_plmns": [
+    {
+      "mcc": "999",
+      "mnc": "70"
+    }
+  ],
+  "login_seconds": 30,
+  "max_logins": 10000,
+  "session_seconds": 0,
+  "watchdog_seconds": 30
+}

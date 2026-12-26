@@ -2,7 +2,7 @@
   "port": 7802,
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9498",
-  "advertised_ipv4": "172.30.0.60",
+  "advertised_ipv4": "172.30.0.61",
   "orchestration_database_url": "postgresql://postgres@postgres-chf:5432/orchestration",
   "charging_database_url": "postgresql://postgres@postgres-chf:5432/charging",
   "db_pool_size": 8,
@@ -11,7 +11,8 @@
   "authentication": {
     "method": "5G_AKA",
     "management_field": "8000",
-    "initial_sqn": "000000000000"
+    "initial_sqn": "000000000000",
+    "nswo_allowed": false
   },
   "network_profiles": {
     "default": {

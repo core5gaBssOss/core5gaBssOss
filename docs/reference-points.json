@@ -1358,9 +1358,30 @@
    "between": "NSWOF ↔ AUSF",
    "protocol": "Nausf_UEAuthentication",
    "spec": "TS 29.509 / 33.501",
-   "state": "not built",
-   "note": "no NSWOF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the NSWOF takes the login of a phone at a WLAN to the AUSF; the WLAN gets a key and not the subscriber's identity",
+   "evidence": [
+    {
+     "in": "nfs/nswof/src/ausf_client.cpp",
+     "pattern": "/nausf-auth/v1/ue-authentications"
+    },
+    {
+     "in": "nfs/ausf/src/main.cpp",
+     "pattern": "kNswoNetworkName"
+    }
+   ],
+   "settings": {
+    "nswof": [
+     "ausf_base_url",
+     "home_plmns",
+     "wlan_peers",
+     "login_seconds"
+    ],
+    "ausf": [
+     "port",
+     "advertised_ipv4"
+    ]
+   }
   },
   {
    "id": "N61",

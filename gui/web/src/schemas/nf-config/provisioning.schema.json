@@ -57,6 +57,9 @@
         },
         "initial_sqn": {
           "type": "string"
+        },
+        "nswo_allowed": {
+          "type": "boolean"
         }
       }
     },

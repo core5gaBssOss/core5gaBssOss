@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- A phone joins a WLAN with its SIM, without a password and without the 5G core: the NSWOF (N60), [ADR-0912](docs/decisions/ADR-0912-a-phone-joins-a-wlan-with-its-sim-the-nswof-n60.md). How to connect a WLAN: [Wi-Fi with the SIM](docs/operations/wifi-with-the-sim.md).
 - Applications of the operator recognise a customer by the SIM, also on Wi-Fi: the GBA bootstrapping function (N65, N66, N67, N68), [ADR-0911](docs/decisions/ADR-0911-applications-know-the-customer-by-the-sim-the-gba.md). How to use it: [Applications that know the customer by the SIM](docs/operations/sim-sign-in.md).
 - Public warnings: an authority sends one to the new CBCF, and all gNBs of the area broadcast it, with update, cancel and end time; the AMF had answered such messages without sending them (N50, [ADR-0910](docs/decisions/ADR-0910-public-warnings-reach-the-phones-of-an-area-cbcf-n50.md)).
 - A phone's radio capabilities get a short ID from the new UCMF, so that a gNB need not ask the phone for them each time; a phone's maker can give its own IDs, through the NEF or directly (N55, N56, N57). The AMF keeps the capabilities of idle phones also without it ([ADR-0909](docs/decisions/ADR-0909-a-phone-s-radio-capabilities-get-a-short-id.md)).
@@ -229,6 +230,8 @@ not built. The results are added here and in the README when it ends.
 
 ### Fixed
 
+- **UDM: phones without a concealed identity, behind another vendor's AMF or at a WLAN.** The UDM read the number in such a SUCI with swapped
+  digits and did not find the subscriber ([ADR-0912](docs/decisions/ADR-0912-a-phone-joins-a-wlan-with-its-sim-the-nswof-n60.md)).
 - An AMF that is told to stop goes on answering the SMF until its own work for the gNBs is done. Before, each could wait for the other ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).
 - UPF: when a session at an uplink classifier ended, a packet under way could leave there without being counted. It goes to the anchor UPF now, where it is counted ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).
 - EAP-AKA': KAUSF is made as TS 33.501 6.1.3.1 says (from the EMSK), and a phone whose counter is ahead of the network's is asked again; the AMF offers EAP-AKA' to phones now ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).

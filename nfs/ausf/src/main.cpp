@@ -101,6 +101,7 @@ using nlohmann::json;
 #endif
 
 constexpr const char* kNfType = "AUSF";
+constexpr const char* kNswoNetworkName = "5G:NSWO"; // TS 33.501 S.3.2 step 5 (ADR-0912)
 constexpr const char* kApiRoot = "/nausf-auth/v1";
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #104, ADR-0081).
 constexpr const char* kSorProtectionApiRoot = "/nausf-sorprotection/v1";
@@ -425,7 +426,8 @@ int main() {
     const auto generate_auth_data =
         [&](const std::string& supi_or_suci,
             const std::string& serving_network_name,
-            const std::optional<sbi_gen::ResynchronizationInfo_Nudm_UEAU>& resync)
+            const std::optional<sbi_gen::ResynchronizationInfo_Nudm_UEAU>& resync,
+            bool nswo = false)
         -> tl::expected<sbi_gen::AuthenticationInfoResult_Nudm_UEAU, sbi_core::http2::Response> {
         auto token = udm_oauth.get_bearer_token();
         if (!token.has_value()) {
@@ -444,6 +446,9 @@ int main() {
         // ResynchronizationInfo_Nudm_UEAU{rand,auts} type for this field -- AUSF is a pure
         // passthrough here, UDM is the one that actually verifies AUTS and resets SQN.
         udm_req.resynchronizationInfo = resync;
+        if (nswo) {
+            udm_req.nswoInd = true;
+        }
 
         sbi_core::http2::ClientRequest udm_http_req;
         udm_http_req.method = "POST";
@@ -468,6 +473,16 @@ int main() {
         if (udm_resp->status == 404) {
             return tl::make_unexpected(sbi_core::http2::problem_response(
                 404, "Not Found", "User does not exist in the HPLMN", "USER_NOT_FOUND"));
+        }
+        // TS 33.501 S.3.2 step 7. Another 403 is about this AUSF, not about the user.
+        if (const auto why = json::parse(udm_resp->body, nullptr, false);
+            nswo && udm_resp->status == 403 && why.is_object() &&
+            why.value("cause", json()) == "AUTHENTICATION_REJECTED") {
+            return tl::make_unexpected(
+                sbi_core::http2::problem_response(403,
+                                                  "Forbidden",
+                                                  "the UDM does not allow NSWO for this user",
+                                                  "AUTHENTICATION_REJECTED"));
         }
         if (udm_resp->status != 200) {
             return tl::make_unexpected(sbi_core::http2::problem_response(
@@ -505,8 +520,18 @@ int main() {
                 return err;
             }
 
+            // ADR-0912, TS 33.501 S.3.2 step 5: one does not come without the other. A key for a
+            // WLAN must never be one that a 5G serving network could have.
+            const bool nswo = body->nswoInd.value_or(false);
+            if (nswo != (body->servingNetworkName == kNswoNetworkName)) {
+                return sbi_core::http2::problem_response(
+                    400,
+                    "Bad Request",
+                    "nswoInd and the serving network name 5G:NSWO come together",
+                    "OPTIONAL_IE_INCORRECT");
+            }
             auto generated = generate_auth_data(
-                body->supiOrSuci, body->servingNetworkName, body->resynchronizationInfo);
+                body->supiOrSuci, body->servingNetworkName, body->resynchronizationInfo, nswo);
             if (!generated.has_value()) {
                 return generated.error();
             }
@@ -517,6 +542,13 @@ int main() {
             std::string auth_ctx_id;
 
             // ADR-0908, TS 33.501 I.2.2.2.2 steps 5 to 8.
+            if (nswo && (udm_result.authAaa.value_or(false) ||
+                         udm_result.authType.value != sbi_gen::AuthType_Nudm_UEAU::EAP_AKA_PRIME)) {
+                return sbi_core::http2::problem_response(500,
+                                                         "Internal Server Error",
+                                                         "UDM returned no EAP-AKA' vector for NSWO",
+                                                         "SYSTEM_FAILURE");
+            }
             if (udm_result.authAaa.value_or(false)) {
                 const auto begun = external_logins.begin(supi);
                 if (!begun.has_value()) {
@@ -554,6 +586,7 @@ int main() {
                 store_ctx.akma_ind = udm_result.akmaInd.value_or(false);
                 store_ctx.routing_id = udm_result.routingId.value_or("0");
                 store_ctx.auth_type = "EAP_AKA_PRIME";
+                store_ctx.nswo = nswo;
                 const auto challenge = aka_prime_challenge(udm_result, store_ctx);
                 if (!challenge.has_value()) {
                     return sbi_core::http2::problem_response(
@@ -770,7 +803,8 @@ int main() {
                 sbi_gen::ResynchronizationInfo_Nudm_UEAU resync;
                 resync.rand = aka_crypto::to_hex(ctx->rand);
                 resync.auts = aka_crypto::to_hex(*auts);
-                const auto again = generate_auth_data(ctx->supi, ctx->serving_network_name, resync);
+                const auto again =
+                    generate_auth_data(ctx->supi, ctx->serving_network_name, resync, ctx->nswo);
                 ctx->resynchronized = true;
                 const auto challenge =
                     again.has_value() ? aka_prime_challenge(*again, *ctx) : std::nullopt;
@@ -787,18 +821,28 @@ int main() {
                 mac_ok && parsed.has_value() && parsed->res.size() == ctx->xres.size() &&
                 CRYPTO_memcmp(parsed->res.data(), ctx->xres.data(), ctx->xres.size()) == 0;
 
+            if (ctx->nswo && !auth_contexts.remove(auth_ctx_id)) { // over, whatever the result
+                return sbi_core::http2::problem_response(404,
+                                                         "Not Found",
+                                                         "No EAP authentication context " +
+                                                             auth_ctx_id,
+                                                         "CONTEXT_NOT_FOUND");
+            }
             if (res_ok) {
-                const auto kseaf =
-                    aka_crypto::derive_kseaf(ctx->kausf_eap, ctx->serving_network_name);
                 resp_data.eapPayload =
                     aka_crypto::eap::base64_encode(aka_crypto::eap::build_success(identifier));
                 resp_data.authResult = sbi_gen::AuthResult_Nausf_UEAuthentication{};
                 resp_data.authResult->value =
                     sbi_gen::AuthResult_Nausf_UEAuthentication::AUTHENTICATION_SUCCESS;
                 resp_data.supi = ctx->supi;
-                resp_data.kSeaf = aka_crypto::to_hex(kseaf);
-                resp_data.msk =
-                    aka_crypto::to_hex(std::vector<uint8_t>(ctx->msk.begin(), ctx->msk.end()));
+                // TS 33.501 S.3.2 steps 15 and 16: the MSK only for NSWO, and then no KAUSF.
+                if (ctx->nswo) {
+                    resp_data.msk =
+                        aka_crypto::to_hex(std::vector<uint8_t>(ctx->msk.begin(), ctx->msk.end()));
+                    return sbi_core::http2::Response::json(200, json(resp_data).dump());
+                }
+                resp_data.kSeaf = aka_crypto::to_hex(
+                    aka_crypto::derive_kseaf(ctx->kausf_eap, ctx->serving_network_name));
                 // Same real trigger as the 5G-AKA confirmation handler above -- see its own
                 // comment.
                 kausf_store.store_fresh_kausf(ctx->supi, ctx->kausf_eap);

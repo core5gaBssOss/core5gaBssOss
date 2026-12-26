@@ -33,6 +33,7 @@ UdrAdapterConfig parse_udr_adapter_config(const json& config) {
     c.authentication_method = auth.at("method").get<std::string>();
     c.authentication_management_field = auth.at("management_field").get<std::string>();
     c.initial_sqn = auth.at("initial_sqn").get<std::string>();
+    c.nswo_allowed = auth.value("nswo_allowed", false);
     for (const auto& [key, p] : config.at("network_profiles").items()) {
         NetworkProfile np;
         for (const auto& s : p.at("snssais")) {
@@ -129,6 +130,7 @@ json authentication_subscription(const UdrAdapterConfig& config,
                 {"encOpcKey", sim.opc},
                 {"authenticationManagementField", config.authentication_management_field},
                 {"sequenceNumber", {{"sqn", sim.sqn.empty() ? config.initial_sqn : sim.sqn}}},
+                {"nswoAllowed", config.nswo_allowed},
                 {"supi", supi}};
 }
 

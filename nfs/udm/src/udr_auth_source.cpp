@@ -118,7 +118,8 @@ UdrAuthSubscriptionSource::fetch(const std::string& supi) {
                                               .amf = *amf,
                                               .authentication_method = method,
                                               .akma_allowed = doc.value("akmaAllowed", false),
-                                              .routing_id = str_or_empty(doc, "routingId")},
+                                              .routing_id = str_or_empty(doc, "routingId"),
+                                              .nswo_allowed = doc.value("nswoAllowed", false)},
                    sqn_text};
 }
 

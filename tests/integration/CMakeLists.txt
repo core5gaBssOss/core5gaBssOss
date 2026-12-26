@@ -898,6 +898,20 @@ target_compile_definitions(akma_e2e_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(akma_e2e_integration_tests PROPERTIES TIMEOUT 120)
 
+# ADR-0912: a phone joins a WLAN with its SIM -- real NRF, UDR, UDM, AUSF, NSWOF.
+add_executable(nswo_e2e_integration_tests test_nswo.cpp)
+target_link_libraries(nswo_e2e_integration_tests PRIVATE nswof_core GTest::gtest GTest::gtest_main)
+add_dependencies(nswo_e2e_integration_tests nrf udr udm ausf nswof)
+target_compile_definitions(nswo_e2e_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    NSWOF_PATH="$<TARGET_FILE:nswof>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nswo_e2e_integration_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0498: AF requested QoS through the TSCTSF -- real NRF, UDR, UDM, BSF, PCF, TSCTSF, NEF.
 add_executable(tsctsf_e2e_integration_tests test_tsctsf_e2e.cpp)
 target_link_libraries(tsctsf_e2e_integration_tests PRIVATE sbi_core provisioning_store GTest::gtest GTest::gtest_main)
