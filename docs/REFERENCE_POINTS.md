@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 56 |
+| ✅ Both sides built | 57 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 28 |
+| 🕒 Already in Pipeline | 27 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -61,7 +61,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N47 | V-SMF ↔ H-CHF | Nchf · inter-PLMN charging | TS 32.291 / 32.255 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
 | N48 | 5G DDNMF ↔ CHF | Nchf · ProSe charging | TS 32.291 / 32.277 | 🕒 Already in Pipeline | the CHF accepts ProSe charging; there is no 5G DDNMF | 8 (the remaining reference points) |
 | N49 | EES ↔ CHF | Nchf · edge charging | TS 32.291 / 32.257 | 🕒 Already in Pipeline | no EES | 8 (the remaining reference points) |
-| N50 | CBCF ↔ AMF | Namf_Communication · PWS | TS 29.518 / 23.041 | 🕒 Already in Pipeline | public warning, ADR-0550 | 8 (the remaining reference points) |
+| N50 | CBCF ↔ AMF | Namf_Communication · PWS | TS 29.518 / 23.041 | ✅ Both sides built | the CBCF brings public warnings to the gNBs of an area through the AMFs and hears which cells broadcast them |  |
 | N51 | NEF ↔ AMF | Namf_EventExposure | TS 29.518 | ✅ Both sides built | an AF asks the NEF how many UEs are in an area; the NEF asks the AMFs and adds up | 8 (the remaining reference points) |
 | N52 | NEF ↔ UDM | Nudm_EventExposure / SDM | TS 29.503 | ✅ Both sides built |  |  |
 | N55 | AMF ↔ UCMF | Nucmf_UERCM | TS 29.673 | ✅ Both sides built | the UCMF gives a phone's radio capabilities a short ID (RACS); the AMF gives it to the phone, and gets the capabilities back for it |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-56 of the 56 built points are ready.
+57 of the 57 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -142,6 +142,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N44 | NEF: `exposure_charging`, `application_functions`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N45 | IMSGWF: `charging_interface`, `chf_base_url`, `ro_answer_timeout_ms`, `rating_group`, `requested_seconds`, `reauthorise_before_seconds`, `charge_terminating`, `continue_uncharged`; CHF: `port` | ✅ Ready |  |
 | N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |
+| N50 | CBCF: `self_base_url`, `cbe_names`, `amf_refresh_seconds`, `amf_retry_seconds`, `max_warnings`; AMF: `advertised_ipv4`, `nrf_base_url` | ✅ Ready |  |
 | N51 | NEF: `amf_base_urls`; AMF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
 | N55 | AMF: `ucmf_base_url`, `radio_capability_ids`; UCMF: `version_id`, `both_formats_required`, `manufacturer_operation_tacs`, `max_entries`, `max_subscriptions`, `subscription_max_lifetime_seconds` | ✅ Ready |  |

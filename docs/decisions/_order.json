@@ -798,7 +798,8 @@
   "ADR-0906-the-operator-s-own-application-signs-a-phone-in-with-its.md",
   "ADR-0907-a-phone-is-authenticated-for-a-slice-by-the-slice-s-owner.md",
   "ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md",
-  "ADR-0909-a-phone-s-radio-capabilities-get-a-short-id.md"
+  "ADR-0909-a-phone-s-radio-capabilities-get-a-short-id.md",
+  "ADR-0910-public-warnings-reach-the-phones-of-an-area-cbcf-n50.md"
  ],
  "split_commit": "0530e4f"
 }

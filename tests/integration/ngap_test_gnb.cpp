@@ -14,6 +14,8 @@ extern "C" {
 #include <AllowedNSSAI.h>
 #include <AssociatedQosFlowItem.h>
 #include <AssociatedQosFlowList.h>
+#include <BroadcastPLMNItem.h>
+#include <BroadcastPLMNList.h>
 #include <Cause.h>
 #include <DownlinkNASTransport.h>
 #include <GNB-ID.h>
@@ -86,8 +88,12 @@ extern "C" {
 #include <S-NSSAI.h>
 #include <SecurityContext.h>
 #include <SecurityKey.h>
+#include <SliceSupportItem.h>
+#include <SliceSupportList.h>
 #include <SourceToTarget-TransparentContainer.h>
 #include <SuccessfulOutcome.h>
+#include <SupportedTAItem.h>
+#include <SupportedTAList.h>
 #include <TAI.h>
 #include <TargetID.h>
 #include <TargetRANNodeID.h>
@@ -169,7 +175,8 @@ void fill_global_gnb_id(GlobalGNB_ID_t& out, std::uint32_t gnb_id) {
 
 struct NgapTestGnb::Impl {
     ngap_core::SctpSocket socket;
-    bool ng_setup(GlobalRANNodeID_t& ran_node_id); // frees its contents
+    // frees the contents of `ran_node_id`
+    bool ng_setup(GlobalRANNodeID_t& ran_node_id, std::optional<std::uint32_t> tac = std::nullopt);
 };
 
 NgapTestGnb::NgapTestGnb() : impl_(new Impl()) {}
@@ -197,13 +204,13 @@ bool NgapTestGnb::connect(const std::string& address, std::uint16_t port, int ma
     return false;
 }
 
-bool NgapTestGnb::ng_setup(std::uint32_t gnb_id) {
+bool NgapTestGnb::ng_setup(std::uint32_t gnb_id, std::optional<std::uint32_t> tac) {
     GlobalRANNodeID_t ran_node_id{};
     ran_node_id.present = GlobalRANNodeID_PR_globalGNB_ID;
     ran_node_id.choice.globalGNB_ID =
         static_cast<GlobalGNB_ID_t*>(std::calloc(1, sizeof(GlobalGNB_ID_t)));
     fill_global_gnb_id(*ran_node_id.choice.globalGNB_ID, gnb_id);
-    return impl_->ng_setup(ran_node_id);
+    return impl_->ng_setup(ran_node_id, tac);
 }
 
 bool NgapTestGnb::ng_setup_as_n3iwf(std::uint16_t n3iwf_id) {
@@ -219,7 +226,7 @@ bool NgapTestGnb::ng_setup_as_n3iwf(std::uint16_t n3iwf_id) {
     return impl_->ng_setup(ran_node_id);
 }
 
-bool NgapTestGnb::Impl::ng_setup(GlobalRANNodeID_t& ran_node_id) {
+bool NgapTestGnb::Impl::ng_setup(GlobalRANNodeID_t& ran_node_id, std::optional<std::uint32_t> tac) {
     NGSetupRequest_t request{};
     ::ngap::add_ie(request.protocolIEs,
                    ::ngap::make_ie(27 /* id-GlobalRANNodeID */,
@@ -227,6 +234,33 @@ bool NgapTestGnb::Impl::ng_setup(GlobalRANNodeID_t& ran_node_id) {
                                    &asn_DEF_GlobalRANNodeID,
                                    &ran_node_id));
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_GlobalRANNodeID, &ran_node_id);
+    if (tac.has_value()) {
+        const std::uint8_t code[] = {static_cast<std::uint8_t>(*tac >> 16U),
+                                     static_cast<std::uint8_t>(*tac >> 8U),
+                                     static_cast<std::uint8_t>(*tac)};
+        const std::uint8_t sst = 1;
+        auto* slice = static_cast<SliceSupportItem_t*>(std::calloc(1, sizeof(SliceSupportItem_t)));
+        ::ngap::ensure(slice->s_NSSAI).sST = make_octet_string(&sst, 1);
+        std::uint8_t network[3];
+        encode_plmn_identity(kMcc, kMnc, network);
+        auto* plmn = static_cast<BroadcastPLMNItem_t*>(std::calloc(1, sizeof(BroadcastPLMNItem_t)));
+        plmn->pLMNIdentity = make_octet_string(network, 3);
+        plmn->tAISliceSupportList =
+            static_cast<SliceSupportList_t*>(std::calloc(1, sizeof(SliceSupportList_t)));
+        ASN_SEQUENCE_ADD(&plmn->tAISliceSupportList->list, slice);
+        auto* area = static_cast<SupportedTAItem_t*>(std::calloc(1, sizeof(SupportedTAItem_t)));
+        area->tAC = make_octet_string(code, 3);
+        area->broadcastPLMNList =
+            static_cast<BroadcastPLMNList_t*>(std::calloc(1, sizeof(BroadcastPLMNList_t)));
+        ASN_SEQUENCE_ADD(&area->broadcastPLMNList->list, plmn);
+        SupportedTAList_t list{};
+        ASN_SEQUENCE_ADD(&list.list, area);
+        ::ngap::add_ie(
+            request.protocolIEs,
+            ::ngap::make_ie(
+                102 /* id-SupportedTAList */, Criticality_reject, &asn_DEF_SupportedTAList, &list));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_SupportedTAList, &list);
+    }
 
     NGAP_PDU_t pdu{};
     pdu.present = NGAP_PDU_PR_initiatingMessage;

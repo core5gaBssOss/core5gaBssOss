@@ -3006,5 +3006,87 @@
     "title": "Longest time of a subscription (s)"
    }
   }
+ },
+ "cbcf": {
+  "self_base_url": {
+   "source": "nfs/cbcf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address AMFs notify this CBCF at (N50) and authorities send warnings to"
+   }
+  },
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the warnings"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"cbcf\""
+   }
+  },
+  "cbe_names": {
+   "source": "nfs/cbcf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "Who may send public warnings: names in the certificates of the authorities' systems (cell broadcast entities)",
+    "items": {
+     "type": "string",
+     "minLength": 1,
+     "title": "Common name or DNS name of the certificate"
+    }
+   }
+  },
+  "amf_refresh_seconds": {
+   "source": "nfs/cbcf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "N50: time between two searches for AMFs, and renewals of the subscriptions at them (s)"
+   }
+  },
+  "amf_retry_seconds": {
+   "source": "nfs/cbcf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "N50: time until an AMF that did not take a warning is tried again (s)"
+   }
+  },
+  "max_warnings": {
+   "source": "nfs/cbcf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most warnings, with those that ended in the last 24 hours"
+   }
+  }
  }
 }

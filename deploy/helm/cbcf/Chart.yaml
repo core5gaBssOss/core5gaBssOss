@@ -1,0 +1,9 @@
+apiVersion: v2
+name: cbcf
+description: >
+  CBCF (Cell Broadcast Centre Function) -- TS 23.041 9A, public warnings over N50 (ADR-0910).
+  Lab-grade Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml (ADR-0513). The
+  warnings are kept in Valkey, which the chart does not provision.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

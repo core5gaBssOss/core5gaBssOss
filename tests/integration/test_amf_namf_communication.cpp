@@ -180,13 +180,20 @@ TEST(AmfIntegration, AmfStatusChangeSubscribeAndNonUeN2Transfer) {
     n2_req.url = "https://127.0.0.1:7778/namf-comm/v1/non-ue-n2-messages/transfer";
     n2_req.headers.emplace("content-type", "application/json");
     n2_req.headers.emplace("authorization", "Bearer " + token);
-    n2_req.body = json{{"n2Information", json{{"n2InformationClass", "PWS"}}}}.dump();
+    n2_req.body = json{{"n2Information", json{{"n2InformationClass", "NRPPa"}}}}.dump();
     auto n2_resp = client.send(n2_req);
     ASSERT_TRUE(n2_resp.has_value());
     EXPECT_EQ(n2_resp->status, 200);
     const auto result = json::parse(n2_resp->body).get<sbi_gen::N2InformationTransferRspData>();
     EXPECT_EQ(result.result.value,
               sbi_gen::N2InformationTransferResult::N2_INFO_TRANSFER_INITIATED);
+
+    // ADR-0910: a warning without its message is not "initiated".
+    n2_req.body = json{{"n2Information", json{{"n2InformationClass", "PWS"}}}}.dump();
+    n2_resp = client.send(n2_req);
+    ASSERT_TRUE(n2_resp.has_value());
+    EXPECT_EQ(n2_resp->status, 400);
+    EXPECT_EQ(json::parse(n2_resp->body).at("pwsErrorInfo").at("namfCause"), 6);
 }
 
 TEST(AmfIntegration, MissingUeContextIs404AndTamperedTokenIs401) {

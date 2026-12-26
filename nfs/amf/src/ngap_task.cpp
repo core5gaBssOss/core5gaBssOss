@@ -42,6 +42,7 @@
 #include "nas_keys.hpp"
 #include "ngap_core/ngap_codec.hpp"
 #include "ngap_core/sctp_socket.hpp"
+#include "ngap_core/warning.hpp"
 #include "ngap_handover.hpp"
 #include "ngap_nssai.hpp"
 #include "paging.hpp"
@@ -53,6 +54,7 @@
 #include "radio_capability_ngap.hpp"
 #include "tbcd_core/radio_capability_id.hpp"
 #include "ue_queues.hpp"
+#include "warning_relay.hpp"
 
 extern "C" {
 #include <AMF-UE-NGAP-ID.h>
@@ -63,6 +65,8 @@ extern "C" {
 #include <AllocationAndRetentionPriority.h>
 #include <AllowedNSSAI-Item.h>
 #include <AllowedNSSAI.h>
+#include <BroadcastPLMNItem.h>
+#include <BroadcastPLMNList.h>
 #include <Cause.h>
 #include <CauseNas.h>
 #include <CauseProtocol.h>
@@ -135,6 +139,8 @@ extern "C" {
 #include <SliceSupportList.h>
 #include <SourceToTarget-TransparentContainer.h>
 #include <SuccessfulOutcome.h>
+#include <SupportedTAItem.h>
+#include <SupportedTAList.h>
 #include <TNGF-ID.h>
 #include <TargetID.h>
 #include <TargetRANNodeID.h>
@@ -690,7 +696,8 @@ struct RanNode {
     // TS 23.501 5.3.2.3: of a non-3GPP node, its kind says the RAT type. Empty for a gNB, where the
     // cell of the UE does.
     std::string rat_type;
-    nlohmann::json global_id; // ADR-0895: TS 29.571 GlobalRanNodeId; null when not known
+    nlohmann::json global_id;         // ADR-0895: TS 29.571 GlobalRanNodeId; null when not known
+    std::vector<nlohmann::json> tais; // ADR-0910, of a gNB: TS 29.571 Tai
 };
 
 std::string hex_of(const BIT_STRING_t& bits) {
@@ -728,6 +735,49 @@ nlohmann::json gnb_global_id(const GlobalGNB_ID_t& id) {
                             bits.size * 8 - static_cast<std::size_t>(bits.bits_unused));
 }
 
+// ADR-0910: the answer to a warning message, or a PWS RESTART or FAILURE INDICATION.
+bool is_warning_from_gnb(const NGAP_PDU_t& pdu) {
+    namespace warning = ::ngap::warning;
+    if (pdu.present == NGAP_PDU_PR_initiatingMessage) {
+        const auto procedure = pdu.choice.initiatingMessage->procedureCode;
+        return procedure == warning::kPwsRestart || procedure == warning::kPwsFailure;
+    }
+    if (pdu.present == NGAP_PDU_PR_successfulOutcome) {
+        const auto procedure = pdu.choice.successfulOutcome->procedureCode;
+        return procedure == warning::kWriteReplace || procedure == warning::kPwsCancel;
+    }
+    return false;
+}
+
+// ADR-0910: a Tai for each tracking area and PLMN of the Supported TA List.
+std::vector<nlohmann::json> supported_tais(const InitiatingMessage_t& msg) {
+    std::vector<nlohmann::json> out;
+    const auto* ie = ::ngap::find_ie(msg.value.choice.NGSetupRequest.protocolIEs, 102);
+    const std::shared_ptr<SupportedTAList_t> list(
+        ie == nullptr ? nullptr
+                      : static_cast<SupportedTAList_t*>(
+                            ::ngap::decode_ie_value(&asn_DEF_SupportedTAList, *ie)),
+        [](SupportedTAList_t* p) {
+            if (p != nullptr) {
+                ASN_STRUCT_FREE(asn_DEF_SupportedTAList, p);
+            }
+        });
+    for (int i = 0; list != nullptr && i < list->list.count; ++i) {
+        const auto& area = *list->list.array[i];
+        std::string tac;
+        for (std::size_t octet = 0; octet < area.tAC.size; ++octet) {
+            tac += fmt::format("{:02x}", area.tAC.buf[octet]);
+        }
+        for (int k = 0; area.broadcastPLMNList != nullptr && k < area.broadcastPLMNList->list.count;
+             ++k) {
+            out.push_back(
+                {{"plmnId", plmn_json(area.broadcastPLMNList->list.array[k]->pLMNIdentity)},
+                 {"tac", tac}});
+        }
+    }
+    return out;
+}
+
 // nullopt for a node that is neither a gNB nor an N3IWF nor a TNGF: an ng-eNB, a TWIF or a W-AGF.
 std::optional<RanNode> ran_node_of(const InitiatingMessage_t& msg) {
     const auto& container = msg.value.choice.NGSetupRequest.protocolIEs;
@@ -755,6 +805,7 @@ std::optional<RanNode> ran_node_of(const InitiatingMessage_t& msg) {
             return std::nullopt;
         }
         node.global_id = gnb_global_id(*id->choice.globalGNB_ID);
+        node.tais = supported_tais(msg);
         return node;
     }
     if (id->present == GlobalRANNodeID_PR_globalN3IWF_ID &&
@@ -5591,7 +5642,14 @@ void handle_association(const PeerEndpoints& peers,
                 this_rat_type = node.has_value() ? node->rat_type : "";
                 this_global_id = node.has_value() ? node->global_id : nlohmann::json();
                 if (this_gnb_id.has_value()) {
-                    gnb_associations.register_gnb(*this_gnb_id, &assoc);
+                    gnb_associations.register_gnb(
+                        *this_gnb_id, &assoc, {node->global_id, node->tais});
+                }
+                continue;
+            }
+            if (is_warning_from_gnb(*pdu)) { // ADR-0910
+                if (peers.warnings != nullptr) {
+                    peers.warnings->from_gnb(this_global_id, bytes);
                 }
                 continue;
             }

@@ -800,6 +800,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0907](decisions/ADR-0907-a-phone-is-authenticated-for-a-slice-by-the-slice-s-owner.md) A phone is authenticated for a slice by the slice's owner (N58, N59)
 - [0908](decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md) The first login of a phone goes to the AAA server of its company (N83), and EAP over the air
 - [0909](decisions/ADR-0909-a-phone-s-radio-capabilities-get-a-short-id.md) A phone's radio capabilities get a short ID
+- [0910](decisions/ADR-0910-public-warnings-reach-the-phones-of-an-area-cbcf-n50.md) Public warnings reach the phones of an area (CBCF, N50)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

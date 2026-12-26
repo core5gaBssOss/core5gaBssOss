@@ -1,8 +1,11 @@
 #pragma once
 
+#include <nlohmann/json.hpp>
+
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -37,7 +40,14 @@
 // misparsed.
 namespace amf::ngap {
 
+// Who a gNB is and what it serves, from its NG SETUP REQUEST (ADR-0910).
+struct RanNodeInfo {
+    nlohmann::json id;                // TS 29.571 GlobalRanNodeId
+    std::vector<nlohmann::json> tais; // TS 29.571 Tai, its Supported TA List
+};
+
 struct GnbAssociation {
+    RanNodeInfo node;                        // does not change
     std::mutex send_mutex;                   // guards the socket too
     ngap_core::SctpSocket* socket = nullptr; // null once the association has closed
 
@@ -53,7 +63,9 @@ class GnbAssociationRegistry {
 public:
     // Real UPSERT -- a gNB reconnecting (fresh NGSetupRequest after an association drop) replaces
     // its prior, now-dead entry rather than being rejected as a duplicate.
-    void register_gnb(const std::vector<std::uint8_t>& gnb_id, ngap_core::SctpSocket* socket);
+    void register_gnb(const std::vector<std::uint8_t>& gnb_id,
+                      ngap_core::SctpSocket* socket,
+                      RanNodeInfo node = {});
     // Only when `socket` is still the gNB's association.
     void unregister_gnb(const std::vector<std::uint8_t>& gnb_id,
                         const ngap_core::SctpSocket* socket);
@@ -86,6 +98,10 @@ public:
     // gNB's Supported TA List, so every gNB is paged; a gNB that serves none of the TAIs in the TAI
     // List for Paging pages no cell (TS 38.413 8.5.1.2). Disclosed in ADR-0656.
     std::size_t send_to_all(const std::vector<std::uint8_t>& pdu_bytes);
+
+    // ADR-0910: the same to those that `wanted` picks. It is asked once about each gNB.
+    std::size_t send_to(const std::function<bool(const RanNodeInfo&)>& wanted,
+                        const std::vector<std::uint8_t>& pdu_bytes);
 
 private:
     std::mutex registry_mutex_;

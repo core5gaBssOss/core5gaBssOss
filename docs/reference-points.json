@@ -1142,9 +1142,31 @@
    "between": "CBCF ↔ AMF",
    "protocol": "Namf_Communication · PWS",
    "spec": "TS 29.518 / 23.041",
-   "state": "not built",
-   "note": "public warning, ADR-0550",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the CBCF brings public warnings to the gNBs of an area through the AMFs and hears which cells broadcast them",
+   "evidence": [
+    {
+     "in": "nfs/cbcf/src/distributor.cpp",
+     "pattern": "/namf-comm/v1/non-ue-n2-messages/transfer"
+    },
+    {
+     "in": "nfs/amf/src/main.cpp",
+     "pattern": "warnings\\.transfer"
+    }
+   ],
+   "settings": {
+    "cbcf": [
+     "self_base_url",
+     "cbe_names",
+     "amf_refresh_seconds",
+     "amf_retry_seconds",
+     "max_warnings"
+    ],
+    "amf": [
+     "advertised_ipv4",
+     "nrf_base_url"
+    ]
+   }
   },
   {
    "id": "N51",
