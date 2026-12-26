@@ -17,6 +17,9 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <thread>
@@ -190,6 +193,29 @@ TEST_F(SmfInvalidParams, UndecodableN2SmInfoNamesTheN2SmInfoMember) {
         EXPECT_EQ(params_of(problem), std::vector<std::string>{"/n2SmInfo"})
             << type << ": " << problem.dump();
     }
+}
+
+// ADR-0914: the refusals are a map with the SUPI as its key (TS29536_Nnsacf_NSAC.yaml).
+TEST_F(SmfInvalidParams, ASessionOnASliceThatIsFullIsRefused) {
+    std::ifstream in(CONFIG_DIR "/nsacf.json");
+    auto config = json::parse(in);
+    config["slices"] = json::array({{{"sst", 1}, {"max_ues", 1}, {"max_pdus", 1}}});
+    const auto file = std::filesystem::path(::testing::TempDir()) / "nsacf-one-session.json";
+    std::ofstream(file) << config.dump(2);
+    ::setenv("NSACF_CONFIG_FILE", file.c_str(), 1);
+    const nf_test::SpawnedProcess nsacf(NSACF_PATH);
+    ::unsetenv("NSACF_CONFIG_FILE");
+    // Sessions are admitted until the NSACF has registered; then one more, and no other.
+    long status = 0;
+    for (int i = 0; i < 60 && status != 403; ++i) {
+        const auto resp = post_create(create_json({{"supi", "imsi-999700000000914"},
+                                                   {"pduSessionId", 1 + i % 15},
+                                                   {"dnn", "internet"},
+                                                   {"sNssai", json{{"sst", 1}}}}));
+        status = resp.has_value() ? resp->status : 0;
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+    EXPECT_EQ(status, 403);
 }
 
 } // namespace

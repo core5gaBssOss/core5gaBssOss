@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 63 |
+| ✅ Both sides built | 65 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 21 |
+| 🕒 Already in Pipeline | 19 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -94,15 +94,15 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N91 | NEF ↔ HSS | Nhss_ImsEE · IMS events | TS 29.562 / 23.228 | 🕒 Already in Pipeline | IMS events | 8 (the remaining reference points) |
 | N92 | NEF ↔ IMS AS | Nimsas_ImsEE · IMS events | TS 29.175 / 23.228 | 🕒 Already in Pipeline | no IMS AS | 8 (the remaining reference points) |
 | N96 | TSCTSF ↔ NRF | Nnrf_NFDiscovery | TS 29.510 | ✅ Both sides built | the TSCTSF registers at the NRF, and finds its UDM and BSF there | 8 (the remaining reference points) |
-| N97 | NSACF ↔ NSACF | Nnsacf_NSAC · inter-PLMN | TS 29.536 / 23.501 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
-| N99 | NSACF ↔ NSACF | Nnsacf_NSAC · intra-PLMN | TS 29.536 / 23.501 | 🕒 Already in Pipeline | one NSACF | 8 (the remaining reference points) |
+| N97 | NSACF ↔ NSACF | Nnsacf_NSAC · inter-PLMN | TS 29.536 / 23.501 | ✅ Both sides built | the home network's NSACF gives the limit for its roamers; our AMF and SMF do not send the details of a roamer yet |  |
+| N99 | NSACF ↔ NSACF | Nnsacf_NSAC · intra-PLMN | TS 29.536 / 23.501 | ✅ Both sides built | the primary NSACF gives each NSACF a share of the slice's maximum and takes unused parts back |  |
 | N100 | MMS node ↔ CHF | Nchf · MMS charging | TS 32.291 / 32.270 | 🕒 Already in Pipeline | the CHF accepts MMS charging; there is no MMS node | 8 (the remaining reference points) |
 
 ## Settings on the operator screens
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-63 of the 63 built points are ready.
+65 of the 65 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -169,6 +169,8 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N87 | TSCTSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N88 | SMF: `edge_discovery`, `dns`; EASDF: `dns_servers`, `phone_networks`, `dns_address_for_phones`, `smf_answer_time_ms` | ✅ Ready |  |
 | N96 | TSCTSF: `nrf_base_url`, `udm_base_url`, `bsf_base_url` | ✅ Ready |  |
+| N97 | NSACF: `roaming_partners`, `home_plmns` | ✅ Ready |  |
+| N99 | NSACF: `primary`, `primary_nsacf_base_url`, `nsac_service_area`, `slices` | ✅ Ready |  |
 
 ## Numbers without a reference point
 

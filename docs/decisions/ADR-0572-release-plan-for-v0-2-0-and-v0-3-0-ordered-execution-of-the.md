@@ -561,3 +561,4 @@ Update 2026-12-26: ADR-0910 (public warnings, N50) goes into v0.4.0.
 Update 2026-12-26: ADR-0911 (GBA bootstrapping function, N65 to N68) goes into v0.4.0.
 Update 2026-12-26: ADR-0912 (Wi-Fi with the SIM: NSWOF, N60) goes into v0.4.0.
 Update 2026-12-26: ADR-0913 (a phone gets the server near it, N88) goes into v0.4.0.
+Update 2026-12-26: ADR-0914 (one slice limit for several NSACFs and for roamers, N99 and N97) goes into v0.4.0.

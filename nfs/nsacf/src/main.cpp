@@ -23,8 +23,7 @@
 // Why NSACF was chosen next, rather than the next smallest YAML: it has REAL consumers already
 // built in this project. TS 23.502 has AMF invoke the UE-number service during Registration and
 // SMF invoke the PDU-number service during PDU Session Establishment, and both of those procedures
-// now run end to end here (ADR-0267). Whether they call NSACF yet is a separate question, answered
-// honestly under "disclosed" below.
+// now run end to end here (ADR-0267). Both call it (ADR-0278, ADR-0279).
 //
 // The admission logic is real, not a stub: quotas per S-NSSAI come from config, and the counts are
 // maintained as SETS of identities (SUPI for UEs, (SUPI, pduSessionId) for PDU sessions), because
@@ -33,11 +32,7 @@
 //
 // Real, disclosed, and stated up front rather than found in review:
 //
-//  - NOT WIRED YET. Neither AMF nor SMF calls this NF. Its admission decisions are therefore
-//    correct and reachable over real SBI, but nothing in this project's own registration or PDU
-//    session path consults them yet. Same shape as 5G-EIR's own disclosed non-wiring (ADR-0187),
-//    and the same standard applies: a server with no consumer is not "done" (this project's own
-//    full-YAML-coverage rule), it is a complete NF awaiting its wiring increment.
+//  - Several NSACFs with one maximum, and roamers: hierarchy.hpp (ADR-0914).
 //  - Subscriptions are in-memory and process-local, like every other event-exposure service here.
 //  - PERIODIC reporting is driven by a 1-second scan thread, so a `notificationPeriod` is honoured
 //    to within a second rather than exactly. Stated because it is a real property of this
@@ -61,6 +56,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -83,7 +79,9 @@
 #include <vector>
 
 #include "TS29536_Nnsacf_NSAC.hpp"
+#include "hierarchy.hpp"
 #include "nf_config/nf_config.hpp"
+#include "peers.hpp"
 #include "stores.hpp"
 
 namespace {
@@ -110,7 +108,10 @@ constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 // The slice quotas this NSACF enforces, from config/nsacf.json. Real values, not seeded fiction:
 // they are this lab's own configured slices, and LocalNumberUpdate can change them at runtime
 // exactly as the spec intends.
-void configure_slices_from_config(const json& config, nsacf::SliceAdmissionStore& store) {
+// With a primary NSACF the numbers come from there: each starts at 0 and is asked for (ADR-0914).
+void configure_slices_from_config(const json& config,
+                                  bool has_primary,
+                                  nsacf::SliceAdmissionStore& store) {
     const auto slices = nf_config::require<json>(config, "slices");
     for (const auto& entry : slices) {
         const auto sst = entry.at("sst").get<std::int64_t>();
@@ -119,6 +120,10 @@ void configure_slices_from_config(const json& config, nsacf::SliceAdmissionStore
             sd = entry.at("sd").get<std::string>();
         }
         const auto key = nsacf::slice_key(sst, sd);
+        if (has_primary) {
+            store.configure(key, 0, 0);
+            continue;
+        }
         store.configure(
             key, entry.at("max_ues").get<std::int64_t>(), entry.at("max_pdus").get<std::int64_t>());
         spdlog::info("nsacf: slice {} admits at most {} UE(s) and {} PDU session(s)",
@@ -126,6 +131,15 @@ void configure_slices_from_config(const json& config, nsacf::SliceAdmissionStore
                      entry.at("max_ues").get<std::int64_t>(),
                      entry.at("max_pdus").get<std::int64_t>());
     }
+}
+
+sbi_gen::AcuFailureItem failure_item(const sbi_gen::AcuOperationItem& operation,
+                                     const std::string& reason) {
+    sbi_gen::AcuFailureItem item;
+    item.snssai = operation.snssai;
+    item.plmnId = operation.plmnId;
+    item.reason.value = reason;
+    return item;
 }
 
 // --- Nnsacf_SliceEventExposure reporting (TS 29.536 §5.3, the `eventReport` callback) ---------
@@ -428,7 +442,9 @@ nsacf::SacSubscriptionRecord to_record(const sbi_gen::SACEventSubscription& sub,
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& nsacf_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       std::uint16_t port,
+                       const std::string& service_area) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/nsacf/cert.pem",
         .key_path = CERTS_DIR "/nsacf/key.pem",
@@ -461,7 +477,15 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         // ADR-0518: advertised_ipv4 resolved to a literal at startup (the NRF requires one).
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
+        {"nfServices",
+         json::array(
+             {sbi_core::nrf::service_entry("nnsacf-nsac", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("nnsacf-slice-ee", "v1", "1.2.0", profile_ipv4, port)})},
+        {"nsacfInfo", {{"nsacfCapability", {{"supportUeSAC", true}, {"supportPduSAC", true}}}}},
     };
+    if (!service_area.empty()) {
+        profile["nsacfInfo"]["nsacSaiList"] = json::array({service_area});
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -529,7 +553,16 @@ int main() {
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
     nsacf::SliceAdmissionStore slices;
-    configure_slices_from_config(config, slices);
+    nsacf::HierarchySettings hierarchy;
+    try {
+        hierarchy = nsacf::parse_hierarchy(config);
+    } catch (const std::exception& e) {
+        nf_config::fatal(e.what());
+    }
+    if (!hierarchy.primary_base_url.empty()) {
+        spdlog::info("nsacf: the primary NSACF is {}", hierarchy.primary_base_url);
+    }
+    configure_slices_from_config(config, !hierarchy.primary_base_url.empty(), slices);
     nsacf::SacSubscriptionStore subscriptions;
     nsacf::EacModeStore eac;
 
@@ -544,7 +577,12 @@ int main() {
         .key_path = CERTS_DIR "/nsacf/key.pem",
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
+    sbi_core::http2::Client peer_client(notify_tls); // to other NSACFs (ADR-0914)
     sbi_core::http2::Client notify_client(std::move(notify_tls));
+    nsacf::Admission admission(
+        hierarchy,
+        slices,
+        nsacf::sbi_peers(peer_client, nrf_base, nsacf_instance_id, hierarchy.service_area));
 
     auto meter = sbi_core::get_meter("nsacf");
     auto ue_admit_counter =
@@ -600,38 +638,46 @@ int main() {
                 return err;
             }
 
-            std::vector<sbi_gen::AcuFailureItem> failures;
+            json failures = json::object(); // SUPI -> AcuFailureItem array
+            json shares = json::array();
+            const bool from_nsacf = body->nfType.has_value() && body->nfType->value == kNfType;
             for (const auto& info : body->ueACRequestInfo) {
                 for (const auto& op : info.acuOperationList) {
-                    const auto key = nsacf::slice_key(op.snssai.sst, op.snssai.sd);
+                    nsacf::Operation operation{.kind = nsacf::Kind::Ues,
+                                               .supi = info.supi,
+                                               .an_type = info.anType.value,
+                                               .item = op};
+                    if (from_nsacf || admission.is_nsacf(body->nfId)) {
+                        operation.from_nsacf = body->nfId;
+                    }
                     if (op.updateFlag.value == sbi_gen::AcuFlag::DECREASE) {
-                        slices.release_ue(key, info.supi);
+                        admission.decrease(operation);
                         continue;
                     }
                     // INCREASE and UPDATE both assert "this UE is on this slice now". UPDATE is
                     // the spec's re-assertion after a change of serving PLMN/access, which is
                     // exactly the idempotent case the identity set handles.
-                    const auto result = slices.admit_ue(key, info.supi);
-                    if (!result.slice_known) {
-                        sbi_gen::AcuFailureItem item;
-                        item.snssai = op.snssai;
-                        item.reason.value = sbi_gen::AcuFailureReason::SLICE_NOT_FOUND;
-                        failures.push_back(item);
+                    const auto outcome = admission.increase(operation);
+                    if (outcome.result == nsacf::Outcome::Result::Admitted) {
+                        if (outcome.new_maximum.has_value()) {
+                            shares.push_back({{"snssai", operation.item.at("snssai")},
+                                              {"maxNumUes", *outcome.new_maximum}});
+                        } else {
+                            ue_admit_counter->Add(1);
+                        }
                         continue;
                     }
-                    if (!result.admitted) {
+                    const bool known = outcome.result == nsacf::Outcome::Result::Refused;
+                    if (known) {
                         ue_reject_counter->Add(1);
-                        sbi_gen::AcuFailureItem item;
-                        item.snssai = op.snssai;
-                        item.reason.value = sbi_gen::AcuFailureReason::EXCEED_MAX_UE_NUM;
-                        failures.push_back(item);
-                        spdlog::info("nsacf: slice {} at its maximum of {} UE(s) -- {} rejected",
-                                     key,
-                                     result.maximum,
+                        spdlog::info("nsacf: slice {} at its maximum of UEs -- {} rejected",
+                                     admission.key_of(operation.item),
                                      info.supi);
-                        continue;
                     }
-                    ue_admit_counter->Add(1);
+                    failures[info.supi].push_back(
+                        failure_item(op,
+                                     known ? sbi_gen::AcuFailureReason::EXCEED_MAX_UE_NUM
+                                           : sbi_gen::AcuFailureReason::SLICE_NOT_FOUND));
                 }
             }
 
@@ -643,6 +689,9 @@ int main() {
             }
             for (const auto& info : body->ueACRequestInfo) {
                 for (const auto& op : info.acuOperationList) {
+                    if (admission.key_of(op) != nsacf::slice_key(op.snssai.sst, op.snssai.sd)) {
+                        continue; // another network's slice: its events are not ours
+                    }
                     report_threshold_events(notify_client,
                                             subscriptions,
                                             slices,
@@ -658,13 +707,18 @@ int main() {
                 }
             }
 
-            if (failures.empty()) {
+            if (failures.empty() && shares.empty()) {
                 sbi_core::http2::Response resp;
                 resp.status = 204;
                 return resp;
             }
             sbi_gen::UeACResponseData resp_body;
-            resp_body.acuFailureList = json(failures);
+            if (!failures.empty()) {
+                resp_body.acuFailureList = std::move(failures);
+            }
+            if (!shares.empty()) {
+                resp_body.ueAdmissionList = shares.get<std::vector<sbi_gen::UeAdmissionValue>>();
+            }
             return sbi_core::http2::Response::json(200, json(resp_body).dump());
         });
 
@@ -679,44 +733,58 @@ int main() {
                 return err;
             }
 
-            std::vector<sbi_gen::AcuFailureItem> failures;
+            json failures = json::object(); // SUPI -> AcuFailureItem array
+            json shares = json::array();
             for (const auto& info : body->pduACRequestInfo) {
                 for (const auto& op : info.acuOperationList) {
-                    const auto key = nsacf::slice_key(op.snssai.sst, op.snssai.sd);
+                    nsacf::Operation operation{.kind = nsacf::Kind::Pdus,
+                                               .supi = info.supi,
+                                               .an_type = info.anType.value,
+                                               .pdu_session_id = info.pduSessionId,
+                                               .item = op};
+                    // PduACRequestData names no NF type. For a partner network's NSACF the mode
+                    // says it: an SMF there that asks us itself has none (HPLMN NSAC admission).
+                    const bool from_partner =
+                        op.servingPlmnId.has_value() && op.nsacMode.has_value();
+                    if (body->nfId.has_value() &&
+                        (from_partner || admission.is_nsacf(*body->nfId))) {
+                        operation.from_nsacf = *body->nfId;
+                    }
                     if (op.updateFlag.value == sbi_gen::AcuFlag::DECREASE) {
-                        slices.release_pdu(key, info.supi, info.pduSessionId);
+                        admission.decrease(operation);
                         continue;
                     }
-                    const auto result = slices.admit_pdu(key, info.supi, info.pduSessionId);
-                    if (!result.slice_known) {
-                        sbi_gen::AcuFailureItem item;
-                        item.snssai = op.snssai;
-                        item.reason.value = sbi_gen::AcuFailureReason::SLICE_NOT_FOUND;
-                        item.pduSessionId = info.pduSessionId;
-                        failures.push_back(item);
+                    const auto outcome = admission.increase(operation);
+                    if (outcome.result == nsacf::Outcome::Result::Admitted) {
+                        if (outcome.new_maximum.has_value()) {
+                            shares.push_back({{"snssai", operation.item.at("snssai")},
+                                              {"maxNumPdus", *outcome.new_maximum}});
+                        } else {
+                            pdu_admit_counter->Add(1);
+                        }
                         continue;
                     }
-                    if (!result.admitted) {
+                    const bool known = outcome.result == nsacf::Outcome::Result::Refused;
+                    if (known) {
                         pdu_reject_counter->Add(1);
-                        sbi_gen::AcuFailureItem item;
-                        item.snssai = op.snssai;
-                        item.reason.value = sbi_gen::AcuFailureReason::EXCEED_MAX_PDU_NUM;
-                        item.pduSessionId = info.pduSessionId;
-                        failures.push_back(item);
                         spdlog::info(
-                            "nsacf: slice {} at its maximum of {} PDU session(s) -- {}/{} rejected",
-                            key,
-                            result.maximum,
-                            info.supi,
-                            info.pduSessionId);
-                        continue;
+                            "nsacf: slice {} at its maximum of PDU sessions -- {} rejected",
+                            admission.key_of(operation.item),
+                            operation.entry());
                     }
-                    pdu_admit_counter->Add(1);
+                    auto item = failure_item(op,
+                                             known ? sbi_gen::AcuFailureReason::EXCEED_MAX_PDU_NUM
+                                                   : sbi_gen::AcuFailureReason::SLICE_NOT_FOUND);
+                    item.pduSessionId = info.pduSessionId;
+                    failures[info.supi].push_back(std::move(item));
                 }
             }
 
             for (const auto& info : body->pduACRequestInfo) {
                 for (const auto& op : info.acuOperationList) {
+                    if (admission.key_of(op) != nsacf::slice_key(op.snssai.sst, op.snssai.sd)) {
+                        continue; // another network's slice: its events are not ours
+                    }
                     report_threshold_events(notify_client,
                                             subscriptions,
                                             slices,
@@ -726,13 +794,18 @@ int main() {
                 }
             }
 
-            if (failures.empty()) {
+            if (failures.empty() && shares.empty()) {
                 sbi_core::http2::Response resp;
                 resp.status = 204;
                 return resp;
             }
             sbi_gen::PduACResponseData resp_body;
-            resp_body.acuFailureList = json(failures);
+            if (!failures.empty()) {
+                resp_body.acuFailureList = std::move(failures);
+            }
+            if (!shares.empty()) {
+                resp_body.pduAdmissionList = shares.get<std::vector<sbi_gen::PduAdmissionValue>>();
+            }
             return sbi_core::http2::Response::json(200, json(resp_body).dump());
         });
 
@@ -759,7 +832,12 @@ int main() {
             const std::int64_t max_pdus = body->maxPdusNumber.has_value()
                                               ? *body->maxPdusNumber
                                               : (existing.has_value() ? existing->second : 0);
-            slices.configure(key, max_ues, max_pdus);
+            if (body->maxUesNumber.has_value() || !existing.has_value()) {
+                slices.set_maximum(nsacf::Kind::Ues, key, max_ues);
+            }
+            if (body->maxPdusNumber.has_value() || !existing.has_value()) {
+                slices.set_maximum(nsacf::Kind::Pdus, key, max_pdus);
+            }
             spdlog::info("nsacf: LocalNumberUpdate -- slice {} now admits {} UE(s), {} PDU(s)",
                          key,
                          max_ues,
@@ -783,7 +861,21 @@ int main() {
                 return err;
             }
             const auto key = nsacf::slice_key(body->snssai.sst, body->snssai.sd);
-            const auto quotas = slices.quotas(key);
+            const bool ues = body->quotaType.value != sbi_gen::SliceQuotaType::MAX_PDU_NUM;
+            const bool pdus = body->quotaType.value != sbi_gen::SliceQuotaType::MAX_UE_NUM;
+            auto quotas = slices.quotas(key);
+            // Another network asks for its part, under its agreement with this one (N97).
+            if (const auto serving = nsacf::plmn_text(json(body->plmnId));
+                quotas.has_value() && !hierarchy.is_home(serving)) {
+                const auto of = [&](bool wanted, nsacf::Kind kind) {
+                    return wanted ? admission.partner_quota(serving, key, kind) : std::optional(0L);
+                };
+                const auto max_ues = of(ues, nsacf::Kind::Ues);
+                const auto max_pdus = of(pdus, nsacf::Kind::Pdus);
+                quotas = max_ues.has_value() && max_pdus.has_value()
+                             ? std::optional(std::pair{*max_ues, *max_pdus})
+                             : std::nullopt;
+            }
             if (!quotas.has_value()) {
                 return sbi_core::http2::problem_response(404,
                                                          "Slice Not Found",
@@ -793,12 +885,10 @@ int main() {
             }
             sbi_gen::QuotaUpdateResponseData resp_body;
             resp_body.snssai = body->snssai;
-            if (body->quotaType.value == sbi_gen::SliceQuotaType::MAX_UE_NUM ||
-                body->quotaType.value == sbi_gen::SliceQuotaType::BOTH) {
+            if (ues) {
                 resp_body.maxUesNumber = quotas->first;
             }
-            if (body->quotaType.value == sbi_gen::SliceQuotaType::MAX_PDU_NUM ||
-                body->quotaType.value == sbi_gen::SliceQuotaType::BOTH) {
+            if (pdus) {
                 resp_body.maxPdusNumber = quotas->second;
             }
             return sbi_core::http2::Response::json(200, json(resp_body).dump());
@@ -949,7 +1039,18 @@ int main() {
                      });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, nsacf_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(
+        run_nrf_lifecycle, nsacf_instance_id, nrf_base, profile_ipv4, port, hierarchy.service_area);
+    // The primary's rounds (ADR-0914). Quick until the first one is over: no share is given before.
+    std::jthread rebalancing;
+    if (!hierarchy.primary_for_areas.empty()) {
+        rebalancing = std::jthread([&](const std::stop_token& stop) {
+            do {
+                admission.rebalance();
+            } while (sbi_core::nrf::sleep_unless_stopped(
+                stop, std::chrono::seconds(admission.ready() ? hierarchy.rebalance_seconds : 1)));
+        });
+    }
     // ADR-0394 (extended): NOT detached -- see run_periodic_reporting's own header comment. Joined
     // below, after run_multi_threaded(ioc) returns, so subscriptions/slices are not destructed
     // while this thread might still be using them.

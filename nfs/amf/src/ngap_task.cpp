@@ -3067,16 +3067,13 @@ void handle_uplink_nas_transport(const PeerEndpoints& peers,
 bool acu_failure_is_a_real_refusal(const std::string& body) {
     try {
         const auto parsed = nlohmann::json::parse(body);
-        if (!parsed.contains("acuFailureList") || !parsed.at("acuFailureList").is_array()) {
-            return false;
-        }
-        for (const auto& item : parsed.at("acuFailureList")) {
-            if (!item.contains("reason")) {
-                continue;
-            }
-            const auto reason = item.at("reason").get<std::string>();
-            if (reason.rfind("EXCEED_MAX", 0) == 0) {
-                return true;
+        // A map: SUPI -> AcuFailureItem array (TS29536_Nnsacf_NSAC.yaml).
+        for (const auto& [supi, failures] :
+             parsed.value("acuFailureList", nlohmann::json::object()).items()) {
+            for (const auto& item : failures) {
+                if (item.value("reason", std::string{}).starts_with("EXCEED_MAX")) {
+                    return true;
+                }
             }
         }
     } catch (const nlohmann::json::exception&) {

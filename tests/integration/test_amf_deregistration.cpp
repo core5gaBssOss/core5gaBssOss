@@ -135,6 +135,7 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls,
 }
 
 struct RegisteredUe {
+    bool expects_reject = false;
     std::uint64_t amf_ue_id = 0;
     nf_test::NasKeys keys;
     // ADR-0393: this UE's own real assigned 5G-GUTI value bytes (extracted from the deciphered
@@ -220,13 +221,17 @@ void register_ue(NgapTestGnb& gnb,
     ASSERT_TRUE(accept_plain.has_value())
         << "RegistrationAccept's MAC did not verify against the UE's own KNASint";
     ASSERT_GE(accept_plain->size(), 3u);
+    out.accept_plain = *accept_plain;
+    if (out.expects_reject) {
+        ASSERT_EQ((*accept_plain)[2], 0x44) << "not a RegistrationReject";
+        return;
+    }
     ASSERT_EQ((*accept_plain)[2], 0x42) << "deciphered downlink was not a RegistrationAccept";
 
     const auto guti_value = nf_test::extract_guti_from_registration_accept(*accept_plain);
     ASSERT_TRUE(guti_value.has_value())
         << "RegistrationAccept carried no 5G-GUTI IE (ADR-0075 says this AMF always sends one)";
     out.guti_value = *guti_value;
-    out.accept_plain = *accept_plain;
 }
 
 // Identical to test_amf_ngap_handover.cpp's own establish_pdu_session -- see that file for the
@@ -1809,6 +1814,30 @@ TEST(AmfUdmRegistration, TheUdmKnowsTheAmfUntilThePhoneDeregisters) {
         std::chrono::seconds(5)))
         << "not purged at the UDM";
     EXPECT_TRUE(nsacf.saw("POST", "DECREASE")) << "the UE still has its place in the slice";
+}
+
+// ADR-0914: the refusals are a map with the SUPI as its key (TS29536_Nnsacf_NSAC.yaml).
+TEST(AmfSliceAdmission, APhoneWhoseSliceIsFullIsRejected) {
+    const json full{{"acuFailureList",
+                     {{nf_test::kTestSupi,
+                       json::array({{{"snssai", {{"sst", 1}, {"sd", "000001"}}},
+                                     {"reason", "EXCEED_MAX_UE_NUM"}}})}}}};
+    ScriptedPeer nsacf(
+        {{"POST", "/nnsacf-nsac/v1/slices/ues"}},
+        {.status = 200, .headers = {{"content-type", "application/json"}}, .body = full.dump()});
+    ::setenv("AMF_NSACF_BASE_URL", nsacf.base().c_str(), 1);
+    const Lab lab;
+    ::unsetenv("AMF_NSACF_BASE_URL");
+    nf_test::register_test_nf("00000000-0000-4000-8000-000000000896", "NSACF");
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    ASSERT_TRUE(phone.gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(phone.gnb.ng_setup(kGnbId));
+    phone.ue.expects_reject = true;
+    ASSERT_NO_FATAL_FAILURE(register_ue(phone.gnb, 1, phone.ue));
+    // REGISTRATION REJECT, 5GMM cause #69 "insufficient resources for specific slice".
+    EXPECT_EQ(phone.ue.accept_plain, (std::vector<std::uint8_t>{0x7e, 0x00, 0x44, 0x45}));
 }
 
 TEST(AmfUdmRegistration, AWithdrawnSubscriptionDeregistersThePhone) {

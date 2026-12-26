@@ -1925,18 +1925,46 @@
    "between": "NSACF ↔ NSACF",
    "protocol": "Nnsacf_NSAC · inter-PLMN",
    "spec": "TS 29.536 / 23.501",
-   "state": "not built",
-   "note": "roaming",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the home network's NSACF gives the limit for its roamers; our AMF and SMF do not send the details of a roamer yet",
+   "evidence": [
+    {
+     "in": "nfs/nsacf/src/peers.cpp",
+     "pattern": "/slices/roaming-quotas/query"
+    }
+   ],
+   "settings": {
+    "nsacf": [
+     "roaming_partners",
+     "home_plmns"
+    ]
+   }
   },
   {
    "id": "N99",
    "between": "NSACF ↔ NSACF",
    "protocol": "Nnsacf_NSAC · intra-PLMN",
    "spec": "TS 29.536 / 23.501",
-   "state": "not built",
-   "note": "one NSACF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the primary NSACF gives each NSACF a share of the slice's maximum and takes unused parts back",
+   "evidence": [
+    {
+     "in": "nfs/nsacf/src/peers.cpp",
+     "pattern": "/slices/local-configs/update"
+    },
+    {
+     "in": "nfs/nsacf/src/hierarchy.cpp",
+     "pattern": "Admission::rebalance"
+    }
+   ],
+   "settings": {
+    "nsacf": [
+     "primary",
+     "primary_nsacf_base_url",
+     "nsac_service_area",
+     "slices"
+    ]
+   }
   },
   {
    "id": "N100",

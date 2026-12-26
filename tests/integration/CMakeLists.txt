@@ -234,6 +234,8 @@ set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
 set_source_files_properties(test_smf_handover.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+set_source_files_properties(test_smf_invalid_params.cpp PROPERTIES
+    COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp PROPERTIES
@@ -620,6 +622,18 @@ target_compile_definitions(nef_slice_status_integration_tests PRIVATE
     NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nef_slice_status_integration_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0914: several NSACFs and one maximum, N99 and N97, through the real nrf and nsacf.
+add_executable(nsacf_hierarchy_integration_tests test_nsacf_hierarchy.cpp)
+target_link_libraries(nsacf_hierarchy_integration_tests PRIVATE
+    sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(nsacf_hierarchy_integration_tests nrf nsacf)
+target_compile_definitions(nsacf_hierarchy_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSACF_PATH="$<TARGET_FILE:nsacf>"
+    NSACF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nsacf.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nsacf_hierarchy_integration_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0880: repeated charging requests, with a real Valkey.
 add_executable(chf_repeated_requests_tests test_chf_repeated_requests.cpp

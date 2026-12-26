@@ -19,5 +19,21 @@
       "max_pdus": 20
     }
   ],
+  "home_plmns": [
+    {
+      "mcc": "999",
+      "mnc": "70"
+    }
+  ],
+  "nsac_service_area": "",
+  "primary_nsacf_base_url": "",
+  "primary": {
+    "service_areas": [],
+    "ues_per_request": 10,
+    "pdus_per_request": 20,
+    "reserved_percent": 10,
+    "rebalance_seconds": 10
+  },
+  "roaming_partners": [],
   "oauth2_required": true
 }
