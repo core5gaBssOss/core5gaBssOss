@@ -1931,7 +1931,7 @@ TEST(AmfTimeDistribution, AnApplicationTurnsTheTimeOverTheRadioOnAndOff) {
     EXPECT_EQ(phone.ue.ics.time_budget, std::nullopt) << "nobody asked for it";
 
     const json wanted{
-        {"gpsis", {"msisdn-9997000001"}},
+        {"gpsis", {"msisdn-9997000921"}},
         {"asTimeDisParam", {{"asTimeDisEnabled", true}, {"timeSyncErrBdgt", 800}}},
         {"coverageArea",
          {{"trackingAreaList",
@@ -1944,7 +1944,7 @@ TEST(AmfTimeDistribution, AnApplicationTurnsTheTimeOverTheRadioOnAndOff) {
         nf_test::attach_test_tokens(client);
         sbi_core::http2::ClientRequest req;
         req.method = "PATCH";
-        req.url = "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/msisdn-9997000001/"
+        req.url = "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/msisdn-9997000921/"
                   "identity-data";
         req.headers.emplace("content-type", "application/json-patch+json");
         req.body = json::array({{{"op", "add"},
@@ -1979,12 +1979,12 @@ TEST(AmfTimeDistribution, AnApplicationTurnsTheTimeOverTheRadioOnAndOff) {
     };
     EXPECT_EQ(gnb_hears(), 800);
     EXPECT_TRUE(af.saw("POST /time", "ASTI_ENABLED"));
-    EXPECT_TRUE(af.saw("POST /time", "msisdn-9997000001"));
-    const auto state = at_udm("POST", api + "/retrieve", json{{"gpsis", {"msisdn-9997000001"}}});
+    EXPECT_TRUE(af.saw("POST /time", "msisdn-9997000921"));
+    const auto state = at_udm("POST", api + "/retrieve", json{{"gpsis", {"msisdn-9997000921"}}});
     ASSERT_TRUE(state.has_value());
     EXPECT_EQ(json::parse(state->body),
               (json{{"activeUes",
-                     json::array({{{"gpsi", "msisdn-9997000001"}, {"timeSyncErrBdgt", 800}}})}}));
+                     json::array({{{"gpsi", "msisdn-9997000921"}, {"timeSyncErrBdgt", 800}}})}}));
 
     // An idle phone's gNB has forgotten it; the next connection starts with it.
     phone.gnb.send_raw(
