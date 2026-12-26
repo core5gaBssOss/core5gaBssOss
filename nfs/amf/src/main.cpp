@@ -102,6 +102,7 @@
 #include <aka_crypto/hex.hpp>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <memory>
@@ -2157,27 +2158,37 @@ int main() {
     // while run_ngap_lifecycle's own shutdown-drain (up to 5s, waiting for in-flight associations)
     // was still running -- exactly the race ADR-0394 found and root-caused, one level up from the
     // per-association fix itself.
-    std::thread ngap_thread(amf::ngap::run_ngap_lifecycle,
-                            ngap_bind_address,
-                            ngap_bind_port,
-                            amf_instance_id,
-                            nrf_base,
-                            peers,
-                            std::ref(ue_contexts),
-                            std::ref(ue_ngap_registry),
-                            std::ref(ue_security_contexts),
-                            std::ref(amf_ue_id_index),
-                            std::ref(gnb_associations),
-                            amf_region_id,
-                            amf_set_id,
-                            amf_pointer,
-                            li_poi.get(),
-                            &event_notifier);
+    // ADR-0908: a peer may have to ask this AMF something before it can answer what an association
+    // waits for (the SMF: Namf_Communication_N1N2MessageTransfer), so the SBI server goes on until
+    // the associations are done.
+    std::atomic<bool> stopping = false;
+    sbi_core::on_shutdown_signal([&stopping] { stopping = true; });
+    std::thread ngap_thread([&] {
+        amf::ngap::run_ngap_lifecycle(ngap_bind_address,
+                                      ngap_bind_port,
+                                      amf_instance_id,
+                                      nrf_base,
+                                      peers,
+                                      ue_contexts,
+                                      ue_ngap_registry,
+                                      ue_security_contexts,
+                                      amf_ue_id_index,
+                                      gnb_associations,
+                                      amf_region_id,
+                                      amf_set_id,
+                                      amf_pointer,
+                                      li_poi.get(),
+                                      &event_notifier);
+        sbi_core::stop_on_shutdown_signal(ioc); // N2 may have ended without a signal
+        if (stopping) {
+            ioc.stop();
+        }
+    });
 
     server.start();
     spdlog::info("amf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("amf: Prometheus metrics at http://{}/metrics", metrics_bind_address);
-    sbi_core::run_multi_threaded(ioc);
+    sbi_core::run_multi_threaded_until_stopped(ioc);
     ngap_thread.join();
     return 0;
 }

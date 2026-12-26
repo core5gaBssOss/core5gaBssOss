@@ -226,6 +226,7 @@ not built. The results are added here and in the README when it ends.
 
 ### Fixed
 
+- An AMF that is told to stop goes on answering the SMF until its own work for the gNBs is done. Before, each could wait for the other ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).
 - UPF: when a session at an uplink classifier ended, a packet under way could leave there without being counted. It goes to the anchor UPF now, where it is counted ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).
 - EAP-AKA': KAUSF is made as TS 33.501 6.1.3.1 says (from the EMSK), and a phone whose counter is ahead of the network's is asked again; the AMF offers EAP-AKA' to phones now ([ADR-0908](docs/decisions/ADR-0908-the-first-login-of-a-phone-goes-to-the-aaa-server-of-its.md)).
 - The AMF waits for the threads of its base stations when it stops; before, one could use memory that was already freed (ADR-0896).

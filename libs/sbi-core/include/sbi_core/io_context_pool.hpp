@@ -25,6 +25,9 @@ unsigned int worker_thread_count();
 // with real parallelism.
 void run_multi_threaded(boost::asio::io_context& ioc);
 
+// The same for an NF that still has to answer its peers after the signal: only ioc.stop() ends it.
+void run_multi_threaded_until_stopped(boost::asio::io_context& ioc);
+
 // ADR-0353/0357: stop `ioc` when the process receives SIGTERM or SIGINT.
 //
 // run_multi_threaded registers its own io_context automatically. An NF that ALSO blocks a thread

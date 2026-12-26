@@ -33,6 +33,9 @@ it had finished the packet under way. That packet then left at the classifier, i
 traffic about 100 packets of 88,000 did so. The UPF now finishes the packet first. Found by `influence-in-containers.sh`, where the bill was
 one packet short.
 
+**Corrected: an AMF that stops.** It ended its SBI server at once. An SMF that has to give the AMF a message for the phone before it can
+answer the AMF then got no answer, and each waited for the other. The SBI server now goes on until the work for the gNBs is done.
+
 **Verified** on 2026-12-26.
 
 - `NssaafPrimary.*`, `NasCodec.*` and `EapAkaPrime.*`.
@@ -41,6 +44,7 @@ one packet short.
 - `eap-aka-prime-in-containers.sh`: a UERANSIM phone registers with EAP-AKA', after one resynchronisation, and has traffic. Its keys are made
   by code that is not ours.
 - `UpfIdleDatapath.NoPacketForTheAnchorLeavesHereWhenTheSessionEnds`: fails without the correction, passes with it.
+- `AmfSlowSmf.AnAmfThatStopsStillAnswersTheSmfItWaitsFor`: @@
 
 **Not done (disclosed).**
 
