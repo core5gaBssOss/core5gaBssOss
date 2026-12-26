@@ -131,12 +131,22 @@ void authenticate(sbi_core::http2::Client& c,
     sbi_gen::AuthenticationInfo info{};
     info.supiOrSuci = kSupi;
     info.servingNetworkName = kServingNetworkName;
-    const auto created = send(c,
-                              "POST",
-                              "https://127.0.0.1:7782/nausf-auth/v1/ue-authentications",
-                              ausf_token,
-                              "application/json",
-                              json(info).dump());
+    // The UDM listens before the NRF knows it, and until then the AUSF gets no token for it.
+    auto created = send(c,
+                        "POST",
+                        "https://127.0.0.1:7782/nausf-auth/v1/ue-authentications",
+                        ausf_token,
+                        "application/json",
+                        json(info).dump());
+    for (int i = 0; i < 100 && created.status == 500; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        created = send(c,
+                       "POST",
+                       "https://127.0.0.1:7782/nausf-auth/v1/ue-authentications",
+                       ausf_token,
+                       "application/json",
+                       json(info).dump());
+    }
     ASSERT_EQ(created.status, 201) << created.body;
     const auto av = json::parse(created.body)
                         .get<sbi_gen::UEAuthenticationCtx>()
