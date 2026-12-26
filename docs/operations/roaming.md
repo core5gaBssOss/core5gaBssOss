@@ -1,6 +1,6 @@
 # Roaming partners
 
-What to set so that this network and another one can work together. So far this covers the NRFs (N27) and the slice limits (N97).
+What to set so that this network and another one can work together. So far this covers the NRFs (N27), the slice selection (N31) and the slice limits (N97).
 
 ## The NRFs of both networks
 
@@ -21,6 +21,18 @@ Settings of the SEPP, in `config/sepp.json`:
 The partner does the same with the values of this network.
 
 Leave `sepp_base_url` empty only in a laboratory: without the SEPP, the NRF cannot tell where a request comes from.
+
+## The slice of a home routed session
+
+Settings of the NSSF, in `config/nssf.json` or on its operator screen ([ADR-0916](../decisions/ADR-0916-the-nssfs-of-two-networks-work-together-n31.md)). `home_plmns`, `sepp_base_url` and `sepp_certificate_names` are as for the NRF.
+
+| Setting | Value |
+|---|---|
+| `partner_networks` | One entry per partner: its `plmn`, and `nssf_api_root`, the name of its NSSF |
+| `inter_plmn_nrf_api_root` | The name of our NRF as partners know it. While it is empty, partners get no answer |
+| `inter_plmn_fqdn` | The name of our NSSF as partners know it |
+
+The NRF needs the same partner, because it gets the token there. In the SEPP, add the name of our NSSF under `local_nf_routes`.
 
 ## Slices
 

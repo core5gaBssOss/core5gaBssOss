@@ -40,6 +40,7 @@ add_library(sbi_core STATIC
     src/nf_service.cpp
     src/alternatives.cpp
     src/indirect.cpp
+    src/roaming.cpp
 )
 
 target_include_directories(sbi_core PUBLIC

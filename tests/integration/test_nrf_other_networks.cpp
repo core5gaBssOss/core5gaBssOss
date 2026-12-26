@@ -1,4 +1,5 @@
-// ADR-0915: N27, the NRFs of two networks, 001/01 and 001/02. Real: two NRFs and two SEPPs, so that
+// ADR-0915: N27, the NRFs of two networks, 001/01 and 001/02, and N31 (ADR-0916), their NSSFs.
+// Real: two NRFs and two SEPPs (and two NSSFs), so that
 // every request between the networks goes over N32. The test is the AMF of network 01 and registers
 // a UDM in network 02.
 
@@ -123,7 +124,9 @@ protected:
                                         {"mnc", "01"},
                                         {"n32_api_root", "https://127.0.0.1:7821"},
                                         {"initiate", false}}});
-        sepp02["local_nf_routes"] = {{"nrf.5gc.mnc002.mcc001.3gppnetwork.org:7777", kNrf02}};
+        sepp02["local_nf_routes"] = {
+            {"nrf.5gc.mnc002.mcc001.3gppnetwork.org:7777", kNrf02},
+            {"nssf.5gc.mnc002.mcc001.3gppnetwork.org:7801", "https://127.0.0.1:7901"}};
         sepp01_.emplace(start(SEPP_PATH, "SEPP_CONFIG_FILE", "sepp01", sepp01));
         sepp02_.emplace(start(SEPP_PATH, "SEPP_CONFIG_FILE", "sepp02", sepp02));
 
@@ -318,6 +321,100 @@ TEST_F(NrfOtherNetworks, AnotherNetworkCannotChangeOrListTheNfsNorPoseAsAThird) 
     EXPECT_EQ(posing.status, 403);
     EXPECT_EQ(json::parse(posing.body).value("cause", ""), "ORIGINATING_NETWORK_ID_MISMATCH")
         << posing.body;
+}
+
+// TS 23.502 4.3.2.2.3.3, option 1.
+TEST_F(NrfOtherNetworks, TheVisitedNssfGetsTheSliceOfAHomeRoutedSessionFromTheHomeNssf) {
+    const auto config = [](const char* own,
+                           const char* other,
+                           int port,
+                           const std::string& nrf,
+                           int sepp_port,
+                           const char* cert) {
+        auto out = read("nssf.json");
+        out["port"] = port;
+        out["metrics_bind_address"] = "127.0.0.1:" + std::to_string(port + 2000);
+        out["nrf_base_url"] = nrf;
+        out["home_plmns"] = json::array({plmn(own)});
+        out["sepp_base_url"] = "https://127.0.0.1:" + std::to_string(sepp_port);
+        out["sepp_certificate_names"] = json::array({cert});
+        const auto name = ".5gc.mnc0" + std::string(other) + ".mcc001.3gppnetwork.org";
+        out["partner_networks"] = json::array(
+            {{{"plmn", plmn(other)}, {"nssf_api_root", "https://nssf" + name + ":7801"}}});
+        out["inter_plmn_nrf_api_root"] =
+            "https://nrf.5gc.mnc0" + std::string(own) + ".mcc001.3gppnetwork.org:7777";
+        return out;
+    };
+    auto home = config("02", "01", 7901, kNrf02, 7822, "sepp-b");
+    home["network_slices"] = json::array({{{"sNssai", {{"sst", 7}}}, {"nsi_id", "home-7"}}});
+    auto visited = config("01", "02", 7801, kNrf01, 7820, "sepp");
+    visited["network_slices"] = json::array({{{"sNssai", {{"sst", 1}}}, {"nsi_id", "visited-1"}}});
+    const auto home_nssf = start(NSSF_PATH, "NSSF_CONFIG_FILE", "nssf02", home);
+    const auto visited_nssf = start(NSSF_PATH, "NSSF_CONFIG_FILE", "nssf01", visited);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7901));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7801));
+    const auto registered = [this](const std::string& nrf) {
+        const auto found = send(
+            "GET", nrf + "/nnrf-disc/v1/nf-instances?target-nf-type=NSSF&requester-nf-type=AMF");
+        return found.status == 200 && !json::parse(found.body).at("nfInstances").empty();
+    };
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return registered(kNrf01) && registered(kNrf02); }, 20s));
+
+    const auto bearer =
+        "Bearer " +
+        json::parse(token({{"targetNfType", "NSSF"}, {"scope", "nnssf-nsselection"}}).body)
+            .at("access_token")
+            .get<std::string>();
+    const auto ask = [&](const json& session,
+                         const std::string& more,
+                         const std::string& base = "https://127.0.0.1:7801",
+                         std::multimap<std::string, std::string> headers = {}) {
+        headers.emplace("authorization", bearer);
+        return send("GET",
+                    base + "/nnssf-nsselection/v2/network-slice-information?nf-type=AMF&nf-id=" +
+                        std::string(kAmf) + "&slice-info-request-for-pdu-session=" +
+                        sbi_core::uri::encode_query_value(session.dump()) + more,
+                    {},
+                    {},
+                    headers);
+    };
+    const auto of = [](const char* mnc) {
+        return "&home-plmn-id=" + sbi_core::uri::encode_query_value(plmn(mnc).dump());
+    };
+    const json roaming{{"sNssai", {{"sst", 1}}},
+                       {"homeSnssai", {{"sst", 7}}},
+                       {"roamingIndication", "HOME_ROUTED_ROAMING"}};
+    http2::ClientResponse answer;
+    nf_test::wait_until_ready([&] { return (answer = ask(roaming, of("02"))).status == 200; }, 10s);
+    ASSERT_EQ(answer.status, 200) << answer.body;
+    EXPECT_EQ(json::parse(answer.body).at("nsiInformation"),
+              (json{{"nrfId", std::string(kNrfOf02) + "/nnrf-disc/v1"}, {"nsiId", "home-7"}}));
+
+    // A session with local breakout uses the visited network's slice.
+    auto local = roaming;
+    local["roamingIndication"] = "LOCAL_BREAKOUT";
+    EXPECT_EQ(json::parse(ask(local, of("02")).body).at("nsiInformation").at("nsiId"), "visited-1");
+
+    // The home network's refusal reaches the AMF.
+    auto unknown = roaming;
+    unknown["homeSnssai"] = {{"sst", 8}};
+    const auto refused = ask(unknown, of("02"));
+    EXPECT_EQ(refused.status, 403);
+    EXPECT_EQ(json::parse(refused.body).at("cause"), "SNSSAI_NOT_SUPPORTED") << refused.body;
+    EXPECT_EQ(ask(roaming, of("03")).status, 403) << "no agreement";
+    auto unmapped = roaming;
+    unmapped.erase("homeSnssai");
+    EXPECT_EQ(ask(unmapped, of("02")).status, 400);
+
+    // Another network asks only for home routed sessions.
+    EXPECT_EQ(
+        ask(local,
+            "",
+            kSepp01,
+            {{"3gpp-Sbi-Target-apiRoot", "https://nssf.5gc.mnc002.mcc001.3gppnetwork.org:7801"}})
+            .status,
+        403);
 }
 
 } // namespace

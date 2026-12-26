@@ -2,6 +2,7 @@
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/roaming.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -27,35 +28,15 @@
 // more (TS 29.510 5.2.1). It sees only what has an inter-PLMN FQDN, and no IP address.
 namespace nrf {
 
-struct OtherNetwork {
-    nlohmann::json plmn_id;
-    std::string nrf_api_root; // its NRF, e.g. https://nrf.5gc.mnc071.mcc999.3gppnetwork.org:7777
-};
-
-struct NetworkSettings {
-    std::vector<nlohmann::json> home_plmns;
-    std::string sepp_base_url; // empty: straight to the other NRF
-    std::vector<std::string> sepp_certificate_names;
-    std::vector<OtherNetwork> partners;
-
-    bool is_home(const nlohmann::json& plmn_id) const;
-    const OtherNetwork* partner(const nlohmann::json& plmn_id) const;
-};
-
-// Throws std::invalid_argument for settings that cannot be used.
-NetworkSettings parse_networks(const nlohmann::json& config);
+using OtherNetwork = sbi_core::roaming::Partner;
+using NetworkSettings = sbi_core::roaming::Settings;
 
 // The profile as another network may see it; nullopt: not at all.
 std::optional<nlohmann::json> profile_for_other_network(nlohmann::json profile);
 
-// "123-45" of {"mcc": "123", "mnc": "45"} (TS 29.500 5.2.3.2.15) and back; nullopt: neither a PLMN.
-std::string network_id(const nlohmann::json& plmn_id);
-std::optional<nlohmann::json> plmn_of_network_id(const std::string& header);
-
 class OtherNetworks {
 public:
-    using Send = std::function<tl::expected<sbi_core::http2::ClientResponse, std::string>(
-        const sbi_core::http2::ClientRequest&)>;
+    using Send = sbi_core::roaming::Send;
     using Form = std::map<std::string, std::string>;
 
     struct Local {
@@ -80,14 +61,11 @@ public:
 
     // The network of a subscription's owner, if it is not this one.
     std::optional<nlohmann::json> owner(const nlohmann::json& subscription) const;
-    // To the callback URI of an NF in another network.
-    void through_sepp(sbi_core::http2::ClientRequest& request) const;
 
 private:
     using Request = sbi_core::http2::Request;
     using Response = sbi_core::http2::Response;
 
-    bool from_sepp(const Request& request) const;
     Response from_other_network(const Request& request,
                                 const nlohmann::json& plmn_id,
                                 const std::string& route,

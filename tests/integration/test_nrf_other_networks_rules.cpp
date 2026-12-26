@@ -16,13 +16,13 @@ json plmn(const char* mnc) {
 }
 
 TEST(NrfOtherNetworksRules, ANetworkIdIsReadAsTheSpecificationWritesIt) {
-    EXPECT_EQ(nrf::plmn_of_network_id("999-70"), plmn("70"));
-    EXPECT_EQ(nrf::plmn_of_network_id("999-070"), plmn("070"));
-    EXPECT_EQ(nrf::plmn_of_network_id("999-70; src: SEPP-sepp.example"), plmn("70"));
+    EXPECT_EQ(sbi_core::roaming::plmn_of_network_id("999-70"), plmn("70"));
+    EXPECT_EQ(sbi_core::roaming::plmn_of_network_id("999-070"), plmn("070"));
+    EXPECT_EQ(sbi_core::roaming::plmn_of_network_id("999-70; src: SEPP-sepp.example"), plmn("70"));
     for (const auto* wrong : {"", "99970", "999-7", "999-7a", "9x9-70", "999-70-000007ed9d5"}) {
-        EXPECT_FALSE(nrf::plmn_of_network_id(wrong).has_value()) << wrong;
+        EXPECT_FALSE(sbi_core::roaming::plmn_of_network_id(wrong).has_value()) << wrong;
     }
-    EXPECT_EQ(nrf::network_id(plmn("71")), "999-71");
+    EXPECT_EQ(sbi_core::roaming::network_id(plmn("71")), "999-71");
 }
 
 TEST(NrfOtherNetworksRules, OnlyServicesWithAnInterPlmnNameAreShownWhenTheNfHasNone) {
@@ -58,14 +58,17 @@ TEST(NrfOtherNetworksRules, SettingsThatCannotWorkAreRefused) {
         return json{{"home_plmns", std::move(home)}, {"partner_networks", std::move(partners)}};
     };
     const json good{{"plmn", plmn("71")}, {"nrf_api_root", "https://nrf.example"}};
-    EXPECT_NE(nrf::parse_networks(with(json::array({good}))).partner(plmn("71")), nullptr);
+    EXPECT_NE(sbi_core::roaming::parse_settings(with(json::array({good})), "nrf_api_root")
+                  .partner(plmn("71")),
+              nullptr);
     for (const auto& bad :
          {with(json::array(), json::array()),
           with(json::array({good, good})),
           with(json::array({{{"plmn", plmn("70")}, {"nrf_api_root", "https://nrf.example"}}})),
           with(json::array({{{"plmn", plmn("71")}, {"nrf_api_root", "http://nrf.example"}}})),
           with(json::array({{{"plmn", plmn("7")}, {"nrf_api_root", "https://nrf.example"}}}))}) {
-        EXPECT_THROW(nrf::parse_networks(bad), std::invalid_argument) << bad;
+        EXPECT_THROW(sbi_core::roaming::parse_settings(bad, "nrf_api_root"), std::invalid_argument)
+            << bad;
     }
 }
 

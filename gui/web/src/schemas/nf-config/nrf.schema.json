@@ -54,13 +54,13 @@
           }
         }
       },
-      "x-parsed-by": "nfs/nrf/src/other_networks.cpp"
+      "x-parsed-by": "libs/sbi-core/src/roaming.cpp"
     },
     "sepp_base_url": {
       "type": "string",
       "pattern": "^(https://.+)?$",
       "title": "N27: this network's SEPP, for requests to other networks (empty: straight to the other NRF)",
-      "x-parsed-by": "nfs/nrf/src/other_networks.cpp"
+      "x-parsed-by": "libs/sbi-core/src/roaming.cpp"
     },
     "sepp_certificate_names": {
       "type": "array",
@@ -69,7 +69,7 @@
         "minLength": 1
       },
       "title": "N27: names in the certificate of this network's SEPP. Only its word is taken for the network that a request comes from",
-      "x-parsed-by": "nfs/nrf/src/other_networks.cpp"
+      "x-parsed-by": "libs/sbi-core/src/roaming.cpp"
     },
     "partner_networks": {
       "type": "array",
@@ -107,7 +107,7 @@
           }
         }
       },
-      "x-parsed-by": "nfs/nrf/src/other_networks.cpp"
+      "x-parsed-by": "libs/sbi-core/src/roaming.cpp"
     },
     "redis_url": {
       "type": "string",

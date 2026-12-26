@@ -354,9 +354,9 @@ int main() {
     // N27 (ADR-0915).
     nrf::NetworkSettings networks;
     try {
-        networks = nrf::parse_networks(config);
+        networks = sbi_core::roaming::parse_settings(config, "nrf_api_root");
     } catch (const std::exception& e) {
-        nf_config::fatal(e.what());
+        nf_config::fatal("nrf: " + std::string(e.what()));
     }
     const auto token_response =
         [&issuer](const auto& form, const std::string& scope, const json& more_claims) {
@@ -405,7 +405,7 @@ int main() {
                      });
                  if (!decision.error.empty()) {
                      spdlog::warn("nrf: access token for network {} refused ({}): {}",
-                                  nrf::network_id(plmn_id),
+                                  sbi_core::roaming::network_id(plmn_id),
                                   decision.error,
                                   decision.description);
                      return no_store(sbi_core::http2::Response::json(
@@ -478,9 +478,10 @@ int main() {
         },
         nf_registry.get());
 
-    auto notify = [notify_client, sub_registry, &other_networks](const std::string& nf_instance_id,
-                                                                 const std::optional<json>& before,
-                                                                 const std::optional<json>& after) {
+    auto notify = [notify_client, sub_registry, &other_networks, &networks](
+                      const std::string& nf_instance_id,
+                      const std::optional<json>& before,
+                      const std::optional<json>& after) {
         for (const auto& subscriber : sub_registry->active(std::time(nullptr))) {
             const bool foreign = other_networks.owner(subscriber.data).has_value();
             const auto shown = [&](const std::optional<json>& profile) {
@@ -502,7 +503,7 @@ int main() {
             req.headers.emplace("content-type", "application/json");
             req.body = body->dump();
             if (foreign) {
-                other_networks.through_sepp(req);
+                networks.through_sepp(req);
             }
             auto resp = notify_client->send(req);
             if (!resp.has_value()) {

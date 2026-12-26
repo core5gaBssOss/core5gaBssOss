@@ -771,9 +771,28 @@
    "between": "V-NSSF ↔ H-NSSF",
    "protocol": "Nnssf_NSSelection",
    "spec": "TS 29.531",
-   "state": "not built",
-   "note": "roaming",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the slice of a home routed session, asked at the subscriber’s network over N32",
+   "evidence": [
+    {
+     "in": "nfs/nssf/src/home_nssf.cpp",
+     "pattern": "/nnssf-nsselection/v2/network-slice-information"
+    },
+    {
+     "in": "nfs/nssf/src/main.cpp",
+     "pattern": "inter_plmn_nrf_api_root"
+    }
+   ],
+   "settings": {
+    "nssf": [
+     "home_plmns",
+     "sepp_base_url",
+     "sepp_certificate_names",
+     "partner_networks",
+     "inter_plmn_fqdn",
+     "inter_plmn_nrf_api_root"
+    ]
+   }
   },
   {
    "id": "N32",

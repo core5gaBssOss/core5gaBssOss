@@ -563,3 +563,4 @@ Update 2026-12-26: ADR-0912 (Wi-Fi with the SIM: NSWOF, N60) goes into v0.4.0.
 Update 2026-12-26: ADR-0913 (a phone gets the server near it, N88) goes into v0.4.0.
 Update 2026-12-26: ADR-0914 (one slice limit for several NSACFs and for roamers, N99 and N97) goes into v0.4.0.
 Update 2026-12-26: ADR-0915 (the NRFs of two networks work together, N27) goes into v0.4.0.
+Update 2026-12-26: ADR-0916 (the NSSFs of two networks work together, N31) goes into v0.4.0.

@@ -1,7 +1,6 @@
 #include "other_networks.hpp"
 
 #include "sbi_core/json_body.hpp"
-#include "sbi_core/sbi_headers.hpp"
 #include "sbi_core/uri.hpp"
 
 #include <spdlog/spdlog.h>
@@ -21,40 +20,17 @@ using nlohmann::json;
 using sbi_core::http2::problem_response;
 using sbi_core::http2::Request;
 using sbi_core::http2::Response;
+using sbi_core::roaming::network_id;
+using sbi_core::roaming::plmn_of_network_id;
 
 constexpr const char* kDiscovery = "/nnrf-disc/v1/nf-instances";
 constexpr const char* kToken = "/oauth2/token";
 constexpr const char* kSubscriptions = "/nnrf-nfm/v1/subscriptions";
 constexpr const char* kSubscription = "/nnrf-nfm/v1/subscriptions/{subscriptionID}";
-constexpr const char* kTargetApiRoot = "3gpp-Sbi-Target-apiRoot";
-constexpr std::chrono::milliseconds kTimeout{5000};
 
-std::string lower(std::string text) {
-    std::ranges::transform(
-        text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return text;
-}
-
-std::string header(const Request& request, const std::string& name) {
-    const auto wanted = lower(name);
-    for (const auto& [key, value] : request.headers) {
-        if (lower(key) == wanted) {
-            return value;
-        }
-    }
-    return {};
-}
-
-bool digits(const std::string& text) {
-    return std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
-}
-
-json checked_plmn(const json& plmn_id) {
-    const auto back = plmn_of_network_id(network_id(plmn_id));
-    if (!back.has_value()) {
-        throw std::invalid_argument("nrf: '" + plmn_id.dump() + "' is not a PLMN");
-    }
-    return *back;
+std::string content_type(const Request& request) {
+    const auto it = request.headers.find("content-type");
+    return it == request.headers.end() ? std::string{} : it->second;
 }
 
 template <typename Pairs> std::string encoded(const Pairs& pairs) {
@@ -63,13 +39,6 @@ template <typename Pairs> std::string encoded(const Pairs& pairs) {
         out += (out.empty() ? "" : "&") + name + "=" + sbi_core::uri::encode_query_value(value);
     }
     return out;
-}
-
-// The scheme, host and port of a URI, and the rest.
-std::pair<std::string, std::string> split(const std::string& uri) {
-    const auto host = uri.find("://");
-    const auto path = uri.find('/', host == std::string::npos ? 0 : host + 3);
-    return {uri.substr(0, path), path == std::string::npos ? "" : uri.substr(path)};
 }
 
 Response refused(const std::string& detail) {
@@ -113,62 +82,6 @@ void without_addresses(json& service) {
 }
 
 } // namespace
-
-std::string network_id(const json& plmn_id) {
-    return plmn_id.is_object()
-               ? plmn_id.value("mcc", std::string{}) + "-" + plmn_id.value("mnc", std::string{})
-               : std::string{};
-}
-
-std::optional<json> plmn_of_network_id(const std::string& header) {
-    const auto text = header.substr(0, header.find_first_of("; "));
-    // An SNPN has a third part, the NID: no partner here is one.
-    if ((text.size() != 6 && text.size() != 7) || text[3] != '-' || !digits(text.substr(0, 3)) ||
-        !digits(text.substr(4))) {
-        return std::nullopt;
-    }
-    return std::make_optional<json>({{"mcc", text.substr(0, 3)}, {"mnc", text.substr(4)}});
-}
-
-bool NetworkSettings::is_home(const json& plmn_id) const {
-    return std::ranges::any_of(
-        home_plmns, [&](const json& own) { return network_id(own) == network_id(plmn_id); });
-}
-
-const OtherNetwork* NetworkSettings::partner(const json& plmn_id) const {
-    const auto found = std::ranges::find_if(partners, [&](const OtherNetwork& one) {
-        return network_id(one.plmn_id) == network_id(plmn_id);
-    });
-    return found == partners.end() ? nullptr : &*found;
-}
-
-NetworkSettings parse_networks(const json& config) {
-    NetworkSettings out;
-    for (const auto& plmn : config.at("home_plmns")) {
-        out.home_plmns.push_back(checked_plmn(plmn));
-    }
-    if (out.home_plmns.empty()) {
-        throw std::invalid_argument("nrf: home_plmns is empty");
-    }
-    out.sepp_base_url = config.value("sepp_base_url", std::string{});
-    for (const auto& name : config.value("sepp_certificate_names", json::array({"sepp"}))) {
-        out.sepp_certificate_names.push_back(lower(name.get<std::string>()));
-    }
-    for (const auto& one : config.value("partner_networks", json::array())) {
-        OtherNetwork network{.plmn_id = checked_plmn(one.at("plmn")),
-                             .nrf_api_root = one.at("nrf_api_root").get<std::string>()};
-        if (out.is_home(network.plmn_id) || out.partner(network.plmn_id) != nullptr) {
-            throw std::invalid_argument("nrf: partner_networks has " + network_id(network.plmn_id) +
-                                        " twice, or it is a home network");
-        }
-        if (!network.nrf_api_root.starts_with("https://")) {
-            throw std::invalid_argument("nrf: the nrf_api_root of " + network_id(network.plmn_id) +
-                                        " is no https URI");
-        }
-        out.partners.push_back(std::move(network));
-    }
-    return out;
-}
 
 std::optional<json> profile_for_other_network(json profile) {
     const bool reachable = profile.contains("interPlmnFqdn");
@@ -218,19 +131,10 @@ OtherNetworks::OtherNetworks(NetworkSettings settings,
     : settings_(std::move(settings)), instance_id_(std::move(instance_id)), send_(std::move(send)),
       local_(std::move(local)) {}
 
-bool OtherNetworks::from_sepp(const Request& request) const {
-    const auto known = [this](const std::string& name) {
-        return std::ranges::find(settings_.sepp_certificate_names, lower(name)) !=
-               settings_.sepp_certificate_names.end();
-    };
-    return known(request.peer_cert_cn) || std::ranges::any_of(request.peer_cert_dns_names, known);
-}
-
 Response OtherNetworks::handle(const Request& request,
                                const std::string& route,
                                const sbi_core::http2::Handler& handler) {
-    if (const auto from = header(request, sbi_core::headers::kOriginatingNetworkId);
-        !from.empty() && from_sepp(request)) {
+    if (const auto from = settings_.sent_by_network(request); !from.empty()) {
         const auto plmn_id = plmn_of_network_id(from);
         if (route == "/bootstrapping") {
             return handler(request);
@@ -272,7 +176,7 @@ Response OtherNetworks::handle(const Request& request,
                                     std::string(kSubscriptions) + "/" +
                                         sbi_core::uri::encode_path_segment(id.substr(dash + 1)),
                                     request.body,
-                                    header(request, "content-type"));
+                                    content_type(request));
             return answer.has_value() ? passed_on(*answer) : answer.error();
         }
     }
@@ -348,18 +252,6 @@ std::optional<json> OtherNetworks::owner(const json& subscription) const {
     return std::nullopt;
 }
 
-void OtherNetworks::through_sepp(sbi_core::http2::ClientRequest& request) const {
-    request.timeout = kTimeout;
-    request.headers.emplace(sbi_core::headers::kOriginatingNetworkId,
-                            network_id(settings_.home_plmns.front()));
-    if (settings_.sepp_base_url.empty()) {
-        return;
-    }
-    const auto [api_root, path] = split(request.url);
-    request.headers.emplace(kTargetApiRoot, api_root);
-    request.url = settings_.sepp_base_url + path;
-}
-
 tl::expected<std::string, Response> OtherNetworks::token_for(const OtherNetwork& network) {
     const auto id = network_id(network.plmn_id);
     const auto now = std::chrono::steady_clock::now();
@@ -372,7 +264,7 @@ tl::expected<std::string, Response> OtherNetworks::token_for(const OtherNetwork&
     }
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
-    req.url = network.nrf_api_root + kToken;
+    req.url = network.api_root + kToken;
     req.headers.emplace("content-type", "application/x-www-form-urlencoded");
     req.body = encoded(Form{{"grant_type", "client_credentials"},
                             {"nfInstanceId", instance_id_},
@@ -381,7 +273,7 @@ tl::expected<std::string, Response> OtherNetworks::token_for(const OtherNetwork&
                             {"scope", "nnrf-disc nnrf-nfm"},
                             {"requesterPlmn", settings_.home_plmns.front().dump()},
                             {"targetPlmn", network.plmn_id.dump()}});
-    through_sepp(req);
+    settings_.through_sepp(req);
     const auto answer = send_(req);
     const auto body = answer.has_value() ? json::parse(answer->body, nullptr, false) : json();
     if (!answer.has_value() || answer->status != 200 || !body.is_object() ||
@@ -415,13 +307,13 @@ OtherNetworks::ask(const OtherNetwork& network,
         }
         sbi_core::http2::ClientRequest req;
         req.method = method;
-        req.url = network.nrf_api_root + path;
+        req.url = network.api_root + path;
         req.headers.emplace("authorization", "Bearer " + *token);
         if (!body.empty()) {
             req.headers.emplace("content-type", type);
             req.body = body;
         }
-        through_sepp(req);
+        settings_.through_sepp(req);
         auto answer = send_(req);
         if (!answer.has_value()) {
             spdlog::warn("nrf: the NRF of network {} gives no answer: {}", id, answer.error());
@@ -531,10 +423,10 @@ Response OtherNetworks::get_token(const Request& request, const Form& form) {
     passed["requesterPlmn"] = settings_.home_plmns.front().dump();
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
-    req.url = network->nrf_api_root + kToken;
+    req.url = network->api_root + kToken;
     req.headers.emplace("content-type", "application/x-www-form-urlencoded");
     req.body = encoded(passed);
-    through_sepp(req);
+    settings_.through_sepp(req);
     const auto answer = send_(req);
     if (!answer.has_value()) {
         return problem_response(504,

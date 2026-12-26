@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 66 |
+| ✅ Both sides built | 67 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 18 |
+| 🕒 Already in Pipeline | 17 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -43,7 +43,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N28 | PCF ↔ CHF | Nchf_SpendingLimitControl | TS 29.594 | ✅ Both sides built | the status follows the subscriber's spending (ADR-0833) |  |
 | N29 | NEF ↔ SMF | Nsmf_EventExposure / NIDD | TS 29.508 / 29.542 | ✅ Both sides built | an AF asks the NEF for the PDU session status of a UE; the UDM asks the SMFs, and they report to the NEF; NIDD: the SMF's side only | 8 (the remaining reference points) |
 | N30 | NEF ↔ PCF | Npcf_PolicyAuthorization | TS 29.514 | ✅ Both sides built |  |  |
-| N31 | V-NSSF ↔ H-NSSF | Nnssf_NSSelection | TS 29.531 | 🕒 Already in Pipeline | roaming | 8 (the remaining reference points) |
+| N31 | V-NSSF ↔ H-NSSF | Nnssf_NSSelection | TS 29.531 | ✅ Both sides built | the slice of a home routed session, asked at the subscriber’s network over N32 |  |
 | N32 | SEPP ↔ SEPP | N32-c / N32-f · TLS or PRINS | TS 29.573 / 33.501 | ✅ Both sides built | TLS and PRINS; no roaming intermediaries |  |
 | N33 | AF ↔ NEF | Nnef · exposure APIs | TS 29.522 | ✅ Both sides built | the AF is outside the core; not every TS 29.522 API is built |  |
 | N34 | NSSF ↔ NWDAF | Nnwdaf_AnalyticsInfo | TS 29.520 | ✅ Both sides built | the NSSF asks for the load of its slices and avoids a full one at a registration when slice_load is on | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-66 of the 66 built points are ready.
+67 of the 67 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -131,6 +131,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N28 | CHF: `policy_counters`; PCF: `chf_base_url`, `policy_counter_actions` | ✅ Ready |  |
 | N29 | UDM: `smf_base_urls`; SMF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N30 | NEF: `pcf_base_url`, `bsf_base_url`; PCF: `media_component_policies`, `traffic_influence_policies` | ✅ Ready |  |
+| N31 | NSSF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks`, `inter_plmn_fqdn`, `inter_plmn_nrf_api_root` | ✅ Ready |  |
 | N32 | SEPP: `n32_port`, `peers`, `trust_anchors`, `security_capabilities`, `protection_policy`, `allowed_purposes`, `handshake_retry_seconds` | ✅ Ready |  |
 | N33 | NEF: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds`, `uss_base_urls` | ✅ Ready |  |
 | N34 | NSSF: `slice_load`; NWDAF: `port`, `advertised_ipv4` | ✅ Ready |  |
