@@ -117,6 +117,7 @@
 #include "TS29518_Namf_MBSCommunication.hpp"
 #include "TS29518_Namf_MT.hpp"
 #include "TS29526_Nnssaaf_NSSAA.hpp"
+#include "TS29673_Nucmf_UERCM.hpp"
 #include "event_exposure.hpp"
 #include "li_poi.hpp"
 #include "nas_alg_provider/loader.hpp"
@@ -148,6 +149,7 @@ using nlohmann::json;
 constexpr const char* kNfType = "AMF";
 // ADR-0907: the callbacks of the NSSAAF.
 constexpr const char* kSliceReauthPath = "/namf-callback/v1/slice-reauthentication";
+constexpr const char* kRadioCapabilityIdsPath = "/namf-callback/v1/radio-capability-ids";
 constexpr const char* kSliceRevocationPath = "/namf-callback/v1/slice-revocation";
 constexpr const char* kApiRoot = "/namf-comm/v1";
 // TS29518_Namf_Location.yaml / TS29518_Namf_EventExposure.yaml own real api roots (ADR-0199) --
@@ -468,6 +470,27 @@ int main() {
             nf_config::require<std::string>(config, "nssaaf_base_url", "AMF_NSSAAF_BASE_URL"),
             nrf_base,
             amf_instance_id,
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/amf/cert.pem",
+                .key_path = CERTS_DIR "/amf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
+    }
+
+    // ADR-0909: TS 23.501 5.4.4.1a, N55.
+    const auto radio_capability_ids =
+        amf::parse_radio_capability_ids(config.value("radio_capability_ids", json::object()));
+    if (!radio_capability_ids.has_value()) {
+        spdlog::critical("amf: radio_capability_ids: {}", radio_capability_ids.error());
+        return 1;
+    }
+    if (radio_capability_ids->enabled) {
+        peers.radio_capabilities = std::make_shared<amf::RadioCapabilities>(
+            *radio_capability_ids,
+            nf_config::require<std::string>(config, "ucmf_base_url", "AMF_UCMF_BASE_URL"),
+            nrf_base,
+            amf_instance_id,
+            peers.self_base + kRadioCapabilityIdsPath,
             sbi_core::http2::TlsConfig{
                 .cert_path = CERTS_DIR "/amf/cert.pem",
                 .key_path = CERTS_DIR "/amf/key.pem",
@@ -1201,6 +1224,26 @@ int main() {
                        : err;
         },
         sbi_core::http2::RouteAuth::None);
+    // ADR-0909, TS 29.673 5.2.2.6; the callback is this AMF's own, so there is no token.
+    server.add_route(
+        "POST",
+        kRadioCapabilityIdsPath,
+        [ucmf = peers.radio_capabilities](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            if (!parse_json_body<sbi_gen::UcmfNotification>(req, err).has_value()) {
+                return err;
+            }
+            if (ucmf == nullptr || !ucmf->notified(json::parse(req.body))) {
+                return problem_response(404,
+                                        "Not Found",
+                                        "this AMF has no subscription at an UCMF",
+                                        "SUBSCRIPTION_NOT_FOUND");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
     server.add_route(
         "POST",
         kSliceRevocationPath,
@@ -1458,8 +1501,13 @@ int main() {
                     case amf::paging::PagingStore::Start::Started:
                         break;
                 }
+                const auto ue = ue_contexts.get(ue_context_id);
+                const auto for_paging =
+                    ue.has_value() && ue->contains("radio")
+                        ? amf::radio_from_json(ue->at("radio")).capability.for_paging
+                        : std::vector<std::uint8_t>{};
                 const auto paging_pdu =
-                    amf::paging::encode_paging(target->s_tmsi, {*target->last_tai});
+                    amf::paging::encode_paging(target->s_tmsi, {*target->last_tai}, for_paging);
                 if (paging_pdu.empty() || gnb_associations.send_to_all(paging_pdu) == 0) {
                     paging_store.take(ue_context_id);
                     return problem_response(504,

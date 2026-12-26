@@ -126,7 +126,7 @@ add_executable(integration_tests
     test_amf_pdu_session_resource_release.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_release.cpp
     test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
-    test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp
+    test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp
     test_ngap_codec_presence.cpp
     test_nsacf_slice_admission.cpp
     test_tps_spike_protection.cpp
@@ -236,7 +236,7 @@ set_source_files_properties(test_smf_handover.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
-set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp PROPERTIES
+set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
@@ -259,9 +259,10 @@ target_include_directories(integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf
                                                     ${CMAKE_SOURCE_DIR}/nfs/udr/src
                                                     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src)
 target_link_libraries(integration_tests PRIVATE non3gpp_gateway libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core imsgwf_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core nf_config GTest::gtest GTest::gtest_main)
-add_dependencies(integration_tests nssaaf nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp udsf)
+add_dependencies(integration_tests ucmf nssaaf nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp udsf)
 target_compile_definitions(integration_tests PRIVATE
     NSSAAF_PATH="$<TARGET_FILE:nssaaf>"
+    UCMF_PATH="$<TARGET_FILE:ucmf>"
     NRF_PATH="$<TARGET_FILE:nrf>"
     AMF_PATH="$<TARGET_FILE:amf>"
     SMF_PATH="$<TARGET_FILE:smf>"

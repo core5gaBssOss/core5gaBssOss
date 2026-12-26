@@ -57,6 +57,11 @@ struct RegistrationRequestInfo {
     // supported" -- false when the IE is absent (§5.5.1.2.4 treats absent as not requested).
     bool sms_requested = false;
     bool slice_authentication = false; // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
+    bool racs = false;                 // ADR-0909: 5GMM capability, "RACS"
+    // ADR-0909: 5GS update type, "UE radio capability update needed", and the UE Radio Capability
+    // ID (9.11.3.68) as digits; empty without a usable one.
+    bool radio_update_needed = false;
+    std::string radio_capability_id;
 };
 
 // Returns std::nullopt (the caller logs why) if the NAS-PDU isn't a plain, unprotected
@@ -108,6 +113,11 @@ struct GutiRegistrationRequestInfo {
     std::optional<Nssai> requested_nssai; // TS 24.501 9.11.3.37, IEI 0x2F
     bool sms_requested = false;           // ADR-0890: 5GS update type (9.11.3.9A), IEI 0x53
     bool slice_authentication = false;    // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
+    bool racs = false;                    // ADR-0909: 5GMM capability, "RACS"
+    // ADR-0909: 5GS update type, "UE radio capability update needed", and the UE Radio Capability
+    // ID (9.11.3.68) as digits; empty without a usable one.
+    bool radio_update_needed = false;
+    std::string radio_capability_id;
     bool nas_message_container_present = false;
 };
 
@@ -148,6 +158,10 @@ struct RegistrationAcceptExtras {
     // ADR-0907: slices that wait for their own authentication, and those that failed it.
     Nssai pending_nssai;
     Nssai not_authorized_nssai;
+    // ADR-0909: UE Radio Capability ID (0x67) for the UE to keep, or that it shall delete those of
+    // this network (0xE-).
+    std::string radio_capability_id;
+    bool delete_radio_capability_ids = false;
 };
 
 // ngksi: 0-6, a fresh key set identifier this AMF is allocating for this authentication run (no
@@ -247,6 +261,11 @@ struct SecurityModeCompleteOutcome {
     // sent none, or one that is no IMEISV.
     std::optional<std::string> pei;
     bool slice_authentication = false; // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
+    bool racs = false;                 // ADR-0909: 5GMM capability, "RACS"
+    // ADR-0909: 5GS update type, "UE radio capability update needed", and the UE Radio Capability
+    // ID (9.11.3.68) as digits; empty without a usable one.
+    bool radio_update_needed = false;
+    std::string radio_capability_id;
 };
 
 // Verifies MAC (128-NIA2) and deciphers (128-NEA2) a NAS-PDU carried in UplinkNASTransport,
@@ -612,6 +631,8 @@ std::vector<std::uint8_t> slice_authentication_message(bool result,
 std::vector<std::uint8_t> configuration_update_command(const Nssai& allowed,
                                                        const Nssai& not_authorized,
                                                        const Nssai& not_available);
+// The same with a UE Radio Capability ID (ADR-0909).
+std::vector<std::uint8_t> configuration_update_command(const std::string& radio_capability_id);
 
 // NETWORK SLICE-SPECIFIC AUTHENTICATION COMPLETE (8.2.32) or CONFIGURATION UPDATE COMPLETE
 // (8.2.20). nullopt: another message.

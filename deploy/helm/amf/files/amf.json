@@ -31,6 +31,13 @@
     "timeout_ms": 20000,
     "retry_seconds": 60
   },
+  "ucmf_base_url": "https://ucmf:7835",
+  "radio_capability_ids": {
+    "enabled": false,
+    "id_to_gnb": false,
+    "timeout_ms": 2000,
+    "max_cached": 10000
+  },
   "eir_base_url": "https://eir:7792",
   "equipment_check": {
     "enabled": false,

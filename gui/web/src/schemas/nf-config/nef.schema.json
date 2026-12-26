@@ -96,6 +96,12 @@
       "title": "NSACF that reports how full a slice is (N82); empty: not offered",
       "x-parsed-by": "nfs/nef/src/main.cpp"
     },
+    "ucmf_base_url": {
+      "type": "string",
+      "pattern": "^(https?://.+)?$",
+      "title": "UCMF that takes the radio capabilities a phone's maker gives (N56); empty: not offered",
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
     "af_services": {
       "type": "object",
       "title": "Slice behind each AF service identifier, for AFs that are not told the slice",

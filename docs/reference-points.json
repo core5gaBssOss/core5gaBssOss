@@ -1202,27 +1202,78 @@
    "between": "AMF ↔ UCMF",
    "protocol": "Nucmf_UERCM",
    "spec": "TS 29.673",
-   "state": "not built",
-   "note": "no UCMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the UCMF gives a phone's radio capabilities a short ID (RACS); the AMF gives it to the phone, and gets the capabilities back for it",
+   "evidence": [
+    {
+     "in": "nfs/ucmf/src/main.cpp",
+     "pattern": "/nucmf-uecm/v1/dic-entries"
+    },
+    {
+     "in": "nfs/amf/src/radio_capability.cpp",
+     "pattern": "/nucmf-uecm/v1/dic-entries"
+    }
+   ],
+   "settings": {
+    "amf": [
+     "ucmf_base_url",
+     "radio_capability_ids"
+    ],
+    "ucmf": [
+     "version_id",
+     "both_formats_required",
+     "manufacturer_operation_tacs",
+     "max_entries",
+     "max_subscriptions",
+     "subscription_max_lifetime_seconds"
+    ]
+   }
   },
   {
    "id": "N56",
    "between": "NEF ↔ UCMF",
    "protocol": "Nucmf_Provisioning",
    "spec": "TS 29.675",
-   "state": "not built",
-   "note": "no UCMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the NEF passes on the radio capabilities that a phone's maker gives for its own IDs",
+   "evidence": [
+    {
+     "in": "nfs/ucmf/src/main.cpp",
+     "pattern": "/nucmf-provisioning/v1/provisionings"
+    },
+    {
+     "in": "nfs/nef/src/racs.cpp",
+     "pattern": "/nucmf-provisioning/v1/provisionings"
+    }
+   ],
+   "settings": {
+    "nef": [
+     "ucmf_base_url"
+    ],
+    "ucmf": [
+     "max_entries"
+    ]
+   }
   },
   {
    "id": "N57",
    "between": "AF ↔ UCMF",
    "protocol": "Nucmf_Provisioning",
    "spec": "TS 29.675",
-   "state": "not built",
-   "note": "no UCMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "a phone's maker gives its radio capabilities to the UCMF itself; the AF is outside the core",
+   "evidence": [
+    {
+     "in": "nfs/ucmf/src/main.cpp",
+     "pattern": "/nucmf-provisioning/v1/provisionings"
+    }
+   ],
+   "settings": {
+    "ucmf": [
+     "self_base_url",
+     "max_entries"
+    ]
+   }
   },
   {
    "id": "N58",

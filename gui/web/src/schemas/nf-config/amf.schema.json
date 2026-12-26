@@ -196,6 +196,40 @@
       },
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "ucmf_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "UCMF that gives out the IDs of radio capabilities (N55)",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "radio_capability_ids": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Short IDs in place of the radio capabilities of phones (RACS, N55)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Use IDs; the phone is then asked for its IMEI too"
+        },
+        "id_to_gnb": {
+          "type": "boolean",
+          "title": "Radio nodes get the ID in place of the capabilities; all of them must support it"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Wait for the UCMF (ms)",
+          "maximum": 60000
+        },
+        "max_cached": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "IDs kept in this AMF"
+        }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "eir_base_url": {
       "type": "string",
       "x-env-override": "AMF_EIR_BASE_URL",
@@ -576,6 +610,7 @@
     "sbi_bind_address",
     "smf_base_url",
     "smsf_base_url",
+    "ucmf_base_url",
     "udm_base_url"
   ],
   "x-config-file": "config/amf.json",

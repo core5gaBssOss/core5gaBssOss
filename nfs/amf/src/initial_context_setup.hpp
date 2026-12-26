@@ -17,7 +17,7 @@
 // Disclosed scope:
 // - no PDU Session Resource Setup List, so no UE Aggregate Maximum Bit Rate either (9.2.2.1:
 //   "C-ifPDUsessionResourceSetup"); PDU sessions keep using PDU Session Resource Setup (8.2.1);
-// - only the mandatory IEs plus the NAS-PDU: no Mobility Restriction List, UE Radio Capability,
+// - only the mandatory IEs plus the NAS-PDU: no Mobility Restriction List,
 //   Index to RFSP, Masked IMEISV, Trace Activation or the other optional IEs;
 // - one Allowed NSSAI entry (this AMF's single S-NSSAI).
 namespace amf::ngap {
@@ -64,6 +64,10 @@ struct InitialContextSetupInput {
         std::vector<std::uint8_t> setup_request_transfer;
     };
     std::vector<PduSession> pdu_sessions;
+    // ADR-0909: UE Radio Capability (9.3.1.74, id 117) and UE Radio Capability ID (9.3.1.142,
+    // id 264); left out when empty.
+    std::vector<std::uint8_t> radio_capability;
+    std::vector<std::uint8_t> radio_capability_id;
 };
 
 // Aligned-PER bytes of the whole NGAP-PDU, or empty on an encoding failure.

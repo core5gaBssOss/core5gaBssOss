@@ -5,8 +5,11 @@
 #include <cstring>
 
 #include "aka_crypto/nas_security.hpp"
+#include "tbcd_core/radio_capability_id.hpp"
 
 namespace amf::nas {
+
+namespace radio_id = tbcd_core::radio_capability_id;
 
 std::uint32_t estimate_uplink_count(std::uint32_t next_expected, std::uint8_t received_sqn) {
     const std::uint32_t estimate = (next_expected & ~std::uint32_t{0xff}) | received_sqn;
@@ -254,6 +257,9 @@ struct RegistrationRequestOptionalIes {
     std::optional<std::vector<std::uint8_t>> nas_message_container; // IEI 0x71, value part
     std::optional<Nssai> requested_nssai;                           // IEI 0x2F
     bool slice_authentication = false;                              // IEI 0x10, 9.11.3.1
+    bool racs = false;                                              // the same
+    bool radio_update_needed = false;                               // IEI 0x53, octet 3 bit 2
+    std::string radio_capability_id;                                // IEI 0x67, 9.11.3.68
 };
 
 // NSSAI (9.11.3.37): S-NSSAIs coded as in 9.11.2.8 from its length octet on. The length says what
@@ -331,6 +337,13 @@ void push_rejected_nssai(std::vector<std::uint8_t>& out,
     out[length_at] = static_cast<std::uint8_t>(out.size() - length_at - 1);
 }
 
+void push_radio_capability_id(std::vector<std::uint8_t>& out, const std::string& digits) {
+    if (!digits.empty()) {
+        const auto ie = radio_id::element(digits);
+        out.insert(out.end(), ie.begin(), ie.end());
+    }
+}
+
 RegistrationRequestOptionalIes
 walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::size_t scan) {
     constexpr std::uint8_t kIei5gsUpdateType = 0x53;
@@ -371,6 +384,7 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
             out.ue_security_capability.assign(value, value + len);
         } else if (iei == kIei5gsUpdateType && len >= 1) {
             out.sms_requested = (value[0] & 0x01) != 0;
+            out.radio_update_needed = (value[0] & 0x02) != 0;
         } else if ((iei == kIeiUplinkDataStatus || iei == kIeiPduSessionStatus) && len >= 2) {
             // PSI(0)-PSI(7) in octet 3, PSI(8)-PSI(15) in octet 4 (9.11.3.57, 9.11.3.44).
             const auto bitmap =
@@ -383,6 +397,9 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
             out.requested_nssai = parse_nssai(value, len);
         } else if (iei == kIei5gmmCapability && len >= 2) {
             out.slice_authentication = (value[1] & 0x40) != 0; // octet 4 bit 7, NSSAA
+            out.racs = (value[1] & 0x80) != 0;                 // octet 4 bit 8, RACS
+        } else if (iei == radio_id::kIei) {
+            out.radio_capability_id = radio_id::unpack({value, value + len}).value_or("");
         }
         scan += header + len;
     }
@@ -398,6 +415,9 @@ static void add_optional_ies(RegistrationRequestInfo& info,
     info.ue_security_capability = std::move(ies.ue_security_capability);
     info.sms_requested = ies.sms_requested;
     info.slice_authentication = ies.slice_authentication;
+    info.racs = ies.racs;
+    info.radio_update_needed = ies.radio_update_needed;
+    info.radio_capability_id = ies.radio_capability_id;
 }
 
 // ADR-0908: the SUCI NAI of TS 23.003 V19.8.0 28.7.3 with the null scheme,
@@ -631,6 +651,9 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
     out.requested_nssai = std::move(ies.requested_nssai);
     out.sms_requested = ies.sms_requested;
     out.slice_authentication = ies.slice_authentication;
+    out.racs = ies.racs;
+    out.radio_update_needed = ies.radio_update_needed;
+    out.radio_capability_id = ies.radio_capability_id;
     return out;
 }
 
@@ -893,6 +916,9 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
                 out.requested_nssai = ies.requested_nssai;
                 out.sms_requested = ies.sms_requested;
                 out.slice_authentication = ies.slice_authentication;
+                out.racs = ies.racs;
+                out.radio_update_needed = ies.radio_update_needed;
+                out.radio_capability_id = ies.radio_capability_id;
             }
         }
         if (plain_inner[off] == 0x77 /* IMEISV */) {
@@ -996,6 +1022,10 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
         push_psi_bitmap(kIeiPduSessionReactivationResult, *extras.pdu_session_reactivation_result);
     }
     push_nssai(inner, 0x39, extras.pending_nssai);
+    push_radio_capability_id(inner, extras.radio_capability_id);
+    if (extras.delete_radio_capability_ids) {
+        inner.push_back(0xE1); // 9.11.3.69, "Network-assigned UE radio capability IDs deletion ..."
+    }
 
     return encode_secured_downlink(knas_int,
                                    knas_enc,
@@ -1643,6 +1673,12 @@ std::vector<std::uint8_t> configuration_update_command(const Nssai& allowed,
                                   kAcknowledgementRequested};
     push_nssai(out, 0x15, allowed);
     push_rejected_nssai(out, 0x11, not_available, not_authorized);
+    return out;
+}
+
+std::vector<std::uint8_t> configuration_update_command(const std::string& radio_capability_id) {
+    auto out = configuration_update_command(Nssai{}, Nssai{}, Nssai{});
+    push_radio_capability_id(out, radio_capability_id);
     return out;
 }
 

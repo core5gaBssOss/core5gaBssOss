@@ -420,12 +420,20 @@ services:
         ipv4_address: 172.30.0.69
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
+  ucmf:
+    environment:
+      UCMF_CONFIG_FILE: /build/deploy/docker/lab/config/ucmf.json
+    networks:
+      lab:
+        ipv4_address: 172.30.0.70
+    volumes:
+    - ./lab/config:/build/deploy/docker/lab/config:ro
   udm:
     environment:
       UDM_CONFIG_FILE: /build/deploy/docker/lab/config/udm.json
     networks:
       lab:
-        ipv4_address: 172.30.0.70
+        ipv4_address: 172.30.0.71
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   udr:
@@ -433,7 +441,7 @@ services:
       UDR_CONFIG_FILE: /build/deploy/docker/lab/config/udr.json
     networks:
       lab:
-        ipv4_address: 172.30.0.71
+        ipv4_address: 172.30.0.72
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   udsf:
@@ -441,7 +449,7 @@ services:
       UDSF_CONFIG_FILE: /build/deploy/docker/lab/config/udsf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.72
+        ipv4_address: 172.30.0.73
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   upf:
@@ -449,38 +457,38 @@ services:
       UPF_CONFIG_FILE: /build/deploy/docker/lab/config/upf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.73
+        ipv4_address: 172.30.0.74
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   valkey:
     networks:
       lab:
-        ipv4_address: 172.30.0.74
+        ipv4_address: 172.30.0.75
   valkey-cluster-1:
     networks:
       lab:
-        ipv4_address: 172.30.0.75
+        ipv4_address: 172.30.0.76
   valkey-cluster-2:
     networks:
       lab:
-        ipv4_address: 172.30.0.76
+        ipv4_address: 172.30.0.77
   valkey-cluster-3:
     networks:
       lab:
-        ipv4_address: 172.30.0.77
+        ipv4_address: 172.30.0.78
   valkey-cluster-4:
     networks:
       lab:
-        ipv4_address: 172.30.0.78
+        ipv4_address: 172.30.0.79
   valkey-cluster-5:
     networks:
       lab:
-        ipv4_address: 172.30.0.79
+        ipv4_address: 172.30.0.80
   valkey-cluster-6:
     networks:
       lab:
-        ipv4_address: 172.30.0.80
+        ipv4_address: 172.30.0.81
   valkey-cluster-init:
     networks:
       lab:
-        ipv4_address: 172.30.0.81
+        ipv4_address: 172.30.0.82

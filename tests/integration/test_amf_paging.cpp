@@ -9,6 +9,7 @@
 #include <Paging.h>
 #include <TAI.h>
 #include <UEPagingIdentity.h>
+#include <UERadioCapabilityForPaging.h>
 #include <UserLocationInformation.h>
 #include <UserLocationInformationNR.h>
 #include <array>
@@ -102,6 +103,29 @@ TEST(AmfPaging, LowValuesSurviveTheBitStringAlignment) {
     const auto decoded = amf::paging::decode_paging(amf::paging::encode_paging(ue, {kTai}));
     ASSERT_TRUE(decoded.has_value());
     EXPECT_EQ(decoded->ue, ue);
+}
+
+// ADR-0909: PagingIEs id-UERadioCapabilityForPaging 118, as the gNB has sent it.
+TEST(AmfPaging, TheRadioCapabilityForPagingGoesWithIt) {
+    UERadioCapabilityForPaging_t capability{};
+    capability.uERadioCapabilityForPagingOfNR = static_cast<UERadioCapabilityForPagingOfNR_t*>(
+        std::calloc(1, sizeof(UERadioCapabilityForPagingOfNR_t)));
+    const std::uint8_t nr[] = {1, 2, 3};
+    set_octets(*capability.uERadioCapabilityForPagingOfNR, nr, sizeof(nr));
+    const auto encoded = ngap::encode_value(&asn_DEF_UERadioCapabilityForPaging, &capability);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UERadioCapabilityForPaging, &capability);
+
+    auto* pdu = ngap::decode_pdu(amf::paging::encode_paging(FiveGSTmsi{1, 1, 1}, {kTai}, encoded));
+    ASSERT_NE(pdu, nullptr);
+    const auto* ie =
+        ngap::find_ie(pdu->choice.initiatingMessage->value.choice.Paging.protocolIEs, 118);
+    ASSERT_NE(ie, nullptr);
+    EXPECT_EQ(std::vector<std::uint8_t>(ie->value.buf, ie->value.buf + ie->value.size), encoded);
+    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+    // One that cannot be read is left out.
+    EXPECT_TRUE(
+        amf::paging::decode_paging(amf::paging::encode_paging(FiveGSTmsi{1, 1, 1}, {kTai}, {0xFF}))
+            .has_value());
 }
 
 TEST(AmfPaging, NoTaiMeansNoPagingMessage) {

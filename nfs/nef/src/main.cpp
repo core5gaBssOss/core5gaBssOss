@@ -177,18 +177,18 @@
 #include "exposure_charging.hpp"
 #include "monitoring_mapping.hpp"
 #include "qos_mapping.hpp"
+#include "racs.hpp"
 // TS29122_AsSessionWithQoS.hpp (ADR-0315) merged into TS26510_CommonData_grp.hpp once TS29565
 // joined the codegen (ADR-0498).
-#include "TS29122_ChargeableParty.hpp"           // ADR-0326
-#include "TS29122_DeviceTriggering.hpp"          // ADR-0324
-#include "TS29122_ECRControl.hpp"                // ADR-0327
-#include "TS29122_GMDviaMBMSbyMB2.hpp"           // ADR-0327
-#include "TS29122_GMDviaMBMSbyxMB.hpp"           // ADR-0327
-#include "TS29122_MonitoringEvent.hpp"           // ADR-0316
-#include "TS29122_NIDD.hpp"                      // ADR-0327
-#include "TS29122_NpConfiguration.hpp"           // ADR-0324
-#include "TS29122_RacsParameterProvisioning.hpp" // ADR-0324
-#include "TS29122_ReportingNetworkStatus.hpp"    // ADR-0324
+#include "TS29122_ChargeableParty.hpp"        // ADR-0326
+#include "TS29122_DeviceTriggering.hpp"       // ADR-0324
+#include "TS29122_ECRControl.hpp"             // ADR-0327
+#include "TS29122_GMDviaMBMSbyMB2.hpp"        // ADR-0327
+#include "TS29122_GMDviaMBMSbyxMB.hpp"        // ADR-0327
+#include "TS29122_MonitoringEvent.hpp"        // ADR-0316
+#include "TS29122_NIDD.hpp"                   // ADR-0327
+#include "TS29122_NpConfiguration.hpp"        // ADR-0324
+#include "TS29122_ReportingNetworkStatus.hpp" // ADR-0324
 #include "TS29256_Nnef_Authentication.hpp"
 #include "TS29522_5GLANParameterProvision.hpp"  // ADR-0323
 #include "TS29522_ACSParameterProvision.hpp"    // ADR-0322
@@ -299,7 +299,6 @@ constexpr const char* kAfGroupPpApiRoot = "/3gpp-grp-pp/v1";
 // through twentieth of the 57.
 constexpr const char* kAfDeviceTriggerApiRoot = "/3gpp-device-triggering/v1";
 constexpr const char* kAfNpConfigApiRoot = "/3gpp-network-parameter-configuration/v1";
-constexpr const char* kAfRacsApiRoot = "/3gpp-racs-pp/v1";
 constexpr const char* kAfNetStatusApiRoot = "/3gpp-net-stat-report/v1";
 constexpr const char* kAfBdtApiRoot = "/3gpp-bdt/v1";
 constexpr const char* kAfAnalyticsApiRoot = "/3gpp-analyticsexposure/v1";
@@ -2371,102 +2370,15 @@ int main() {
             return resp;
         });
 
-    server.add_route("GET",
-                     std::string(kAfRacsApiRoot) + "/{scsAsId}/provisionings",
-                     [&af_racs](const sbi_core::http2::Request& req) {
-                         json out = json::array();
-                         for (const auto& d : af_racs.list(req.path_params.at("scsAsId"))) {
-                             out.push_back(d);
-                         }
-                         return sbi_core::http2::Response::json(200, out.dump());
-                     });
-
-    server.add_route(
-        "POST",
-        std::string(kAfRacsApiRoot) + "/{scsAsId}/provisionings",
-        [&af_racs](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::RacsProvisioningData>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            const auto af_id = req.path_params.at("scsAsId");
-            json j = *body;
-            const auto id_created = af_racs.create(af_id, j, req.token_sub);
-            if (!id_created) {
-                return nef_store_refused(req, id_created.error());
-            }
-            const auto& id = *id_created;
-            sbi_core::http2::Response resp;
-            resp.status = 201;
-            resp.headers.emplace("content-type", "application/json");
-            resp.headers.emplace(
-                "location", std::string(kAfRacsApiRoot) + "/" + af_id + "/provisionings/" + id);
-            resp.body = j.dump();
-            return resp;
-        });
-
-    server.add_route("GET",
-                     std::string(kAfRacsApiRoot) + "/{scsAsId}/provisionings/{provisioningId}",
-                     [&af_racs](const sbi_core::http2::Request& req) {
-                         auto d = af_racs.get(req.path_params.at("scsAsId"),
-                                              req.path_params.at("provisioningId"));
-                         if (!d.has_value()) {
-                             return sbi_core::http2::problem_response(
-                                 404, "Not Found", "No such RACS provisioning", std::nullopt);
-                         }
-                         return sbi_core::http2::Response::json(200, d->dump());
-                     });
-
-    server.add_route(
-        "PUT",
-        std::string(kAfRacsApiRoot) + "/{scsAsId}/provisionings/{provisioningId}",
-        [&af_racs](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::RacsProvisioningData>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            json j = *body;
-            if (!af_racs.put(
-                    req.path_params.at("scsAsId"), req.path_params.at("provisioningId"), j)) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such RACS provisioning", std::nullopt);
-            }
-            return sbi_core::http2::Response::json(200, j.dump());
-        });
-
-    server.add_route(
-        "PATCH",
-        std::string(kAfRacsApiRoot) + "/{scsAsId}/provisionings/{provisioningId}",
-        [&af_racs](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::RacsProvisioningDataPatch>(req, err)
-                     .has_value()) {
-                return err;
-            }
-            auto patched = af_racs.merge_patch(req.path_params.at("scsAsId"),
-                                               req.path_params.at("provisioningId"),
-                                               json::parse(req.body));
-            if (!patched.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such RACS provisioning", std::nullopt);
-            }
-            return sbi_core::http2::Response::json(200, patched->dump());
-        });
-
-    server.add_route("DELETE",
-                     std::string(kAfRacsApiRoot) + "/{scsAsId}/provisionings/{provisioningId}",
-                     [&af_racs](const sbi_core::http2::Request& req) {
-                         if (!af_racs.remove(req.path_params.at("scsAsId"),
-                                             req.path_params.at("provisioningId"))) {
-                             return sbi_core::http2::problem_response(
-                                 404, "Not Found", "No such RACS provisioning", std::nullopt);
-                         }
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
+    // ADR-0909: N56.
+    nef::RacsProvisioning racs(
+        nf_config::optional<std::string>(config, "ucmf_base_url", "NEF_UCMF_BASE_URL").value_or(""),
+        self_base_url,
+        nrf_base,
+        nef_instance_id,
+        udr_client,
+        af_racs);
+    racs.add_routes(server);
 
     server.add_route("GET",
                      std::string(kAfNetStatusApiRoot) + "/{scsAsId}/subscriptions",

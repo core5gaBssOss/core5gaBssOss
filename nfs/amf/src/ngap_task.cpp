@@ -49,6 +49,9 @@
 #include "pdu_session_resource_release.hpp"
 #include "pdu_session_resource_setup.hpp"
 #include "peer_uris.hpp"
+#include "radio_capability.hpp"
+#include "radio_capability_ngap.hpp"
+#include "tbcd_core/radio_capability_id.hpp"
 #include "ue_queues.hpp"
 
 extern "C" {
@@ -409,6 +412,10 @@ struct UeAuthState {
     bool context_setup_due = false;
     std::uint32_t kgnb_count = 0;
     std::optional<std::string> pei; // ADR-0894
+    // ADR-0909: the capabilities of the UE, as in its entry of the UeContextStore; whether the UE
+    // has a CONFIGURATION UPDATE COMMAND with its ID.
+    amf::UeRadio radio;
+    bool radio_id_sent = false;
     // Allocated in Stage 2 (handle_initial_ue_message) and reused for every later
     // DownlinkNASTransport this association sends (Stage 4's SecurityModeCommand, and beyond) --
     // this lab's single-UE-at-a-time scope (ADR-0031) makes storing them here, once, correct.
@@ -542,6 +549,30 @@ std::optional<std::vector<std::uint8_t>> extract_uplink_nas_pdu(const Initiating
     std::vector<std::uint8_t> bytes(nas_pdu->buf, nas_pdu->buf + nas_pdu->size);
     ASN_STRUCT_FREE(asn_DEF_NAS_PDU, nas_pdu);
     return bytes;
+}
+
+// ADR-0909: whether it is the CONFIGURATION UPDATE COMPLETE that the UE Radio Capability ID waits
+// for. The slices may wait for one too (ADR-0907).
+bool radio_id_acknowledged(UeContextStore& ue_contexts,
+                           UeAuthState& ue,
+                           const InitiatingMessage_t& msg) {
+    if (!ue.radio_id_sent || ue.radio.id_told || !ue.knas_int.has_value() ||
+        !ue.knas_enc.has_value()) {
+        return false;
+    }
+    const auto nas = extract_uplink_nas_pdu(msg);
+    const auto message =
+        nas.has_value()
+            ? amf::nas::decode_slice_uplink(*ue.knas_int, *ue.knas_enc, ue.next_uplink_count, *nas)
+            : std::nullopt;
+    if (!message.has_value() ||
+        message->what != amf::nas::SliceUplink::What::ConfigurationUpdated) {
+        return false;
+    }
+    ue.radio.id_told = true;
+    ue_contexts.change(ue.supi, [&](nlohmann::json& c) { c["radio"] = amf::to_json(ue.radio); });
+    ue.next_uplink_count = message->uplink_count + 1;
+    return true;
 }
 
 // PLMN identity encoding per TS 24.008/38.413 (half-octet BCD, filler 0xF for a 2-digit MNC's
@@ -1139,6 +1170,147 @@ std::vector<std::uint8_t> nas_for_context_setup(UeAuthState& auth_state,
     return {};
 }
 
+// ADR-0909, TS 23.501 5.4.4.1a: the ID in place of the capabilities for gNBs that can use it. With
+// neither, the gNB asks the UE.
+void add_radio(amf::ngap::InitialContextSetupInput& ics,
+               const PeerEndpoints& peers,
+               const amf::UeRadio& radio) {
+    if (peers.radio_capabilities != nullptr && peers.radio_capabilities->settings().id_to_gnb &&
+        !radio.id.empty()) {
+        ics.radio_capability_id = tbcd_core::radio_capability_id::pack(radio.id);
+    } else {
+        ics.radio_capability = radio.capability.all;
+    }
+}
+
+amf::UeRadio stored_radio(UeContextStore& ue_contexts, const std::string& supi) {
+    const auto context = ue_contexts.get(supi);
+    return context.has_value() && context->contains("radio")
+               ? amf::radio_from_json(context->at("radio"))
+               : amf::UeRadio{};
+}
+void store_radio(UeContextStore& ue_contexts, const UeAuthState& ue) {
+    ue_contexts.change(ue.supi, [&](nlohmann::json& c) { c["radio"] = amf::to_json(ue.radio); });
+}
+
+// The Type Allocation Code, the first eight digits of an IMEI (TS 23.003 6.2); empty: not known.
+std::string tac_of(const std::optional<std::string>& pei) {
+    for (const std::string_view prefix : {"imeisv-", "imei-"}) {
+        if (pei.has_value() && pei->starts_with(prefix) && pei->size() >= prefix.size() + 8) {
+            return pei->substr(prefix.size(), 8);
+        }
+    }
+    return {};
+}
+
+// What a REGISTRATION REQUEST changes, and what its Accept says of it.
+struct RadioInRequest {
+    bool initial = false, update_needed = false, racs = false;
+    std::string id;
+};
+void radio_at_registration(const PeerEndpoints& peers,
+                           UeContextStore& ue_contexts,
+                           UeAuthState& ue,
+                           const RadioInRequest& request,
+                           amf::nas::RegistrationAcceptExtras& accept) {
+    using Known = amf::RadioCapabilities::Known;
+    ue.radio = request.initial || request.update_needed ? amf::UeRadio{}
+                                                        : stored_radio(ue_contexts, ue.supi);
+    ue.radio.racs = request.racs;
+    auto* ucmf = request.racs ? peers.radio_capabilities.get() : nullptr;
+    if (ucmf == nullptr) {
+        ue.radio.id.clear();
+    } else {
+        const bool new_id = !request.id.empty() && request.id != ue.radio.id;
+        auto& radio = ue.radio;
+        if (new_id) {
+            radio = {.capability = {}, .racs = true, .id = request.id, .id_told = true};
+        }
+        const bool by_network = tbcd_core::radio_capability_id::by_network(radio.id);
+        if (by_network && ucmf->manufacturers_only(tac_of(ue.pei))) {
+            accept.delete_radio_capability_ids = true;
+        } else if (new_id) {
+            const auto found = ucmf->resolve(radio.id);
+            radio.capability = found.capability;
+            if (found.known == Known::NobodySays) {
+                radio.id.clear(); // the gNB asks the UE
+            } else if (found.known == Known::No) {
+                accept.delete_radio_capability_ids = by_network;
+                radio.id.clear();
+            }
+        } else if (by_network && !radio.id_told) {
+            accept.radio_capability_id = radio.id;
+            radio.id_told = true; // or there is no REGISTRATION COMPLETE
+        }
+        if (accept.delete_radio_capability_ids) {
+            radio = {.capability = {}, .racs = true, .id = {}, .id_told = false};
+        }
+    }
+    store_radio(ue_contexts, ue);
+}
+
+// The CONFIGURATION UPDATE COMMAND with the ID, once the UE is registered. When the UE does not
+// answer, the next REGISTRATION ACCEPT has the ID.
+void tell_radio_id(NgapUeRegistry& ue_ngap_registry, UeAuthState& ue) {
+    if (ue.radio_id_sent || ue.radio.id_told ||
+        !tbcd_core::radio_capability_id::by_network(ue.radio.id)) {
+        return;
+    }
+    ue.radio_id_sent =
+        ue_ngap_registry.send_nas(ue.supi,
+                                  static_cast<std::uint32_t>(ue.amf_ue_id),
+                                  amf::nas::configuration_update_command(ue.radio.id));
+}
+
+// UE RADIO CAPABILITY INFO INDICATION.
+void handle_radio_capability_info(const PeerEndpoints& peers,
+                                  UeContextStore& ue_contexts,
+                                  NgapUeRegistry& ue_ngap_registry,
+                                  UeAuthState& ue,
+                                  const std::vector<std::uint8_t>& pdu) {
+    const auto info = amf::ngap::decode_radio_capability_info_indication(pdu);
+    if (!info.has_value() || !ue_contexts.get(ue.supi).has_value()) {
+        spdlog::warn("amf-ngap: a UE RADIO CAPABILITY INFO INDICATION without capabilities, or of "
+                     "a UE that is not registered, ignoring");
+        return;
+    }
+    const auto old_id = ue.radio.id;
+    ue.radio.capability = *info;
+    ue.radio.id.clear();
+    const auto tac = tac_of(ue.pei);
+    if (peers.radio_capabilities != nullptr && ue.radio.racs && !tac.empty() &&
+        !peers.radio_capabilities->manufacturers_only(tac)) {
+        ue.radio.id = peers.radio_capabilities->assign(tac, *info);
+    }
+    if (ue.radio.id != old_id) {
+        ue.radio.id_told = false;
+        ue.radio_id_sent = false;
+    }
+    store_radio(ue_contexts, ue);
+    spdlog::info("amf-ngap: SUPI {} has radio capabilities of {} octets{}",
+                 ue.supi,
+                 info->all.size(),
+                 ue.radio.id.empty() ? "" : ", ID " + ue.radio.id);
+    tell_radio_id(ue_ngap_registry, ue);
+}
+
+// UE RADIO CAPABILITY ID MAPPING REQUEST. There is no message for "not known" (TS 38.413 8.14.3).
+void handle_radio_capability_id_mapping(const PeerEndpoints& peers,
+                                        ngap_core::SctpSocket& assoc,
+                                        const std::vector<std::uint8_t>& pdu) {
+    const auto id = amf::ngap::decode_radio_capability_id_mapping_request(pdu);
+    if (peers.radio_capabilities == nullptr || !id.has_value() || id->empty()) {
+        spdlog::warn("amf-ngap: a UE RADIO CAPABILITY ID MAPPING REQUEST without a usable ID, or "
+                     "radio_capability_ids is off, ignoring");
+        return;
+    }
+    const auto found = peers.radio_capabilities->resolve(*id);
+    if (!found.capability.all.empty()) {
+        assoc.send(
+            amf::ngap::encode_radio_capability_id_mapping_response(*id, found.capability.all));
+    }
+}
+
 // ADR-0754, ADR-0755: the INITIAL CONTEXT SETUP REQUEST that carries the NAS answer to a UE that
 // reconnects with its stored security context (a SERVICE ACCEPT, or the REGISTRATION ACCEPT of a
 // registration update), with the PDU sessions whose user plane is re-activated. KgNB from the
@@ -1156,7 +1328,9 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     std::uint32_t uplink_count,
     std::vector<std::uint8_t> nas_pdu,
     std::vector<amf::ngap::InitialContextSetupInput::PduSession> pdu_sessions,
-    const Nssai& allowed_nssai) {
+    const Nssai& allowed_nssai,
+    const PeerEndpoints& peers,
+    const amf::UeRadio& radio) {
     const auto security_caps = amf::ngap::ngap_security_capabilities(ue_security_capability);
     if (!security_caps.has_value() || allowed_nssai.empty()) { // TS 38.413 9.3.1.31: one to eight
         return {};
@@ -1173,6 +1347,7 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     ics.kgnb = aka_crypto::derive_kgnb(kamf, uplink_count, static_cast<std::uint8_t>(access));
     ics.nas_pdu = std::move(nas_pdu);
     ics.pdu_sessions = std::move(pdu_sessions);
+    add_radio(ics, peers, radio);
     return amf::ngap::encode_initial_context_setup_request(ics);
 }
 
@@ -1501,6 +1676,7 @@ void handle_service_request(const PeerEndpoints& peers,
     auth_state.kgnb_count = info->uplink_count;
     auth_state.sms_allowed = ctx->sms_allowed;
     auth_state.pei = ctx->pei;
+    auth_state.radio = stored_radio(ue_contexts, ctx->supi);
     auth_state.knas_int = knas_int;
     auth_state.knas_enc = knas_enc;
     auth_state.kamf = ctx->kamf;
@@ -1551,7 +1727,9 @@ void handle_service_request(const PeerEndpoints& peers,
                                                info->uplink_count,
                                                nas_for_context_setup(auth_state, accept_nas),
                                                std::move(activation.sessions),
-                                               auth_state.allowed_nssai);
+                                               auth_state.allowed_nssai,
+                                               peers,
+                                               auth_state.radio);
     if (!ics_bytes.empty()) {
         if (ctx->access == amf::Access::ThreeGpp) {
             ue_security_contexts.start_as_keys(*tmsi, ctx->kamf, info->uplink_count);
@@ -2041,6 +2219,18 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         extras.pdu_session_reactivation_result = activation.not_reactivated;
     }
     extras.ims_vops_3gpp = peers.ims_voice_over_ps_3gpp;
+    auth_state.supi = ctx->supi;
+    radio_at_registration(peers,
+                          ue_contexts,
+                          auth_state,
+                          {.initial = false,
+                           .update_needed = info->radio_update_needed,
+                           // A periodic update has no 5GMM capability (TS 24.501 8.2.6.3).
+                           .racs = info->racs || (peek.registration_type !=
+                                                      amf::nas::kRegistrationTypeMobilityUpdating &&
+                                                  stored_radio(ue_contexts, ctx->supi).racs),
+                           .id = info->radio_capability_id},
+                          extras);
     const auto accept_nas = amf::nas::encode_registration_accept(knas_int,
                                                                  knas_enc,
                                                                  downlink_count,
@@ -2071,7 +2261,9 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                                      info->uplink_count,
                                                      nas_for_context_setup(auth_state, accept_nas),
                                                      std::move(activation.sessions),
-                                                     auth_state.allowed_nssai);
+                                                     auth_state.allowed_nssai,
+                                                     peers,
+                                                     auth_state.radio);
     if (!ics_bytes.empty()) {
         if (ctx->access == amf::Access::ThreeGpp) {
             ue_security_contexts.start_as_keys(new_tmsi, ctx->kamf, info->uplink_count);
@@ -2369,6 +2561,7 @@ void begin_registration(const PeerEndpoints& peers,
         "amf-ngap: registration of SUPI {} on RAN-UE-NGAP-ID={}", reg_info.supi, ran_ue_id);
 
     auth_state.slice_authentication = reg_info.slice_authentication;
+    auth_state.radio = {.capability = {}, .racs = reg_info.racs, .id = {}, .id_told = false};
     // Stage 4 reuses both IDs to send SecurityModeCommand on this same association once
     // authentication succeeds -- see UeAuthState's own comment.
     if (auth_state.amf_ue_id == 0) {
@@ -2586,12 +2779,13 @@ void begin_security_mode(const PeerEndpoints& peers,
     auth_state.knas_int = amf::nas_int_key(kamf, auth_state.nas_algorithms, auth_state.access);
     auth_state.knas_enc = amf::nas_enc_key(kamf, auth_state.nas_algorithms, auth_state.access);
 
-    const auto smc_nas = amf::nas::encode_security_mode_command(*auth_state.knas_int,
-                                                                *auth_state.knas_enc,
-                                                                auth_state.ue_security_capability,
-                                                                /*downlink_count=*/0,
-                                                                peers.equipment_check != nullptr,
-                                                                eap_success);
+    const auto smc_nas = amf::nas::encode_security_mode_command(
+        *auth_state.knas_int,
+        *auth_state.knas_enc,
+        auth_state.ue_security_capability,
+        /*downlink_count=*/0,
+        peers.equipment_check != nullptr || peers.radio_capabilities != nullptr,
+        eap_success);
     send_downlink_nas_transport(assoc, auth_state.amf_ue_id, auth_state.ran_ue_id, smc_nas);
     auth_state.phase = UeAuthState::Phase::AwaitingSecurityModeComplete;
     spdlog::info("amf-ngap: sent DownlinkNASTransport with SecurityModeCommand ({} bytes, "
@@ -3287,6 +3481,13 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
     accept_extras.rejected_nssai = slices->rejected;
     accept_extras.configured_nssai = slices->configured;
     accept_extras.pending_nssai = slices->pending;
+    radio_at_registration(peers,
+                          ue_contexts,
+                          auth_state,
+                          {.initial = true,
+                           .racs = outcome->racs || auth_state.radio.racs,
+                           .id = outcome->radio_capability_id},
+                          accept_extras);
     const auto reg_accept_nas = amf::nas::encode_registration_accept(*auth_state.knas_int,
                                                                      *auth_state.knas_enc,
                                                                      /*downlink_count=*/1,
@@ -3319,6 +3520,7 @@ void handle_uplink_nas_transport_smc_complete(const PeerEndpoints& peers,
         ics.kgnb = aka_crypto::derive_kgnb(
             *auth_state.kamf, /*uplink_nas_count=*/0, static_cast<std::uint8_t>(auth_state.access));
         ics.nas_pdu = nas_for_context_setup(auth_state, reg_accept_nas);
+        add_radio(ics, peers, auth_state.radio);
         ics_bytes = amf::ngap::encode_initial_context_setup_request(ics);
     }
     if (!ics_bytes.empty()) {
@@ -3672,6 +3874,7 @@ void handle_uplink_nas_transport_registration_complete(const PeerEndpoints& peer
     }
 
     establish_am_policy(peers, pcf_client, pcf_oauth, ue_contexts, auth_state);
+    tell_radio_id(ue_ngap_registry, auth_state); // the gNB may have been faster than the UE
 }
 
 // PDU Session Establishment (TS 23.502 §4.3.2.2.1), AMF's side of it: decodes+verifies the
@@ -4742,6 +4945,9 @@ UeMessageKey ue_message_key(const NGAP_PDU_t& pdu) {
             case InitiatingMessage__value_PR_UEContextReleaseRequest:
                 ie = ::ngap::find_ie(v.choice.UEContextReleaseRequest.protocolIEs, 85);
                 break;
+            case InitiatingMessage__value_PR_UERadioCapabilityInfoIndication:
+                ie = ::ngap::find_ie(v.choice.UERadioCapabilityInfoIndication.protocolIEs, 85);
+                break;
             case InitiatingMessage__value_PR_HandoverNotify:
                 ie = ::ngap::find_ie(v.choice.HandoverNotify.protocolIEs, 85);
                 break;
@@ -5082,8 +5288,13 @@ void handle_association(const PeerEndpoints& peers,
                                                *pdu->choice.initiatingMessage)) {
                 return;
             }
+            const bool radio_id_kept =
+                radio_id_acknowledged(ue_contexts, *ue_state, *pdu->choice.initiatingMessage);
             if (slice_checks != nullptr &&
                 take_slice_uplink(*slice_checks, *ue_state, *pdu->choice.initiatingMessage)) {
+                return;
+            }
+            if (radio_id_kept) {
                 return;
             }
             switch (ue_state->phase) {
@@ -5214,6 +5425,14 @@ void handle_association(const PeerEndpoints& peers,
                    pdu->choice.initiatingMessage->procedureCode ==
                        42 /* id-UEContextReleaseRequest */) {
             handle_ue_context_release_request(assoc, *ue_state, *pdu->choice.initiatingMessage);
+        } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
+                   pdu->choice.initiatingMessage->procedureCode ==
+                       44 /* id-UERadioCapabilityInfoIndication */) {
+            handle_radio_capability_info(peers, ue_contexts, ue_ngap_registry, *ue_state, bytes);
+        } else if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
+                   pdu->choice.initiatingMessage->procedureCode ==
+                       60 /* id-UERadioCapabilityIDMapping */) {
+            handle_radio_capability_id_mapping(peers, assoc, bytes);
         } else if (pdu->present == NGAP_PDU_PR_successfulOutcome &&
                    pdu->choice.successfulOutcome->procedureCode ==
                        29 /* id-PDUSessionResourceSetup */) {
@@ -6558,7 +6777,8 @@ private:
                        kamf = *ue.kamf,
                        access = ue.access,
                        count = ue.kgnb_count,
-                       allowed = ue.allowed_nssai](std::vector<std::uint8_t> nas) {
+                       allowed = ue.allowed_nssai,
+                       radio = ue.radio](std::vector<std::uint8_t> nas) {
                 return encode_reconnect_initial_context_setup(connection,
                                                               ran_ue_id,
                                                               n_.amf_region_id,
@@ -6570,7 +6790,9 @@ private:
                                                               count,
                                                               std::move(nas),
                                                               {},
-                                                              allowed);
+                                                              allowed,
+                                                              n_.peers,
+                                                              radio);
             };
         }
         spdlog::info("amf-ngap: SUPI {} is told its slices: allowed {}, not authorized {}",

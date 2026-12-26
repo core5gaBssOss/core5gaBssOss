@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The NF's name: what every peer's config and the NF's certificate (DNS:ucmf) use.
+  name: {{ .Values.service.name | default "ucmf" }}
+  labels:
+    app.kubernetes.io/name: ucmf
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: ucmf
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: sbi
+      port: 7835
+      targetPort: sbi
+      protocol: TCP
+    - name: metrics
+      port: 9534
+      targetPort: metrics
+      protocol: TCP

@@ -1095,6 +1095,44 @@
      }
     }
    }
+  },
+  "ucmf_base_url": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "UCMF that gives out the IDs of radio capabilities (N55)"
+   }
+  },
+  "radio_capability_ids": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Short IDs in place of the radio capabilities of phones (RACS, N55)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Use IDs; the phone is then asked for its IMEI too"
+     },
+     "id_to_gnb": {
+      "type": "boolean",
+      "title": "Radio nodes get the ID in place of the capabilities; all of them must support it"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Wait for the UCMF (ms)",
+      "maximum": 60000
+     },
+     "max_cached": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "IDs kept in this AMF"
+     }
+    }
+   }
   }
  },
  "nsacf": {
@@ -1514,6 +1552,14 @@
      "type": "string",
      "pattern": "^https?://"
     }
+   }
+  },
+  "ucmf_base_url": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https?://.+)?$",
+    "title": "UCMF that takes the radio capabilities a phone's maker gives (N56); empty: not offered"
    }
   }
  },
@@ -2861,6 +2907,103 @@
     "type": "integer",
     "minimum": 1,
     "title": "Logins under way at most"
+   }
+  }
+ },
+ "ucmf": {
+  "self_base_url": {
+   "source": "nfs/ucmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address the AMF, the NEF and the makers of phones reach this UCMF at (N55, N56, N57)"
+   }
+  },
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the dictionary"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"ucmf\""
+   }
+  },
+  "version_id": {
+   "source": "nfs/ucmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "Version ID in the IDs this network gives out; another one makes all of them invalid (TS 23.501 5.9.10)",
+    "maximum": 255
+   }
+  },
+  "both_formats_required": {
+   "source": "nfs/ucmf/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "Radio nodes give the capabilities for 4G and 5G (mode of operation A)"
+   }
+  },
+  "manufacturer_operation_tacs": {
+   "source": "nfs/ucmf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Phone models that shall use their manufacturer's ID",
+    "items": {
+     "type": "string",
+     "pattern": "^[0-9]{8}$",
+     "title": "First 8 digits of the IMEI (TAC)"
+    }
+   }
+  },
+  "max_entries": {
+   "source": "nfs/ucmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most entries in the dictionary, and most provisionings"
+   }
+  },
+  "max_subscriptions": {
+   "source": "nfs/ucmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most subscriptions of AMFs"
+   }
+  },
+  "subscription_max_lifetime_seconds": {
+   "source": "nfs/ucmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time of a subscription (s)"
    }
   }
  }

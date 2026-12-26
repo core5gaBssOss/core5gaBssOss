@@ -45,6 +45,8 @@ set(SBI_CODEGEN_PILOT_FILES
     # ADR-0907: NSSAAF (TS 29.526), both of its API files.
     TS29526_Nnssaaf_NSSAA.yaml
     TS29526_Nnssaaf_AIW.yaml
+    TS29673_Nucmf_UERCM.yaml
+    TS29675_Nucmf_Provisioning.yaml
     TS29565_Ntsctsf_QoSandTSCAssistance.yaml
     TS29573_N32_Handshake.yaml
     TS29573_JOSEProtectedMessageForwarding.yaml
@@ -247,6 +249,8 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29571_CommonData.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29526_Nnssaaf_NSSAA.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29526_Nnssaaf_AIW.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29673_Nucmf_UERCM.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29675_Nucmf_Provisioning.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29531_Nnssf_NSSelection.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29531_Nnssf_NSSAIAvailability.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29521_Nbsf_Management.yaml

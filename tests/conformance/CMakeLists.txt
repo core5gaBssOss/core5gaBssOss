@@ -178,6 +178,11 @@ add_executable(nssaaf_tests test_nssaaf.cpp)
 target_link_libraries(nssaaf_tests PRIVATE nssaaf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nssaaf_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0909: the UCMF's dictionary and provisionings.
+add_executable(ucmf_tests test_ucmf.cpp)
+target_link_libraries(ucmf_tests PRIVATE ucmf_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(ucmf_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0888: the SBI client and the other instances of its target. A program of its own, as each test
 # sets the table that a process reads once.
 add_executable(alternatives_tests test_alternatives.cpp)
