@@ -74,6 +74,9 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                                          .key_path = CERTS_DIR "/easdf/key.pem",
                                          .ca_path = CERTS_DIR "/ca/ca.crt",
                                          .verify = {}});
+    // ADR-0499 phase 3: the NRF takes heartbeats with a token only.
+    sbi_core::install_default_token_source(
+        http_client.tls(), nrf_base + "/oauth2/token", instance_id);
     constexpr int kHeartbeatSeconds = 30;
     const json profile{
         {"nfInstanceId", instance_id},
@@ -100,6 +103,7 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         const auto put_resp = http_client.send(put_req);
         if (put_resp.has_value() && (put_resp->status == 200 || put_resp->status == 201)) {
             spdlog::info("easdf: registered with NRF (HTTP {})", put_resp->status);
+            sbi_core::clear_default_token_backoff();
             break;
         }
         // The NRF may start at the same time: soon again.
@@ -114,7 +118,7 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                                    .nf_instance_id = instance_id,
                                    .profile = profile,
                                    .log_name = "easdf",
-                                   .on_registered = {}},
+                                   .on_registered = sbi_core::clear_default_token_backoff},
                                   std::chrono::seconds(kHeartbeatSeconds / 2),
                                   stop);
 }
@@ -231,9 +235,6 @@ int main() {
         nf_config::require<std::string>(config, "nrf_base_url", "EASDF_NRF_BASE_URL");
     const auto self_base =
         nf_config::require<std::string>(config, "self_base_url", "EASDF_SELF_BASE_URL");
-    const auto for_phones = nf_config::require<std::string>(
-        config, "dns_address_for_phones", "EASDF_DNS_ADDRESS_FOR_PHONES");
-    const auto for_phones_octets = easdf::address_of(for_phones);
 
     easdf::DnsServer::Config dns;
     dns.listen = nf_config::require<std::vector<std::string>>(config, "dns_bind_addresses");
@@ -264,9 +265,8 @@ int main() {
         }
         phones.push_back(*network);
     }
-    if (for_phones_octets.empty() || dns.timeout.count() < 1 || limits.buffer_time.count() < 1) {
-        spdlog::critical("easdf: dns_address_for_phones, dns_server_timeout_ms or "
-                         "smf_answer_time_ms cannot be used");
+    if (dns.timeout.count() < 1 || limits.buffer_time.count() < 1) {
+        spdlog::critical("easdf: dns_server_timeout_ms or smf_answer_time_ms cannot be used");
         return 1;
     }
     if (dns.servers.empty()) {
@@ -276,6 +276,17 @@ int main() {
         "easdf",
         nf_config::require<std::string>(config, "advertised_ipv4", "EASDF_ADVERTISED_IPV4"),
         nrf_base);
+    // "auto": the address of the SBI.
+    auto for_phones = nf_config::require<std::string>(
+        config, "dns_address_for_phones", "EASDF_DNS_ADDRESS_FOR_PHONES");
+    if (for_phones == "auto") {
+        for_phones = profile_ipv4;
+    }
+    const auto for_phones_octets = easdf::address_of(for_phones);
+    if (for_phones_octets.empty()) {
+        spdlog::critical("easdf: dns_address_for_phones is not an address: {}", for_phones);
+        return 1;
+    }
 
     sbi_core::init_metrics(metrics_bind_address);
     auto queries_total = sbi_core::get_meter("easdf")->CreateUInt64Counter(

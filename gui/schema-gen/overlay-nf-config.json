@@ -707,6 +707,113 @@
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
+  },
+  "dns": {
+   "source": "nfs/smf/src/edge_discovery.cpp",
+   "schema": {
+    "type": "object",
+    "title": "DNS servers that phones get, by DNN",
+    "additionalProperties": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}$"
+     }
+    }
+   }
+  },
+  "edge_discovery": {
+   "source": "nfs/smf/src/edge_discovery.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Servers at the edge (N88)",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "easdf_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "EASDF; empty: none"
+     },
+     "dnns": {
+      "type": "array",
+      "title": "Data networks whose sessions use the EASDF",
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "sites": {
+      "type": "array",
+      "title": "Sites; the first that has a name is used",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "dnai",
+        "domains",
+        "servers",
+        "rating_group"
+       ],
+       "properties": {
+        "dnai": {
+         "type": "string",
+         "minLength": 1,
+         "title": "Data network access identifier (DNAI), as in the UPF's dnais"
+        },
+        "domains": {
+         "type": "array",
+         "minItems": 1,
+         "title": "Domains served here, with all names below them",
+         "items": {
+          "type": "string",
+          "minLength": 1
+         }
+        },
+        "servers": {
+         "type": "array",
+         "minItems": 1,
+         "title": "Networks of the application servers here",
+         "items": {
+          "type": "string",
+          "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}(/\\d{1,2})?$"
+         }
+        },
+        "dns_servers": {
+         "type": "array",
+         "title": "DNS servers of the site",
+         "items": {
+          "type": "string",
+          "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}$"
+         }
+        },
+        "client_subnet": {
+         "type": "string",
+         "pattern": "^(\\d{1,3}(\\.\\d{1,3}){3}/\\d{1,2})?$",
+         "title": "Client subnet that DNS servers are told instead of the phone's address"
+        },
+        "rating_group": {
+         "type": "integer",
+         "minimum": 2,
+         "title": "Rating group of the traffic that leaves here"
+        },
+        "five_qi": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 255,
+         "title": "5QI"
+        },
+        "priority_level": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 15,
+         "title": "ARP priority level"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "amf": {
@@ -3447,6 +3554,108 @@
     "type": "integer",
     "minimum": 6,
     "title": "Silence of a WLAN before it is asked whether it is still there (s)"
+   }
+  }
+ },
+ "easdf": {
+  "self_base_url": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address the SMF reaches this EASDF at (N88)"
+   }
+  },
+  "dns_bind_addresses": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "minItems": 1,
+    "title": "Addresses the DNS server listens at",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "dns_port": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 65535,
+    "title": "DNS port (phones always use 53)"
+   }
+  },
+  "dns_address_for_phones": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 4,
+    "title": "DNS address that phones get; auto: the address of the SBI"
+   }
+  },
+  "phone_networks": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Networks of phones; others get no answer",
+    "items": {
+     "type": "string",
+     "pattern": "^[0-9A-Fa-f:.]+(/\\d{1,3})?$"
+    }
+   }
+  },
+  "dns_servers": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "DNS servers for names without a rule of their own, asked in this order",
+    "items": {
+     "type": "string",
+     "minLength": 2,
+     "title": "Address or address:port"
+    }
+   }
+  },
+  "dns_server_timeout_ms": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest wait for one DNS server (ms)"
+   }
+  },
+  "smf_answer_time_ms": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time an answer is held for the SMF (ms)"
+   }
+  },
+  "answer_ttl_seconds": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "Lifetime of answers the SMF makes (s)"
+   }
+  },
+  "max_contexts": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most sessions with DNS rules"
+   }
+  },
+  "max_buffered_messages": {
+   "source": "nfs/easdf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "Most answers held for one session"
    }
   }
  }

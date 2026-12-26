@@ -1,0 +1,8 @@
+apiVersion: v2
+name: easdf
+description: >
+  EASDF: the DNS server of phones that look for servers at the edge (ADR-0913). Lab-grade chart,
+  config and certificates as deploy/helm/ausf/Chart.yaml (ADR-0513).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

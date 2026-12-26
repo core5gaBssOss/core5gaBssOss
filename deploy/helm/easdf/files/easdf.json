@@ -1,0 +1,26 @@
+{
+  "port": 7841,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9538",
+  "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
+  "self_base_url": "https://easdf:7841",
+  "dns_bind_addresses": [
+    "0.0.0.0"
+  ],
+  "dns_port": 53,
+  "dns_address_for_phones": "auto",
+  "phone_networks": [
+    "10.45.0.0/16",
+    "10.46.0.0/16"
+  ],
+  "dns_servers": [],
+  "dns_server_timeout_ms": 1500,
+  "smf_answer_time_ms": 2000,
+  "answer_ttl_seconds": 60,
+  "max_contexts": 100000,
+  "max_buffered_messages": 32,
+  "oauth2_required": true
+}

@@ -54,6 +54,8 @@
     "advertisement_interval_seconds": 21600
   },
   "pcscf": { "dnn": "ims", "ipv4_addresses": [] },
+  "dns": {},
+  "edge_discovery": { "easdf_base_url": "", "dnns": ["internet"], "sites": [] },
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

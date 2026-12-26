@@ -629,6 +629,7 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    ausf, pcf, upf, chf, nssf, bsf, nef, scp, sepp, aanf, tsctsf, hss, scscf, icscf, pcscf, imsgwf, n3iwf, tngf, eir, smsf, smsc, gmlc, lmf, nsacf, udsf,
                    akma-af (the operator's own application, sign-in with AKMA keys),
                    nssaaf (authentication for a slice by its owner's AAA server),
+                   easdf (DNS for phones, so that they find the nearest edge server),
                    ucmf (short IDs for the radio capabilities of phones),
                    cbcf (public warnings to the phones of an area),
                    gba-bsf (keys from the SIM for applications, GBA; not bsf, the Binding Support Function),
