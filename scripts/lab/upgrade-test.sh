@@ -118,7 +118,13 @@ start_all() {
 # What the containers read from this folder. Not scripts/lab: this script is running.
 mounted=(config deploy/db deploy/docker deploy/keycloak nfs scripts ':!scripts/lab')
 new_files() {
+    local old path
+    old=$(git -C "$OLD" rev-parse HEAD)
     git restore --worktree -- "${mounted[@]}"
+    # What only the old version has was put here by old_files.
+    git diff --name-only --no-renames --diff-filter=D "$old" HEAD -- "${mounted[@]}" | while IFS= read -r path; do
+        rm -f -- "$path"
+    done
     rm -f "$state/old-files"
 }
 old_files() {
