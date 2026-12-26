@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- A phone gets the server near it, and its traffic leaves there from the first packet on: the EASDF (N88), [ADR-0913](docs/decisions/ADR-0913-a-phone-gets-the-server-near-it-the-easdf-n88.md). How to set up a site: [Servers near the phone](docs/operations/edge-servers.md). The SMF also gives phones the DNS servers in its settings; before, they got none.
 - A phone joins a WLAN with its SIM, without a password and without the 5G core: the NSWOF (N60), [ADR-0912](docs/decisions/ADR-0912-a-phone-joins-a-wlan-with-its-sim-the-nswof-n60.md). How to connect a WLAN: [Wi-Fi with the SIM](docs/operations/wifi-with-the-sim.md).
 - Applications of the operator recognise a customer by the SIM, also on Wi-Fi: the GBA bootstrapping function (N65, N66, N67, N68), [ADR-0911](docs/decisions/ADR-0911-applications-know-the-customer-by-the-sim-the-gba.md). How to use it: [Applications that know the customer by the SIM](docs/operations/sim-sign-in.md).
 - Public warnings: an authority sends one to the new CBCF, and all gNBs of the area broadcast it, with update, cancel and end time; the AMF had answered such messages without sending them (N50, [ADR-0910](docs/decisions/ADR-0910-public-warnings-reach-the-phones-of-an-area-cbcf-n50.md)).

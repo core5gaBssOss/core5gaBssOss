@@ -124,8 +124,9 @@ TEST(SmfEdgeDiscovery, SettingsThatCannotBeUsedAreRefused) {
         EXPECT_THROW(static_cast<void>(smf::edge::parse_settings(changed)), std::invalid_argument)
             << path << " " << value;
     };
-    refused("/edge_discovery/sites/0/rating_group", 0); // it would be free of charge
-    refused("/edge_discovery/sites/0/rating_group", 1); // the session's
+    refused("/edge_discovery/sites/0/rating_group", 0);  // it would be free of charge
+    refused("/edge_discovery/sites/0/rating_group", 1);  // the session's
+    refused("/edge_discovery/sites/0/rating_group", 21); // the other site's
     refused("/edge_discovery/sites/0/servers/0", "198.51.100.0/33");
     refused("/edge_discovery/sites/0/servers", json::array());
     refused("/edge_discovery/sites/0/domains", json::array({"."}));

@@ -169,10 +169,14 @@ Settings parse_settings(const json& smf_config) {
     out.easdf_base_url = edge.value("easdf_base_url", std::string{});
     out.dnns = edge.value("dnns", std::vector<std::string>{});
     std::set<std::string> names;
+    std::set<std::int64_t> rating_groups; // the bill tells the sites apart by it
     for (const auto& one : edge.value("sites", json::array())) {
         out.sites.push_back(site_from(one));
         if (!names.insert(out.sites.back().dnai).second) {
             wrong("two sites with dnai " + out.sites.back().dnai);
+        }
+        if (!rating_groups.insert(out.sites.back().rating_group).second) {
+            wrong("two sites with one rating_group");
         }
     }
     return out;

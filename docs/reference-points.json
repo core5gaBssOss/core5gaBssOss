@@ -1833,9 +1833,30 @@
    "between": "SMF ↔ EASDF",
    "protocol": "Neasdf_DNSContext",
    "spec": "TS 29.556",
-   "state": "not built",
-   "note": "no EASDF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the SMF gives the EASDF its rules for a session; an answer with a server near the phone waits until the way there is open",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/edge_dns.cpp",
+     "pattern": "/neasdf-dnscontext/v1/dns-contexts"
+    },
+    {
+     "in": "nfs/easdf/src/main.cpp",
+     "pattern": "dns-contexts"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "edge_discovery",
+     "dns"
+    ],
+    "easdf": [
+     "dns_servers",
+     "phone_networks",
+     "dns_address_for_phones",
+     "smf_answer_time_ms"
+    ]
+   }
   },
   {
    "id": "N88a",
@@ -1843,7 +1864,7 @@
    "protocol": "Neasdf_DNSContext",
    "spec": "TS 29.556",
    "state": "not built",
-   "note": "no EASDF",
+   "note": "no I-SMF",
    "planned_step": "8 (the remaining reference points)"
   },
   {

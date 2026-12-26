@@ -803,6 +803,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0910](decisions/ADR-0910-public-warnings-reach-the-phones-of-an-area-cbcf-n50.md) Public warnings reach the phones of an area (CBCF, N50)
 - [0911](decisions/ADR-0911-applications-know-the-customer-by-the-sim-the-gba.md) Applications know the customer by the SIM: the GBA bootstrapping function (N65 to N68)
 - [0912](decisions/ADR-0912-a-phone-joins-a-wlan-with-its-sim-the-nswof-n60.md) A phone joins a WLAN with its SIM: the NSWOF (N60)
+- [0913](decisions/ADR-0913-a-phone-gets-the-server-near-it-the-easdf-n88.md) A phone gets the server near it: the EASDF (N88)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
