@@ -139,8 +139,9 @@ void ImsEvents::give_user(const std::string& user,
         spdlog::warn("nef: the HSS did not take a user of IMS event subscription {} (status={})",
                      id,
                      resp ? resp->status : 0);
-        outcome.failures.push_back(
-            {.user = user, .status = resp ? resp->status : 0, .cause = cause_of(answer)});
+        outcome.failures.push_back({.user = user,
+                                    .status = resp ? static_cast<int>(resp->status) : 0,
+                                    .cause = cause_of(answer)});
         return;
     }
     outcome.given.push_back({.instance = {}, .location = location->second});

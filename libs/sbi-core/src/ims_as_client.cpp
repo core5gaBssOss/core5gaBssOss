@@ -72,8 +72,9 @@ std::optional<ImsAs::Answer> ImsAsClient::subscribe(const std::string& root,
         spdlog::warn("sbi-core: no answer from the IMS AS at {}: {}", root, resp.error());
         return std::nullopt;
     }
-    Answer answer{
-        .status = resp->status, .body = json::parse(resp->body, nullptr, false), .location = {}};
+    Answer answer{.status = static_cast<int>(resp->status),
+                  .body = json::parse(resp->body, nullptr, false),
+                  .location = {}};
     if (const auto it = resp->headers.find("location"); it != resp->headers.end()) {
         answer.location = it->second.starts_with("/") ? root + it->second : it->second;
     }
