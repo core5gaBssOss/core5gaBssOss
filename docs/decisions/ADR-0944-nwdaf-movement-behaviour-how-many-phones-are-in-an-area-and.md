@@ -33,6 +33,5 @@ test brings the AMF's reports.
 | LOC_ACCURACY, RELATIVE_PROXIMITY | positions finer than a cell, with their accuracy |
 | PFD_DETERMINATION | addresses, URLs and names the UPF sees in traffic beyond the rules it already has |
 | E2E_DATA_VOL_TRANS_TIME | measured packet delay, or an application that reports its transfer times |
-| SIGNALLING_STORM | counts of requests per UE and NF at the AMF and SMF; these can be added |
 
 **Rejected alternatives.** Speed from the distance of two cells: the positions of the cells are not known here, and a cell can be kilometres wide.

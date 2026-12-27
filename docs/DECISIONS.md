@@ -836,6 +836,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0943](decisions/ADR-0943-nwdaf-nsi-load-level-the-load-of-a-slice-and-its-instance.md) NWDAF NSI_LOAD_LEVEL: the load of a slice and its instance
 - [0944](decisions/ADR-0944-nwdaf-movement-behaviour-how-many-phones-are-in-an-area-and.md) NWDAF MOVEMENT_BEHAVIOUR: how many phones are in an area and how many move
 - [0945](decisions/ADR-0945-amf-counts-the-requests-of-each-phone-and-reports-them.md) AMF counts the requests of each phone and reports them (SIGNALLING_MEASUREMENT_UE_RELATED_REPORT)
+- [0946](decisions/ADR-0946-nwdaf-signalling-storm-which-amf-gets-too-many-requests-and.md) NWDAF SIGNALLING_STORM: which AMF gets too many requests, and from which phones
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

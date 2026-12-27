@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Signalling storms:** the NWDAF tells which AMF gets too many requests and which phones send them (`SIGNALLING_STORM`). The limits are on its operator screen ([ADR-0946](docs/decisions/ADR-0946-nwdaf-signalling-storm-which-amf-gets-too-many-requests-and.md)).
 - **Signalling per phone:** the AMF counts the registrations, service requests and NAS messages of each phone, and those it refused, and reports them at the period a subscriber asks for ([ADR-0945](docs/decisions/ADR-0945-amf-counts-the-requests-of-each-phone-and-reports-them.md)).
 - **Movement in an area:** the NWDAF tells how many phones were in an area and which share of them moved (`MOVEMENT_BEHAVIOUR`), without speed and direction, which nothing here measures ([ADR-0944](docs/decisions/ADR-0944-nwdaf-movement-behaviour-how-many-phones-are-in-an-area-and.md)).
 - **Load per slice instance:** the NWDAF tells the load of a slice and its instance with the numbers of phones and sessions (`NSI_LOAD_LEVEL`). The slices and their maximums are on its operator screen ([ADR-0943](docs/decisions/ADR-0943-nwdaf-nsi-load-level-the-load-of-a-slice-and-its-instance.md)).

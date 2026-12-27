@@ -2,6 +2,7 @@
 // tells the NWDAF, which then says who had to wait much. Real nrf, smf and nwdaf; the test plays
 // the AMF. The NWDAF keeps the events in Valkey; without one the test is skipped, not passed.
 
+#include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/multipart.hpp"
 #include "sbi_core/uri.hpp"
@@ -193,4 +194,66 @@ TEST(NwdafNsiLoadE2e, TheLoadOfASliceInstanceIsTold) {
     EXPECT_EQ(info.at("nsiId"), "nsi-7") << info;
     EXPECT_EQ(info.at("numOfUes").at("number"), 20.0) << info;
     EXPECT_EQ(ask({{"dnns", json::array({"ims"})}}).status, 400);
+}
+
+// ADR-0946: SIGNALLING_STORM from the AMF's counts, which the test brings as the MFAF does.
+TEST(NwdafSignallingStormE2e, TheUesThatCauseAStormAreNamed) {
+    const char* set = std::getenv("NWDAF_REDIS_URL");
+    try {
+        sw::redis::Redis(set != nullptr ? set : "tcp://127.0.0.1:6379").ping();
+    } catch (const std::exception& e) {
+        GTEST_SKIP() << "no Valkey: " << e.what();
+    }
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7777));
+    const auto nwdaf = spawn(NWDAF_PATH, "nwdaf", "NWDAF_CONFIG_FILE", json::object());
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7798));
+
+    http2::Client client({.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                          .key_path = CERTS_DIR "/hello-nf/key.pem",
+                          .ca_path = CERTS_DIR "/ca/ca.crt",
+                          .verify = {}});
+    nf_test::attach_test_tokens(client);
+    const auto now = std::chrono::system_clock::now();
+    const auto run = (now.time_since_epoch() / 1ms) % 1000000000; // earlier reports stay
+    const auto amf =
+        "00000000-0000-4000-8000-000" + std::to_string(1000000000 + run % 100000000).substr(1);
+    json ue{{"supi", "imsi-999700000000001"}};
+    ue["ueSignallingInfoList"] =
+        json::array({json{{"ueSignallingType", "SERVICE_REQUEST"}, {"numOfReq", 42}}});
+    json report{{"type", "SIGNALLING_MEASUREMENT_UE_RELATED_REPORT"},
+                {"state", {{"active", true}}},
+                {"timeStamp", sbi_core::format_rfc3339(now - 1s)},
+                {"signallingMeasurementUeRelatedInfo", {{"ueRelatedInfoList", json::array({ue})}}}};
+    const json notification{{"amfId", amf}, {"reportList", json::array({report})}};
+    http2::ClientRequest told;
+    told.method = "POST";
+    told.url = "https://127.0.0.1:7798/nwdaf-inbound/v1/notifications/amf_signalling";
+    told.headers.emplace("content-type", "application/json");
+    told.body =
+        json{{"dataAnaNotif", {{"dataNotif", {{"amfEventNotifs", json::array({notification})}}}}}}
+            .dump();
+    const auto taken = client.send(told);
+    ASSERT_TRUE(taken.has_value());
+    ASSERT_EQ(taken->status, 204) << taken->body;
+
+    const auto ask = [&](const json& requirement) {
+        const json filter{{"sigStormReqs", json::array({requirement})}};
+        http2::ClientRequest req;
+        req.method = "GET";
+        req.url =
+            "https://127.0.0.1:7798/nnwdaf-analyticsinfo/v1/analytics?event-id=SIGNALLING_STORM"
+            "&event-filter=" +
+            sbi_core::uri::encode_query_value(filter.dump());
+        const auto resp = client.send(req);
+        return resp ? *resp : http2::ClientResponse{};
+    };
+    json requirement{{"tgtNfInstanceIds", json::array({amf})}, {"thrPeriod", 60}, {"ueReqThr", 41}};
+    const auto got = ask(requirement);
+    ASSERT_EQ(got.status, 200) << got.body;
+    const auto info = json::parse(got.body).at("signalStormInfos").at(0);
+    EXPECT_EQ(info.at("srcSupis"), json::array({"imsi-999700000000001"})) << info;
+    EXPECT_EQ(info.at("sigInfo").at(0).at("sigAnalytics").at(0).at("recvSigNum"), 42) << info;
+    requirement.erase("thrPeriod");
+    EXPECT_EQ(ask(requirement).status, 400) << "nothing is counted per second";
 }

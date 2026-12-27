@@ -148,6 +148,13 @@
     "high_above_percent": 50,
     "low_below_percent": 10
   },
+  "signalling_storm": {
+    "report_period_seconds": 60,
+    "threshold_period_seconds": 60,
+    "requests": 10000,
+    "ue_requests": 10,
+    "ues": 100
+  },
   "sm_congestion": {
     "medium_back_off_seconds": 60,
     "high_back_off_seconds": 600

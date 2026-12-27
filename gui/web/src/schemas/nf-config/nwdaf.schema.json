@@ -586,6 +586,39 @@
       },
       "x-parsed-by": "nfs/nwdaf/src/dispersion.cpp"
     },
+    "signalling_storm": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Signalling storm: when phones send an AMF too many requests",
+      "properties": {
+        "report_period_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Counts come from the AMF every so many seconds (0: off)"
+        },
+        "threshold_period_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Period of the limits below, a multiple of the one above"
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Storm: more requests of all phones than this"
+        },
+        "ue_requests": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "A phone is busy: more requests than this"
+        },
+        "ues": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Storm: more busy phones than this"
+        }
+      },
+      "x-parsed-by": "nfs/nwdaf/src/signalling_storm.cpp"
+    },
     "sm_congestion": {
       "type": "object",
       "additionalProperties": false,
