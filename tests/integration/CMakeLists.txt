@@ -1130,6 +1130,7 @@ gtest_discover_tests(nwdaf_user_data_congestion_tests PROPERTIES TIMEOUT 60)
 # ADR-0756: UE_COMMUNICATION from the UPF's USER_DATA_USAGE_MEASURES reports. No processes, no
 # network.
 add_executable(nwdaf_ue_communication_tests test_nwdaf_ue_communication.cpp
+    test_nwdaf_dn_performance.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dn_performance.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/ue_communication.cpp)
 target_include_directories(nwdaf_ue_communication_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
 target_link_libraries(nwdaf_ue_communication_tests PRIVATE sbi_generated sbi_core

@@ -827,6 +827,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0934](decisions/ADR-0934-the-nssf-maps-slices-for-visitors-and-knows-restricted.md) The NSSF maps slices for visitors and knows restricted slices and slice groups
 - [0935](decisions/ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md) Slice subnets of the 5G core are ordered over a management interface
 - [0936](decisions/ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md) Network slices are ordered as a TMF640 service
+- [0937](decisions/ADR-0937-an-application-asks-the-nef-for-the-nwdaf-s-analytics.md) An application asks the NEF for the NWDAF's analytics
+- [0938](decisions/ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md) NWDAF DN_PERFORMANCE: the traffic rate per DNN and slice from the UPF's usage reports
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

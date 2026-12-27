@@ -15,6 +15,11 @@
   "nsacf_base_url": "https://nsacf:7797",
   "hss_base_url": "https://hss:7828",
   "ucmf_base_url": "",
+  "nwdaf_base_url": "https://nwdaf:7798",
+  "analytics_exposure": {
+    "hide_dnn_and_slice": true,
+    "hide_network_area": true
+  },
   "af_services": {},
   "amf_base_urls": [
     "https://amf:7778"

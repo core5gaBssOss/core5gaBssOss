@@ -138,7 +138,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N30 | NEF: `pcf_base_url`, `bsf_base_url`; PCF: `media_component_policies`, `traffic_influence_policies` | ✅ Ready |  |
 | N31 | NSSF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks`, `inter_plmn_fqdn`, `inter_plmn_nrf_api_root` | ✅ Ready |  |
 | N32 | SEPP: `n32_port`, `peers`, `trust_anchors`, `security_capabilities`, `protection_policy`, `allowed_purposes`, `handshake_retry_seconds` | ✅ Ready |  |
-| N33 | NEF: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds`, `uss_base_urls` | ✅ Ready |  |
+| N33 | NEF: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds`, `uss_base_urls`, `nwdaf_base_url`, `analytics_exposure` | ✅ Ready |  |
 | N34 | NSSF: `slice_load`; NWDAF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N35 | UDM: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N36 | PCF: `udr_base_url`, `traffic_influence_policies`, `traffic_influence_resync_seconds`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |

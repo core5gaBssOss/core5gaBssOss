@@ -825,7 +825,9 @@
   "ADR-0933-the-amf-hands-a-phone-to-the-amf-that-serves-its-slice.md",
   "ADR-0934-the-nssf-maps-slices-for-visitors-and-knows-restricted.md",
   "ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md",
-  "ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md"
+  "ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md",
+  "ADR-0937-an-application-asks-the-nef-for-the-nwdaf-s-analytics.md",
+  "ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -35,6 +35,32 @@ struct Communication {
     std::optional<nlohmann::json> snssai; // the report's Snssai, verbatim
 };
 
+// The collected reports of one PDU session, sorted by time, one per time. The octets are
+// cumulative.
+struct UsageReport {
+    std::chrono::system_clock::time_point at;
+    std::uint64_t ul = 0;
+    std::uint64_t dl = 0;
+};
+struct UsageSession {
+    std::string dnn;                      // empty: the report carried none
+    std::optional<nlohmann::json> snssai; // the report's Snssai, verbatim
+    std::vector<UsageReport> reports;     // at least one
+};
+std::vector<UsageSession> usage_sessions(const std::vector<nlohmann::json>& items,
+                                         const std::string& supi);
+
+// What the session sent from one report to the next. A count that went down was reset (e.g. the
+// URR was re-created) and counts from zero.
+struct UsageGrowth {
+    std::uint64_t ul = 0;
+    std::uint64_t dl = 0;
+};
+UsageGrowth usage_growth(const UsageReport& from, const UsageReport& to);
+
+// The same slice: SST and SD, the SD without regard to case.
+bool same_snssai(const nlohmann::json& reported, const sbi_gen::Snssai& wanted);
+
 struct UeCommunicationQuery {
     std::string supi;
     std::optional<std::vector<std::string>> dnns;

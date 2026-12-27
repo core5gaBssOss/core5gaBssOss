@@ -297,10 +297,18 @@ json AnalyticsExposure::for_af(json value) {
     }
     json out = json::object();
     for (auto& [name, one] : value.items()) {
-        static const std::set<std::string, std::less<>> never{
-            "supis", "supi", "intGroupIds", "gpsis", "nsiId", "upfInfo"};
+        static const std::set<std::string, std::less<>> never{"supis",
+                                                              "supi",
+                                                              "intGroupIds",
+                                                              "gpsis",
+                                                              "nsiId",
+                                                              "upfInfo",
+                                                              "trafRateUeIds",
+                                                              "packDelayUeIds",
+                                                              "packLossUeIds"};
         static const std::set<std::string, std::less<>> own{"dnn", "dnns", "snssai", "snssais"};
-        static const std::set<std::string, std::less<>> areas{"networkArea", "areaInfo", "ueLocs"};
+        static const std::set<std::string, std::less<>> areas{
+            "networkArea", "areaInfo", "ueLocs", "spatialValidCon"};
         if (never.contains(name) || (config_.hide_dnn_and_slice && own.contains(name)) ||
             (config_.hide_network_area && areas.contains(name))) {
             continue;

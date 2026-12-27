@@ -121,6 +121,7 @@
 #include "accuracy_monitor.hpp"
 #include "analytics.hpp"
 #include "collection_store.hpp"
+#include "dn_performance.hpp"
 #include "feature_store.hpp"
 #include "li_poi.hpp"
 #include "ml_consumer.hpp"
@@ -786,6 +787,28 @@ compute(const std::string& event_id,
         auto comms = nwdaf::ue_communication(items, q);
         if (!comms.empty()) {
             data.ueComms = std::move(comms);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::DN_PERFORMANCE && cfg.ue_communication) {
+        // TS 23.288 6.14 (ADR-0938): the traffic rates in the same usage reports of the UPF.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::dn_performance_request_error(asked, target)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> items;
+        for (const auto& e : collected.events(kUpfUeCommSource, p.window_start, p.now)) {
+            items.push_back(e.event);
+        }
+        auto q = nwdaf::dn_performance_query(asked);
+        q.supis = *target->supis;
+        q.from = p.from;
+        q.to = p.to;
+        q.max_objects = p.max_objects;
+        if (auto infos = nwdaf::dn_performance(items, q); !infos.empty()) {
+            data.dnPerfInfos = std::move(infos);
         }
         return data;
     }
@@ -1615,6 +1638,18 @@ int main() {
                         {sbi_core::invalid_query_param("event-filter", *why)});
                 }
             }
+            if (ev->second == sbi_gen::NwdafEvent::DN_PERFORMANCE) { // ADR-0938
+                if (const auto bad = nwdaf::dn_performance_request_error(
+                        filter ? json(*filter) : json::object(), target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
+                }
+            }
             if (ev->second == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE) {
                 if (const auto bad = network_perf_request_error(
                         filter ? filter->networkArea : std::nullopt, target)) {
@@ -1660,8 +1695,9 @@ int main() {
                               "' is not computed by this NWDAF (NF_LOAD, "
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
                               "UE_MOBILITY, NETWORK_PERFORMANCE, USER_DATA_CONGESTION when "
-                              "OAM collection is configured, UE_COMMUNICATION when an SMF is "
-                              "configured; QOS_SUSTAINABILITY on subscriptions)";
+                              "OAM collection is configured, UE_COMMUNICATION and "
+                              "DN_PERFORMANCE when an SMF is configured; QOS_SUSTAINABILITY on "
+                              "subscriptions)";
                 return sbi_core::http2::problem_response(404, "Not Found", why, std::nullopt);
             }
             analytics_counter->Add(1);
@@ -1735,6 +1771,21 @@ int main() {
                             json::json_pointer("/eventSubscriptions/" + std::to_string(i) +
                                                (target_why ? "/tgtUe" : "/appIds")),
                             why)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE) {
+                // ADR-0938: SUPIs, whose collection the subscription starts.
+                if (const auto bad = nwdaf::dn_performance_request_error(json(es), es.tgtUe)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
                 }
                 continue;
             }
@@ -2868,13 +2919,15 @@ int main() {
                     }
                     std::optional<sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo> filter;
                     if (es.nfTypes || es.nfInstanceIds || es.snssaia || es.networkArea ||
-                        es.nwPerfRequs || es.dnns) {
+                        es.nwPerfRequs || es.dnns || es.dnPerfReqs || es.listOfAnaSubsets) {
                         filter = sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo{};
                         filter->nfTypes = es.nfTypes;
                         filter->nfInstanceIds = es.nfInstanceIds;
                         filter->snssais = es.snssaia; // TS 29.520 EventSubscription's own spelling
                         filter->networkArea = es.networkArea;
                         filter->dnns = es.dnns;
+                        filter->dnPerfReqs = es.dnPerfReqs;
+                        filter->listOfAnaSubsets = es.listOfAnaSubsets;
                         if (es.nwPerfRequs) {
                             // ADR-0653: the requested types; the thresholds are not applied.
                             filter->nwPerfTypes = std::vector<sbi_gen::NetworkPerfType>{};
@@ -2937,6 +2990,8 @@ int main() {
                                  !data->ueMobs) ||
                                 (es.event.value == sbi_gen::NwdafEvent::UE_COMMUNICATION &&
                                  !data->ueComms) ||
+                                (es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE &&
+                                 !data->dnPerfInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE &&
                                  !data->nwPerfs))) {
                         // ADR-0652: no location report for the UE in the period.
@@ -2946,6 +3001,7 @@ int main() {
                     } else if (data) {
                         en.ueMobs = data->ueMobs;
                         en.ueComms = data->ueComms;
+                        en.dnPerfInfos = data->dnPerfInfos;
                         en.nwPerfs = data->nwPerfs;
                         en.nfLoadLevelInfos = data->nfLoadLevelInfos;
                         en.abnorBehavrs = data->abnorBehavrs;
@@ -3106,6 +3162,7 @@ int main() {
         }
         if (analytics.ue_communication) { // ADR-0756
             nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::UE_COMMUNICATION);
+            nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::DN_PERFORMANCE); // ADR-0938
         }
     }
     if (is_mtlf) {
@@ -3182,7 +3239,7 @@ int main() {
     });
 
     // ADR-0756: per-SUPI collection for UE_COMMUNICATION (TS 23.288 6.7.3.4 step 2c). Every
-    // interval: each SUPI a stored UE_COMMUNICATION subscription targets gets one
+    // interval: each SUPI a stored UE_COMMUNICATION or DN_PERFORMANCE subscription targets gets one
     // Nsmf_EventExposure UPF_EVENT subscription at the SMF (one replica, open_collection lock); a
     // SUPI no subscription targets any more has its SMF subscription deleted. Only the replica that
     // created an SMF subscription deletes it; one that dies leaves it behind (disclosed, as for
@@ -3223,6 +3280,10 @@ int main() {
                         if (es.event.value == sbi_gen::NwdafEvent::UE_COMMUNICATION && es.tgtUe &&
                             es.tgtUe->supis && es.tgtUe->supis->size() == 1) {
                             wanted.insert(es.tgtUe->supis->front());
+                        }
+                        if (es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE && es.tgtUe &&
+                            es.tgtUe->supis) { // ADR-0938: the same reports
+                            wanted.insert(es.tgtUe->supis->begin(), es.tgtUe->supis->end());
                         }
                     }
                 }

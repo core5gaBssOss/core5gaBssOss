@@ -2141,6 +2141,32 @@
   }
  },
  "nef": {
+  "nwdaf_base_url": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "NWDAF whose analytics applications may ask for (empty: none)"
+   }
+  },
+  "analytics_exposure": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "title": "What analytics tell an application about the network (N33)",
+    "properties": {
+     "hide_dnn_and_slice": {
+      "type": "boolean",
+      "title": "Do not tell the DNN and the slice"
+     },
+     "hide_network_area": {
+      "type": "boolean",
+      "title": "Do not tell cells and tracking areas"
+     }
+    }
+   }
+  },
   "uss_base_urls": {
    "source": "nfs/nef/src/main.cpp",
    "schema": {

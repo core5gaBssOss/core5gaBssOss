@@ -25,33 +25,6 @@ std::string lower(std::string s) {
     return s;
 }
 
-bool same_snssai(const json& reported, const sbi_gen::Snssai& wanted) {
-    if (!reported.is_object() || !reported.contains("sst") ||
-        !reported.at("sst").is_number_integer() ||
-        reported.at("sst").get<std::int64_t>() != wanted.sst) {
-        return false;
-    }
-    const auto sd = reported.find("sd");
-    const bool has_sd = sd != reported.end() && sd->is_string();
-    if (has_sd != wanted.sd.has_value()) {
-        return false;
-    }
-    return !has_sd || lower(sd->get<std::string>()) == lower(*wanted.sd);
-}
-
-// One parsed report: when, and the session's cumulative octets then.
-struct Report {
-    Clock::time_point at;
-    std::uint64_t ul = 0;
-    std::uint64_t dl = 0;
-};
-
-struct Session {
-    std::string dnn;
-    std::optional<json> snssai;
-    std::vector<Report> reports;
-};
-
 double mean(const std::vector<double>& v) {
     double s = 0;
     for (const double x : v) {
@@ -78,6 +51,20 @@ double seconds_since_epoch(Clock::time_point t) {
 }
 
 } // namespace
+
+bool same_snssai(const json& reported, const sbi_gen::Snssai& wanted) {
+    if (!reported.is_object() || !reported.contains("sst") ||
+        !reported.at("sst").is_number_integer() ||
+        reported.at("sst").get<std::int64_t>() != wanted.sst) {
+        return false;
+    }
+    const auto sd = reported.find("sd");
+    const bool has_sd = sd != reported.end() && sd->is_string();
+    if (has_sd != wanted.sd.has_value()) {
+        return false;
+    }
+    return !has_sd || lower(sd->get<std::string>()) == lower(*wanted.sd);
+}
 
 std::optional<std::uint64_t> traffic_volume_octets(const std::string& volume) {
     static const std::regex kPattern(R"(^(\d+(\.\d+)?) (B|kB|MB|GB|TB)$)");
@@ -112,11 +99,11 @@ std::vector<json> usage_items(const json& notification_data) {
     return out;
 }
 
-std::vector<Communication> communications(const std::vector<json>& items, const std::string& supi) {
+std::vector<UsageSession> usage_sessions(const std::vector<json>& items, const std::string& supi) {
     // Group the reports per PDU session. The UPF reports one session per subscription, and its
     // items carry no PDU Session ID, so the session is the UE address plus the subscription's
     // startTime (and the DNN and S-NSSAI the SMF put in the UPF subscription).
-    std::map<std::string, Session> sessions;
+    std::map<std::string, UsageSession> sessions;
     for (const auto& item : items) {
         if (!item.is_object() || item.value("supi", std::string{}) != supi ||
             item.value("eventType", std::string{}) != kUserDataUsageMeasures) {
@@ -150,27 +137,38 @@ std::vector<Communication> communications(const std::vector<json>& items, const 
         auto& session = sessions[key];
         session.dnn = dnn;
         session.snssai = snssai;
-        session.reports.push_back(Report{*at, *ul, *dl});
+        session.reports.push_back({*at, *ul, *dl});
     }
 
-    std::vector<Communication> out;
+    std::vector<UsageSession> out;
     for (auto& [key, session] : sessions) {
-        std::sort(session.reports.begin(),
-                  session.reports.end(),
-                  [](const Report& a, const Report& b) { return a.at < b.at; });
+        auto& reports = session.reports;
+        std::ranges::stable_sort(reports, {}, &UsageReport::at);
+        const auto again = std::ranges::unique(reports, {}, &UsageReport::at);
+        reports.erase(again.begin(), again.end());
+        out.push_back(std::move(session));
+    }
+    return out;
+}
+
+UsageGrowth usage_growth(const UsageReport& from, const UsageReport& to) {
+    const bool reset = to.ul < from.ul || to.dl < from.dl;
+    return reset ? UsageGrowth{to.ul, to.dl} : UsageGrowth{to.ul - from.ul, to.dl - from.dl};
+}
+
+std::vector<Communication> communications(const std::vector<json>& items, const std::string& supi) {
+    std::vector<Communication> out;
+    for (const auto& session : usage_sessions(items, supi)) {
         // The URR counts from the PDU session's start, not from the subscription's, so the first
         // report is the baseline: what the session sent before it is not attributed to any
         // communication.
-        Report previous = session.reports.front();
+        UsageReport previous = session.reports.front();
         std::optional<Communication> open;
         for (const auto& r : session.reports) {
             if (r.at <= previous.at) {
-                continue; // the baseline itself, or a duplicate report time: nothing new
+                continue; // the baseline itself
             }
-            // A count that went down was reset (e.g. the URR was re-created): count it from zero.
-            const bool reset = r.ul < previous.ul || r.dl < previous.dl;
-            const std::uint64_t dul = reset ? r.ul : r.ul - previous.ul;
-            const std::uint64_t ddl = reset ? r.dl : r.dl - previous.dl;
+            const auto [dul, ddl] = usage_growth(previous, r);
             if (dul + ddl > 0) {
                 if (open && open->stop == previous.at) {
                     open->stop = r.at;

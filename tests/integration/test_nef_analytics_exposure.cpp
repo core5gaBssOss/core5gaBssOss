@@ -111,6 +111,23 @@ TEST_F(NefAnalytics, AFetchAsksWithTheNwdafsNamesAndTheUsersSupi) {
     EXPECT_EQ(body["suppFeat"], "40000000c") << "features 3, 4 and 35 are ours";
 }
 
+TEST_F(NefAnalytics, DnPerformanceTellsNoSupiUpfOrArea) {
+    auto exposure = make();
+    const json perf{{"avgTrafficRate", "5 Mbps"},
+                    {"trafRateUeIds", json::array({"imsi-1"})},
+                    {"packDelayUeIds", json::array({"imsi-1"})},
+                    {"packLossUeIds", json::array({"imsi-1"})}};
+    const json one{{"perfData", perf},
+                   {"upfInfo", {{"upfId", "upf-1"}}},
+                   {"spatialValidCon", {{"tais", json::array({kTai})}}}};
+    nwdaf = with(200, {{"dnPerfInfos", json::array({{{"dnPerf", json::array({one})}}})}});
+    const auto r = exposure.fetch({{"analyEvent", "DN_PERFORMANCE"}, {"suppFeat", "400"}});
+    ASSERT_EQ(r.status, 200) << r.body;
+    EXPECT_EQ(json::parse(r.body)["dnPerfInfos"][0]["dnPerf"],
+              json::array({{{"perfData", {{"avgTrafficRate", "5 Mbps"}}}}}))
+        << r.body;
+}
+
 TEST_F(NefAnalytics, NoDataAndRefusalsAreTold) {
     auto exposure = make();
     const json request{{"analyEvent", "UE_COMM"}, {"suppFeat", "2"}};

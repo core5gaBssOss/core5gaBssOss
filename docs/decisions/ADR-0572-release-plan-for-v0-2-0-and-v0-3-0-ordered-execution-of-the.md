@@ -585,3 +585,5 @@ Update 2026-12-27: ADR-0933 (registration with AMF re-allocation) goes into v0.4
 Update 2026-12-27: ADR-0934 (slices for visitors, restricted slices, NSSRG and NSAG at the NSSF) goes into v0.4.0.
 Update 2026-12-27: ADR-0935 (slice subnets of the core over a management interface) goes into v0.4.0.
 Update 2026-12-27: ADR-0936 (network slices ordered as a TMF640 service) goes into v0.4.0.
+Update 2026-12-27: ADR-0937 (analytics for applications through the NEF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0938 (NWDAF DN_PERFORMANCE, the traffic rate) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
