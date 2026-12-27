@@ -89,6 +89,10 @@ std::vector<std::uint8_t> encode_apply_action_buffer_notify_cp() {
     return {static_cast<std::uint8_t>(kApplyActionBuffBit | kApplyActionNocpBit)};
 }
 
+std::vector<std::uint8_t> encode_outer_header_removal_gtpu_ipv4() {
+    return {0};
+}
+
 std::vector<std::uint8_t> encode_apply_action_drop() {
     return {kApplyActionDropBit};
 }

@@ -794,6 +794,7 @@ gtest_discover_tests(upf_advertised_address_tests)
 # ADR-0863: the real upf with its datapath; skipped without the capabilities (see the file).
 add_executable(upf_idle_datapath_tests test_upf_idle_datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/handover.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/dl_data_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/relay_rules.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp)
 target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
@@ -1298,6 +1299,7 @@ gtest_discover_tests(state_recovery_tests PROPERTIES TIMEOUT 60)
 # code.
 add_executable(uplink_classifier_tests test_uplink_classifier.cpp test_ipv6_session.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/relay_rules.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp

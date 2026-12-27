@@ -135,6 +135,10 @@ public:
     };
     std::optional<Tunnel> next_end_marker();
 
+    // ADR-0922: a session that is only passed on. It has no UE IP address here and takes nothing
+    // from N6; its packets are discarded until retarget() names the gNB and set_action() forwards.
+    void set_relay(std::uint32_t session_teid, std::uint16_t pdr_id, std::uint32_t far_id);
+
     // Set once, before any session exists.
     void set_buffer_limits(const BufferLimits& limits);
     // The PDR and FAR IDs set_target's rule came with.
@@ -169,6 +173,10 @@ public:
     Outcome route_session(std::uint32_t session_teid,
                           std::span<const std::uint8_t> packet,
                           std::optional<Forward>& out) const;
+    // A packet from the anchor UPF: for a session with a UE IP address only when it is for that UE.
+    Outcome route_from_anchor(std::uint32_t session_teid,
+                              std::span<const std::uint8_t> packet,
+                              std::optional<Forward>& out) const;
 
     std::size_t sessions() const;
 
@@ -186,6 +194,7 @@ private:
     };
     struct Session {
         std::optional<Target> target;
+        bool relay = false;
         std::uint8_t qfi = 0;
         bool gate_closed = false;
         std::uint16_t pdr_id = 0;

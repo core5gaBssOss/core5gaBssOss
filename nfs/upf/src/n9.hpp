@@ -18,6 +18,9 @@ struct Anchor {
     std::uint32_t teid = 0;
     std::array<std::uint8_t, 4> ipv4{};
     std::uint32_t far_id = 0;
+    // ADR-0922: a session that is only passed on may exist before its anchor UPF is known. Its
+    // packets are discarded until then; they never leave here.
+    bool known() const { return teid != 0; }
 };
 
 // Per session, by its uplink TEID on N3. Thread-safe. ADR-0881: a second one holds the N4-u tunnels
@@ -26,6 +29,8 @@ class Table {
 public:
     void set_anchor(std::uint32_t session_teid, const Anchor& anchor);
     std::optional<Anchor> anchor(std::uint32_t session_teid) const;
+    // ADR-0922, Update FAR: false when the session has no FAR `anchor.far_id` to an anchor UPF.
+    bool move_anchor(std::uint32_t session_teid, const Anchor& anchor);
     // The TEID at which the anchor's downlink packets for the session arrive.
     void add_tunnel(std::uint32_t n9_teid, std::uint32_t session_teid);
     std::optional<std::uint32_t> session_of(std::uint32_t n9_teid) const;
@@ -75,12 +80,14 @@ struct ForwardingRequest {
 std::vector<ForwardingRequest>
 forwarding_requests_from(const std::vector<std::uint8_t>& modification_ies);
 
-// The value of an Update Forwarding Parameters IE that changes the tunnel. nullopt when it changes
-// anything else.
+// The value of an Update Forwarding Parameters IE that changes the tunnel, to the gNB (Destination
+// Interface "Access", or none) or to the anchor UPF ("Core"). nullopt when it changes anything
+// else.
 struct NewTunnel {
     std::uint32_t teid = 0;
     std::array<std::uint8_t, 4> ipv4{};
     bool send_end_marker = false; // PFCPSMReq-Flags SNDEM
+    bool to_anchor = false;
 };
 std::optional<NewTunnel> new_tunnel_from(const std::vector<std::uint8_t>& update_parameters);
 
@@ -88,6 +95,9 @@ std::optional<NewTunnel> new_tunnel_from(const std::vector<std::uint8_t>& update
 struct Request {
     std::optional<Anchor> anchor;               // the uplink FAR has an Outer Header Creation
     std::optional<std::uint16_t> tunnel_pdr_id; // a PDR from Core that needs an F-TEID here
+    // ADR-0922: that PDR has no UE IP address. The session is only passed on: its packets go by
+    // their tunnels, and what comes from the anchor UPF goes where this FAR says.
+    std::optional<std::uint32_t> relay_far_id;
 };
 // `uplink_far_id`: the FAR of the session's default uplink PDR.
 // ADR-0881: the SMF's end of the N4-u tunnel: the Outer Header Creation of an uplink FAR whose

@@ -17,6 +17,17 @@ std::optional<Anchor> Table::anchor(std::uint32_t session_teid) const {
     return it == sessions_.end() ? std::nullopt : it->second.anchor;
 }
 
+bool Table::move_anchor(std::uint32_t session_teid, const Anchor& anchor) {
+    const std::lock_guard lock(mutex_);
+    const auto it = sessions_.find(session_teid);
+    if (it == sessions_.end() || !it->second.anchor.has_value() ||
+        it->second.anchor->far_id != anchor.far_id) {
+        return false;
+    }
+    it->second.anchor = anchor;
+    return true;
+}
+
 void Table::add_tunnel(std::uint32_t n9_teid, std::uint32_t session_teid) {
     const std::lock_guard lock(mutex_);
     session_by_tunnel_[n9_teid] = session_teid;
@@ -153,6 +164,7 @@ std::optional<NewTunnel> new_tunnel_from(const std::vector<std::uint8_t>& update
     }
     std::optional<NewTunnel> out;
     bool send_end_marker = false;
+    bool to_anchor = false;
     for (const auto& ie : *ies) {
         if (ie.type == static_cast<std::uint16_t>(IeType::OuterHeaderCreation)) {
             const auto header = pfcp_core::decode_outer_header_creation_gtpu_ipv4(ie.value);
@@ -163,14 +175,19 @@ std::optional<NewTunnel> new_tunnel_from(const std::vector<std::uint8_t>& update
         } else if (ie.type == static_cast<std::uint16_t>(IeType::PfcpSmReqFlags)) {
             constexpr std::uint8_t kSndem = 0x02;
             send_end_marker = !ie.value.empty() && (ie.value[0] & kSndem) != 0;
-        } else if (ie.type != static_cast<std::uint16_t>(IeType::DestinationInterface) ||
-                   pfcp_core::decode_interface_value(ie.value) !=
-                       pfcp_core::InterfaceValue::Access) {
+        } else if (ie.type == static_cast<std::uint16_t>(IeType::DestinationInterface)) {
+            const auto to = pfcp_core::decode_interface_value(ie.value);
+            to_anchor = to == pfcp_core::InterfaceValue::Core;
+            if (!to_anchor && to != pfcp_core::InterfaceValue::Access) {
+                return std::nullopt;
+            }
+        } else {
             return std::nullopt;
         }
     }
     if (out.has_value()) {
         out->send_end_marker = send_end_marker;
+        out->to_anchor = to_anchor;
     }
     return out;
 }
@@ -217,6 +234,9 @@ Request request_from(const std::vector<std::uint8_t>& establishment_ies,
         if (pdr.has_value() && pdr->flow_descriptions.empty() && pdr->f_teid_choose &&
             pdr->source_interface == pfcp_core::InterfaceValue::Core) {
             out.tunnel_pdr_id = pdr->pdr_id;
+            if (!pdr->ue_ip.has_value()) {
+                out.relay_far_id = pdr->far_id;
+            }
         }
     }
     return out;

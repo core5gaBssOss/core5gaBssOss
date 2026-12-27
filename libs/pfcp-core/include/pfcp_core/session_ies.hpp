@@ -331,6 +331,10 @@ std::optional<Mbr> decode_gbr(const std::vector<std::uint8_t>& value);
 // IPv6/Port Number octets, this project's only real address family and encapsulation choice.
 std::vector<std::uint8_t> encode_outer_header_creation_gtpu_ipv4(std::uint32_t teid,
                                                                  std::array<std::uint8_t, 4> ipv4);
+
+// TS 29.244 8.2.64: GTP-U/UDP/IPv4 (0). Extension headers such as the PDU Session Container are
+// kept for the G-PDU that is sent on.
+std::vector<std::uint8_t> encode_outer_header_removal_gtpu_ipv4();
 struct OuterHeaderCreationGtpuIpv4 {
     std::uint32_t teid = 0;
     std::array<std::uint8_t, 4> ipv4{};

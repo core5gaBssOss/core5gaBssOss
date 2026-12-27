@@ -122,6 +122,7 @@ enum class IeType : std::uint16_t {
     UpdateFar = 10,                  // Table 7.5.4.3-1
     UpdateForwardingParameters = 11, // Table 7.5.4.3-2
     OuterHeaderCreation = 84,        // §8.2.56
+    OuterHeaderRemoval = 95,         // §8.2.64
     CreateTrafficEndpoint = 127,     // Table 7.5.2.7-1 (ADR-0883)
     CreatedTrafficEndpoint = 128,    // Table 7.5.3.5-1
     TrafficEndpointId = 131,         // 8.2.92, one octet

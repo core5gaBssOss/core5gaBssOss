@@ -166,6 +166,14 @@ public:
     // ADR-0878: this UPF is the session's uplink classifier. Uplink packets of the FAR go to the
     // anchor UPF on N9, downlink packets come from it with `n9_teid`.
     void set_anchor(std::uint32_t teid, const n9::Anchor& anchor, std::uint32_t n9_teid);
+    // ADR-0922: this UPF only passes the session on. Nothing of it leaves here, also not while
+    // `anchor` is unknown.
+    void set_relay(std::uint32_t teid,
+                   const n9::Anchor& anchor,
+                   std::uint32_t n9_teid,
+                   std::uint16_t pdr_id,
+                   std::uint32_t downlink_far_id);
+    bool move_anchor(std::uint32_t teid, const n9::Anchor& anchor);
 
     // ADR-0881, N4-u (TS 29.244 5.3): uplink packets of the FAR go to the SMF at `smf`; what the
     // SMF sends to `n4u_teid` goes to the UE.

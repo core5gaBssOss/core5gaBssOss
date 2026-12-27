@@ -393,6 +393,10 @@ struct Datapath::Impl {
                 continue;
             }
             const auto anchor = anchor_for(msg.teid, sdf_match);
+            if (anchor.has_value() && !anchor->known()) { // ADR-0922
+                give_back(msg.teid, sdf_match, /*uplink=*/true, tpdu.size());
+                continue;
+            }
             const ssize_t written = anchor.has_value()
                                         ? send_to_anchor(*anchor, msg.qfi.value_or(0), tpdu)
                                         : write(tun_fd, tpdu.data(), tpdu.size());
@@ -470,9 +474,8 @@ struct Datapath::Impl {
         }
         const auto packet = datagram.subspan(msg.payload_offset, msg.end - msg.payload_offset);
         std::optional<downlink::Forward> fwd;
-        const auto outcome = downlink_rules.route(packet, fwd);
-        if ((outcome != downlink::Outcome::Forwarded && outcome != downlink::Outcome::Buffering) ||
-            fwd->session_teid != *session) {
+        const auto outcome = downlink_rules.route_from_anchor(*session, packet, fwd);
+        if (outcome != downlink::Outcome::Forwarded && outcome != downlink::Outcome::Buffering) {
             spdlog::debug("upf-datapath: N9 packet of {} octets not forwarded ({})",
                           packet.size(),
                           static_cast<int>(outcome));
@@ -755,6 +758,10 @@ struct Datapath::Impl {
         if (const auto anchor = impl->anchor_for(rec.teid, sdf_match);
             anchor.has_value() && rec.length <= sizeof(rec.data)) { // ADR-0878
             const std::span<const std::uint8_t> tpdu(rec.data, rec.length);
+            if (!anchor->known()) { // ADR-0922
+                impl->give_back(rec.teid, sdf_match, /*uplink=*/true, rec.length);
+                return 0;
+            }
             static_cast<void>(impl->send_to_anchor(*anchor, /*qfi=*/0, tpdu));
             if (impl->on_packet) {
                 impl->on_packet(rec.teid, downlink::encapsulate(rec.teid, 0, tpdu, true));
@@ -1089,6 +1096,19 @@ void Datapath::set_sdf_usage_report_handler(SdfUsageReportHandler handler) {
 void Datapath::set_anchor(std::uint32_t teid, const n9::Anchor& anchor, std::uint32_t n9_teid) {
     impl_->n9_sessions.set_anchor(teid, anchor);
     impl_->n9_sessions.add_tunnel(n9_teid, teid);
+}
+
+void Datapath::set_relay(std::uint32_t teid,
+                         const n9::Anchor& anchor,
+                         std::uint32_t n9_teid,
+                         std::uint16_t pdr_id,
+                         std::uint32_t downlink_far_id) {
+    impl_->downlink_rules.set_relay(teid, pdr_id, downlink_far_id);
+    set_anchor(teid, anchor, n9_teid);
+}
+
+bool Datapath::move_anchor(std::uint32_t teid, const n9::Anchor& anchor) {
+    return impl_->n9_sessions.move_anchor(teid, anchor);
 }
 
 void Datapath::set_smf_tunnel(std::uint32_t teid, const n9::Anchor& smf) {
