@@ -1132,6 +1132,8 @@ gtest_discover_tests(nwdaf_user_data_congestion_tests PROPERTIES TIMEOUT 60)
 add_executable(nwdaf_ue_communication_tests test_nwdaf_ue_communication.cpp
     test_nwdaf_dn_performance.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dn_performance.cpp
     test_nwdaf_sm_congestion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/sm_congestion.cpp
+    test_nwdaf_dispersion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dispersion.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/analytics.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/ue_communication.cpp)
 target_include_directories(nwdaf_ue_communication_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
 target_link_libraries(nwdaf_ue_communication_tests PRIVATE sbi_generated sbi_core

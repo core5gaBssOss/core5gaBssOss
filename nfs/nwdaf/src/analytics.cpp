@@ -599,17 +599,6 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
     return out;
 }
 
-namespace {
-
-// One stay of a UE: where it entered (its NR TAI and NCGI) and when.
-struct LocationStay {
-    std::chrono::system_clock::time_point at;
-    nlohmann::json where; // {"tai": ..., "ncgi": ...}
-};
-
-// ADR-0652: the TS 29.518 LOCATION_REPORTs with an `nrLocation` and a parseable `timeStamp`, per
-// SUPI, in time order, with consecutive reports of the same TAI and NCGI merged into one stay.
-// `only_supi` restricts it to one UE.
 std::map<std::string, std::vector<LocationStay>>
 nr_location_stays(const std::vector<nlohmann::json>& amf_event_notifications,
                   const std::string* only_supi) {
@@ -656,8 +645,6 @@ nr_location_stays(const std::vector<nlohmann::json>& amf_event_notifications,
     return out;
 }
 
-} // namespace
-
 std::vector<sbi_gen::UeMobility>
 ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
             const std::string& supi,
@@ -700,10 +687,6 @@ ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
     return out;
 }
 
-namespace {
-
-// A TAI as a comparable key: MCC, MNC and the TAC in upper-case hex (TS 29.571 Tai; the TAC
-// pattern accepts either case).
 std::string tai_key(const nlohmann::json& tai) {
     if (!tai.is_object() || !tai.contains("plmnId") || !tai.at("plmnId").is_object() ||
         !tai.contains("tac") || !tai.at("tac").is_string()) {
@@ -715,8 +698,6 @@ std::string tai_key(const nlohmann::json& tai) {
     });
     return tai.at("plmnId").value("mcc", "") + "-" + tai.at("plmnId").value("mnc", "") + "-" + tac;
 }
-
-} // namespace
 
 std::vector<sbi_gen::NetworkPerfInfo>
 num_of_ue_per_ta(const std::vector<nlohmann::json>& amf_event_notifications,

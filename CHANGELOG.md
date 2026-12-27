@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Where data is used:** the NWDAF tells at which cells and on which slices phones use their data (`DISPERSION`, data volume) ([ADR-0941](docs/decisions/ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md)).
 - **Congestion experience:** the NWDAF tells which phones had to wait much, some or little for their sessions (`SM_CONGESTION`) ([ADR-0940](docs/decisions/ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md)).
 - **Congestion:** the operator can limit the new sessions per minute of a data network or a slice. A refused phone is told how long to wait, each a different time ([ADR-0939](docs/decisions/ADR-0939-the-smf-refuses-sessions-under-congestion-and-says-how-long.md)).
 - **Performance of a data network:** the NWDAF tells the traffic rate per DNN and slice (`DN_PERFORMANCE`) from the UPF's counters. Packet delay and loss are refused, because nothing measures them yet ([ADR-0938](docs/decisions/ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md)).

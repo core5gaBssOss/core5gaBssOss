@@ -499,6 +499,38 @@
       "x-env-override": "NWDAF_SMF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "dispersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Where phones use their data: shares, in percent of a phone's data",
+      "properties": {
+        "fixed_above_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "Fixed: more than this share at one cell or slice"
+        },
+        "camper_above_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "Camper: more than this share (less: traveller)"
+        },
+        "high_above_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "High use: more than this share"
+        },
+        "low_below_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "Low use: less than this share"
+        }
+      },
+      "x-parsed-by": "nfs/nwdaf/src/dispersion.cpp"
+    },
     "sm_congestion": {
       "type": "object",
       "additionalProperties": false,

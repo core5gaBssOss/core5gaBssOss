@@ -10,7 +10,7 @@ find_package(redis++ CONFIG REQUIRED)
 # plain static link of ONNX::onnx drops operator schemas the runtime needs at session creation.
 find_package(onnxruntime CONFIG REQUIRED)
 
-add_executable(nwdaf src/main.cpp src/analytics.cpp src/feature_store.cpp src/usage_model.cpp src/usage_pipeline.cpp src/subscription_store.cpp src/collection_store.cpp src/qos_mon_collect.cpp src/oam_collect.cpp src/qos_sustainability.cpp src/user_data_congestion.cpp src/ue_communication.cpp src/dn_performance.cpp src/sm_congestion.cpp src/vfl_subscription_store.cpp src/ml_store.cpp src/model_runtime.cpp src/training_executor.cpp src/mtlf.cpp src/ml_consumer.cpp src/accuracy_monitor.cpp src/fl_client.cpp src/fl_server.cpp src/li_poi.cpp)
+add_executable(nwdaf src/main.cpp src/analytics.cpp src/feature_store.cpp src/usage_model.cpp src/usage_pipeline.cpp src/subscription_store.cpp src/collection_store.cpp src/qos_mon_collect.cpp src/oam_collect.cpp src/qos_sustainability.cpp src/user_data_congestion.cpp src/ue_communication.cpp src/dn_performance.cpp src/sm_congestion.cpp src/dispersion.cpp src/vfl_subscription_store.cpp src/ml_store.cpp src/model_runtime.cpp src/training_executor.cpp src/mtlf.cpp src/ml_consumer.cpp src/accuracy_monitor.cpp src/fl_client.cpp src/fl_server.cpp src/li_poi.cpp)
 # ADR-0885: the queries that turn charging records into features are compiled in; the files are the
 # one source, also for tools/chf-features.
 file(READ ${CMAKE_SOURCE_DIR}/nfs/chf/usage_extract.sql NWDAF_USAGE_EXTRACT_SQL)

@@ -140,6 +140,12 @@
     "min_report_interval_seconds": 60
   },
   "smf_base_url": "https://smf:7779",
+  "dispersion": {
+    "fixed_above_percent": 95,
+    "camper_above_percent": 40,
+    "high_above_percent": 50,
+    "low_below_percent": 10
+  },
   "sm_congestion": {
     "medium_back_off_seconds": 60,
     "high_back_off_seconds": 600

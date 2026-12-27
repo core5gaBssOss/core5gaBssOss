@@ -308,7 +308,7 @@ json AnalyticsExposure::for_af(json value) {
                                                               "packLossUeIds"};
         static const std::set<std::string, std::less<>> own{"dnn", "dnns", "snssai", "snssais"};
         static const std::set<std::string, std::less<>> areas{
-            "networkArea", "areaInfo", "ueLocs", "spatialValidCon"};
+            "networkArea", "areaInfo", "ueLoc", "ueLocs", "spatialValidCon"};
         if (never.contains(name) || (config_.hide_dnn_and_slice && own.contains(name)) ||
             (config_.hide_network_area && areas.contains(name))) {
             continue;
@@ -358,7 +358,16 @@ json AnalyticsExposure::results(const json& from, bool fetched) {
     each("signalStormInfos", "signalStorms", keep);
     each("dataVlTrnsTmInfos", fetched ? "dataVlTrnsTmInfos" : "dataVlTrnsTmIfs", keep);
     if (!fetched) { // AnalyticsData has no attribute for it
-        each("disperInfos", "disperInfos", keep);
+        each("disperInfos", "disperInfos", [this](const json& one) {
+            // A share of the data at a place or on a slice that the AF may not know tells nothing
+            // (ADR-0941; the YAML has one of the two in each).
+            auto made = for_af(one);
+            auto& all = made.at("disperCollects");
+            std::erase_if(all.get_ref<json::array_t&>(), [](const json& part) {
+                return !part.contains("ueLoc") && !part.contains("snssai");
+            });
+            return all.empty() ? json() : made;
+        });
     }
     each("nwPerfs", "nwPerfInfos", with_area("networkArea"));
     each("qosSustainInfos", "qosSustainInfos", with_area("areaInfo"));

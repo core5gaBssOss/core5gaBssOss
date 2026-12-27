@@ -51,6 +51,23 @@
 
 namespace nwdaf {
 
+// One stay of a UE: where it entered (its NR TAI and NCGI) and when.
+struct LocationStay {
+    std::chrono::system_clock::time_point at;
+    nlohmann::json where; // {"tai": ..., "ncgi": ...}
+};
+
+// ADR-0652: the TS 29.518 LOCATION_REPORTs with an `nrLocation` and a parseable `timeStamp`, per
+// SUPI, in time order, with consecutive reports of the same TAI and NCGI merged into one stay.
+// `only_supi` restricts it to one UE.
+std::map<std::string, std::vector<LocationStay>>
+nr_location_stays(const std::vector<nlohmann::json>& amf_event_notifications,
+                  const std::string* only_supi);
+
+// A TAI as a comparable key: MCC, MNC and the TAC in upper-case hex (TS 29.571 Tai; the TAC
+// pattern accepts either case).
+std::string tai_key(const nlohmann::json& tai);
+
 // The subset of chf_features.subscriber_features an analytic reads.
 struct FeatureRow {
     std::string feature_date; // YYYY-MM-DD

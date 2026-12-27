@@ -239,6 +239,34 @@ TEST_F(NefAnalytics, NotificationsHideTheNetworkUnlessTheOperatorShowsIt) {
     EXPECT_EQ(shown.notified("af 1", "none", event).status, 404);
 }
 
+TEST_F(NefAnalytics, DispersionTellsNoHiddenPlaceOrSlice) {
+    const json at_cell{{"ueLoc", {{"nrLocation", {{"tai", kTai}, {"ncgi", kNcgi}}}}},
+                       {"disperAmount", 5}};
+    const json on_slice{{"snssai", {{"sst", 1}}}, {"disperAmount", 7}};
+    const auto event =
+        notification({{"event", "DISPERSION"},
+                      {"disperInfos",
+                       json::array({{{"tsStart", "2027-01-01T00:00:00Z"},
+                                     {"tsDuration", 60},
+                                     {"disperType", "DVDA"},
+                                     {"disperCollects", json::array({at_cell, on_slice})}}})}});
+    const auto collects = [&](bool hide_area, bool hide_slice) {
+        config.hide_network_area = hide_area;
+        config.hide_dnn_and_slice = hide_slice;
+        auto exposure = make();
+        const auto id =
+            create(exposure, subscription("DISPERSION", {{"tgtUe", {{"gpsi", "msisdn-1"}}}}));
+        told.clear();
+        EXPECT_EQ(exposure.notified("af 1", id, event).status, 204);
+        const auto infos = told.empty() ? json() : told[0]["analyEventNotifs"][0]["disperInfos"];
+        return infos.is_null() ? json() : infos[0]["disperCollects"];
+    };
+    EXPECT_EQ(collects(true, false), json::array({on_slice}));
+    EXPECT_EQ(collects(false, true), json::array({at_cell}));
+    EXPECT_EQ(collects(false, false), json::array({at_cell, on_slice}));
+    EXPECT_TRUE(collects(true, true).is_null());
+}
+
 TEST_F(NefAnalytics, SliceLoadCongestionAndFailuresHaveTheirOwnShapes) {
     auto exposure = make();
     const auto id = create(exposure, subscription("NS_LOAD_LEVEL"));

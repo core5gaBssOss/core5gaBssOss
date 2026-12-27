@@ -121,6 +121,7 @@
 #include "accuracy_monitor.hpp"
 #include "analytics.hpp"
 #include "collection_store.hpp"
+#include "dispersion.hpp"
 #include "dn_performance.hpp"
 #include "feature_store.hpp"
 #include "li_poi.hpp"
@@ -377,6 +378,7 @@ struct Analytics {
     // ADR-0756: UE_COMMUNICATION is computed only when the SMF it collects through is configured.
     bool ue_communication = false;
     nwdaf::UeCommunicationConfig ue_comm;
+    nwdaf::DispersionConfig dispersion;      // ADR-0941: likewise
     nwdaf::SmCongestionConfig sm_congestion; // ADR-0940: served when ue_communication is
 };
 
@@ -816,6 +818,32 @@ compute(const std::string& event_id,
         return data;
     }
 
+    if (event_id == sbi_gen::NwdafEvent::DISPERSION && cfg.ue_communication) {
+        // TS 23.288 6.10 (ADR-0941): the UPF's usage reports and the AMF's location reports.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::dispersion_request_error(asked, target, cfg.dispersion)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        const auto events = [&](const char* source) {
+            std::vector<json> out;
+            for (const auto& e : collected.events(source, p.window_start, p.now)) {
+                out.push_back(e.event);
+            }
+            return out;
+        };
+        if (auto infos = nwdaf::dispersion(events(kUpfUeCommSource),
+                                           events(kAmfSource),
+                                           asked,
+                                           *target->supis,
+                                           {p.from, p.to, p.max_objects},
+                                           cfg.dispersion);
+            !infos.empty()) {
+            data.disperInfos = std::move(infos);
+        }
+        return data;
+    }
+
     if (event_id == sbi_gen::NwdafEvent::SM_CONGESTION && cfg.ue_communication) {
         // TS 23.288 6.12 (ADR-0940): what the SMF told the UEs that asked for sessions.
         const json asked = filter ? json(*filter) : json::object();
@@ -1055,6 +1083,11 @@ int main() {
         nf_config::fatal("nwdaf: qos_sustainability_direction must be DL or UL");
     }
     std::string ue_comm_error;
+    const auto dispersion_cfg = nwdaf::parse_dispersion_config(config, ue_comm_error); // ADR-0941
+    if (!dispersion_cfg) {
+        spdlog::critical("nwdaf: {}", ue_comm_error);
+        return 1;
+    }
     const auto smcc_cfg = nwdaf::parse_sm_congestion_config(config, ue_comm_error); // ADR-0940
     if (!smcc_cfg) {
         spdlog::critical("nwdaf: {}", ue_comm_error);
@@ -1198,6 +1231,7 @@ int main() {
     analytics.ue_communication = smf_base.has_value(); // ADR-0756: collected through that SMF
     analytics.ue_comm = *ue_comm_cfg;
     analytics.sm_congestion = *smcc_cfg;
+    analytics.dispersion = *dispersion_cfg;
     if (oam_pm_base) { // ADR-0743: only with the OAM collection it reads
         analytics.user_data_congestion = *udc_cfg;
     }
@@ -1666,6 +1700,25 @@ int main() {
                         {sbi_core::invalid_query_param("event-filter", *why)});
                 }
             }
+            if (ev->second == sbi_gen::NwdafEvent::DISPERSION) { // ADR-0941
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of DISPERSION are not built",
+                        "OPTIONAL_QUERY_PARAM_INCORRECT");
+                }
+                if (const auto bad = nwdaf::dispersion_request_error(
+                        filter ? json(*filter) : json::object(), target, analytics.dispersion)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
+                }
+            }
             if (ev->second == sbi_gen::NwdafEvent::SM_CONGESTION) { // ADR-0940
                 if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
                     return sbi_core::http2::problem_response(400,
@@ -1742,7 +1795,8 @@ int main() {
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
                               "UE_MOBILITY, NETWORK_PERFORMANCE, USER_DATA_CONGESTION when "
                               "OAM collection is configured, UE_COMMUNICATION, "
-                              "DN_PERFORMANCE and SM_CONGESTION when an SMF is configured; "
+                              "DN_PERFORMANCE, SM_CONGESTION and DISPERSION when an SMF is "
+                              "configured; "
                               "QOS_SUSTAINABILITY on "
                               "subscriptions)";
                 return sbi_core::http2::problem_response(404, "Not Found", why, std::nullopt);
@@ -1769,7 +1823,8 @@ int main() {
 
     // ---- Nnwdaf_EventsSubscription -----------------------------------------------------------
     // ADR-0652: a UE_MOBILITY subscription whose target is not one SUPI could never be notified.
-    const auto ue_mobility_subscription_error = [](const sbi_gen::NnwdafEventsSubscription& sub)
+    const auto ue_mobility_subscription_error =
+        [&analytics](const sbi_gen::NnwdafEventsSubscription& sub)
         -> std::optional<sbi_core::http2::Response> {
         for (std::size_t i = 0; i < sub.eventSubscriptions.size(); ++i) {
             const auto& es = sub.eventSubscriptions[i];
@@ -1818,6 +1873,28 @@ int main() {
                             json::json_pointer("/eventSubscriptions/" + std::to_string(i) +
                                                (target_why ? "/tgtUe" : "/appIds")),
                             why)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::DISPERSION) { // ADR-0941
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of DISPERSION are not built",
+                        "OPTIONAL_IE_INCORRECT");
+                }
+                if (const auto bad =
+                        nwdaf::dispersion_request_error(json(es), es.tgtUe, analytics.dispersion)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
                 }
                 continue;
             }
@@ -3010,7 +3087,8 @@ int main() {
                     }
                     std::optional<sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo> filter;
                     if (es.nfTypes || es.nfInstanceIds || es.snssaia || es.networkArea ||
-                        es.nwPerfRequs || es.dnns || es.dnPerfReqs || es.listOfAnaSubsets) {
+                        es.nwPerfRequs || es.dnns || es.dnPerfReqs || es.listOfAnaSubsets ||
+                        es.disperReqs) {
                         filter = sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo{};
                         filter->nfTypes = es.nfTypes;
                         filter->nfInstanceIds = es.nfInstanceIds;
@@ -3018,6 +3096,7 @@ int main() {
                         filter->networkArea = es.networkArea;
                         filter->dnns = es.dnns;
                         filter->dnPerfReqs = es.dnPerfReqs;
+                        filter->disperReqs = es.disperReqs;
                         filter->listOfAnaSubsets = es.listOfAnaSubsets;
                         if (es.nwPerfRequs) {
                             // ADR-0653: the requested types; the thresholds are not applied.
@@ -3085,6 +3164,8 @@ int main() {
                                  !data->dnPerfInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::SM_CONGESTION &&
                                  !data->smccExps) ||
+                                (es.event.value == sbi_gen::NwdafEvent::DISPERSION &&
+                                 !data->disperInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE &&
                                  !data->nwPerfs))) {
                         // ADR-0652: no location report for the UE in the period.
@@ -3096,6 +3177,7 @@ int main() {
                         en.ueComms = data->ueComms;
                         en.dnPerfInfos = data->dnPerfInfos;
                         en.smccExps = data->smccExps;
+                        en.disperInfos = data->disperInfos;
                         en.nwPerfs = data->nwPerfs;
                         en.nfLoadLevelInfos = data->nfLoadLevelInfos;
                         en.abnorBehavrs = data->abnorBehavrs;
@@ -3258,6 +3340,7 @@ int main() {
             nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::UE_COMMUNICATION);
             nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::DN_PERFORMANCE); // ADR-0938
             nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::SM_CONGESTION);  // ADR-0940
+            nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::DISPERSION);     // ADR-0941
         }
     }
     if (is_mtlf) {
@@ -3387,8 +3470,9 @@ int main() {
                             es.tgtUe->supis && es.tgtUe->supis->size() == 1) {
                             wanted.insert(es.tgtUe->supis->front());
                         }
-                        if (es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE && es.tgtUe &&
-                            es.tgtUe->supis) { // ADR-0938: the same reports
+                        if ((es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE ||
+                             es.event.value == sbi_gen::NwdafEvent::DISPERSION) &&
+                            es.tgtUe && es.tgtUe->supis) { // ADR-0938, ADR-0941: the same reports
                             wanted.insert(es.tgtUe->supis->begin(), es.tgtUe->supis->end());
                         }
                     }

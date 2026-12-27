@@ -208,6 +208,23 @@ TEST_F(NwdafUeCommunicationE2e, UpfUsageReportsBecomeUeCommunicationStatistics) 
                               url_encode(json{{"anyUe", true}}.dump()));
     ASSERT_TRUE(any.has_value());
     EXPECT_EQ(any->status, 400) << any->body;
+
+    // ADR-0941: DISPERSION. All of the data was used on one slice.
+    const auto spread = send(
+        "GET",
+        "/nnwdaf-analyticsinfo/v1/analytics?event-id=DISPERSION&tgt-ue=" + tgt + "&event-filter=" +
+            url_encode(json{{"snssais",
+                             json::array({upf_usage(supi, now, started, 0, 0)
+                                              .at("notificationItems")
+                                              .at(0)
+                                              .at("snssai")})}}
+                           .dump()));
+    ASSERT_TRUE(spread.has_value());
+    ASSERT_EQ(spread->status, 200) << spread->body;
+    const auto on = json::parse(spread->body).at("disperInfos").at(0).at("disperCollects").at(0);
+    EXPECT_EQ(on.at("disperAmount"), 5000) << on;
+    EXPECT_EQ(on.at("disperClass"), "FIXED") << on;
+    EXPECT_EQ(on.at("usageRank"), 1) << on;
 }
 
 TEST_F(NwdafUeCommunicationE2e, AnalyticsWithoutOneSupiIsRejectedNamingTgtUe) {

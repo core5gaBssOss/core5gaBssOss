@@ -831,6 +831,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0938](decisions/ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md) NWDAF DN_PERFORMANCE: the traffic rate per DNN and slice from the UPF's usage reports
 - [0939](decisions/ADR-0939-the-smf-refuses-sessions-under-congestion-and-says-how-long.md) The SMF refuses sessions under congestion and says how long to wait
 - [0940](decisions/ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md) NWDAF SM_CONGESTION: how long congestion control kept each phone waiting
+- [0941](decisions/ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md) NWDAF DISPERSION: at which cells and on which slices phones use their data
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
