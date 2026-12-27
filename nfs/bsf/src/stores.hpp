@@ -86,6 +86,7 @@ public:
 private:
     std::mutex mutex_;
     std::unordered_map<std::string, nlohmann::json> bindings_;
+    std::unordered_map<std::string, std::string> by_supi_; // bindingId; one for each UE
     std::uint64_t next_id_ = 1;
 };
 

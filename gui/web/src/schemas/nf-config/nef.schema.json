@@ -96,6 +96,12 @@
       "title": "NSACF that reports how full a slice is (N82); empty: not offered",
       "x-parsed-by": "nfs/nef/src/main.cpp"
     },
+    "hss_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "HSS that watches the data channels of named users for applications (N91)",
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
     "ucmf_base_url": {
       "type": "string",
       "pattern": "^(https?://.+)?$",
@@ -326,6 +332,7 @@
   },
   "required": [
     "advertised_ipv4",
+    "hss_base_url",
     "metrics_bind_address",
     "nrf_base_url",
     "pcf_base_url",

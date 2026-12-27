@@ -2,6 +2,8 @@
 
 #include "sbi_core/tls_material.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <chrono>
 #include <mutex>
 #include <optional>
@@ -43,7 +45,8 @@ public:
     IssueResult issue(const std::string& subject_nf_instance_id,
                       const std::string& audience_nf_type,
                       const std::string& scope,
-                      std::chrono::seconds ttl);
+                      std::chrono::seconds ttl,
+                      const nlohmann::json& more_claims = nlohmann::json::object());
 
 private:
     // ADR-0875: a new key in the file is used within a second.

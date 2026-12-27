@@ -32,6 +32,7 @@ add_library(sbi_core STATIC
     src/rate_limit.cpp
     src/authorizer.cpp
     src/api_catalog.cpp
+    src/ims_as_client.cpp
     src/advertised_address.cpp
     src/ip_address.cpp
     src/impi.cpp
@@ -40,6 +41,7 @@ add_library(sbi_core STATIC
     src/nf_service.cpp
     src/alternatives.cpp
     src/indirect.cpp
+    src/roaming.cpp
 )
 
 target_include_directories(sbi_core PUBLIC

@@ -164,6 +164,7 @@
 #include "stores.hpp"
 #include "unit_pooling.hpp"
 #include "usage_settlement.hpp"
+#include "visited_networks.hpp"
 
 namespace {
 
@@ -492,6 +493,12 @@ int main() {
     const auto port = nf_config::require<unsigned short>(config, "port", "CHF_PORT");
     const auto metrics_bind_address =
         nf_config::require<std::string>(config, "metrics_bind_address", "CHF_METRICS_BIND_ADDRESS");
+    chf::VisitedNetworks visited_networks; // N47, ADR-0919
+    try {
+        visited_networks = chf::parse_visited_networks(config);
+    } catch (const std::exception& e) {
+        nf_config::fatal("chf: " + std::string(e.what()));
+    }
     const auto sbi_bind_address =
         nf_config::require<std::string>(config, "sbi_bind_address", "CHF_SBI_BIND_ADDRESS");
     const auto nrf_base_url =
@@ -1556,6 +1563,9 @@ int main() {
             if (one_time &&
                 (!body->multipleUnitUsage.has_value() || body->multipleUnitUsage->empty())) {
                 chf::write_unrated_event_cdr(cdr_writer, ref, chf_instance_id, *body);
+            } else if (body->roamingQBCInformation.has_value() &&
+                       !body->multipleUnitUsage.has_value()) { // ADR-0919
+                chf::write_unrated_event_cdr(cdr_writer, ref, chf_instance_id, *body, "Create");
             }
 
             // ADR-0848: an event is over at once, and a refused SMS never starts. Either way there
@@ -1897,6 +1907,8 @@ int main() {
                     cdr.rating_group = chf::only_rating_group(*body);
                     if (settled.volume > 0) {
                         cdr.used_total_volume = settled.volume;
+                    } else if (const auto carried = chf::qos_flow_volume(*body); carried > 0) {
+                        cdr.used_total_volume = carried; // ADR-0919
                     }
                 }
                 chf::set_serving_network(
@@ -2320,6 +2332,18 @@ int main() {
         run_catalog_snapshot_refresh,
         std::ref(catalog_snapshot),
         static_cast<int>(catalog_snapshot_refresh_interval_seconds));
+
+    const chf::PartnerAccess partner_access(
+        std::move(visited_networks),
+        [&charging_data_store](const std::string& ref, const std::string& network) {
+            charging_data_store.set_visited_network(ref, network);
+        },
+        [&charging_data_store](const std::string& ref) {
+            return charging_data_store.visited_network(ref);
+        });
+    server.set_interceptor([&partner_access](const auto& req, const auto& route, const auto& next) {
+        return partner_access.handle(req, route, std::string(kApiRoot) + "/chargingdata", next);
+    });
 
     server.start();
     spdlog::info("chf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

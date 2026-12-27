@@ -47,6 +47,9 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29526_Nnssaaf_AIW.yaml
     TS29673_Nucmf_UERCM.yaml
     TS29675_Nucmf_Provisioning.yaml
+    TS29556_Neasdf_DNSContext.yaml
+    TS29556_Neasdf_BaselineDNSPattern.yaml
+    TS29565_Ntsctsf_ASTI.yaml
     TS29565_Ntsctsf_QoSandTSCAssistance.yaml
     TS29573_N32_Handshake.yaml
     TS29573_JOSEProtectedMessageForwarding.yaml
@@ -162,6 +165,8 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29562_Nhss_imsUEAU.yaml
     TS29562_Nhss_imsUECM.yaml
     TS29562_Nhss_imsSDM.yaml
+    TS29562_Nhss_imsEE.yaml
+    TS29175_Nimsas_ImsEE.yaml
     TS29562_Nhss_gbaUEAU.yaml
     TS29562_Nhss_gbaSDM.yaml
     TS29309_Nbsp_GBA.yaml
@@ -254,6 +259,8 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29526_Nnssaaf_AIW.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29673_Nucmf_UERCM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29675_Nucmf_Provisioning.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29556_Neasdf_DNSContext.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29556_Neasdf_BaselineDNSPattern.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29531_Nnssf_NSSelection.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29531_Nnssf_NSSAIAvailability.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29521_Nbsf_Management.yaml
@@ -364,6 +371,8 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsUEAU.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsUECM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsSDM.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_imsEE.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29175_Nimsas_ImsEE.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_gbaUEAU.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_gbaSDM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29309_Nbsp_GBA.yaml

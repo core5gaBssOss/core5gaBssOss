@@ -85,6 +85,7 @@
 #include "gba_api.hpp"
 #include "hss_store.hpp"
 #include "ims_api.hpp"
+#include "ims_events.hpp"
 #include "ims_store.hpp"
 #include "nf_config/nf_config.hpp"
 
@@ -206,6 +207,7 @@ json registration_profile(const std::string& instance_id,
                                service("nhss-ims-uecm", "1.3.0"),
                                service("nhss-ims-sdm", "1.3.0"),
                                service("nhss-ims-ueau", "1.3.0"),
+                               service("nhss-ims-ee", "1.0.1"),
                                service("nhss-gba-ueau", "1.2.0"),
                                service("nhss-gba-sdm", "1.2.0")})}};
     if (!hss_info.empty()) {
@@ -360,6 +362,14 @@ int main() {
     hss::SubscriptionStore gba_sdm_subscriptions(store_limits);
     hss::GbaApi gba_api{*ims_store, store, gba_sdm_subscriptions, self_base};
     hss::ImsApi ims_api{*ims_store, store, ims_sdm_subscriptions, ims_notifier, self_base};
+    // ADR-0920: IMS application servers and the events they detect (N71, N91).
+    hss::SubscriptionStore ims_ee_subscriptions(store_limits);
+    sbi_core::ImsAsClient ims_as(hss_tls(), nrf_base, "HSS");
+    hss::ImsEvents ims_events(
+        *ims_store, ims_as, ims_ee_subscriptions, [&](const std::string& url, const json& body) {
+            ims_notifier.post(url, body);
+        });
+    sbi_core::BoundedWorker ims_events_worker(10'000);
 
     const std::string instance_id = sbi_core::generate_uuid_v4();
     spdlog::info("hss: starting, nfInstanceId={}", instance_id);
@@ -840,6 +850,7 @@ int main() {
         });
 
     hss::add_ims_routes(server, ims_api);
+    hss::add_ims_event_routes(server, ims_events, ims_events_worker, self_base);
     hss::add_gba_routes(server, gba_api);
 
     const json profile = registration_profile(instance_id, profile_ipv4, 30, hss_info);

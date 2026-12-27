@@ -56,6 +56,7 @@
 #include <vector>
 
 #include "TS29562_Nhss_imsUECM.hpp"
+#include "as_registrations.hpp"
 #include "calls.hpp"
 #include "hss_client.hpp"
 #include "ims_sip/endpoint.hpp"
@@ -239,9 +240,9 @@ int main() {
                                                "Calls ended because a registration ended");
     auto dialogs = meter->CreateInt64UpDownCounter(
         "scscf_dialogs", "SIP dialogs (calls and subscriptions) of served users");
-    auto ended = meter->CreateUInt64Counter(
-        "scscf_registration_ended_total",
-        "Registration sets ended other than by the user, by reason (hss, expiry)");
+    auto ended = meter->CreateUInt64Counter("scscf_registration_ended_total",
+                                            "Registration sets ended other than by the user, by "
+                                            "reason (hss, expiry, application_server)");
     auto shed = meter->CreateUInt64Counter(
         "scscf_sip_overload_total", "SIP requests answered 503: too many waiting for a worker");
 
@@ -281,6 +282,26 @@ int main() {
     scscf::Calls calls(calls_config, registrar, sender, [&](const std::string& method, int code) {
         call_requests->Add(1, {{"method", method}, {"code", std::to_string(code)}});
     });
+    // The registrar waits for the HSS, so requests leave the endpoint's handler thread at once.
+    boost::asio::thread_pool pool(workers);
+    // ADR-0920: application servers are told of registrations (TS 24.229 5.4.1.7).
+    scscf::AsRegistrations as_registrations(
+        {.server_name = registrar_config.server_name,
+         .home_network = registrar_config.home_network,
+         .shared_ifc_sets = calls_config.shared_ifc_sets},
+        [&](std::unique_ptr<resip::SipMessage> m) {
+            endpoint_ready.wait();
+            sip->send(std::move(m));
+        },
+        [&](const std::string& impi) {
+            boost::asio::post(pool, [&, impi] {
+                const auto count = registrar.deregister(impi);
+                ended->Add(count, {{"reason", "application_server"}});
+                spdlog::warn("scscf: {} registration sets ended: an application server that the "
+                             "user needs does not answer",
+                             count);
+            });
+        });
     registrar.on_change([&](const scscf::Change& change) {
         // Calls first: the BYE must reach the UE before its P-CSCF hears of the deregistration.
         if (const auto count = calls.changed(change); count > 0) {
@@ -288,6 +309,7 @@ int main() {
             spdlog::info("scscf: released {} calls: the registration ended", count);
         }
         events.changed(change);
+        as_registrations.changed(change);
     });
 
     boost::asio::io_context ioc;
@@ -324,8 +346,6 @@ int main() {
         },
         http2::RouteAuth::None);
 
-    // The registrar waits for the HSS, so requests leave the endpoint's handler thread at once.
-    boost::asio::thread_pool pool(workers);
     std::atomic<std::size_t> waiting{0};
     const auto reply = [&](const resip::SipMessage& request, int code) {
         std::unique_ptr<resip::SipMessage> response(resip::Helper::makeResponse(request, code));
@@ -335,7 +355,8 @@ int main() {
     const auto on_message = [&](std::unique_ptr<resip::SipMessage> message) {
         endpoint_ready.wait();
         if (message->isResponse()) {
-            if (!calls.response(*message)) { // to a NOTIFY or a BYE of our own
+            if (!as_registrations.response(*message) &&
+                !calls.response(*message)) { // to a NOTIFY or a BYE of our own
                 events.answered(*message);
             }
             return;

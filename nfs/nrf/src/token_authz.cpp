@@ -25,6 +25,29 @@ TokenDecision refuse(std::string error, std::string description) {
     return TokenDecision{.error = std::move(error), .description = std::move(description)};
 }
 
+// Every service of the scope is offered to the requester by a registered producer.
+TokenDecision
+check_scope(const std::string& scope,
+            const std::string& target_type,
+            const DiscoveryRequester& who,
+            const std::function<std::vector<nlohmann::json>(const std::string&)>& producers_of) {
+    const auto producers = producers_of(target_type);
+    std::istringstream words(scope);
+    for (std::string s; words >> s;) {
+        if (s.find(':') != std::string::npos) {
+            continue; // resource/operation scope: not authorized separately (ADR-0499)
+        }
+        const bool ok = std::ranges::any_of(
+            producers, [&](const nlohmann::json& p) { return service_authorized_for(p, s, who); });
+        if (!ok) {
+            return refuse("invalid_scope",
+                          "no registered " + target_type + " offers " + s + " to a " +
+                              who.nf_type.value_or("requester"));
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 TokenDecision check_token_request_form(const std::map<std::string, std::string>& fields) {
@@ -93,21 +116,33 @@ TokenDecision authorize_token_request(
     if (profile->contains("fqdn") && profile->at("fqdn").is_string()) {
         who.fqdn = profile->at("fqdn").get<std::string>();
     }
-    const auto producers = producers_of(target_type);
-    std::istringstream words(*scope);
-    for (std::string s; words >> s;) {
-        if (s.find(':') != std::string::npos) {
-            continue; // resource/operation scope: not authorized separately (ADR-0499)
-        }
-        const bool ok = std::ranges::any_of(
-            producers, [&](const nlohmann::json& p) { return service_authorized_for(p, s, who); });
-        if (!ok) {
-            return refuse("invalid_scope",
-                          "no registered " + target_type + " offers " + s + " to a " +
-                              consumer_type);
-        }
+    return check_scope(*scope, target_type, who, producers_of);
+}
+
+TokenDecision authorize_foreign_token_request(
+    const std::map<std::string, std::string>& fields,
+    const nlohmann::json& plmn_id,
+    const std::function<std::vector<nlohmann::json>(const std::string&)>& producers_of) {
+    if (auto d = check_token_request_form(fields); !d.error.empty()) {
+        return d;
     }
-    return {};
+    const auto type = field_of(fields, "nfType");
+    if (!type) {
+        return refuse("invalid_request", "nfType is missing");
+    }
+    const auto scope = field_of(fields, "scope").value_or("");
+    const auto target_type = field_of(fields, "targetNfType").value_or("NRF");
+    if (target_type == "NRF") {
+        return {}; // what it may do here: other_networks.hpp
+    }
+    DiscoveryRequester who;
+    who.nf_type = *type;
+    who.plmns = nlohmann::json::array({plmn_id});
+    if (const auto slices = field_of(fields, "requesterSnssaiList")) {
+        who.snssais = nlohmann::json::parse(*slices, nullptr, false);
+    }
+    who.fqdn = field_of(fields, "requesterFqdn");
+    return check_scope(scope, target_type, who, producers_of);
 }
 
 nlohmann::json access_token_err(const TokenDecision& d) {

@@ -60,17 +60,21 @@ std::string Issuer::key_pem() {
 IssueResult Issuer::issue(const std::string& subject_nf_instance_id,
                           const std::string& audience_nf_type,
                           const std::string& scope,
-                          std::chrono::seconds ttl) {
+                          std::chrono::seconds ttl,
+                          const nlohmann::json& more_claims) {
     const auto now = std::chrono::system_clock::now();
 
-    auto token = ::jwt::create<Traits>()
-                     .set_issuer(issuer_nf_instance_id_)
-                     .set_subject(subject_nf_instance_id)
-                     .set_audience(audience_nf_type)
-                     .set_issued_at(now)
-                     .set_expires_at(now + ttl)
-                     .set_payload_claim("scope", ::jwt::basic_claim<Traits>(scope))
-                     .sign(::jwt::algorithm::es256("", key_pem(), "", ""));
+    auto claims = ::jwt::create<Traits>()
+                      .set_issuer(issuer_nf_instance_id_)
+                      .set_subject(subject_nf_instance_id)
+                      .set_audience(audience_nf_type)
+                      .set_issued_at(now)
+                      .set_expires_at(now + ttl)
+                      .set_payload_claim("scope", ::jwt::basic_claim<Traits>(scope));
+    for (const auto& [name, value] : more_claims.items()) {
+        claims.set_payload_claim(name, ::jwt::basic_claim<Traits>(value));
+    }
+    auto token = claims.sign(::jwt::algorithm::es256("", key_pem(), "", ""));
 
     return IssueResult{.token = std::move(token), .token_type = "Bearer", .expires_in = ttl};
 }

@@ -88,6 +88,7 @@ namespace http2 = sbi_core::http2;
 
 constexpr const char* kHandshakeRoot = "/n32c-handshake/v1";
 constexpr const char* kTargetApiRootHeader = "3gpp-sbi-target-apiroot";
+constexpr const char* kOriginatingNetworkHeader = "3gpp-sbi-originating-network-id";
 constexpr const char* kHandshakeIdHeader = "3gpp-sbi-n32-handshake-id";
 constexpr const char* kPurposeHeader = "3gpp-sbi-interplmn-purpose";
 
@@ -322,6 +323,22 @@ std::optional<std::pair<std::string, std::string>> token_consumer_plmn(const std
     }
     const auto& plmn = claims.at("consumerPlmnId");
     return std::pair{plmn.value("mcc", std::string{}), plmn.value("mnc", std::string{})};
+}
+
+// The network a peer SEPP stands for: "123-45".
+std::string peer_plmn(const sepp::NegotiationPolicy& policy, const std::string& peer_fqdn) {
+    const auto peer = std::ranges::find(policy.peers, peer_fqdn, &sepp::PeerConfig::fqdn);
+    return peer == policy.peers.end() ? std::string{} : peer->mcc + "-" + peer->mnc;
+}
+
+// TS 29.500 5.2.3.2.15 (ADR-0915): the network a request comes from, for the NF of this PLMN: the
+// peer's, named or not. nullopt: the request names another one.
+std::optional<std::string> originating_network(const std::optional<std::string>& named,
+                                               const std::string& peer) {
+    if (peer.empty() || (named && named->substr(0, named->find_first_of("; ")) != peer)) {
+        return std::nullopt;
+    }
+    return peer;
 }
 
 std::string hex64(std::uint64_t v) {
@@ -717,6 +734,22 @@ int main() {
             }
         }
 
+        std::optional<std::string> named;
+        for (const auto& [name, value] : in.headers) {
+            if (lower(name) == kOriginatingNetworkHeader) {
+                named = value;
+            }
+        }
+        const auto network = originating_network(named, peer_plmn(policy, pc->peer_fqdn));
+        if (!network) {
+            refused->Add(1);
+            return problem(403,
+                           "Forbidden",
+                           "3gpp-Sbi-Originating-Network-Id is not the network of " + pc->peer_fqdn,
+                           "ORIGINATING_NETWORK_ID_MISMATCH",
+                           policy.own_fqdn);
+        }
+
         // The NF of this PLMN: requestLine.authority, through local_nf_routes as for TLS.
         sepp::HttpMessage out;
         const std::string authority = lower(in.authority);
@@ -741,10 +774,12 @@ int main() {
                 fwd.method = in.method;
                 fwd.url = route->second + in.path;
                 for (const auto& [name, value] : in.headers) {
-                    if (!hop_by_hop(name) && name != "via") {
+                    if (!hop_by_hop(name) && name != "via" &&
+                        lower(name) != kOriginatingNetworkHeader) {
                         fwd.headers.emplace(name, value);
                     }
                 }
+                fwd.headers.emplace(kOriginatingNetworkHeader, *network);
                 fwd.headers.emplace("via", "2.0 SEPP-" + policy.own_fqdn);
                 fwd.body = in.body;
                 if (auto r = client.send(fwd)) {
@@ -841,6 +876,17 @@ int main() {
                 policy.own_fqdn,
                 {sbi_core::invalid_header("3gpp-Sbi-Target-apiRoot", "not in PLMN " + own_domain)});
         }
+        const auto network = originating_network(header(req, kOriginatingNetworkHeader),
+                                                 peer_plmn(policy, ctx->peer_fqdn));
+        if (!network) {
+            refused->Add(1);
+            return problem(403,
+                           "Forbidden",
+                           "3gpp-Sbi-Originating-Network-Id is not the network of " +
+                               ctx->peer_fqdn,
+                           "ORIGINATING_NETWORK_ID_MISMATCH",
+                           policy.own_fqdn);
+        }
         const auto [authority, prefix] = split_api_root(*target);
         // A target apiRoot without a port is the https default (e.g. one rebuilt from a telescopic
         // FQDN, which carries no port): "host" or "host:443" in config.
@@ -862,8 +908,8 @@ int main() {
         return relay(client,
                      req,
                      route->second + prefix + req.path,
-                     {kTargetApiRootHeader, kHandshakeIdHeader},
-                     {},
+                     {kTargetApiRootHeader, kHandshakeIdHeader, kOriginatingNetworkHeader},
+                     {{kOriginatingNetworkHeader, *network}},
                      policy.own_fqdn);
     });
 
@@ -980,6 +1026,10 @@ int main() {
                     n != kHandshakeIdHeader) {
                     m.headers.emplace_back(n, value);
                 }
+            }
+            if (!header(req, kOriginatingNetworkHeader)) {
+                m.headers.emplace_back(kOriginatingNetworkHeader,
+                                       policy.own_mcc + "-" + policy.own_mnc);
             }
             m.body = req.body;
             const std::string api_path = m.path.substr(0, m.path.find('?'));
@@ -1110,6 +1160,9 @@ int main() {
             extra.emplace_back(kHandshakeIdHeader, *ctx->handshake_id);
         }
         std::vector<std::string> drop;
+        if (!header(req, kOriginatingNetworkHeader)) {
+            extra.emplace_back(kOriginatingNetworkHeader, policy.own_mcc + "-" + policy.own_mnc);
+        }
         if (via_telescopic) {
             // 6.1.4.3.4 second case: the sending SEPP inserts the header, set to the target
             // apiRoot derived from the telescopic FQDN (any header the NF sent is ignored).

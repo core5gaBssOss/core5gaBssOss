@@ -117,72 +117,181 @@
     },
     "shared_ifc_sets": {
       "type": "array",
+      "title": "Which requests go to which application server, by the set numbers in the HSS profiles",
       "items": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "id",
+          "ifcs"
+        ],
         "properties": {
           "id": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0,
+            "title": "Set number"
           },
           "ifcs": {
             "type": "array",
+            "minItems": 1,
             "items": {
               "type": "object",
               "additionalProperties": false,
+              "required": [
+                "priority",
+                "appServer"
+              ],
               "properties": {
                 "priority": {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": 1,
+                  "title": "Order; the lowest first"
                 },
                 "trigger": {
                   "type": "object",
                   "additionalProperties": false,
+                  "required": [
+                    "conditionType",
+                    "sptList"
+                  ],
                   "properties": {
                     "conditionType": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "CNF",
+                        "DNF"
+                      ],
+                      "title": "CNF: one of each group; DNF: all of one group"
                     },
                     "sptList": {
                       "type": "array",
+                      "minItems": 1,
                       "items": {
                         "type": "object",
                         "additionalProperties": false,
+                        "required": [
+                          "conditionNegated",
+                          "sptGroup"
+                        ],
                         "properties": {
                           "conditionNegated": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "title": "True when it does not match"
                           },
                           "sptGroup": {
                             "type": "array",
+                            "minItems": 1,
                             "items": {
-                              "type": "integer"
-                            }
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "title": "Groups it belongs to"
                           },
                           "sipMethod": {
-                            "type": "string"
+                            "type": "string",
+                            "minLength": 1,
+                            "title": "SIP method, e.g. INVITE or REGISTER"
+                          },
+                          "regType": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 2,
+                            "title": "Kind of REGISTER",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "INITIAL_REGISTRATION",
+                                "RE_REGISTRATION",
+                                "DE_REGISTRATION"
+                              ]
+                            }
+                          },
+                          "requestUri": {
+                            "type": "string",
+                            "minLength": 1,
+                            "title": "Pattern for the Request-URI"
                           },
                           "sessionCase": {
-                            "type": "string"
+                            "type": "string",
+                            "title": "Whose request",
+                            "enum": [
+                              "ORIGINATING_REGISTERED",
+                              "ORIGINATING_UNREGISTERED",
+                              "ORIGINATING_CDIV",
+                              "TERMINATING_REGISTERED",
+                              "TERMINATING_UNREGISTERED"
+                            ]
+                          },
+                          "sipHeader": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "header"
+                            ],
+                            "properties": {
+                              "header": {
+                                "type": "string",
+                                "minLength": 1,
+                                "title": "Header name (pattern)"
+                              },
+                              "content": {
+                                "type": "string",
+                                "minLength": 1,
+                                "title": "Header value (pattern)"
+                              }
+                            }
+                          },
+                          "sessionDescription": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "line"
+                            ],
+                            "properties": {
+                              "line": {
+                                "type": "string",
+                                "minLength": 1,
+                                "title": "SDP line (pattern), e.g. m"
+                              },
+                              "content": {
+                                "type": "string",
+                                "minLength": 1,
+                                "title": "What the line holds (pattern)"
+                              }
+                            }
                           }
                         }
-                      }
+                      },
+                      "title": "Conditions"
                     }
                   }
                 },
                 "appServer": {
                   "type": "object",
                   "additionalProperties": false,
+                  "required": [
+                    "asUri"
+                  ],
                   "properties": {
                     "asUri": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "title": "Application server",
+                      "pattern": "^sips?:.+$"
                     },
                     "sessionContinue": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "title": "The call or registration goes on when the server fails"
                     }
                   }
                 }
               }
-            }
+            },
+            "title": "Filter criteria"
           }
         }
-      }
+      },
+      "x-parsed-by": "nfs/scscf/src/main.cpp"
     }
   },
   "required": [
@@ -216,11 +325,6 @@
   "x-review": [
     "oauth2_required: present in the file but no source line visibly reads it",
     "sip_trusted_networks: present in the file but no source line visibly reads it",
-    "icscfs: present in the file but no source line visibly reads it",
-    "shared_ifc_sets[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "shared_ifc_sets[].ifcs[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "shared_ifc_sets[].ifcs[].trigger: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "shared_ifc_sets[].ifcs[].trigger.sptList[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "shared_ifc_sets[].ifcs[].appServer: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "icscfs: present in the file but no source line visibly reads it"
   ]
 }

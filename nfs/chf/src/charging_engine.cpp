@@ -967,7 +967,8 @@ void write_converged_charging_cdr(chf::CdrWriter& cdr_writer,
 void write_unrated_event_cdr(chf::CdrWriter& cdr_writer,
                              const std::string& ref,
                              const std::string& recording_network_function_id,
-                             const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {
+                             const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request,
+                             const std::string& operation) {
     auto attributes = collect_charging_attributes(request, {});
     // TS 32.256 5.2.2.5.2: "roamer in" is a UE of another network in this one, "roamer out" the
     // reverse; the network that serves it is the AMF's.
@@ -981,7 +982,7 @@ void write_unrated_event_cdr(chf::CdrWriter& cdr_writer,
         attributes["servingCNPlmnId"] = *request.nfConsumerIdentification.nFPLMNID;
     }
     cdr_writer.write(cdr_of(ref,
-                            "Event",
+                            operation,
                             request.subscriberIdentifier.value_or(""),
                             request.nfConsumerIdentification.nodeFunctionality.value,
                             recording_network_function_id,

@@ -67,10 +67,12 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
 #include "sbi_core/rate_limit.hpp"
+#include "sbi_core/roaming.hpp"
 #include "sbi_core/sbi_headers.hpp"
 #include "sbi_core/uuid.hpp"
 
@@ -89,6 +91,7 @@
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
+#include "home_nssf.hpp"
 #include "nf_config/nf_config.hpp"
 #include "selection.hpp"
 #include "slice_load.hpp"
@@ -229,7 +232,9 @@ void deliver_nssai_availability_notification(
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& nssf_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       int port,
+                       const std::string& inter_plmn_fqdn) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/nssf/cert.pem",
         .key_path = CERTS_DIR "/nssf/key.pem",
@@ -261,7 +266,15 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"nfStatus", "REGISTERED"},
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
+        {"nfServices",
+         json::array(
+             {sbi_core::nrf::service_entry("nnssf-nsselection", "v2", "2.4.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry(
+                  "nnssf-nssaiavailability", "v1", "1.4.0", profile_ipv4, port)})},
     };
+    if (!inter_plmn_fqdn.empty()) {
+        profile["interPlmnFqdn"] = inter_plmn_fqdn;
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -343,6 +356,23 @@ int main() {
     };
     sbi_core::http2::Client notify_client(std::move(notify_client_tls));
 
+    // N31 (ADR-0916).
+    sbi_core::roaming::Settings networks;
+    try {
+        networks = sbi_core::roaming::parse_settings(config, "nssf_api_root");
+    } catch (const std::exception& e) {
+        nf_config::fatal("nssf: " + std::string(e.what()));
+    }
+    sbi_core::roaming::PartnerClient home_nssfs(
+        networks,
+        {.token_endpoint = nrf_base + "/oauth2/token",
+         .nf_instance_id = nssf_instance_id,
+         .nf_type = kNfType,
+         .target_nf_type = kNfType,
+         .scope = "nnssf-nsselection"},
+        [&notify_client](const auto& request) { return notify_client.send(request); });
+    const auto partner_nrf = config.value("inter_plmn_nrf_api_root", std::string{});
+
     nssf::NssaiAvailabilityStore availability_store;
     nssf::NssaiAvailabilitySubscriptionStore subscription_store;
     // ADR-0870: the slices of this network and, for each, the NRF and the NSI ID that serve it.
@@ -417,7 +447,11 @@ int main() {
          &slice_load,
          &ns_selection_counter,
          &availability_store,
-         &nrf_disc_api_uri](const sbi_core::http2::Request& req) {
+         &nrf_disc_api_uri,
+         &networks,
+         &home_nssfs,
+         &partner_nrf,
+         &nssf_instance_id](const sbi_core::http2::Request& req) {
             // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0629): invalidParams names each absent one of
             // the two required query parameters (TS29531_Nnssf_NSSelection.yaml), "query <name>".
             std::vector<sbi_core::InvalidParam> missing;
@@ -466,6 +500,20 @@ int main() {
             }
             sel.tai = get_json_query_param<sbi_gen::Tai_CommonData>(req, "tai");
 
+            const bool for_partner = !networks.sent_by_network(req).empty();
+            const auto session =
+                get_json_query_param<json>(req, "slice-info-request-for-pdu-session");
+            const bool home_routed =
+                sel.procedure == nssf::SelectionProcedure::PduSession &&
+                session->value("roamingIndication", "") == "HOME_ROUTED_ROAMING";
+            if (for_partner && (!home_routed || partner_nrf.empty())) {
+                return sbi_core::http2::problem_response(
+                    403,
+                    "Forbidden",
+                    "another network gets the NRF for a home routed session only",
+                    "SNSSAI_NOT_SUPPORTED");
+            }
+
             sel.overloaded = slice_load.overloaded(std::chrono::steady_clock::now());
 
             // ADR-0640: the per-TA S-NSSAI support AMFs report through Nnssf_NSSAIAvailability.
@@ -478,6 +526,12 @@ int main() {
                     "S-NSSAI not supported",
                     "no network slice can be found for the requested slice selection information",
                     "SNSSAI_NOT_SUPPORTED");
+            }
+            const auto home_plmn = get_json_query_param<json>(req, "home-plmn-id");
+            if (home_routed && !for_partner && home_plmn.has_value() &&
+                !networks.is_home(*home_plmn)) {
+                return nssf::ask_home_nssf(
+                    networks, home_nssfs, *home_plmn, *session, nssf_instance_id);
             }
             if (result->nsiInformation.has_value() && sel.requested.has_value()) {
                 const auto same_sd = [](const sbi_gen::Snssai& a, const sbi_gen::Snssai& b) {
@@ -495,6 +549,9 @@ int main() {
                         result->nsiInformation->nrfId = nrf;
                     }
                 }
+            }
+            if (for_partner) {
+                result->nsiInformation->nrfId = partner_nrf + "/nnrf-disc/v1";
             }
             return sbi_core::http2::Response::json(200, json(*result).dump());
         });
@@ -678,7 +735,12 @@ int main() {
                      });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, nssf_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle,
+                               nssf_instance_id,
+                               nrf_base,
+                               profile_ipv4,
+                               port,
+                               config.value("inter_plmn_fqdn", std::string{}));
 
     std::jthread load_poller;
     if (slice_load_settings->enabled) {
@@ -687,6 +749,19 @@ int main() {
         });
     }
 
+    server.set_interceptor([&networks](const auto& req, const auto& route, const auto& next) {
+        const auto network = networks.sent_by_network(req);
+        if (network.empty()) {
+            return next(req);
+        }
+        const auto plmn_id = sbi_core::roaming::plmn_of_network_id(network);
+        if (!plmn_id.has_value() || networks.partner(*plmn_id) == nullptr ||
+            route != std::string(kNsSelectionApiRoot) + "/network-slice-information") {
+            return sbi_core::http2::problem_response(
+                403, "Forbidden", "not for network " + network, std::nullopt);
+        }
+        return next(req);
+    });
     server.start();
     spdlog::info("nssf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nssf: Prometheus metrics at http://{}/metrics", metrics_bind_address);

@@ -57,6 +57,9 @@ json ChargingSessions::to_json(const Session& s) {
     for (const auto& [urr, figure] : s.last) {
         out["last"].push_back(figure_to_json(figure));
     }
+    for (const auto& [urr, figure] : s.counted) {
+        out["counted"].push_back(figure_to_json(figure));
+    }
     for (const auto& [urr, seqns] : s.seen) {
         out["seen"].push_back({urr, seqns});
     }
@@ -87,6 +90,10 @@ ChargingSessions::Session ChargingSessions::from_json(const json& saved) {
     for (const auto& f : saved.value("last", json::array())) {
         const auto figure = figure_from_json(f);
         s.last[figure.urr_id] = figure;
+    }
+    for (const auto& f : saved.value("counted", json::array())) {
+        const auto figure = figure_from_json(f);
+        s.counted[figure.urr_id] = figure;
     }
     for (const auto& entry : saved.value("seen", json::array())) {
         s.seen[entry.at(0).get<std::uint32_t>()] = entry.at(1).get<std::vector<std::uint32_t>>();
@@ -212,8 +219,50 @@ void ChargingSessions::urr_ended(const std::string& ref, std::uint32_t urr_id) {
     const std::lock_guard lock(mutex_);
     if (const auto it = sessions_.find(ref); it != sessions_.end()) {
         it->second.last.erase(urr_id);
+        it->second.seen.erase(urr_id); // a new flow's reports count from 1 again
         save(ref, it->second);
     }
+}
+
+void ChargingSessions::add_interval(Session& s, const UsageFigure& interval) {
+    auto& sum = s.counted[interval.urr_id];
+    sum.urr_id = interval.urr_id;
+    sum.ur_seqn = interval.ur_seqn;
+    sum.total_volume_octets += interval.total_volume_octets;
+    if (interval.duration_s.has_value()) {
+        sum.duration_s =
+            seconds_of(std::uint64_t{sum.duration_s.value_or(0)} + *interval.duration_s);
+    }
+}
+
+std::vector<UsageFigure> ChargingSessions::counted(const std::string& ref) {
+    const std::lock_guard lock(mutex_);
+    std::vector<UsageFigure> out;
+    if (const auto it = sessions_.find(ref); it != sessions_.end()) {
+        for (const auto& [urr, sum] : it->second.counted) {
+            out.push_back(sum);
+        }
+    }
+    return out;
+}
+
+void ChargingSessions::flow_ended(const std::string& ref, UsageFigure last_interval) {
+    const std::lock_guard lock(mutex_);
+    const auto it = sessions_.find(ref);
+    if (it == sessions_.end()) {
+        return;
+    }
+    it->second.seen.erase(last_interval.urr_id); // a new flow's reports count from 1 again
+    auto& counted = it->second.counted;
+    if (const auto before = counted.find(last_interval.urr_id); before != counted.end()) {
+        auto sum = before->second;
+        counted.erase(before);
+        sum.urr_id = 0;
+        add_interval(it->second, sum);
+    }
+    last_interval.urr_id = 0;
+    add_interval(it->second, last_interval);
+    save(ref, it->second);
 }
 
 bool ChargingSessions::accept(const std::string& ref,
@@ -239,6 +288,8 @@ bool ChargingSessions::accept(const std::string& ref,
         if (report.total_volume_octets >= last.total_volume_octets) {
             last = report;
         }
+    } else {
+        add_interval(s, report);
     }
     s.reports.push_back({cp_seid, report, std::nullopt});
     save(ref, s);

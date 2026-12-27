@@ -251,4 +251,55 @@ TEST(AmfEventExposure, AnAreaCountThatWouldBeWrongIsNotReported) {
               std::pair(std::size_t{1}, false));
 }
 
+// ADR-0921, TS 29.518 table 6.2.6.3.3-1, TS 23.502 Annex D.1.
+TEST(AmfEventExposure, PresenceInAnAreaIsReportedWhenItChanges) {
+    constexpr const char* kOther = "imsi-999700000000002";
+    amf::UeLocations locations;
+    amf::AreaPresence presence;
+    locations.note(registered(true));
+    const auto sub = subscription(
+        {{"anyUE", true},
+         {"options", {{"trigger", "CONTINUOUS"}}},
+         {"eventList",
+          json::array(
+              {{{"type", "PRESENCE_IN_AOI_REPORT"},
+                {"immediateFlag", true},
+                {"notifyForSupiList", {kSupi, kOther}},
+                {"areaList",
+                 json::array({{{"presenceInfo",
+                                {{"trackingAreaList", json::array({tai("000001")})}}}}})}}})}});
+    const auto states = [](const std::vector<sbi_gen::AmfEventReport>& reports) {
+        std::vector<std::string> out;
+        for (const auto& one : reports) {
+            const json report = one;
+            out.push_back(
+                report.value("supi", "nobody") + " " +
+                report.at("areaList")[0].at("presenceInfo").value("presenceState", std::string{}));
+        }
+        return out;
+    };
+    const std::string in = std::string(kSupi) + " IN_AREA";
+    const std::string out = std::string(kSupi) + " OUT_OF_AREA";
+    using Said = std::vector<std::string>;
+    bool done = true;
+    EXPECT_EQ(states(amf::immediate_reports(
+                  sub, locations, std::chrono::system_clock::now(), done, &presence, "s1")),
+              Said{in})
+        << "the other is not known here";
+    EXPECT_FALSE(done);
+    EXPECT_EQ(states(presence.changed("s1", sub, registered(true))), Said{}) << "still there";
+    auto moved = registered(true);
+    moved.location->nrLocation->tai.tac = "000002";
+    EXPECT_EQ(states(presence.changed("s1", sub, moved)), Said{out});
+    EXPECT_EQ(states(presence.changed("s1", sub, moved)), Said{});
+    EXPECT_EQ(states(presence.changed("s1", sub, registered(true))), Said{in});
+    auto gone = registered(false);
+    gone.kind = amf::UeEvent::Kind::Deregistered;
+    EXPECT_EQ(presence.changed("s1", sub, gone).size(), 1U);
+    EXPECT_EQ(presence.changed("s1", sub, gone).size(), 0U);
+    auto stranger = registered(true);
+    stranger.supi = "imsi-999700000000003";
+    EXPECT_EQ(states(presence.changed("s1", sub, stranger)), Said{}) << "not asked for";
+}
+
 } // namespace

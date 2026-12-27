@@ -11,8 +11,10 @@
   "pfcp_bind_port": 8805,
   "pfcp_advertised_ipv4": "auto",
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.67",
+  "advertised_ipv4": "172.30.0.69",
   "metrics_bind_address": "0.0.0.0:9466",
+  "partner_networks": [],
+  "sepp_base_url": "",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
   "sbi_alternatives": [],
@@ -62,6 +64,14 @@
   "pcscf": {
     "dnn": "ims",
     "ipv4_addresses": []
+  },
+  "dns": {},
+  "edge_discovery": {
+    "easdf_base_url": "",
+    "dnns": [
+      "internet"
+    ],
+    "sites": []
   },
   "li_poi": {
     "enabled": false,

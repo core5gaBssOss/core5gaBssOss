@@ -4,7 +4,6 @@
 
 #include <spdlog/spdlog.h>
 
-#include <resip/stack/ExtensionHeader.hxx>
 #include <rutil/BaseException.hxx>
 #include <utility>
 
@@ -19,7 +18,6 @@ namespace dict = diameter_core::dictionary;
 using namespace std::chrono_literals;
 using Party = ims_sip::Dialog::Party;
 
-const resip::ExtensionHeader kServedUser("P-Served-User");
 constexpr std::int32_t kNotApplicable = 4011; // DIAMETER_CREDIT_CONTROL_NOT_APPLICABLE, RFC 4006
 
 std::string text(const resip::Data& data) {
@@ -36,33 +34,6 @@ bool refreshes_target(const resip::SipMessage& m) {
 
 bool success(std::int32_t code) {
     return code / 1000 == 2;
-}
-
-// The served user and the session case: P-Served-User (RFC 5502, sescase of RFC 5502 4), else the
-// asserted identity of an originating request.
-struct Served {
-    std::string user;
-    bool originating = true;
-};
-
-std::optional<Served> served_of(const resip::SipMessage& m) {
-    if (m.exists(kServedUser) && !m.header(kServedUser).empty()) {
-        const auto value = text(m.header(kServedUser).front().value());
-        const auto open = value.find('<');
-        const auto close = value.find('>');
-        if (open == std::string::npos || close == std::string::npos || close < open) {
-            return std::nullopt;
-        }
-        const resip::Uri uri(resip::Data(value.substr(open + 1, close - open - 1)));
-        return Served{.user = ims_sip::public_identity(uri),
-                      .originating = value.find("sescase=term", close) == std::string::npos};
-    }
-    if (m.exists(resip::h_PAssertedIdentities) && !m.header(resip::h_PAssertedIdentities).empty()) {
-        return Served{
-            .user = ims_sip::public_identity(m.header(resip::h_PAssertedIdentities).front().uri()),
-            .originating = true};
-    }
-    return std::nullopt;
 }
 
 std::string uri_text(const resip::Uri& uri) {
@@ -142,6 +113,10 @@ void Gateway::request(Message message) {
             }
             return finish(lock);
         }
+        if (m.method() == resip::REGISTER) { // third-party, TS 24.229 5.7.1.1: nothing to keep
+            respond(m, 200);
+            return finish(lock);
+        }
         if (const int refusal = ims_sip::check_hop(m); refusal != 0) {
             respond(m, refusal);
             return finish(lock);
@@ -178,7 +153,7 @@ bool Gateway::response(const resip::SipMessage& response) {
 // 5.3.2.2.1.3.1 steps 1 to 4: CCR-I before the INVITE goes on.
 void Gateway::initial_invite(Message message, std::unique_lock<std::mutex>& lock) {
     auto& m = *message;
-    const auto served = served_of(m);
+    const auto served = ims_sip::served_user(m);
     if (!served || (!served->originating && !config_.charge_terminating)) {
         return forward(std::move(message), plain_way());
     }

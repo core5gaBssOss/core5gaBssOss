@@ -10,8 +10,6 @@
 // is a POSIX extended regular expression (std::regex::extended), searched in the value.
 //
 // DISCLOSED, not built:
-//   * Spt regType (REGISTER triggers, third-party registration): REGISTER does not come through
-//     here, so an Spt that only names a registration type never matches.
 //   * SWS/LWS folding before a header is matched (table F.1): reSIProcate hands over header values
 //     already unfolded, which covers the common case only.
 
@@ -42,8 +40,11 @@ std::vector<sbi_gen::Ifc> ordered_ifcs(const std::vector<sbi_gen::Ifc>& own,
 
 // Whether the request matches the trigger point, for the session case (a RequestDirection value).
 // No trigger point matches every request (TS 29.228 B.2.2: an iFC without one is unconditional).
+// `registration_type` is the RegistrationType value of a REGISTER (ADR-0920), which has no session
+// case.
 bool matches(const std::optional<sbi_gen::TriggerPoint>& trigger,
              const resip::SipMessage& request,
-             const std::string& session_case);
+             const std::string& session_case,
+             const std::string& registration_type = {});
 
 } // namespace scscf

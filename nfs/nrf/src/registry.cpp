@@ -177,6 +177,13 @@ bool SubscriptionRegistry::remove(const std::string& subscription_id) {
     return known;
 }
 
+std::optional<nlohmann::json> SubscriptionRegistry::get(const std::string& subscription_id) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = subscriptions_.find(subscription_id);
+    return it == subscriptions_.end() ? std::nullopt
+                                      : std::make_optional<nlohmann::json>(it->second.data);
+}
+
 std::vector<SubscriptionRegistry::Subscriber> SubscriptionRegistry::active(std::time_t now) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<Subscriber> result;

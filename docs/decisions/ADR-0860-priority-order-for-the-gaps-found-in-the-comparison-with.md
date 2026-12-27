@@ -18,7 +18,7 @@ in the code of v0.4.0 where it names an ADR or says "confirmed"; the other rows 
 | 5 | BSS-01 | P0 | Rate each customer from their own products | CLOSED 2026-12-23: ADR-0850 (off by default), ADR-0867 | two customers, same DNN, own prices; an old charge can be rated again as it was |
 | 6 | NET-01 | P0 | IPv4 both ways to a real network | works both ways on one host, octets equal (ADR-0866); scripts for two hosts ready (ADR-0893), the run is open | ICMP, TCP and UDP both ways on two hosts, octets equal the usage reports |
 | 7 | NET-03 | P0 | The UPF buffers and starts paging | CLOSED 2026-12-23: ADR-0863 (UPF), ADR-0865 (AMF paging), run with a simulated phone | the first downlink packet wakes an idle phone and arrives once |
-| 8 | OPS-01 | P0 | A clean installation anyone can repeat | BUILT 2026-12-24: ADR-0874; installed on a second machine from the guide, by a script; a person with upgrade and rollback is missing | a fresh machine carries traffic; a second person repeats it; upgrade and rollback |
+| 8 | OPS-01 | P0 | A clean installation anyone can repeat | **closed** 2026-12-26: ADR-0874; installed on a second machine from the guide, by a script; upgrade, rollback and upgrade again there, started by a person as one command | a fresh machine carries traffic; a second person repeats it; upgrade and rollback |
 | 9 | OPS-02 | P0 | Recovery of one site | CLOSED 2026-12-23: ADR-0873 | restarts under traffic within agreed limits |
 | 10 | SEC-01 | P0 | 128-NEA1 and 128-NIA1 | CLOSED 2026-12-24: ADR-0864, published test sets and a UERANSIM phone | known-answer tests and another vendor's phone |
 | 11 | SEC-02 | P0 | Certificate and token life cycle | CLOSED 2026-12-24: ADR-0875 | certificates change under load; a wrong peer is refused |

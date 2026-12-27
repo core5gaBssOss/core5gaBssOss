@@ -13,6 +13,7 @@
   "udm_base_url": "https://127.0.0.1:7780",
   "aanf_base_url": "https://127.0.0.1:7824",
   "nsacf_base_url": "https://127.0.0.1:7797",
+  "hss_base_url": "https://127.0.0.1:7828",
   "ucmf_base_url": "",
   "af_services": {},
   "amf_base_urls": ["https://127.0.0.1:7778"],

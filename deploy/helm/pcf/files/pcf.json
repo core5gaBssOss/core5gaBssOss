@@ -193,5 +193,21 @@
         "meteringMethod": "VOLUME"
       }
     }
-  ]
+  ],
+  "access_policies": {
+    "default_rfsp": 1,
+    "sessions": []
+  },
+  "home_plmns": [
+    {
+      "mcc": "999",
+      "mnc": "70"
+    }
+  ],
+  "sepp_base_url": "",
+  "sepp_certificate_names": [
+    "sepp"
+  ],
+  "partner_networks": [],
+  "inter_plmn_fqdn": ""
 }

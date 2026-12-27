@@ -128,9 +128,16 @@ bool sdp_matches(const sbi_gen::SdpDescription& spt, const resip::SipMessage& m)
 
 bool spt_holds(const sbi_gen::Spt& spt,
                const resip::SipMessage& m,
-               const std::string& session_case) {
+               const std::string& session_case,
+               const std::string& registration_type) {
     bool any = false;
     bool holds = true;
+    if (spt.regType) {
+        any = true;
+        holds = !registration_type.empty() &&
+                std::ranges::any_of(*spt.regType,
+                                    [&](const auto& type) { return type == registration_type; });
+    }
     if (spt.requestUri) {
         any = true;
         holds = holds && search(*spt.requestUri, uri_part(m.header(resip::h_RequestLine).uri()));
@@ -152,7 +159,7 @@ bool spt_holds(const sbi_gen::Spt& spt,
         holds = holds && sdp_matches(*spt.sessionDescription, m);
     }
     if (!any) {
-        holds = false; // only a registration type: REGISTER does not come here
+        holds = false; // nothing to compare
     }
     return spt.conditionNegated ? !holds : holds;
 }
@@ -174,13 +181,14 @@ std::vector<sbi_gen::Ifc> ordered_ifcs(const std::vector<sbi_gen::Ifc>& own,
 
 bool matches(const std::optional<sbi_gen::TriggerPoint>& trigger,
              const resip::SipMessage& request,
-             const std::string& session_case) {
+             const std::string& session_case,
+             const std::string& registration_type) {
     if (!trigger) {
         return true; // B.2.2: no trigger point, unconditional
     }
     std::map<std::int64_t, std::vector<bool>> groups;
     for (const auto& spt : trigger->sptList) {
-        const bool holds = spt_holds(spt, request, session_case);
+        const bool holds = spt_holds(spt, request, session_case, registration_type);
         for (const auto group : spt.sptGroup) {
             groups[group].push_back(holds);
         }

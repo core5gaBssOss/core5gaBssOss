@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The NF's name: what every peer's config and the NF's certificate (DNS:imsas) use.
+  name: {{ .Values.service.name | default "imsas" }}
+  labels:
+    app.kubernetes.io/name: imsas
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: imsas
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: sbi
+      port: 7842
+      targetPort: sbi
+    - name: sip-udp
+      port: 6071
+      targetPort: sip-udp
+      protocol: UDP
+    - name: sip-tcp
+      port: 6071
+      targetPort: sip-tcp
+      protocol: TCP
+    - name: metrics
+      port: 9552
+      targetPort: metrics
+      protocol: TCP

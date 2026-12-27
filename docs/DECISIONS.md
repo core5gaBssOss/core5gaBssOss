@@ -803,6 +803,15 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0910](decisions/ADR-0910-public-warnings-reach-the-phones-of-an-area-cbcf-n50.md) Public warnings reach the phones of an area (CBCF, N50)
 - [0911](decisions/ADR-0911-applications-know-the-customer-by-the-sim-the-gba.md) Applications know the customer by the SIM: the GBA bootstrapping function (N65 to N68)
 - [0912](decisions/ADR-0912-a-phone-joins-a-wlan-with-its-sim-the-nswof-n60.md) A phone joins a WLAN with its SIM: the NSWOF (N60)
+- [0913](decisions/ADR-0913-a-phone-gets-the-server-near-it-the-easdf-n88.md) A phone gets the server near it: the EASDF (N88)
+- [0914](decisions/ADR-0914-one-slice-limit-for-several-nsacfs-and-for-roamers-n99-and.md) One slice limit for several NSACFs, and for roamers: N99 and N97
+- [0915](decisions/ADR-0915-the-nrfs-of-two-networks-work-together-n27.md) The NRFs of two networks work together: N27
+- [0916](decisions/ADR-0916-the-nssfs-of-two-networks-work-together-n31.md) The NSSFs of two networks work together: N31
+- [0917](decisions/ADR-0917-the-pcf-of-a-session-tells-the-pcf-of-its-ue-n43.md) The PCF of a session tells the PCF of its UE: N43
+- [0918](decisions/ADR-0918-the-pcfs-of-two-networks-work-together-n24.md) The PCFs of two networks work together: N24
+- [0919](decisions/ADR-0919-visitors-are-charged-by-their-home-network-n47.md) Visitors are charged by their home network: N47
+- [0920](decisions/ADR-0920-the-network-sees-the-data-channels-of-a-call-an-ims.md) The network sees the data channels of a call: an IMS application server, N71, N91 and N92
+- [0921](decisions/ADR-0921-applications-can-give-phones-the-network-time-over-the.md) Applications can give phones the network time over the radio, N89
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -80,6 +80,50 @@
       "type": "string",
       "x-cpp-type": "std::string"
     },
+    "partner_networks": {
+      "type": "array",
+      "title": "N47: networks whose subscribers are charged at their own CHF when they use a session here",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "plmn",
+          "chf_api_root"
+        ],
+        "properties": {
+          "plmn": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mcc",
+              "mnc"
+            ],
+            "properties": {
+              "mcc": {
+                "type": "string",
+                "pattern": "^\\d{3}$"
+              },
+              "mnc": {
+                "type": "string",
+                "pattern": "^\\d{2,3}$"
+              }
+            }
+          },
+          "chf_api_root": {
+            "type": "string",
+            "pattern": "^https://.+$",
+            "title": "Address of the CHF there"
+          }
+        }
+      },
+      "x-parsed-by": "libs/sbi-core/src/roaming.cpp"
+    },
+    "sepp_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "N47: this network's SEPP, for requests to other networks (empty: straight to the other CHF)",
+      "x-parsed-by": "libs/sbi-core/src/roaming.cpp"
+    },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "SMF_NRF_BASE_URL",
@@ -217,7 +261,7 @@
     },
     "home_plmns": {
       "type": "array",
-      "title": "Home networks subscribers are recognised by (own and roaming partners')",
+      "title": "Home networks subscribers are recognised by: this network's own first, then roaming partners'",
       "items": {
         "type": "object",
         "properties": {
@@ -361,6 +405,109 @@
         }
       },
       "x-parsed-by": "nfs/smf/src/epco.cpp"
+    },
+    "dns": {
+      "type": "object",
+      "title": "DNS servers that phones get, by DNN",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}$"
+        }
+      },
+      "x-parsed-by": "nfs/smf/src/edge_discovery.cpp"
+    },
+    "edge_discovery": {
+      "type": "object",
+      "title": "Servers at the edge (N88)",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "easdf_base_url": {
+          "type": "string",
+          "pattern": "^(https://.+)?$",
+          "title": "EASDF; empty: none"
+        },
+        "dnns": {
+          "type": "array",
+          "title": "Data networks whose sessions use the EASDF",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "sites": {
+          "type": "array",
+          "title": "Sites; the first that has a name is used",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dnai",
+              "domains",
+              "servers",
+              "rating_group"
+            ],
+            "properties": {
+              "dnai": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Data network access identifier (DNAI), as in the UPF's dnais"
+              },
+              "domains": {
+                "type": "array",
+                "minItems": 1,
+                "title": "Domains served here, with all names below them",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "servers": {
+                "type": "array",
+                "minItems": 1,
+                "title": "Networks of the application servers here",
+                "items": {
+                  "type": "string",
+                  "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}(/\\d{1,2})?$"
+                }
+              },
+              "dns_servers": {
+                "type": "array",
+                "title": "DNS servers of the site",
+                "items": {
+                  "type": "string",
+                  "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}$"
+                }
+              },
+              "client_subnet": {
+                "type": "string",
+                "pattern": "^(\\d{1,3}(\\.\\d{1,3}){3}/\\d{1,2})?$",
+                "title": "Client subnet that DNS servers are told instead of the phone's address"
+              },
+              "rating_group": {
+                "type": "integer",
+                "minimum": 2,
+                "title": "Rating group of the traffic that leaves here"
+              },
+              "five_qi": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 255,
+                "title": "5QI"
+              },
+              "priority_level": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 15,
+                "title": "ARP priority level"
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "nfs/smf/src/edge_discovery.cpp"
     },
     "li_poi": {
       "type": "object",

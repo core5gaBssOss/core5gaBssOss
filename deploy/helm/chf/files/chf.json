@@ -3,6 +3,16 @@
   "sbi_bind_address": "0.0.0.0",
   "advertised_ipv4": "auto",
   "metrics_bind_address": "0.0.0.0:9472",
+  "home_plmns": [
+    {
+      "mcc": "999",
+      "mnc": "70"
+    }
+  ],
+  "visited_networks": [],
+  "sepp_certificate_names": [
+    "sepp"
+  ],
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
   "sbi_alternatives": [],

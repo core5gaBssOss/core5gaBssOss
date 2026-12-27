@@ -81,6 +81,10 @@ public:
 
     std::optional<std::string> get_supi(const std::string& ref);
 
+    // N47 (ADR-0919): the partner network whose SMF opened the session; nullopt: this network.
+    void set_visited_network(const std::string& ref, const std::string& network);
+    std::optional<std::string> visited_network(const std::string& ref);
+
     // Real atomic accumulator (Redis HINCRBYFLOAT -- no read-then-write race between concurrent
     // Update calls on the same ref) tracking how much has been reserved (bss_sid ReserveBalance,
     // ADR-0056) against this session's bucket so far. Release finalizes exactly this total as a

@@ -8,6 +8,19 @@
   "sbi_alternatives": [],
   "self_base_url": "https://nssf:7801",
   "oauth2_required": true,
+  "home_plmns": [
+    {
+      "mcc": "999",
+      "mnc": "70"
+    }
+  ],
+  "sepp_base_url": "",
+  "sepp_certificate_names": [
+    "sepp"
+  ],
+  "partner_networks": [],
+  "inter_plmn_fqdn": "",
+  "inter_plmn_nrf_api_root": "",
   "slice_load": {
     "enabled": false,
     "nwdaf_base_url": "https://nwdaf:7798",

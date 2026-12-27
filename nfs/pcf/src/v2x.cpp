@@ -308,6 +308,14 @@ provision_v2x(ProvisionDeps& d, const std::string& supi, const std::string& supp
     return ProvisionResult::kSent;
 }
 
+ProvisionResult check_v2x(ProvisionDeps& d, const std::string& supi) {
+    const auto data = get_udm(d, supi, "v2x-data");
+    if (!data) {
+        return ProvisionResult::kFailed;
+    }
+    return v2x_eligible(*data) ? ProvisionResult::kNothingToSend : ProvisionResult::kNotEligible;
+}
+
 ProvisionResult check_a2x(ProvisionDeps& d, const std::string& supi) {
     const auto data = get_udm(d, supi, "a2x-data");
     if (!data) {

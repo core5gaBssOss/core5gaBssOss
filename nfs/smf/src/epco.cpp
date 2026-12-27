@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
 
 #include "ue_ip_pool.hpp"
 
@@ -13,6 +14,7 @@ constexpr std::uint8_t kIeiEpco = 0x7B;
 // TS 24.008 10.5.6.3: P-CSCF IPv4 Address Request (MS to network), P-CSCF IPv4 Address (network
 // to MS).
 constexpr std::uint16_t kPcscfIpv4 = 0x000C;
+constexpr std::uint16_t kDnsIpv4 = 0x000D; // DNS Server IPv4 Address (Request)
 // EPCO contents octet 1: ext 1 | spare 0000 | configuration protocol 000 (PPP for IP PDU types).
 constexpr std::uint8_t kEpcoHeader = 0x80;
 // TS 24.008 10.5.6.3, MS to network direction: the containers whose length field has two octets
@@ -22,11 +24,11 @@ constexpr bool two_octet_length(std::uint16_t id) {
     return id == 0x0041 || id == 0x0051 || id == 0x0056;
 }
 
-bool contents_request_pcscf_ipv4(const std::uint8_t* p, std::size_t n) {
+bool contents_request(const std::uint8_t* p, std::size_t n, std::uint16_t wanted) {
     std::size_t at = 1; // past the configuration protocol octet
     while (at + 3 <= n) {
         const auto id = static_cast<std::uint16_t>((p[at] << 8) | p[at + 1]);
-        if (id == kPcscfIpv4) {
+        if (id == wanted) {
             return true;
         }
         if (two_octet_length(id)) {
@@ -41,9 +43,7 @@ bool contents_request_pcscf_ipv4(const std::uint8_t* p, std::size_t n) {
     return false;
 }
 
-} // namespace
-
-bool requests_pcscf_ipv4(const std::vector<std::uint8_t>& p) {
+bool requests(const std::vector<std::uint8_t>& p, std::uint16_t wanted) {
     // TS 24.501 8.3.1.1: header (4) and Integrity protection maximum data rate (2), then the
     // optional IEs in any order the UE sends them (TS 24.007 11.2.4 comprehension rules).
     constexpr std::uint8_t kEstablishmentRequest = 0xC1;
@@ -66,7 +66,7 @@ bool requests_pcscf_ipv4(const std::vector<std::uint8_t>& p) {
                 return false;
             }
             if (iei == kIeiEpco) {
-                return contents_request_pcscf_ipv4(p.data() + at + 3, len);
+                return contents_request(p.data() + at + 3, len, wanted);
             }
             at += 3 + len;
         } else { // type 4, TLV
@@ -79,17 +79,33 @@ bool requests_pcscf_ipv4(const std::vector<std::uint8_t>& p) {
     return false;
 }
 
+} // namespace
+
+bool requests_pcscf_ipv4(const std::vector<std::uint8_t>& establishment_request) {
+    return requests(establishment_request, kPcscfIpv4);
+}
+
+bool requests_dns_ipv4(const std::vector<std::uint8_t>& establishment_request) {
+    return requests(establishment_request, kDnsIpv4);
+}
+
 void append_pcscf_ipv4(std::vector<std::uint8_t>& accept,
                        const std::vector<std::array<std::uint8_t, 4>>& addresses) {
-    if (addresses.empty()) {
-        return;
-    }
+    append_servers(accept, addresses, {});
+}
+
+void append_servers(std::vector<std::uint8_t>& accept, const Ipv4List& pcscf, const Ipv4List& dns) {
     std::vector<std::uint8_t> contents{kEpcoHeader};
-    for (const auto& a : addresses) {
-        contents.push_back(static_cast<std::uint8_t>(kPcscfIpv4 >> 8));
-        contents.push_back(static_cast<std::uint8_t>(kPcscfIpv4 & 0xFF));
-        contents.push_back(static_cast<std::uint8_t>(a.size()));
-        contents.insert(contents.end(), a.begin(), a.end());
+    for (const auto& [id, addresses] : {std::pair{kPcscfIpv4, &pcscf}, std::pair{kDnsIpv4, &dns}}) {
+        for (const auto& a : *addresses) {
+            contents.push_back(static_cast<std::uint8_t>(id >> 8));
+            contents.push_back(static_cast<std::uint8_t>(id & 0xFF));
+            contents.push_back(static_cast<std::uint8_t>(a.size()));
+            contents.insert(contents.end(), a.begin(), a.end());
+        }
+    }
+    if (contents.size() == 1) {
+        return;
     }
     accept.push_back(kIeiEpco);
     accept.push_back(static_cast<std::uint8_t>((contents.size() >> 8) & 0xFF));

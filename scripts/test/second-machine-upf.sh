@@ -6,6 +6,8 @@
 #   scripts/test/second-machine-upf.sh ours    <address of this machine> <output dir> <build directory>
 #
 # `open5gs` is the UPF of Open5GS from a published image, an independent PFCP peer (gap NET-02).
+# `ours` needs the lab certificates of its source tree: scripts/gen-lab-pki.sh upf, once. They are not
+# those of the first machine; N4 and N3 use none.
 # The first machine needs UDP to ports 8805 and 2152 here, and this one the same ports there.
 set -euo pipefail
 kind="$1" here="$2" out="$3"
@@ -41,6 +43,9 @@ YAML
     ready='PFCP server \(\) \[|pfcp_server\(\) \['
 else
     home="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")" # paths compiled in
+    for file in nrf-jwt/public.pem upf/cert.pem; do
+        [ -r "$home/certs/$file" ] || { echo "no $home/certs/$file: run $home/scripts/gen-lab-pki.sh upf"; exit 1; }
+    done
     sed -e "s/\"advertised_ipv4\": *\"auto\"/\"advertised_ipv4\": \"$here\"/" \
         -e "s/\"n3_bind_address\": *\"\"/\"n3_bind_address\": \"$upf\"/" "$home/config/upf.json" > "$out/upf.json"
     docker run -d --init --name "$id-upf" --network "$id" --ip "$upf" "${publish[@]}" \
@@ -48,7 +53,7 @@ else
         --device /dev/net/tun -v "$home:$home:ro" -v "$build/nfs:$build/nfs:ro" \
         -v "$build/libs:$build/libs:ro" -v "$out:/out" -e UPF_CONFIG_FILE=/out/upf.json "$tools" \
         sh -c "exec '$build/nfs/upf/upf' > /out/upf.log 2>&1" >/dev/null
-    ready='PFCP.*listening|listening.*PFCP|8805'
+    ready='upf: SBI server listening' # the last step of its start
 fi
 cat > "$out/dn.py" <<'PY'
 # Pings whoever asks: traffic that starts at the data network. The image has only a minimal Python.
@@ -65,6 +70,8 @@ docker run -d --init --name "$id-dn" --network "$id" --ip "$dn" --cap-add NET_AD
     sh -c "ip route add 10.45.0.0/16 via $upf && iperf3 -s -D && exec python3 /out/dn.py" >/dev/null
 for _ in $(seq 100); do grep -qE "$ready" "$out/upf.log" 2>/dev/null && break; sleep 0.2; done
 grep -qE "$ready" "$out/upf.log" || { echo "FAIL: the UPF did not start"; tail -n 20 "$out/upf.log"; exit 1; }
+sleep 1
+[ "$(docker inspect -f '{{.State.Running}}' "$id-upf")" = true ] || { echo "FAIL: the UPF ended"; tail -n 20 "$out/upf.log"; exit 1; }
 [ "$(docker inspect -f '{{.State.Running}}' "$id-dn")" = true ] || { echo "FAIL: no data network"; docker logs "$id-dn"; exit 1; }
 echo "ready: UPF ($kind) at $here, data network $dn. Now on the first machine:"
 echo "  scripts/test/two-machines.sh <build directory> <UERANSIM build directory> <its address> $here [output dir]"

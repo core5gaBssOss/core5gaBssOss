@@ -126,6 +126,8 @@ add_executable(integration_tests
     test_amf_pdu_session_resource_release.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_release.cpp
     test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
+    test_access_policies.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/am_policy.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/pcf/src/access_policies.cpp
     test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp
     test_ngap_codec_presence.cpp
     test_nsacf_slice_admission.cpp
@@ -234,6 +236,8 @@ set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
 set_source_files_properties(test_smf_handover.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+set_source_files_properties(test_smf_invalid_params.cpp PROPERTIES
+    COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp PROPERTIES
@@ -621,6 +625,18 @@ target_compile_definitions(nef_slice_status_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nef_slice_status_integration_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0914: several NSACFs and one maximum, N99 and N97, through the real nrf and nsacf.
+add_executable(nsacf_hierarchy_integration_tests test_nsacf_hierarchy.cpp)
+target_link_libraries(nsacf_hierarchy_integration_tests PRIVATE
+    sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(nsacf_hierarchy_integration_tests nrf nsacf)
+target_compile_definitions(nsacf_hierarchy_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSACF_PATH="$<TARGET_FILE:nsacf>"
+    NSACF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nsacf.json"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nsacf_hierarchy_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0880: repeated charging requests, with a real Valkey.
 add_executable(chf_repeated_requests_tests test_chf_repeated_requests.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/repeated_requests.cpp)
@@ -814,7 +830,9 @@ add_executable(nrf_discovery_authz_tests test_nrf_discovery_authz.cpp test_nrf_t
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/nf_profile.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/aiot_discovery.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nrf/src/discovery_authz.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/token_authz.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/nf_update.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp)
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/nf_update.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/registry.cpp
+    test_nrf_other_networks_rules.cpp ${CMAKE_SOURCE_DIR}/nfs/nrf/src/other_networks.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nrf/src/form.cpp)
 target_include_directories(nrf_discovery_authz_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nrf/src)
 target_link_libraries(nrf_discovery_authz_tests PRIVATE sbi_core nf_config GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nrf_discovery_authz_tests PROPERTIES TIMEOUT 60)
@@ -875,6 +893,34 @@ target_compile_definitions(sepp_e2e_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sepp_e2e_integration_tests PROPERTIES TIMEOUT 120)
 
+# ADR-0915: N27, two NRFs behind those two SEPPs. Fixed ports 7777, 7877, 7820-7823.
+find_package(jwt-cpp CONFIG REQUIRED)
+add_executable(nrf_other_networks_integration_tests test_nrf_other_networks.cpp)
+target_link_libraries(nrf_other_networks_integration_tests PRIVATE pfcp_core sbi_core jwt-cpp::jwt-cpp GTest::gtest GTest::gtest_main)
+add_dependencies(nrf_other_networks_integration_tests nrf nssf pcf sepp smf chf)
+target_compile_definitions(nrf_other_networks_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSSF_PATH="$<TARGET_FILE:nssf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    SEPP_PATH="$<TARGET_FILE:sepp>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nrf_other_networks_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0919: N47, the rules of the visited SMF and of the home CHF.
+add_executable(visited_charging_tests test_visited_charging.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/roaming_charging.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/charging_sessions.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/pdu_session_charging_info.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/visited_networks.cpp)
+target_include_directories(visited_charging_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src ${CMAKE_SOURCE_DIR}/nfs/chf/src)
+target_link_libraries(visited_charging_tests PRIVATE sbi_generated sbi_core nf_config
+    redis++::redis++_static GTest::gtest GTest::gtest_main)
+gtest_discover_tests(visited_charging_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0495: AKMA end to end -- real UDR, UDM, AUSF (5G-AKA) and AAnF; the test is the UE and the
 # AF. Needs the UDR's PostgreSQL and Valkey (AUSF KAUSF store, AAnF contexts).
 add_executable(akma_e2e_integration_tests test_akma_e2e.cpp test_aanf_authorization.cpp
@@ -911,6 +957,17 @@ target_compile_definitions(nswo_e2e_integration_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nswo_e2e_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0913: DNS for phones at the edge -- real NRF, EASDF.
+add_executable(easdf_e2e_integration_tests test_easdf_e2e.cpp)
+target_link_libraries(easdf_e2e_integration_tests PRIVATE easdf_core GTest::gtest GTest::gtest_main)
+add_dependencies(easdf_e2e_integration_tests nrf easdf)
+target_compile_definitions(easdf_e2e_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    EASDF_PATH="$<TARGET_FILE:easdf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(easdf_e2e_integration_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0498: AF requested QoS through the TSCTSF -- real NRF, UDR, UDM, BSF, PCF, TSCTSF, NEF.
 add_executable(tsctsf_e2e_integration_tests test_tsctsf_e2e.cpp)
@@ -1111,9 +1168,26 @@ add_executable(nef_uav_auth_tests test_nef_uav_auth.cpp ${CMAKE_SOURCE_DIR}/nfs/
 target_include_directories(nef_uav_auth_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(nef_uav_auth_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_uav_auth_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0920: IMS events for an AF, N91 and N92. No ports.
+add_executable(nef_ims_events_tests test_nef_ims_events.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/ims_events.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/stores.cpp)
+target_include_directories(nef_ims_events_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
+target_link_libraries(nef_ims_events_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nef_ims_events_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0921: the network time over the radio (N89) with scripted peers.
+add_executable(time_distribution_tests test_time_distribution.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/tsctsf/src/asti.cpp ${CMAKE_SOURCE_DIR}/nfs/tsctsf/src/producer.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/time_distribution.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/stores.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/pcf/src/access_time.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/am_policy.cpp)
+target_link_libraries(time_distribution_tests PRIVATE sbi_core sbi_generated ngap_core ngap_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(time_distribution_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0796: the HSS (TS 29.563 Nhss_*). hss_store_tests compiles the HSS's store and vector code
 # directly (no processes); hss_integration_tests runs nrf + hss.
-add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp
+add_executable(hss_store_tests test_hss_store.cpp test_hss_ims_store.cpp test_hss_ims_events.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/hss/src/ims_events.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/ims_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/hss_store.cpp
     ${CMAKE_SOURCE_DIR}/nfs/hss/src/av.cpp)
@@ -1135,7 +1209,8 @@ gtest_discover_tests(hss_integration_tests PROPERTIES TIMEOUT 120)
 # ADR-0824, ADR-0832, ADR-0835: the S-CSCF (TS 24.229 5.4.1 to 5.4.5). scscf_registrar_tests drives the
 # registrar and the reg event package with a scripted HSS (no processes); scscf_integration_tests runs nrf + hss + scscf.
 add_executable(scscf_registrar_tests
-    test_scscf_registrar.cpp test_scscf_reg_event.cpp test_scscf_calls.cpp)
+    test_scscf_registrar.cpp test_scscf_reg_event.cpp test_scscf_calls.cpp
+    test_scscf_as_registrations.cpp)
 target_link_libraries(scscf_registrar_tests PRIVATE scscf_core GTest::gtest GTest::gtest_main)
 target_compile_definitions(scscf_registrar_tests PRIVATE SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
@@ -1144,6 +1219,11 @@ gtest_discover_tests(scscf_registrar_tests PROPERTIES TIMEOUT 60)
 add_executable(imsgwf_tests test_imsgwf.cpp)
 target_link_libraries(imsgwf_tests PRIVATE imsgwf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(imsgwf_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0920: the IMS AS: data channels, event subscriptions and calls (no processes).
+add_executable(imsas_tests test_imsas.cpp)
+target_link_libraries(imsas_tests PRIVATE imsas_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(imsas_tests PROPERTIES TIMEOUT 60)
 
 add_executable(scscf_integration_tests test_scscf.cpp)
 target_link_libraries(scscf_integration_tests PRIVATE ims_sip sbi_core aka_crypto
@@ -1186,7 +1266,7 @@ gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
 
 add_executable(pcscf_integration_tests test_pcscf.cpp)
 target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core sbi_core GTest::gtest GTest::gtest_main)
-add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef)
 target_compile_definitions(pcscf_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     HSS_PATH="$<TARGET_FILE:hss>"
@@ -1195,6 +1275,8 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     PCSCF_PATH="$<TARGET_FILE:pcscf>"
     BSF_PATH="$<TARGET_FILE:bsf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
+    IMSAS_PATH="$<TARGET_FILE:imsas>"
+    NEF_PATH="$<TARGET_FILE:nef>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
 gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)

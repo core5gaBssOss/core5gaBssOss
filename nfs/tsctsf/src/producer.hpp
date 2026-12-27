@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,16 @@ namespace tsctsf {
 // The apiRoots in a SearchResult that offer `service`: REGISTERED ones, by the profile's priority
 // (lower first), then load.
 std::vector<std::string> api_roots(const nlohmann::json& search_result, const std::string& service);
+
+// ADR-0921, TS 29.565 5.4.2.2.2: the AMFs in a SearchResult that may serve one of the tracking
+// areas (Tai objects), for `service`. One that names no areas may serve any (TS 29.510 AmfInfo).
+struct Amf {
+    std::string instance;
+    std::string root;
+};
+std::vector<Amf> amfs_serving(const nlohmann::json& search_result,
+                              const nlohmann::json& areas,
+                              const std::string& service);
 
 // One kind of producer. Safe to call from several threads.
 class Producer {
@@ -32,6 +43,9 @@ public:
     // and the NRF is asked again for the next request.
     tl::expected<sbi_core::http2::ClientResponse, std::string>
     send(sbi_core::http2::ClientRequest request, const std::string& path);
+
+    // The SearchResult of the NRF for this kind of NF; nullopt: no answer.
+    std::optional<nlohmann::json> discover();
 
 private:
     std::vector<std::string> roots();

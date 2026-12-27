@@ -33,6 +33,8 @@ std::string registration_type(Assignment assignment) {
             return Type::USER_DEREGISTRATION;
         case Assignment::kTimeoutDeregistration:
             return Type::TIMEOUT_DEREGISTRATION;
+        case Assignment::kAdministrativeDeregistration:
+            return Type::ADMINISTRATIVE_DEREGISTRATION;
         case Assignment::kAuthenticationFailure:
             return Type::AUTHENTICATION_FAILURE;
         case Assignment::kAuthenticationTimeout:

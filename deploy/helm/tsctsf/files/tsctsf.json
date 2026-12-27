@@ -9,5 +9,14 @@
   "udm_base_url": "",
   "bsf_base_url": "",
   "self_base_url": "https://tsctsf:7825",
+  "time_distribution": {
+    "default_error_budget_ns": 900,
+    "serving_plmn": {
+      "mcc": "999",
+      "mnc": "70"
+    },
+    "refresh_seconds": 30,
+    "max_configurations": 10000
+  },
   "oauth2_required": true
 }

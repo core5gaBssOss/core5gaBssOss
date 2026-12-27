@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -24,6 +25,8 @@ namespace nsacf {
 // std::map cannot key on the generated Snssai struct and the two forms must not collide.
 std::string slice_key(std::int64_t sst, const std::optional<std::string>& sd);
 
+enum class Kind { Ues, Pdus };
+
 // What a single admission attempt did. `admitted` false means the slice is at its configured
 // maximum -- the caller turns that into the real AcuFailureItem the spec defines, rather than
 // this store inventing a ProblemDetails of its own.
@@ -39,31 +42,71 @@ public:
     // Configured maxima for one slice. A slice with no entry is genuinely unknown to this NSACF
     // (AcuFailureReason::SLICE_NOT_FOUND), which is different from a slice whose quota is zero.
     void configure(const std::string& slice, std::int64_t max_ues, std::int64_t max_pdus);
+    void set_maximum(Kind kind, const std::string& slice, std::int64_t maximum);
 
     std::optional<std::pair<std::int64_t, std::int64_t>> quotas(const std::string& slice);
+    std::optional<std::int64_t> maximum(Kind kind, const std::string& slice);
+    std::vector<std::string> slices();
 
-    // INCREASE for a UE. Idempotent: a SUPI already counted on this slice is admitted again
-    // without incrementing, because it was never a second UE.
-    AdmissionResult admit_ue(const std::string& slice, const std::string& supi);
-    void release_ue(const std::string& slice, const std::string& supi);
-
-    // INCREASE for one PDU session, keyed by (SUPI, pduSessionId): one UE may hold several on the
-    // same slice, so SUPI alone would under-count.
-    AdmissionResult
-    admit_pdu(const std::string& slice, const std::string& supi, std::int64_t pdu_session_id);
-    void
-    release_pdu(const std::string& slice, const std::string& supi, std::int64_t pdu_session_id);
+    // INCREASE for a UE (entry: SUPI) or a PDU session (entry: SUPI and PDU session ID, since one
+    // UE may hold several on one slice). Idempotent: an entry that is there is admitted again
+    // without counting twice. What other NSACFs hold as a share is not available here (ADR-0914).
+    AdmissionResult admit(Kind kind, const std::string& slice, const std::string& entry);
+    // False when there was no such entry.
+    bool release(Kind kind, const std::string& slice, const std::string& entry);
+    bool holds(Kind kind, const std::string& slice, const std::string& entry);
 
     std::int64_t ue_count(const std::string& slice);
     std::int64_t pdu_count(const std::string& slice);
 
-private:
-    struct Slice {
-        std::int64_t max_ues = 0;
-        std::int64_t max_pdus = 0;
-        std::set<std::string> ues;
-        std::set<std::pair<std::string, std::int64_t>> pdus;
+    // --- shares of the maximum, held by other NSACFs (ADR-0914) ---
+    struct Share {
+        Kind kind = Kind::Ues;
+        std::string slice;
+        std::string holder;
+        std::int64_t maximum = 0;
+        std::chrono::steady_clock::time_point changed;
     };
+    // Raises the holder's share by up to `step`, leaves `reserve` free and stays within `limit`.
+    // Returns the new share, or nullopt when nothing could be added.
+    std::optional<std::int64_t> grow_share(Kind kind,
+                                           const std::string& slice,
+                                           const std::string& holder,
+                                           std::int64_t step,
+                                           std::int64_t reserve,
+                                           std::optional<std::int64_t> limit = std::nullopt);
+    // For a share that the holder is known to have, whether or not it still fits. With
+    // `unchanged_since` only when nobody changed it after that time.
+    bool set_share(Kind kind,
+                   const std::string& slice,
+                   const std::string& holder,
+                   std::int64_t maximum,
+                   std::optional<std::chrono::steady_clock::time_point> unchanged_since = {});
+    std::optional<Share> share(Kind kind, const std::string& slice, const std::string& holder);
+    std::vector<Share> shares();
+    void drop_holder(const std::string& holder);
+    // Neither in use here nor given away.
+    std::int64_t available(Kind kind, const std::string& slice);
+
+private:
+    struct Given {
+        std::int64_t maximum = 0;
+        std::chrono::steady_clock::time_point changed;
+    };
+    struct Limit {
+        std::int64_t maximum = 0;
+        std::set<std::string> entries;
+        std::unordered_map<std::string, Given> shares; // by holder
+
+        std::int64_t available() const;
+    };
+    struct Slice {
+        Limit ues;
+        Limit pdus;
+
+        Limit& of(Kind kind) { return kind == Kind::Ues ? ues : pdus; }
+    };
+    Limit* find(Kind kind, const std::string& slice);
 
     std::mutex mutex_;
     std::unordered_map<std::string, Slice> slices_;

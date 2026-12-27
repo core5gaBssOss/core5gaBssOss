@@ -1,7 +1,7 @@
 {
   "port": 7828,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.27",
+  "advertised_ipv4": "172.30.0.28",
   "metrics_bind_address": "0.0.0.0:9500",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://hss:7828",
@@ -124,7 +124,8 @@
                 ],
                 "ifcs": {
                   "cscfFilterSetIdList": [
-                    1
+                    1,
+                    2
                   ]
                 }
               }
@@ -185,7 +186,8 @@
                 ],
                 "ifcs": {
                   "cscfFilterSetIdList": [
-                    1
+                    1,
+                    2
                   ]
                 }
               }

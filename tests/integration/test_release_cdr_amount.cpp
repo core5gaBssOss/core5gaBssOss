@@ -273,3 +273,28 @@ TEST_F(ReleaseCdrAmount, ARegistrationHasACdrAndIsNotBilled) {
     EXPECT_EQ(run.at("cdrsExamined"), 1);
     EXPECT_TRUE(run.at("appliedCustomerBillingRate").empty());
 }
+
+// ADR-0919: a visitor's session is recorded by QoS flow and not billed here. Its home network
+// charges it.
+TEST_F(ReleaseCdrAmount, AVisitorsSessionIsRecordedAndNotBilled) {
+    const auto supi = subscriber("00102");
+    auto request = charging_request(supi, 1, std::nullopt);
+    request.erase("multipleUnitUsage");
+    request["roamingQBCInformation"] = json::object();
+    const auto created = post(kCharging, request);
+    ASSERT_TRUE(created.has_value());
+    ASSERT_EQ(created->status, 201) << created->body;
+    EXPECT_FALSE(json::parse(created->body).contains("multipleUnitInformation"));
+    const auto location = created->headers.find("location")->second;
+    request["invocationSequenceNumber"] = 2;
+    request["roamingQBCInformation"]["multipleQFIcontainer"] =
+        json::array({{{"localSequenceNumber", 1}, {"totalVolume", 600'000}},
+                     {{"localSequenceNumber", 2}, {"totalVolume", 200'000}}});
+    const auto released =
+        post(kCharging + location.substr(location.rfind('/')) + "/release", request);
+    ASSERT_TRUE(released.has_value());
+    EXPECT_EQ(released->status, 204) << released->body;
+    const auto run = bill(supi, 1);
+    EXPECT_EQ(run.at("cdrsExamined"), 1);
+    EXPECT_TRUE(run.at("appliedCustomerBillingRate").empty());
+}

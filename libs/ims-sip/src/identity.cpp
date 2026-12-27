@@ -1,5 +1,6 @@
 #include "ims_sip/identity.hpp"
 
+#include <resip/stack/ExtensionHeader.hxx>
 #include <rutil/BaseException.hxx>
 
 namespace ims_sip {
@@ -32,6 +33,29 @@ bool valid_sip_uri(const std::string& text) {
     } catch (const resip::BaseException&) {
         return false;
     }
+}
+
+std::optional<ServedUser> served_user(const resip::SipMessage& request) {
+    static const resip::ExtensionHeader kServedUser("P-Served-User");
+    if (request.exists(kServedUser) && !request.header(kServedUser).empty()) {
+        const auto& raw = request.header(kServedUser).front().value();
+        const std::string value(raw.data(), raw.size());
+        const auto open = value.find('<');
+        const auto close = value.find('>');
+        if (open == std::string::npos || close == std::string::npos || close < open) {
+            return std::nullopt;
+        }
+        const resip::Uri uri(resip::Data(value.substr(open + 1, close - open - 1)));
+        return ServedUser{.user = public_identity(uri),
+                          .originating = value.find("sescase=term", close) == std::string::npos};
+    }
+    if (request.exists(resip::h_PAssertedIdentities) &&
+        !request.header(resip::h_PAssertedIdentities).empty()) {
+        return ServedUser{
+            .user = public_identity(request.header(resip::h_PAssertedIdentities).front().uri()),
+            .originating = true};
+    }
+    return std::nullopt;
 }
 
 } // namespace ims_sip

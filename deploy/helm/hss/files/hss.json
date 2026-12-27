@@ -124,7 +124,8 @@
                 ],
                 "ifcs": {
                   "cscfFilterSetIdList": [
-                    1
+                    1,
+                    2
                   ]
                 }
               }
@@ -185,7 +186,8 @@
                 ],
                 "ifcs": {
                   "cscfFilterSetIdList": [
-                    1
+                    1,
+                    2
                   ]
                 }
               }

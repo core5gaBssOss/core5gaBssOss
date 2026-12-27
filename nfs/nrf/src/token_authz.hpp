@@ -48,6 +48,13 @@ TokenDecision authorize_token_request(
     const std::function<std::optional<nlohmann::json>(const std::string&)>& get_profile,
     const std::function<std::vector<nlohmann::json>(const std::string&)>& producers_of);
 
+// For an NF of another network (N27, ADR-0915): its own NRF has checked who it is (TS 33.501
+// 13.4.1.2.2 step 2). This one checks that its type and `plmn_id` may use the services.
+TokenDecision authorize_foreign_token_request(
+    const std::map<std::string, std::string>& fields,
+    const nlohmann::json& plmn_id,
+    const std::function<std::vector<nlohmann::json>(const std::string&)>& producers_of);
+
 // The AccessTokenErr response: 400, application/json, Cache-Control: no-store and
 // Pragma: no-cache (RFC 6749 5.2, the headers TS29510_Nnrf_AccessToken.yaml lists).
 nlohmann::json access_token_err(const TokenDecision& d);

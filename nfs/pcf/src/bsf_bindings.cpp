@@ -2,17 +2,12 @@
 
 #include <spdlog/spdlog.h>
 
-#include <algorithm>
 #include <utility>
 #include <vector>
 
 namespace pcf {
 
 namespace {
-
-bool waits(bool has_id, bool refused) {
-    return !has_id && !refused;
-}
 
 // Worth another try: the BSF is not there, too busy, or does not know this PCF yet.
 bool temporary(int status) {
@@ -21,8 +16,11 @@ bool temporary(int status) {
 
 } // namespace
 
-BsfBindings::BsfBindings(std::string bsf_base_url, std::chrono::milliseconds retry, Send send)
-    : url_(std::move(bsf_base_url) + "/nbsf-management/v1/pcfBindings"), retry_(retry),
+BsfBindings::BsfBindings(std::string bsf_base_url,
+                         std::chrono::milliseconds retry,
+                         Send send,
+                         const std::string& resource)
+    : url_(std::move(bsf_base_url) + "/nbsf-management/v1/" + resource), retry_(retry),
       send_(std::move(send)), worker_([this](const std::stop_token& stop) { run(stop); }) {}
 
 void BsfBindings::add(const std::string& sm_policy_id, nlohmann::json binding) {
@@ -35,12 +33,22 @@ void BsfBindings::add(const std::string& sm_policy_id, nlohmann::json binding) {
     }
 }
 
+void BsfBindings::add_later(const std::string& id, nlohmann::json binding) {
+    {
+        const std::lock_guard lock(mutex_);
+        entries_[id] = Entry{std::move(binding), std::nullopt, false};
+        fresh_.push_back(id);
+    }
+    changed_.notify_all();
+}
+
 BsfBindings::Result BsfBindings::try_once(const std::string& sm_policy_id) {
     sbi_core::http2::ClientRequest req;
     {
         const std::lock_guard lock(mutex_);
         const auto it = entries_.find(sm_policy_id);
-        if (it == entries_.end() || !waits(it->second.binding_id.has_value(), it->second.refused)) {
+        if (it == entries_.end() || it->second.binding_id.has_value() || it->second.refused) {
+            again_.erase(sm_policy_id);
             return Result::Done;
         }
         req.body = it->second.binding.dump();
@@ -62,10 +70,16 @@ BsfBindings::Result BsfBindings::try_once(const std::string& sm_policy_id) {
             if (!id.empty()) {
                 it->second.binding_id = id;
                 it->second.binding = nullptr;
+                again_.erase(sm_policy_id);
                 return Result::Done;
             }
             it->second.refused = !again;
-            spdlog::warn("pcf: the BSF did not take the binding of SM policy {} ({}){}",
+            if (again) {
+                again_.insert(sm_policy_id);
+            } else {
+                again_.erase(sm_policy_id);
+            }
+            spdlog::warn("pcf: the BSF did not take the binding of {} ({}){}",
                          sm_policy_id,
                          r ? std::to_string(r->status) : r.error(),
                          again ? "; it is sent again" : "");
@@ -88,6 +102,7 @@ void BsfBindings::remove(const std::string& sm_policy_id) {
         }
         id = it->second.binding_id;
         entries_.erase(it);
+        again_.erase(sm_policy_id);
     }
     if (id.has_value()) {
         delete_at_bsf(*id);
@@ -103,34 +118,37 @@ void BsfBindings::delete_at_bsf(const std::string& binding_id) {
 
 std::size_t BsfBindings::waiting() const {
     const std::lock_guard lock(mutex_);
-    return static_cast<std::size_t>(std::count_if(entries_.begin(), entries_.end(), [](auto& e) {
-        return waits(e.second.binding_id.has_value(), e.second.refused);
-    }));
+    return again_.size() + fresh_.size();
 }
 
 void BsfBindings::run(const std::stop_token& stop) {
-    const auto any_waits = [this] {
-        return std::any_of(entries_.begin(), entries_.end(), [](const auto& e) {
-            return waits(e.second.binding_id.has_value(), e.second.refused);
-        });
-    };
+    const auto has_fresh = [this] { return !fresh_.empty(); };
+    auto retry_at = std::chrono::steady_clock::time_point::min();
     while (!stop.stop_requested()) {
         std::vector<std::string> ids;
         {
             std::unique_lock lock(mutex_);
-            if (!changed_.wait(lock, stop, any_waits)) {
+            if (!changed_.wait(lock, stop, [&] { return has_fresh() || !again_.empty(); })) {
                 return;
             }
-            changed_.wait_for(lock, stop, retry_, [] { return false; });
-            for (const auto& [id, entry] : entries_) {
-                if (waits(entry.binding_id.has_value(), entry.refused)) {
-                    ids.push_back(id);
-                }
+            if (!again_.empty() && retry_at == std::chrono::steady_clock::time_point::min()) {
+                retry_at = std::chrono::steady_clock::now() + retry_;
+            }
+            if (!again_.empty()) {
+                changed_.wait_until(lock, stop, retry_at, has_fresh);
+            }
+            ids.assign(fresh_.begin(), fresh_.end());
+            fresh_.clear();
+            if (!again_.empty() && std::chrono::steady_clock::now() >= retry_at) {
+                ids.insert(ids.end(), again_.begin(), again_.end());
+                retry_at = std::chrono::steady_clock::time_point::min();
             }
         }
-        for (const auto& id : ids) {
+        for (auto id = ids.begin(); id != ids.end() && !stop.stop_requested(); ++id) {
             // One failure means the BSF is still away: the others would fail too, slowly.
-            if (stop.stop_requested() || try_once(id) == Result::Again) {
+            if (try_once(*id) == Result::Again) {
+                const std::lock_guard lock(mutex_);
+                again_.insert(id, ids.end());
                 break;
             }
         }

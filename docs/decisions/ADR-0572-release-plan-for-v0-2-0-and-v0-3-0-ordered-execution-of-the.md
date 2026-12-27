@@ -560,3 +560,12 @@ Update 2026-12-26: ADR-0909 (the UCMF, N55, N56, N57) goes into v0.4.0.
 Update 2026-12-26: ADR-0910 (public warnings, N50) goes into v0.4.0.
 Update 2026-12-26: ADR-0911 (GBA bootstrapping function, N65 to N68) goes into v0.4.0.
 Update 2026-12-26: ADR-0912 (Wi-Fi with the SIM: NSWOF, N60) goes into v0.4.0.
+Update 2026-12-26: ADR-0913 (a phone gets the server near it, N88) goes into v0.4.0.
+Update 2026-12-26: ADR-0914 (one slice limit for several NSACFs and for roamers, N99 and N97) goes into v0.4.0.
+Update 2026-12-26: ADR-0915 (the NRFs of two networks work together, N27) goes into v0.4.0.
+Update 2026-12-26: ADR-0916 (the NSSFs of two networks work together, N31) goes into v0.4.0.
+Update 2026-12-26: ADR-0917 (N43, the PCF of a session and the PCF of its UE) goes into v0.4.0.
+Update 2026-12-26: ADR-0918 (N24, the PCFs of two networks) goes into v0.4.0.
+Update 2026-12-26: ADR-0919 (visitors are charged by their home network, N47) goes into v0.4.0.
+Update 2026-12-26: ADR-0920 (data channel events, N71, N91 and N92) goes into v0.4.0.
+Update 2026-12-26: ADR-0921 (network time over the radio, N89) goes into v0.4.0.

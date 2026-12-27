@@ -145,11 +145,13 @@
 
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29542_Nsmf_NIDD.hpp"
+#include "TS29556_Neasdf_DNSContext.hpp"
 #include "ambr.hpp"
 #include "charging_sessions.hpp"
 #include "charging_update_queue.hpp"
 #include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
+#include "edge_dns.hpp"
 #include "ee_relay.hpp"
 #include "epco.hpp"
 #include "event_subscription_store.hpp"
@@ -171,6 +173,7 @@
 #include "pfcp_core/session_ies.hpp"
 #include "pfcp_peer.hpp"
 #include "qos_mon_producer.hpp"
+#include "roaming_charging.hpp"
 #include "session_subscription.hpp"
 #include "sm_context_store.hpp"
 #include "ue_ip_pool.hpp"
@@ -1098,6 +1101,7 @@ using FinalUsage = smf::UsageFigure;
 
 // The one of main(), for the N40 requests below.
 smf::ChargingSessions* g_charging_sessions = nullptr;
+smf::roaming::HomeChfs* g_home_chfs = nullptr; // N47, ADR-0919
 
 // ADR-0745: one Usage Report per URR (TS 29.244 Table 7.5.7.1-1, the IE may repeat).
 std::vector<FinalUsage> final_usages_from(const std::vector<pfcp_core::Ie>& ies,
@@ -1783,15 +1787,54 @@ struct ChargingDataCreateResult {
 // knows a request that comes again. While the first one is still being worked on it says so with
 // 503 and Retry-After; when its CHF has died that ends with the claim (idempotency_claim_seconds of
 // the CHF, 10 by default).
+// ADR-0919: `network` names a partner network whose CHF gets the request over N47; empty: the CHF
+// of this network. `never_sent` is set when no CHF can have got it.
 tl::expected<sbi_core::http2::ClientResponse, std::string>
 send_to_chf(sbi_core::http2::Client& client,
-            sbi_core::http2::ClientRequest request,
-            const std::string& idempotency_key) {
+            sbi_core::OAuth2Client& oauth,
+            const std::string& chf_base,
+            const std::string& network,
+            const std::string& path,
+            const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& charging_data,
+            const std::string& idempotency_key,
+            bool* never_sent = nullptr) {
     constexpr int kAsksAgain = 15;
+    using Answer = tl::expected<sbi_core::http2::ClientResponse, std::string>;
+    sbi_core::http2::ClientRequest request;
+    request.method = "POST";
+    request.url = "/nchf-convergedcharging/v3/chargingdata" + path;
+    request.headers.emplace("content-type", "application/json");
     request.headers.emplace(std::string(sbi_core::headers::kRequestInfo),
                             "idempotency-key=" + idempotency_key);
+    request.body = json(charging_data).dump();
+
+    std::function<Answer()> send;
+    if (network.empty()) {
+        const auto token = oauth.get_bearer_token();
+        if (!token.has_value()) {
+            if (never_sent != nullptr) {
+                *never_sent = true;
+            }
+            return tl::make_unexpected("no token: " + token.error());
+        }
+        request.url = chf_base + request.url;
+        request.headers.emplace("authorization", "Bearer " + *token);
+        send = [&] { return client.send(request); };
+    } else {
+        const auto* home = g_home_chfs == nullptr ? nullptr : g_home_chfs->at(network);
+        if (home == nullptr) {
+            if (never_sent != nullptr) {
+                *never_sent = true;
+            }
+            return tl::make_unexpected("network " + network + " is no partner any more");
+        }
+        send = [&, home] { return g_home_chfs->client.send(*home, request); };
+    }
     for (int again = 0;; ++again) {
-        auto response = client.send(request);
+        auto response = send();
+        if (!response && never_sent != nullptr) {
+            *never_sent = sbi_core::roaming::PartnerClient::never_sent(response.error());
+        }
         if (!response || response->status != 503 || again == kAsksAgain ||
             std::ranges::none_of(response->headers, [](const auto& h) {
                 return strcasecmp(h.first.c_str(), "retry-after") == 0;
@@ -1816,16 +1859,11 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
                                  const std::string& supi,
                                  std::uint8_t pdu_session_id,
                                  const json& sm_context,
-                                 const std::vector<std::int64_t>& extra_rating_groups = {}) {
-    auto token = chf_oauth.get_bearer_token();
-    if (!token.has_value()) {
-        spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
-                     "Create for pduSessionId {}: {}",
-                     pdu_session_id,
-                     token.error());
-        return std::nullopt;
-    }
-
+                                 const std::vector<std::int64_t>& extra_rating_groups = {},
+                                 // ADR-0919: the visitor's home network, whose CHF is asked.
+                                 const std::string& network = {},
+                                 // ADR-0919: for the QoS flows only, without quota.
+                                 bool qos_flows_only = false) {
     sbi_gen::NFIdentification_Nchf_ConvergedCharging nf_id{};
     nf_id.nFName = smf_instance_id;
     nf_id.nFIPv4Address = "127.0.0.1";
@@ -1850,11 +1888,15 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
         upf_id = it->get<std::string>();
     }
     unit_usage.uPFID = upf_id;
-    chf_req.multipleUnitUsage =
-        std::vector<sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging>{unit_usage};
+    if (qos_flows_only) {
+        chf_req.roamingQBCInformation.emplace().uPFID = upf_id;
+    } else {
+        chf_req.multipleUnitUsage =
+            std::vector<sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging>{unit_usage};
+    }
     // ADR-0745: one MultipleUnitUsage (a units request) per further rating group, e.g. voice.
     for (const auto rating_group : extra_rating_groups) {
-        if (rating_group == kDefaultRatingGroup) {
+        if (rating_group == kDefaultRatingGroup || qos_flows_only) {
             continue;
         }
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging extra{};
@@ -1863,14 +1905,8 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
         chf_req.multipleUnitUsage->push_back(extra);
     }
 
-    sbi_core::http2::ClientRequest chf_http_req;
-    chf_http_req.method = "POST";
-    chf_http_req.url = chf_base + "/nchf-convergedcharging/v3/chargingdata";
-    chf_http_req.headers.emplace("content-type", "application/json");
-    chf_http_req.headers.emplace("authorization", "Bearer " + *token);
-    chf_http_req.body = json(chf_req).dump();
-
-    auto chf_resp = send_to_chf(chf_client, chf_http_req, sbi_core::generate_uuid_v4());
+    auto chf_resp = send_to_chf(
+        chf_client, chf_oauth, chf_base, network, "", chf_req, sbi_core::generate_uuid_v4());
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Create, pduSessionId "
                      "{}: {}",
@@ -1890,6 +1926,9 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
         location_it != chf_resp->headers.end()) {
         const auto& location = location_it->second;
         charging_data_ref = location.substr(location.find_last_of('/') + 1);
+        if (!charging_data_ref.empty() && !network.empty()) {
+            charging_data_ref = smf::roaming::ref_at(charging_data_ref, network);
+        }
     }
     if (charging_data_ref.empty()) {
         spdlog::warn("smf: CHF Nchf_ConvergedCharging_Create succeeded but returned no usable "
@@ -1976,16 +2015,10 @@ bool perform_n40_charging_data_release(
     const std::vector<FinalUsage>& final_usages,
     const std::map<std::uint32_t, std::int64_t>& urr_rating_groups,
     const std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging>&
-        pdu_charging) {
-    auto token = chf_oauth.get_bearer_token();
-    if (!token.has_value()) {
-        spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
-                     "Release for ChargingDataRef={}: {}",
-                     charging_data_ref,
-                     token.error());
-        return false;
-    }
-
+        pdu_charging,
+    // ADR-0919: what the QoS flows of a visitor carried, for the CHF of this network.
+    const std::optional<sbi_gen::RoamingQBCInformation_Nchf_ConvergedCharging>& qos_flows =
+        std::nullopt) {
     sbi_gen::NFIdentification_Nchf_ConvergedCharging nf_id{};
     nf_id.nFName = smf_instance_id;
     nf_id.nFIPv4Address = "127.0.0.1";
@@ -1997,6 +2030,7 @@ bool perform_n40_charging_data_release(
     chf_req.invocationSequenceNumber = invocation_sequence_number;
     chf_req.subscriberIdentifier = supi;
     chf_req.pDUSessionChargingInformation = pdu_charging; // ADR-0753
+    chf_req.roamingQBCInformation = qos_flows;
     // ADR-0522, TS 32.255 5.2.2.2.4 step 2ch-a: trigger "End of PDU session", which TS 32.291
     // encodes as triggerType FINAL on session level; reported immediately (TS 32.255 table
     // 5.2.1.4.1).
@@ -2028,17 +2062,14 @@ bool perform_n40_charging_data_release(
         chf_req.multipleUnitUsage->push_back(unit_usage);
     }
 
-    sbi_core::http2::ClientRequest chf_http_req;
-    chf_http_req.method = "POST";
-    chf_http_req.url =
-        chf_base + "/nchf-convergedcharging/v3/chargingdata/" + charging_data_ref + "/release";
-    chf_http_req.headers.emplace("content-type", "application/json");
-    chf_http_req.headers.emplace("authorization", "Bearer " + *token);
-    chf_http_req.body = json(chf_req).dump();
-
+    const auto where = smf::roaming::charging_ref(charging_data_ref);
     auto chf_resp = send_to_chf(
         chf_client,
-        chf_http_req,
+        chf_oauth,
+        chf_base,
+        where.network,
+        "/" + where.at_chf + "/release",
+        chf_req,
         charging_request_key(smf_instance_id, charging_data_ref, invocation_sequence_number));
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Release, "
@@ -2105,15 +2136,6 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     std::optional<std::uint32_t> used_time_s = std::nullopt,
     // ADR-0889: set when a CHF may have got the request, whatever became of the answer.
     bool* may_have_arrived = nullptr) {
-    auto token = chf_oauth.get_bearer_token();
-    if (!token.has_value()) {
-        spdlog::warn("smf: could not obtain a token for CHF, skipping Nchf_ConvergedCharging_"
-                     "Update for ChargingDataRef={}: {}",
-                     charging_data_ref,
-                     token.error());
-        return std::nullopt;
-    }
-
     sbi_gen::NFIdentification_Nchf_ConvergedCharging nf_id{};
     nf_id.nFName = smf_instance_id;
     nf_id.nFIPv4Address = "127.0.0.1";
@@ -2160,24 +2182,23 @@ std::optional<ChargingDataUpdateResult> perform_n40_charging_data_update(
     chf_req.multipleUnitUsage =
         std::vector<sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging>{unit_usage};
 
-    sbi_core::http2::ClientRequest chf_http_req;
-    chf_http_req.method = "POST";
-    chf_http_req.url =
-        chf_base + "/nchf-convergedcharging/v3/chargingdata/" + charging_data_ref + "/update";
-    chf_http_req.headers.emplace("content-type", "application/json");
-    chf_http_req.headers.emplace("authorization", "Bearer " + *token);
-    chf_http_req.body = json(chf_req).dump();
-
+    const auto where = smf::roaming::charging_ref(charging_data_ref);
+    bool never_sent = false;
     auto chf_resp = send_to_chf(
         chf_client,
-        chf_http_req,
-        charging_request_key(smf_instance_id, charging_data_ref, invocation_sequence_number));
+        chf_oauth,
+        chf_base,
+        where.network,
+        "/" + where.at_chf + "/update",
+        chf_req,
+        charging_request_key(smf_instance_id, charging_data_ref, invocation_sequence_number),
+        &never_sent);
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Update, "
                      "ChargingDataRef={}: {}",
                      charging_data_ref,
                      chf_resp.error());
-        if (may_have_arrived != nullptr && !sbi_core::http2::Client::never_sent(chf_resp.error())) {
+        if (may_have_arrived != nullptr && !never_sent) {
             *may_have_arrived = true;
         }
         return std::nullopt;
@@ -2691,15 +2712,13 @@ std::optional<std::uint8_t> extract_request_pti(const sbi_core::http2::Request& 
 bool acu_failure_is_a_real_refusal(const std::string& body) {
     try {
         const auto parsed = json::parse(body);
-        if (!parsed.contains("acuFailureList") || !parsed.at("acuFailureList").is_array()) {
-            return false;
-        }
-        for (const auto& item : parsed.at("acuFailureList")) {
-            if (!item.contains("reason")) {
-                continue;
-            }
-            if (item.at("reason").get<std::string>().rfind("EXCEED_MAX", 0) == 0) {
-                return true;
+        // A map: SUPI -> AcuFailureItem array (TS29536_Nnsacf_NSAC.yaml).
+        for (const auto& [supi, failures] :
+             parsed.value("acuFailureList", json::object()).items()) {
+            for (const auto& item : failures) {
+                if (item.value("reason", std::string{}).starts_with("EXCEED_MAX")) {
+                    return true;
+                }
             }
         }
     } catch (const json::exception&) {
@@ -3118,6 +3137,11 @@ std::vector<std::uint64_t> cp_seids_of(const json& stored) {
     return seids;
 }
 
+// ADR-0913: the session's DNS context at the EASDF, and the sites whose DNS answers wait there
+// until the way to them is ready.
+constexpr const char* kDnsContextKey = "dnsContext";
+constexpr const char* kSitesInWorkKey = "edgeSitesInWork";
+
 struct ReleaseDeps {
     smf::SmContextStore& sm_contexts;
     smf::UeIpPool& ue_ip_pool;
@@ -3150,6 +3174,8 @@ struct ReleaseDeps {
     smf::SessionSubscriptions& subscriptions;       // ADR-0876
     smf::UpfPool& upf_pool;                         // ADR-0883
     smf::handover::Later* path_changes = nullptr;   // ADR-0883, set after this
+    smf::edge::EdgeDns* edge = nullptr;             // ADR-0913, set after this
+    bool charging_enabled = true;                   // set after this
 };
 
 // Set when a release starts: the gNB holds resources for the session (ADR-0872).
@@ -3162,6 +3188,47 @@ sbi_core::multipart::Part ngap_part(const char* content_id,
     part.content_id = content_id;
     part.body.assign(bytes.begin(), bytes.end());
     return part;
+}
+
+// ADR-0919: the ChargingDataRef of a visitor's session at the CHF of this network, beside
+// "chargingDataRef", the one at the CHF of the home network.
+constexpr const char* kVisitedChargingKey = "visitedChargingDataRef";
+
+// TS 32.255 5.2.2.18.4 steps 2ch-a1 to 2ch-c1.
+void release_visited_charging(ReleaseDeps& d,
+                              const json& stored,
+                              const std::vector<FinalUsage>& usages) {
+    const auto ref = stored.value(kVisitedChargingKey, std::string{});
+    if (ref.empty()) {
+        return;
+    }
+    std::map<std::uint32_t, std::uint8_t> qfi_of_urr;
+    try {
+        qfi_of_urr[kUrrId] =
+            default_qos_flow_from(stored.at("policy").get<sbi_gen::SmPolicyDecision>()).qfi;
+        for (const auto& flow :
+             smf::pcc::flows_from_json(stored.value("sdfFlows", json::array()))) {
+            qfi_of_urr[flow.urr_id] = flow.qos.qfi;
+        }
+    } catch (const json::exception& e) {
+        spdlog::warn("smf: the QoS flows of ChargingDataRef={} are not known: {}", ref, e.what());
+    }
+    constexpr std::int64_t kSecondInvocation = 2; // Create was the first, and there are no Updates
+    if (perform_n40_charging_data_release(
+            d.chf_client,
+            d.chf_oauth,
+            d.chf_base_url,
+            d.smf_instance_id,
+            stored.at("supi").get<std::string>(),
+            ref,
+            kSecondInvocation,
+            {},
+            {},
+            smf::pdu_session_charging_information_from(stored),
+            smf::roaming::qos_flow_usage(
+                usages, qfi_of_urr, sbi_core::format_rfc3339(std::chrono::system_clock::now())))) {
+        d.chf_charging_data_release_counter.Add(1);
+    }
 }
 
 // Step 2 (2a-2b): N4 Session Release; then 2ch-a (TS 32.255 5.2.2.2.4): Charging Data Request
@@ -3248,6 +3315,12 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
                 final_usages.push_back(ended);
             }
         }
+        // ADR-0919: what the QoS flows of a visitor carried in all.
+        auto of_qos_flows = final_usages;
+        if (d.usage_reporting_mode == smf::usage::ReportingMode::SinceLastReport) {
+            const auto before = d.charging_sessions.counted(charging_data_ref);
+            of_qos_flows.insert(of_qos_flows.end(), before.begin(), before.end());
+        }
         // ADR-0803: since-last-report intervals no CHF request carried yet go in the Release,
         // on the session URR's final usage.
         if (!charging_data_ref.empty() &&
@@ -3309,12 +3382,18 @@ void release_user_plane_and_charging(ReleaseDeps& d, const std::string& ref, jso
                 smf::pdu_session_charging_information_from(stored))) {
             d.chf_charging_data_release_counter.Add(1);
         }
+        release_visited_charging(d, stored, of_qos_flows);
     }
     if (const auto charged = stored.value("chargingDataRef", std::string{}); !charged.empty()) {
         d.charging_sessions.remove(charged);
     }
-    for (const char* key :
-         {"upSeid", "upfIp", "cpSeid", kAnchorKey, "chargingDataRef", "endedFlowUsage"}) {
+    for (const char* key : {"upSeid",
+                            "upfIp",
+                            "cpSeid",
+                            kAnchorKey,
+                            "chargingDataRef",
+                            kVisitedChargingKey,
+                            "endedFlowUsage"}) {
         stored.erase(key);
     }
 }
@@ -3351,6 +3430,9 @@ void delete_sm_policy(ReleaseDeps& d, const json& stored) {
 void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& stored) {
     d.sm_contexts.remove(ref);
     d.subscriptions.forget(ref);
+    if (d.edge != nullptr && stored.contains(kDnsContextKey)) { // ADR-0913
+        d.edge->remove(stored.at(kDnsContextKey).get<std::string>());
+    }
     // ADR-0662: PDU_SES_REL, and the session's UPF_EVENT subscriptions withdrawn.
     on_session_released(d.ee, smf::ee::session_info(ref, stored));
     // ADR-0525, TS 23.502 4.3.4.2 step 2: the UE's IP address goes back to the DNN's pool.
@@ -3777,6 +3859,8 @@ void charge_ended_flows(ReleaseDeps& d,
             }
             stored["endedFlowUsage"].push_back(figure);
             d.charging_sessions.urr_ended(charging_data_ref, usage.urr_id);
+        } else {
+            d.charging_sessions.flow_ended(charging_data_ref, usage); // ADR-0919
         }
         spdlog::info("smf: the flow of PCC rule {} on smContextRef {} ended with {} octets on "
                      "rating group {}",
@@ -4343,6 +4427,42 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
                                                    AnAnswer answer);
 void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& update);
 
+// ADR-0913, TS 23.548 6.2.3.2.2: the way to a site is ready, or there will be none: the phone gets
+// the DNS answers with servers there.
+void settle_edge_sites(ReleaseDeps& d, const std::string& ref) {
+    auto ctx = d.sm_contexts.get(ref);
+    if (d.edge == nullptr || !ctx.has_value() || !ctx->contains(kSitesInWorkKey)) {
+        return;
+    }
+    const json waiting = ctx->value(kWaitingDecisionKey, json::object());
+    const json waiting_rules = waiting.value("pccRules", json::object());
+    json still = json::array();
+    std::vector<const smf::edge::Site*> done;
+    for (const auto& dnai : ctx->at(kSitesInWorkKey)) {
+        const auto* site = d.edge->settings().site(dnai.get<std::string>());
+        if (site == nullptr) {
+            continue; // the settings changed
+        }
+        const auto rule = smf::edge::rule_id(*site);
+        const auto pending = stored_flows(*ctx, "pendingSdfFlows");
+        if (waiting_rules.contains(rule) ||
+            std::ranges::any_of(pending, [&](const auto& f) { return f.pcc_rule_id == rule; })) {
+            still.push_back(dnai);
+        } else {
+            done.push_back(site);
+        }
+    }
+    if (still.empty()) {
+        ctx->erase(kSitesInWorkKey);
+    } else {
+        (*ctx)[kSitesInWorkKey] = still;
+    }
+    d.sm_contexts.update(ref, *ctx);
+    for (const auto* site : done) {
+        d.edge->let_through(ctx->value(kDnsContextKey, std::string{}), *site);
+    }
+}
+
 // PCC rules that waited go on now. Not in the caller's thread: it may still owe the AMF an answer.
 void run_waiting(ReleaseDeps& d, const std::string& ref) {
     const auto ctx = d.sm_contexts.get(ref);
@@ -4716,8 +4836,35 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
                      ref);
     }
     d.sm_contexts.update(ref, *ctx);
+    settle_edge_sites(d, ref); // ADR-0913
     run_waiting(d, ref);
     return error;
+}
+
+// ADR-0913, TS 23.548 6.2.3.2.2: the phone is about to use a server at this site. Its traffic gets
+// a flow of its own that leaves there, with an uplink classifier (TS 23.502 4.3.5.4) if need be.
+void use_edge_site(ReleaseDeps& d, const std::string& ref, const smf::edge::Site& site) {
+    auto ctx = d.sm_contexts.get(ref);
+    if (!ctx.has_value()) {
+        return;
+    }
+    auto in_work = ctx->value(kSitesInWorkKey, json::array());
+    if (std::ranges::find(in_work, json(site.dnai)) == in_work.end()) {
+        in_work.push_back(site.dnai);
+    }
+    (*ctx)[kSitesInWorkKey] = in_work;
+    d.sm_contexts.update(ref, *ctx);
+    bool there = false;
+    for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
+        for (const auto& flow : stored_flows(*ctx, key)) {
+            there = there || flow.pcc_rule_id == smf::edge::rule_id(site);
+        }
+    }
+    if (!there) {
+        spdlog::info("smf: smContextRef {} looks for a server at site {}", ref, site.dnai);
+        start_pcc_modification(d, ref, smf::edge::policy_for(site, d.charging_enabled));
+    }
+    settle_edge_sites(d, ref);
 }
 
 // TS 24.501 6.3.3.2 5GSM cause for a PCF-requested release. TS 29.512's SmPolicyAssociationRelease
@@ -4936,6 +5083,29 @@ int main() {
     // counter, shared by Create/Update/Release -- see its own class comment.
     smf::ChargingSessions charging_sessions(state.map("charging"));
     g_charging_sessions = &charging_sessions;
+    // N47 (ADR-0919): the CHFs of the partner networks.
+    sbi_core::roaming::Settings partner_networks;
+    try {
+        partner_networks = smf::roaming::partner_settings(config);
+    } catch (const std::exception& e) {
+        nf_config::fatal("smf: " + std::string(e.what()));
+    }
+    sbi_core::http2::Client partner_http(sbi_core::http2::TlsConfig{
+        .cert_path = CERTS_DIR "/smf/cert.pem",
+        .key_path = CERTS_DIR "/smf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    });
+    smf::roaming::HomeChfs home_chfs{
+        .networks = partner_networks,
+        .client = sbi_core::roaming::PartnerClient(
+            partner_networks,
+            {.token_endpoint = nrf_base_url + "/oauth2/token",
+             .nf_instance_id = smf_instance_id,
+             .nf_type = "SMF",
+             .target_nf_type = "CHF",
+             .scope = "nchf-convergedcharging"},
+            [&partner_http](const auto& request) { return partner_http.send(request); })};
+    g_home_chfs = &home_chfs;
     // ADR-0668: N40 work for usage reports, in order per ChargingDataRef, parallel across them.
     // Each worker waits for the CHF's answer before its next Update, so throughput is at most
     // workers / CHF latency: the 10M-CDR run measured ~6 Updates/s with 8 workers. Configuration
@@ -5744,6 +5914,16 @@ int main() {
     }
     // ADR-0818: the P-CSCF addresses a UE gets on the IMS DNN (TS 23.501 5.16.3.4).
     const auto pcscf = smf::epco::parse_config(config);
+    // ADR-0913: the DNS servers that phones get, and the sites at the edge.
+    smf::edge::EdgeDns edge_dns(smf::edge::parse_settings(config),
+                                nrf_base_url,
+                                smf_instance_id,
+                                sbi_core::http2::TlsConfig{
+                                    .cert_path = CERTS_DIR "/smf/cert.pem",
+                                    .key_path = CERTS_DIR "/smf/key.pem",
+                                    .ca_path = CERTS_DIR "/ca/ca.crt",
+                                    .verify = {},
+                                });
 
     // LI IRI-POI (TS 33.127 6.2.3, ADR-0463), disabled unless config/smf.json's li_poi.enabled is
     // true. Process lifetime; nullptr keeps the SMF's behaviour unchanged.
@@ -5944,8 +6124,10 @@ int main() {
 
         [&sm_contexts,
          &home_plmns,
+         &home_chfs,
          &ue_ip_pool,
          &pcscf,
+         &edge_dns,
          &create_counter,
          &pcf_client,
          &pcf_oauth,
@@ -6233,6 +6415,10 @@ int main() {
             pcf_req.notificationUri = self_base_url + std::string(kApiRoot) + "/sm-contexts/" +
                                       sm_context_ref + "/pcf-notify";
             pcf_req.sliceInfo = *body->sNssai;
+            if (body->pcfUeCallbackInfo.has_value()) { // N43 (ADR-0917)
+                pcf_req.pcfUeInfo = body->pcfUeCallbackInfo;
+                pcf_req.suppFeat = "400000000000000"; // TS 29.512 5.8: feature 59, AMInfluence
+            }
 
             sbi_core::http2::ClientRequest pcf_http_req;
             pcf_http_req.method = "POST";
@@ -6297,7 +6483,10 @@ int main() {
             if (body->ratType.has_value()) {
                 charging_context["ratType"] = json(*body->ratType);
             }
-            if (auto home = smf::home_plmn_of(*body->supi, home_plmns); home.has_value()) {
+            const auto* visitor_of = home_chfs.home_of(*body->supi); // ADR-0919
+            if (visitor_of != nullptr) {
+                charging_context["hPlmnId"] = visitor_of->plmn_id;
+            } else if (auto home = smf::home_plmn_of(*body->supi, home_plmns); home.has_value()) {
                 charging_context["hPlmnId"] = std::move(*home);
             }
             if (upf.has_value()) {
@@ -6352,20 +6541,42 @@ int main() {
             std::map<std::int64_t, std::uint32_t> granted_time_by_rg; // ADR-0806
             std::string charging_data_ref;
             bool blocked_at_create = false; // ADR-0830
-            const auto charging_result = !charging_enabled
-                                             ? std::nullopt
-                                             : perform_n40_charging_data_create(
-                                                   chf_client,
-                                                   chf_oauth,
-                                                   chf_base_url,
-                                                   smf_instance_id,
-                                                   *body->supi,
-                                                   static_cast<std::uint8_t>(*body->pduSessionId),
-                                                   charging_context,
-                                                   sdf_rating_groups);
+            // ADR-0919, TS 32.255 5.2.2.18.2: for a visitor first the CHF of this network, then the
+            // one of its home network. Only that one grants quota.
+            const auto charge = [&](const std::string& network, bool qos_flows_only) {
+                return perform_n40_charging_data_create(
+                    chf_client,
+                    chf_oauth,
+                    chf_base_url,
+                    smf_instance_id,
+                    *body->supi,
+                    static_cast<std::uint8_t>(*body->pduSessionId),
+                    charging_context,
+                    sdf_rating_groups,
+                    network,
+                    qos_flows_only);
+            };
+            const bool charged_twice = charging_enabled && visitor_of != nullptr;
+            const auto visited_charging =
+                charged_twice ? charge("", /*qos_flows_only=*/true) : std::nullopt;
+            if (visited_charging.has_value()) {
+                chf_charging_data_create_counter->Add(1);
+                if (auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
+                    (*stored)[kVisitedChargingKey] = visited_charging->charging_data_ref;
+                    sm_contexts.update(sm_context_ref, *stored);
+                }
+            }
+            const auto charging_result =
+                !charging_enabled || (charged_twice && !visited_charging.has_value())
+                    ? std::nullopt
+                    : charge(visitor_of == nullptr
+                                 ? std::string{}
+                                 : sbi_core::roaming::network_id(visitor_of->plmn_id),
+                             /*qos_flows_only=*/false);
             if (charging_enabled && !charging_result.has_value()) {
                 // ADR-0891: without a CHF there is no quota, and no data without quota.
                 if (const auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
+                    release_visited_charging(*release_deps_of_create, *stored, {});
                     delete_sm_policy(*release_deps_of_create, *stored);
                 }
                 sm_contexts.remove(sm_context_ref);
@@ -6805,14 +7016,49 @@ int main() {
                                                                       type_sel.accept_cause);
                     }
                     // ADR-0818: P-CSCF address delivery (TS 23.501 5.16.3.4), when the UE asked.
+                    smf::epco::Ipv4List pcscf_for_ue;
+                    smf::epco::Ipv4List dns_for_ue;
                     if (body->dnn == pcscf.dnn && smf::epco::requests_pcscf_ipv4(n1_sm_bytes)) {
-                        smf::epco::append_pcscf_ipv4(accept_bytes, pcscf.ipv4_addresses);
+                        pcscf_for_ue = pcscf.ipv4_addresses;
                         spdlog::info("smf: pduSessionId {} on DNN {}: UE requested P-CSCF IPv4 "
                                      "addresses, {} sent",
                                      *body->pduSessionId,
                                      pcscf.dnn,
                                      pcscf.ipv4_addresses.size());
                     }
+                    // ADR-0913: the EASDF as the DNS server (TS 23.548 6.2.3.2.2), or those of the
+                    // DNN.
+                    if (ue_ipv4.has_value() && smf::epco::requests_dns_ipv4(n1_sm_bytes)) {
+                        const auto& edge = edge_dns.settings();
+                        if (const auto it = edge.dns.find(*body->dnn); it != edge.dns.end()) {
+                            dns_for_ue = it->second;
+                        }
+                        std::vector<const smf::edge::Site*> sites;
+                        if (edge.used_for(*body->dnn)) {
+                            for (const auto& site : edge.sites) {
+                                if (upf_pool.select(snssai, *body->dnn, tai, {}, site.dnai)
+                                        .has_value()) {
+                                    sites.push_back(&site);
+                                }
+                            }
+                        }
+                        if (!sites.empty()) {
+                            const auto made = edge_dns.create(
+                                smf::edge::dns_context(smf::UeIpPool::to_string(*ue_ipv4),
+                                                       *body->dnn,
+                                                       snssai,
+                                                       self_base_url + kApiRoot + "/sm-contexts/" +
+                                                           sm_context_ref + "/easdf-notify",
+                                                       sites));
+                            auto stored = sm_contexts.get(sm_context_ref);
+                            if (made.has_value() && stored.has_value()) {
+                                dns_for_ue = {made->dns_server};
+                                (*stored)[kDnsContextKey] = made->uri;
+                                sm_contexts.update(sm_context_ref, *stored);
+                            }
+                        }
+                    }
+                    smf::epco::append_servers(accept_bytes, pcscf_for_ue, dns_for_ue);
 
                     auto amf_token = amf_oauth.get_bearer_token();
                     if (!amf_token.has_value()) {
@@ -6999,6 +7245,8 @@ int main() {
                              upf_pool};
     smf::handover::Later path_changes; // ends before what it uses
     release_deps.path_changes = &path_changes;
+    release_deps.edge = &edge_dns;
+    release_deps.charging_enabled = charging_enabled;
     release_deps_of_create = &release_deps;
     NetworkReleases network_releases(release_deps);
     subscriptions.start([&network_releases](const std::string& ref, std::uint8_t sm_cause) {
@@ -7267,6 +7515,35 @@ int main() {
                          "downlink data discarded",
                          body->cause.value,
                          ref);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
+    // ADR-0913: Neasdf_DNSContext_Notify (TS 29.556 5.2.2.5), at the notifyUri of the SMF's own.
+    server.add_route(
+        "POST",
+        std::string(kApiRoot) + "/sm-contexts/{smContextRef}/easdf-notify",
+        [&sm_contexts, &edge_dns, &path_changes, &release_deps](
+            const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::DnsContextNotification>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto ref = req.path_params.at("smContextRef");
+            const auto ctx = sm_contexts.get(ref);
+            if (!ctx.has_value() || !ctx->contains(kDnsContextKey)) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No SM context " + ref, "DNS_CONTEXT_NOT_FOUND");
+            }
+            for (const auto* site : smf::edge::sites_in(edge_dns.settings(), json(*body))) {
+                path_changes.run_after(std::chrono::milliseconds(0), [&release_deps, ref, site] {
+                    use_edge_site(release_deps, ref, *site);
+                });
+            }
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
