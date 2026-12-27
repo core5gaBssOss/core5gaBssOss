@@ -42,8 +42,9 @@ enum class IeType : std::uint16_t {
     Cause = 19,
     SourceInterface = 20,
     FTeid = 21,
-    UeIpAddress = 93, // TS 29.244 8.2.62 (ADR-0525)
-    SdfFilter = 23,   // TS 29.244 8.2.5 (ADR-0745)
+    UeIpAddress = 93,     // TS 29.244 8.2.62 (ADR-0525)
+    NetworkInstance = 22, // 8.2.4 (ADR-0929)
+    SdfFilter = 23,       // TS 29.244 8.2.5 (ADR-0745)
     VolumeThreshold = 31,
     TimeThreshold = 32,           // TS 29.244 V19.6.0 8.2.14 (ADR-0806)
     InactivityDetectionTime = 36, // 8.2.18 (ADR-0806)

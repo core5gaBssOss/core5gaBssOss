@@ -184,6 +184,7 @@
 #include "upf_pool.hpp"
 #include "uplink_classifier.hpp"
 #include "usage_reporting.hpp"
+#include "vn_groups.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
 #include "nf_config/nf_config.hpp"
@@ -650,7 +651,10 @@ bool associate_upf(smf::PfcpPeer& pfcp_peer,
         *answer_ies, static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures));
     const bool traffic_endpoints =
         features != nullptr && features->value.size() > 1 && (features->value[1] & 0x02) != 0;
-    pool.associated(upf.ipv4, recovery_in(*answer_ies), traffic_endpoints);
+    // The same table: GCOM, octet 7 bit 8.
+    const bool vn_groups =
+        features != nullptr && features->value.size() > 2 && (features->value[2] & 0x80) != 0;
+    pool.associated(upf.ipv4, recovery_in(*answer_ies), traffic_endpoints, vn_groups);
     spdlog::info("smf: PFCP Sx Association established with UPF at {} ({})", upf.ipv4, upf.id);
     if (retain) {
         pool.restored_settled(upf.ipv4);
@@ -868,6 +872,8 @@ std::optional<GtpTunnelEndpoint> read_gtp_tunnel(const UPTransportLayerInformati
 constexpr const char* kSmfN4uTeidKey = "n4uTeid";
 constexpr const char* kUpfN4uTeidKey = "upfN4uTeid";
 constexpr const char* kUpfN4uIpv4Key = "upfN4uIpv4";
+// ADR-0929: the session's 5G VN group, {"instance", "n6"}.
+constexpr const char* kVnGroupKey = "vnGroup";
 
 // ADR-0642: what install_downlink_far needs from the SM context: the UE's addresses ("ueIpv4",
 // ADR-0525, and "ueIpv6Prefix"), the default QoS flow's QFI ("qosFlow.qfi", stored at
@@ -883,6 +889,7 @@ struct DownlinkMatch {
     // ADR-0745: Create PDR (downlink) per SDF flow, sent once with the first downlink FAR install
     // ("sdfDownlinkInstalled"); empty when the session has no SDF flows or they are installed.
     std::vector<std::uint8_t> sdf_ies;
+    std::optional<smf::VnMember> vn; // ADR-0929
 };
 std::map<std::int64_t, std::uint64_t> granted_by_rg_from(const json& ctx) {
     std::map<std::int64_t, std::uint64_t> out;
@@ -952,6 +959,9 @@ DownlinkMatch downlink_match_from(const json& ctx) {
     }
     if (const auto it = ctx.find("qosFlow"); it != ctx.end() && it->is_object()) {
         m.qfi = it->value("qfi", std::uint8_t{1});
+    }
+    if (const auto it = ctx.find(kVnGroupKey); it != ctx.end()) {
+        m.vn = smf::VnMember{it->at("instance").get<std::string>(), it->at("n6").get<bool>()};
     }
     return m;
 }
@@ -1043,9 +1053,10 @@ std::optional<std::string> install_downlink_far(smf::PfcpPeer& pfcp_peer,
                                                 const std::vector<std::uint8_t>& sdf_ies = {},
                                                 // ADR-0881: asks the UPF for the F-TEID of the
                                                 // SMF's packets to the UE, and gets it.
-                                                std::optional<smf::ulcl::Tunnel>* n4u = nullptr) {
+                                                std::optional<smf::ulcl::Tunnel>* n4u = nullptr,
+                                                const std::optional<smf::VnMember>& vn = {}) {
     auto mod_ies = smf::build_downlink_rule_ies(
-        gnb_teid, gnb_ipv4, ue, qfi, kQerId, /*create_qer=*/!session_qer_installed, urr_id);
+        gnb_teid, gnb_ipv4, ue, qfi, kQerId, /*create_qer=*/!session_qer_installed, urr_id, vn);
     mod_ies.insert(mod_ies.end(), sdf_ies.begin(), sdf_ies.end()); // ADR-0745
     if (n4u != nullptr) {
         smf::n4u::append_to_ue_rule(mod_ies);
@@ -1305,7 +1316,8 @@ std::optional<std::string> point_downlink_at(smf::PfcpPeer& pfcp_peer,
                                               match.session_qer_installed,
                                               match.urr_id,
                                               match.sdf_ies,
-                                              match.needs_n4u ? &upf_n4u : nullptr)) {
+                                              match.needs_n4u ? &upf_n4u : nullptr,
+                                              match.vn)) {
             return error;
         }
         if (!match.session_qer_installed || !match.sdf_ies.empty()) {
@@ -1694,7 +1706,9 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     bool traffic_endpoint = false,
     // ADR-0893: from the gNB's N3 straight to N6 at this UPF. Open5GS's UPF forwards nothing
     // without the interface types.
-    bool n3_to_n6 = false) {
+    bool n3_to_n6 = false,
+    // ADR-0929: to the 5G VN group with this Network Instance, not to N6.
+    const std::string& vn_instance = "") {
 
     std::vector<std::uint8_t> pdi;
     pfcp_core::encode_ie(pdi,
@@ -1745,8 +1759,15 @@ std::optional<N4EstablishmentResult> perform_n4_session_establishment(
     std::vector<std::uint8_t> forwarding_parameters;
     pfcp_core::encode_ie(forwarding_parameters,
                          static_cast<std::uint16_t>(pfcp_core::IeType::DestinationInterface),
-                         pfcp_core::encode_destination_interface(pfcp_core::InterfaceValue::Core));
-    if (n3_to_n6) {
+                         pfcp_core::encode_destination_interface(
+                             vn_instance.empty()
+                                 ? pfcp_core::InterfaceValue::Core
+                                 : pfcp_core::InterfaceValue::VnInternalDestination));
+    if (!vn_instance.empty()) { // 8.2.118 NOTE 4: this interface has no type
+        pfcp_core::encode_ie(forwarding_parameters,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::NetworkInstance),
+                             {vn_instance.begin(), vn_instance.end()});
+    } else if (n3_to_n6) {
         pfcp_core::encode_ie(forwarding_parameters,
                              static_cast<std::uint16_t>(pfcp_core::IeType::InterfaceType3gpp),
                              {pfcp_core::kInterfaceTypeN6});
@@ -2432,6 +2453,7 @@ smf::n2::QosFlowSetup default_qos_flow_from(const sbi_gen::SmPolicyDecision& dec
 // the Cause and, for a session with a URR, the final Usage Report (IE 79).
 struct N4DeletionResult {
     bool accepted = false;
+    bool unknown = false;                  // "Session context not found": the UPF does not have it
     std::optional<FinalUsage> final_usage; // the first report (log line)
     std::vector<FinalUsage> final_usages;  // ADR-0745: every URR's report
 };
@@ -2470,6 +2492,7 @@ N4DeletionResult perform_n4_session_deletion(smf::PfcpPeer& pfcp_peer,
         spdlog::warn("smf: UPF rejected N4 Session Deletion (UP F-SEID={:#x}, cause={})",
                      up_seid,
                      cause.has_value() ? static_cast<int>(*cause) : -1);
+        result.unknown = cause == pfcp_core::Cause::SessionContextNotFound;
         return result;
     }
     result.accepted = true;
@@ -2486,6 +2509,41 @@ N4DeletionResult perform_n4_session_deletion(smf::PfcpPeer& pfcp_peer,
                            " octets"
                      : std::string{});
     return result;
+}
+
+// ADR-0929: what the 5G VN groups ask of the UPFs.
+smf::vn::N4 vn_n4(smf::PfcpPeer& pfcp_peer) {
+    return {
+        .establish = [&pfcp_peer](const std::string& upf_ip, const std::vector<std::uint8_t>& rules)
+            -> std::optional<smf::vn::Established> {
+            const auto made = send_n4_session_establishment(
+                pfcp_peer, upf_ip, /*pdu_session_id=*/0, rules, {}, nullptr);
+            if (!made.has_value()) {
+                return std::nullopt;
+            }
+            const auto n19 = made->tunnels.find(smf::vn::kN19PdrId);
+            if (n19 == made->tunnels.end()) {
+                spdlog::warn("smf: the UPF at {} gave no F-TEID for N19", upf_ip);
+                perform_n4_session_deletion(pfcp_peer, upf_ip, made->up_seid);
+                return std::nullopt;
+            }
+            return smf::vn::Established{made->up_seid, n19->second};
+        },
+        .modify =
+            [&pfcp_peer](const std::string& upf_ip,
+                         std::uint64_t up_seid,
+                         const std::vector<std::uint8_t>& rules) {
+                return send_n4_modification(pfcp_peer,
+                                            json{{"upSeid", up_seid}, {"upfIp", upf_ip}},
+                                            rules,
+                                            "Session Modification (5G VN group)");
+            },
+        .remove =
+            [&pfcp_peer](const std::string& upf_ip, std::uint64_t up_seid) {
+                const auto answer = perform_n4_session_deletion(pfcp_peer, upf_ip, up_seid);
+                return answer.accepted || answer.unknown;
+            },
+    };
 }
 
 // ADR-0878, TS 23.502 4.3.5.4 steps 3 and 4 during the establishment: the uplink classifier with
@@ -3516,6 +3574,7 @@ struct ReleaseDeps {
     smf::handover::Later* path_changes = nullptr;   // ADR-0883, set after this
     PeerSmfs* peers = nullptr;                      // ADR-0922, set after this
     smf::edge::EdgeDns* edge = nullptr;             // ADR-0913, set after this
+    smf::vn::Groups* vn_groups = nullptr;           // ADR-0929, set after this
     bool charging_enabled = true;                   // set after this
     std::string self_base_url;                      // ADR-0924, set after this
 };
@@ -3771,6 +3830,9 @@ void delete_sm_policy(ReleaseDeps& d, const json& stored) {
 // (ADR-0464).
 void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& stored) {
     d.sm_contexts.remove(ref);
+    if (d.vn_groups != nullptr) {
+        d.vn_groups->remove(ref);
+    }
     if (d.edge != nullptr && stored.contains(kDnsContextKey)) { // ADR-0913
         d.edge->remove(stored.at(kDnsContextKey).get<std::string>());
     }
@@ -5173,7 +5235,7 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
                     flow->local = stored->value(kTrafficEndpointKey, false);
                     break;
                 }
-                if (is_anchored(*stored)) {
+                if (is_anchored(*stored) || stored->contains(kVnGroupKey)) {
                     continue;
                 }
                 const auto at = d.upf_pool.select(snssai, dnn, tai, {}, dnai);
@@ -7228,8 +7290,13 @@ int main() {
         li_poi = std::make_unique<smf::SmfLiPoi>(std::move(poi_cfg), std::move(cc_tf));
         li_poi->start();
     }
-    smf::UpfPool upf_pool;                         // ADR-0872
-    ReleaseDeps* release_deps_of_create = nullptr; // set below, before the server starts
+    smf::UpfPool upf_pool;                              // ADR-0872
+    ReleaseDeps* release_deps_of_create = nullptr;      // set below, before the server starts
+    auto vn_settings = smf::vn::parse_settings(config); // ADR-0929
+    if (!vn_settings.has_value()) {
+        nf_config::fatal("smf: " + vn_settings.error());
+    }
+    smf::vn::Groups vn_groups(std::move(*vn_settings), vn_n4(pfcp_peer), state.map("vn-groups"));
     const bool require_upf =
         nf_config::optional<bool>(config, "require_upf", "SMF_REQUIRE_UPF").value_or(true);
     const std::chrono::seconds upf_heartbeat{
@@ -7398,6 +7465,7 @@ int main() {
          &self_base_url,
          &pcf_sm_policy_create_counter,
          &upf_pool,
+         &vn_groups,
          &release_deps_of_create,
          require_upf,
          &subscriptions,
@@ -7511,7 +7579,8 @@ int main() {
                     }
                 }
             }
-            auto upf = upf_pool.select(snssai, *body->dnn, tai);
+            const auto* const vn_group = vn_groups.group_of(*body->dnn, snssai); // ADR-0929
+            auto upf = upf_pool.select(snssai, *body->dnn, tai, {}, "", vn_group != nullptr);
             const bool upf_needed = require_upf || !upf_pool.with_association().empty();
             const std::string no_upf = "No UPF serves DNN " + *body->dnn + " on S-NSSAI " +
                                        snssai.dump() + (tai.is_null() ? "" : " in " + tai.dump());
@@ -7922,7 +7991,7 @@ int main() {
             std::optional<smf::UpfPool::Upf> local_upf;
             for (auto& f : sdf_flows) {
                 for (const auto& dnai : f.dnais) {
-                    if (!upf.has_value()) {
+                    if (!upf.has_value() || vn_group != nullptr) {
                         break;
                     }
                     const auto at = upf_pool.select(snssai, *body->dnn, tai, {}, dnai);
@@ -7964,7 +8033,8 @@ int main() {
                     local_upf.has_value() ? std::nullopt : smf_n4u,
                     at.traffic_endpoints,
                     !local_upf.has_value() && body->anType.value == "3GPP_ACCESS" &&
-                        anchored == nullptr);
+                        anchored == nullptr,
+                    vn_group != nullptr ? vn_group->instance : std::string{});
             };
             std::optional<N4EstablishmentResult> n4_result;
             std::optional<N4EstablishmentResult> classifier; // ADR-0878, n4_result is the anchor
@@ -8010,7 +8080,8 @@ int main() {
                 }
                 withdraw_cc(); // the establishment failed after the trigger went out
                 failed_upfs.push_back(upf->ipv4);
-                upf = upf_pool.select(snssai, *body->dnn, tai, failed_upfs);
+                upf =
+                    upf_pool.select(snssai, *body->dnn, tai, failed_upfs, "", vn_group != nullptr);
             }
             if (!n4_result.has_value() && upf_needed) {
                 if (auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
@@ -8147,7 +8218,14 @@ int main() {
                             (*stored)["ulIpv4"] =
                                 std::vector<std::uint8_t>(n3.ul_ipv4->begin(), n3.ul_ipv4->end());
                         }
+                        if (vn_group != nullptr) { // ADR-0929
+                            (*stored)[kVnGroupKey] = {{"instance", vn_group->instance},
+                                                      {"n6", vn_group->n6}};
+                        }
                         sm_contexts.update(sm_context_ref, *stored);
+                        if (vn_group != nullptr && ue_ipv4.has_value()) {
+                            vn_groups.add(sm_context_ref, vn_group->instance, upf->ipv4, *ue_ipv4);
+                        }
                     }
                 }
             } else {
@@ -8426,6 +8504,7 @@ int main() {
     smf::handover::Later path_changes; // ends before what it uses
     release_deps.path_changes = &path_changes;
     release_deps.edge = &edge_dns;
+    release_deps.vn_groups = &vn_groups;
     release_deps.peers = &peer_smfs;
     release_deps.charging_enabled = charging_enabled;
     release_deps.self_base_url = self_base_url;
@@ -8462,11 +8541,19 @@ int main() {
         } else if (!is_passed_on(stored)) {
             subscriptions.watch(ref, subscribed_session_from(stored)); // ADR-0876
         }
+        if (const auto member = smf::UeIpPool::parse(stored.value("ueIpv4", std::string{}));
+            at_upf && stored.contains(kVnGroupKey) && member.has_value()) { // ADR-0929
+            vn_groups.add(ref,
+                          stored.at(kVnGroupKey).at("instance").get<std::string>(),
+                          stored.at("upfIp").get<std::string>(),
+                          *member);
+        }
         if (is_anchored(stored)) {
             peer_smfs.sessions.put(
                 stored.value("supi", std::string{}), stored.value("pduSessionId", 0), ref);
         }
     }
+    vn_groups.start();
     const auto unfinished = charging_sessions.unfinished();
     for (const auto& report : unfinished) {
         report_retries.at(report.ref, std::chrono::steady_clock::now());
@@ -11291,7 +11378,10 @@ int main() {
         std::ref(upf_pool),
         std::ref(pfcp_peer),
         upf_heartbeat,
-        [&](const std::string& ip) { network_releases.add(ip); },
+        [&](const std::string& ip) {
+            vn_groups.upf_lost(ip);
+            network_releases.add(ip);
+        },
         std::ref(pfcp_lifecycle_stop));
 
     // ADR-0379: the Nsmf_EventExposure QOS_MON producer. A background thread periodically emits a

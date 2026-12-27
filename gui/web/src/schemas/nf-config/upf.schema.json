@@ -219,6 +219,13 @@
       "title": "Downlink packets kept for idle phones, and when the SMF is told again (0: once)",
       "x-parsed-by": "nfs/upf/src/n6_config.cpp"
     },
+    "vn_max_remote_members": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000,
+      "title": "N19: most members of 5G VN groups at other UPFs (0: this UPF serves no groups)",
+      "x-parsed-by": "nfs/upf/src/main.cpp"
+    },
     "li_poi": {
       "type": "object",
       "additionalProperties": false,

@@ -42,6 +42,7 @@ public:
         std::string id;
         std::string ipv4;
         bool traffic_endpoints = false; // PDIU of its UP Function Features (ADR-0883)
+        bool vn_groups = false;         // GCOM of the same (ADR-0929)
     };
 
     // The NRF's current list. One that is not on it gets no new sessions; its association stays.
@@ -51,7 +52,8 @@ public:
     std::vector<Upf> with_association();
     void associated(const std::string& ipv4,
                     std::optional<std::time_t> recovery,
-                    bool traffic_endpoints = false);
+                    bool traffic_endpoints = false,
+                    bool vn_groups = false);
     void lost(const std::string& ipv4);
     // ADR-0873: a UPF with sessions of this SMF's earlier run. It is in the pool until the SMF
     // knows whether it still has them, also when the NRF does not name it.
@@ -67,7 +69,9 @@ public:
                               const std::string& dnn,
                               const nlohmann::json& tai,
                               const std::vector<std::string>& not_these = {},
-                              const std::string& dnai = "");
+                              const std::string& dnai = "",
+                              // ADR-0929: for a member of a 5G VN group.
+                              bool vn_group = false);
 
     // ADR-0883: whether the UPF at this address is a way to this DNAI for the session.
     bool reaches(const std::string& ipv4,
@@ -85,6 +89,7 @@ private:
         std::optional<std::time_t> recovery;
         std::uint64_t chosen = 0;
         bool traffic_endpoints = false;
+        bool vn_groups = false;
     };
 
     std::mutex mutex_;

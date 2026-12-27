@@ -29,6 +29,7 @@
 #include "n9.hpp"
 #include "sdf_classifier.hpp"
 #include "usage_meter.hpp"
+#include "vn.hpp"
 
 namespace upf {
 
@@ -195,6 +196,8 @@ public:
                            bool end_marker);
     // The tunnels for packets the source gNB sends back for the target gNB (n9.hpp).
     n9::ForwardingTable& forwarding();
+    // ADR-0929: 5G VN groups and N19.
+    vn::Table& vn_groups();
     // Called on the downlink thread when a packet for an idle UE has to be reported to the SMF.
     // Both are set once, before enable_downlink.
     using DownlinkDataHandler = std::function<void(std::uint32_t teid, std::uint16_t pdr_id)>;

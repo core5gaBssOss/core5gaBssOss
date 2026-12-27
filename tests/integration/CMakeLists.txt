@@ -841,8 +841,10 @@ add_executable(upf_idle_datapath_tests test_upf_idle_datapath.cpp ${CMAKE_SOURCE
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/dl_data_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/relay_rules.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp)
-target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/vn_groups.cpp)
+target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src
+    ${CMAKE_SOURCE_DIR}/libs/nf-config/include)
 target_link_libraries(upf_idle_datapath_tests PRIVATE sbi_generated ngap_core ngap_generated pfcp_core sbi_core cap GTest::gtest GTest::gtest_main)
 add_dependencies(upf_idle_datapath_tests upf)
 target_compile_definitions(upf_idle_datapath_tests PRIVATE UPF_PATH="$<TARGET_FILE:upf>"
@@ -1054,7 +1056,7 @@ add_executable(upf_datapath_internal_tests test_upf_datapath_internal.cpp test_u
     test_upf_usage_exposure.cpp test_upf_rate_limiter.cpp test_upf_n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/vn.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_exposure.cpp)
@@ -1358,6 +1360,18 @@ target_link_libraries(uplink_classifier_tests PRIVATE
     sbi_generated pfcp_core spdlog::spdlog nlohmann_json::nlohmann_json GTest::gtest
     GTest::gtest_main)
 gtest_discover_tests(uplink_classifier_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0929: 5G VN groups and N19; the SMF's rules for them, applied by the UPF's own code.
+add_executable(vn_group_tests test_vn_groups.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/vn_groups.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/vn.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp)
+target_include_directories(vn_group_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src ${CMAKE_SOURCE_DIR}/libs/nf-config/include)
+target_link_libraries(vn_group_tests PRIVATE
+    sbi_generated pfcp_core spdlog::spdlog nlohmann_json::nlohmann_json GTest::gtest
+    GTest::gtest_main)
+gtest_discover_tests(vn_group_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0922: N16 and N16a, the messages between two SMFs, and a session of an I-SMF and an SMF.
 add_executable(i_smf_tests test_n16.cpp test_i_smf.cpp test_offloading.cpp

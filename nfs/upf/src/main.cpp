@@ -708,15 +708,22 @@ std::vector<std::uint8_t> build_heartbeat_response_ies(std::time_t start_time) {
 // function is supported by the UP function" -- true now that Stage 3 (ADR-0042) actually allocates
 // F-TEIDs on CH request, so this must say so honestly rather than staying the all-zero
 // "no optional features" bitmask Stage 1 originally sent.
-std::vector<std::uint8_t> encode_up_function_features() {
+std::vector<std::uint8_t> encode_up_function_features(bool vn_groups) {
     constexpr std::uint8_t kFtupBit = 0x10; // octet 5, bit 5
     constexpr std::uint8_t kEmpuBit = 0x01; // octet 6, bit 1: sends End Markers (ADR-0882)
     constexpr std::uint8_t kPdiuBit = 0x02; // octet 6, bit 2: Traffic Endpoints (ADR-0883)
+    constexpr std::uint8_t kGcomBit = 0x80; // octet 7, bit 8: 5G VN groups (ADR-0929)
+    if (vn_groups) {
+        return {kFtupBit, kEmpuBit | kPdiuBit, kGcomBit};
+    }
     return {kFtupBit, kEmpuBit | kPdiuBit};
 }
 
-std::vector<std::uint8_t> build_association_setup_response_ies(
-    std::time_t start_time, std::array<std::uint8_t, 4> node_ipv4, bool sessions_retained) {
+std::vector<std::uint8_t>
+build_association_setup_response_ies(std::time_t start_time,
+                                     std::array<std::uint8_t, 4> node_ipv4,
+                                     bool sessions_retained,
+                                     bool vn_groups) {
     std::vector<std::uint8_t> ies;
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
@@ -729,7 +736,7 @@ std::vector<std::uint8_t> build_association_setup_response_ies(
                          pfcp_core::encode_recovery_time_stamp(start_time));
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures),
-                         encode_up_function_features());
+                         encode_up_function_features(vn_groups));
     if (sessions_retained) {
         pfcp_core::encode_ie(ies,
                              static_cast<std::uint16_t>(pfcp_core::IeType::PfcpAsRspFlags),
@@ -751,7 +758,7 @@ std::vector<std::uint8_t> build_association_setup_response_ies(
 // disclosed simplification AssociationSetupResponse's own encode_up_function_features
 // already carries.
 std::vector<std::uint8_t>
-build_association_update_response_ies(std::array<std::uint8_t, 4> node_ipv4) {
+build_association_update_response_ies(std::array<std::uint8_t, 4> node_ipv4, bool vn_groups) {
     std::vector<std::uint8_t> ies;
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
@@ -761,7 +768,7 @@ build_association_update_response_ies(std::array<std::uint8_t, 4> node_ipv4) {
                          pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures),
-                         encode_up_function_features());
+                         encode_up_function_features(vn_groups));
     return ies;
 }
 
@@ -922,6 +929,64 @@ build_node_report_request_ies(std::array<std::uint8_t, 4> node_ipv4,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UserPlanePathFailureReport),
                          failure_report_ies);
     return ies;
+}
+
+// ADR-0929: a group-level N4 session of a 5G VN group (TS 23.501 5.8.2.13). It is no session of a
+// UE: no URR, no QER, and nothing on N3.
+struct VnGroupSessions {
+    struct Owner {
+        boost::asio::ip::udp::endpoint smf;
+        std::uint64_t cp_seid = 0;
+    };
+    std::map<std::uint64_t, Owner> by_seid; // this UPF's SEID
+    // Where there is no datapath: the rules are kept all the same.
+    upf::vn::Table without_datapath;
+};
+
+// Table 7.5.3.1-1 / 7.5.5.1-1: Cause, and a Created PDR for each F-TEID given.
+void append_vn_answer(std::vector<std::uint8_t>& ies,
+                      const upf::vn::Table::Change& change,
+                      std::array<std::uint8_t, 4> node_ipv4) {
+    pfcp_core::encode_ie(ies,
+                         static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
+                         pfcp_core::encode_cause(change.ok ? pfcp_core::Cause::RequestAccepted
+                                                           : pfcp_core::Cause::RequestRejected));
+    for (const auto& [pdr_id, teid] : change.n19_teids) {
+        std::vector<std::uint8_t> created;
+        pfcp_core::encode_ie(created,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                             pfcp_core::encode_pdr_id(pdr_id));
+        pfcp_core::encode_ie(created,
+                             static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
+                             pfcp_core::encode_f_teid_allocated_ipv4(teid, node_ipv4));
+        pfcp_core::encode_ie(
+            ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr), created);
+    }
+}
+
+upf::vn::Table::Change apply_vn_rules(upf::vn::Table& table,
+                                      std::uint64_t seid,
+                                      const std::vector<std::uint8_t>& request_ies,
+                                      std::uint32_t& next_teid) {
+    const auto rules = upf::vn::rules_from(request_ies);
+    if (!rules.has_value()) {
+        spdlog::warn("upf: 5G VN group session {:#x}: a rule that this UPF cannot do", seid);
+        return {};
+    }
+    auto change = table.apply(seid, *rules, next_teid);
+    if (change.ok) {
+        spdlog::info("upf: 5G VN group session {:#x}: {} rule(s) more, {} fewer, {} member(s) at "
+                     "other UPFs",
+                     seid,
+                     rules->pdrs.size(),
+                     rules->remove_pdrs.size(),
+                     table.remote_members());
+    } else {
+        spdlog::warn("upf: 5G VN group session {:#x}: rules refused (they do not fit together, or "
+                     "vn_max_remote_members is reached)",
+                     seid);
+    }
+    return change;
 }
 
 struct SessionEstablishmentResult {
@@ -1449,6 +1514,11 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& receiv
                 smf.has_value() && datapath != nullptr) {
                 datapath->set_smf_tunnel(allocated_teid, *smf);
             }
+            // ADR-0929: the session of a member of a 5G VN group.
+            if (const auto uplink = upf::vn::member_uplink_from(request_ies);
+                uplink.has_value() && datapath != nullptr) {
+                datapath->vn_groups().set_member_uplink(allocated_teid, *uplink);
+            }
             // ADR-0745: the SDF PDRs ride on this session's F-TEID (same CHOOSE ID).
             if (!sdf_plan.pdrs.empty()) {
                 install_sdf_pdrs(
@@ -1851,6 +1921,14 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                                               new_ohc->ipv4,
                                               static_cast<std::uint16_t>(*new_pdr_id),
                                               *new_far_id);
+                if (const auto member = upf::vn::member_downlink_from(request_ies);
+                    member.has_value()) { // ADR-0929
+                    datapath->vn_groups().set_member_downlink(*teid, *member);
+                    spdlog::info("upf: TEID {:#x} is in 5G VN group '{}'{}",
+                                 *teid,
+                                 member->instance,
+                                 member->from_n6 ? "" : ", and closed to N6");
+                }
                 spdlog::info("upf: downlink Create PDR {} / Create FAR {} for TEID {:#x}: UE "
                              "{} -> GTP-U TEID {:#x} at {}.{}.{}.{}",
                              *new_pdr_id,
@@ -2403,7 +2481,8 @@ void run_pfcp_lifecycle(std::time_t start_time,
                         upf::ReportSender& report_sender,
                         std::uint16_t pfcp_bind_port,
                         const std::string& pfcp_bind_address,
-                        const sbi_core::Ipv4& node_ipv4) {
+                        const sbi_core::Ipv4& node_ipv4,
+                        std::size_t vn_max_remote_members) {
     boost::asio::io_context ioc;
     // pfcp_bind_address (config/upf.json `pfcp_bind_address`, env UPF_PFCP_BIND_ADDRESS): the local
     // IPv4 PFCP listens on; 0.0.0.0 means every interface. An unparsable value is fatal at start.
@@ -2456,6 +2535,9 @@ void run_pfcp_lifecycle(std::time_t start_time,
     const std::array<std::uint8_t, 4>& kNodeIpv4 = node_ipv4;
     std::uint64_t next_seid = 1;
     std::uint32_t next_teid = 1;
+    VnGroupSessions vn_sessions; // ADR-0929
+    auto& vn_table = datapath != nullptr ? datapath->vn_groups() : vn_sessions.without_datapath;
+    vn_table.set_limit(vn_max_remote_members);
     PfdStore pfd_store;
     std::set<boost::asio::ip::udp::endpoint> associations; // the CP functions (ADR-0873)
 
@@ -2513,7 +2595,8 @@ void run_pfcp_lifecycle(std::time_t start_time,
                 pfcp_core::find_ie(*request_ies,
                                    static_cast<std::uint16_t>(
                                        pfcp_core::IeType::SessionRetentionInformation)) != nullptr;
-            resp_ies = build_association_setup_response_ies(start_time, kNodeIpv4, retain);
+            resp_ies = build_association_setup_response_ies(
+                start_time, kNodeIpv4, retain, vn_max_remote_members > 0);
             if (retain) {
                 spdlog::info("upf: Sx Association Setup accepted from {}, its sessions are kept",
                              sender.address().to_string());
@@ -2522,6 +2605,11 @@ void run_pfcp_lifecycle(std::time_t start_time,
                 report_sender.forget(sender);
             }
             std::size_t ended = 0;
+            if (!retain) { // ADR-0929
+                ended += std::erase_if(vn_sessions.by_seid, [&](const auto& session) {
+                    return session.second.smf == sender && vn_table.remove_group(session.first);
+                });
+            }
             for (const auto& [seid, teid] : seid_to_teid_store.all()) {
                 const auto peer = teid_session_store.peer(teid);
                 if (retain || !peer.has_value() || peer->first != sender) {
@@ -2539,46 +2627,93 @@ void run_pfcp_lifecycle(std::time_t start_time,
                          ended);
         } else if (header->message_type == pfcp_core::MessageType::SessionEstablishmentRequest) {
             n4_estab_req_counter->Add(1);
-            const auto result = build_session_establishment_response_ies(
-                ie_bytes, kNodeIpv4, next_seid, next_teid, datapath);
-            if (!result.has_value()) {
-                spdlog::warn("upf: malformed Session Establishment Request from {}, ignoring",
-                             sender.address().to_string());
-                continue;
-            }
-            resp_header.message_type = pfcp_core::MessageType::SessionEstablishmentResponse;
-            resp_header.has_seid = true;
-            resp_header.seid = result->response_header_seid;
-            resp_ies = result->ies;
-            spdlog::info("upf: Sx Session established from {}", sender.address().to_string());
-            // ADR-0050 Stage 2: `sender` here is SMF's real, persistent PFCP peer endpoint (its
-            // PfcpPeer, ADR-0050 Stage 0, sends every request -- including this one -- from the
-            // same bound socket it also listens on), so it can be reused verbatim as the address
-            // to send a real, unsolicited Sx Session Report Request back to later.
-            // ADR-0878: also without a URR of the session itself. Its flows may have some, now or
-            // after a modification, and their usage has to be reported.
-            if (result->allocated_teid.has_value()) {
-                UrrSessionInfo info;
-                info.smf_endpoint = sender;
-                info.cp_seid = result->response_header_seid;
-                info.urr_id = result->urr_id.value_or(0);
-                teid_session_store.put(*result->allocated_teid, info);
-            }
-            // ADR-0071: unconditional -- see SessionEstablishmentResult::allocated_teid's own
-            // header comment for the real bug this fixes (a QER-only session with no URR used to
-            // be unreachable by SEID for any later Modification/Deletion at all).
-            if (result->allocated_teid.has_value()) {
-                seid_to_teid_store.put(result->up_seid, *result->allocated_teid);
-                teid_session_store.put_peer(
-                    *result->allocated_teid, sender, result->response_header_seid);
-                // CC-POI (ADR-0464): the PFCP session and its N3 uplink tunnel, so the packet tap
-                // can map a TEID to the F-SEID a warrant targets.
-                if (li_poi != nullptr) {
-                    li_poi->on_session_established(result->response_header_seid,
-                                                   result->cp_address,
-                                                   result->up_seid,
-                                                   *result->allocated_teid);
+            if (upf::vn::is_group_session(ie_bytes)) { // ADR-0929
+                const auto ies = pfcp_core::decode_ies(ie_bytes);
+                const auto* cp_ie =
+                    pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::FSeid));
+                const auto cp_f_seid =
+                    cp_ie != nullptr ? pfcp_core::decode_f_seid_ipv4(cp_ie->value) : std::nullopt;
+                if (!cp_f_seid.has_value()) {
+                    spdlog::warn("upf: 5G VN group session without a usable CP F-SEID, ignoring");
+                    continue;
                 }
+                resp_header.message_type = pfcp_core::MessageType::SessionEstablishmentResponse;
+                resp_header.has_seid = true;
+                resp_header.seid = cp_f_seid->seid;
+                const std::uint64_t seid = next_seid++;
+                const auto change = vn_max_remote_members > 0
+                                        ? apply_vn_rules(vn_table, seid, ie_bytes, next_teid)
+                                        : upf::vn::Table::Change{};
+                pfcp_core::encode_ie(resp_ies,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
+                                     pfcp_core::encode_node_id_ipv4(kNodeIpv4));
+                append_vn_answer(resp_ies, change, kNodeIpv4);
+                if (change.ok) {
+                    vn_sessions.by_seid[seid] = {sender, cp_f_seid->seid};
+                    pfcp_core::encode_ie(resp_ies,
+                                         static_cast<std::uint16_t>(pfcp_core::IeType::FSeid),
+                                         pfcp_core::encode_f_seid_ipv4({seid, kNodeIpv4}));
+                }
+            } else {
+                const auto result = build_session_establishment_response_ies(
+                    ie_bytes, kNodeIpv4, next_seid, next_teid, datapath);
+                if (!result.has_value()) {
+                    spdlog::warn("upf: malformed Session Establishment Request from {}, ignoring",
+                                 sender.address().to_string());
+                    continue;
+                }
+                resp_header.message_type = pfcp_core::MessageType::SessionEstablishmentResponse;
+                resp_header.has_seid = true;
+                resp_header.seid = result->response_header_seid;
+                resp_ies = result->ies;
+                spdlog::info("upf: Sx Session established from {}", sender.address().to_string());
+                // ADR-0050 Stage 2: `sender` here is SMF's real, persistent PFCP peer endpoint (its
+                // PfcpPeer, ADR-0050 Stage 0, sends every request -- including this one -- from the
+                // same bound socket it also listens on), so it can be reused verbatim as the
+                // address to send a real, unsolicited Sx Session Report Request back to later.
+                // ADR-0878: also without a URR of the session itself. Its flows may have some, now
+                // or after a modification, and their usage has to be reported.
+                if (result->allocated_teid.has_value()) {
+                    UrrSessionInfo info;
+                    info.smf_endpoint = sender;
+                    info.cp_seid = result->response_header_seid;
+                    info.urr_id = result->urr_id.value_or(0);
+                    teid_session_store.put(*result->allocated_teid, info);
+                }
+                // ADR-0071: unconditional -- see SessionEstablishmentResult::allocated_teid's own
+                // header comment for the real bug this fixes (a QER-only session with no URR used
+                // to be unreachable by SEID for any later Modification/Deletion at all).
+                if (result->allocated_teid.has_value()) {
+                    seid_to_teid_store.put(result->up_seid, *result->allocated_teid);
+                    teid_session_store.put_peer(
+                        *result->allocated_teid, sender, result->response_header_seid);
+                    // CC-POI (ADR-0464): the PFCP session and its N3 uplink tunnel, so the packet
+                    // tap can map a TEID to the F-SEID a warrant targets.
+                    if (li_poi != nullptr) {
+                        li_poi->on_session_established(result->response_header_seid,
+                                                       result->cp_address,
+                                                       result->up_seid,
+                                                       *result->allocated_teid);
+                    }
+                }
+            }
+        } else if (const auto group = vn_sessions.by_seid.find(header->seid);
+                   header->has_seid && group != vn_sessions.by_seid.end() &&
+                   (header->message_type == pfcp_core::MessageType::SessionModificationRequest ||
+                    header->message_type == pfcp_core::MessageType::SessionDeletionRequest)) {
+            // ADR-0929: a group-level N4 session.
+            resp_header.has_seid = true;
+            resp_header.seid = group->second.cp_seid;
+            if (header->message_type == pfcp_core::MessageType::SessionModificationRequest) {
+                resp_header.message_type = pfcp_core::MessageType::SessionModificationResponse;
+                append_vn_answer(resp_ies,
+                                 apply_vn_rules(vn_table, header->seid, ie_bytes, next_teid),
+                                 kNodeIpv4);
+            } else {
+                resp_header.message_type = pfcp_core::MessageType::SessionDeletionResponse;
+                vn_table.remove_group(header->seid);
+                vn_sessions.by_seid.erase(group);
+                append_vn_answer(resp_ies, {.ok = true, .n19_teids = {}}, kNodeIpv4);
             }
         } else if (header->message_type == pfcp_core::MessageType::SessionModificationRequest) {
             const auto result = build_session_modification_response_ies(ie_bytes,
@@ -2619,7 +2754,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
                          sender.address().to_string());
         } else if (header->message_type == pfcp_core::MessageType::AssociationUpdateRequest) {
             resp_header.message_type = pfcp_core::MessageType::AssociationUpdateResponse;
-            resp_ies = build_association_update_response_ies(kNodeIpv4);
+            resp_ies = build_association_update_response_ies(kNodeIpv4, vn_max_remote_members > 0);
             spdlog::info("upf: Sx Association Update accepted from {}",
                          sender.address().to_string());
         } else if (header->message_type == pfcp_core::MessageType::AssociationReleaseRequest) {
@@ -2722,6 +2857,11 @@ int main() {
     if (!dl_buffering.has_value()) {
         nf_config::fatal("upf: " + dl_buffering.error());
     }
+
+    const auto vn_max_remote_members = nf_config::require<std::size_t>( // ADR-0929
+        config,
+        "vn_max_remote_members",
+        "UPF_VN_MAX_REMOTE_MEMBERS");
 
     sbi_core::init_logging("upf");
     sbi_core::init_tracing("upf");
@@ -3106,7 +3246,8 @@ int main() {
         report_sender,
         nf_config::require<std::uint16_t>(config, "pfcp_bind_port", "UPF_PFCP_BIND_PORT"),
         nf_config::require<std::string>(config, "pfcp_bind_address", "UPF_PFCP_BIND_ADDRESS"),
-        *advertised_ipv4); // blocks forever
+        *advertised_ipv4,
+        vn_max_remote_members); // blocks forever
     sbi_server_thread.join();
     return 0;
 }

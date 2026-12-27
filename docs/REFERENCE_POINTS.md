@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 82 |
+| ✅ Both sides built | 83 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 2 |
+| 🕒 Already in Pipeline | 1 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -32,7 +32,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N16a | I-SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | ✅ Both sides built | an I-SMF near the phone passes the session on to the SMF of the data network |  |
 | N17 | AMF ↔ 5G-EIR | N5g-eir_EquipmentIdentityCheck | TS 29.511 | ✅ Both sides built | the AMF asks at the initial registration when equipment_check is on; not for an emergency registration |  |
 | N18 | Any NF ↔ UDSF | Nudsf_DataRepository | TS 29.598 | ✅ Both sides built | the AMF keeps an encrypted copy of each registered phone's context at the UDSF (`context_backup`, off as shipped); another AMF of the set takes the phone over from it | 8 (the remaining reference points) |
-| N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | 🕒 Already in Pipeline | 5G LAN | 8 (the remaining reference points) |
+| N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | ✅ Both sides built | 5G VN groups: phones of a group reach each other at one UPF or over N19; IPv4 unicast |  |
 | N20 | AMF ↔ SMSF | Nsmsf_SMService / Namf_MT | TS 29.540 / 29.518 | ✅ Both sides built |  |  |
 | N21 | SMSF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | no Nudm_SDM_Subscribe: the UDM sends no notification when subscription data changes |  |
 | N22 | AMF ↔ NSSF | Nnssf_NSSelection | TS 29.531 | ✅ Both sides built | the AMF asks for the NRF of a session's slice when smf_selection is nrf; not yet at registration |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-82 of the 82 built points are ready.
+83 of the 83 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -125,6 +125,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N16a | SMF: `served_tais`, `served_slices`; AMF: `smf_selection` | ✅ Ready |  |
 | N17 | AMF: `eir_base_url`, `equipment_check`; EIR: `equipment_lists`, `port`, `advertised_ipv4` | ✅ Ready |  |
 | N18 | AMF: `context_backup`; UDSF: `port`, `storages`, `max_record_ttl_seconds`, `expiry_sweep_interval_ms` | ✅ Ready |  |
+| N19 | SMF: `vn_groups`; UPF: `vn_max_remote_members` | ✅ Ready |  |
 | N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |
 | N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N22 | AMF: `nssf_base_url`, `smf_selection`; NSSF: `network_slices` | ✅ Ready |  |

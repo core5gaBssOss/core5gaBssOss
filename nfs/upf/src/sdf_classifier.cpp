@@ -16,7 +16,7 @@ std::optional<pfcp_core::InterfaceValue> source_interface(const std::vector<std:
         return std::nullopt;
     }
     const auto v = static_cast<std::uint8_t>(value[0] & 0x0F);
-    if (v > static_cast<std::uint8_t>(pfcp_core::InterfaceValue::CpFunction)) {
+    if (v > static_cast<std::uint8_t>(pfcp_core::InterfaceValue::VnInternalSource)) {
         return std::nullopt;
     }
     return static_cast<pfcp_core::InterfaceValue>(v);

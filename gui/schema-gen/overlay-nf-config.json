@@ -1082,6 +1082,43 @@
      "$yaml": "TS29571_CommonData.yaml#/components/schemas/Tai"
     }
    }
+  },
+  "vn_groups": {
+   "source": "nfs/smf/src/vn_groups.cpp",
+   "schema": {
+    "type": "array",
+    "title": "5G VN groups (N19): data networks whose phones reach each other, at one UPF or several",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "network_instance",
+      "dnn",
+      "snssai",
+      "n6"
+     ],
+     "properties": {
+      "network_instance": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 100,
+       "title": "Name of the group on N4 (Network Instance)"
+      },
+      "dnn": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Data network (DNN), only for this group"
+      },
+      "snssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "n6": {
+       "type": "boolean",
+       "title": "Devices on N6 belong to it too (no: closed to everybody else)"
+      }
+     }
+    }
+   }
   }
  },
  "amf": {
@@ -2779,6 +2816,15 @@
     "type": "integer",
     "minimum": 0,
     "title": "N4: how often a usage report is sent again"
+   }
+  },
+  "vn_max_remote_members": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 1000000,
+    "title": "N19: most members of 5G VN groups at other UPFs (0: this UPF serves no groups)"
    }
   }
  },

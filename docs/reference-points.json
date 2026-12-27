@@ -556,9 +556,26 @@
    "between": "PSA UPF ↔ PSA UPF",
    "protocol": "GTP-U · 5G LAN",
    "spec": "TS 29.281 / 23.501",
-   "state": "not built",
-   "note": "5G LAN",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "5G VN groups: phones of a group reach each other at one UPF or over N19; IPv4 unicast",
+   "evidence": [
+    {
+     "in": "nfs/smf/src",
+     "pattern": "kN19PdrId"
+    },
+    {
+     "in": "nfs/upf/src",
+     "pattern": "instance_of_tunnel"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "vn_groups"
+    ],
+    "upf": [
+     "vn_max_remote_members"
+    ]
+   }
   },
   {
    "id": "N20",

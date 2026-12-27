@@ -312,6 +312,7 @@ struct Datapath::Impl {
     n9::Table n9_sessions;          // ADR-0878
     n9::Table n4u_sessions;         // ADR-0881: tunnels to and from the SMF
     n9::ForwardingTable forwarding; // ADR-0882
+    vn::Table vn_groups;            // ADR-0929
     RateLimiter session_ambr;       // ADR-0846: both userspace paths
     // ADR-0654: TS 28.552 5.4.1.1-5.4.1.4 and 5.4.2.1-5.4.2.2, counted on these threads.
     meas::Counters measurements;
@@ -340,8 +341,9 @@ struct Datapath::Impl {
             const std::span<const std::uint8_t> datagram(buf.data(), static_cast<std::size_t>(n));
             const auto outcome = uplink_sessions.route(datagram, msg);
             if (outcome == uplink::Outcome::UnknownTeid &&
-                (from_anchor(datagram, msg) || from_smf(datagram, msg))) {
-                continue; // ADR-0878, ADR-0881: N9 or N4-u, not N3
+                (from_anchor(datagram, msg) || from_smf(datagram, msg) ||
+                 from_other_vn_upf(datagram, msg))) {
+                continue; // ADR-0878, ADR-0881, ADR-0929: N9, N4-u or N19, not N3
             }
             if (outcome == uplink::Outcome::UnknownTeid ||
                 (outcome == uplink::Outcome::NotGpdu && msg.type == uplink::kEndMarker)) {
@@ -395,6 +397,16 @@ struct Datapath::Impl {
             const auto anchor = anchor_for(msg.teid, sdf_match);
             if (anchor.has_value() && !anchor->known()) { // ADR-0922
                 give_back(msg.teid, sdf_match, /*uplink=*/true, tpdu.size());
+                continue;
+            }
+            if (const auto group = group_for(msg.teid, sdf_match);
+                !anchor.has_value() && group.has_value()) { // ADR-0929
+                if (on_packet) {
+                    on_packet(msg.teid, datagram.first(msg.end));
+                }
+                if (!into_group(*group, tpdu, /*from_n19=*/false)) {
+                    give_back(msg.teid, sdf_match, /*uplink=*/true, tpdu.size());
+                }
                 continue;
             }
             const ssize_t written = anchor.has_value()
@@ -511,6 +523,55 @@ struct Datapath::Impl {
         return true;
     }
 
+    // ADR-0929: the 5G VN group that this uplink packet's rule sends it to.
+    std::optional<std::string> group_for(std::uint32_t teid,
+                                         const std::optional<sdf::Match>& sdf_match) const {
+        return vn_groups.instance_of(teid,
+                                     sdf_match.has_value() ? sdf_match->far_id : std::nullopt);
+    }
+
+    // The second classification, at the internal interface of the group. False when the packet went
+    // nowhere.
+    bool into_group(const std::string& group, std::span<const std::uint8_t> packet, bool from_n19) {
+        const auto decision = vn_groups.decide(group, packet, from_n19);
+        if (const auto* member = std::get_if<vn::ToMember>(&decision); member != nullptr) {
+            std::optional<downlink::Forward> fwd;
+            const auto outcome = downlink_rules.route_session(member->session_teid, packet, fwd);
+            if (outcome != downlink::Outcome::Forwarded &&
+                outcome != downlink::Outcome::Buffering) {
+                return false;
+            }
+            send_downlink(*fwd, packet, outcome == downlink::Outcome::Buffering);
+            return true;
+        }
+        if (const auto* tunnel = std::get_if<vn::Tunnel>(&decision); tunnel != nullptr) {
+            // TS 29.281 5.2.2.7: the PDU Session Container is for N3 and N9, not for N19.
+            return send_gtpu(tunnel->ipv4, pfcp_core::gtpu::g_pdu(tunnel->teid, packet));
+        }
+        if (std::holds_alternative<vn::ToN6>(decision)) {
+            if (write(tun_fd, packet.data(), packet.size()) !=
+                static_cast<ssize_t>(packet.size())) {
+                return false;
+            }
+            measurements.n6_sent(packet.size());
+            return true;
+        }
+        return false;
+    }
+
+    // A packet from another UPF of the group. False when the TEID is not one of N19.
+    bool from_other_vn_upf(std::span<const std::uint8_t> datagram, const uplink::Message& msg) {
+        const auto group = vn_groups.instance_of_tunnel(msg.teid);
+        if (!group.has_value()) {
+            return false;
+        }
+        const auto packet = datagram.subspan(msg.payload_offset, msg.end - msg.payload_offset);
+        if (!into_group(*group, packet, /*from_n19=*/true)) {
+            spdlog::debug("upf-datapath: N19 packet of {} octets not forwarded", packet.size());
+        }
+        return true;
+    }
+
     // Whether a Maximum Bitrate drops this packet: that of its flow's QER (ADR-0879), or the
     // session QER's (ADR-0846), which does not apply to a GBR flow, one with only a QER of its own
     // (TS 23.501 5.7.2.6).
@@ -602,6 +663,9 @@ struct Datapath::Impl {
                               n,
                               static_cast<int>(outcome));
                 continue;
+            }
+            if (vn_groups.closed_to_n6(fwd->session_teid)) {
+                continue; // ADR-0929: only its 5G VN group reaches this session
             }
             send_downlink(*fwd, packet, outcome == downlink::Outcome::Buffering);
         }
@@ -765,6 +829,20 @@ struct Datapath::Impl {
             static_cast<void>(impl->send_to_anchor(*anchor, /*qfi=*/0, tpdu));
             if (impl->on_packet) {
                 impl->on_packet(rec.teid, downlink::encapsulate(rec.teid, 0, tpdu, true));
+            }
+        } else if (const auto group = impl->group_for(rec.teid, sdf_match);
+                   group.has_value()) { // ADR-0929
+            // A record that is longer than its data cannot go anywhere, least of all to N6.
+            if (rec.length > sizeof(rec.data)) {
+                impl->give_back(rec.teid, sdf_match, /*uplink=*/true, rec.length);
+                return 0;
+            }
+            const std::span<const std::uint8_t> tpdu(rec.data, rec.length);
+            if (impl->on_packet) {
+                impl->on_packet(rec.teid, downlink::encapsulate(rec.teid, 0, tpdu, true));
+            }
+            if (!impl->into_group(*group, tpdu, /*from_n19=*/false)) {
+                impl->give_back(rec.teid, sdf_match, /*uplink=*/true, rec.length);
             }
         } else if (detail::process_tpdu_record(rec, data_sz, impl->tun_fd, impl->on_packet)) {
             impl->measurements.n6_sent(rec.length);
@@ -1068,10 +1146,11 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
     impl_->downlink_rules.remove(teid);
     impl_->uplink_sessions.remove(teid); // ADR-0647
     static_cast<void>(impl_->sdf.packets().wait());
-    impl_->n9_sessions.remove(teid);  // ADR-0878
-    impl_->n4u_sessions.remove(teid); // ADR-0881
-    impl_->forwarding.remove(teid);   // ADR-0882
-    impl_->session_ambr.remove(teid); // ADR-0846
+    impl_->n9_sessions.remove(teid);      // ADR-0878
+    impl_->n4u_sessions.remove(teid);     // ADR-0881
+    impl_->forwarding.remove(teid);       // ADR-0882
+    impl_->vn_groups.remove_member(teid); // ADR-0929
+    impl_->session_ambr.remove(teid);     // ADR-0846
     // ADR-0803: the meter reports the session URR's final usage in the configured mode -- the
     // whole session's usage, or the usage since the last Usage Report (TS 29.244 5.2.2.3.1).
     const auto volumes = impl_->usage_meter.remove_final(teid);
@@ -1263,6 +1342,10 @@ bool Datapath::retarget_downlink(std::uint32_t teid,
     const bool known = impl_->downlink_rules.retarget(teid, far_id, gnb_teid, gnb_ipv4, end_marker);
     impl_->wake_downlink();
     return known;
+}
+
+vn::Table& Datapath::vn_groups() {
+    return impl_->vn_groups;
 }
 
 n9::ForwardingTable& Datapath::forwarding() {
