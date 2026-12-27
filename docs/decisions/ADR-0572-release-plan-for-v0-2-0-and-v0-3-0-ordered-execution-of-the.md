@@ -596,3 +596,4 @@ disk, ADR-0861) and did a repeated request again after a short wait (now never, 
 compares every session (`scripts/e2e-voice/RUN.md`).
 Update 2026-12-28: ADR-0947 (the default speed limit of a session is a setting of the PCF) goes into v0.4.0. The comparison with free5GC v4.3.0 is complete
 (ADR-0889), so PERF-01, the last open gap of ADR-0860, is closed. What is left before the tag is the run on TESTMASTER.
+Update 2026-12-27: `carry_settings.py` names each new setting with a port (found by the set-up of the v0.4.0 run, whose machine uses other ports).

@@ -2,7 +2,7 @@
 """python3 scripts/lab/test_carry_settings.py"""
 import unittest
 
-from carry_settings import NONE, carry
+from carry_settings import NONE, carry, new_ports
 
 
 class Carry(unittest.TestCase):
@@ -29,6 +29,15 @@ class Carry(unittest.TestCase):
 
     def test_a_file_the_old_version_did_not_have(self):
         self.assertEqual(carry(NONE, {"port": 9}, {"port": 1, "b": 2}), ({"port": 9, "b": 2}, ["port"], []))
+
+    def test_a_new_setting_with_a_port_is_named(self):
+        old = {"port": 1, "nrf": "https://127.0.0.1:7777", "gone": "x:80"}
+        machine = {"port": 7, "nrf": "https://127.0.0.1:17777", "sub": {"a": 1}}
+        new = {"port": 1, "nrf": "https://127.0.0.1:7777", "gone": "x:80", "udm": "https://127.0.0.1:7780", "pfcp_bind_port": 8806,
+               "backup": {"udsf": "https://127.0.0.1:7830/x", "ttl_seconds": 86400}, "urls": ["http://a:8040"], "sub": {"a": 1, "li_port": 0},
+               "supported": True, "transport": 5, "time": "10:30:00"}
+        self.assertEqual(new_ports(old, machine, new), ["udm", "pfcp_bind_port", "backup.udsf", "urls[0]"])
+        self.assertEqual(new_ports(NONE, NONE, {"port": 1, "ports": [2]}), ["port", "ports[0]"])
 
 
 if __name__ == "__main__":
