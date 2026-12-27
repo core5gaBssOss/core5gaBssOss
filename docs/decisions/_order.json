@@ -811,7 +811,8 @@
   "ADR-0919-visitors-are-charged-by-their-home-network-n47.md",
   "ADR-0920-the-network-sees-the-data-channels-of-a-call-an-ims.md",
   "ADR-0921-applications-can-give-phones-the-network-time-over-the.md",
-  "ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md"
+  "ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md",
+  "ADR-0923-the-i-smf-changes-when-an-idle-phone-comes-back-in-another.md"
  ],
  "split_commit": "0530e4f"
 }

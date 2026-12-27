@@ -1000,9 +1000,27 @@
    "between": "I/V-SMF ↔ I/V-SMF",
    "protocol": "Nsmf_PDUSession · peer relocation",
    "spec": "TS 29.502 / 23.502",
-   "state": "not built",
-   "note": "no I-SMF or V-SMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "a session goes to the I-SMF of the area where an idle phone comes back",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "take_over"
+    },
+    {
+     "in": "nfs/amf/src/ngap_task.cpp",
+     "pattern": "move_sessions_to_area"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "served_tais",
+     "served_slices"
+    ],
+    "amf": [
+     "smf_selection"
+    ]
+   }
   },
   {
    "id": "N40",

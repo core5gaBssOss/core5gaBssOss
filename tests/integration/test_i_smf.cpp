@@ -1,6 +1,6 @@
-// ADR-0922, N16a: a PDU session of an I-SMF and an SMF (TS 23.502 4.23.5.1, 4.3.3.3, 4.3.4.3).
-// Real: the NRF and both SMFs. The test is the AMF with the UE and the gNB, the PCF, and one UPF
-// for each SMF.
+// ADR-0922 and ADR-0923, N16a and N38: a PDU session of an I-SMF and an SMF
+// (TS 23.502 4.23.5.1, 4.3.3.3, 4.3.4.3). Real: the NRF and both SMFs. The test is the AMF with the
+// UE and the gNB, the PCF, and one UPF for each SMF.
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -40,6 +40,8 @@ const std::string kSupi = "imsi-999700000000922";
 const std::string kSessions = "/nsmf-pdusession/v1/sm-contexts";
 constexpr std::uint16_t kISmfUpfPort = 8815;
 constexpr std::uint32_t kPortStep = kISmfUpfPort - 8805;
+constexpr std::uint16_t kNextUpfPort = 8825; // of the I-SMF in the next area
+constexpr std::uint32_t kNextStep = kNextUpfPort - 8805;
 
 http2::TlsConfig tls() {
     return {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
@@ -161,12 +163,11 @@ protected:
                                        {"00000000-0000-4000-8000-000000092203", "UPF"}}) {
             nf_test::register_test_nf(id, type);
         }
-        const json common{
-            {"pcf_base_url", peer()}, {"amf_base_url", peer()}, {"charging_enabled", false}};
-        auto far = common;
+        common_ = {{"pcf_base_url", peer()}, {"amf_base_url", peer()}, {"charging_enabled", false}};
+        auto far = common_;
         far["n4u"] = {{"bind_address", "127.0.0.1"}, {"advertised_ipv4", "127.0.0.1"}};
         smf_.emplace(start_smf("smf-of-the-dnn", far));
-        auto here = common;
+        auto here = common_;
         here.update({{"port", 7879},
                      {"self_base_url", kISmf},
                      {"metrics_bind_address", "127.0.0.1:9879"},
@@ -235,7 +236,34 @@ protected:
              {.content_type = "application/vnd.3gpp." + kind,
               .content_id = "x",
               .body = std::string(bytes.begin(), bytes.end())}});
-        return post(kISmf + kSessions + "/" + ref + "/modify", body.body, body.content_type_header);
+        return post(at_ + kSessions + "/" + ref + "/modify", body.body, body.content_type_header);
+    }
+    // The PCF starts a voice call with a QoS flow of its own.
+    std::string a_call() const {
+        const json call{
+            {"resourceUri", peer() + "/npcf-smpolicycontrol/v1/sm-policies/1"},
+            {"smPolicyDecision",
+             {{"pccRules",
+               {{"voice",
+                 {{"pccRuleId", "voice"},
+                  {"precedence", 10},
+                  {"flowInfos",
+                   {{{"flowDescription", "permit out 17 from 10.9.9.9 5004 to assigned"},
+                     {"flowDirection", "BIDIRECTIONAL"}}}},
+                  {"refQosData", {"voice"}}}}}},
+              {"qosDecs",
+               {{"voice",
+                 {{"qosId", "voice"},
+                  {"5qi", 1},
+                  {"maxbrUl", "96 Kbps"},
+                  {"maxbrDl", "96 Kbps"},
+                  {"gbrUl", "48 Kbps"},
+                  {"gbrDl", "48 Kbps"},
+                  {"arp",
+                   {{"priorityLevel", 2},
+                    {"preemptCap", "MAY_PREEMPT"},
+                    {"preemptVuln", "NOT_PREEMPTABLE"}}}}}}}}}};
+        return call.dump();
     }
     template <typename F> auto locked(const F& read) {
         const std::lock_guard lock(mutex_);
@@ -252,7 +280,31 @@ protected:
         return at == resp.headers.end() ? "" : at->second.substr(at->second.find_last_of('/') + 1);
     }
 
+    // N38: the AMF asks the I-SMF at `to` to take the session over from the one at `at_`.
+    http2::ClientResponse take_over(const std::string& to, const std::string& ref, bool active) {
+        json body{{"servingNfId", "00000000-0000-4000-8000-000000092201"},
+                  {"servingNetwork", {{"mcc", "999"}, {"mnc", "70"}}},
+                  {"anType", "3GPP_ACCESS"},
+                  {"smContextStatusUri", peer() + "/status/5"},
+                  {"supi", kSupi},
+                  {"pduSessionId", 5},
+                  {"dnn", "internet"},
+                  {"sNssai", {{"sst", 1}}},
+                  {"smfUri", "https://127.0.0.1:7779/nsmf-pdusession/v1"},
+                  {"smContextRef", at_ + kSessions + "/" + ref}};
+        if (active) {
+            body["upCnxState"] = "ACTIVATING";
+        }
+        const auto sent = sbi_core::multipart::encode({{.content_type = "application/json",
+                                                        .content_id = std::nullopt,
+                                                        .body = body.dump()}});
+        return post(to + kSessions, sent.body, sent.content_type_header);
+    }
+
     static inline const std::string kISmf = "https://127.0.0.1:7879";
+    static inline const std::string kNext = "https://127.0.0.1:7979";
+    std::string at_ = kISmf; // the I-SMF that the AMF talks to
+    json common_;
     boost::asio::io_context ioc_;
     http2::Server peers_;
     std::mutex mutex_;
@@ -320,31 +372,9 @@ TEST_F(ISmf, ASessionThroughAnISmfFromItsStartToItsEnd) {
     // UPF gets the new rule when the gNB has taken it.
     const auto notify =
         locked([this] { return policies_[0].at("notificationUri").get<std::string>(); });
-    const json call{{"resourceUri", peer() + "/npcf-smpolicycontrol/v1/sm-policies/1"},
-                    {"smPolicyDecision",
-                     {{"pccRules",
-                       {{"voice",
-                         {{"pccRuleId", "voice"},
-                          {"precedence", 10},
-                          {"flowInfos",
-                           {{{"flowDescription", "permit out 17 from 10.9.9.9 5004 to assigned"},
-                             {"flowDirection", "BIDIRECTIONAL"}}}},
-                          {"refQosData", {"voice"}}}}}},
-                      {"qosDecs",
-                       {{"voice",
-                         {{"qosId", "voice"},
-                          {"5qi", 1},
-                          {"maxbrUl", "96 Kbps"},
-                          {"maxbrDl", "96 Kbps"},
-                          {"gbrUl", "48 Kbps"},
-                          {"gbrDl", "48 Kbps"},
-                          {"arp",
-                           {{"priorityLevel", 2},
-                            {"preemptCap", "MAY_PREEMPT"},
-                            {"preemptVuln", "NOT_PREEMPTABLE"}}}}}}}}}};
     const auto before = told();
     const auto rules = upf_.modifications().size();
-    EXPECT_EQ(post(notify + "/update", call.dump(), "application/json").status, 204);
+    EXPECT_EQ(post(notify + "/update", a_call(), "application/json").status, 204);
     ASSERT_TRUE(wait([&] { return told() == before + 1; })) << "no command for the UE";
     const auto command = locked([this] { return to_ue_.back(); });
     EXPECT_EQ(Bytes(command.n1.begin(), command.n1.begin() + 4), (Bytes{0x2E, 5, 0, 0xCB}));
@@ -368,6 +398,99 @@ TEST_F(ISmf, ASessionThroughAnISmfFromItsStartToItsEnd) {
     EXPECT_EQ(upf_.deletions(), 1U);
     EXPECT_EQ(i_upf_.deletions(), 1U);
     EXPECT_EQ(from_ue(ref, {0x2E, 5, 9, 0xD1}).status, 404);
+}
+
+TEST_F(ISmf, TheSessionGoesOnAtTheISmfOfTheNextArea) {
+    nf_test::ScriptedUpf next_upf{{boost::asio::ip::address_v4::loopback(), 8817}, kNextUpfPort};
+    auto there = common_;
+    there.update({{"port", 7979},
+                  {"self_base_url", kNext},
+                  {"metrics_bind_address", "127.0.0.1:9979"},
+                  {"pfcp_bind_port", 8817},
+                  {"upf_pfcp_port", kNextUpfPort},
+                  {"n4u", {{"bind_address", "127.0.0.3"}, {"advertised_ipv4", "127.0.0.3"}}}});
+    const auto next_smf = start_smf("next-i-smf", there);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7979));
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return next_upf.association_node_id().has_value(); }, 20s));
+    std::this_thread::sleep_for(300ms);
+
+    const auto opened = open(5, "internet", 7);
+    ASSERT_EQ(opened.status, 201) << opened.body;
+    const auto old_ref = ref_of(opened);
+    const auto to_gnb = [&](const std::string& ref, std::uint8_t id) {
+        return from_gnb(ref,
+                        "PDU_RES_SETUP_RSP",
+                        {0x00, 0x03, 0xE0, 127, 0, 0, 1, 0x00, 0x00, 0xAA, id, 0x00, 0x09})
+            .status;
+    };
+    ASSERT_EQ(to_gnb(old_ref, 0xAB), 204);
+    ASSERT_EQ(post(kISmf + kSessions + "/" + old_ref + "/modify",
+                   json{{"upCnxState", "DEACTIVATED"}}.dump(),
+                   "application/json")
+                  .status,
+              200);
+
+    // A context that is not there: nothing is set up.
+    EXPECT_EQ(take_over(kNext, "nobody", true).status, 504);
+    EXPECT_EQ(next_upf.establishments(), 0U);
+
+    // The UE comes back with data in the next area.
+    const auto moved = take_over(kNext, old_ref, true);
+    ASSERT_EQ(moved.status, 201) << moved.body;
+    const auto ref = ref_of(moved);
+    const auto tunnel = teid(nf_test::kUlTeid + kNextStep);
+    EXPECT_NE(moved.body.find("PDU_RES_SETUP_REQ"), std::string::npos);
+    EXPECT_NE(moved.body.find(std::string(tunnel.begin(), tunnel.end())), std::string::npos);
+    EXPECT_TRUE(has(next_upf.modifications().back(), teid(nf_test::kUlTeid)));
+    EXPECT_TRUE(has(upf_.modifications().back(), teid(nf_test::kFromAnchorTeid + kNextStep)))
+        << "the UPF of the DNN sends the packets to the new one";
+    // The old I-SMF lets go of its own part only.
+    EXPECT_EQ(post(kISmf + kSessions + "/" + old_ref + "/release",
+                   json{{"ismfReleaseOnly", true}}.dump(),
+                   "application/json")
+                  .status,
+              204);
+    EXPECT_EQ(i_upf_.deletions(), 1U);
+    EXPECT_EQ(upf_.deletions(), 0U);
+    EXPECT_EQ(locked([this] { return policies_ended_; }), 0);
+    at_ = kNext;
+    EXPECT_EQ(to_gnb(ref, 0xAC), 204);
+    EXPECT_TRUE(has(next_upf.modifications().back(), teid(0xAAAC)));
+
+    // The SMF of the DNN tells the new one of a call.
+    const auto notify =
+        locked([this] { return policies_[0].at("notificationUri").get<std::string>(); });
+    const auto before = told();
+    EXPECT_EQ(post(notify + "/update", a_call(), "application/json").status, 204);
+    ASSERT_TRUE(wait([&] { return told() == before + 1; })) << "no command for the UE";
+    const auto rules = upf_.modifications().size();
+    EXPECT_EQ(from_gnb(ref, "PDU_RES_MOD_RSP", modify_response(1)).status, 204);
+    ASSERT_TRUE(wait([&] { return upf_.modifications().size() == rules + 1; }));
+    EXPECT_EQ(from_ue(ref, {0x2E, 5, 0, 0xCC}).status, 204);
+
+    // Back to the first area: the gNB there hears of both QoS flows.
+    const auto again = take_over(kISmf, ref, true);
+    ASSERT_EQ(again.status, 201) << again.body;
+    EXPECT_GT(again.body.size(), moved.body.size());
+    EXPECT_EQ(post(kNext + kSessions + "/" + ref + "/release",
+                   json{{"ismfReleaseOnly", true}}.dump(),
+                   "application/json")
+                  .status,
+              204);
+    EXPECT_EQ(next_upf.deletions(), 1U);
+    at_ = kISmf;
+    const auto last_ref = ref_of(again);
+
+    // The UE ends the session.
+    const auto told_before = told();
+    EXPECT_EQ(from_ue(last_ref, {0x2E, 5, 9, 0xD1}).status, 204);
+    ASSERT_TRUE(wait([&] { return told() == told_before + 1; })) << "no release command";
+    EXPECT_EQ(from_ue(last_ref, {0x2E, 5, 9, 0xD4}).status, 204);
+    ASSERT_TRUE(wait([&] { return locked([this] { return ended_.size() == 1; }); }));
+    EXPECT_TRUE(wait([&] { return locked([this] { return policies_ended_ == 1; }); }));
+    EXPECT_EQ(upf_.deletions(), 1U);
+    EXPECT_EQ(i_upf_.deletions(), 2U);
 }
 
 TEST_F(ISmf, TheAmfOrANewSessionEndsItAndARefusalReachesTheUe) {

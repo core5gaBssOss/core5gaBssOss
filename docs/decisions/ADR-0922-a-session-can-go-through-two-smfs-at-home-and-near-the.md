@@ -41,7 +41,8 @@ network), 4.3.4.3 (release); TS 23.501 V19.8.0 5.34.3 (selection of an I-SMF); T
 
 **Not done (disclosed).**
 
-- No I-SMF is put in, changed or taken out when the phone moves (TS 23.502 4.23.7 to 4.23.12, 4.2.3.2 with I-SMF).
+- No I-SMF is put in, changed or taken out when the phone moves (TS 23.502 4.23.7 to 4.23.12, 4.2.3.2 with I-SMF). The change for an idle
+  phone came with [ADR-0923](ADR-0923-the-i-smf-changes-when-an-idle-phone-comes-back-in-another.md).
 - No charging and no lawful interception at the serving SMF. The V-SMF's own records (TS 32.255) are missing.
 - Our AMF takes a home-routed session only when it is told so; it doesn't choose it from the subscription. Our AMF also registers no
   visitors yet.

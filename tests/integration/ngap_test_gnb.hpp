@@ -172,9 +172,10 @@ public:
     // --- UE-associated signalling (ADR-0265), for procedures that need a registered UE. ---
 
     // Real InitialUEMessage carrying `nas_pdu`: id-RAN-UE-NGAP-ID(85), id-NAS-PDU(38), plus the
-    // mandatory UserLocationInformation and RRCEstablishmentCause.
+    // mandatory UserLocationInformation, in the tracking area `area`, and RRCEstablishmentCause.
     std::vector<std::uint8_t> build_initial_ue_message(std::uint32_t ran_ue_id,
-                                                       const std::vector<std::uint8_t>& nas_pdu);
+                                                       const std::vector<std::uint8_t>& nas_pdu,
+                                                       std::uint8_t area = 1);
 
     // Real UplinkNASTransport: id-AMF-UE-NGAP-ID(10), id-RAN-UE-NGAP-ID(85), id-NAS-PDU(38),
     // plus UserLocationInformation.

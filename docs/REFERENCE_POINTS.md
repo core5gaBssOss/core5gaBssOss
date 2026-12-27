@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 76 |
+| ✅ Both sides built | 77 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 8 |
+| 🕒 Already in Pipeline | 7 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -50,7 +50,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N35 | UDM ↔ UDR | Nudr_DataRepository · subscription | TS 29.504 / 29.505 | ✅ Both sides built |  |  |
 | N36 | PCF ↔ UDR | Nudr_DataRepository · policy | TS 29.504 / 29.519 | ✅ Both sides built |  |  |
 | N37 | NEF ↔ UDR | Nudr_DataRepository · application | TS 29.504 / 29.519 | ✅ Both sides built |  |  |
-| N38 | I/V-SMF ↔ I/V-SMF | Nsmf_PDUSession · peer relocation | TS 29.502 / 23.502 | 🕒 Already in Pipeline | no I-SMF or V-SMF | 8 (the remaining reference points) |
+| N38 | I/V-SMF ↔ I/V-SMF | Nsmf_PDUSession · peer relocation | TS 29.502 / 23.502 | ✅ Both sides built | a session goes to the I-SMF of the area where an idle phone comes back |  |
 | N40 | SMF ↔ CHF | Nchf_ConvergedCharging | TS 32.291 / 32.255 | ✅ Both sides built | usage in octets and, for per-minute voice, seconds (usedUnitContainer.time, ADR-0806) |  |
 | N41 | AMF ↔ H-CHF | Nchf · home charging | TS 32.291 / 32.256 | ✅ Both sides built | the AMF reports registrations, updates and deregistrations when registration_charging is on; post event charging only |  |
 | N42 | AMF ↔ V-CHF | Nchf · visited charging | TS 32.291 / 32.256 | ✅ Both sides built | as N41, for the phones of other networks; not tried with a roaming phone |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-76 of the 76 built points are ready.
+77 of the 77 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -141,6 +141,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N35 | UDM: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N36 | PCF: `udr_base_url`, `traffic_influence_policies`, `traffic_influence_resync_seconds`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N37 | NEF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
+| N38 | SMF: `served_tais`, `served_slices`; AMF: `smf_selection` | ✅ Ready |  |
 | N40 | SMF: `chf_base_url`, `charging_enabled`, `charging_update_retries`, `charging_retry_seconds`, `quota_threshold_percent`, `no_grant_report_octets`, `no_quota_retry_seconds`; CHF: `usage_settlement_mode`, `ai_quota_sizing_enabled`, `idempotency_key_ttl_seconds` | ✅ Ready |  |
 | N41 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N42 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |

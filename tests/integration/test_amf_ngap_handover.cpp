@@ -1900,6 +1900,18 @@ public:
             created_.push_back(req.body);
             sbi_core::http2::Response resp;
             resp.status = 201;
+            if (req.body.find("\"upCnxState\":\"ACTIVATING\"") != std::string::npos) { // N38
+                const auto encoded = sbi_core::multipart::encode(
+                    {{.content_type = "application/json",
+                      .content_id = std::nullopt,
+                      .body = R"({"upCnxState":"ACTIVATING","n2SmInfo":{"contentId":"n2"},)"
+                              R"("n2SmInfoType":"PDU_RES_SETUP_REQ"})"},
+                     {.content_type = "application/vnd.3gpp.ngap",
+                      .content_id = "n2",
+                      .body = name_}});
+                resp.headers.emplace("content-type", encoded.content_type_header);
+                resp.body = encoded.body;
+            }
             resp.headers.emplace("location", "/nsmf-pdusession/v1/sm-contexts/" + name_);
             return resp;
         });
@@ -1907,6 +1919,14 @@ public:
             "POST", contexts + "/{ref}/modify", [this](const sbi_core::http2::Request& req) {
                 const std::lock_guard lock(mutex_);
                 modified_.push_back(req.path_params.at("ref"));
+                sbi_core::http2::Response resp;
+                resp.status = 204;
+                return resp;
+            });
+        server_.add_route(
+            "POST", contexts + "/{ref}/release", [this](const sbi_core::http2::Request& req) {
+                const std::lock_guard lock(mutex_);
+                released_.push_back(req.body);
                 sbi_core::http2::Response resp;
                 resp.status = 204;
                 return resp;
@@ -1946,6 +1966,11 @@ public:
         return modified_;
     }
 
+    std::vector<std::string> released() {
+        const std::lock_guard lock(mutex_);
+        return released_;
+    }
+
 private:
     std::string name_;
     std::string instance_id_;
@@ -1954,6 +1979,7 @@ private:
     std::mutex mutex_;
     std::vector<std::string> created_;
     std::vector<std::string> modified_;
+    std::vector<std::string> released_;
     bool registered_ = false;
     std::jthread thread_; // last: ends before what it uses
 };
@@ -2111,18 +2137,26 @@ TEST(AmfNgapTestGnb, EachSliceReachesItsSmfAndAnUnservedOneIsRefused) {
     RecordingSmf office("office",
                         "4947a69a-f61b-4bc1-b9da-47c9c5d14b01",
                         {{{"sNssai", {{"sst", 1}, {"sd", "000001"}}}, {"dnns", {"internet"}}}});
+    const auto area = [](const char* tac) {
+        return nlohmann::json::array({{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", tac}}});
+    };
     RecordingSmf factory("factory",
                          "4947a69a-f61b-4bc1-b9da-47c9c5d14b02",
-                         {{{"sNssai", {{"sst", 2}, {"sd", "000001"}}}, {"dnns", {"machines"}}}});
+                         {{{"sNssai", {{"sst", 2}, {"sd", "000001"}}}, {"dnns", {"machines"}}}},
+                         area("000001"));
+    RecordingSmf east("east",
+                      "4947a69a-f61b-4bc1-b9da-47c9c5d14b04",
+                      {{{"sNssai", {{"sst", 2}, {"sd", "000001"}}}, {"dnns", {"machines"}}}},
+                      area("000002"));
     // ADR-0922: the DNN "remote" has an SMF in another tracking area only.
-    RecordingSmf far(
-        "far",
-        "4947a69a-f61b-4bc1-b9da-47c9c5d14b03",
-        {{{"sNssai", {{"sst", 2}, {"sd", "000001"}}}, {"dnns", {"remote"}}}},
-        nlohmann::json::array({{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", "0000ff"}}}));
+    RecordingSmf far("far",
+                     "4947a69a-f61b-4bc1-b9da-47c9c5d14b03",
+                     {{{"sNssai", {{"sst", 2}, {"sd", "000001"}}}, {"dnns", {"remote"}}}},
+                     area("0000ff"));
     ASSERT_TRUE(office.registered());
     ASSERT_TRUE(factory.registered());
     ASSERT_TRUE(far.registered());
+    ASSERT_TRUE(east.registered());
 
     NgapTestGnb gnb;
     ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
@@ -2199,6 +2233,45 @@ TEST(AmfNgapTestGnb, EachSliceReachesItsSmfAndAnUnservedOneIsRefused) {
         wait_for([&] { return office.modified().size() == 1 && factory.modified().size() == 2; }));
     EXPECT_EQ(office.modified(), std::vector<std::string>{"office"});
     EXPECT_EQ(factory.modified(), (std::vector<std::string>{"factory", "factory"}));
+
+    // N38, TS 23.502 4.23.4.3: the UE comes back where another SMF serves. That one takes over the
+    // session that goes on to `far`, and no other; the old one lets go of its own part only.
+    const auto come_back = [&](std::uint32_t ran_id, std::uint32_t count, std::uint8_t tac) {
+        const std::vector<std::uint8_t> data_for_10{0x40, 0x02, 0x00, 0x04, 0x50, 0x02, 0x60, 0x04};
+        gnb.send_raw(gnb.build_initial_ue_message(
+            ran_id,
+            nf_test::build_service_request(ue.keys, count, ue.guti_value, /*data*/ 1, data_for_10),
+            tac));
+        NgapTestGnb::InitialContextSetupRequestInfo out;
+        EXPECT_TRUE(NgapTestGnb::parse_initial_context_setup_request(gnb.receive_raw(), out));
+        return out;
+    };
+    const auto back = come_back(2, 8, 2);
+    ASSERT_EQ(back.pdu_sessions.size(), 1U);
+    EXPECT_EQ(back.pdu_sessions[0].pdu_session_id, 10);
+    EXPECT_EQ(back.pdu_sessions[0].setup_request_transfer,
+              (std::vector<std::uint8_t>{'e', 'a', 's', 't'}));
+    ASSERT_EQ(east.created().size(), 1U);
+    for (const auto& part :
+         {"\"smContextRef\":\"" + factory.address() + "/nsmf-pdusession/v1/sm-contexts/factory\"",
+          "\"smfUri\":\"" + far.address() + "/nsmf-pdusession/v1\"",
+          std::string("\"pduSessionId\":10")}) {
+        EXPECT_NE(east.created()[0].find(part), std::string::npos) << part;
+    }
+    EXPECT_EQ(factory.released(), std::vector<std::string>{R"({"ismfReleaseOnly":true})"});
+    EXPECT_EQ(factory.modified().size(), 2U);
+    EXPECT_TRUE(far.released().empty());
+
+    // Where `far` itself serves, the session stays at its I-SMF (ADR-0923).
+    gnb.send_raw(NgapTestGnb::build_ue_context_release_request(
+        back.amf_ue_id, 2, NgapTestGnb::kCauseRadioConnectionWithUeLost));
+    ASSERT_FALSE(gnb.receive_raw().empty());
+    gnb.send_raw(gnb.build_ue_context_release_complete(back.amf_ue_id, 2));
+    ASSERT_TRUE(wait_for([&] { return east.modified().size() == 1; }));
+    come_back(3, 9, 0xFF);
+    EXPECT_EQ(east.modified().size(), 2U);
+    EXPECT_TRUE(east.released().empty());
+    EXPECT_TRUE(far.created().empty());
 }
 
 TEST(AmfSmfSelection, TheOrderAndTheAddressOfTheSmfsFound) {

@@ -25,7 +25,7 @@
 <td align="right"><b>Standards</b></td>
 <td>
   <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-198%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 198 of 472"></a>
-  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-76%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 76 built, 0 one side, of 84"></a>
+  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-77%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 77 built, 0 one side, of 84"></a>
   <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-46-FF6B00.svg" alt="Network functions: 46"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
 </td>
@@ -40,7 +40,7 @@
 <tr>
 <td align="right"><b>Engineering</b></td>
 <td>
-  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-790%2B%20ADRs-00599C.svg" alt="Decisions: 790 ADRs or more"></a>
+  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-800%2B%20ADRs-00599C.svg" alt="Decisions: 800 ADRs or more"></a>
   <a href="deploy/docker"><img src="https://img.shields.io/badge/Docker-Compose%20lab-064F8C.svg" alt="Docker Compose lab"></a>
   <a href="deploy/helm"><img src="https://img.shields.io/badge/Kubernetes-Helm%20charts-064F8C.svg" alt="Kubernetes Helm charts"></a>
 </td>
@@ -311,9 +311,9 @@ sides built" means that both ends have code, not that every procedure is covered
 <!-- reference-points:begin -->
 | State | Count | Reference points |
 |---|---|---|
-| ✅ Both sides built | 76 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N14, N15, N16, N16a, N17, N18, N20, N21, N22, N23, N24, N27, N28, N29, N30, N31, N32, N33, N34, N35, N36, N37, N40, N41, N42, N43, N44, N45, N46, N47, N50, N51, N52, N55, N56, N57, N58, N59, N60, N61, N62, N63, N65, N66, N67, N68, N70, N71, N80, N81, N82, N83, N84, N85, N86, N87, N88, N89, N91, N92, N96, N97, N99 |
+| ✅ Both sides built | 77 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N14, N15, N16, N16a, N17, N18, N20, N21, N22, N23, N24, N27, N28, N29, N30, N31, N32, N33, N34, N35, N36, N37, N38, N40, N41, N42, N43, N44, N45, N46, N47, N50, N51, N52, N55, N56, N57, N58, N59, N60, N61, N62, N63, N65, N66, N67, N68, N70, N71, N80, N81, N82, N83, N84, N85, N86, N87, N88, N89, N91, N92, N96, N97, N99 |
 | ⚠️ One side only | 0 of 84 |  |
-| 🕒 Already in Pipeline | 8 of 84 | N19, N26, N38, N48, N49, N72, N88a, N100 |
+| 🕒 Already in Pipeline | 7 of 84 | N19, N26, N48, N49, N72, N88a, N100 |
 <!-- reference-points:end -->
 
 By phase:

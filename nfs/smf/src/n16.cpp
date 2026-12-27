@@ -620,6 +620,106 @@ tl::expected<Created, std::string> read_created(const sbi_gen::PduSessionCreated
     return out;
 }
 
+json sm_context(const sbi_gen::SmContextCreateData_Nsmf_PDUSession& asked,
+                const Created& created,
+                const sbi_gen::PduSessionCreatedData& from_anchor,
+                const std::string& resource,
+                bool home_routed) {
+    json out{
+        {"pduSessionId", *asked.pduSessionId},
+        {"dnn", *asked.dnn},
+        {"sNssai", *asked.sNssai},
+        {"pduSessionType", created.pdu_session_type},
+        {"sessionAmbr", {{"uplink", created.ambr_uplink}, {"downlink", created.ambr_downlink}}},
+        {"pduSessionRef", resource},
+        {"psaTunnelInfo", tunnel_info(created.anchor)}};
+    out[home_routed ? "hSmfUri" : "smfUri"] = resource.substr(0, resource.rfind("/pdu-sessions/"));
+    const json from = asked;
+    for (const char* key : {"hplmnSnssai", "gpsi", "selectedDnn"}) {
+        if (const auto it = from.find(key); it != from.end()) {
+            out[key] = *it;
+        }
+    }
+    const json answer = from_anchor;
+    for (const char* key : {"ueIpv4Address", "ueIpv6Prefix"}) {
+        if (const auto it = answer.find(key); it != answer.end()) {
+            out[key] = *it;
+        }
+    }
+    auto& flows = out["qosFlowsList"] = json::array();
+    for (const auto& flow : created.flows) {
+        flows.push_back(flow_item(flow, /*to_set_up=*/true));
+    }
+    return out;
+}
+
+tl::expected<TakenOver, std::string> read_sm_context(const json& sm_context) {
+    TakenOver out;
+    out.home_routed = sm_context.contains("hSmfUri");
+    out.resource = sm_context.value("pduSessionRef", std::string{});
+    const auto type = sm_context.value("pduSessionType", std::string{});
+    if (out.resource.empty() || (type != "IPV4" && type != "IPV6" && type != "IPV4V6")) {
+        return tl::make_unexpected("no pduSessionRef, or not an IP session");
+    }
+    try {
+        const auto anchor = tunnel_from(
+            sm_context.value("psaTunnelInfo", json::object()).get<sbi_gen::TunnelInfo>());
+        if (!anchor.has_value()) {
+            return tl::make_unexpected("no IPv4 psaTunnelInfo");
+        }
+        out.anchor = *anchor;
+    } catch (const json::exception& e) {
+        return tl::make_unexpected(std::string(e.what()));
+    }
+    auto flows = flows_from(sm_context.value("qosFlowsList", json::array()));
+    if (!flows.has_value()) {
+        return tl::make_unexpected("qosFlowsList cannot be read");
+    }
+    std::ranges::stable_partition(*flows, &Flow::default_rule);
+    if (flows->empty() || !flows->front().default_rule) {
+        return tl::make_unexpected("no QoS flow with the default rule");
+    }
+    out.flows = std::move(*flows);
+    return out;
+}
+
+void update_flows(json& sm_context,
+                  const sbi_gen::VsmfUpdateData& update,
+                  const std::vector<std::uint8_t>& taken) {
+    auto& flows = sm_context["qosFlowsList"];
+    const auto at = [&](std::int64_t qfi) {
+        return std::ranges::find_if(flows, [&](const json& f) { return f.at("qfi") == qfi; });
+    };
+    if (update.qosFlowsRelRequestList.has_value()) {
+        for (const auto& gone : *update.qosFlowsRelRequestList) {
+            if (const auto it = at(gone.qfi); it != flows.end()) {
+                flows.erase(it);
+            }
+        }
+    }
+    if (!update.qosFlowsAddModRequestList.has_value()) {
+        return;
+    }
+    const json items = *update.qosFlowsAddModRequestList;
+    for (const auto& item : items) {
+        const auto qfi = item.at("qfi").get<std::int64_t>();
+        if (std::ranges::find(taken, qfi) == taken.end()) {
+            continue;
+        }
+        const auto it = at(qfi);
+        auto& flow =
+            it != flows.end() ? *it : flows.emplace_back(json{{"defaultQosRuleInd", false}});
+        for (const char* key : {"qfi", "qosRules", "qosFlowDescription", "qosFlowProfile"}) {
+            if (item.contains(key)) {
+                flow[key] = item.at(key);
+            }
+        }
+        if (!flow.contains("qosRules")) {
+            flow["qosRules"] = ""; // mandatory
+        }
+    }
+}
+
 json modification(const std::vector<smf::pcc::SdfFlow>& added,
                   const std::vector<smf::pcc::SdfFlow>& new_rates,
                   const std::vector<smf::pcc::SdfFlow>& released) {

@@ -366,8 +366,17 @@ Outcome RuleTable::route_locked(std::uint32_t session_teid,
                                 std::span<const std::uint8_t> packet,
                                 std::optional<Forward>& out) const {
     const auto s = sessions_.find(session_teid);
-    if (s == sessions_.end() || !s->second.target.has_value()) {
+    if (s == sessions_.end()) {
         return Outcome::NoTarget;
+    }
+    if (!s->second.target.has_value()) {
+        // ADR-0923: a new I-SMF took the session over while the UE is idle, so no gNB had a tunnel
+        // here yet. next_released() makes the headers when one has.
+        if (!s->second.relay || s->second.action != Action::Buffer) {
+            return Outcome::NoTarget;
+        }
+        out = Forward{{}, {}, session_teid, 0, s->second.qfi};
+        return Outcome::Buffering;
     }
     if (s->second.gate_closed) {
         return Outcome::GateClosed;

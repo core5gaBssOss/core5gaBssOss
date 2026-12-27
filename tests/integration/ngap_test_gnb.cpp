@@ -756,7 +756,9 @@ namespace {
 
 // Mandatory on both InitialUEMessage and UplinkNASTransport. A real, structurally-valid NR CGI +
 // TAI in this lab's own PLMN -- AMF logs it and does not act on it, so a fixed cell is honest.
-void fill_user_location(UserLocationInformation_t& uli, std::uint64_t nr_cell_id = 1) {
+void fill_user_location(UserLocationInformation_t& uli,
+                        std::uint64_t nr_cell_id = 1,
+                        std::uint8_t area = 1) {
     uli.present = UserLocationInformation_PR_userLocationInformationNR;
     auto* nr = static_cast<UserLocationInformationNR_t*>(
         std::calloc(1, sizeof(UserLocationInformationNR_t)));
@@ -767,16 +769,15 @@ void fill_user_location(UserLocationInformation_t& uli, std::uint64_t nr_cell_id
     nr_cgi.nRCellIdentity = make_bit_string_from_uint(nr_cell_id, 36);
     auto& tai = ::ngap::ensure(nr->tAI);
     tai.pLMNIdentity = make_octet_string(plmn, 3);
-    const std::uint8_t tac[3] = {0x00, 0x00, 0x01};
+    const std::uint8_t tac[3] = {0x00, 0x00, area};
     tai.tAC = make_octet_string(tac, 3);
     uli.choice.userLocationInformationNR = nr;
 }
 
 } // namespace
 
-std::vector<std::uint8_t>
-NgapTestGnb::build_initial_ue_message(std::uint32_t ran_ue_id,
-                                      const std::vector<std::uint8_t>& nas_pdu) {
+std::vector<std::uint8_t> NgapTestGnb::build_initial_ue_message(
+    std::uint32_t ran_ue_id, const std::vector<std::uint8_t>& nas_pdu, std::uint8_t area) {
     InitialUEMessage_t msg{};
 
     RAN_UE_NGAP_ID_t ran_id = static_cast<RAN_UE_NGAP_ID_t>(ran_ue_id);
@@ -792,7 +793,7 @@ NgapTestGnb::build_initial_ue_message(std::uint32_t ran_ue_id,
     ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NAS_PDU, &nas);
 
     UserLocationInformation_t uli{};
-    fill_user_location(uli);
+    fill_user_location(uli, 1, area);
     ::ngap::add_ie(msg.protocolIEs,
                    ::ngap::make_ie(121 /* id-UserLocationInformation */,
                                    Criticality_reject,

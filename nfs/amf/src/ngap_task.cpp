@@ -978,6 +978,14 @@ std::optional<SliceDecision> decide_slices_for(const PeerEndpoints& peers,
     return decision;
 }
 
+nlohmann::json tai_json(const li_core::xiri::Tai& tai) {
+    std::string tac;
+    for (const auto octet : tai.tac) {
+        tac += fmt::format("{:02x}", octet);
+    }
+    return {{"plmnId", {{"mcc", tai.plmn.mcc}, {"mnc", tai.plmn.mnc}}}, {"tac", tac}};
+}
+
 // ADR-0755: Nsmf_PDUSession_UpdateSMContext (POST .../sm-contexts/{smContextRef}/modify) with a
 // JSON-only SmContextUpdateData.
 tl::expected<sbi_core::http2::ClientResponse, std::string>
@@ -1020,12 +1028,17 @@ struct UserPlaneActivation {
 void release_sm_context(const PeerEndpoints& peers,
                         sbi_core::http2::Client& smf_client,
                         sbi_core::OAuth2Client& smf_oauth,
-                        const std::string& sm_context_ref) {
+                        const std::string& sm_context_ref,
+                        bool i_smf_only = false) { // N38: not at the SMF behind it
     if (const auto token = smf_oauth.get_bearer_token(); token.has_value()) {
         sbi_core::http2::ClientRequest release_req;
         release_req.method = "POST";
         release_req.url = sm_context_uri(peers, sm_context_ref) + "/release";
         release_req.headers.emplace("authorization", "Bearer " + *token);
+        if (i_smf_only) {
+            release_req.headers.emplace("content-type", "application/json");
+            release_req.body = R"({"ismfReleaseOnly":true})";
+        }
         const auto resp = smf_client.send(release_req);
         if (!resp.has_value() || (resp->status / 100 != 2 && resp->status != 404)) {
             spdlog::warn("amf-ngap: the SMF did not release {}: {}",
@@ -1075,13 +1088,173 @@ std::uint16_t synchronize_pdu_sessions(const PeerEndpoints& peers,
     return active;
 }
 
+// The PDU Session Resource Setup Request Transfer in the SMF's answer, an SmContextUpdatedData or
+// an SmContextCreatedData; else why there is none.
+tl::expected<std::vector<std::uint8_t>, std::string>
+setup_transfer_of(const sbi_core::http2::ClientResponse& resp) {
+    const auto ct = resp.headers.find("content-type");
+    const auto parts = ct == resp.headers.end()
+                           ? tl::expected<std::vector<sbi_core::multipart::Part>, std::string>(
+                                 tl::unexpect, "no content-type")
+                           : sbi_core::multipart::parse_any(ct->second, resp.body);
+    if (!parts.has_value() || parts->empty()) {
+        return tl::make_unexpected("the answer is not a multipart body with the N2 SM information");
+    }
+    try {
+        const auto data = nlohmann::json::parse(parts->front().body);
+        if (!data.contains("n2SmInfo") ||
+            data.value("n2SmInfoType", std::string{}) != sbi_gen::N2SmInfoType::PDU_RES_SETUP_REQ) {
+            return tl::make_unexpected("the SMF returned no PDU_RES_SETUP_REQ N2 SM information");
+        }
+        const auto id = data.at("n2SmInfo").at("contentId").get<std::string>();
+        for (const auto& part : *parts) {
+            if (part.content_id == id && !part.body.empty()) {
+                return std::vector<std::uint8_t>(part.body.begin(), part.body.end());
+            }
+        }
+    } catch (const nlohmann::json::exception& e) {
+        return tl::make_unexpected(std::string("malformed answer of the SMF: ") + e.what());
+    }
+    return tl::make_unexpected("the N2 SM information part is missing");
+}
+
+tl::expected<std::vector<std::uint8_t>, std::string>
+ask_for_user_plane(const PeerEndpoints& peers,
+                   sbi_core::http2::Client& smf_client,
+                   sbi_core::OAuth2Client& smf_oauth,
+                   const std::string& sm_context_ref,
+                   amf::Access access) {
+    sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
+    update.upCnxState = sbi_gen::UpCnxState{};
+    update.upCnxState->value = sbi_gen::UpCnxState::ACTIVATING;
+    update.anType = sbi_gen::AccessType_CommonData{};
+    update.anType->value = amf::sbi_name(access);
+    const auto resp = post_sm_context_update(peers, smf_client, smf_oauth, sm_context_ref, update);
+    if (!resp.has_value()) {
+        return tl::make_unexpected(resp.error());
+    }
+    if (resp->status != 200) {
+        return tl::make_unexpected(fmt::format("SMF answered {}", resp->status));
+    }
+    return setup_transfer_of(*resp);
+}
+
+// N38, TS 23.502 4.23.3 case e and 4.23.4.3: the UE came back in an area that a session's I-SMF
+// does not serve. An I-SMF that serves it takes the session over from the old one, which then lets
+// go of it. The answers of the new SMFs by PDU session ID; they have the N2 SM information for the
+// sessions in `requested`. A session that no SMF takes over stays where it is.
+using MovedSessions = std::map<std::uint8_t, sbi_core::http2::ClientResponse>;
+
+MovedSessions move_sessions_to_area(const PeerEndpoints& peers,
+                                    sbi_core::http2::Client& smf_client,
+                                    sbi_core::OAuth2Client& smf_oauth,
+                                    UeContextStore& ue_contexts,
+                                    const std::string& supi,
+                                    amf::Access access,
+                                    const ConcreteProtocolIE_Container* container,
+                                    std::uint16_t requested) {
+    MovedSessions out;
+    const auto ctx = ue_contexts.get(supi);
+    if (peers.smf_selector == nullptr || !ctx.has_value() || !ctx->contains("smContextISmfs") ||
+        container == nullptr) {
+        return out;
+    }
+    const auto at = user_location_from_ies(container);
+    if (!at.has_value() || !at->nr.has_value()) {
+        return out;
+    }
+    const auto tai = tai_json(at->nr->tai);
+    for (const auto& [psi, unused] : ctx->at("smContextISmfs").items()) {
+        const auto refs = ctx->value("smContextRefs", nlohmann::json::object());
+        if (!refs.contains(psi)) {
+            continue;
+        }
+        const auto old_ref = refs.at(psi).get<std::string>();
+        const auto snssai = ctx->at("smContextSnssais").at(psi);
+        const auto dnn = ctx->at("smContextDnns").at(psi).get<std::string>();
+        const auto selected = peers.smf_selector->select(snssai, dnn, tai);
+        // Without `anchors` the SMF of the DNN serves this area itself. The I-SMF stays then
+        // (disclosed in ADR-0923).
+        if (!selected.has_value() || selected->anchors.empty() ||
+            std::any_of(selected->smfs.begin(), selected->smfs.end(), [&](const auto& root) {
+                return old_ref.compare(0, root.size() + 1, root + "/") == 0;
+            })) {
+            continue;
+        }
+        const auto id = static_cast<std::uint8_t>(std::stoul(psi));
+        const auto token = smf_oauth.get_bearer_token();
+        if (!token.has_value()) {
+            spdlog::warn("amf-ngap: no SMF token to move PDU session {}: {}", psi, token.error());
+            continue;
+        }
+        sbi_gen::SmContextCreateData_Nsmf_PDUSession create{};
+        create.servingNfId = peers.smf_selector->amf_instance_id();
+        create.servingNetwork.mcc = kMcc;
+        create.servingNetwork.mnc = kMnc;
+        create.anType.value = amf::sbi_name(access);
+        create.ratType = "NR";
+        create.ueLocation = to_sbi_user_location(*at);
+        create.smContextStatusUri =
+            amf::peer_uris::sm_context_status_callback(peers.self_base, supi, id);
+        create.supi = supi;
+        create.pduSessionId = id;
+        create.dnn = dnn;
+        create.sNssai = snssai.get<sbi_gen::Snssai>();
+        create.smContextRef = old_ref;
+        create.smfUri = selected->anchors.front() + "/nsmf-pdusession/v1";
+        if ((requested & (1U << id)) != 0) {
+            create.upCnxState = sbi_gen::UpCnxState{};
+            create.upCnxState->value = sbi_gen::UpCnxState::ACTIVATING;
+        }
+        sbi_core::multipart::Part part;
+        part.content_type = "application/json";
+        part.body = nlohmann::json(create).dump();
+        const auto encoded = sbi_core::multipart::encode({part});
+        sbi_core::http2::ClientRequest request;
+        request.method = "POST";
+        request.url = selected->smfs.front() + amf::ngap::kSmContextsPath;
+        request.headers.emplace("content-type", encoded.content_type_header);
+        request.headers.emplace("authorization", "Bearer " + *token);
+        request.body = encoded.body;
+        auto resp = smf_client.send(request);
+        const auto location =
+            resp.has_value() ? resp->headers.find("location") : decltype(resp->headers.end()){};
+        if (!resp.has_value() || resp->status != 201 || location == resp->headers.end()) {
+            spdlog::warn("amf-ngap: PDU session {} of SUPI {} stays at its I-SMF, {} did not take "
+                         "it over: {}",
+                         psi,
+                         supi,
+                         selected->smfs.front(),
+                         resp.has_value() ? std::to_string(resp->status) + " " + resp->body
+                                          : resp.error());
+            if (!resp.has_value()) {
+                peers.smf_selector->forget();
+            }
+            continue;
+        }
+        const auto slash = location->second.find_last_of('/');
+        const auto new_ref = request.url + "/" + location->second.substr(slash + 1);
+        ue_contexts.change(
+            supi, [&, &psi = psi](nlohmann::json& c) { c["smContextRefs"][psi] = new_ref; });
+        release_sm_context(peers, smf_client, smf_oauth, old_ref, /*i_smf_only=*/true);
+        spdlog::info("amf-ngap: PDU session {} of SUPI {} moved from {} to {} (N38)",
+                     psi,
+                     supi,
+                     old_ref,
+                     new_ref);
+        out.emplace(id, std::move(*resp));
+    }
+    return out;
+}
+
 UserPlaneActivation activate_user_planes(const PeerEndpoints& peers,
                                          sbi_core::http2::Client& smf_client,
                                          sbi_core::OAuth2Client& smf_oauth,
                                          UeContextStore& ue_contexts,
                                          const std::string& supi,
                                          amf::Access access,
-                                         std::uint16_t requested) {
+                                         std::uint16_t requested,
+                                         const MovedSessions& moved) {
     UserPlaneActivation out;
     const auto ctx = ue_contexts.get(supi);
     for (std::uint8_t psi = 1; psi <= 15; ++psi) {
@@ -1100,52 +1273,16 @@ UserPlaneActivation activate_user_planes(const PeerEndpoints& peers,
             continue;
         }
         const auto sm_context_ref = ctx->at("smContextRefs").at(psi_key).get<std::string>();
-        sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
-        update.upCnxState = sbi_gen::UpCnxState{};
-        update.upCnxState->value = sbi_gen::UpCnxState::ACTIVATING;
-        update.anType = sbi_gen::AccessType_CommonData{};
-        update.anType->value = amf::sbi_name(access);
-        const auto resp =
-            post_sm_context_update(peers, smf_client, smf_oauth, sm_context_ref, update);
-
+        auto answer =
+            moved.find(psi) != moved.end()
+                ? setup_transfer_of(moved.at(psi))
+                : ask_for_user_plane(peers, smf_client, smf_oauth, sm_context_ref, access);
         std::vector<std::uint8_t> transfer;
         std::string why;
-        if (!resp.has_value()) {
-            why = resp.error();
-        } else if (resp->status != 200) {
-            why = fmt::format("SMF answered {}", resp->status);
+        if (answer.has_value()) {
+            transfer = std::move(*answer);
         } else {
-            const auto ct = resp->headers.find("content-type");
-            const auto parts =
-                ct == resp->headers.end()
-                    ? tl::expected<std::vector<sbi_core::multipart::Part>, std::string>(
-                          tl::unexpect, "no content-type")
-                    : sbi_core::multipart::parse_any(ct->second, resp->body);
-            if (!parts.has_value() || parts->empty()) {
-                why = "the 200 is not a multipart body with the N2 SM information";
-            } else {
-                try {
-                    const auto updated = nlohmann::json::parse((*parts)[0].body)
-                                             .get<sbi_gen::SmContextUpdatedData>();
-                    if (!updated.n2SmInfo.has_value() || !updated.n2SmInfoType.has_value() ||
-                        updated.n2SmInfoType->value != sbi_gen::N2SmInfoType::PDU_RES_SETUP_REQ) {
-                        why = "the SMF returned no PDU_RES_SETUP_REQ N2 SM information";
-                    } else {
-                        for (const auto& part : *parts) {
-                            if (part.content_id.has_value() &&
-                                *part.content_id == updated.n2SmInfo->contentId) {
-                                transfer.assign(part.body.begin(), part.body.end());
-                                break;
-                            }
-                        }
-                        if (transfer.empty()) {
-                            why = "the N2 SM information part is missing";
-                        }
-                    }
-                } catch (const nlohmann::json::exception& e) {
-                    why = std::string("malformed SmContextUpdatedData: ") + e.what();
-                }
-            }
+            why = std::move(answer.error());
         }
         if (transfer.empty()) {
             spdlog::warn("amf-ngap: user plane of PDU session {} of SUPI {} not re-activated "
@@ -1658,6 +1795,7 @@ void handle_service_request(const PeerEndpoints& peers,
                             UeAuthState& auth_state,
                             unsigned long ran_ue_id,
                             const std::vector<std::uint8_t>& nas_pdu_bytes,
+                            const ConcreteProtocolIE_Container* container,
                             std::uint8_t amf_region_id,
                             std::uint16_t amf_set_id,
                             std::uint8_t amf_pointer) {
@@ -1761,6 +1899,14 @@ void handle_service_request(const PeerEndpoints& peers,
         active_sessions = synchronize_pdu_sessions(
             peers, smf_client, smf_oauth, ue_contexts, ctx->supi, *info->pdu_session_status);
     }
+    const auto moved = move_sessions_to_area(peers,
+                                             smf_client,
+                                             smf_oauth,
+                                             ue_contexts,
+                                             ctx->supi,
+                                             ctx->access,
+                                             container,
+                                             info->uplink_data_status.value_or(0));
     // ADR-0755, steps 4 and 11: the user plane of the PDU sessions with pending uplink data.
     UserPlaneActivation activation;
     if (info->uplink_data_status.has_value() && *info->uplink_data_status != 0) {
@@ -1770,7 +1916,8 @@ void handle_service_request(const PeerEndpoints& peers,
                                           ue_contexts,
                                           ctx->supi,
                                           ctx->access,
-                                          *info->uplink_data_status);
+                                          *info->uplink_data_status,
+                                          moved);
     }
     std::optional<std::uint16_t> reactivation_result;
     if (info->uplink_data_status.has_value()) {
@@ -2268,6 +2415,17 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         extras.pdu_session_status = synchronize_pdu_sessions(
             peers, smf_client, smf_oauth, ue_contexts, ctx->supi, *info->pdu_session_status);
     }
+    // Not for a UE that is connected: its user plane runs over the old I-SMF's UPF.
+    const auto moved = gnb_has_ue_context
+                           ? MovedSessions{}
+                           : move_sessions_to_area(peers,
+                                                   smf_client,
+                                                   smf_oauth,
+                                                   ue_contexts,
+                                                   ctx->supi,
+                                                   ctx->access,
+                                                   container,
+                                                   info->uplink_data_status.value_or(0));
     // ADR-0755, step 17.
     UserPlaneActivation activation;
     if (gnb_has_ue_context) {
@@ -2280,7 +2438,8 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                           ue_contexts,
                                           ctx->supi,
                                           ctx->access,
-                                          *info->uplink_data_status);
+                                          *info->uplink_data_status,
+                                          moved);
     }
     if (info->uplink_data_status.has_value()) {
         extras.pdu_session_reactivation_result = activation.not_reactivated;
@@ -2747,6 +2906,7 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
                                auth_state,
                                ran_ue_id,
                                nas_pdu_bytes,
+                               container,
                                amf_region_id,
                                amf_set_id,
                                amf_pointer);
@@ -4204,14 +4364,6 @@ bool is_additional_pdu_session_request(const PeerEndpoints& peers,
     return true;
 }
 
-nlohmann::json tai_json(const li_core::xiri::Tai& tai) {
-    std::string tac;
-    for (const auto octet : tai.tac) {
-        tac += fmt::format("{:02x}", octet);
-    }
-    return {{"plmnId", {{"mcc", tai.plmn.mcc}, {"mnc", tai.plmn.mnc}}}, {"tac", tac}};
-}
-
 // Runs work of this association beside the queues of its UEs.
 using Beside = std::function<void(std::function<void()>)>;
 
@@ -4579,7 +4731,12 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                     // ADR-0755: the session's S-NSSAI, for the INITIAL CONTEXT SETUP REQUEST that
                     // re-activates its user plane (session_s_nssai).
                     ctx["smContextSnssais"][psi] = snssai;
-                    ctx["smContextDnns"][psi] = dnn; // ADR-0903
+                    ctx["smContextDnns"][psi] = dnn;      // ADR-0903
+                    if (create_data.smfUri.has_value()) { // N38: may have to change
+                        ctx["smContextISmfs"][psi] = true;
+                    } else if (ctx.contains("smContextISmfs")) {
+                        ctx["smContextISmfs"].erase(psi);
+                    }
                 },
                 /*create=*/true);
             if (late) {
