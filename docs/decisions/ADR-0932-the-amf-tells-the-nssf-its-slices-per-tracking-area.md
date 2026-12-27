@@ -30,7 +30,7 @@ starts anew hears it again.
 - Only gNBs count, not an N3IWF or TNGF. RAN CONFIGURATION UPDATE is not handled by this AMF, so changed slices count after the next NG SETUP.
   The Extended TAI Slice Support List is not read.
 - An AMF that is killed leaves its report at the NSSF until the NSSF starts anew.
-- The AMF does not ask the NSSF at a registration, and does not hand a phone to another AMF (TS 23.502 4.2.2.2.3). That is the next step.
+- The AMF does not ask the NSSF at a registration, and does not hand a phone to another AMF (TS 23.502 4.2.2.2.3). Done in ADR-0933.
 
 **Rejected alternatives.** To report the AMF's own list for each area: it says nothing about the radio, which is what the report is for. PATCH for
 changes: the whole report is small, and PUT also repairs an NSSF that has forgotten it.

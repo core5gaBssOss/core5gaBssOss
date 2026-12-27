@@ -823,6 +823,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0930](decisions/ADR-0930-the-amf-speaks-n26-a-phone-goes-between-5g-and-4g-in-idle.md) The AMF speaks N26: a phone goes between 5G and 4G in idle mode
 - [0931](decisions/ADR-0931-the-nssf-names-the-target-amf-set-and-reads-ranges-of.md) The NSSF names the target AMF set and reads ranges of tracking areas
 - [0932](decisions/ADR-0932-the-amf-tells-the-nssf-its-slices-per-tracking-area.md) The AMF tells the NSSF its slices per tracking area
+- [0933](decisions/ADR-0933-the-amf-hands-a-phone-to-the-amf-that-serves-its-slice.md) The AMF hands a phone to the AMF that serves its slice
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

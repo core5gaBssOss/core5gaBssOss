@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- A phone that asks for a slice its AMF does not serve goes on at an AMF that does, during its registration: the NSSF names the AMF set, the NRF its AMFs, and the security context goes along. New settings `nssf_slices.ask_at_registration` and `amf_name` ([ADR-0933](docs/decisions/ADR-0933-the-amf-hands-a-phone-to-the-amf-that-serves-its-slice.md)).
 - **The AMF tells the NSSF which slices are served in which tracking area** ([ADR-0932](docs/decisions/ADR-0932-the-amf-tells-the-nssf-its-slices-per-tracking-area.md)), from what the base stations announce. New setting `nssf_slices`. The NSSF then refuses a session for a slice that the area does not have.
 - **The NSSF answers a registration completely and reads ranges of tracking areas** ([ADR-0931](docs/decisions/ADR-0931-the-nssf-names-the-target-amf-set-and-reads-ranges-of.md)): after an outside review. A 200 names the target AMF set or the candidate AMFs, `taiRangeList` counts, and ten more faults of its two APIs are fixed. New setting `amf_sets` per slice.
 - N26: a phone goes from 5G to a 4G core and back in idle mode without a new sign-in; the AMF and the MME hand over its identity and its keys. PDU sessions do not move, and a call does not go on. Off as shipped; the MMEs are in the AMF's setting `n26` ([ADR-0930](docs/decisions/ADR-0930-the-amf-speaks-n26-a-phone-goes-between-5g-and-4g-in-idle.md)).

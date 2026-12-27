@@ -61,6 +61,8 @@ TEST(AmfSliceAvailability, WhatBothTheGnbsAndTheAmfHaveIsReported) {
 
 TEST(AmfSliceAvailability, TheSettingIsChecked) {
     EXPECT_FALSE(amf::parse_nssf_slices(json::object())->report_availability);
+    EXPECT_FALSE(amf::parse_nssf_slices(json::object())->ask_at_registration);
+    EXPECT_TRUE(amf::parse_nssf_slices({{"ask_at_registration", true}})->ask_at_registration);
     const auto given =
         amf::parse_nssf_slices({{"report_availability", true}, {"refresh_seconds", 5}});
     ASSERT_TRUE(given.has_value());
@@ -68,6 +70,7 @@ TEST(AmfSliceAvailability, TheSettingIsChecked) {
     EXPECT_EQ(given->refresh, 5s);
     for (const auto& bad : {json{{"refresh_seconds", 4}},
                             json{{"report_availability", 1}},
+                            json{{"ask_at_registration", "yes"}},
                             json{{"unknown", true}},
                             json(3)}) {
         EXPECT_FALSE(amf::parse_nssf_slices(bad).has_value()) << bad.dump();

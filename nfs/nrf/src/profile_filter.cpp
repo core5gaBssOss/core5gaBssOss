@@ -584,6 +584,15 @@ std::optional<json> profile_serving(const json& profile, const ServedQuery& quer
         })) {
         return std::nullopt;
     }
+    for (const auto& [key, wanted] : {std::pair{"amfRegionId", &query.amf_region_id},
+                                      std::pair{"amfSetId", &query.amf_set_id}}) {
+        if (!wanted->empty() && type == "amf" &&
+            !any_info(profile, "amfInfo", [&](const json& info) {
+                return lower(member(info, key)) == lower(json(*wanted));
+            })) {
+            return std::nullopt;
+        }
+    }
     const bool smf = type == "smf";
     const bool ok = any_info_or_none(profile, (type + "Info").c_str(), [&](const json& info) {
         if (!query.tai.is_null() && !serves_the_area({{"taiList", {query.tai}}}, info)) {

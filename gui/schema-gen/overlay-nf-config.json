@@ -1197,9 +1197,22 @@
       "minimum": 5,
       "maximum": 86400,
       "title": "How often an unchanged report is sent again, in seconds"
+     },
+     "ask_at_registration": {
+      "type": "boolean",
+      "title": "Hand a phone that needs a slice of another AMF to that AMF, and take such phones (N22, N14)"
      }
     },
     "title": "Slices and the NSSF (N22)"
+   }
+  },
+  "amf_name": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 150,
+    "title": "AMF name, different for each AMF: base stations tell their AMFs apart by it (N2)"
    }
   },
   "smf_selection": {

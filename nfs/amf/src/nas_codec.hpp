@@ -62,6 +62,7 @@ struct RegistrationRequestInfo {
     // ID (9.11.3.68) as digits; empty without a usable one.
     bool radio_update_needed = false;
     std::string radio_capability_id;
+    std::vector<std::uint8_t> message; // ADR-0933: the message as it came
 };
 
 // Returns std::nullopt (the caller logs why) if the NAS-PDU isn't a plain, unprotected
@@ -290,6 +291,7 @@ struct SecurityModeCompleteOutcome {
     // ADR-0894: the IMEISV IE as a Pei of TS 29.571, "imeisv-" and 16 digits. Absent when the UE
     // sent none, or one that is no IMEISV.
     std::optional<std::string> pei;
+    std::vector<std::uint8_t> request; // ADR-0933: that whole request; empty without a container
     // ADR-0930: the S1 UE network capability of a UE whose 5GMM capability says "S1 mode
     // supported".
     std::vector<std::uint8_t> s1_ue_network_capability;
@@ -310,6 +312,11 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
                               const aka_crypto::NasEncKey& knas_enc,
                               std::uint32_t uplink_count,
                               const std::vector<std::uint8_t>& nas_pdu);
+
+// ADR-0933: the same from a whole REGISTRATION REQUEST in clear, that another AMF has checked.
+// nullopt when it is none.
+std::optional<SecurityModeCompleteOutcome>
+read_whole_registration_request(const std::vector<std::uint8_t>& request);
 
 // Encodes a RegistrationAccept (TS 24.501 §8.2.7, network->UE), integrity-protected AND ciphered
 // (the normal secured-message case, not SecurityModeCommand's "new security context" variant --

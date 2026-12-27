@@ -22,6 +22,9 @@ namespace amf {
 struct NssfSlicesSettings {
     bool report_availability = false;
     std::chrono::seconds refresh{60}; // how often an unchanged report is sent again
+    // ADR-0933: a UE that asks for a slice this AMF does not serve goes to one that does; and this
+    // AMF takes such UEs of others.
+    bool ask_at_registration = false;
 };
 tl::expected<NssfSlicesSettings, std::string> parse_nssf_slices(const nlohmann::json& setting);
 

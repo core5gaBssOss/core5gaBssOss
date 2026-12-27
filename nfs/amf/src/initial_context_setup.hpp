@@ -21,6 +21,8 @@
 // - only the mandatory IEs plus the NAS-PDU: no Mobility Restriction List,
 //   Masked IMEISV, Trace Activation or the other optional IEs;
 // - one Allowed NSSAI entry (this AMF's single S-NSSAI).
+struct ConcreteProtocolIE_Field;
+
 namespace amf::ngap {
 
 // TS 38.413 9.3.1.86 UE Security Capabilities, from the TS 24.501 9.11.3.54 UE security
@@ -39,6 +41,9 @@ struct UeSecurityCapabilityBits {
 // optional in NAS; absent, the E-UTRA bitmaps are all zero.
 std::optional<UeSecurityCapabilityBits>
 ngap_security_capabilities(const std::vector<std::uint8_t>& nas_value);
+
+// ADR-0933: Old AMF (TS 38.413 9.3.3.21, id 48), for the first message to a UE that came from it.
+ConcreteProtocolIE_Field old_amf_ie(const std::string& name);
 
 struct InitialContextSetupInput {
     std::uint32_t amf_ue_id = 0;
@@ -71,6 +76,7 @@ struct InitialContextSetupInput {
     std::vector<std::uint8_t> radio_capability_id;
     std::optional<long> rfsp;       // ADR-0917: Index to RFSP (9.3.1.61, id 31)
     std::optional<AccessTime> time; // ADR-0921
+    std::string old_amf;            // ADR-0933: Old AMF (9.3.3.21, id 48); left out when empty
 };
 
 // Aligned-PER bytes of the whole NGAP-PDU, or empty on an encoding failure.

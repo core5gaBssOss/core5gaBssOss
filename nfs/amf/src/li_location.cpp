@@ -1,5 +1,6 @@
 #include "li_location.hpp"
 
+#include <nlohmann/json.hpp>
 #include <spdlog/fmt/fmt.h>
 
 #include <EUTRA-CGI.h>
@@ -11,9 +12,12 @@
 #include <UserLocationInformationN3IWF.h>
 #include <UserLocationInformationNR.h>
 #include <UserLocationInformationTNGF.h>
+#include <algorithm>
 #include <arpa/inet.h>
 #include <array>
+#include <charconv>
 #include <cstdint>
+#include <cstdlib>
 #include <ngap_core/ngap_codec.hpp>
 #include <string>
 #include <vector>
@@ -183,6 +187,85 @@ n3ga_location_from_ies(const ConcreteProtocolIE_Container* container, const std:
         out->n3gaLocation = std::move(n3ga);
     }
     ASN_STRUCT_FREE(asn_DEF_UserLocationInformation, uli);
+    return out;
+}
+
+std::shared_ptr<ConcreteProtocolIE_Container> location_ies(const nlohmann::json& user_location) {
+    std::array<std::uint8_t, 3> tai_plmn{};
+    std::array<std::uint8_t, 3> cell_plmn{};
+    std::array<std::uint8_t, 3> tac{};
+    std::array<std::uint8_t, 5> cell{};
+    const auto plmn = [](const nlohmann::json& id, std::array<std::uint8_t, 3>& out) {
+        const auto mcc = id.at("mcc").get<std::string>();
+        const auto mnc = id.at("mnc").get<std::string>();
+        const bool digits =
+            std::ranges::all_of(mcc + mnc, [](char c) { return c >= '0' && c <= '9'; });
+        if (!digits || mcc.size() != 3 || (mnc.size() != 2 && mnc.size() != 3)) {
+            return false;
+        }
+        const auto packed = [](char low, char high) {
+            return static_cast<std::uint8_t>(((high - '0') << 4) | (low - '0'));
+        };
+        out = {packed(mcc[0], mcc[1]),
+               static_cast<std::uint8_t>((mnc.size() == 3 ? (mnc[2] - '0') << 4 : 0xF0) |
+                                         (mcc[2] - '0')),
+               packed(mnc[0], mnc[1])};
+        return true;
+    };
+    const auto hex = [](const std::string& text, std::size_t digits) {
+        std::optional<std::uint64_t> value(0);
+        const auto* end = text.data() + text.size();
+        const auto read = std::from_chars(text.data(), end, *value, 16);
+        if (text.size() != digits || read.ec != std::errc{} || read.ptr != end) {
+            value.reset();
+        }
+        return value;
+    };
+    try {
+        const auto& nr = user_location.at("nrLocation");
+        const auto area = hex(nr.at("tai").at("tac").get<std::string>(), 6);
+        const auto id = hex(nr.at("ncgi").at("nrCellId").get<std::string>(), 9);
+        if (!area.has_value() || !id.has_value() || !plmn(nr.at("tai").at("plmnId"), tai_plmn) ||
+            !plmn(nr.at("ncgi").at("plmnId"), cell_plmn)) {
+            return nullptr;
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            tac[i] = static_cast<std::uint8_t>(*area >> (16 - 8 * i));
+        }
+        for (std::size_t i = 0; i < 5; ++i) { // 36 bits, the first one first
+            cell[i] = static_cast<std::uint8_t>((*id << 4) >> (32 - 8 * i));
+        }
+    } catch (const nlohmann::json::exception&) {
+        return nullptr;
+    }
+
+    const auto fill = [](auto& out, const auto& octets) {
+        out.buf = static_cast<std::uint8_t*>(std::malloc(octets.size()));
+        std::ranges::copy(octets, out.buf);
+        out.size = octets.size();
+    };
+    UserLocationInformation_t uli{};
+    uli.present = UserLocationInformation_PR_userLocationInformationNR;
+    auto& nr = ::ngap::ensure(uli.choice.userLocationInformationNR);
+    auto& cgi = ::ngap::ensure(nr.nR_CGI);
+    fill(cgi.pLMNIdentity, cell_plmn);
+    fill(cgi.nRCellIdentity, cell);
+    cgi.nRCellIdentity.bits_unused = 4;
+    auto& tai = ::ngap::ensure(nr.tAI);
+    fill(tai.pLMNIdentity, tai_plmn);
+    fill(tai.tAC, tac);
+    std::shared_ptr<ConcreteProtocolIE_Container> out(
+        static_cast<ConcreteProtocolIE_Container*>(
+            std::calloc(1, sizeof(ConcreteProtocolIE_Container))),
+        [](ConcreteProtocolIE_Container* p) {
+            ASN_STRUCT_FREE(asn_DEF_ConcreteProtocolIE_Container, p);
+        });
+    ::ngap::add_ie(*out,
+                   ::ngap::make_ie(121 /* id-UserLocationInformation */,
+                                   Criticality_reject,
+                                   &asn_DEF_UserLocationInformation,
+                                   &uli));
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_UserLocationInformation, &uli);
     return out;
 }
 

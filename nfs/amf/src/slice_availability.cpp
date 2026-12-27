@@ -28,6 +28,8 @@ tl::expected<NssfSlicesSettings, std::string> parse_nssf_slices(const json& sett
     for (const auto& [key, value] : setting.items()) {
         if (key == "report_availability" && value.is_boolean()) {
             out.report_availability = value.get<bool>();
+        } else if (key == "ask_at_registration" && value.is_boolean()) {
+            out.ask_at_registration = value.get<bool>();
         } else if (key == "refresh_seconds" && value.is_number_integer() &&
                    value.get<std::int64_t>() >= 5 && value.get<std::int64_t>() <= 86400) {
             out.refresh = std::chrono::seconds(value.get<std::int64_t>());

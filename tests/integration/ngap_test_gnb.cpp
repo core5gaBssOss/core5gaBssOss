@@ -10,6 +10,7 @@
 
 extern "C" {
 #include <AMF-UE-NGAP-ID.h>
+#include <AMFName.h>
 #include <AllowedNSSAI-Item.h>
 #include <AllowedNSSAI.h>
 #include <AssociatedQosFlowItem.h>
@@ -180,7 +181,9 @@ void fill_global_gnb_id(GlobalGNB_ID_t& out, std::uint32_t gnb_id) {
 struct NgapTestGnb::Impl {
     ngap_core::SctpSocket socket;
     // frees the contents of `ran_node_id`
-    bool ng_setup(GlobalRANNodeID_t& ran_node_id, std::optional<std::uint32_t> tac = std::nullopt);
+    bool ng_setup(GlobalRANNodeID_t& ran_node_id,
+                  std::optional<std::uint32_t> tac = std::nullopt,
+                  const std::optional<std::array<std::uint8_t, 3>>& slice_sd = std::nullopt);
 };
 
 NgapTestGnb::NgapTestGnb() : impl_(new Impl()) {}
@@ -214,7 +217,7 @@ bool NgapTestGnb::ng_setup(std::uint32_t gnb_id, std::optional<std::uint32_t> ta
     ran_node_id.choice.globalGNB_ID =
         static_cast<GlobalGNB_ID_t*>(std::calloc(1, sizeof(GlobalGNB_ID_t)));
     fill_global_gnb_id(*ran_node_id.choice.globalGNB_ID, gnb_id);
-    return impl_->ng_setup(ran_node_id, tac);
+    return impl_->ng_setup(ran_node_id, tac, slice_sd);
 }
 
 bool NgapTestGnb::ng_setup_as_n3iwf(std::uint16_t n3iwf_id) {
@@ -230,7 +233,9 @@ bool NgapTestGnb::ng_setup_as_n3iwf(std::uint16_t n3iwf_id) {
     return impl_->ng_setup(ran_node_id);
 }
 
-bool NgapTestGnb::Impl::ng_setup(GlobalRANNodeID_t& ran_node_id, std::optional<std::uint32_t> tac) {
+bool NgapTestGnb::Impl::ng_setup(GlobalRANNodeID_t& ran_node_id,
+                                 std::optional<std::uint32_t> tac,
+                                 const std::optional<std::array<std::uint8_t, 3>>& slice_sd) {
     NGSetupRequest_t request{};
     ::ngap::add_ie(request.protocolIEs,
                    ::ngap::make_ie(27 /* id-GlobalRANNodeID */,
@@ -245,6 +250,9 @@ bool NgapTestGnb::Impl::ng_setup(GlobalRANNodeID_t& ran_node_id, std::optional<s
         const std::uint8_t sst = 1;
         auto* slice = static_cast<SliceSupportItem_t*>(std::calloc(1, sizeof(SliceSupportItem_t)));
         ::ngap::ensure(slice->s_NSSAI).sST = make_octet_string(&sst, 1);
+        if (slice_sd.has_value()) {
+            ::ngap::ensure(slice->s_NSSAI->sD) = make_octet_string(slice_sd->data(), 3);
+        }
         std::uint8_t network[3];
         encode_plmn_identity(kMcc, kMnc, network);
         auto* plmn = static_cast<BroadcastPLMNItem_t*>(std::calloc(1, sizeof(BroadcastPLMNItem_t)));
@@ -1224,6 +1232,12 @@ bool NgapTestGnb::parse_initial_context_setup_request(const std::vector<std::uin
     // UEAggregateMaximumBitRate 110, UESecurityCapabilities 119.
     out.rfsp = number_ie<IndexToRFSP_t>(container, 31, asn_DEF_IndexToRFSP);
     out.time_budget = time_budget_of(container);
+    if (const auto* ie = ::ngap::find_ie(container, 48 /* id-OldAMF */); ie != nullptr) {
+        if (auto* v = static_cast<AMFName_t*>(::ngap::decode_ie_value(&asn_DEF_AMFName, *ie))) {
+            out.old_amf.assign(reinterpret_cast<const char*>(v->buf), v->size);
+            ASN_STRUCT_FREE(asn_DEF_AMFName, v);
+        }
+    }
     int mandatory = 0;
     if (const auto* ie = ::ngap::find_ie(container, 10); ie != nullptr) {
         auto* v =

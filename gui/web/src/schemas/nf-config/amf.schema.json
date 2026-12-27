@@ -93,6 +93,13 @@
       "x-env-override": "AMF_NSSF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "amf_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 150,
+      "title": "AMF name, different for each AMF: base stations tell their AMFs apart by it (N2)",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "nssf_slices": {
       "type": "object",
       "additionalProperties": false,
@@ -107,6 +114,10 @@
           "minimum": 5,
           "maximum": 86400,
           "title": "How often an unchanged report is sent again, in seconds"
+        },
+        "ask_at_registration": {
+          "type": "boolean",
+          "title": "Hand a phone that needs a slice of another AMF to that AMF, and take such phones (N22, N14)"
         }
       },
       "title": "Slices and the NSSF (N22)",
