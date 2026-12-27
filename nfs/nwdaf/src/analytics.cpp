@@ -493,10 +493,10 @@ std::string slice_key(const sbi_gen::Snssai& snssai) {
     return key;
 }
 
-std::vector<sbi_gen::SliceLoadLevelInformation>
-slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
-                 const std::map<std::string, SliceQuota>& quotas,
-                 const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter) {
+std::vector<SliceLoad>
+slice_loads(const std::vector<nlohmann::json>& sac_event_reports,
+            const std::map<std::string, SliceQuota>& quotas,
+            const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter) {
     std::set<std::string> wanted;
     if (snssai_filter.has_value()) {
         for (const auto& s : *snssai_filter) {
@@ -509,6 +509,7 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
         std::optional<std::int64_t> pdu_sessions;
         double load_sum = 0.0;
         std::size_t samples = 0;
+        SliceLoad out;
     };
     std::map<std::string, State> by_slice;
 
@@ -555,9 +556,11 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
         }
         if (ues.has_value()) {
             st.ues = *ues;
+            st.out.ues.push_back(static_cast<double>(*ues));
         }
         if (pdus.has_value()) {
             st.pdu_sessions = *pdus;
+            st.out.pdu_sessions.push_back(static_cast<double>(*pdus));
         }
         double load = 0.0;
         if (st.ues.has_value() && quota->second.max_ues > 0) {
@@ -585,15 +588,28 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
         }
     }
 
-    std::vector<sbi_gen::SliceLoadLevelInformation> out;
+    std::vector<SliceLoad> out;
     for (auto& [key, st] : by_slice) {
         if (st.samples == 0) {
             continue;
         }
-        sbi_gen::SliceLoadLevelInformation info;
-        info.loadLevelInformation =
+        st.out.level =
             static_cast<std::int64_t>(std::lround(st.load_sum / static_cast<double>(st.samples)));
-        info.snssais = {st.snssai};
+        st.out.snssai = st.snssai;
+        out.push_back(std::move(st.out));
+    }
+    return out;
+}
+
+std::vector<sbi_gen::SliceLoadLevelInformation>
+slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
+                 const std::map<std::string, SliceQuota>& quotas,
+                 const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter) {
+    std::vector<sbi_gen::SliceLoadLevelInformation> out;
+    for (auto& load : slice_loads(sac_event_reports, quotas, snssai_filter)) {
+        sbi_gen::SliceLoadLevelInformation info;
+        info.loadLevelInformation = load.level;
+        info.snssais = {std::move(load.snssai)};
         out.push_back(std::move(info));
     }
     return out;

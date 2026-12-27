@@ -67,6 +67,8 @@
     "via_dccf": true,
     "nrf_status_nf_types": [],
     "observation_window_seconds": 3600,
+    "slice_quotas": [],
+    "nsacf_report_period_seconds": 10,
     "max_collected_events": 10000,
     "holder_heartbeat_seconds": 5
   },

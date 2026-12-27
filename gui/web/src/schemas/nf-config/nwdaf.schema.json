@@ -284,6 +284,61 @@
         "observation_window_seconds": {
           "type": "integer"
         },
+        "slice_quotas": {
+          "type": "array",
+          "title": "Slices whose load is told, with the maximums of the slice admission control (NSACF)",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sst"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "max_ues"
+                ]
+              },
+              {
+                "required": [
+                  "max_pdus"
+                ]
+              }
+            ],
+            "properties": {
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "title": "Slice type (SST)"
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$",
+                "title": "Slice differentiator (SD)"
+              },
+              "max_ues": {
+                "type": "integer",
+                "minimum": 1,
+                "title": "Most registered phones"
+              },
+              "max_pdus": {
+                "type": "integer",
+                "minimum": 1,
+                "title": "Most data sessions"
+              },
+              "nsi_id": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Its slice instance, if it has exactly one (nsi_id of the NSSF)"
+              }
+            }
+          },
+          "x-parsed-by": "nfs/nwdaf/src/main.cpp"
+        },
+        "nsacf_report_period_seconds": {
+          "type": "integer"
+        },
         "max_collected_events": {
           "type": "integer"
         },

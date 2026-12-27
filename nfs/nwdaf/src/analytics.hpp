@@ -195,10 +195,23 @@ energy_efficiency(const std::vector<nlohmann::json>& qos_mon_reports,
 struct SliceQuota {
     std::int64_t max_ues = 0;          // 0: not configured
     std::int64_t max_pdu_sessions = 0; // 0: not configured
+    std::string nsi_id{}; // ADR-0943: of the slice's one network slice instance; empty: not told
 };
 
 // Key for a quota and for grouping: the S-NSSAI as "sst" or "sst-sd" (sd lower-case hex).
 std::string slice_key(const sbi_gen::Snssai& snssai);
+
+// ADR-0943: the same, with the counts in the reports, for NSI_LOAD_LEVEL too.
+struct SliceLoad {
+    sbi_gen::Snssai snssai;
+    std::int64_t level = 0; // percent
+    std::vector<double> ues;
+    std::vector<double> pdu_sessions;
+};
+std::vector<SliceLoad>
+slice_loads(const std::vector<nlohmann::json>& sac_event_reports,
+            const std::map<std::string, SliceQuota>& quotas,
+            const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter);
 
 std::vector<sbi_gen::SliceLoadLevelInformation>
 slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,

@@ -12,6 +12,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
+#include <sstream>
 #include <string>
 #include <sw/redis++/redis++.h>
 
@@ -128,4 +130,67 @@ TEST(NwdafSmCongestionE2e, WhoHadToWaitForACongestedDnnIsKnown) {
                 one.at("smcceUeList").contains("highLevel"))
         << one;
     EXPECT_EQ(experience({{"anyUe", true}}).status, 400);
+}
+
+// ADR-0943: NSI_LOAD_LEVEL from the NSACF's counts, which the test brings as the MFAF does.
+TEST(NwdafNsiLoadE2e, TheLoadOfASliceInstanceIsTold) {
+    const char* set = std::getenv("NWDAF_REDIS_URL");
+    try {
+        sw::redis::Redis(set != nullptr ? set : "tcp://127.0.0.1:6379").ping();
+    } catch (const std::exception& e) {
+        GTEST_SKIP() << "no Valkey: " << e.what();
+    }
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7777));
+    std::ostringstream sd; // a slice of this run: earlier reports stay in Valkey
+    sd << std::hex << std::setw(6) << std::setfill('0')
+       << (std::chrono::system_clock::now().time_since_epoch() / 1ms) % 0xffffff;
+    const json slice{{"sst", 7}, {"sd", sd.str()}};
+    std::ifstream in(CONFIG_DIR "/nwdaf.json");
+    auto collection = json::parse(in).at("data_collection");
+    auto quota = slice;
+    quota["max_ues"] = 100;
+    quota["nsi_id"] = "nsi-7";
+    collection["slice_quotas"] = json::array({quota});
+    const auto nwdaf =
+        spawn(NWDAF_PATH, "nwdaf", "NWDAF_CONFIG_FILE", {{"data_collection", collection}});
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7798));
+
+    http2::Client client({.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                          .key_path = CERTS_DIR "/hello-nf/key.pem",
+                          .ca_path = CERTS_DIR "/ca/ca.crt",
+                          .verify = {}});
+    nf_test::attach_test_tokens(client);
+    json reports = json::array();
+    for (const int count : {10, 30}) {
+        reports.push_back(
+            {{"report",
+              {{"eventFilter", slice},
+               {"sliceStautsInfo", {{"reachedNumUes", {{"numericValNumUes", count}}}}}}}});
+    }
+    http2::ClientRequest told;
+    told.method = "POST";
+    told.url = "https://127.0.0.1:7798/nwdaf-inbound/v1/notifications/nsacf_ues";
+    told.headers.emplace("content-type", "application/json");
+    told.body = json{{"dataAnaNotif", {{"dataNotif", {{"nsacfEventNotifs", reports}}}}}}.dump();
+    const auto taken = client.send(told);
+    ASSERT_TRUE(taken.has_value());
+    ASSERT_EQ(taken->status, 204) << taken->body;
+
+    const auto ask = [&](const json& filter) {
+        http2::ClientRequest req;
+        req.method = "GET";
+        req.url = "https://127.0.0.1:7798/nnwdaf-analyticsinfo/v1/analytics?event-id=NSI_LOAD_LEVEL"
+                  "&event-filter=" +
+                  sbi_core::uri::encode_query_value(filter.dump());
+        const auto resp = client.send(req);
+        return resp ? *resp : http2::ClientResponse{};
+    };
+    const auto got = ask({{"nsiIdInfos", json::array({{{"snssai", slice}}})}});
+    ASSERT_EQ(got.status, 200) << got.body;
+    const auto info = json::parse(got.body).at("nsiLoadLevelInfos").at(0);
+    EXPECT_EQ(info.at("loadLevelInformation"), 20) << info;
+    EXPECT_EQ(info.at("nsiId"), "nsi-7") << info;
+    EXPECT_EQ(info.at("numOfUes").at("number"), 20.0) << info;
+    EXPECT_EQ(ask({{"dnns", json::array({"ims"})}}).status, 400);
 }

@@ -833,6 +833,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0940](decisions/ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md) NWDAF SM_CONGESTION: how long congestion control kept each phone waiting
 - [0941](decisions/ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md) NWDAF DISPERSION: at which cells and on which slices phones use their data
 - [0942](decisions/ADR-0942-nwdaf-pdu-session-traffic-from-volumes-per-flow-and-calls.md) NWDAF PDU_SESSION_TRAFFIC from volumes per flow, and calls in the UPF's usage reports
+- [0943](decisions/ADR-0943-nwdaf-nsi-load-level-the-load-of-a-slice-and-its-instance.md) NWDAF NSI_LOAD_LEVEL: the load of a slice and its instance
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

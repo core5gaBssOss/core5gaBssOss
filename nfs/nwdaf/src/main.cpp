@@ -131,6 +131,7 @@
 #include "mtlf.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/redis.hpp"
+#include "nsi_load.hpp"
 #include "oam_collect.hpp"
 #include "pdu_session_traffic.hpp"
 #include "qos_mon_collect.hpp"
@@ -677,6 +678,20 @@ compute(const std::string& event_id,
         }
         if (!svc.empty()) {
             data.svcExps = std::move(svc);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL) {
+        // TS 23.288 6.3 (ADR-0943): the same reports of the NSACF.
+        const json asked = filter ? json(*filter) : json::object();
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> reports;
+        for (const auto& e : collected.events(kNsacfSource, p.from, p.to)) {
+            reports.push_back(e.event);
+        }
+        if (auto infos = nwdaf::nsi_load_level(reports, cfg.slice_quotas, asked); !infos.empty()) {
+            data.nsiLoadLevelInfos = std::move(infos);
         }
         return data;
     }
@@ -1281,6 +1296,7 @@ int main() {
             nwdaf::SliceQuota quota;
             quota.max_ues = q.value("max_ues", std::int64_t{0});
             quota.max_pdu_sessions = q.value("max_pdus", std::int64_t{0});
+            quota.nsi_id = q.value("nsi_id", std::string{}); // ADR-0943
             if (quota.max_ues <= 0 && quota.max_pdu_sessions <= 0) {
                 throw std::runtime_error("data_collection.slice_quotas: slice " +
                                          nwdaf::slice_key(s) +
@@ -1758,6 +1774,24 @@ int main() {
                             bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
                 }
             }
+            if (ev->second == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL) { // ADR-0943
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of NSI_LOAD_LEVEL are not built",
+                        "OPTIONAL_QUERY_PARAM_INCORRECT");
+                }
+                if (const auto bad =
+                        nwdaf::nsi_load_request_error(filter ? json(*filter) : json::object())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param("event-filter", bad->second)});
+                }
+            }
             if (ev->second == sbi_gen::NwdafEvent::SM_CONGESTION) { // ADR-0940
                 if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
                     return sbi_core::http2::problem_response(400,
@@ -1832,6 +1866,7 @@ int main() {
                         : "analytics ID '" + ev->second +
                               "' is not computed by this NWDAF (NF_LOAD, "
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
+                              "NSI_LOAD_LEVEL, "
                               "UE_MOBILITY, NETWORK_PERFORMANCE, USER_DATA_CONGESTION when "
                               "OAM collection is configured, UE_COMMUNICATION, "
                               "DN_PERFORMANCE, SM_CONGESTION, DISPERSION and PDU_SESSION_TRAFFIC "
@@ -1947,6 +1982,27 @@ int main() {
                         "PREDICTION_NOT_ALLOWED");
                 }
                 if (const auto bad = nwdaf::pdu_session_traffic_request_error(json(es), es.tgtUe)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL) { // ADR-0943
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of NSI_LOAD_LEVEL are not built",
+                        "OPTIONAL_IE_INCORRECT");
+                }
+                if (const auto bad = nwdaf::nsi_load_request_error(json(es))) {
                     return sbi_core::http2::problem_response(
                         400,
                         "Bad Request",
@@ -3149,7 +3205,7 @@ int main() {
                     std::optional<sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo> filter;
                     if (es.nfTypes || es.nfInstanceIds || es.snssaia || es.networkArea ||
                         es.nwPerfRequs || es.dnns || es.dnPerfReqs || es.listOfAnaSubsets ||
-                        es.disperReqs || es.pduSesTrafReqs) {
+                        es.disperReqs || es.pduSesTrafReqs || es.nsiIdInfos || es.anySlice) {
                         filter = sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo{};
                         filter->nfTypes = es.nfTypes;
                         filter->nfInstanceIds = es.nfInstanceIds;
@@ -3159,6 +3215,8 @@ int main() {
                         filter->dnPerfReqs = es.dnPerfReqs;
                         filter->disperReqs = es.disperReqs;
                         filter->pduSesTrafReqs = es.pduSesTrafReqs;
+                        filter->nsiIdInfos = es.nsiIdInfos;
+                        filter->anySlice = es.anySlice;
                         filter->listOfAnaSubsets = es.listOfAnaSubsets;
                         if (es.nwPerfRequs) {
                             // ADR-0653: the requested types; the thresholds are not applied.
@@ -3205,6 +3263,15 @@ int main() {
                         }
                         continue;
                     }
+                    if (es.event.value == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL && data &&
+                        es.nsiLevelThrds) { // ADR-0943
+                        if (data->nsiLoadLevelInfos) {
+                            nwdaf::apply_nsi_thresholds(*data->nsiLoadLevelInfos, json(es));
+                        }
+                        if (!data->nsiLoadLevelInfos || data->nsiLoadLevelInfos->empty()) {
+                            continue; // none has reached its threshold
+                        }
+                    }
                     if (es.event.value == sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL && data &&
                         es.loadLevelThreshold) {
                         continue; // no slice data yet, and a threshold cannot have been reached
@@ -3224,6 +3291,8 @@ int main() {
                                  !data->ueComms) ||
                                 (es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE &&
                                  !data->dnPerfInfos) ||
+                                (es.event.value == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL &&
+                                 !data->nsiLoadLevelInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::SM_CONGESTION &&
                                  !data->smccExps) ||
                                 (es.event.value == sbi_gen::NwdafEvent::PDU_SESSION_TRAFFIC &&
@@ -3241,6 +3310,7 @@ int main() {
                         en.ueComms = data->ueComms;
                         en.dnPerfInfos = data->dnPerfInfos;
                         en.smccExps = data->smccExps;
+                        en.nsiLoadLevelInfos = data->nsiLoadLevelInfos;
                         en.pduSesTrafInfos = data->pduSesTrafInfos;
                         en.disperInfos = data->disperInfos;
                         en.nwPerfs = data->nwPerfs;
@@ -3393,6 +3463,7 @@ int main() {
                                               sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR,
                                               sbi_gen::NwdafEvent::SERVICE_EXPERIENCE,
                                               sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL,
+                                              sbi_gen::NwdafEvent::NSI_LOAD_LEVEL,
                                               sbi_gen::NwdafEvent::UE_MOBILITY,
                                               sbi_gen::NwdafEvent::NETWORK_PERFORMANCE});
         if (oam_collector) { // ADR-0742: served from the OAM data, so only when it is collected

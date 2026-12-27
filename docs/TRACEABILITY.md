@@ -5830,3 +5830,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0940 | TS 23.288 6.12; TS 29.520 4.3.2.2.2; TS29520_Nnwdaf_AnalyticsInfo.yaml `SmcceInfo` | SM_CONGESTION statistics | NwdafSmCongestion.*, NwdafSmCongestionE2e.* |
 | ADR-0941 | TS 23.288 6.10; TS 29.520 4.3.2.2.2; TS29520_Nnwdaf_EventsSubscription.yaml `DispersionInfo` | DISPERSION, data volume statistics | NwdafDispersion.*, NefAnalytics.DispersionTellsNoHiddenPlaceOrSlice |
 | ADR-0942 | TS 23.288 6.20; TS29564_Nupf_EventExposure.yaml `PER_FLOW`; TS29520_Nnwdaf_EventsSubscription.yaml `PduSesTrafficInfo` | PDU_SESSION_TRAFFIC; usage reports per flow | NwdafPduSessionTraffic.*, UpfIdleDatapath.TheUsageReportHasTheSessionAndItsFlows |
+| ADR-0943 | TS 23.288 6.3.3A; TS29520_Nnwdaf_EventsSubscription.yaml `NsiLoadLevelInfo` | NSI_LOAD_LEVEL statistics | NwdafNsiLoad.*, NwdafNsiLoadE2e.* |
