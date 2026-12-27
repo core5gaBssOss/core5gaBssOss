@@ -5,6 +5,7 @@
 #include <string>
 
 #include "equipment_check.hpp"
+#include "mns_core/live.hpp"
 #include "n26.hpp"
 #include "nas_algorithm_selection.hpp"
 #include "radio_capability.hpp"
@@ -32,8 +33,11 @@
 // lab's PLMN/slice identity, not a deployment endpoint, and the TU split that forces the
 // duplication exists for a real CI compiler-memory reason (see ngap_handover.hpp's own header).
 namespace amf {
+class AmfReallocation;
+class UeArrivals;
+class SliceAvailability;
 class WarningRelay;
-}
+} // namespace amf
 
 namespace amf::ngap {
 
@@ -68,8 +72,8 @@ struct PeerEndpoints {
     std::shared_ptr<amf::SmfSelector> smf_selector;
 
     // ADR-0871: the slices of this network that this AMF serves, told to every gNB at NG Setup.
-    // Never empty.
-    amf::Nssai supported_slices;
+    // Never empty. A manager can change them while the AMF runs (ADR-0935).
+    std::shared_ptr<mns::Live<amf::Nssai>> supported_slices;
     std::string default_dnn; // for a PDU session request without one (ADR-0873); may be empty
     // Set when `slice_admission` is "subscription"; null, every UE may use supported_slices.
     std::shared_ptr<amf::SliceSubscriptions> slice_subscriptions;
@@ -80,6 +84,12 @@ struct PeerEndpoints {
     // ADR-0909: set when `radio_capability_ids` is on; null, there are no UE Radio Capability IDs.
     std::shared_ptr<amf::RadioCapabilities> radio_capabilities;
     amf::WarningRelay* warnings = nullptr; // ADR-0910, N50
+    // ADR-0932: null when `nssf_slices.report_availability` is off. main() owns it.
+    amf::SliceAvailability* slice_availability = nullptr;
+    // ADR-0933: both null when `nssf_slices.ask_at_registration` is off. main() owns them.
+    amf::AmfReallocation* reallocation = nullptr;
+    amf::UeArrivals* arrivals = nullptr;
+    std::string amf_name = "5gc-r19-amf"; // a gNB tells its AMFs apart by it (TS 38.413 9.3.3.21)
 
     // ADR-0894: set when `equipment_check` is on; null, no phone is asked for its IMEISV.
     std::shared_ptr<amf::EquipmentCheck> equipment_check;

@@ -1,0 +1,29 @@
+{
+  "port": 7848,
+  "sbi_bind_address": "0.0.0.0",
+  "metrics_bind_address": "0.0.0.0:9558",
+  "self_base_url": "https://nsms:7848",
+  "redis_url": "tcp://valkey:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 2,
+  "state_name": "nsms",
+  "base_dn": "SubNetwork=operator",
+  "plmn_id": {
+    "mcc": "999",
+    "mnc": "70"
+  },
+  "manager_certificate_names": [
+    "provisioning"
+  ],
+  "core_subnet_manager": {
+    "mns_root": "https://nssms:7847",
+    "base_dn": "SubNetwork=core"
+  },
+  "radio_and_transport": {
+    "dl_latency_ms": 15,
+    "ul_latency_ms": 15
+  },
+  "reapply_seconds": 30,
+  "redis_user": "nsms",
+  "redis_password_file": "/build/certs/nsms/valkey.password"
+}

@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <stop_token>
@@ -43,10 +44,10 @@ public:
     // The slices to avoid. None once the last answer of the NWDAF is older than three polls.
     std::vector<sbi_gen::Snssai> overloaded(Clock::time_point now) const;
 
-    // Asks the NWDAF about `slices` each poll interval until `stop`.
+    // Asks the NWDAF about `slices()` each poll interval until `stop`.
     void run(const std::stop_token& stop,
              sbi_core::http2::Client& client,
-             const std::vector<sbi_gen::Snssai>& slices);
+             const std::function<std::vector<sbi_gen::Snssai>()>& slices);
 
 private:
     const SliceLoadSettings settings_;

@@ -119,8 +119,10 @@
 #include "TS29526_Nnssaaf_NSSAA.hpp"
 #include "TS29673_Nucmf_UERCM.hpp"
 #include "am_policy.hpp"
+#include "amf_reallocation.hpp"
 #include "event_exposure.hpp"
 #include "li_poi.hpp"
+#include "mns_core/managed_function.hpp"
 #include "nas_alg_provider/loader.hpp"
 #include "nas_codec.hpp"
 #include "nas_keys.hpp"
@@ -131,6 +133,7 @@
 #include "ngap_task.hpp"
 #include "paging.hpp"
 #include "pdu_session_resource_setup.hpp"
+#include "slice_availability.hpp"
 #include "subscriptions.hpp"
 #include "ue_context_store.hpp"
 #include "ue_context_transfer.hpp"
@@ -150,6 +153,7 @@ using nlohmann::json;
 
 constexpr const char* kNfType = "AMF";
 // ADR-0907: the callbacks of the NSSAAF.
+constexpr const char* kN1MessagePath = "/namf-callback/v1/n1-message-notify"; // ADR-0933
 constexpr const char* kSliceReauthPath = "/namf-callback/v1/slice-reauthentication";
 constexpr const char* kRadioCapabilityIdsPath = "/namf-callback/v1/radio-capability-ids";
 constexpr const char* kSliceRevocationPath = "/namf-callback/v1/slice-revocation";
@@ -195,7 +199,7 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& profile_ipv4,
                        unsigned short port,
                        const json& amf_info,
-                       const std::string& slice_notices) { // empty: no slice authentication
+                       const json& default_subscriptions) { // to notifications of others
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/amf/cert.pem",
         .key_path = CERTS_DIR "/amf/key.pem",
@@ -230,12 +234,8 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"heartBeatTimer", kHeartbeatSeconds},
         {"amfInfo", amf_info}, // ADR-0903: another AMF finds this one by its GUAMI
     };
-    if (!slice_notices.empty()) { // ADR-0907, TS 29.510 table 6.1.6.2.4-1
-        profile["defaultNotificationSubscriptions"] =
-            json::array({json{{"notificationType", "NSSAA_REAUTH_NOTIFICATION"},
-                              {"callbackUri", slice_notices + kSliceReauthPath}},
-                         json{{"notificationType", "NSSAA_REVOC_NOTIFICATION"},
-                              {"callbackUri", slice_notices + kSliceRevocationPath}}});
+    if (!default_subscriptions.empty()) {
+        profile["defaultNotificationSubscriptions"] = default_subscriptions;
     }
     // Every service with routes here (the NRF grants a token only for a service in the list), with
     // info.version of its YAML (ADR-0883).
@@ -421,8 +421,8 @@ int main() {
     }
 
     // ADR-0871: the slices this AMF serves, and who may use them (TS 23.501 5.15.5.2.1).
-    peers.supported_slices = amf::nssai_from_json(
-        config.value("supported_slices", json::array({json{{"sst", 1}, {"sd", "000001"}}})));
+    peers.supported_slices = std::make_shared<mns::Live<amf::Nssai>>(amf::nssai_from_json(
+        config.value("supported_slices", json::array({json{{"sst", 1}, {"sd", "000001"}}}))));
     // ADR-0877: a resource limit, not a 3GPP value.
     peers.ngap_workers =
         static_cast<std::size_t>(std::clamp(config.value("ngap_workers", 64), 1, 1024));
@@ -436,7 +436,7 @@ int main() {
     peers.handover_source_release = std::chrono::milliseconds(source_release);
     peers.default_dnn =
         nf_config::optional<std::string>(config, "default_dnn", "AMF_DEFAULT_DNN").value_or("");
-    if (peers.supported_slices.empty()) {
+    if (peers.supported_slices->now()->empty()) {
         spdlog::critical("amf: supported_slices names no valid S-NSSAI");
         return 1;
     }
@@ -848,6 +848,53 @@ int main() {
                                 .ca_path = CERTS_DIR "/ca/ca.crt",
                                 .verify = {}});
     peers.warnings = &warnings;
+    // ADR-0932: the slices of the tracking areas, for the NSSF (N22).
+    const auto nssf_slices = amf::parse_nssf_slices(config.value("nssf_slices", json::object()));
+    if (!nssf_slices.has_value()) {
+        spdlog::critical("amf: nssf_slices: {}", nssf_slices.error());
+        return 1;
+    }
+    std::optional<amf::SliceAvailability> slice_availability;
+    if (nssf_slices->report_availability) {
+        const auto nssf_base =
+            nf_config::require<std::string>(config, "nssf_base_url", "AMF_NSSF_BASE_URL");
+        slice_availability.emplace(
+            nssf_base,
+            amf_instance_id,
+            nssf_slices->refresh,
+            [&gnb_associations,
+             supported = peers.supported_slices,
+             set = amf::amf_set_name(
+                 amf::ngap::kOwnMcc, amf::ngap::kOwnMnc, amf_region_id, amf_set_id)] {
+                return amf::availability_info(gnb_associations.areas(), *supported->now(), set);
+            },
+            sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/amf/cert.pem",
+                                       .key_path = CERTS_DIR "/amf/key.pem",
+                                       .ca_path = CERTS_DIR "/ca/ca.crt",
+                                       .verify = {}});
+        peers.slice_availability = &*slice_availability;
+    }
+    // ADR-0933: UEs that need a slice of another AMF, both ways.
+    amf::UeArrivals ue_arrivals;
+    std::optional<amf::AmfReallocation> reallocation;
+    if (nssf_slices->ask_at_registration) {
+        reallocation.emplace(
+            nf_config::require<std::string>(config, "nssf_base_url", "AMF_NSSF_BASE_URL"),
+            nrf_base,
+            amf_instance_id,
+            amf::amf_set_name(amf::ngap::kOwnMcc, amf::ngap::kOwnMnc, amf_region_id, amf_set_id),
+            sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/amf/cert.pem",
+                                       .key_path = CERTS_DIR "/amf/key.pem",
+                                       .ca_path = CERTS_DIR "/ca/ca.crt",
+                                       .verify = {}});
+        peers.reallocation = &*reallocation;
+        peers.arrivals = &ue_arrivals;
+    }
+    peers.amf_name = config.value("amf_name", peers.amf_name);
+    if (peers.amf_name.empty() || peers.amf_name.size() > 150) { // TS 38.413 9.3.3.21
+        spdlog::critical("amf: amf_name must have 1 to 150 characters");
+        return 1;
+    }
     amf::AmfStatusSubscriptionStore amf_status_subs(
         "amfstatussub-", state.map("status-subscriptions"), state.first_id());
     // ADR-0199: Namf_EventExposure's two real, separate resource families -- see subscriptions.hpp.
@@ -916,6 +963,49 @@ int main() {
     // ADR-0499 phase 4: every route needs an access token for this NF (aud) and its service (the
     // namf-* apiName of the route) unless `oauth2_required` is false -- the AMF serves no
     // notification route.
+    // ADR-0935: a slice manager reads and changes the slices of this AMF (TS 28.541 5.3.1).
+    mns::ManagementSettings management;
+    try {
+        management =
+            mns::parse_management(config.value("management", json::object()), "AmfFunction");
+    } catch (const std::exception& e) {
+        nf_config::fatal("amf: " + std::string(e.what()));
+    }
+    const json own_plmn{{"mcc", amf::ngap::kOwnMcc}, {"mnc", amf::ngap::kOwnMnc}};
+    mns::ManagedFunction managed(
+        management.dn,
+        "pLMNInfoList",
+        [&peers, &own_plmn] {
+            json slices = json::array();
+            for (const auto& slice : *peers.supported_slices->now()) {
+                slices.push_back(amf::to_json(slice));
+            }
+            return json{{"pLMNInfoList", mns::plmn_info_list(own_plmn, slices)}};
+        },
+        [&peers, &own_plmn, &gnb_associations](const json& attributes) -> mns::Result<void> {
+            const auto list =
+                mns::snssais_of(attributes.at("pLMNInfoList"), own_plmn, "pLMNInfoList");
+            if (!list.has_value()) {
+                return tl::make_unexpected(list.error());
+            }
+            auto slices = amf::nssai_from_json(json(*list));
+            if (slices.size() != list->size() || slices.size() > 1024) { // maxnoofSliceItems
+                return tl::make_unexpected(
+                    mns::invalid_value("pLMNInfoList", "at most 1024 valid S-NSSAIs"));
+            }
+            spdlog::info("amf: a manager set the slices to {}", amf::to_string(slices));
+            const auto update = amf::ngap::build_amf_configuration_update(slices);
+            peers.supported_slices->set(std::move(slices));
+            const auto told = gnb_associations.send_to_all(update);
+            spdlog::info("amf: AMF CONFIGURATION UPDATE sent to {} gNB(s)", told);
+            if (peers.slice_availability != nullptr) {
+                peers.slice_availability->changed();
+            }
+            return {};
+        });
+    if (!management.managers.empty()) {
+        mns::add_prov_routes(server, managed, management.managers, peers.self_base);
+    }
     server.set_authorizer(std::make_shared<const sbi_core::http2::Authorizer>(
         sbi_core::http2::AuthorizerConfig{
             .required = nf_config::optional<bool>(config, "oauth2_required", "AMF_OAUTH2_REQUIRED")
@@ -1351,6 +1441,47 @@ int main() {
         resp.status = 204;
         return resp;
     };
+    // ADR-0933, TS 29.518 5.2.2.3.5.2 and TS 23.502 4.2.2.2.3 step 7(A): this AMF is the target.
+    server.add_route(
+        "POST",
+        kN1MessagePath,
+        [arrivals = peers.arrivals](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            if (!parse_multipart_json_body<sbi_gen::N1MessageNotification>(req, err).has_value()) {
+                return err;
+            }
+            json notice;
+            std::vector<std::uint8_t> registration;
+            const auto parts =
+                sbi_core::multipart::parse(req.headers.find("content-type")->second, req.body);
+            for (const auto& part : parts.value_or(std::vector<sbi_core::multipart::Part>{})) {
+                if (notice.is_null()) {
+                    notice = json::parse(part.body, nullptr, false);
+                } else if (part.content_id == notice.value("/n1MessageContainer/n1MessageContent/"
+                                                           "contentId"_json_pointer,
+                                                           "")) {
+                    registration.assign(part.body.begin(), part.body.end());
+                }
+            }
+            auto ue = amf::read_reallocation(notice, std::move(registration));
+            if (!ue.has_value() ||
+                !amf::nas::read_whole_registration_request(ue->registration).has_value()) {
+                return problem_response(400,
+                                        "Bad Request",
+                                        ue.has_value() ? "no registration request" : ue.error(),
+                                        "MANDATORY_IE_INCORRECT");
+            }
+            if (arrivals == nullptr || !arrivals->offer(std::move(*ue))) {
+                return problem_response(403,
+                                        "Forbidden",
+                                        "this AMF has no connection with the UE's base station",
+                                        "UNSPECIFIED");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
     server.add_route(
         "POST",
         kSliceReauthPath,
@@ -2295,6 +2426,18 @@ int main() {
                          return sbi_core::http2::Response::json(200, j.dump());
                      });
 
+    auto default_subscriptions = json::array();  // TS 29.510 table 6.1.6.2.4-1
+    if (peers.slice_authentication != nullptr) { // ADR-0907
+        default_subscriptions.push_back({{"notificationType", "NSSAA_REAUTH_NOTIFICATION"},
+                                         {"callbackUri", peers.self_base + kSliceReauthPath}});
+        default_subscriptions.push_back({{"notificationType", "NSSAA_REVOC_NOTIFICATION"},
+                                         {"callbackUri", peers.self_base + kSliceRevocationPath}});
+    }
+    if (peers.reallocation != nullptr) { // ADR-0933
+        default_subscriptions.push_back({{"notificationType", "N1_MESSAGES"},
+                                         {"callbackUri", peers.self_base + kN1MessagePath},
+                                         {"n1MessageClass", "5GMM"}});
+    }
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     std::jthread nrf_lifecycle(
         run_nrf_lifecycle,
@@ -2307,7 +2450,7 @@ int main() {
              {"guamiList",
               json::array({amf::guami_json(
                   own_guami.mcc, own_guami.mnc, amf_region_id, amf_set_id, amf_pointer)})}},
-        peers.slice_authentication != nullptr ? peers.self_base : std::string());
+        default_subscriptions);
 
     // LI IRI-POI (ADR-0377), disabled unless config/amf.json's li_poi.enabled is true. Lives for
     // the process lifetime (main blocks in run_multi_threaded below), so run_ngap_lifecycle's

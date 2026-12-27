@@ -8,6 +8,7 @@
 
 extern "C" {
 #include <AMF-UE-NGAP-ID.h>
+#include <AMFName.h>
 #include <AllowedNSSAI-Item.h>
 #include <AllowedNSSAI.h>
 #include <Cause.h>
@@ -65,6 +66,7 @@ constexpr long kIdFailedToSetupListCxtFail = 132;
 constexpr long kIdUeAggregateMaximumBitRate = 110;
 constexpr long kIdUeRadioCapability = 117; // ADR-0909
 constexpr long kIdUeRadioCapabilityId = 264;
+constexpr long kIdOldAmf = 48; // ADR-0933
 
 void set_octets(OCTET_STRING_t& out, const std::uint8_t* data, std::size_t len) {
     out.buf = static_cast<std::uint8_t*>(std::malloc(len == 0 ? 1 : len));
@@ -150,6 +152,14 @@ ngap_security_capabilities(const std::vector<std::uint8_t>& nas_value) {
     return out;
 }
 
+ConcreteProtocolIE_Field old_amf_ie(const std::string& name) {
+    AMFName_t value{};
+    set_octets(value, reinterpret_cast<const std::uint8_t*>(name.data()), name.size());
+    auto ie = ::ngap::make_ie(kIdOldAmf, Criticality_reject, &asn_DEF_AMFName, &value);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_AMFName, &value);
+    return ie;
+}
+
 std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialContextSetupInput& in) {
     InitialContextSetupRequest_t req{};
 
@@ -164,6 +174,10 @@ std::vector<std::uint8_t> encode_initial_context_setup_request(const InitialCont
     ::ngap::add_ie(
         req.protocolIEs,
         ::ngap::make_ie(kIdRanUeNgapId, Criticality_reject, &asn_DEF_RAN_UE_NGAP_ID, &ran_ue_id));
+
+    if (!in.old_amf.empty()) {
+        ::ngap::add_ie(req.protocolIEs, old_amf_ie(in.old_amf));
+    }
 
     // ADR-0755, 9.2.2.1: UE Aggregate Maximum Bit Rate, "C-ifPDUsessionResourceSetup".
     if (!in.pdu_sessions.empty()) {

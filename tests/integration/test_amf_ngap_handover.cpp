@@ -2391,6 +2391,23 @@ TEST(AmfSliceAdmission, AllowedRejectedAndConfiguredSlices) {
     EXPECT_TRUE(d.pending.empty());
     EXPECT_EQ(d.rejected, Slices{one});
 
+    // ADR-0934, TS 23.501 5.15.12: the Allowed NSSAI is of one NSSRG; what is left out is not
+    // refused, and the UE gets a Configured NSSAI that fits.
+    amf::SubscribedNssai in_groups{.defaults = {two},
+                                   .others = {one, three},
+                                   .needs_authentication = {},
+                                   .groups = {{two, {"0001"}}, {one, {"0002"}}, {three, {"0001"}}}};
+    d = amf::decide_slices(Slices{one, two, three}, in_groups, {one, two, three});
+    EXPECT_EQ(d.allowed, (Slices{two, three}));
+    EXPECT_TRUE(d.rejected.empty());
+    EXPECT_EQ(d.configured, (Slices{two, three}));
+    in_groups.all_despite_groups = true;
+    d = amf::decide_slices(Slices{one, two, three}, in_groups, {one, two, three});
+    EXPECT_EQ(d.allowed, (Slices{two, three}));
+    EXPECT_EQ(d.configured, (Slices{two, one, three}));
+    d = amf::decide_slices(Slices{one}, in_groups, {one, two, three});
+    EXPECT_EQ(d.allowed, Slices{one}) << "a group of its own";
+
     EXPECT_EQ(amf::session_slice(std::nullopt, {two, one}), two);
     EXPECT_EQ(amf::session_slice(one, {two, one}), one);
     EXPECT_EQ(amf::session_slice(three, {two, one}), std::nullopt);

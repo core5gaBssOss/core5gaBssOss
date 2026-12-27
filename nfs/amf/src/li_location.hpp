@@ -13,6 +13,9 @@
 // modelled floor. userLocationInformationN3IWF and the choice extensions return nullopt (the
 // caller then reports no location rather than a fabricated one), a disclosed narrowing.
 
+#include <nlohmann/json_fwd.hpp>
+
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -45,5 +48,9 @@ user_location_from_ies(const ConcreteProtocolIE_Container* container);
 // nullopt for a message from a gNB. The optional TAI extension is not read.
 std::optional<sbi_gen::UserLocation>
 n3ga_location_from_ies(const ConcreteProtocolIE_Container* container, const std::string& n3iwf_id);
+
+// ADR-0933: the way back, for a UE whose message came to another AMF: IEs with the User Location
+// Information of an nrLocation of TS 29.571. null when it is none.
+std::shared_ptr<ConcreteProtocolIE_Container> location_ies(const nlohmann::json& user_location);
 
 } // namespace amf

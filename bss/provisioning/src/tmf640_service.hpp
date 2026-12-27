@@ -118,6 +118,10 @@ public:
     create(const ValidatedService& v,
            const std::function<tl::expected<void, ServiceError>()>& network_write);
 
+    // Stores a Service that has its id, state and serviceSpecification, and no subscriber: a
+    // network slice (ADR-0936). Throws when the database refuses it.
+    void insert(const nlohmann::json& service);
+
     // PATCH: loads the Service under a row lock (404 if absent), hands it to `transition`, and
     // stores what it returns before commit, so a failed UDR write inside `transition` stores
     // nothing and two concurrent PATCHes of one Service run one after the other.

@@ -18,15 +18,15 @@
   <a href="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/fuzz-nightly.yml"><img src="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/fuzz-nightly.yml/badge.svg" alt="Fuzz nightly"></a>
   <a href="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/docs-lint.yml"><img src="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/docs-lint.yml/badge.svg" alt="Docs lint"></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/sanitizers-ASan%20%7C%20UBSan%20%7C%20TSan-2ea44f.svg" alt="Sanitizers in CI: ASan, UBSan, TSan"></a>
-  <a href="tests"><img src="https://img.shields.io/badge/test%20cases-2%2C700%2B-2ea44f.svg" alt="Test cases: 2,700+"></a>
+  <a href="tests"><img src="https://img.shields.io/badge/test%20cases-2%2C800%2B-2ea44f.svg" alt="Test cases: 2,800+"></a>
 </td>
 </tr>
 <tr>
 <td align="right"><b>Standards</b></td>
 <td>
-  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-202%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 202 of 472"></a>
+  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-210%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 210 of 472"></a>
   <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-84%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 84 built, 0 one side, of 84"></a>
-  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-50-FF6B00.svg" alt="Network functions: 50"></a>
+  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-52-FF6B00.svg" alt="Network functions: 52"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
 </td>
 </tr>
@@ -40,7 +40,7 @@
 <tr>
 <td align="right"><b>Engineering</b></td>
 <td>
-  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-800%2B%20ADRs-00599C.svg" alt="Decisions: 800 ADRs or more"></a>
+  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-810%2B%20ADRs-00599C.svg" alt="Decisions: 810 ADRs or more"></a>
   <a href="deploy/docker"><img src="https://img.shields.io/badge/Docker-Compose%20lab-064F8C.svg" alt="Docker Compose lab"></a>
   <a href="deploy/helm"><img src="https://img.shields.io/badge/Kubernetes-Helm%20charts-064F8C.svg" alt="Kubernetes Helm charts"></a>
 </td>
@@ -157,7 +157,7 @@ Every major area of the project, with what is built and what is already in the p
 | Edge (EES/ECS · EASDF) | 0 | 2 — EES/ECS, EASDF | ADR-0544 | 🕒 Already in Pipeline |
 | Enablers (SEAL · CAPIF · NSCE · AIMLE …) | 1 — CAPIF | 11 — NSCE, SM/SAn, AIMLE, LMS, ETC, SEAL, ADAES, AADRF, SEALDD, VFL, PIN | ADR-0544 | ✅ Built + 🕒 extensions Already in Pipeline |
 | IMS and messaging | 1 — HSS | 7 — GBA BSF, IMS AS, MF, MMTel, SMS-R, IWK-MSC, MSGin5G | ADR-0545 | ✅ Built + 🕒 extensions Already in Pipeline |
-| Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | 🕒 Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |
+| Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | ✅ Built for the 5G core: slice subnets (`nfs/nssms`, 2026-12-27, ADR-0935), slices and the customer's order (`nfs/nsms` and `bss/provisioning`, 2026-12-27, ADR-0936) + 🕒 radio and transport Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |
 | ProSe · 5MBS · positioning | 2 — LMF, GMLC | 7 — 5G DDNMF, ProSe AF, PKMF, PAnF, SLPKMF, MB-SMF/UPF, MBSF/MBSTF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
 
 Totals: 51 built tiles, 42 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
@@ -775,7 +775,7 @@ approved before any code is written.
 | IMS, HSS, GBA and messaging | HSS, GBA BSF, SMS router, IWK-MSC, MMTel/data channel, IMS AS, MF, MSGin5G | TS 29.562, TS 29.563, TS 29.309, TS 29.577, TS 29.579, TS 29.392, TS 29.175, TS 29.176, TS 29.538 | 30 | [ADR-0545](docs/decisions/ADR-0545-ims-hss-gba-and-messaging-ts-29-562-29-563-29-309-29-577-29.md) | 🕒 Already in Pipeline (2026-12-14: ⚠️ HSS partial -- `nfs/hss` serves the five TS 29.563 UDM-HSS interworking services, Nhss_UEAU/SDM/UECM/EE/PP, and registers `hssInfo` with the NRF; subscriber data seeded from config into memory, no S6a/Diameter, EE monitoring refused 501 with no MME; TS 29.562 Nhss_ims* (Nhss_imsUECM, Nhss_imsUEAU, Nhss_imsSDM) served since 2026-12-19, [ADR-0819](docs/decisions/ADR-0819-the-hss-serves-the-cscfs-over-nhss-ims-registration-sip.md), [ADR-0796](docs/decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md); 2026-12-20: ⚠️ S-CSCF partial -- `nfs/scscf` registers, authenticates with IMS AKA and deregisters users over SIP; no calls yet, [ADR-0824](docs/decisions/ADR-0824-the-s-cscf-registers-and-authenticates-ims-users-against.md); ⚠️ I-CSCF partial -- `nfs/icscf` routes registrations and incoming calls to the S-CSCF, [ADR-0825](docs/decisions/ADR-0825-the-i-cscf-routes-registrations-and-incoming-calls-to-the-s.md); ⚠️ P-CSCF partial -- `nfs/pcscf` registers phones and protects them with IPsec; no calls yet, [ADR-0831](docs/decisions/ADR-0831-the-p-cscf-registers-phones-and-protects-them-with-ipsec.md); first VoNR step in: IMS voice indication and P-CSCF address delivery, off by default ([ADR-0818](docs/decisions/ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md)); first VoNR step in: IMS voice indication and P-CSCF address delivery, off by default ([ADR-0818](docs/decisions/ADR-0818-the-amf-indicates-ims-voice-over-ps-and-the-smf-delivers-p.md))))))) |
 | ProSe, 5MBS, PIN and remaining 5GC services | 5G DDNMF, ProSe AF, PKMF, PAnF, SLPKMF, SoR AF, MNPF, PIN, MB-SMF, MBSF, MBSTF, EASDF, UCMF, NSSAAF, TSCTSF (rest), EIF | TS 29.555, 29.557, 29.559, 29.553, 29.586, 29.550, 29.578, 29.583, 29.532, 29.580, 29.581, 29.556, 29.673, 29.675, 29.526, 29.565, 29.566 | 28 | [ADR-0546](docs/decisions/ADR-0546-prose-5mbs-pin-and-remaining-5gc-services-ts-29-5xx-29-67x.md) | 🕒 Already in Pipeline |
 | OAM and media | Management services (provisioning, NRM, PM, fault, intent, energy, MDA, AI/ML NRM) and 5G media streaming / data collection | TS 28.xxx, TS 26.xxx | 84 | [ADR-0547](docs/decisions/ADR-0547-oam-ts-28-xxx-and-media-ts-26-xxx-rel-19-apis.md) | 🕒 Already in Pipeline |
-| Network slice management | Network slice provisioning (NSMF role, NSMS_P in TS 28.531) and network slice subnet provisioning (NSSMF role, NSSMS_P), ServiceProfile / SliceProfile create and delete, slice NRM, generic provisioning MnS; split out of ADR-0547 | TS 28.531, TS 28.541, TS 28.532 | 4 | [ADR-0795](docs/decisions/ADR-0795-network-slice-management-ts-28-531-ts-28-541-ts-28-532-as.md) | 🕒 Already in Pipeline |
+| Network slice management | Network slice provisioning (NSMF role, NSMS_P in TS 28.531) and network slice subnet provisioning (NSSMF role, NSSMS_P), ServiceProfile / SliceProfile create and delete, slice NRM, generic provisioning MnS; split out of ADR-0547 | TS 28.531, TS 28.541, TS 28.532 | 4 | [ADR-0795](docs/decisions/ADR-0795-network-slice-management-ts-28-531-ts-28-541-ts-28-532-as.md) | ✅ NSSMS_P for the 5G core built (2026-12-27, [ADR-0935](docs/decisions/ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md)): order, change, end, feasibility, lock and notifications; NSMS_P and the customer's order as a TMF640 service built (2026-12-27, [ADR-0936](docs/decisions/ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md)); radio and transport 🕒 Already in Pipeline |
 
 Order of work: V2X/A2X in the PCF, then the AMF, NRF and CHF; then TS 29.255, TS 29.257 and
 TS 29.486; then Ambient IoT; then the other tracks. Where stage-3 YAML is missing for an R19 item,

@@ -44,6 +44,8 @@ namespace amf::ngap {
 struct RanNodeInfo {
     nlohmann::json id;                // TS 29.571 GlobalRanNodeId
     std::vector<nlohmann::json> tais; // TS 29.571 Tai, its Supported TA List
+    // ADR-0932: {"tai": Tai, "slices": [Snssai]}, the TAI Slice Support Lists of the same list.
+    std::vector<nlohmann::json> areas;
 };
 
 struct GnbAssociation {
@@ -102,6 +104,9 @@ public:
     // ADR-0910: the same to those that `wanted` picks. It is asked once about each gNB.
     std::size_t send_to(const std::function<bool(const RanNodeInfo&)>& wanted,
                         const std::vector<std::uint8_t>& pdu_bytes);
+
+    // ADR-0932: the `areas` of all gNBs.
+    std::vector<nlohmann::json> areas();
 
 private:
     std::mutex registry_mutex_;

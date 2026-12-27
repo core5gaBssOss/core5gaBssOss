@@ -43,7 +43,7 @@ AREAS = [
     ("IMS and messaging", ["r19-ims"], [], "ADR-0545", None),
     # An area with no diagram tile of its own (ADR-0795): its whole row is fixed here.
     ("Network slice management (NSMF · NSSMF)", None, [], "ADR-0795",
-     "| Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | 🕒 Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |"),
+     "| Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | ✅ Built for the 5G core: slice subnets (`nfs/nssms`, 2026-12-27, ADR-0935), slices and the customer's order (`nfs/nsms` and `bss/provisioning`, 2026-12-27, ADR-0936) + 🕒 radio and transport Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |"),
     ("ProSe · 5MBS · positioning", ["r19-prose"], ["lmf", "gmlc"], "ADR-0546", None),
 ]
 

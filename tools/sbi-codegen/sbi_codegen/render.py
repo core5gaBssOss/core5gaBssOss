@@ -419,6 +419,11 @@ def render(
             group["types"], name_to_type, all_names_in_group
         )
         position = {n: i for i, n in enumerate(ordered_names)}
+        # A cycle through an array alias (ADR-0935: TS28623_GenericNrm.yaml VsDataContainer-Single has
+        # a VsDataContainer-Multiple, an array of itself). `using X = std::vector<Y>` is emitted before
+        # every struct and std::vector takes a Y that is only declared, so the alias is no struct to
+        # declare and the field needs no indirection.
+        cyclic_names = {n for n in cyclic_names if not isinstance(name_to_type[n], AliasType)}
 
         deps: set[str] = set()
         object_types = []

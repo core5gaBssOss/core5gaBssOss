@@ -432,6 +432,7 @@ static void add_optional_ies(RegistrationRequestInfo& info,
     info.racs = ies.racs;
     info.radio_update_needed = ies.radio_update_needed;
     info.radio_capability_id = ies.radio_capability_id;
+    info.message = p;
 }
 
 // ADR-0908: the SUCI NAI of TS 23.003 V19.8.0 28.7.3 with the null scheme,
@@ -940,6 +941,42 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
                                    inner);
 }
 
+namespace {
+
+// False when `request` is no REGISTRATION REQUEST.
+bool read_whole_request(const std::vector<std::uint8_t>& request,
+                        SecurityModeCompleteOutcome& out) {
+    if (request.size() < 6 || request[0] != kEpdMobilityManagement ||
+        request[2] != kMessageTypeRegistrationRequest) {
+        return false;
+    }
+    const std::size_t identity = (static_cast<std::size_t>(request[4]) << 8) | request[5];
+    const auto ies = walk_registration_request_optional_ies(request, 6 + identity);
+    out.requested_nssai = ies.requested_nssai;
+    if (ies.s1_mode) {
+        out.s1_ue_network_capability = ies.s1_ue_network_capability;
+    }
+    out.sms_requested = ies.sms_requested;
+    out.slice_authentication = ies.slice_authentication;
+    out.racs = ies.racs;
+    out.radio_update_needed = ies.radio_update_needed;
+    out.radio_capability_id = ies.radio_capability_id;
+    out.request = request;
+    return true;
+}
+
+} // namespace
+
+std::optional<SecurityModeCompleteOutcome>
+read_whole_registration_request(const std::vector<std::uint8_t>& request) {
+    SecurityModeCompleteOutcome out;
+    out.mac_valid = true;
+    if (!read_whole_request(request, out)) {
+        return std::nullopt;
+    }
+    return out;
+}
+
 std::optional<SecurityModeCompleteOutcome>
 decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
                               const aka_crypto::NasEncKey& knas_enc,
@@ -982,21 +1019,7 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
             const auto begin = plain_inner.begin() + static_cast<std::ptrdiff_t>(off + 3);
             const std::vector<std::uint8_t> request(begin,
                                                     begin + static_cast<std::ptrdiff_t>(len));
-            if (request.size() >= 6 && request[0] == kEpdMobilityManagement &&
-                request[2] == kMessageTypeRegistrationRequest) {
-                const std::size_t identity =
-                    (static_cast<std::size_t>(request[4]) << 8) | request[5];
-                const auto ies = walk_registration_request_optional_ies(request, 6 + identity);
-                out.requested_nssai = ies.requested_nssai;
-                if (ies.s1_mode) {
-                    out.s1_ue_network_capability = ies.s1_ue_network_capability;
-                }
-                out.sms_requested = ies.sms_requested;
-                out.slice_authentication = ies.slice_authentication;
-                out.racs = ies.racs;
-                out.radio_update_needed = ies.radio_update_needed;
-                out.radio_capability_id = ies.radio_capability_id;
-            }
+            read_whole_request(request, out);
         }
         if (plain_inner[off] == 0x77 /* IMEISV */) {
             out.pei = imeisv_pei(plain_inner.data() + off + 3, len);

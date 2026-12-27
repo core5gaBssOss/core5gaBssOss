@@ -43,6 +43,8 @@ public:
     // GNB-ID bit string), then awaits the response. Returns true only on a real NGSetupResponse.
     // `gnb_id` distinguishes source from target when a test runs two of these.
     // `tac`: ADR-0910, also with a Supported TA List of this one tracking area.
+    // ADR-0933: the SD of its slice of SST 1, if any.
+    std::optional<std::array<std::uint8_t, 3>> slice_sd;
     bool ng_setup(std::uint32_t gnb_id, std::optional<std::uint32_t> tac = std::nullopt);
     // ADR-0884: the same as an N3IWF (GlobalRANNodeID globalN3IWF-ID, 16 bits).
     bool ng_setup_as_n3iwf(std::uint16_t n3iwf_id);
@@ -200,6 +202,12 @@ public:
     };
     static bool extract_downlink_nas(const std::vector<std::uint8_t>& pdu_bytes, DownlinkNas& out);
 
+    // ADR-0935: the SSTs in the PLMN Support List of an AMF CONFIGURATION UPDATE (9.2.6.4); nullopt
+    // for another message. And its acknowledge (9.2.6.5).
+    static std::optional<std::vector<std::uint8_t>>
+    ssts_of_amf_configuration_update(const std::vector<std::uint8_t>& pdu_bytes);
+    static std::vector<std::uint8_t> build_amf_configuration_update_acknowledge();
+
     // ADR-0665: INITIAL CONTEXT SETUP REQUEST (TS 38.413 9.2.2.1). Returns false if the PDU is
     // not one, or misses a mandatory IE (AMF/RAN UE NGAP IDs, GUAMI, Allowed NSSAI, UE Security
     // Capabilities, Security Key). Decoded here independently of the AMF's encoder.
@@ -218,6 +226,7 @@ public:
         std::vector<std::uint8_t> eutra_integrity;
         std::vector<std::uint8_t> security_key;
         std::vector<std::uint8_t> nas_pdu; // empty when absent
+        std::string old_amf;               // ADR-0933
         bool has_ue_ambr = false;
         std::optional<long> rfsp;        // ADR-0917
         std::optional<long> time_budget; // ADR-0921, as time_of_context_modification

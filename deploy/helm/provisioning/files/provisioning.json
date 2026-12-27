@@ -13,6 +13,12 @@
     "initial_sqn": "000000000000",
     "nswo_allowed": false
   },
+  "network_slices": {
+    "service_specification_id": "rfs-network-slice",
+    "mns_root": "https://nsms:7848",
+    "base_dn": "SubNetwork=operator",
+    "activation_seconds": 10
+  },
   "network_profiles": {
     "default": {
       "snssais": [

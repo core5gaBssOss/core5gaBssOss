@@ -646,7 +646,7 @@ target_compile_definitions(nef_charging_integration_tests PRIVATE
 gtest_discover_tests(nef_charging_integration_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0900: the NSSF asks the NWDAF for the load of its slices, N34.
-add_executable(nssf_slice_load_integration_tests test_nssf_slice_load.cpp)
+add_executable(nssf_slice_load_integration_tests test_nssf_slice_load.cpp test_nssf_target_amf.cpp)
 target_link_libraries(nssf_slice_load_integration_tests PRIVATE
     sbi_core GTest::gtest GTest::gtest_main)
 add_dependencies(nssf_slice_load_integration_tests nrf nssf)
@@ -1440,3 +1440,70 @@ target_compile_definitions(n26_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(n26_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0932: the AMF tells the NSSF its slices per tracking area (N22), with the real nrf, nssf and amf.
+add_executable(amf_slice_availability_tests test_amf_slice_availability.cpp ngap_test_gnb.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_availability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)
+target_include_directories(amf_slice_availability_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+target_link_libraries(amf_slice_availability_tests PRIVATE
+    sbi_core sbi_generated nf_config ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(amf_slice_availability_tests nrf nssf amf)
+target_compile_definitions(amf_slice_availability_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSSF_PATH="$<TARGET_FILE:nssf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(amf_slice_availability_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0935: a slice subnet from its order to a phone that uses it, with the real NFs.
+add_executable(slice_management_integration_tests test_slice_management_e2e.cpp ngap_test_gnb.cpp ue_nas_driver.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)
+target_include_directories(slice_management_integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+target_link_libraries(slice_management_integration_tests PRIVATE
+    mns_core sbi_core sbi_generated nf_config ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(slice_management_integration_tests nrf nssf nsacf udr udm ausf pcf amf nssms nsms provisioning)
+target_compile_definitions(slice_management_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSSF_PATH="$<TARGET_FILE:nssf>"
+    NSACF_PATH="$<TARGET_FILE:nsacf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    NSSMS_PATH="$<TARGET_FILE:nssms>"
+    NSMS_PATH="$<TARGET_FILE:nsms>"
+    PROVISIONING_PATH="$<TARGET_FILE:provisioning>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(slice_management_integration_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0933: an AMF hands a UE to one that serves its slice (TS 23.502 4.2.2.2.3), with two real AMFs.
+add_executable(amf_reallocation_tests test_amf_reallocation.cpp ngap_test_gnb.cpp ue_nas_driver.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/udm_registration.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/amf_reallocation.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/ue_context_transfer.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/li_location.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)
+target_include_directories(amf_reallocation_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+target_link_libraries(amf_reallocation_tests PRIVATE
+    li_core sbi_core sbi_generated nf_config ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(amf_reallocation_tests nrf nssf udr udm ausf pcf amf)
+target_compile_definitions(amf_reallocation_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSSF_PATH="$<TARGET_FILE:nssf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(amf_reallocation_tests PROPERTIES TIMEOUT 300)

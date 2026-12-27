@@ -819,7 +819,13 @@
   "ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md",
   "ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md",
   "ADR-0929-5g-vn-groups-with-n19-between-the-upfs-of-a-group.md",
-  "ADR-0930-the-amf-speaks-n26-a-phone-goes-between-5g-and-4g-in-idle.md"
+  "ADR-0930-the-amf-speaks-n26-a-phone-goes-between-5g-and-4g-in-idle.md",
+  "ADR-0931-the-nssf-names-the-target-amf-set-and-reads-ranges-of.md",
+  "ADR-0932-the-amf-tells-the-nssf-its-slices-per-tracking-area.md",
+  "ADR-0933-the-amf-hands-a-phone-to-the-amf-that-serves-its-slice.md",
+  "ADR-0934-the-nssf-maps-slices-for-visitors-and-knows-restricted.md",
+  "ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md",
+  "ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md"
  ],
  "split_commit": "0530e4f"
 }

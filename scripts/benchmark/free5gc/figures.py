@@ -12,7 +12,7 @@ STEPS = {
     "registration": ("Sending Initial Registration", "Initial Registration is successful"),
     "session": ("Sending PDU Session Establishment Request", "PDU Session establishment is successful"),
 }
-LINE = re.compile(r"^\[(\S+ \S+)\] \[(\d+)\|(nas|rrc)\] \[\w+\] (.*)")
+LINE = re.compile(r"^\[(\S+ \S+)\] \[(?:(\d+)\|)?(nas|rrc)\] \[\w+\] (.*)")
 starts, ends, sent, algorithms = ({s: {} for s in STEPS} for _ in range(2)), None, dict.fromkeys(STEPS, 0), set()
 starts, ends = starts
 asked = "apn: 'internet'" in open(out + "/ue.yaml").read()

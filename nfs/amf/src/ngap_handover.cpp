@@ -51,7 +51,7 @@ std::optional<KnownUe> find_ue(const HandoverServices& services, std::uint64_t a
 }
 
 Nssai allowed_slices(const HandoverServices& services, const UeSecurityContext& ue) {
-    return allowed_nssai_of(ue, services.peers.supported_slices);
+    return allowed_nssai_of(ue, *services.peers.supported_slices->now());
 }
 
 // The SMF's answer to an UpdateSMContext (TS 29.502 5.2.2.3) of a handover.
@@ -300,11 +300,11 @@ void handle_handover_required(const HandoverServices& services,
                                       CauseRadioNetwork_unknown_PDU_session_ID)});
             continue;
         }
-        request.sessions.push_back({session.pdu_session_id,
-                                    recorded_session_slice(std::optional(ue_context),
-                                                           id,
-                                                           services.peers.supported_slices.front()),
-                                    std::move(answer.n2)});
+        request.sessions.push_back(
+            {session.pdu_session_id,
+             recorded_session_slice(
+                 std::optional(ue_context), id, services.peers.supported_slices->now()->front()),
+             std::move(answer.n2)});
     }
     if (request.sessions.empty()) {
         give_up(target_failure, "no SMF could prepare a session");

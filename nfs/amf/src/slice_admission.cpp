@@ -30,6 +30,42 @@ bool same_text(std::string_view a, std::string_view b) {
         a, b, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 }
 
+const std::vector<std::string>& groups_of(const SubscribedNssai& subscribed,
+                                          const ngap::SNssaiBytes& slice) {
+    static const std::vector<std::string> none;
+    const auto it = std::ranges::find(
+        subscribed.groups, slice, &std::pair<ngap::SNssaiBytes, std::vector<std::string>>::first);
+    return it == subscribed.groups.end() ? none : it->second;
+}
+
+bool in_group(const SubscribedNssai& subscribed,
+              const ngap::SNssaiBytes& slice,
+              const std::string& group) {
+    const auto& groups = groups_of(subscribed, slice);
+    return std::ranges::find(groups, group) != groups.end();
+}
+
+// Leaves the slices of one NSSRG, the one with most of them. True when some had to go.
+bool keep_one_group(const SubscribedNssai& subscribed, Nssai& allowed, Nssai& pending) {
+    std::string best;
+    std::ptrdiff_t most = 0;
+    for (const auto* part : {&allowed, &pending}) {
+        for (const auto& slice : *part) {
+            for (const auto& group : groups_of(subscribed, slice)) {
+                const auto member = [&](const auto& s) { return in_group(subscribed, s, group); };
+                const auto count =
+                    std::ranges::count_if(allowed, member) + std::ranges::count_if(pending, member);
+                if (count > most) {
+                    most = count;
+                    best = group;
+                }
+            }
+        }
+    }
+    const auto other = [&](const auto& s) { return !in_group(subscribed, s, best); };
+    return most > 0 && std::erase_if(allowed, other) + std::erase_if(pending, other) > 0;
+}
+
 } // namespace
 
 SliceDecision decide_slices(const std::optional<Nssai>& requested,
@@ -60,6 +96,7 @@ SliceDecision decide_slices(const std::optional<Nssai>& requested,
             }
         }
     }
+    const bool left_out = keep_one_group(subscribed, out.allowed, out.pending);
     if (out.allowed.empty()) {
         for (const auto& slice : subscribed.defaults) {
             if (contains(out.configured, slice)) {
@@ -69,8 +106,18 @@ SliceDecision decide_slices(const std::optional<Nssai>& requested,
             }
         }
     }
-    if (requested.has_value() && out.rejected.empty()) {
+    // With the pending slices, the default ones may be of another group.
+    keep_one_group(subscribed, out.allowed, out.pending);
+    if (requested.has_value() && out.rejected.empty() && !left_out) {
         out.configured.clear();
+    } else if (!subscribed.all_despite_groups) {
+        std::erase_if(out.configured, [&](const auto& slice) {
+            return std::ranges::any_of(subscribed.defaults, [&](const auto& other) {
+                return std::ranges::any_of(groups_of(subscribed, other), [&](const auto& group) {
+                    return !in_group(subscribed, slice, group);
+                });
+            });
+        });
     }
     return out;
 }
@@ -188,10 +235,11 @@ tl::expected<SubscribedNssai, std::string> SliceSubscriptions::get(const std::st
         .defaults = nssai_from_json(nssai.value("defaultSingleNssais", nlohmann::json::array())),
         .others = nssai_from_json(nssai.value("singleNssais", nlohmann::json::array())),
         .needs_authentication = {}};
+    out.all_despite_groups = nssai.value("suppressNssrgInd", false);
     // AdditionalSnssaiData by S-NSSAI, "sst" or "sst-sd" (TS 29.571 table 5.4.4.2).
     for (const auto& [key, data] :
          nssai.value("additionalSnssaiData", nlohmann::json::object()).items()) {
-        if (!data.is_object() || !data.value("requiredAuthnAuthz", false)) {
+        if (!data.is_object()) {
             continue;
         }
         for (const auto* part : {&out.defaults, &out.others}) {
@@ -204,7 +252,14 @@ tl::expected<SubscribedNssai, std::string> SliceSubscriptions::get(const std::st
                 if (std::ranges::equal(name, key, [](unsigned char a, unsigned char b) {
                         return std::tolower(a) == std::tolower(b);
                     })) {
-                    add(out.needs_authentication, slice, kMaxConfiguredNssai);
+                    if (data.value("requiredAuthnAuthz", false)) {
+                        add(out.needs_authentication, slice, kMaxConfiguredNssai);
+                    }
+                    if (const auto groups =
+                            data.value("subscribedNsSrgList", std::vector<std::string>{});
+                        !groups.empty()) {
+                        out.groups.emplace_back(slice, groups);
+                    }
                 }
             }
         }

@@ -10,6 +10,12 @@
   "smf_base_url": "https://smf:7779",
   "smf_selection": "configured",
   "nssf_base_url": "https://nssf:7801",
+  "amf_name": "5gc-r19-amf",
+  "nssf_slices": {
+    "report_availability": true,
+    "refresh_seconds": 60,
+    "ask_at_registration": true
+  },
   "udm_base_url": "https://udm:7780",
   "slice_admission": "subscription",
   "default_dnn": "internet",
@@ -134,6 +140,12 @@
     ]
   },
   "oauth2_required": true,
+  "management": {
+    "function_dn": "SubNetwork=core,ManagedElement=1,AmfFunction=1",
+    "manager_certificate_names": [
+      "nssms"
+    ]
+  },
   "redis_user": "amf",
   "redis_password_file": "/build/certs/amf/valkey.password"
 }

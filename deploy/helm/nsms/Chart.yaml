@@ -1,0 +1,9 @@
+apiVersion: v2
+name: nsms
+description: >
+  nsms, the management of the network slices -- TS 28.531 provisioning, TS 28.532
+  ProvMnS (ADR-0936). Lab-grade Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml
+  (ADR-0513). The managed objects are in Valkey, which the chart does not provision.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

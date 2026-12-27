@@ -121,6 +121,19 @@ The user approved every row below ("approve all", 2026-11-07). They are binding 
 | B9 | `resourceSpecification.id` = the className (e.g. `AmfFunction`); `version` = the NRM YAML version | Gives TMF664 a 3GPP-defined, fixed specification set |
 | B10 | `resourceVersion` not mapped (`swVersion` is on `ManagedElement`) | No `ManagedFunction` attribute carries it |
 
+## Network slices (ADR-0936)
+
+Added 2026-12-27 with the code, on the user's instruction to close every gap of the outside review; the user has not looked at the single rows yet.
+They apply the approved rows A2, A7 and B7 to a slice.
+
+| Row | TMF640 `Service` | 3GPP target | Basis |
+|---|---|---|---|
+| C1 | `serviceSpecification.id` = the setting `network_slices.service_specification_id` | A `NetworkSliceController` with the Service's `id` (`TS28541_SliceNrm.yaml`) at the slice manager | One order, one controller |
+| C2 | `serviceCharacteristic` | `inputServiceProfile`: `name` = attribute of `ServiceProfile`, `value` = the 3GPP JSON unchanged; `plmnInfoList` is required, `serviceProfileId` is refused | Rows A2 and B7 |
+| C3 | `state` `active` / `inactive` | `administrativeState` `UNLOCKED` / `LOCKED` | Row B4 |
+| C4 | `state` `feasibilityChecked`; `designed`; `reserved`, `terminated` | `FeasibilityCheckAndReservationJob`; nothing; refused (400) | The slice manager reserves nothing |
+| C5 | `supportingResource` (`id`, `href`, `name`) | DN and address of the `NetworkSlice` | TMF640: only an RFS is associated with resources |
+
 ## Implementation status
 
 - 2026-11-08, ADR-0569: TMF640 `POST /service`, `GET /service`, `GET /service/{id}` in

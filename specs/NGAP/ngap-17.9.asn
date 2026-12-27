@@ -2880,7 +2880,7 @@ RANConfigurationUpdateFailureIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 AMFConfigurationUpdate ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {AMFConfigurationUpdateIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per AMFConfigurationUpdateIEs below, ADR-0031/ADR-0935
 	...
 }
 
@@ -2903,7 +2903,7 @@ AMFConfigurationUpdateIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 AMFConfigurationUpdateAcknowledge ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {AMFConfigurationUpdateAcknowledgeIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per AMFConfigurationUpdateAcknowledgeIEs below, ADR-0031/ADR-0935
 	...
 }
 
@@ -2921,7 +2921,7 @@ AMFConfigurationUpdateAcknowledgeIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 AMFConfigurationUpdateFailure ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {AMFConfigurationUpdateFailureIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per AMFConfigurationUpdateFailureIEs below, ADR-0031/ADR-0935
 	...
 }
 

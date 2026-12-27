@@ -392,7 +392,7 @@
    "protocol": "Namf_Communication",
    "spec": "TS 29.518",
    "state": "built",
-   "note": "a phone that comes from another AMF is taken over with its registration and its PDU sessions",
+   "note": "a phone that comes from another AMF is taken over with its registration and its PDU sessions; a phone that needs a slice of another AMF is handed to it during its registration (ADR-0933)",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
@@ -402,11 +402,16 @@
     {
      "in": "nfs/amf/src/ue_context_transfer.cpp",
      "pattern": "/namf-comm/v1/ue-contexts"
+    },
+    {
+     "in": "nfs/amf/src/main.cpp",
+     "pattern": "/namf-callback/v1/n1-message-notify"
     }
    ],
    "settings": {
     "amf": [
      "context_transfer",
+     "nssf_slices",
      "amf_region_id",
      "amf_set_id",
      "amf_pointer",
@@ -638,10 +643,10 @@
   {
    "id": "N22",
    "between": "AMF ↔ NSSF",
-   "protocol": "Nnssf_NSSelection",
+   "protocol": "Nnssf_NSSelection, Nnssf_NSSAIAvailability",
    "spec": "TS 29.531",
    "state": "built",
-   "note": "the AMF asks for the NRF of a session's slice when smf_selection is nrf; not yet at registration",
+   "note": "the AMF reports its slices per tracking area (ADR-0932) and asks for the NRF of a session's slice when smf_selection is nrf; at a registration it asks for the AMF set of a slice it does not serve (ADR-0931, ADR-0933)",
    "evidence": [
     {
      "in": "nfs/nssf/src",
@@ -650,12 +655,21 @@
     {
      "in": "nfs/amf/src",
      "pattern": "/nnssf-nsselection/v2"
+    },
+    {
+     "in": "nfs/nssf/src",
+     "pattern": "taiRangeList"
+    },
+    {
+     "in": "nfs/amf/src",
+     "pattern": "/nnssf-nssaiavailability/v1"
     }
    ],
    "settings": {
     "amf": [
      "nssf_base_url",
-     "smf_selection"
+     "smf_selection",
+     "nssf_slices"
     ],
     "nssf": [
      "network_slices"

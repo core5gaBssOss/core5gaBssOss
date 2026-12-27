@@ -42,6 +42,9 @@ struct ServedQuery {
     nlohmann::json tai;     // `tai`, or null
     std::string dnn;        // `dnn`, or empty
     nlohmann::json guami;   // `guami`, for an AMF (ADR-0903), or null
+    // ADR-0933: `amf-region-id` and `amf-set-id`, for an AMF, or empty.
+    std::string amf_region_id;
+    std::string amf_set_id;
 };
 
 // The profile with its sNssais reduced to those asked for, or nullopt when it does not serve what

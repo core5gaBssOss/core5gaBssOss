@@ -1,6 +1,6 @@
 ## ADR-0795: Network slice management (TS 28.531, TS 28.541, TS 28.532) as its own pipeline track
 
-**Date:** 2026-12-13. **Status:** in progress -- scope recorded and README/status placeholders landed; no code yet. Each implementation PR moves this on.
+**Date:** 2026-12-13. **Status:** built for the 5G core and the customer's order (ADR-0935, ADR-0936, 2026-12-27); radio and transport open. Until then: in progress, scope recorded.
 
 **Context.** The maintainer asked (2026-12-13) where network slice management (the NSMF/NSSMF
 functions) is tracked. It was only inside ADR-0547 (OAM TS 28.xxx and media TS 26.xxx), scheduled
@@ -53,3 +53,5 @@ cover the 5GC subnet; that limit will be stated in step 1. The stage-2 specs are
 - *Call the new components NSMF/NSSMF in code.* Rejected: the R19 text names service producers;
   NSSMF appears only as an example. The common names stay in the README for readability.
 - *Hand-writing DTOs or paths ahead of the YAML.* Rejected: CLAUDE.md source-of-truth rule.
+
+**Update 2026-12-27.** Steps 1, 3 and 4 are built for the slice subnets of the 5G core (ADR-0935): `nfs/nssms`. Step 2 is built too, with the customer's order as a TMF640 service (ADR-0936): `nfs/nsms`. Open: the radio and the transport network.

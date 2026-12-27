@@ -3,6 +3,8 @@
 
 Changed against the published settings: 128-NEA2 in the place of NEA0, as ours. With `https` the programs talk
 over TLS and OAuth2 is off, because v4.3.0 cannot have both (docs/BENCHMARK_METHOD.md).
+The CHF does not send its CDR files to the console by FTP (`cgf`): with that on it stops answering when sessions
+start at once (free5GC issue 591). Charging itself stays on.
 """
 import glob
 import re
@@ -16,6 +18,8 @@ for name in glob.glob(lab + "/config/*cfg.yaml"):
     text = open(name).read()
     if "amfcfg" in name:
         text = text.replace("- NEA0\n      # - NEA2", "- NEA2")
+    if "chfcfg" in name:
+        text = text.replace("  cgf:\n    enable: true", "  cgf:\n    enable: false")
     if mode == "https" and not any(other in name for other in ("upfcfg", "gnbcfg", "n3", "tng")):
         head, sep, tail = text.partition("\n  metrics:")
         if "webui" in name:

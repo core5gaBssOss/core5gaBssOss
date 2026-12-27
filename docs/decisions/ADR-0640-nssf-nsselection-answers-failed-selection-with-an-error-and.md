@@ -1,6 +1,6 @@
 ## ADR-0640: NSSF NSSelection answers failed selection with an error and consults the NSSAI availability store
 
-**Date:** 2026-11-27. **Status:** Proposed.
+**Date:** 2026-11-27. **Status:** Accepted; its gaps (target AMF, TAI ranges) are closed by ADR-0931.
 
 **Context.** An external reviewer with NSSF/NRF slicing experience read
 `nfs/nssf/src/main.cpp` on main and reported two gaps in Nnssf_NSSelection (ADR-0183). Both were

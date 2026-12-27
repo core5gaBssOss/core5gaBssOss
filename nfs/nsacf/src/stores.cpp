@@ -39,6 +39,11 @@ void SliceAdmissionStore::set_maximum(Kind kind, const std::string& slice, std::
     slices_[slice].of(kind).maximum = maximum;
 }
 
+void SliceAdmissionStore::remove(const std::string& slice) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    slices_.erase(slice);
+}
+
 std::optional<std::pair<std::int64_t, std::int64_t>>
 SliceAdmissionStore::quotas(const std::string& slice) {
     std::lock_guard<std::mutex> lock(mutex_);

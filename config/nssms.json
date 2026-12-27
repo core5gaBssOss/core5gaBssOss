@@ -1,0 +1,26 @@
+{
+  "port": 7847,
+  "sbi_bind_address": "0.0.0.0",
+  "metrics_bind_address": "0.0.0.0:9557",
+  "self_base_url": "https://127.0.0.1:7847",
+  "redis_url": "tcp://127.0.0.1:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 2,
+  "state_name": "nssms",
+  "base_dn": "SubNetwork=core",
+  "plmn_id": { "mcc": "999", "mnc": "70" },
+  "manager_certificate_names": ["nsms"],
+  "managed_functions": [
+    { "dn": "SubNetwork=core,ManagedElement=1,NssfFunction=1", "mns_root": "https://127.0.0.1:7801" },
+    { "dn": "SubNetwork=core,ManagedElement=1,NsacfFunction=1", "mns_root": "https://127.0.0.1:7797" },
+    { "dn": "SubNetwork=core,ManagedElement=1,AmfFunction=1", "mns_root": "https://127.0.0.1:7778" }
+  ],
+  "capabilities": {
+    "dl_latency_ms": 20,
+    "ul_latency_ms": 20,
+    "max_ues": 100000,
+    "max_pdu_sessions": 200000
+  },
+  "reapply_seconds": 30,
+  "max_reservation_seconds": 86400
+}

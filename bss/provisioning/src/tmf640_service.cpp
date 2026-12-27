@@ -268,6 +268,21 @@ ServiceStore::create(const ValidatedService& v,
     return service;
 }
 
+void ServiceStore::insert(const json& service) {
+    const auto id = service.at("id").get<std::string>();
+    auto lease = pool_->acquire();
+    pqxx::work txn(lease.conn());
+    txn.exec("INSERT INTO orchestration.tmf640_service "
+             "(id, ue_id, state, service_specification_id, body) "
+             "VALUES ($1, $2, $3, $4, $5::jsonb)",
+             pqxx::params{id,
+                          "service:" + id, // ue_id is unique and never null
+                          service.at("state").get<std::string>(),
+                          service.at("serviceSpecification").at("id").get<std::string>(),
+                          service.dump()});
+    txn.commit();
+}
+
 tl::expected<json, ServiceError> ServiceStore::patch(
     const std::string& id,
     const std::function<tl::expected<json, ServiceError>(const json&)>& transition) {

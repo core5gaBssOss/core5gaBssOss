@@ -10,7 +10,8 @@ image=${BENCH_IMAGE:-5gc-idle-phone-test:26.04}
 [ "$system" = ours ] && n=ours5bench || n=f5bench
 trap '"$here/$system-down.sh"' EXIT
 HOLD=1 "$here/run.sh" "$system" "$2" "$3" "$phones" "$out"
-grep -q '"valid": true' "$out/figures.json" || { echo "FAIL: the phones are not all connected"; exit 1; }
+[ "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["session"]["done"])' "$out/figures.json")" = "$phones" ] ||
+    { echo "FAIL: the phones are not all connected"; exit 1; }
 
 docker run -d --init --name "$n-dn" --network "$n" --cap-add NET_ADMIN "$image" sleep infinity >/dev/null
 ip_of() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$n-$1"; }
@@ -32,7 +33,7 @@ flow() { # name, iperf3 arguments
     local name=$1; shift
     cpu > "$out/$name.cpu"
     for i in "${!addresses[@]}"; do
-        docker exec "$n-ran" iperf3 -c "$dn" -B "${addresses[$i]}" -p $((5201 + i)) -t "$each" -J "$@" > "$out/$name-$i.json" 2> "$out/$name-$i.err" &
+        timeout $((each + 15)) docker exec "$n-ran" timeout $((each + 10)) iperf3 --connect-timeout 5000 -c "$dn" -B "${addresses[$i]}" -p $((5201 + i)) -t "$each" -J "$@" > "$out/$name-$i.json" 2> "$out/$name-$i.err" &
     done
     wait
     cpu >> "$out/$name.cpu"

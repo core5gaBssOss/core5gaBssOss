@@ -93,6 +93,36 @@
       "x-env-override": "AMF_NSSF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "amf_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 150,
+      "title": "AMF name, different for each AMF: base stations tell their AMFs apart by it (N2)",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "nssf_slices": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "report_availability": {
+          "type": "boolean",
+          "title": "Tell the NSSF which slices are served in which tracking area"
+        },
+        "refresh_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 86400,
+          "title": "How often an unchanged report is sent again, in seconds"
+        },
+        "ask_at_registration": {
+          "type": "boolean",
+          "title": "Hand a phone that needs a slice of another AMF to that AMF, and take such phones (N22, N14)"
+        }
+      },
+      "title": "Slices and the NSSF (N22)",
+      "x-parsed-by": "nfs/amf/src/slice_availability.cpp"
+    },
     "udm_base_url": {
       "type": "string",
       "x-env-override": "AMF_UDM_BASE_URL",
@@ -684,6 +714,27 @@
       "type": "boolean",
       "x-env-override": "AMF_OAUTH2_REQUIRED",
       "x-cpp-type": "bool"
+    },
+    "management": {
+      "type": "object",
+      "title": "Who may change the slices while this function runs (TS 28.541)",
+      "additionalProperties": false,
+      "properties": {
+        "function_dn": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9_]+=[A-Za-z0-9_.-]+,)*AmfFunction=[A-Za-z0-9_.-]+$",
+          "title": "Name of this function as a managed object (DN of a AmfFunction)"
+        },
+        "manager_certificate_names": {
+          "type": "array",
+          "title": "Managers, by the names in their certificates (none: nobody manages it)",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "x-parsed-by": "libs/mns-core/src/managed_function.cpp"
     }
   },
   "required": [
@@ -699,6 +750,7 @@
     "nrf_base_url",
     "nsacf_base_url",
     "nssaaf_base_url",
+    "nssf_base_url",
     "pcf_base_url",
     "port",
     "redis_url",

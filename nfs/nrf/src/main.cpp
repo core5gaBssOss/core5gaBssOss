@@ -971,6 +971,12 @@ int main() {
                 if (const auto it = qs.find("target-nf-instance-id"); it != qs.end()) {
                     wanted_instance = it->second;
                 }
+                if (const auto it = qs.find("amf-region-id"); it != qs.end()) { // ADR-0933
+                    served.amf_region_id = it->second;
+                }
+                if (const auto it = qs.find("amf-set-id"); it != qs.end()) {
+                    served.amf_set_id = it->second;
+                }
                 for (const auto& [name, dst, array] :
                      {std::tuple<const char*, json*, bool>{"snssais", &served.snssais, true},
                       std::tuple<const char*, json*, bool>{"tai", &served.tai, false},

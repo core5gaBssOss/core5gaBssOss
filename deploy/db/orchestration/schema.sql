@@ -105,7 +105,8 @@ CREATE INDEX IF NOT EXISTS idx_state_hist_order ON order_state_history (product_
 -- TMF640 Service (ADR-0558 increment 1, ADR-0569): the services bss/provisioning's TMF640 API
 -- activated. The whole Service, as the generated tmf_gen::Service serialises it, is the jsonb
 -- body; ue_id is unique, so one SUPI has at most one Service. SIM keys never appear here
--- (ADR-0558 A3).
+-- (ADR-0558 A3). A network slice has no subscriber: its ue_id is 'service:' and its own id
+-- (ADR-0936).
 CREATE TABLE IF NOT EXISTS tmf640_service (
     id                        TEXT PRIMARY KEY,
     ue_id                     TEXT NOT NULL UNIQUE,

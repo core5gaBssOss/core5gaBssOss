@@ -11,6 +11,8 @@
   "smf_base_url": "https://127.0.0.1:7779",
   "smf_selection": "configured",
   "nssf_base_url": "https://127.0.0.1:7801",
+  "amf_name": "5gc-r19-amf",
+  "nssf_slices": { "report_availability": true, "refresh_seconds": 60, "ask_at_registration": true },
   "udm_base_url": "https://127.0.0.1:7780",
   "slice_admission": "subscription",
   "default_dnn": "internet",
@@ -103,5 +105,9 @@
     "ciphering_priority": ["128-EEA2", "128-EEA1"],
     "integrity_priority": ["128-EIA2", "128-EIA1"]
   },
-  "oauth2_required": true
+  "oauth2_required": true,
+  "management": {
+    "function_dn": "SubNetwork=core,ManagedElement=1,AmfFunction=1",
+    "manager_certificate_names": ["nssms"]
+  }
 }

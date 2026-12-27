@@ -359,7 +359,20 @@ TEST_F(NrfOtherNetworks, TheVisitedNssfGetsTheSliceOfAHomeRoutedSessionFromTheHo
     auto home = config("02", "01", 7901, kNrf02, 7822, "sepp-b");
     home["network_slices"] = json::array({{{"sNssai", {{"sst", 7}}}, {"nsi_id", "home-7"}}});
     auto visited = config("01", "02", 7801, kNrf01, 7820, "sepp");
-    visited["network_slices"] = json::array({{{"sNssai", {{"sst", 1}}}, {"nsi_id", "visited-1"}}});
+    visited["network_slices"] =
+        json::array({{{"sNssai", {{"sst", 1}}},
+                      {"nsi_id", "visited-1"},
+                      {"amf_sets", json::array({"001-01-01-001"})}},
+                     {{"sNssai", {{"sst", 2}}}, {"amf_sets", json::array({"001-01-01-001"})}}});
+    // ADR-0934
+    visited["slice_mappings"] = json::array(
+        {{{"homePlmnId", plmn("02")},
+          {"mappingOfNssai",
+           json::array({{{"servingSnssai", {{"sst", 1}}}, {"homeSnssai", {{"sst", 7}}}}})}}});
+    visited["slice_restrictions"] =
+        json::array({{{"homePlmnId", plmn("02")},
+                      {"sNssaiList", json::array({{{"sst", 1}}})},
+                      {"taiList", json::array({{{"plmnId", plmn("01")}, {"tac", "000009"}}})}}});
     const auto home_nssf = start(NSSF_PATH, "NSSF_CONFIG_FILE", "nssf02", home);
     const auto visited_nssf = start(NSSF_PATH, "NSSF_CONFIG_FILE", "nssf01", visited);
     ASSERT_TRUE(nf_test::wait_tcp_listening(7901));
@@ -417,6 +430,37 @@ TEST_F(NrfOtherNetworks, TheVisitedNssfGetsTheSliceOfAHomeRoutedSessionFromTheHo
     auto unmapped = roaming;
     unmapped.erase("homeSnssai");
     EXPECT_EQ(ask(unmapped, of("02")).status, 400);
+
+    // ADR-0934: the registration of a visitor, in its home network's slice 7.
+    const auto registration = [&](const json& info, const char* tac) {
+        return send(
+            "GET",
+            std::string("https://127.0.0.1:7801/nnssf-nsselection/v2/network-slice-information") +
+                "?nf-type=AMF&nf-id=" + kAmf + of("02") + "&slice-info-request-for-registration=" +
+                sbi_core::uri::encode_query_value(info.dump()) + "&tai=" +
+                sbi_core::uri::encode_query_value(
+                    json{{"plmnId", plmn("01")}, {"tac", tac}}.dump()),
+            {},
+            {},
+            {{"authorization", bearer}});
+    };
+    const json visitor{
+        {"subscribedNssai",
+         json::array({{{"subscribedSnssai", {{"sst", 7}}}, {"defaultIndication", true}},
+                      {{"subscribedSnssai", {{"sst", 2}}}}})}};
+    const auto welcome = registration(visitor, "000001");
+    ASSERT_EQ(welcome.status, 200) << welcome.body;
+    const auto told = json::parse(welcome.body);
+    EXPECT_EQ(told.at("allowedNssaiList").at(0).at("allowedSnssaiList"),
+              json::array({{{"allowedSnssai", {{"sst", 1}}}, {"mappedHomeSnssai", {{"sst", 7}}}}}));
+    EXPECT_EQ(told.at("configuredNssai").size(), 2U) << "slice 2 has a standard value";
+    EXPECT_EQ(told.value("targetAmfSet", ""), "001-01-01-001");
+    EXPECT_EQ(registration(visitor, "000009").status, 403) << "restricted there";
+    const json map{{"requestMapping", true},
+                   {"sNssaiForMapping", json::array({{{"sst", 7}}, {{"sst", 8}}})}};
+    const auto mapped = registration(map, "000001");
+    ASSERT_EQ(mapped.status, 200) << mapped.body;
+    EXPECT_EQ(json::parse(mapped.body).at("rejectedNssaiInPlmn"), json::array({{{"sst", 8}}}));
 
     // Another network asks only for home routed sessions.
     EXPECT_EQ(

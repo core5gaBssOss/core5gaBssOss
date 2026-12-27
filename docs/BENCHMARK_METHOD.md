@@ -85,7 +85,7 @@ Three runs of each case, each from a fresh start and with empty stores. Median a
 - SBI security: ours always has TLS with client certificates and OAuth2. free5GC v4.3.0 cannot have both: with `https` and
   `oauth: true` its NRF asks for client certificates, which its other programs do not send (found when setting it up, before
   any measurement). So it is measured twice, as it comes (`http`, OAuth2) and with `https` without OAuth2.
-- Charging on in both: usage reports at the same volume.
+- Charging on in both: usage reports at the same volume. (Changed on 2026-12-27, see below: free5GC without quota.)
 - Ours is a Release build; free5GC runs from its published images, tag v4.3.0, with their digests recorded.
 
 - The core's programs find each other over the Docker network, not over a loopback interface, at both.
@@ -115,6 +115,21 @@ The first rounds are published too (`first-look`). They showed two things, and a
 - **The simulator's gNB crashed in about one of three runs**, and sometimes lost a phone's first message: two threads used one
   table without a lock. It is fixed in our fork, for both systems.
 
+## Changed on 2026-12-27, before any valid figure of free5GC's sessions or data
+
+With the settings that free5GC v4.3.0 comes with, neither could be measured. Both changes are in its favour, and ours keeps its full
+online charging:
+
+- **Its CHF without the transfer of CDR files** (`cgf`). With it 2 of 5 sessions were set up when they started together: the CHF hangs
+  (free5GC issue 591, open). Without it 5 of 5.
+- **Its subscribers without a charging rule.** With the rule that its own web console suggests, a phone got no measurable TCP data: each
+  grant is 1000 bytes. With grants of 10 MB, 10.8 MB went through; the CHF granted anew and the SMF told the UPF, and nothing more passed. The
+  cause was not looked for. The kernel module also has open memory faults in the handling of used-up quota (`gtp5g` issue 188 and pull
+  requests 186 and 189), so this is not run on the measuring machine again. Without a rule free5GC still opens a charging session at its
+  CHF for each PDU session, but counts no quota.
+
+One phone's log was also not read, as it has no phone number in its lines (`figures.py`); a flow now ends after its time plus 10 s.
+
 ## How cases 3 and 4 are run
 
 - UDP is offered at 300 Mbit/s for all phones together, in packets of 1300 bytes. TCP takes what it gets.
@@ -123,7 +138,8 @@ The first rounds are published too (`first-look`). They showed two things, and a
 
 ## Known asymmetries
 
-- free5GC's user plane is a kernel module (`gtp5g` 0.10.3), ours is a program that uses the kernel's sockets and TUN. This is a
+- free5GC's user plane is a kernel module (`gtp5g`, source of 0.10.3 plus the fix for this kernel; the version it reports is changed to
+  0.10.2, because free5GC v4.3.0 refuses 0.10.3), ours is a program that uses the kernel's sockets and TUN. This is a
   design difference and is what case 3 shows.
 - free5GC's programs do not check the server's certificate; ours do.
 - free5GC keeps its state in MongoDB, ours in PostgreSQL and Valkey.
