@@ -1265,9 +1265,24 @@
    "between": "5G DDNMF ↔ CHF",
    "protocol": "Nchf · ProSe charging",
    "spec": "TS 32.291 / 32.277",
-   "state": "not built",
-   "note": "the CHF accepts ProSe charging; there is no 5G DDNMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the 5G DDNMF charges announcing, listening and matches of open ProSe discovery (model A, own network)",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "proSeChargingInformation"
+    },
+    {
+     "in": "nfs/ddnmf/src",
+     "pattern": "proSeChargingInformation"
+    }
+   ],
+   "settings": {
+    "ddnmf": [
+     "prose_charging",
+     "applications"
+    ]
+   }
   },
   {
    "id": "N49",
@@ -1578,7 +1593,7 @@
      "pattern": "/naanf-akma/v1"
     },
     {
-     "in": "nfs/akma-af/src/key_source.cpp",
+     "in": "libs/app-keys/src/key_source.cpp",
      "pattern": "/naanf-akma/v1/retrieve-applicationkey"
     }
    ],
@@ -1660,7 +1675,7 @@
      "pattern": "bootstrapping-info-retrieval"
     },
     {
-     "in": "nfs/akma-af/src/key_source.cpp",
+     "in": "libs/app-keys/src/key_source.cpp",
      "pattern": "bootstrapping-info-retrieval"
     }
    ],
@@ -1689,7 +1704,7 @@
      "pattern": "push-info-retrieval"
     },
     {
-     "in": "nfs/akma-af/src/key_source.cpp",
+     "in": "libs/app-keys/src/key_source.cpp",
      "pattern": "push-info-retrieval"
     }
    ],

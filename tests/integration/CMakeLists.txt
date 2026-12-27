@@ -615,6 +615,23 @@ target_compile_definitions(ees_tests PRIVATE
 )
 gtest_discover_tests(ees_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0928: the 5G DDNMF, PC3a and its charging on N48, through the real nrf, udr, udm, aanf, chf
+# and ddnmf; its entries are in Valkey (DDNMF_REDIS_URL) or the last tests skip.
+add_executable(ddnmf_tests test_ddnmf.cpp)
+target_link_libraries(ddnmf_tests PRIVATE ddnmf_core GTest::gtest_main)
+add_dependencies(ddnmf_tests nrf udr udm aanf chf ddnmf)
+target_compile_definitions(ddnmf_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AANF_PATH="$<TARGET_FILE:aanf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    DDNMF_PATH="$<TARGET_FILE:ddnmf>"
+    DDNMF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/ddnmf.json"
+)
+gtest_discover_tests(ddnmf_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0897: charging of API calls on N44 through the real nrf, nef and chf, with a scripted balance.
 add_executable(nef_charging_integration_tests test_nef_charging.cpp)
 target_link_libraries(nef_charging_integration_tests PRIVATE

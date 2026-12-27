@@ -5003,5 +5003,292 @@
     }
    }
   }
+ },
+ "ddnmf": {
+  "pc3a_bind_address": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Address for phones (PC3a)"
+   }
+  },
+  "pc3a_port": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 65535,
+    "title": "Port for phones (PC3a, TLS 1.3 with a key of the SIM)"
+   }
+  },
+  "pc3a_threads": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1024,
+    "title": "Requests of phones answered at a time"
+   }
+  },
+  "pc3a_max_connections": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000000,
+    "title": "Most connections of phones"
+   }
+  },
+  "aanf_base_url": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "AAnF that has the keys of phones with AKMA"
+   }
+  },
+  "gba_bsf_base_url": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "GBA BSF that has the keys of phones with GBA"
+   }
+  },
+  "timeout_ms": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 60000,
+    "title": "Longest wait for the AAnF, the BSF, the UDM and the CHF (ms)"
+   }
+  },
+  "context_seconds": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 86400,
+    "title": "Time a key and a permission of a phone are kept (s)"
+   }
+  },
+  "fqdn": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^[A-Za-z0-9.-]+$",
+    "title": "Name that phones reach this 5G DDNMF by; the certificate and the BSF need it too"
+   }
+  },
+  "redis_url": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the discovery entries"
+   }
+  },
+  "redis_mode": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"ddnmf\""
+   }
+  },
+  "max_entries_per_ue": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 65535,
+    "title": "Most announcements and filters of one phone"
+   }
+  },
+  "applications": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Apps that may discover, and what",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "os_id",
+      "os_app_id",
+      "prose_application_ids",
+      "announce",
+      "monitor"
+     ],
+     "properties": {
+      "os_id": {
+       "type": "string",
+       "pattern": "^[0-9A-Fa-f]{32}$",
+       "title": "OS Id (32 hexadecimal digits)"
+      },
+      "os_app_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "OS App Id"
+      },
+      "prose_application_ids": {
+       "type": "array",
+       "uniqueItems": true,
+       "title": "ProSe application IDs",
+       "items": {
+        "type": "string",
+        "pattern": "^mcc[0-9]{3}\\.mnc[0-9]{3}\\.ProSeApp\\..+$"
+       }
+      },
+      "announce": {
+       "type": "boolean",
+       "title": "May announce"
+      },
+      "monitor": {
+       "type": "boolean",
+       "title": "May look for others"
+      }
+     }
+    }
+   }
+  },
+  "announce_minutes": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 525600,
+    "title": "Time a phone may announce a code (min, T5060)"
+   }
+  },
+  "monitor_minutes": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 525600,
+    "title": "Time a phone may look for a code (min, T5064)"
+   }
+  },
+  "match_minutes": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 525600,
+    "title": "Time a phone may take a match for true (min, T5072)"
+   }
+  },
+  "match_refresh_minutes": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 525600,
+    "title": "Time after which a phone reports a match again (min, T5074)"
+   }
+  },
+  "max_offset_seconds": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 32,
+    "title": "Largest difference of a phone's clock (s, Max Offset)"
+   }
+  },
+  "match_report_max_age_seconds": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 86400,
+    "title": "Oldest match a phone may report (s)"
+   }
+  },
+  "prose_charging": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Charging at the CHF (N48)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Charge discovery"
+     },
+     "chf_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "CHF"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "ECUR",
+       "IEC",
+       "PEC"
+      ],
+      "title": "ECUR (reserved, charged when given), IEC (before), PEC (after)"
+     },
+     "announcing_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of announcing; 0: recorded without a price"
+     },
+     "monitoring_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of looking for others; 0: recorded without a price"
+     },
+     "match_report_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of a match; 0: recorded without a price"
+     },
+     "continue_on_chf_failure": {
+      "type": "boolean",
+      "title": "Serve phones uncharged when the CHF does not answer"
+     },
+     "spool_dir": {
+      "type": "string",
+      "title": "Directory for charges the CHF has not taken yet; empty: in memory"
+     }
+    },
+    "required": [
+     "enabled",
+     "chf_base_url",
+     "mode",
+     "announcing_rating_group",
+     "monitoring_rating_group",
+     "match_report_rating_group",
+     "continue_on_chf_failure"
+    ],
+    "additionalProperties": false
+   }
+  }
  }
 }

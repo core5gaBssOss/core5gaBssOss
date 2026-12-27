@@ -1,4 +1,4 @@
-#include "key_source.hpp"
+#include "app_keys/key_source.hpp"
 
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/impi.hpp"
@@ -16,7 +16,7 @@
 #include "aka_crypto/eap_aka_prime.hpp"
 #include "aka_crypto/hex.hpp"
 
-namespace akma_af {
+namespace app_keys {
 namespace {
 
 using nlohmann::json;
@@ -35,30 +35,31 @@ tl::unexpected<KeySource::NoKey> no_key(bool refused, std::string why) {
         KeySource::NoKey{.refused = refused, .renew = false, .why = std::move(why)});
 }
 
-// TS 33.220 H.3 for HTTP Digest in TLS, in hexadecimal.
-std::string protocol_id(std::uint16_t cipher_suite) {
-    std::array<char, 16> text{};
-    std::snprintf(text.data(), text.size(), "010001%04x", cipher_suite);
-    return text.data();
-}
-
 // Without its expiry. Only customers whose IMPI has the IMSI are known to the BSS here.
-std::optional<AkmaContext> context_of(const std::string& key_hex,
-                                      const std::optional<std::string>& impi) {
+std::optional<PhoneContext> context_of(const std::string& key_hex,
+                                       const std::optional<std::string>& impi) {
     const auto key = aka_crypto::from_hex<32>(key_hex);
     const auto imsi = impi ? sbi_core::impi::imsi_of(*impi) : std::nullopt;
     if (!key.has_value() || !imsi.has_value()) {
         return std::nullopt;
     }
-    return AkmaContext{.password = aka_crypto::eap::base64_encode({key->begin(), key->end()}),
-                       .supi = "imsi-" + *imsi,
-                       .until = {}};
+    return PhoneContext{.key = *key, .supi = "imsi-" + *imsi, .until = {}};
 }
 
 } // namespace
 
-std::string af_id(const std::string& fqdn, std::uint16_t cipher_suite) {
-    return fqdn + "." + protocol_id(cipher_suite);
+std::string password_of(const PhoneContext& context) {
+    return aka_crypto::eap::base64_encode({context.key.begin(), context.key.end()});
+}
+
+std::string digest_protocol(std::uint16_t cipher_suite) {
+    std::array<char, 16> text{};
+    std::snprintf(text.data(), text.size(), "010001%04x", cipher_suite);
+    return text.data();
+}
+
+std::string af_id(const std::string& fqdn, const std::string& protocol) {
+    return fqdn + "." + protocol;
 }
 
 KeySource::KeySource(std::string aanf_base,
@@ -75,9 +76,9 @@ KeySource::KeySource(std::string aanf_base,
     token_client_.set_timeouts(timeout, timeout);
 }
 
-tl::expected<AkmaContext, KeySource::NoKey> KeySource::get(const std::string& a_kid,
-                                                           std::uint16_t cipher_suite) {
-    const auto id = af_id(fqdn_, cipher_suite);
+tl::expected<PhoneContext, KeySource::NoKey> KeySource::get(const std::string& a_kid,
+                                                            const std::string& protocol) {
+    const auto id = af_id(fqdn_, protocol);
     const auto name = a_kid + "\n" + id;
     const auto now = std::chrono::system_clock::now();
     {
@@ -108,7 +109,7 @@ tl::expected<AkmaContext, KeySource::NoKey> KeySource::get(const std::string& a_
         // 403: no KAKMA for this A-KID, a roaming UE, or an AF that may not ask.
         return no_key(resp->status == 403, "the AAnF answered " + std::to_string(resp->status));
     }
-    AkmaContext out;
+    PhoneContext out;
     try {
         const auto data = json::parse(resp->body).get<sbi_gen::AkmaAfKeyData>();
         const auto kaf = aka_crypto::from_hex<32>(data.kaf);
@@ -116,7 +117,7 @@ tl::expected<AkmaContext, KeySource::NoKey> KeySource::get(const std::string& a_
         if (!kaf.has_value() || !expiry.has_value() || !data.supi.has_value()) {
             return no_key(false, "the AAnF's answer has no usable key, expiry or SUPI");
         }
-        out.password = aka_crypto::eap::base64_encode({kaf->begin(), kaf->end()});
+        out.key = *kaf;
         out.supi = *data.supi;
         out.until = std::min(*expiry, now + keep_);
     } catch (const std::exception& e) {
@@ -169,7 +170,7 @@ tl::expected<std::string, KeySource::NoKey> GbaKeySource::ask(const std::string&
     return std::move(resp->body);
 }
 
-void GbaKeySource::keep(const std::string& name, const AkmaContext& context) {
+void GbaKeySource::keep(const std::string& name, const PhoneContext& context) {
     const auto now = std::chrono::system_clock::now();
     const std::lock_guard lock(mutex_);
     if (contexts_.size() >= kMostContexts) {
@@ -180,9 +181,9 @@ void GbaKeySource::keep(const std::string& name, const AkmaContext& context) {
     }
 }
 
-tl::expected<AkmaContext, KeySource::NoKey> GbaKeySource::get(const std::string& id,
-                                                              std::uint16_t cipher_suite) {
-    const auto name = id + "\n" + protocol_id(cipher_suite);
+tl::expected<PhoneContext, KeySource::NoKey> GbaKeySource::get(const std::string& id,
+                                                               const std::string& protocol) {
+    const auto name = id + "\n" + protocol;
     const auto now = std::chrono::system_clock::now();
     {
         const std::lock_guard lock(mutex_);
@@ -200,7 +201,7 @@ tl::expected<AkmaContext, KeySource::NoKey> GbaKeySource::get(const std::string&
     sbi_gen::BootstrappingInfoRequest request{};
     request.btId = id;
     request.nafId.nafFqdn = fqdn_;
-    request.nafId.uaSecProtId = protocol_id(cipher_suite);
+    request.nafId.uaSecProtId = protocol;
     const auto answer = ask("bootstrapping-info-retrieval", json(request).dump());
     if (!answer.has_value()) {
         return tl::make_unexpected(answer.error());
@@ -231,7 +232,7 @@ GbaKeySource::push(const std::string& msisdn, std::chrono::seconds lifetime) {
     request.ueId = msisdn;
     request.ueIdType.value = sbi_gen::UeIdType::PUBLIC;
     request.nafId.nafFqdn = fqdn_;
-    request.nafId.uaSecProtId = protocol_id(kPushCipherSuite);
+    request.nafId.uaSecProtId = digest_protocol(kPushCipherSuite);
     request.ptId = kPushed + aka_crypto::to_hex(random);
     request.uiccOrMe.value = sbi_gen::UiccOrMe::GBA_ME;
     request.requestedLifeTime =
@@ -250,11 +251,11 @@ GbaKeySource::push(const std::string& msisdn, std::chrono::seconds lifetime) {
             return no_key(false, "the GBA BSF's answer has no usable key, expiry or IMPI");
         }
         out->until = *expiry;
-        keep(request.ptId + "\n" + protocol_id(kPushCipherSuite), *out);
+        keep(request.ptId + "\n" + digest_protocol(kPushCipherSuite), *out);
         return Pushed{.push_info = data.gbaPushInfo, .until = *expiry};
     } catch (const std::exception& e) {
         return no_key(false, std::string("the GBA BSF's answer: ") + e.what());
     }
 }
 
-} // namespace akma_af
+} // namespace app_keys

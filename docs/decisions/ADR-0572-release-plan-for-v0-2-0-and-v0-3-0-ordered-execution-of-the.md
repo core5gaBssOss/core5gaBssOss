@@ -575,3 +575,4 @@ Update 2026-12-27: ADR-0924 (local offloading by an I-SMF, N88a) goes into v0.4.
 Update 2026-12-27: ADR-0925 (the DCSF and the users' data channel rights at the HSS, N72) goes into v0.4.0.
 Update 2026-12-27: ADR-0926 (the MMSC and MMS charging, N100) goes into v0.4.0.
 Update 2026-12-27: ADR-0927 (the EES and its charging, N49) goes into v0.4.0.
+Update 2026-12-27: ADR-0928 (the 5G DDNMF and its charging, N48) goes into v0.4.0.

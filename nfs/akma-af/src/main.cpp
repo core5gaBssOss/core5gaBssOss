@@ -33,8 +33,8 @@
 #include <string>
 #include <thread>
 
+#include "app_keys/key_source.hpp"
 #include "digest_auth.hpp"
-#include "key_source.hpp"
 #include "nf_config/nf_config.hpp"
 
 namespace {
@@ -219,20 +219,20 @@ int main() {
     const auto gba_bsf_base =
         nf_config::require<std::string>(config, "gba_bsf_base_url", "AKMA_AF_GBA_BSF_BASE_URL");
     akma_af::DigestAuth gba_auth("3GPP-bootstrapping@" + fqdn, std::chrono::seconds(nonce_seconds));
-    akma_af::GbaKeySource gba_keys(gba_bsf_base,
-                                   nrf_base,
-                                   instance_id,
-                                   fqdn,
-                                   std::chrono::seconds(keep),
-                                   std::chrono::milliseconds(timeout),
-                                   tls);
-    akma_af::KeySource keys(aanf_base,
-                            nrf_base,
-                            instance_id,
-                            fqdn,
-                            std::chrono::seconds(keep),
-                            std::chrono::milliseconds(timeout),
-                            tls);
+    app_keys::GbaKeySource gba_keys(gba_bsf_base,
+                                    nrf_base,
+                                    instance_id,
+                                    fqdn,
+                                    std::chrono::seconds(keep),
+                                    std::chrono::milliseconds(timeout),
+                                    tls);
+    app_keys::KeySource keys(aanf_base,
+                             nrf_base,
+                             instance_id,
+                             fqdn,
+                             std::chrono::seconds(keep),
+                             std::chrono::milliseconds(timeout),
+                             tls);
     sbi_core::http2::Client balances(tls);
     balances.set_timeouts(std::chrono::milliseconds(timeout), std::chrono::milliseconds(timeout));
 
@@ -283,8 +283,8 @@ int main() {
                 count("bad_request");
                 return challenge(false);
             }
-            const auto context = gba ? gba_keys.get(*a_kid, req.tls_cipher_suite)
-                                     : keys.get(*a_kid, req.tls_cipher_suite);
+            const auto protocol = app_keys::digest_protocol(req.tls_cipher_suite);
+            const auto context = gba ? gba_keys.get(*a_kid, protocol) : keys.get(*a_kid, protocol);
             if (!context.has_value()) {
                 // Step 6: an answer without the realm, so that the UE does not try again with the
                 // same key.
@@ -307,7 +307,8 @@ int main() {
                                                                "the key cannot be fetched now",
                                                                std::nullopt);
             }
-            const auto verdict = auth.verify(*digest, request, context->password, now);
+            const auto verdict =
+                auth.verify(*digest, request, app_keys::password_of(*context), now);
             if (verdict != Verdict::Ok) {
                 count(verdict == Verdict::Stale ? "stale" : "wrong");
                 return challenge(verdict == Verdict::Stale);
@@ -320,9 +321,9 @@ int main() {
             }
             auto resp = sbi_core::http2::Response::json(200, buckets->dump());
             resp.headers.emplace("cache-control", "no-store");
-            resp.headers.emplace(
-                "authentication-info",
-                akma_af::DigestAuth::authentication_info(*digest, context->password, resp.body));
+            resp.headers.emplace("authentication-info",
+                                 akma_af::DigestAuth::authentication_info(
+                                     *digest, app_keys::password_of(*context), resp.body));
             return resp;
         },
         sbi_core::http2::RouteAuth::None);

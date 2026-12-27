@@ -818,6 +818,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0925](decisions/ADR-0925-the-dcsf-decides-which-data-channels-a-call-may-have-from.md) The DCSF decides which data channels a call may have, from the user's data at the HSS, N72
 - [0926](decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md) The MMSC charges sending and fetching a multimedia message on N100
 - [0927](decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md) The EES registers edge application servers and is charged for it on N49
+- [0928](decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md) A 5G DDNMF lets phones find each other nearby and charges it on N48
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

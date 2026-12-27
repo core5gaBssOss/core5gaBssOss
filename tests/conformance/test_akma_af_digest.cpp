@@ -3,8 +3,8 @@
 #include <chrono>
 #include <string>
 
+#include "app_keys/key_source.hpp"
 #include "digest_auth.hpp"
-#include "key_source.hpp"
 
 #include <gtest/gtest.h>
 
@@ -93,5 +93,6 @@ TEST(AkmaAfDigest, OnlyTheWholeRequestAsItWasSignedIsAccepted) {
 
 // TS 33.220 H.3, NOTE 4's example.
 TEST(AkmaAfDigest, TheAfIdHasTheCipherSuite) {
-    EXPECT_EQ(akma_af::af_id("af.example.com", 0xC02B), "af.example.com.010001c02b");
+    EXPECT_EQ(app_keys::af_id("af.example.com", app_keys::digest_protocol(0xC02B)),
+              "af.example.com.010001c02b");
 }

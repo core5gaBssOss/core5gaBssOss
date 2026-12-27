@@ -84,6 +84,7 @@ add_subdirectory(libs/map-core)
 add_subdirectory(libs/tbcd-core)
 add_subdirectory(libs/sms-core) # ADR-0486
 add_subdirectory(libs/event-charging) # ADR-0926
+add_subdirectory(libs/app-keys) # ADR-0928
 add_subdirectory(libs/ims-sip) # ADR-0823: after aka-crypto, which it links
 add_subdirectory(libs/tap3-core)
 add_subdirectory(libs/event-bus)
@@ -114,6 +115,7 @@ add_subdirectory(nfs/akma-af)
 add_subdirectory(nfs/nssaaf)
 add_subdirectory(nfs/ucmf)
 add_subdirectory(nfs/ees)
+add_subdirectory(nfs/ddnmf)
 add_subdirectory(nfs/cbcf)
 add_subdirectory(nfs/gba-bsf)
 add_subdirectory(nfs/nswof)

@@ -22,7 +22,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh ees mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh ddnmf ees mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf"
 
   nrf:
     build:
@@ -790,6 +790,38 @@ services:
     ports:
       - "7845:7845"   # Eees_EASRegistration, Eees_EASDiscovery (TLS 1.3 + mTLS)
       - "9555:9555"   # Prometheus /metrics
+
+  # ADR-0928: 5G DDNMF (TS 24.554), open ProSe discovery, charged at the CHF (N48).
+  ddnmf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/ddnmf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      aanf:
+        condition: service_started
+      gba-bsf:
+        condition: service_started
+      udm:
+        condition: service_started
+      chf:
+        condition: service_started
+      valkey:
+        condition: service_started
+    environment:
+      DDNMF_REDIS_URL: tcp://valkey:6379
+      # ADR-0862: charges the CHF has not taken yet survive a restart.
+      DDNMF_CHARGING_SPOOL_DIR: /var/lib/ddnmf/charging
+    volumes:
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+      - ddnmf_charging:/var/lib/ddnmf
+    ports:
+      - "7846:7846"   # PC3a of the phones (HTTP/1.1, TLS 1.3 with a key of the SIM)
+      - "9556:9556"   # Prometheus /metrics
 
   # ADR-0911: GBA Bootstrapping Server Function (TS 33.220), N65 to N68. The phone uses 7838.
   gba-bsf:
@@ -2114,4 +2146,5 @@ volumes:
   postgres_smsc_data:
   postgres_mmsc_data:
   mmsc_charging:
+  ddnmf_charging:
   nwdaf_training_data:   # ADR-0369: the MTLF's trained models, reports and MLflow lineage

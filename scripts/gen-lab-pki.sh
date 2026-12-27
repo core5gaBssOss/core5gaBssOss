@@ -72,6 +72,12 @@ extra_sans() {
         # ADR-0926, ADR-0927: TS 29.510 has no NFType for an MMS node or an EES: NFType AF.
         printf ',DNS:af'
     fi
+    if [ "$1" = "ddnmf" ]; then
+        # ADR-0928: NFType 5G_DDNMF ("_" as "-"), and the FQDN that the phone (TS 23.003 28.3.2.11)
+        # and the AAnF know it by.
+        printf ',DNS:5g-ddnmf,DNS:%s' \
+            "${LAB_DDNMF_FQDN:-ddnmf.5gc.mnc070.mcc999.pub.3gppnetwork.org}"
+    fi
     if [ "$1" = "nwdaf" ]; then
         # ADR-0517: the MTLF runs the NWDAF binary with this identity (CERTS_DIR/nwdaf/) behind the
         # name nwdaf-mtlf, which the AnLF's mtlf_base_url names and the SBI client verifies.
@@ -198,6 +204,17 @@ if has_nf amf; then
     fi
 fi
 
+# ADR-0928: the 5G DDNMF seals its discovery entries with this key and makes the codes from it.
+if has_nf ddnmf; then
+    echo "== 5G DDNMF key =="
+    if [ ! -f "${CERTS_DIR}/ddnmf/entries.kek" ]; then
+        (umask 027 && openssl rand -hex 32 > "${CERTS_DIR}/ddnmf/entries.kek")
+        echo "  generated ${CERTS_DIR}/ddnmf/entries.kek"
+    else
+        echo "  ${CERTS_DIR}/ddnmf/entries.kek already exists, reusing"
+    fi
+fi
+
 # ADR-0794: the CAPIF core function. Its own CA (TS 33.122 6.1 steps 4-5: the CCF issues each API
 # invoker's and each API provider domain function's client certificate), kept apart from the lab
 # root so that a CCF-issued certificate is never an SBI NF certificate; the bundle its mutual-TLS
@@ -242,7 +259,7 @@ fi
 # users are confined to their own keys; every other user is kept to logical database 0 (no
 # SELECT, MOVE, COPY, SWAPDB) while the AAnF's contexts are in database 1 and the CCF's resources
 # in database 2 (ADR-0794), so no other NF can read them.
-VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees)
+VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees ddnmf)
 # users.acl is rewritten whole, so it lists every Valkey NF named in this run AND every one that
 # already has a password from an earlier run: `gen-lab-pki.sh aanf` must not drop the AMF's user.
 valkey_users=()
@@ -265,7 +282,7 @@ if [ ${#valkey_users[@]} -gt 0 ]; then
             # Confined to its own keys (the CCF's in logical database 2, ADR-0794).
             rules="resetkeys ~${nf}:* resetchannels +@all -@admin -@dangerous"
         elif [ "${nf}" = "smf" ] || [ "${nf}" = "nrf" ] || [ "${nf}" = "ucmf" ] ||
-            [ "${nf}" = "cbcf" ] || [ "${nf}" = "ees" ]; then
+            [ "${nf}" = "cbcf" ] || [ "${nf}" = "ees" ] || [ "${nf}" = "ddnmf" ]; then
             # ADR-0873: its own state, the keys "<state_name>:...".
             rules="resetkeys ~${nf}* resetchannels +@all -@admin -@dangerous -select -move -copy"
         else

@@ -1,7 +1,7 @@
 {
   "port": 7837,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.28",
+  "advertised_ipv4": "172.30.0.29",
   "metrics_bind_address": "0.0.0.0:9536",
   "nrf_base_url": "https://nrf:7777",
   "oauth2_required": true,
@@ -33,6 +33,19 @@
       "naf_group": "",
       "private_identity": true,
       "push": true
+    },
+    {
+      "certificate_name": "ddnmf",
+      "fqdns": [
+        "ddnmf.5gc.mnc070.mcc999.pub.3gppnetwork.org"
+      ],
+      "gs_ids": [
+        0
+      ],
+      "required_gs_ids": [],
+      "naf_group": "",
+      "private_identity": true,
+      "push": false
     }
   ]
 }
