@@ -438,7 +438,7 @@ sbi_core::http2::Response usage_rejection(const upf::usage_exposure::Rejection& 
 
 // ADR-0661: the session's volumes for a USER_DATA_USAGE_MEASURES report, or nullopt when the UE
 // IP names no session, there is no datapath, or the session has no URR.
-std::optional<upf::usage::Volumes>
+std::optional<upf::usage_exposure::Measured>
 usage_for(const upf::usage_exposure::Plan& plan,
           const upf::usage_exposure::SessionByUeIp& sessions_by_ue_ip,
           const upf::Datapath* datapath) {
@@ -446,7 +446,13 @@ usage_for(const upf::usage_exposure::Plan& plan,
     if (!teid.has_value() || datapath == nullptr) {
         return std::nullopt;
     }
-    return datapath->session_volumes(*teid);
+    // The flows first: what comes in between is then in the session, never in a flow alone.
+    auto flows = datapath->flow_volumes(*teid);
+    const auto session = datapath->session_volumes(*teid);
+    if (!session.has_value()) {
+        return std::nullopt;
+    }
+    return upf::usage_exposure::Measured{*session, std::move(flows)};
 }
 
 // ADR-0661: sends the USER_DATA_USAGE_MEASURES reports that fall due (TS29564 eeNotification

@@ -239,10 +239,12 @@ public:
     final_sdf_durations(std::uint32_t teid) const;
 
     meas::Snapshot measurements() const;
-    // ADR-0661: the session's URR volumes so far (Total, Uplink, Downlink in octets), the sum
-    // remove_teid would report, without removing anything. std::nullopt when the session has no
-    // URR. Thread-safe.
+    // ADR-0661: the session's volumes so far (Total, Uplink, Downlink in octets), without removing
+    // anything: all URRs together, also those of flows that have gone (ADR-0942). std::nullopt when
+    // the session has no URR. Thread-safe.
     std::optional<usage::Volumes> session_volumes(std::uint32_t teid) const;
+    // ADR-0942: per flow description of the session's SDF PDRs, in the volumes above too.
+    std::vector<std::pair<std::string, usage::Volumes>> flow_volumes(std::uint32_t teid) const;
 
 private:
     Datapath();

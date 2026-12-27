@@ -225,6 +225,21 @@ TEST_F(NwdafUeCommunicationE2e, UpfUsageReportsBecomeUeCommunicationStatistics) 
     EXPECT_EQ(on.at("disperAmount"), 5000) << on;
     EXPECT_EQ(on.at("disperClass"), "FIXED") << on;
     EXPECT_EQ(on.at("usageRank"), 1) << on;
+
+    // ADR-0942: PDU_SESSION_TRAFFIC. No flow was told, so none of it is the expected one.
+    const json expected{{"flowDescs", json::array({"permit out 17 from any 5004 to assigned"})}};
+    const auto traffic =
+        send("GET",
+             "/nnwdaf-analyticsinfo/v1/analytics?event-id=PDU_SESSION_TRAFFIC&tgt-ue=" + tgt +
+                 "&event-filter=" +
+                 url_encode(json{{"dnns", json::array({"internet"})},
+                                 {"pduSesTrafReqs", json::array({expected})}}
+                                .dump()));
+    ASSERT_TRUE(traffic.has_value());
+    ASSERT_EQ(traffic->status, 200) << traffic->body;
+    const auto told = json::parse(traffic->body).at("pduSesTrafInfos").at(0);
+    EXPECT_FALSE(told.contains("tdMatchTrafs")) << told;
+    EXPECT_EQ(told.at("tdUnmatchTrafs").at(0).at("allVol"), 5000) << told;
 }
 
 TEST_F(NwdafUeCommunicationE2e, AnalyticsWithoutOneSupiIsRejectedNamingTgtUe) {

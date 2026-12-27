@@ -830,7 +830,8 @@
   "ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md",
   "ADR-0939-the-smf-refuses-sessions-under-congestion-and-says-how-long.md",
   "ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md",
-  "ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md"
+  "ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md",
+  "ADR-0942-nwdaf-pdu-session-traffic-from-volumes-per-flow-and-calls.md"
  ],
  "split_commit": "0530e4f"
 }

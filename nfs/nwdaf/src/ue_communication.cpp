@@ -137,7 +137,16 @@ std::vector<UsageSession> usage_sessions(const std::vector<json>& items, const s
         auto& session = sessions[key];
         session.dnn = dnn;
         session.snssai = snssai;
-        session.reports.push_back({*at, *ul, *dl});
+        auto& report = session.reports.emplace_back(*at, *ul, *dl);
+        for (const auto& one : *measures) { // ADR-0942
+            const auto flow = one.value("flowInfo", json::object());
+            const auto volume = one.value("volumeMeasurement", json::object());
+            const auto up = traffic_volume_octets(volume.value("ulVolume", std::string{}));
+            const auto down = traffic_volume_octets(volume.value("dlVolume", std::string{}));
+            if (flow.contains("flowDescription") && up && down) {
+                report.flows[flow.at("flowDescription").get<std::string>()] = {*up, *down};
+            }
+        }
     }
 
     std::vector<UsageSession> out;
@@ -322,7 +331,7 @@ json smf_usage_subscription(const std::string& supi,
                      {"upfEvents",
                       json::array({json{{"type", kUserDataUsageMeasures},
                                         {"measurementTypes", json::array({"VOLUME_MEASUREMENT"})},
-                                        {"granularityOfMeasurement", "PER_SESSION"}}})}}})}};
+                                        {"granularityOfMeasurement", "PER_FLOW"}}})}}})}};
 }
 
 std::optional<UeCommunicationConfig> parse_ue_communication_config(const json& config,

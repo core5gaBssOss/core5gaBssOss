@@ -122,6 +122,9 @@ struct Rule {
     std::uint32_t precedence = 0;
     bool uplink = true; // source interface Access (else Core: downlink)
     std::vector<pfcp_core::IpFilterRule> filters;
+    std::vector<std::string> flow_descriptions; // the text of each filter
+    // ADR-0942: where the session counts each filter's traffic; the Classifier fills it.
+    std::vector<std::optional<std::uint32_t>> flows;
     std::optional<std::uint32_t> urr_id;
     std::optional<std::uint32_t> qer_id;
     std::optional<std::uint32_t> far_id;
@@ -144,6 +147,7 @@ struct Match {
     bool own_qer = false;
     std::optional<std::uint32_t> qer_id; // that QER, for within_mbr
     std::optional<std::uint32_t> far_id;
+    std::optional<std::uint32_t> flow; // ADR-0942, for count_flow
 };
 
 struct Crossing {
@@ -212,6 +216,19 @@ public:
     };
     Admission admit(std::uint32_t teid, std::uint32_t urr_id, bool uplink, std::uint64_t octets);
     void give_back(std::uint32_t teid, std::uint32_t urr_id, bool uplink, std::uint64_t octets);
+
+    // ADR-0942: what the UPF tells the NWDAF, no part of charging. The octets forwarded per flow
+    // description, uplink and downlink of the same text together, and those of the session that an
+    // SDF URR counted instead of the session's. Both only grow while the session lasts, also when
+    // a rule or its URR goes; count_flow(..., false) takes back a packet not forwarded after all.
+    // At most kMaxFlows descriptions: then one without a rule makes room, or the new one is counted
+    // in the session only.
+    static constexpr std::size_t kMaxFlows = 256;
+    void count_flow(
+        std::uint32_t teid, const Match& match, bool uplink, std::uint64_t octets, bool add = true);
+    usage::Volumes own_urr_volumes(std::uint32_t teid) const;
+    std::vector<std::pair<std::string, usage::Volumes>> flow_volumes(std::uint32_t teid) const;
+
     // ADR-0806: every SDF URR that measures duration, checked against its time threshold and
     // quota with no packet (a time crossing needs none); the datapath calls this on its tick.
     std::vector<std::pair<std::uint32_t, Crossing>> check_time();
@@ -242,7 +259,10 @@ private:
         std::vector<Rule> rules; // ascending precedence value
         std::map<std::uint32_t, QerInfo> qers;
         std::map<std::uint32_t, Urr> urrs;
+        std::vector<std::pair<std::string, usage::Volumes>> flows; // ADR-0942
+        usage::Volumes own_urrs;
     };
+    static std::optional<std::uint32_t> flow_of(Session& session, const std::string& description);
     mutable std::mutex mutex_;
     usage::ReportingMode mode_ = usage::ReportingMode::Cumulative;
     std::unordered_map<std::uint32_t, Session> sessions_;

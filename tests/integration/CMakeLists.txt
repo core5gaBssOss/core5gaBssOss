@@ -848,6 +848,7 @@ target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/n
 target_link_libraries(upf_idle_datapath_tests PRIVATE sbi_generated ngap_core ngap_generated pfcp_core sbi_core cap GTest::gtest GTest::gtest_main)
 add_dependencies(upf_idle_datapath_tests upf)
 target_compile_definitions(upf_idle_datapath_tests PRIVATE UPF_PATH="$<TARGET_FILE:upf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     UPF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/upf.json")
 gtest_discover_tests(upf_idle_datapath_tests PROPERTIES TIMEOUT 120 RESOURCE_LOCK pfcp_8805)
 
@@ -1133,6 +1134,7 @@ add_executable(nwdaf_ue_communication_tests test_nwdaf_ue_communication.cpp
     test_nwdaf_dn_performance.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dn_performance.cpp
     test_nwdaf_sm_congestion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/sm_congestion.cpp
     test_nwdaf_dispersion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dispersion.cpp
+    test_nwdaf_pdu_session_traffic.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/pdu_session_traffic.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/analytics.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/ue_communication.cpp)
 target_include_directories(nwdaf_ue_communication_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)

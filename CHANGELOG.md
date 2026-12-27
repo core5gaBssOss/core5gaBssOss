@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Expected traffic:** the NWDAF tells how much of a phone's traffic is in the flows that the policy expects in a session (`PDU_SESSION_TRAFFIC`). The UPF's usage reports now have the volume per flow, and calls are in the volume of the session, where they were missing ([ADR-0942](docs/decisions/ADR-0942-nwdaf-pdu-session-traffic-from-volumes-per-flow-and-calls.md)).
 - **Where data is used:** the NWDAF tells at which cells and on which slices phones use their data (`DISPERSION`, data volume) ([ADR-0941](docs/decisions/ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md)).
 - **Congestion experience:** the NWDAF tells which phones had to wait much, some or little for their sessions (`SM_CONGESTION`) ([ADR-0940](docs/decisions/ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md)).
 - **Congestion:** the operator can limit the new sessions per minute of a data network or a slice. A refused phone is told how long to wait, each a different time ([ADR-0939](docs/decisions/ADR-0939-the-smf-refuses-sessions-under-congestion-and-says-how-long.md)).

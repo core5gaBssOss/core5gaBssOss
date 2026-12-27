@@ -556,3 +556,57 @@ TEST(UpfSdf, AFlowIsHeldToTheMaximumBitrateOfItsQerAlsoAfterAnUpdate) {
     c.remove(kTeid);
     EXPECT_NEAR(passed_kbps(true, 8000, 60), 8000, 10) << "the limit outlived the session";
 }
+
+// ADR-0942: the counts for the NWDAF outlive the flow, so that the session's never goes down.
+TEST(UpfSdf, TheVolumePerFlowOutlivesItsRuleAndUrr) {
+    upf::sdf::Classifier c;
+    voice_session(c);
+    const auto packet = udp(kServer, 5004, kUe, 6000, 72); // 100 octets
+    const auto match = c.classify(kTeid, packet, /*uplink=*/false);
+    ASSERT_TRUE(match.has_value());
+    c.count_flow(kTeid, *match, false, 100);
+    c.count_flow(kTeid, *match, false, 100);
+    c.count_flow(kTeid, *match, false, 100, /*add=*/false);
+    const auto up = c.classify(kTeid, udp(kUe, 6000, kServer, 5004, 72), /*uplink=*/true);
+    ASSERT_TRUE(up.has_value());
+    c.count_flow(kTeid, *up, true, 50);
+    EXPECT_TRUE(c.remove_rule(kTeid, 10) && c.remove_rule(kTeid, 20));
+    EXPECT_TRUE(c.remove_urr(kTeid, 10).has_value());
+
+    const upf::usage::Volumes both{150, 50, 100};
+    EXPECT_EQ(c.own_urr_volumes(kTeid), both);
+    const auto flows = c.flow_volumes(kTeid);
+    ASSERT_EQ(flows.size(), 1u) << "uplink and downlink have the same description";
+    EXPECT_EQ(flows[0].first, kVoiceFilter);
+    EXPECT_EQ(flows[0].second, both);
+    c.remove(kTeid);
+    EXPECT_TRUE(c.flow_volumes(kTeid).empty());
+}
+
+TEST(UpfSdf, FlowsWithoutARuleMakeRoom) {
+    upf::sdf::Classifier c;
+    const auto add = [&](std::uint16_t pdr_id, std::size_t port) {
+        const auto text = "permit out 17 from any " + std::to_string(port) + " to assigned";
+        upf::sdf::Rule rule;
+        rule.pdr_id = pdr_id;
+        rule.uplink = false;
+        rule.filters.push_back(*pfcp_core::parse_ip_filter_rule(text));
+        rule.flow_descriptions.push_back(text);
+        c.add_rule(kTeid, rule);
+    };
+    const auto counted = [&](std::size_t port) {
+        const auto match =
+            c.classify(kTeid, udp(kServer, static_cast<std::uint16_t>(port), kUe, 6000, 72), false);
+        return match.has_value() && match->flow.has_value();
+    };
+    constexpr auto kMost = upf::sdf::Classifier::kMaxFlows;
+    for (std::size_t i = 0; i < kMost; ++i) {
+        add(static_cast<std::uint16_t>(i), 1000 + i);
+    }
+    add(5000, 5000);
+    EXPECT_FALSE(counted(5000)) << "all in use";
+    EXPECT_TRUE(c.remove_rule(kTeid, 7));
+    add(5001, 5001);
+    EXPECT_TRUE(counted(5001));
+    EXPECT_EQ(c.flow_volumes(kTeid).size(), kMost);
+}
