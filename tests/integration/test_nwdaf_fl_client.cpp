@@ -4,11 +4,15 @@
 // through SubprocessFlRoundExecutor (skipped when the configure-time Python cannot import numpy).
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <future>
 #include <thread>
 #include <vector>
 
 #include "fl_client.hpp"
 #include "fl_server.hpp"
+#include "training_executor.hpp"
 
 #include <gtest/gtest.h>
 
@@ -310,4 +314,26 @@ TEST(NwdafFlServer, RefusesNotificationsThatAreNotAUsableUpdateForThisRound) {
     auto no_model = client_notif(2);
     no_model.erase("mLModelInfos");
     EXPECT_FALSE(parse_fl_notification(no_model, fed, 2, "fed-1-r"));
+}
+
+// The NWDAF waited for a training to end, up to its time limit of ten minutes. The last test here:
+// nothing is trained in this process after it.
+TEST(TrainingExecutor, AStopEndsATrainingAtOnce) {
+    const auto workdir = std::filesystem::path(::testing::TempDir()) / "training-stop";
+    std::filesystem::create_directories(workdir);
+    std::ofstream(workdir / "slow.sh") << "exec sleep 60\n";
+    SubprocessExecutor executor({.python = "/bin/sh",
+                                 .script = (workdir / "slow.sh").string(),
+                                 .workdir = workdir.string(),
+                                 .mlflow_tracking_uri = {}});
+    const auto begin = std::chrono::steady_clock::now();
+    auto training = std::async(std::launch::async, [&] {
+        return executor.train({.event = "X", .dataset = json::object(), .previous_onnx = {}});
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    stop_training();
+    const auto result = training.get();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_NE(result.error().find("this NWDAF stops"), std::string::npos) << result.error();
+    EXPECT_LT(std::chrono::steady_clock::now() - begin, std::chrono::seconds(5));
 }

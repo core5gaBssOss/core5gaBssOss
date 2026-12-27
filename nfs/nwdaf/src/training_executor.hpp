@@ -22,6 +22,9 @@
 
 namespace nwdaf {
 
+// The process stops: ends what the executors here run, and whatever they are asked for from now on.
+void stop_training();
+
 struct TrainingJob {
     std::string event;      // NwdafEvent, e.g. "NF_LOAD"
     nlohmann::json dataset; // the sidecar's input document (see train_nf_load.py)

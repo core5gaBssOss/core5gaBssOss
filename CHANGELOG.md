@@ -249,6 +249,7 @@ not built. The results are added here and in the README when it ends.
 
 ### Fixed
 
+- NWDAF: a stop ends a model training that is running. It waited for the training, for up to ten minutes.
 - Helm: the script for the lab certificates gives the UCMF and the CBCF their Valkey passwords, which it did not
   (ADR-0927).
 - CHF: a session that asks for a number of units (one message, one call of an API) holds the price of that many. It held the price of the whole price unit, e.g. of 100

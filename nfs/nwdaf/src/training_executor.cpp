@@ -2,6 +2,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
@@ -23,6 +24,8 @@ extern char** environ;
 namespace nwdaf {
 
 namespace {
+
+std::atomic<bool> stopping{false};
 
 std::string read_file(const std::filesystem::path& p) {
     std::ifstream in(p, std::ios::binary);
@@ -74,6 +77,11 @@ tl::expected<void, std::string> run_python(const std::vector<std::string>& argv_
         if (w < 0) {
             return tl::make_unexpected(std::string("waitpid: ") + std::strerror(errno));
         }
+        if (stopping) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            return tl::make_unexpected(std::string(what) + " was ended, this NWDAF stops");
+        }
         if (std::chrono::steady_clock::now() > deadline) {
             kill(pid, SIGKILL);
             waitpid(pid, &status, 0);
@@ -93,6 +101,10 @@ tl::expected<void, std::string> run_python(const std::vector<std::string>& argv_
 }
 
 } // namespace
+
+void stop_training() {
+    stopping = true;
+}
 
 SubprocessExecutor::SubprocessExecutor(SubprocessExecutorOptions options)
     : options_(std::move(options)) {}
