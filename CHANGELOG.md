@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Congestion experience:** the NWDAF tells which phones had to wait much, some or little for their sessions (`SM_CONGESTION`) ([ADR-0940](docs/decisions/ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md)).
+- **Congestion:** the operator can limit the new sessions per minute of a data network or a slice. A refused phone is told how long to wait, each a different time ([ADR-0939](docs/decisions/ADR-0939-the-smf-refuses-sessions-under-congestion-and-says-how-long.md)).
 - **Performance of a data network:** the NWDAF tells the traffic rate per DNN and slice (`DN_PERFORMANCE`) from the UPF's counters. Packet delay and loss are refused, because nothing measures them yet ([ADR-0938](docs/decisions/ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md)).
 - **Analytics for applications outside the core:** the NEF offers `AnalyticsExposure` (TS 29.522): ask once or subscribe, by phone number or external group. Subscriber IDs never leave the core; cells, areas, DNN and slice are hidden unless the operator shows them ([ADR-0937](docs/decisions/ADR-0937-an-application-asks-the-nef-for-the-nwdaf-s-analytics.md)).
 - **A customer's network slice is ordered as a TMF640 service** ([ADR-0936](docs/decisions/ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md)) and is in the network when the answer comes: `bss/provisioning` orders it from a new slice manager, `nfs/nsms` (TS 28.531), and that one has the core's part made by `nfs/nssms`. Taken out, changed and ended the same way. An order that the network cannot do is refused and not stored. New setting `network_slices`.

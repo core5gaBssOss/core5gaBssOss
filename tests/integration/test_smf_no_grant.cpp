@@ -16,6 +16,8 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -640,5 +642,35 @@ TEST(SmfNoUpf, ASessionWithoutOneIsRefusedWithACause) {
     ASSERT_TRUE(parts.has_value());
     // PDU SESSION ESTABLISHMENT REJECT (0xC3), 5GSM cause #26.
     EXPECT_EQ(parts->at(1).body, std::string("\x2E\x05\x01\xC3\x1A", 5));
+    EXPECT_EQ(lab.chf.creates().size(), creates) << "nothing was opened at the CHF";
+}
+
+// ADR-0939: a DNN with too many new sessions. The phone is told how long to wait.
+TEST(SmfCongested, ASessionAboveTheLimitIsRefusedWithABackOffTime) {
+    std::ifstream in(CONFIG_DIR "/smf.json");
+    auto config = json::parse(in);
+    config["congestion_control"] =
+        json::array({{{"dnn", "ims"},
+                      {"sessions_per_minute", 0},
+                      {"back_off_seconds", {{"from", 90}, {"to", 90}}}}});
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("smf-congested-" + std::to_string(::getpid()) + ".json");
+    std::ofstream(file) << config.dump();
+    ::setenv("SMF_CONFIG_FILE", file.c_str(), 1);
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    lab.start(); // "internet" has no limit
+    ::unsetenv("SMF_CONFIG_FILE");
+    std::filesystem::remove(file);
+    ASSERT_FALSE(HasFatalFailure());
+    const auto creates = lab.chf.creates().size();
+    const auto resp = lab.ask_for_session("ims");
+    ASSERT_TRUE(resp.has_value());
+    EXPECT_EQ(resp->status, 503);
+    const auto parts =
+        sbi_core::multipart::parse(resp->headers.find("content-type")->second, resp->body);
+    ASSERT_TRUE(parts.has_value());
+    EXPECT_EQ(json::parse(parts->at(0).body).at("error").at("cause"), "DNN_CONGESTION");
+    // 5GSM cause #26 and the back-off timer: 3 times 30 seconds.
+    EXPECT_EQ(parts->at(1).body, std::string("\x2E\x05\x01\xC3\x1A\x37\x01\x83", 8));
     EXPECT_EQ(lab.chf.creates().size(), creates) << "nothing was opened at the CHF";
 }

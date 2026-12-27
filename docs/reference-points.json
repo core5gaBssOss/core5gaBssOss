@@ -22,6 +22,9 @@
     "amf": [
      "nas_security",
      "ims_voice_over_ps_3gpp"
+    ],
+    "smf": [
+     "congestion_control"
     ]
    }
   },

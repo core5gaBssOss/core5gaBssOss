@@ -199,8 +199,10 @@ encode_establishment_accept(std::uint8_t pdu_session_id,
                                        std::nullopt);
 }
 
-std::vector<std::uint8_t>
-encode_establishment_reject(std::uint8_t pdu_session_id, std::uint8_t pti, std::uint8_t sm_cause) {
+std::vector<std::uint8_t> encode_establishment_reject(std::uint8_t pdu_session_id,
+                                                      std::uint8_t pti,
+                                                      std::uint8_t sm_cause,
+                                                      std::optional<std::uint8_t> back_off) {
     // TS 24.501 §8.3.6. The 5GSM header is the same four bytes every message in this file uses
     // (EPD, PDU session ID, PTI, message type), then the ONE mandatory IE: 5GSM cause, a Type-3
     // single octet with no length prefix.
@@ -213,6 +215,9 @@ encode_establishment_reject(std::uint8_t pdu_session_id, std::uint8_t pti, std::
     out.push_back(pti);
     out.push_back(kMessageTypeEstablishmentReject);
     out.push_back(sm_cause);
+    if (back_off) {
+        out.insert(out.end(), {0x37, 1, *back_off});
+    }
     return out;
 }
 

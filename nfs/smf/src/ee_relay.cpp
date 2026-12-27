@@ -90,6 +90,7 @@ std::vector<Notification> session_event_notifications(const std::vector<json>& s
                {"supi", s.supi},
                {"pduSeId", s.pdu_session_id},
                {"dnn", s.dnn}};
+        n.update(s.more);
         if (!s.snssai.is_null()) {
             n["snssai"] = s.snssai;
         }

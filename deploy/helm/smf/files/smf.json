@@ -54,6 +54,7 @@
   },
   "ue_ipv6_prefix_pools": {},
   "vn_groups": [],
+  "congestion_control": [],
   "handover": {
     "indirect_forwarding": true,
     "forwarding_release_milliseconds": 2000

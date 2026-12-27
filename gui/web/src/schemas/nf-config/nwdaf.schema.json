@@ -499,6 +499,24 @@
       "x-env-override": "NWDAF_SMF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "sm_congestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Congestion experience: when a phone counts as kept waiting much, some or little",
+      "properties": {
+        "medium_back_off_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Some: told to wait this many seconds in all"
+        },
+        "high_back_off_seconds": {
+          "type": "integer",
+          "minimum": 2,
+          "title": "Much: told to wait this many seconds in all"
+        }
+      },
+      "x-parsed-by": "nfs/nwdaf/src/sm_congestion.cpp"
+    },
     "oam_pm_base_url": {
       "type": "string",
       "x-env-override": "NWDAF_OAM_PM_BASE_URL",

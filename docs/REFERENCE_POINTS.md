@@ -106,7 +106,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
-| N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp` | ✅ Ready |  |
+| N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp`; SMF: `congestion_control` | ✅ Ready |  |
 | N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `supported_slices`, `handover` | ✅ Ready |  |
 | N3 | UPF: `advertised_ipv4`, `n3_bind_address`, `n3_receive_buffer_kilobytes` | ✅ Ready |  |
 | N4 | SMF: `upf_pfcp_port`, `pfcp_bind_address`, `pfcp_bind_port`, `pfcp_advertised_ipv4`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`, `upf_heartbeat_seconds`, `require_upf`, `state_name`, `n4u`, `handover`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode`, `dl_buffering`, `served_slices`, `served_tais`, `priority`, `report_retry_seconds`, `report_retries` | ✅ Ready |  |

@@ -140,6 +140,10 @@
     "min_report_interval_seconds": 60
   },
   "smf_base_url": "https://127.0.0.1:7779",
+  "sm_congestion": {
+    "medium_back_off_seconds": 60,
+    "high_back_off_seconds": 600
+  },
   "oam_pm_base_url": "https://127.0.0.1:7840",
   "oam_pm": {
     "mns_root": "/3GPPManagement",

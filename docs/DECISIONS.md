@@ -829,6 +829,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0936](decisions/ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md) Network slices are ordered as a TMF640 service
 - [0937](decisions/ADR-0937-an-application-asks-the-nef-for-the-nwdaf-s-analytics.md) An application asks the NEF for the NWDAF's analytics
 - [0938](decisions/ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md) NWDAF DN_PERFORMANCE: the traffic rate per DNN and slice from the UPF's usage reports
+- [0939](decisions/ADR-0939-the-smf-refuses-sessions-under-congestion-and-says-how-long.md) The SMF refuses sessions under congestion and says how long to wait
+- [0940](decisions/ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md) NWDAF SM_CONGESTION: how long congestion control kept each phone waiting
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

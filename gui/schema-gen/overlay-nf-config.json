@@ -1083,6 +1083,71 @@
     }
    }
   },
+  "congestion_control": {
+   "source": "nfs/smf/src/congestion.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Congestion: how many new sessions a data network or a slice may have, and how long phones wait",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sessions_per_minute",
+      "back_off_seconds"
+     ],
+     "anyOf": [
+      {
+       "required": [
+        "dnn"
+       ]
+      },
+      {
+       "required": [
+        "snssai"
+       ]
+      }
+     ],
+     "properties": {
+      "dnn": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Data network (DNN); without it: all"
+      },
+      "snssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "sessions_per_minute": {
+       "type": "integer",
+       "minimum": 0,
+       "title": "New sessions a minute at this SMF; 0 refuses all"
+      },
+      "back_off_seconds": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "from",
+        "to"
+       ],
+       "title": "A refused phone waits a random time from this range",
+       "properties": {
+        "from": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 1116000,
+         "title": "Shortest wait, seconds"
+        },
+        "to": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 1116000,
+         "title": "Longest wait, seconds"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "vn_groups": {
    "source": "nfs/smf/src/vn_groups.cpp",
    "schema": {
@@ -3677,6 +3742,26 @@
   }
  },
  "nwdaf": {
+  "sm_congestion": {
+   "source": "nfs/nwdaf/src/sm_congestion.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "title": "Congestion experience: when a phone counts as kept waiting much, some or little",
+    "properties": {
+     "medium_back_off_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Some: told to wait this many seconds in all"
+     },
+     "high_back_off_seconds": {
+      "type": "integer",
+      "minimum": 2,
+      "title": "Much: told to wait this many seconds in all"
+     }
+    }
+   }
+  },
   "scp_base_url": {
    "source": "libs/nf-config/include/nf_config/nf_config.hpp",
    "schema": {

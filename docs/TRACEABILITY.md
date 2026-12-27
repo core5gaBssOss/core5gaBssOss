@@ -5826,3 +5826,5 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0936 | TS 28.531 7.2, 7.4, 7.6, 7.13, 7.18, 7.19; TS 28.541 6.3; TMF640 v4 | Network slices from the customer's order to the core | `NetworkSlices.*`, `NetworkSliceOrder.*` |
 | ADR-0937 | TS 23.288 6.1.1.2, 6.1.2.2; TS 29.522 4.4.14, 5.6; TS 29.520; TS29522_AnalyticsExposure.yaml | An AF gets analytics through the NEF: fetch, subscriptions, translation of users, hiding | NefAnalytics.*, NefAnalyticsE2e.* |
 | ADR-0938 | TS 23.288 6.14; TS29520_Nnwdaf_EventsSubscription.yaml `DnPerfInfo`, `PerfData`, `DnPerformanceReq` | DN_PERFORMANCE: traffic rate statistics | NwdafDnPerformance.*, NwdafUeCommunicationE2e.UpfUsageReportsBecomeUeCommunicationStatistics |
+| ADR-0939 | TS 23.501 5.19.7.3, 5.19.7.4; TS 24.501 8.3.3, 9.11.4.2; TS 24.008 10.5.7.4a; TS 29.502 6.1.7.3; TS29508_Nsmf_EventExposure.yaml `SMCC_EXP` | Session management congestion control with a back-off time | SmfCongestion.*, SmfCongested.* |
+| ADR-0940 | TS 23.288 6.12; TS 29.520 4.3.2.2.2; TS29520_Nnwdaf_AnalyticsInfo.yaml `SmcceInfo` | SM_CONGESTION statistics | NwdafSmCongestion.*, NwdafSmCongestionE2e.* |

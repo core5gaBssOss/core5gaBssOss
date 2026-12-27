@@ -435,6 +435,84 @@
       },
       "x-parsed-by": "nfs/smf/src/vn_groups.cpp"
     },
+    "congestion_control": {
+      "type": "array",
+      "title": "Congestion: how many new sessions a data network or a slice may have, and how long phones wait",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessions_per_minute",
+          "back_off_seconds"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "dnn"
+            ]
+          },
+          {
+            "required": [
+              "snssai"
+            ]
+          }
+        ],
+        "properties": {
+          "dnn": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Data network (DNN); without it: all"
+          },
+          "snssai": {
+            "type": "object",
+            "properties": {
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$"
+              }
+            },
+            "required": [
+              "sst"
+            ],
+            "x-yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+          },
+          "sessions_per_minute": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "New sessions a minute at this SMF; 0 refuses all"
+          },
+          "back_off_seconds": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to"
+            ],
+            "title": "A refused phone waits a random time from this range",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1116000,
+                "title": "Shortest wait, seconds"
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1116000,
+                "title": "Longest wait, seconds"
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "nfs/smf/src/congestion.cpp"
+    },
     "handover": {
       "type": "object",
       "additionalProperties": false,

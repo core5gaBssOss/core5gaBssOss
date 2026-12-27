@@ -587,3 +587,5 @@ Update 2026-12-27: ADR-0935 (slice subnets of the core over a management interfa
 Update 2026-12-27: ADR-0936 (network slices ordered as a TMF640 service) goes into v0.4.0.
 Update 2026-12-27: ADR-0937 (analytics for applications through the NEF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
 Update 2026-12-27: ADR-0938 (NWDAF DN_PERFORMANCE, the traffic rate) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0939 (session management congestion control at the SMF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0940 (NWDAF SM_CONGESTION) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
