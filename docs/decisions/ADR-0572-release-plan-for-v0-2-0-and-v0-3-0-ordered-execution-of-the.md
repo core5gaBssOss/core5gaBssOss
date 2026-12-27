@@ -589,3 +589,8 @@ Update 2026-12-27 (user): the 30 million CDR run comes first, on the commit of m
 Update 2026-12-27 (user): the run of v0.4.0 includes the analytics pipeline of ADR-0885 (`scripts/e2e-voice/RUN.md`).
 Update 2026-12-27 (user): v0.5.0: the missing NWDAF analytics, and an end-to-end run with 1,000,000 customers, 50,000,000 CDRs and the NWDAF
 pipeline. The machine and the rate for it are not decided: at 97 to 167 CDRs a second it takes 3.5 to 6 days.
+Update 2026-12-27, the v0.3.3 run looked at again before its data goes: 193 of 545 sessions lack their last CDR (28,984,817,060 of
+2,930,575,140,780 octets, 0.99 %), from an outage of the datastores on 2026-12-20, and 5,225 of 32,736,507 reservations are more than the CDRs with
+a cost. The counter for missing CDRs said 0, because it cannot see a missing last one. v0.3.3 kept CDRs in memory only while Doris was away (now on
+disk, ADR-0861) and did a repeated request again after a short wait (now never, ADR-0880). The v0.4.0 run provokes both faults in the pilot and
+compares every session (`scripts/e2e-voice/RUN.md`).

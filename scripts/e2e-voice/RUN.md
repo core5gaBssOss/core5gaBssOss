@@ -100,7 +100,14 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    **Speed steps:** before other traffic, on one phone with that bundle (IMSI 999700000000071 is the first). Measure its
    speed before any limit; if that is below 100 Mbps, the 100 Mbps step proves nothing and is reported so. Then
    use 1 GB (100 Mbps from there), 2 GB (10 Mbps, about 14 minutes) and 3 GB (1 Mbps, a short sample), both directions.
-   The UPF limits both directions of these phones in user space (ADR-0846). Then stop all traffic and check the charges (below).
+   The UPF limits both directions of these phones in user space (ADR-0846).
+
+   **Faults:** the two that the v0.3.3 run had. Both under data traffic, with the times noted:
+
+   - Stop Doris for 5 minutes. In that time kill the CHF (`SIGKILL`), start Doris, then the CHF: it does not start without Doris.
+   - Stop balance-management for 15 seconds with `SIGSTOP`, then `SIGCONT`, five times, a minute apart: the SMF repeats its requests.
+
+   Then stop all traffic, wait until no session is open, check the charges and the octets (below). The main run starts only if both are right.
 5. **Rate.** 250 phones, then 10, 20, 30 and 60 calls and SMS a second for 20 minutes each. Take the highest rate without
    failed calls, new CHF timeouts or a growing delay.
 6. **Main run** to 30,000,000 CDRs. Every hour: CDRs, rate, failed and refused calls, SMS delivered, timeouts, restarts,
@@ -113,6 +120,12 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
 ```sh
 python3 scripts/e2e-voice/check_charges.py $ARGS --cdrs $RUN/cdrs.tsv --balances $RUN/balances.tsv
 ```
+
+**Check the octets and the reservations** (steps 4 and 7). `chf_cdr_sequence_gap_total` finds a number missing between two CDRs of a
+session, not a missing last one: in the v0.3.3 run 193 sessions lacked it and the counter said 0. So, for every session:
+
+- the octets of the UPF's last report, those the CHF logged, and those of the last CDR in Doris are the same;
+- there is one reservation for each CDR with a cost. In the v0.3.3 run 5,225 were made twice, by repeated requests.
 
 ## Analytics pipeline
 
@@ -149,6 +162,8 @@ nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
 | CDRs in Doris | 30,000,000 or more |
 | Customers onboarded | 100,000 |
 | Missing CDRs (`chf_cdr_sequence_gap_total`) and lost rows | 0 |
+| Sessions whose octets differ between UPF, CHF and the last CDR in Doris | 0 |
+| Reservations without a CDR of their own | 0 |
 | Charges and balances that differ from the customer's bundle | 0 |
 | Seconds and SMS charged against the generator's report | equal |
 | SMS sent and not delivered | 0 |
