@@ -93,6 +93,11 @@ void PfcpPeer::set_session_report_handler(SessionReportHandler handler) {
     on_session_report_request_ = std::move(handler);
 }
 
+void PfcpPeer::set_elsewhere(Elsewhere send) {
+    const std::lock_guard<std::mutex> lock(handler_mutex_);
+    elsewhere_ = std::move(send);
+}
+
 void PfcpPeer::set_node_report_handler(NodeReportHandler handler) {
     std::lock_guard<std::mutex> lock(handler_mutex_);
     on_node_report_request_ = std::move(handler);
@@ -222,6 +227,14 @@ PfcpPeer::send_request_and_await_response(const boost::asio::ip::udp::endpoint& 
                                           pfcp_core::MessageType expected_response_type,
                                           std::uint32_t sequence_number,
                                           const std::string& procedure_name) {
+    if (target.address().is_v6()) {
+        Elsewhere send;
+        {
+            const std::lock_guard<std::mutex> lock(handler_mutex_);
+            send = elsewhere_;
+        }
+        return send ? send(target.address(), request_pdu) : std::nullopt;
+    }
     constexpr int kN1Retries = 3;
     constexpr auto kT1Timeout = std::chrono::seconds(2);
 

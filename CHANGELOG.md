@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Traffic to a server near the phone leaves at the UPF of the I-SMF (N88a). The SMF of the data network still decides, gives the quota and charges it ([ADR-0924](docs/decisions/ADR-0924-local-offloading-by-an-i-smf-n88a.md)).
 - A session goes to the I-SMF of the area where an idle phone comes back (N38). The address, the policy and the charging stay the same ([ADR-0923](docs/decisions/ADR-0923-the-i-smf-changes-when-an-idle-phone-comes-back-in-another.md)).
 - Sessions through two SMFs (N16, N16a): a visitor's data can leave in the home network, and a phone outside the area of its data network's SMF is served through an SMF and UPF near it ([ADR-0922](docs/decisions/ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md)).
 - An application can give its phones the network time over the radio, in an area and for a period: the TSCTSF serves `Ntsctsf_ASTI` with the AMFs, the BSF, the PCF and the UDM, and the gNB gets the setting (N89). The NEF's `ASTI` API now does what it accepts. The BSF also knows the PCF of a UE, and the AMF reports who enters and leaves an area ([ADR-0921](docs/decisions/ADR-0921-applications-can-give-phones-the-network-time-over-the.md)).

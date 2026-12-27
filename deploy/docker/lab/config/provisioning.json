@@ -30,7 +30,8 @@
       "sms": {
         "mo": true,
         "mt": true
-      }
+      },
+      "local_offloading": false
     },
     "rfs-5g-data": {
       "snssais": [
@@ -47,7 +48,8 @@
       "sms": {
         "mo": true,
         "mt": true
-      }
+      },
+      "local_offloading": false
     },
     "rfs-5g-data-speed-limit": {
       "snssais": [
@@ -65,7 +67,8 @@
         "mo": true,
         "mt": true
       },
-      "policy_counter": "speed-limit"
+      "policy_counter": "speed-limit",
+      "local_offloading": false
     }
   }
 }

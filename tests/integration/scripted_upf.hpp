@@ -89,6 +89,11 @@ public:
         std::lock_guard lock(mutex_);
         final_usage_ = std::move(octets);
     }
+    // The Usage Reports in its answer to a Session Modification Request with a Remove URR.
+    void usage_on_removal(std::vector<std::pair<std::uint32_t, std::uint64_t>> octets) {
+        std::lock_guard lock(mutex_);
+        usage_on_removal_ = std::move(octets);
+    }
     std::size_t deletions() {
         std::lock_guard lock(mutex_);
         return deletions_;
@@ -205,6 +210,22 @@ private:
         auto pdu = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
         pdu.insert(pdu.end(), ies.begin(), ies.end());
         socket_.send_to(boost::asio::buffer(pdu), to);
+    }
+
+    static void add_usage(std::vector<std::uint8_t>& ies,
+                          pfcp_core::IeType as,
+                          const std::vector<std::pair<std::uint32_t, std::uint64_t>>& usage) {
+        for (const auto& [urr_id, octets] : usage) {
+            std::vector<std::uint8_t> report;
+            const auto put = [&report](pfcp_core::IeType type, const auto& value) {
+                pfcp_core::encode_ie(report, static_cast<std::uint16_t>(type), value);
+            };
+            put(pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(urr_id));
+            put(pfcp_core::IeType::UrSeqn, pfcp_core::encode_ur_seqn(9));
+            put(pfcp_core::IeType::VolumeMeasurement,
+                pfcp_core::encode_volume_measurement(octets, octets, 0));
+            pfcp_core::encode_ie(ies, static_cast<std::uint16_t>(as), report);
+        }
     }
 
     // ADR-0882: the SMF asks for the tunnel of indirect forwarding.
@@ -372,10 +393,17 @@ private:
                               cp_seid);
                         break;
                     }
+                    auto ies = accepted;
+                    if (creates(ie_bytes, pfcp_core::IeType::RemoveUrr)) {
+                        const std::lock_guard lock(mutex_);
+                        add_usage(ies,
+                                  pfcp_core::IeType::UsageReportSessionModification,
+                                  usage_on_removal_);
+                    }
                     reply(sender,
                           *header,
                           pfcp_core::MessageType::SessionModificationResponse,
-                          accepted,
+                          ies,
                           cp_seid);
                     break;
                 }
@@ -386,21 +414,7 @@ private:
                         std::lock_guard lock(mutex_);
                         ++deletions_;
                         cp_seid = cp_seid_.value_or(0);
-                        for (const auto& [urr_id, octets] : final_usage_) {
-                            std::vector<std::uint8_t> report;
-                            const auto put = [&report](pfcp_core::IeType type, const auto& value) {
-                                pfcp_core::encode_ie(
-                                    report, static_cast<std::uint16_t>(type), value);
-                            };
-                            put(pfcp_core::IeType::UrrId, pfcp_core::encode_urr_id(urr_id));
-                            put(pfcp_core::IeType::UrSeqn, pfcp_core::encode_ur_seqn(9));
-                            put(pfcp_core::IeType::VolumeMeasurement,
-                                pfcp_core::encode_volume_measurement(octets, octets, 0));
-                            pfcp_core::encode_ie(ies,
-                                                 static_cast<std::uint16_t>(
-                                                     pfcp_core::IeType::UsageReportSessionDeletion),
-                                                 report);
-                        }
+                        add_usage(ies, pfcp_core::IeType::UsageReportSessionDeletion, final_usage_);
                     }
                     reply(sender,
                           *header,
@@ -452,6 +466,7 @@ private:
     std::optional<std::array<std::uint8_t, 4>> association_node_id_;
     std::size_t deletions_ = 0;
     std::vector<std::pair<std::uint32_t, std::uint64_t>> final_usage_;
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> usage_on_removal_;
     std::vector<std::uint8_t> establishment_;
     std::size_t establishments_ = 0;
     std::vector<std::vector<std::uint8_t>> modifications_;

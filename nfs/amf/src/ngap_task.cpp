@@ -4581,6 +4581,10 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                         anchors.begin() + 1, anchors.end(), std::back_inserter(more), api);
                     create_data.additionalSmfUri = std::move(more);
                 }
+                if (peers.slice_subscriptions != nullptr &&
+                    peers.slice_subscriptions->local_offloading_allowed(supi, snssai, dnn)) {
+                    create_data.localOffloadingMgtAllowedInd = true; // ADR-0924
+                }
                 spdlog::info("amf-ngap: PDU session {} of SUPI {} on DNN {} gets an I-SMF, its SMF "
                              "does not serve the tracking area",
                              pdu_session_id,

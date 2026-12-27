@@ -165,6 +165,7 @@
 #include "nf_profile.hpp"
 #include "ngap_core/ngap_codec.hpp"
 #include "no_quota.hpp"
+#include "offloading.hpp"
 #include "pcc_flows.hpp"
 #include "pdu_session_charging_info.hpp"
 #include "pdu_session_modification.hpp"
@@ -1162,7 +1163,8 @@ bool send_n4_modification(
     const std::vector<std::uint8_t>& ies,
     const char* label,
     std::vector<FinalUsage>* removed_usage = nullptr,
-    std::vector<std::pair<std::uint16_t, smf::ulcl::Tunnel>>* created = nullptr) {
+    std::vector<std::pair<std::uint16_t, smf::ulcl::Tunnel>>* created = nullptr,
+    std::vector<std::uint8_t>* answer = nullptr) { // the IEs of the response
     if (!ctx.contains("upSeid") || !ctx.contains("upfIp")) {
         spdlog::warn("smf: {}: no N4 session on record", label);
         return false;
@@ -1182,6 +1184,9 @@ bool send_n4_modification(
         pfcp_core::MessageType::SessionModificationResponse,
         header.sequence_number,
         label);
+    if (answer != nullptr && resp_ies.has_value()) {
+        *answer = *resp_ies;
+    }
     const auto decoded = resp_ies.has_value() ? pfcp_core::decode_ies(*resp_ies) : std::nullopt;
     if (removed_usage != nullptr && decoded.has_value()) {
         *removed_usage = final_usages_from(
@@ -1199,6 +1204,56 @@ bool send_n4_modification(
     return cause.has_value() && *cause == pfcp_core::Cause::RequestAccepted;
 }
 
+// ADR-0922, a PDU session of two SMFs (n16.hpp): the other SMF, {"uri", "anchor": whether it is the
+// anchor, "homeRouted", "network": its network ID when that is another one, "key"}. The context of
+// the serving SMF has also the QoS flows and the PDU session type that the anchor gave it.
+constexpr const char* kPeerSmfKey = "peerSmf";
+constexpr const char* kPassedFlowsKey = "passedQosFlows";
+constexpr const char* kPassedTypeKey = "passedPduSessionType";
+// N38: the SmContext (TS 29.502) that another serving SMF gets when it takes the session over.
+constexpr const char* kPassedContextKey = "passedSmContext";
+
+// This SMF is the V-SMF or I-SMF of the session.
+bool is_passed_on(const json& ctx) {
+    const auto peer = ctx.find(kPeerSmfKey);
+    return peer != ctx.end() && peer->at("anchor").get<bool>();
+}
+
+// This SMF is the H-SMF, or the SMF behind an I-SMF.
+bool is_anchored(const json& ctx) {
+    return ctx.contains(kPeerSmfKey) && !is_passed_on(ctx);
+}
+
+// ADR-0924, local offloading by an I-SMF (offloading.hpp). At the I-SMF: the rules that the anchor
+// has at its uplink classifier, and the anchor's SEID for them. At the anchor: the DNS server that
+// the UE has from the I-SMF, and the sites with a way out there. The anchor treats that uplink
+// classifier as one more UPF of the session (kAnchorKey), at an address that no UPF has: the
+// discard prefix (RFC 6666) and the CP F-SEID.
+constexpr const char* kOffloadedRulesKey = "offloadedRules";
+constexpr const char* kOffloadedForSeidKey = "offloadedForSeid";
+constexpr const char* kISmfDnsKey = "iSmfDnsServer";
+constexpr const char* kISmfSitesKey = "iSmfSites";
+
+std::string address_at_i_smf(std::uint64_t cp_seid) {
+    boost::asio::ip::address_v6::bytes_type bytes{0x01, 0x00};
+    for (std::size_t i = 0; i < 8; ++i) {
+        bytes[15 - i] = static_cast<std::uint8_t>(cp_seid >> (8 * i));
+    }
+    return boost::asio::ip::address_v6(bytes).to_string();
+}
+
+std::optional<std::uint64_t> seid_of_address(const boost::asio::ip::address& address) {
+    if (!address.is_v6()) {
+        return std::nullopt;
+    }
+    std::uint64_t out = 0;
+    const auto bytes = address.to_v6().to_bytes();
+    for (std::size_t i = 8; i < 16; ++i) {
+        out = out << 8U | bytes[i];
+    }
+    return out;
+}
+
 // ADR-0882: the session's downlink goes to the gNB tunnel `gnb` from here on, after a path switch
 // or an N2 handover. The UPF has the rule already, so it is an Update FAR, with `end_marker`
 // for the gNB the UE has just left; a session without one gets it as in the establishment.
@@ -1211,6 +1266,20 @@ std::optional<std::string> point_downlink_at(smf::PfcpPeer& pfcp_peer,
     const auto ctx = store.get(sm_context_ref);
     if (!ctx.has_value() || !ctx->contains("upSeid") || !ctx->contains("upfIp")) {
         return "no N4 session on record for this SM context";
+    }
+    if (is_anchored(*ctx) && ctx->contains(kAnchorKey)) {
+        // ADR-0924: the uplink classifier is the I-SMF's; only the way to it is this SMF's.
+        if (!send_n4_modification(pfcp_peer,
+                                  ctx->at(kAnchorKey),
+                                  smf::handover::build_switch_ies(gnb, end_marker),
+                                  label)) {
+            return "the UPF did not accept the new tunnel of the downlink FAR";
+        }
+        if (auto now = store.get(sm_context_ref); now.has_value()) {
+            (*now)[kGnbTunnelKey] = smf::handover::to_json(gnb);
+            store.update(sm_context_ref, *now);
+        }
+        return std::nullopt;
     }
     const auto match = downlink_match_from(*ctx);
     std::optional<smf::ulcl::Tunnel> upf_n4u;
@@ -1311,26 +1380,6 @@ bool deactivate_user_plane(smf::PfcpPeer& pfcp_peer, json& ctx, const char* labe
     ctx[smf::dl_paging::kUpCnxStateKey] = sbi_gen::UpCnxState::DEACTIVATED;
     ctx[smf::dl_paging::kPagingPendingKey] = false;
     return true;
-}
-
-// ADR-0922, a PDU session of two SMFs (n16.hpp): the other SMF, {"uri", "anchor": whether it is the
-// anchor, "homeRouted", "network": its network ID when that is another one, "key"}. The context of
-// the serving SMF has also the QoS flows and the PDU session type that the anchor gave it.
-constexpr const char* kPeerSmfKey = "peerSmf";
-constexpr const char* kPassedFlowsKey = "passedQosFlows";
-constexpr const char* kPassedTypeKey = "passedPduSessionType";
-// N38: the SmContext (TS 29.502) that another serving SMF gets when it takes the session over.
-constexpr const char* kPassedContextKey = "passedSmContext";
-
-// This SMF is the V-SMF or I-SMF of the session.
-bool is_passed_on(const json& ctx) {
-    const auto peer = ctx.find(kPeerSmfKey);
-    return peer != ctx.end() && peer->at("anchor").get<bool>();
-}
-
-// This SMF is the H-SMF, or the SMF behind an I-SMF.
-bool is_anchored(const json& ctx) {
-    return ctx.contains(kPeerSmfKey) && !is_passed_on(ctx);
 }
 
 PDUSessionType_t ngap_pdu_session_type(const json& ctx) {
@@ -2772,6 +2821,8 @@ struct AnchorCall {
     json peer; // kPeerSmfKey
     smf::ulcl::Tunnel serving;
     bool home_routed = false;
+    // ADR-0924: the DNS server of an I-SMF with local offloading management.
+    std::optional<smf::edge::Ipv4> easdf = std::nullopt;
     json created; // PduSessionCreatedData
     smf::n16::Bytes n1_info;
 };
@@ -3268,25 +3319,31 @@ public:
          const json& body,
          const char* n1_id = "",
          const smf::n16::Bytes& n1_info = {},
-         const char* callback = nullptr) {
+         const char* callback = nullptr,
+         const std::vector<smf::offload::N4Message>& n4 = {}) {
         sbi_core::http2::ClientRequest request;
         request.method = "POST";
         request.timeout = kServingTimeout;
         if (callback != nullptr) {
             request.headers.emplace(sbi_core::headers::kCallback, callback);
         }
-        if (n1_info.empty()) {
+        if (n1_info.empty() && n4.empty()) {
             request.headers.emplace("content-type", "application/json");
             request.body = body.dump();
         } else {
-            sbi_core::multipart::Part json_part;
-            json_part.content_type = "application/json";
-            json_part.body = body.dump();
-            sbi_core::multipart::Part n1_part;
-            n1_part.content_type = "application/vnd.3gpp.5gnas";
-            n1_part.content_id = n1_id;
-            n1_part.body.assign(n1_info.begin(), n1_info.end());
-            const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
+            std::vector<sbi_core::multipart::Part> parts(1);
+            if (!n1_info.empty()) {
+                sbi_core::multipart::Part n1_part;
+                n1_part.content_type = "application/vnd.3gpp.5gnas";
+                n1_part.content_id = n1_id;
+                n1_part.body.assign(n1_info.begin(), n1_info.end());
+                parts.push_back(std::move(n1_part));
+            }
+            auto with_n4 = body;
+            smf::offload::add_to(with_n4, parts, n4);
+            parts.front().content_type = "application/json";
+            parts.front().body = with_n4.dump();
+            const auto encoded = sbi_core::multipart::encode(parts);
             request.headers.emplace("content-type", encoded.content_type_header);
             request.body = encoded.body;
         }
@@ -3319,11 +3376,45 @@ public:
         return workers_[std::hash<std::string>{}(ref) % workers_.size()].try_post(std::move(work));
     }
 
+    // ADR-0924: the I-SMF has the PFCP session of its uplink classifier for this one of ours.
+    // Not known after a restart, when it is taken as there.
+    bool first_rules(std::uint64_t cp_seid) {
+        const std::lock_guard lock(offloaded_mutex_);
+        return offloaded_new_.contains(cp_seid);
+    }
+    void expect_first_rules(std::uint64_t cp_seid, bool expect) {
+        const std::lock_guard lock(offloaded_mutex_);
+        if (expect) {
+            offloaded_new_.insert(cp_seid);
+        } else {
+            offloaded_new_.erase(cp_seid);
+        }
+    }
+
+    // The PFCP Session Report Request of the I-SMF that came with the end of the session, or what
+    // there is without one. It is there while the anchor releases the session.
+    std::optional<smf::offload::Bytes> last_report(std::uint64_t cp_seid) {
+        const std::lock_guard lock(offloaded_mutex_);
+        const auto it = last_reports_.find(cp_seid);
+        return it == last_reports_.end() ? std::nullopt : std::optional(it->second);
+    }
+    void keep_last_report(std::uint64_t cp_seid, std::optional<smf::offload::Bytes> ies) {
+        const std::lock_guard lock(offloaded_mutex_);
+        if (ies.has_value()) {
+            last_reports_[cp_seid] = std::move(*ies);
+        } else {
+            last_reports_.erase(cp_seid);
+        }
+    }
+
     smf::n16::Answers answers{std::max(1U, sbi_core::worker_thread_count() / 2)};
     smf::n16::Sessions sessions;
 
 private:
     static constexpr std::size_t kWaiting = 256; // per thread
+    std::mutex offloaded_mutex_;
+    std::set<std::uint64_t> offloaded_new_;
+    std::map<std::uint64_t, smf::offload::Bytes> last_reports_;
     sbi_core::roaming::Settings networks_;
     sbi_core::roaming::PartnerClient partners_;
     sbi_core::http2::Client& client_;
@@ -3426,6 +3517,7 @@ struct ReleaseDeps {
     PeerSmfs* peers = nullptr;                      // ADR-0922, set after this
     smf::edge::EdgeDns* edge = nullptr;             // ADR-0913, set after this
     bool charging_enabled = true;                   // set after this
+    std::string self_base_url;                      // ADR-0924, set after this
 };
 
 // Set when a release starts: the gNB holds resources for the session (ADR-0872).
@@ -3679,6 +3771,9 @@ void delete_sm_policy(ReleaseDeps& d, const json& stored) {
 // (ADR-0464).
 void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& stored) {
     d.sm_contexts.remove(ref);
+    if (d.edge != nullptr && stored.contains(kDnsContextKey)) { // ADR-0913
+        d.edge->remove(stored.at(kDnsContextKey).get<std::string>());
+    }
     if (is_passed_on(stored)) { // ADR-0922: everything else is the anchor's
         return;
     }
@@ -3687,9 +3782,6 @@ void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& store
             stored.value("supi", std::string{}), stored.value("pduSessionId", 0), ref);
     }
     d.subscriptions.forget(ref);
-    if (d.edge != nullptr && stored.contains(kDnsContextKey)) { // ADR-0913
-        d.edge->remove(stored.at(kDnsContextKey).get<std::string>());
-    }
     // ADR-0662: PDU_SES_REL, and the session's UPF_EVENT subscriptions withdrawn.
     on_session_released(d.ee, smf::ee::session_info(ref, stored));
     // ADR-0525, TS 23.502 4.3.4.2 step 2: the UE's IP address goes back to the DNN's pool.
@@ -3939,10 +4031,16 @@ bool send_release_command_via_amf(ReleaseDeps& d,
     }
 }
 
+// ADR-0924: the end of local offloading at this I-SMF. The PFCP message for the anchor with what
+// left here since the last report; none without a rule or an answer of the UPF.
+std::vector<smf::offload::N4Message> end_offloading(ReleaseDeps& d, const std::string& ref);
+
 // ADR-0922, TS 29.502 5.2.2.9: the serving SMF ends the session at the anchor, which charges it.
 void release_at_anchor(ReleaseDeps& d, const std::string& ref, const json& stored) {
-    const auto resp =
-        d.peers->send(stored.at(kPeerSmfKey), "/release", json(sbi_gen::ReleaseData{}));
+    const auto last =
+        stored.contains("upSeid") ? end_offloading(d, ref) : std::vector<smf::offload::N4Message>{};
+    const auto resp = d.peers->send(
+        stored.at(kPeerSmfKey), "/release", json(sbi_gen::ReleaseData{}), "", {}, nullptr, last);
     if (!resp.has_value() || (resp->status != 204 && resp->status != 200)) {
         spdlog::warn("smf: the anchor SMF did not release the session of smContextRef {} ({})",
                      ref,
@@ -4877,7 +4975,9 @@ void settle_edge_sites(ReleaseDeps& d, const std::string& ref) {
     }
     d.sm_contexts.update(ref, *ctx);
     for (const auto* site : done) {
-        d.edge->let_through(ctx->value(kDnsContextKey, std::string{}), *site);
+        if (ctx->contains(kDnsContextKey)) { // ADR-0924: or it is the I-SMF's
+            d.edge->let_through(ctx->at(kDnsContextKey).get<std::string>(), *site);
+        }
     }
 }
 
@@ -5031,7 +5131,9 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
         }
     }
     // ADR-0883: which of the new flows leave at a UPF of their own, and which one that is.
-    const bool can_change = path_can_change(*stored);
+    // ADR-0924: the uplink classifier of an I-SMF is there from the start.
+    const bool at_i_smf = is_anchored(*stored) && stored->contains(kAnchorKey);
+    const bool can_change = at_i_smf || path_can_change(*stored);
     const auto known_already = [&](const std::string& rule_id) {
         for (const char* key : {"sdfFlows", "pendingSdfFlows"}) {
             for (const auto& flow : stored_flows(*stored, key)) {
@@ -5063,7 +5165,11 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
         bool held = false;
         if (!known_already(flow->pcc_rule_id)) {
             for (const auto& dnai : flow->dnais) {
-                if (has_classifier && d.upf_pool.reaches(here, snssai, dnn, tai, dnai)) {
+                const bool leaves_here =
+                    at_i_smf ? std::ranges::find(stored->at(kISmfSitesKey), json(dnai)) !=
+                                   stored->at(kISmfSitesKey).end()
+                             : has_classifier && d.upf_pool.reaches(here, snssai, dnn, tai, dnai);
+                if (leaves_here) {
                     flow->local = stored->value(kTrafficEndpointKey, false);
                     break;
                 }
@@ -5146,7 +5252,7 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
                 }
             }
         }
-    } else if (has_classifier && !some_stay_local && leave.empty() && can_change) {
+    } else if (has_classifier && !at_i_smf && !some_stay_local && leave.empty() && can_change) {
         const json& anchor = stored->at(kAnchorKey);
         // Without the anchor's way to the SMF the UE would get no Router Advertisement any more.
         if (!stored->contains(kSmfN4uTeidKey) || anchor.contains(kUpfN4uTeidKey)) {
@@ -5342,6 +5448,17 @@ std::optional<std::string> finish_pcc_modification(ReleaseDeps& d,
     if (!installed.empty()) {
         auto flows = stored_flows(*ctx, "sdfFlows");
         flows.insert(flows.end(), installed.begin(), installed.end());
+        if (is_anchored(*ctx) && ctx->contains(kAnchorKey)) { // ADR-0924: which UPF counts what
+            std::vector<std::int64_t> rating_groups;
+            for (const auto& flow : smf::pcc::flows_at(flows, /*local=*/true)) {
+                if (flow.rating_group.has_value()) {
+                    rating_groups.push_back(*flow.rating_group);
+                }
+            }
+            d.charging_sessions.set_local_upf(ctx->value("chargingDataRef", std::string{}),
+                                              ctx->value("upfId", std::string{}),
+                                              rating_groups);
+        }
         (*ctx)["sdfFlows"] = smf::pcc::to_json(flows);
         // Their downlink PDRs went with this message: a later downlink FAR install (Service
         // Request, handover) must not create them again (downlink_match_from).
@@ -5380,6 +5497,585 @@ void use_edge_site(ReleaseDeps& d, const std::string& ref, const smf::edge::Site
         start_pcc_modification(d, ref, smf::edge::policy_for(site, d.charging_enabled));
     }
     settle_edge_sites(d, ref);
+}
+
+// ---- ADR-0924: local offloading by an I-SMF (TS 23.548 6.10, N88a) ----
+
+// At the I-SMF: whether the session gets it, and its DNS context, which has no UE address yet.
+struct Offloading {
+    smf::edge::EdgeDns::Context dns;
+    std::vector<const smf::edge::Site*> sites;
+};
+std::optional<Offloading>
+offloading_wanted(ReleaseDeps& d,
+                  const std::string& ref,
+                  json& context,
+                  const sbi_gen::SmContextCreateData_Nsmf_PDUSession& asked) {
+    const auto& edge = d.edge->settings();
+    if (!asked.localOffloadingMgtAllowedInd.value_or(false) || asked.hSmfUri.has_value() ||
+        !edge.used_for(*asked.dnn)) {
+        return std::nullopt;
+    }
+    Offloading out;
+    for (const auto& site : edge.sites) {
+        if (d.upf_pool.reaches(context.at("upfIp").get<std::string>(),
+                               context.at("sNssai"),
+                               *asked.dnn,
+                               context.value(kTaiKey, json()),
+                               site.dnai)) {
+            out.sites.push_back(&site);
+        }
+    }
+    if (out.sites.empty()) {
+        return std::nullopt;
+    }
+    auto made = d.edge->create(
+        smf::edge::dns_context("0.0.0.0",
+                               *asked.dnn,
+                               context.at("sNssai"),
+                               d.self_base_url + kApiRoot + "/sm-contexts/" + ref + "/easdf-notify",
+                               out.sites));
+    if (!made.has_value()) {
+        return std::nullopt; // the session goes on without
+    }
+    context[kDnsContextKey] = made->uri;
+    out.dns = std::move(*made);
+    return out;
+}
+
+// The anchor has answered. The UPF that only passed the packets on becomes an uplink classifier,
+// with a session of its own: only now the UE's address is known. An error ends the session: the UE
+// would have a DNS server that does not know it.
+std::optional<std::string> start_offloading(ReleaseDeps& d,
+                                            const std::string& ref,
+                                            json& context,
+                                            Offloading& offloading,
+                                            const json& from_anchor,
+                                            const smf::n16::Created& created) {
+    const auto allowed = from_anchor.value("localOffloadMgtInfo", json::object());
+    const auto ue_ipv4 = smf::UeIpPool::parse(from_anchor.value("ueIpv4Address", std::string{}));
+    if (!allowed.value("localOffloadingMgtAllowedInd", false)) {
+        d.edge->remove(offloading.dns.uri);
+        context.erase(kDnsContextKey);
+        return std::nullopt; // the UE has the anchor's DNS server
+    }
+    std::erase_if(offloading.sites,
+                  [&](const auto* site) { return !smf::edge::allows(allowed, *site); });
+    if (!ue_ipv4.has_value() || offloading.sites.empty()) {
+        return "local offloading without an IPv4 address or without a site that both SMFs know";
+    }
+    if (!d.edge->patch(offloading.dns.uri,
+                       smf::edge::complete(smf::edge::dns_context(
+                           smf::UeIpPool::to_string(*ue_ipv4),
+                           context.at("dnn").get<std::string>(),
+                           context.at("sNssai"),
+                           d.self_base_url + kApiRoot + "/sm-contexts/" + ref + "/easdf-notify",
+                           offloading.sites)))) {
+        return "the EASDF did not take the UE's address";
+    }
+    context["ueIpv4"] = smf::UeIpPool::to_string(*ue_ipv4);
+    if (from_anchor.contains("ueIpv6Prefix")) {
+        context["ueIpv6Prefix"] = from_anchor.at("ueIpv6Prefix");
+    }
+    const auto upf_ip = context.at("upfIp").get<std::string>();
+    smf::ulcl::Session session{.anchor = created.anchor, .ue = ue_addresses_from(context)};
+    session.qfi = created.flows.front().qos.qfi;
+    session.ambr = mbr_from(created.ambr_uplink, created.ambr_downlink);
+    session.traffic_endpoint = true;
+    const auto made = send_n4_session_establishment(
+        d.pfcp_peer,
+        upf_ip,
+        static_cast<std::uint8_t>(context.at("pduSessionId").get<int>()),
+        smf::ulcl::establishment_rules(session),
+        session.ue,
+        {});
+    const auto n9 = made.has_value() ? made->tunnels.find(smf::ulcl::kFromAnchorPdrId)
+                                     : decltype(made->tunnels.find(0)){};
+    std::optional<std::string> error;
+    if (!made.has_value() || n9 == made->tunnels.end() || !made->ul_teid.has_value() ||
+        !made->ul_ipv4.has_value()) {
+        error = "the UPF did not become an uplink classifier";
+    } else {
+        json update = sbi_gen::HsmfUpdateData{};
+        update["requestIndication"] = sbi_gen::RequestIndication::NW_REQ_PDU_SES_MOD;
+        update["icnTunnelInfo"] = smf::n16::tunnel_info(n9->second);
+        const auto told = d.peers->send(context.at(kPeerSmfKey), "/modify", update);
+        if (!told.has_value() || (told->status != 200 && told->status != 204)) {
+            error = "the anchor SMF did not take the tunnel of the uplink classifier";
+        }
+    }
+    if (error.has_value()) {
+        if (made.has_value()) {
+            perform_n4_session_deletion(d.pfcp_peer, upf_ip, made->up_seid);
+        }
+        return error;
+    }
+    perform_n4_session_deletion(
+        d.pfcp_peer, upf_ip, context.at("upSeid").get<std::uint64_t>()); // the one before
+    d.dl_refs.remove(context.at("cpSeid").get<std::uint64_t>());
+    d.dl_refs.put(made->cp_seid, ref);
+    context["upSeid"] = made->up_seid;
+    context["cpSeid"] = made->cp_seid;
+    context["ulTeid"] = *made->ul_teid;
+    context["ulIpv4"] = std::vector<std::uint8_t>(made->ul_ipv4->begin(), made->ul_ipv4->end());
+    context[smf::handover::kDownlinkInstalledKey] = false; // it goes with the gNB's tunnel
+    context[kTrafficEndpointKey] = true;
+    context[kOffloadedRulesKey] = smf::offload::to_json({});
+    for (const char* key : {"localOffloadingMgtAllowedInd", "dnsAddr", "localOffloadingInfoList"}) {
+        if (allowed.contains(key)) {
+            context[kPassedContextKey][key] = allowed.at(key);
+        }
+    }
+    spdlog::info("smf: smContextRef {}: traffic to {} site(s) can leave at UPF {}",
+                 ref,
+                 offloading.sites.size(),
+                 upf_ip);
+    return std::nullopt;
+}
+
+// 200 with PFCP messages.
+sbi_core::http2::Response n4_response(const std::vector<smf::offload::N4Message>& messages) {
+    std::vector<sbi_core::multipart::Part> parts(1);
+    json body = json::object();
+    smf::offload::add_to(body, parts, messages);
+    parts.front().content_type = "application/json";
+    parts.front().body = body.dump();
+    const auto encoded = sbi_core::multipart::encode(parts);
+    sbi_core::http2::Response resp;
+    resp.status = 200;
+    resp.headers.emplace("content-type", encoded.content_type_header);
+    resp.body = encoded.body;
+    return resp;
+}
+
+std::vector<smf::offload::N4Message> end_offloading(ReleaseDeps& d, const std::string& ref) {
+    // The reports on their way to the anchor come before the last one.
+    const auto sent = std::make_shared<std::promise<void>>();
+    if (d.peers->post(ref, [sent] { sent->set_value(); })) {
+        sent->get_future().wait_for(PeerSmfs::kAnswerWithin);
+    }
+    const auto ctx = d.sm_contexts.get(ref);
+    if (!ctx.has_value() || !ctx->contains(kOffloadedForSeidKey)) {
+        return {};
+    }
+    auto installed = smf::offload::installed_from(ctx->at(kOffloadedRulesKey));
+    const auto rules = smf::offload::rules_for_upf(
+        smf::offload::deletion_for_i_smf("-"), ue_addresses_from(*ctx), installed);
+    smf::offload::Bytes answer;
+    if (!rules.has_value() || rules->empty() ||
+        !send_n4_modification(d.pfcp_peer,
+                              *ctx,
+                              *rules,
+                              "Session Modification (end of local offloading)",
+                              nullptr,
+                              nullptr,
+                              &answer)) {
+        return {};
+    }
+    auto ended = *ctx;
+    ended[kOffloadedRulesKey] = smf::offload::to_json(installed);
+    d.sm_contexts.update(ref, ended);
+    return {{.type = pfcp_core::MessageType::SessionReportRequest,
+             .dnai = {},
+             .seid = ctx->at(kOffloadedForSeidKey).get<std::uint64_t>(),
+             .sequence_number = d.pfcp_peer.allocate_sequence_number(),
+             .ies = smf::offload::last_report(answer)}};
+}
+
+// The DNS answers of sites that wait at the EASDF: with `only_ready`, those whose rules are there.
+void let_sites_through(ReleaseDeps& d, const std::string& ref, bool only_ready) {
+    auto ctx = d.sm_contexts.get(ref);
+    if (!ctx.has_value() || !ctx->contains(kSitesInWorkKey)) {
+        return;
+    }
+    const auto installed =
+        smf::offload::installed_from(ctx->value(kOffloadedRulesKey, json::object()));
+    json still = json::array();
+    for (const auto& dnai : ctx->at(kSitesInWorkKey)) {
+        const auto* site = d.edge->settings().site(dnai.get<std::string>());
+        if (site == nullptr) {
+            continue;
+        }
+        const auto flows =
+            smf::edge::policy_for(*site, false).at("pccRules").front().at("flowInfos");
+        const bool ready = std::ranges::all_of(flows, [&](const json& flow) {
+            return std::ranges::find(installed.flows,
+                                     flow.at("flowDescription").get<std::string>()) !=
+                   installed.flows.end();
+        });
+        if (only_ready && !ready) {
+            still.push_back(dnai);
+        } else {
+            d.edge->let_through(ctx->at(kDnsContextKey).get<std::string>(), *site);
+        }
+    }
+    if (still.empty()) {
+        ctx->erase(kSitesInWorkKey);
+    } else {
+        (*ctx)[kSitesInWorkKey] = still;
+    }
+    d.sm_contexts.update(ref, *ctx);
+}
+
+// TS 29.502 5.2.2.8.2.7: the anchor is told of the way out, and answers with rules for it.
+void ask_anchor_for_site(ReleaseDeps& d, const std::string& ref, const smf::edge::Site& site) {
+    auto ctx = d.sm_contexts.get(ref);
+    if (!ctx.has_value() || !ctx->contains(kOffloadedRulesKey)) {
+        return;
+    }
+    auto in_work = ctx->value(kSitesInWorkKey, json::array());
+    if (std::ranges::find(in_work, json(site.dnai)) == in_work.end()) {
+        in_work.push_back(site.dnai);
+    }
+    (*ctx)[kSitesInWorkKey] = in_work;
+    d.sm_contexts.update(ref, *ctx);
+    spdlog::info(
+        "smf: smContextRef {} looks for a server at site {}, asking its anchor", ref, site.dnai);
+    json psa{{"psaInd", sbi_gen::PsaIndication::PSA_INSERTED},
+             {"dnaiList", json::array({site.dnai})}};
+    if (const auto id = ctx->value("upfId", std::string{}); !id.empty()) {
+        psa["psaUpfId"] = id;
+    }
+    json update = sbi_gen::HsmfUpdateData{};
+    update["requestIndication"] = sbi_gen::RequestIndication::NW_REQ_PDU_SES_MOD;
+    update["psaInfo"] = json::array({psa});
+    const auto told = d.peers->send(ctx->at(kPeerSmfKey), "/modify", update);
+    if (!told.has_value() || (told->status != 200 && told->status != 204)) {
+        spdlog::warn("smf: smContextRef {}: the anchor SMF does not let traffic leave at {} ({})",
+                     ref,
+                     site.dnai,
+                     told.has_value() ? std::to_string(told->status) : told.error());
+        let_sites_through(d, ref, /*only_ready=*/false);
+        return;
+    }
+    let_sites_through(d, ref, /*only_ready=*/true);
+    // The phone gets its answer in any case: without rules the traffic leaves at the anchor.
+    d.path_changes->run_after(kPathChangeTimeout,
+                              [&d, ref] { let_sites_through(d, ref, /*only_ready=*/false); });
+}
+
+// 5.2.2.8.3.6, TS 29.244 D.2: rules of the anchor for the uplink classifier.
+sbi_core::http2::Response
+rules_from_anchor(ReleaseDeps& d, const std::string& ref, const sbi_core::http2::Request& req) {
+    const auto type = req.headers.find("content-type");
+    const auto messages =
+        smf::offload::read_from(type == req.headers.end() ? std::string{} : type->second, req.body);
+    const auto ctx = d.sm_contexts.get(ref);
+    if (!messages.has_value() || messages->empty() || !ctx.has_value()) {
+        return sbi_core::http2::Response::json(
+            400,
+            json{{"error",
+                  {{"status", 400},
+                   {"title", "N4 information that cannot be read"},
+                   {"detail", messages.has_value() ? std::string{} : messages.error()},
+                   {"cause", "MANDATORY_IE_INCORRECT"}}}}
+                .dump());
+    }
+    auto installed = smf::offload::installed_from(ctx->at(kOffloadedRulesKey));
+    const auto rules = smf::offload::rules_for_upf(*messages, ue_addresses_from(*ctx), installed);
+    smf::offload::Bytes answer;
+    const bool accepted =
+        rules.has_value() &&
+        (rules->empty() || send_n4_modification(d.pfcp_peer,
+                                                *ctx,
+                                                *rules,
+                                                "Session Modification (rules of the anchor SMF)",
+                                                nullptr,
+                                                nullptr,
+                                                &answer));
+    if (!accepted) {
+        spdlog::warn("smf: smContextRef {}: rules of the anchor SMF not installed: {}",
+                     ref,
+                     rules.has_value() ? "the UPF did not take them" : rules.error());
+    }
+    auto anchor_seid = ctx->value(kOffloadedForSeidKey, std::uint64_t{0});
+    for (const auto& message : *messages) {
+        const auto ies = pfcp_core::decode_ies(message.ies);
+        const auto* f_seid =
+            ies.has_value()
+                ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::FSeid))
+                : nullptr;
+        if (const auto cp =
+                f_seid != nullptr ? pfcp_core::decode_f_seid_ipv4(f_seid->value) : std::nullopt;
+            cp.has_value()) {
+            anchor_seid = cp->seid;
+        }
+    }
+    if (auto now = d.sm_contexts.get(ref); accepted && now.has_value()) {
+        (*now)[kOffloadedRulesKey] = smf::offload::to_json(installed);
+        (*now)[kOffloadedForSeidKey] = anchor_seid;
+        d.sm_contexts.update(ref, *now);
+        let_sites_through(d, ref, /*only_ready=*/true);
+    }
+    return n4_response(smf::offload::answers_to(*messages,
+                                                anchor_seid,
+                                                ctx->at("upSeid").get<std::uint64_t>(),
+                                                g_pfcp_node_ipv4,
+                                                accepted,
+                                                answer));
+}
+
+// The Session-AMBR of the anchor at the uplink classifier (TS 23.501 5.7.1.8).
+bool ambr_at_classifier(ReleaseDeps& d, const json& stored, const sbi_gen::Ambr& ambr) {
+    const auto mbr = mbr_from(ambr.uplink, ambr.downlink);
+    return mbr.has_value() &&
+           perform_n4_session_modification_update_qer(d.pfcp_peer,
+                                                      stored.at("upfIp").get<std::string>(),
+                                                      stored.at("upSeid").get<std::uint64_t>(),
+                                                      kQerId,
+                                                      *mbr,
+                                                      /*create_instead=*/false,
+                                                      /*gate_closed=*/false);
+}
+
+// The same at the anchor: to the I-SMF.
+bool ambr_to_i_smf(ReleaseDeps& d, const json& stored, const pfcp_core::Mbr& mbr) {
+    json update = sbi_gen::VsmfUpdateData{};
+    update["requestIndication"] = sbi_gen::RequestIndication::NW_REQ_PDU_SES_MOD;
+    update["sessionAmbr"] = {{"uplink", std::to_string(mbr.ul_kbps) + " Kbps"},
+                             {"downlink", std::to_string(mbr.dl_kbps) + " Kbps"}};
+    const auto told =
+        d.peers->send(stored.at(kPeerSmfKey), "/modify", update, "", {}, "Nsmf_PDUSession_Update");
+    return told.has_value() && (told->status == 200 || told->status == 204);
+}
+
+// The anchor: the I-SMF has a way out at these sites. The rules for them follow, later: this is
+// the I-SMF's request, which must not wait for one to itself.
+sbi_core::http2::Response sites_at_i_smf(ReleaseDeps& d,
+                                         const std::string& ref,
+                                         const std::vector<sbi_gen::PsaInformation>& psas) {
+    const auto refuse = [&](const char* why) {
+        spdlog::info("smf: smContextRef {}: no traffic leaves at the I-SMF: {}", ref, why);
+        return sbi_core::http2::Response::json(
+            403,
+            json{
+                {"error", {{"status", 403}, {"title", why}, {"cause", "MODIFICATION_NOT_ALLOWED"}}}}
+                .dump());
+    };
+    auto stored = d.sm_contexts.get(ref);
+    if (!stored.has_value() || !stored->contains(kISmfDnsKey) ||
+        stored->value("releasePending", false)) {
+        return refuse("Local offloading is not allowed for this session");
+    }
+    if (d.li_poi && d.li_poi->cc_enabled() && stored->contains("li")) {
+        return refuse("The packets of this session stay at the anchor UPF");
+    }
+    std::vector<const smf::edge::Site*> sites;
+    std::string upf_id;
+    for (const auto& psa : psas) {
+        const json one = psa;
+        if (one.value("psaInd", std::string{}) != sbi_gen::PsaIndication::PSA_INSERTED) {
+            return refuse("Only the insertion of a PSA is supported");
+        }
+        upf_id = one.value("psaUpfId", std::string{});
+        for (const auto& dnai : one.value("dnaiList", std::vector<std::string>{})) {
+            const auto* site = d.edge->settings().site(dnai);
+            if (site == nullptr) {
+                return refuse("Not a site of this SMF");
+            }
+            sites.push_back(site);
+        }
+    }
+    if (!stored->contains(kAnchorKey)) {
+        const std::uint64_t cp_seid = g_next_cp_seid++;
+        json own = json::object();
+        for (const char* key : kN4Keys) {
+            if (const auto it = stored->find(key); it != stored->end()) {
+                own[key] = *it;
+                stored->erase(it);
+            }
+        }
+        (*stored)[kAnchorKey] = std::move(own);
+        (*stored)["cpSeid"] = cp_seid;
+        (*stored)["upSeid"] = cp_seid;
+        (*stored)["upfIp"] = address_at_i_smf(cp_seid);
+        (*stored)["upfId"] = upf_id;
+        (*stored)[kTrafficEndpointKey] = true;
+        (*stored)["sdfDownlinkInstalled"] = true;
+        (*stored)[kISmfSitesKey] = json::array();
+        d.dl_refs.put(cp_seid, ref);
+        d.peers->expect_first_rules(cp_seid, true);
+        if (const auto charged = stored->value("chargingDataRef", std::string{});
+            !charged.empty()) {
+            CpSeidSessionInfo info;
+            info.supi = stored->value("supi", std::string{});
+            info.charging_data_ref = charged;
+            info.up_seid = cp_seid;
+            info.upf_ip = address_at_i_smf(cp_seid);
+            info.pdu_charging = smf::pdu_session_charging_information_from(*stored);
+            d.cp_seid_sessions.put(cp_seid, info);
+        }
+    }
+    auto& known = (*stored)[kISmfSitesKey];
+    for (const auto* site : sites) {
+        if (std::ranges::find(known, json(site->dnai)) == known.end()) {
+            known.push_back(site->dnai);
+        }
+    }
+    d.sm_contexts.update(ref, *stored);
+    for (const auto* site : sites) {
+        d.path_changes->run_after(std::chrono::milliseconds(0),
+                                  [&d, ref, site] { use_edge_site(d, ref, *site); });
+    }
+    sbi_core::http2::Response resp;
+    resp.status = 204;
+    return resp;
+}
+
+// What this SMF as the anchor sends the UPF at address_at_i_smf(): over N16a. The IEs of the
+// answer, or none.
+std::optional<std::vector<std::uint8_t>> ask_i_smf(ReleaseDeps& d,
+                                                   const boost::asio::ip::address& address,
+                                                   const std::vector<std::uint8_t>& pdu) {
+    const auto cp_seid = seid_of_address(address);
+    const auto ref = cp_seid.has_value() ? d.dl_refs.get(*cp_seid) : std::nullopt;
+    const auto ctx = ref.has_value() ? d.sm_contexts.get(*ref) : std::nullopt;
+    std::size_t offset = 0;
+    std::uint16_t length = 0;
+    const auto header = pfcp_core::decode_header(pdu, offset, length);
+    if (!ctx.has_value() || !is_anchored(*ctx) || !ctx->contains(kISmfSitesKey) ||
+        !header.has_value()) {
+        return std::nullopt;
+    }
+    const auto dnai = ctx->at(kISmfSitesKey).front().get<std::string>();
+    std::vector<std::uint8_t> nothing_to_do;
+    pfcp_core::encode_ie(nothing_to_do,
+                         static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
+                         pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
+    const bool first = d.peers->first_rules(*cp_seid);
+    std::vector<smf::offload::N4Message> messages;
+    if (header->message_type == pfcp_core::MessageType::SessionDeletionRequest) {
+        if (first) {
+            return nothing_to_do; // the I-SMF never got any
+        }
+        if (const auto last = d.peers->last_report(*cp_seid); last.has_value()) {
+            return smf::offload::deletion_answer(*last); // it has ended there
+        }
+        messages = smf::offload::deletion_for_i_smf(dnai);
+    } else {
+        const auto from = pdu.begin() + static_cast<std::ptrdiff_t>(offset);
+        auto rules = smf::offload::rules_for_i_smf({.node = g_pfcp_node_ipv4,
+                                                    .cp_seid = *cp_seid,
+                                                    .ue = ue_addresses_from(*ctx),
+                                                    .dnai = dnai,
+                                                    .first = first},
+                                                   {from, from + length});
+        if (!rules.has_value()) {
+            spdlog::error("smf: rules for the I-SMF of smContextRef {}: {}", *ref, rules.error());
+            return std::nullopt;
+        }
+        if (rules->empty()) {
+            return nothing_to_do;
+        }
+        messages = std::move(*rules);
+    }
+    for (auto& message : messages) {
+        message.sequence_number = d.pfcp_peer.allocate_sequence_number();
+    }
+    json update = sbi_gen::VsmfUpdateData{};
+    update["requestIndication"] = sbi_gen::RequestIndication::NW_REQ_PDU_SES_MOD;
+    const auto resp = d.peers->send(
+        ctx->at(kPeerSmfKey), "/modify", update, "", {}, "Nsmf_PDUSession_Update", messages);
+    if (!resp.has_value() || resp->status != 200) {
+        spdlog::warn("smf: the I-SMF of smContextRef {} did not take the N4 information ({})",
+                     *ref,
+                     resp.has_value() ? std::to_string(resp->status) + " " + resp->body
+                                      : resp.error());
+        return std::nullopt;
+    }
+    const auto type = resp->headers.find("content-type");
+    const auto answers = smf::offload::read_from(
+        type == resp->headers.end() ? std::string{} : type->second, resp->body);
+    auto out = answers.has_value() ? smf::offload::answer_of_i_smf(*answers) : std::nullopt;
+    if (out.has_value()) {
+        d.peers->expect_first_rules(*cp_seid, false);
+    }
+    return out;
+}
+
+// 5.2.2.8.2.11. The I-SMF: a usage report of its UPF to the anchor. True when the anchor has it.
+bool usage_report_to_anchor(PeerSmfs& peers,
+                            const json& peer,
+                            const pfcp_core::Header& header,
+                            const std::vector<std::uint8_t>& ies,
+                            std::uint64_t anchor_seid) {
+    json update = sbi_gen::HsmfUpdateData{};
+    update["requestIndication"] = sbi_gen::RequestIndication::NW_REQ_PDU_SES_MOD;
+    const auto told = peers.send(peer,
+                                 "/modify",
+                                 update,
+                                 "",
+                                 {},
+                                 nullptr,
+                                 {{.type = pfcp_core::MessageType::SessionReportRequest,
+                                   .dnai = {},
+                                   .seid = anchor_seid,
+                                   .sequence_number = header.sequence_number,
+                                   .ies = ies}});
+    if (!told.has_value() || told->status != 200) {
+        spdlog::warn("smf: the anchor SMF did not take a usage report ({}); the UPF repeats it",
+                     told.has_value() ? std::to_string(told->status) : told.error());
+        return false;
+    }
+    return true;
+}
+
+void answer_report(smf::PfcpPeer& pfcp_peer,
+                   const pfcp_core::Header& request,
+                   std::uint64_t up_seid,
+                   const boost::asio::ip::udp::endpoint& to) {
+    std::vector<std::uint8_t> ies;
+    pfcp_core::encode_ie(ies,
+                         static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
+                         pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
+    pfcp_core::Header header;
+    header.has_seid = true;
+    header.seid = up_seid;
+    header.message_type = pfcp_core::MessageType::SessionReportResponse;
+    header.sequence_number = request.sequence_number;
+    auto pdu = pfcp_core::encode_header(header, static_cast<std::uint16_t>(ies.size()));
+    pdu.insert(pdu.end(), ies.begin(), ies.end());
+    pfcp_peer.send_fire_and_forget(to, pdu);
+}
+
+// The anchor: that report, taken as one of its own UPFs. Its SEID is the session's, whatever the
+// message says.
+template <typename OnReport>
+sbi_core::http2::Response usage_from_i_smf(const sbi_core::http2::Request& req,
+                                           const json& stored,
+                                           const OnReport& on_report) {
+    const auto type = req.headers.find("content-type");
+    const auto messages =
+        smf::offload::read_from(type == req.headers.end() ? std::string{} : type->second, req.body);
+    const auto fail = [](int status, const char* title, const char* cause) {
+        return sbi_core::http2::Response::json(
+            status,
+            json{{"error", {{"status", status}, {"title", title}, {"cause", cause}}}}.dump());
+    };
+    if (!messages.has_value() || messages->size() != 1 ||
+        messages->front().type != pfcp_core::MessageType::SessionReportRequest) {
+        return fail(400, "Not one PFCP Session Report Request", "MANDATORY_IE_INCORRECT");
+    }
+    if (!stored.contains(kISmfSitesKey)) {
+        return fail(403, "No local offloading in this session", "MODIFICATION_NOT_ALLOWED");
+    }
+    const auto& message = messages->front();
+    const auto ies = smf::offload::report_of_i_smf(message.ies);
+    if (!ies.has_value()) {
+        return fail(400, "A usage report that cannot be read", "MANDATORY_IE_INCORRECT");
+    }
+    pfcp_core::Header header;
+    header.has_seid = true;
+    header.seid = stored.at("cpSeid").get<std::uint64_t>();
+    header.message_type = message.type;
+    header.sequence_number = message.sequence_number;
+    bool taken = false;
+    on_report(header, *ies, boost::asio::ip::udp::endpoint{}, [&taken] { taken = true; });
+    if (!taken) {
+        return fail(500, "The usage report was not taken", "SYSTEM_FAILURE");
+    }
+    return n4_response(smf::offload::answers_to(
+        *messages, message.seid, 0, g_pfcp_node_ipv4, /*accepted=*/true, {}));
 }
 
 // TS 24.501 6.3.3.2 5GSM cause for a PCF-requested release. TS 29.512's SmPolicyAssociationRelease
@@ -5969,25 +6665,32 @@ int main() {
     // off to a worker: usage reports to charging_update_queue (ADR-0668), Downlink Data Reports to
     // dl_report_queue (ADR-0789). The references they capture are main()'s locals declared before
     // those queues, so they outlive the queues' joins when main() returns after SIGTERM (ADR-0353).
-    pfcp_peer.set_session_report_handler([&pfcp_peer,
-                                          &cp_seid_sessions,
-                                          &dl_refs,
-                                          &sm_contexts,
-                                          &amf_report_client,
-                                          &amf_report_oauth,
-                                          &amf_base_url,
-                                          &self_base_url,
-                                          &charging_update_queue,
-                                          &dl_report_queue,
-                                          &dl_reports_stopping,
-                                          &dl_reports_dropped_counter,
-                                          &charging_sessions,
-                                          &report_retries,
-                                          charge_reports,
-                                          usage_reporting_mode](
-                                             const pfcp_core::Header& header,
-                                             const std::vector<std::uint8_t>& ie_bytes,
-                                             const boost::asio::ip::udp::endpoint& sender) {
+    using ReportHandler = std::function<void(const pfcp_core::Header&,
+                                             const std::vector<std::uint8_t>&,
+                                             const boost::asio::ip::udp::endpoint&,
+                                             const std::function<void()>&)>;
+    // The last argument answers a report that did not come from a UPF (ADR-0924).
+    const ReportHandler on_session_report = [&pfcp_peer,
+                                             &cp_seid_sessions,
+                                             &dl_refs,
+                                             &sm_contexts,
+                                             &amf_report_client,
+                                             &amf_report_oauth,
+                                             &amf_base_url,
+                                             &self_base_url,
+                                             &charging_update_queue,
+                                             &dl_report_queue,
+                                             &dl_reports_stopping,
+                                             &dl_reports_dropped_counter,
+                                             &charging_sessions,
+                                             &report_retries,
+                                             &peer_smfs,
+                                             charge_reports,
+                                             usage_reporting_mode](
+                                                const pfcp_core::Header& header,
+                                                const std::vector<std::uint8_t>& ie_bytes,
+                                                const boost::asio::ip::udp::endpoint& sender,
+                                                const std::function<void()>& answer) {
         spdlog::info("smf: received real Sx Session Report Request from {} (seq={})",
                      sender.address().to_string(),
                      header.sequence_number);
@@ -6004,6 +6707,10 @@ int main() {
         };
         // The UPF repeats a report until it has this answer, so a usage report is kept first.
         const auto acknowledge = [&] {
+            if (answer) {
+                answer();
+                return;
+            }
             std::vector<std::uint8_t> ack_ies;
             pfcp_core::encode_ie(ack_ies,
                                  static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
@@ -6148,6 +6855,27 @@ int main() {
                          sender.address().to_string());
             return;
         }
+        // ADR-0924: the usage of what leaves at this I-SMF's uplink classifier is the anchor's to
+        // charge. The UPF has its answer when the anchor has the report, and repeats it until then.
+        if (const auto ref = dl_refs.get(header.seid); ref.has_value() && !answer) {
+            if (const auto ctx = sm_contexts.get(*ref);
+                ctx.has_value() && ctx->contains(kOffloadedForSeidKey)) {
+                peer_smfs.post(*ref,
+                               [&,
+                                peer = ctx->at(kPeerSmfKey),
+                                header,
+                                ie_bytes,
+                                sender,
+                                anchor_seid = ctx->at(kOffloadedForSeidKey).get<std::uint64_t>(),
+                                up_seid = ctx->value("upSeid", std::uint64_t{0})] {
+                                   if (usage_report_to_anchor(
+                                           peer_smfs, peer, header, ie_bytes, anchor_seid)) {
+                                       answer_report(pfcp_peer, header, up_seid, sender);
+                                   }
+                               });
+                return;
+            }
+        }
         const auto usage_ies = pfcp_core::decode_ies(usage_report_ie->value);
         const auto* urr_id_ie =
             usage_ies.has_value()
@@ -6241,7 +6969,11 @@ int main() {
                           info.charging_data_ref);
             report_retries.at(info.charging_data_ref, std::chrono::steady_clock::now());
         }
-    });
+    };
+    pfcp_peer.set_session_report_handler(
+        [&on_session_report](const auto& header, const auto& ie_bytes, const auto& sender) {
+            on_session_report(header, ie_bytes, sender, nullptr);
+        });
 
     // ADR-0830: a blocked flow sends no packets, so no usage report asks for quota again. This
     // does, every no_quota_retry_seconds, on the session's own charging queue.
@@ -6396,6 +7128,9 @@ int main() {
         config.value("ue_ipv4_pools", std::map<std::string, std::string>{}),
         config.value("ue_ipv6_prefix_pools", std::map<std::string, std::string>{}));
     for (const auto& [ref, stored] : restored_sessions) {
+        if (is_passed_on(stored)) {
+            continue; // its address is the anchor's
+        }
         const auto dnn = stored.value("dnn", std::string{});
         if (const auto ip = smf::UeIpPool::parse(stored.value("ueIpv4", std::string{}))) {
             ue_ip_pool.reserve(dnn, *ip);
@@ -7531,6 +8266,12 @@ int main() {
                                      pcscf.dnn,
                                      pcscf.ipv4_addresses.size());
                     }
+                    // ADR-0924: whether the I-SMF may let traffic leave near the UE.
+                    const auto local_offloading =
+                        anchored != nullptr && anchored->easdf.has_value() && ue_ipv4.has_value()
+                            ? smf::edge::offloading_allowed(edge_dns.settings(), *body->dnn)
+                            : json();
+                    const bool at_i_smf = !local_offloading.is_null();
                     // ADR-0913: the EASDF as the DNS server (TS 23.548 6.2.3.2.2), or those of the
                     // DNN.
                     if (ue_ipv4.has_value() && smf::epco::requests_dns_ipv4(n1_sm_bytes)) {
@@ -7539,7 +8280,9 @@ int main() {
                             dns_for_ue = it->second;
                         }
                         std::vector<const smf::edge::Site*> sites;
-                        if (edge.used_for(*body->dnn)) {
+                        if (at_i_smf) { // TS 23.548 6.10.2.2: it has the EASDF
+                            dns_for_ue = {*anchored->easdf};
+                        } else if (edge.used_for(*body->dnn)) {
                             for (const auto& site : edge.sites) {
                                 if (upf_pool.select(snssai, *body->dnn, tai, {}, site.dnai)
                                         .has_value()) {
@@ -7609,6 +8352,14 @@ int main() {
                                               error.value_or("no F-TEID of the UPF here"));
                             }
                             anchored->created = std::move(*created);
+                            if (at_i_smf) {
+                                anchored->created["localOffloadMgtInfo"] = local_offloading;
+                                if (auto now = sm_contexts.get(sm_context_ref); now.has_value()) {
+                                    (*now)[kISmfDnsKey] =
+                                        smf::UeIpPool::to_string(*anchored->easdf);
+                                    sm_contexts.update(sm_context_ref, *now);
+                                }
+                            }
                             told = true;
                         } else if (send_accept_via_amf(
                                        *release_deps_of_create, *stored, accept_bytes)) {
@@ -7677,7 +8428,14 @@ int main() {
     release_deps.edge = &edge_dns;
     release_deps.peers = &peer_smfs;
     release_deps.charging_enabled = charging_enabled;
+    release_deps.self_base_url = self_base_url;
     release_deps_of_create = &release_deps;
+    // ADR-0924: what this SMF sends the UPF of an I-SMF goes to the I-SMF.
+    pfcp_peer.set_elsewhere([&release_deps](const auto& address, const auto& pdu) {
+        return ask_i_smf(release_deps, address, pdu);
+    });
+    const std::unique_ptr<smf::PfcpPeer, void (*)(smf::PfcpPeer*)> stop_elsewhere(
+        &pfcp_peer, [](smf::PfcpPeer* p) { p->set_elsewhere(nullptr); });
     NetworkReleases network_releases(release_deps);
     subscriptions.start([&network_releases](const std::string& ref, std::uint8_t sm_cause) {
         network_releases.end(ref, sm_cause);
@@ -7690,8 +8448,10 @@ int main() {
     for (const auto& [ref, stored] : restored_sessions) {
         const bool at_upf = stored.contains("upSeid") && stored.contains("upfIp");
         if (at_upf) {
-            upf_pool.restored(
-                {stored.value("upfId", std::string{}), stored.at("upfIp").get<std::string>()});
+            if (!(is_anchored(stored) && stored.contains(kAnchorKey))) { // ADR-0924: the I-SMF's
+                upf_pool.restored(
+                    {stored.value("upfId", std::string{}), stored.at("upfIp").get<std::string>()});
+            }
             if (const auto anchor = stored.find(kAnchorKey); anchor != stored.end()) {
                 upf_pool.restored({anchor->value("upfId", std::string{}),
                                    anchor->at("upfIp").get<std::string>()});
@@ -8018,6 +8778,13 @@ int main() {
                           known.has_value() ? "it is of another PDU session" : known.error(),
                           "SYSTEM_FAILURE");
         }
+        if (sm_context.value("localOffloadingMgtAllowedInd", false)) {
+            // ADR-0924: the UE's DNS server and the way out near it are the other I-SMF's.
+            return refuse(403,
+                          "The session uses servers near the other SMF",
+                          "a change of the I-SMF with local offloading management is not built",
+                          "MODIFICATION_NOT_ALLOWED");
+        }
         json peer{{"anchor", true},
                   {"homeRouted", known->home_routed},
                   {"key", sbi_core::generate_uuid_v4()},
@@ -8185,17 +8952,29 @@ int main() {
         const auto& ref = relay->ref;
         const auto undo = [&] {
             release_user_plane_and_charging(release_deps, ref, context);
+            if (context.contains(kDnsContextKey)) {
+                edge_dns.remove(context.at(kDnsContextKey).get<std::string>());
+            }
             sm_contexts.remove(ref);
         };
 
         const auto uri = (home_routed ? inter_plmn_api_root : self_base_url) + kPassedSessions +
                          "/" + ref + "/" + peer.at("key").get<std::string>();
-        const auto data = smf::n16::create_data(asked,
-                                                {.nf_instance_id = smf_instance_id,
-                                                 .uri = uri,
-                                                 .tunnel = relay->from_anchor,
-                                                 .home_routed = home_routed},
-                                                *request);
+        auto data = smf::n16::create_data(asked,
+                                          {.nf_instance_id = smf_instance_id,
+                                           .uri = uri,
+                                           .tunnel = relay->from_anchor,
+                                           .home_routed = home_routed},
+                                          *request);
+        // ADR-0924, TS 23.548 6.10.2.2 step 2b: the UE needs the address of the EASDF, whose DNS
+        // context is made before the UE has an address.
+        auto offloading = offloading_wanted(release_deps, ref, context, asked);
+        if (offloading.has_value()) {
+            data["localOffloadMgtInfo"] = {
+                {"localOffloadingMgtAllowedInd", true},
+                {"easdfAddr",
+                 {{"ipv4Addr", smf::UeIpPool::to_string(offloading->dns.dns_server)}}}};
+        }
         tl::expected<sbi_core::http2::ClientResponse, std::string> answer =
             tl::make_unexpected("no SMF");
         std::string anchor_root;
@@ -8273,6 +9052,13 @@ int main() {
                                  body->body.get<sbi_gen::PduSessionCreatedData>(),
                                  peer.at("uri").get<std::string>(),
                                  home_routed);
+        // Step 3: with the UE's address and what the anchor allows.
+        if (offloading.has_value()) {
+            if (const auto error = start_offloading(
+                    release_deps, ref, context, *offloading, body->body, *created)) {
+                return give_up(*error);
+            }
+        }
         sm_contexts.update(ref, context);
         create_counter->Add(1);
         if (send_accept_via_amf(release_deps, context, created->accept)) {
@@ -8369,12 +9155,21 @@ int main() {
                 return refuse(403, "Not for another network", "an I-SMF is of this network", "");
             }
 
+            std::optional<smf::edge::Ipv4> easdf;
+            if (const auto& offloading = asked.localOffloadMgtInfo;
+                !home_routed && offloading.has_value() &&
+                offloading->localOffloadingMgtAllowedInd.value_or(false) &&
+                offloading->easdfAddr.has_value()) {
+                easdf = smf::UeIpPool::parse(
+                    json(*offloading->easdfAddr).value("ipv4Addr", std::string{}));
+            }
             AnchorCall call{.peer = {{"uri", *uri},
                                      {"anchor", false},
                                      {"homeRouted", home_routed},
                                      {"network", network}},
                             .serving = *tunnel,
                             .home_routed = home_routed,
+                            .easdf = easdf,
                             .created = {},
                             .n1_info = {}};
             // What the session set-up takes, SmContextCreateData. The members that both have mean
@@ -8509,6 +9304,12 @@ int main() {
             done.status = 204;
             const auto& what = update.requestIndication.value;
             using Indication = sbi_gen::RequestIndication;
+            if (update.n4Info.has_value()) { // ADR-0924, 5.2.2.8.2.11
+                return usage_from_i_smf(req, *stored, on_session_report);
+            }
+            if (update.psaInfo.has_value()) { // 5.2.2.8.2.7
+                return sites_at_i_smf(release_deps, ref, *update.psaInfo);
+            }
             if (what == Indication::UE_REQ_PDU_SES_REL) { // TS 23.502 4.3.4.3 steps 1a to 3a
                 constexpr std::uint8_t kRegularDeactivation = 36;
                 network_releases.end(
@@ -8571,15 +9372,41 @@ int main() {
                 !read_request_with_n1<sbi_gen::ReleaseData>(req, "", err).has_value()) {
                 return err;
             }
+            const auto type = req.headers.find("content-type");
+            const auto n4 = smf::offload::read_from(
+                type == req.headers.end() ? std::string{} : type->second, req.body);
+            if (!n4.has_value()) {
+                return sbi_core::http2::problem_response(400,
+                                                         "N4 information that cannot be read",
+                                                         n4.error(),
+                                                         "MANDATORY_IE_INCORRECT");
+            }
             const auto ref = req.path_params.at("pduSessionRef");
             auto stored = anchored_session(req);
             if (!stored.has_value()) {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "No PDU session " + ref, "CONTEXT_NOT_FOUND");
             }
+            // ADR-0924: what left at the I-SMF since its last report. Without a report nobody asks
+            // for one: the I-SMF is ending the session, and waits for this answer.
+            const auto offloaded = stored->contains(kISmfSitesKey) && stored->contains("cpSeid")
+                                       ? stored->at("cpSeid").get<std::uint64_t>()
+                                       : 0;
+            if (offloaded != 0) {
+                peer_smfs.keep_last_report(offloaded,
+                                           n4->empty() ? smf::offload::Bytes{} : n4->front().ies);
+            }
             release_user_plane_and_charging(release_deps, ref, *stored);
+            if (offloaded != 0) {
+                peer_smfs.keep_last_report(offloaded, std::nullopt);
+                peer_smfs.expect_first_rules(offloaded, false);
+            }
             delete_sm_policy(release_deps, *stored);
             remove_sm_context(release_deps, ref, *stored);
+            if (!n4->empty()) {
+                return n4_response(smf::offload::answers_to(
+                    *n4, n4->front().seid, 0, g_pfcp_node_ipv4, /*accepted=*/true, {}));
+            }
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
@@ -8658,6 +9485,22 @@ int main() {
             }
             if (what != Indication::NW_REQ_PDU_SES_MOD) {
                 return done;
+            }
+            // ADR-0924: rules for the uplink classifier, also when the UE is idle.
+            if (stored->contains(kOffloadedRulesKey)) {
+                if (update.sessionAmbr.has_value() &&
+                    !ambr_at_classifier(release_deps, *stored, *update.sessionAmbr)) {
+                    return fail(500, "The UPF did not take the Session-AMBR", "SYSTEM_FAILURE");
+                }
+                if (update.n4Info.has_value()) {
+                    return rules_from_anchor(release_deps, ref, req);
+                }
+                if (update.sessionAmbr.has_value() && n1_info.empty() &&
+                    !update.qosFlowsAddModRequestList.has_value()) {
+                    return done;
+                }
+            } else if (update.n4Info.has_value()) {
+                return fail(403, "No uplink classifier here", "MODIFICATION_NOT_ALLOWED");
             }
             // 4.3.3.3 steps 4 to 12.
             if (stored->value(smf::dl_paging::kUpCnxStateKey, std::string{}) ==
@@ -8854,7 +9697,12 @@ int main() {
             }
             for (const auto* site : smf::edge::sites_in(edge_dns.settings(), json(*body))) {
                 path_changes.run_after(std::chrono::milliseconds(0), [&release_deps, ref, site] {
-                    use_edge_site(release_deps, ref, *site);
+                    const auto now = release_deps.sm_contexts.get(ref);
+                    if (now.has_value() && is_passed_on(*now)) { // ADR-0924
+                        ask_anchor_for_site(release_deps, ref, *site);
+                    } else {
+                        use_edge_site(release_deps, ref, *site);
+                    }
                 });
             }
             sbi_core::http2::Response resp;
@@ -8941,6 +9789,9 @@ int main() {
                     // TS 23.501 5.7.1.8: the anchor behind an uplink classifier has it too.
                     if (applied && updated.contains(kAnchorKey)) {
                         applied = set_rate(updated.at(kAnchorKey));
+                    }
+                    if (applied && updated.contains(kISmfDnsKey)) { // ADR-0924: at its classifier
+                        applied = ambr_to_i_smf(release_deps, updated, mbr);
                     }
                     if (applied) {
                         updated["qerInstalled"] = true;

@@ -814,6 +814,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0921](decisions/ADR-0921-applications-can-give-phones-the-network-time-over-the.md) Applications can give phones the network time over the radio, N89
 - [0922](decisions/ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md) A session can go through two SMFs, at home and near the phone, N16 and N16a
 - [0923](decisions/ADR-0923-the-i-smf-changes-when-an-idle-phone-comes-back-in-another.md) The I-SMF changes when an idle phone comes back in another area, N38
+- [0924](decisions/ADR-0924-local-offloading-by-an-i-smf-n88a.md) Local offloading by an I-SMF (N88a)
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

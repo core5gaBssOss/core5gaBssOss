@@ -2025,9 +2025,36 @@
    "between": "I-SMF ↔ EASDF",
    "protocol": "Neasdf_DNSContext",
    "spec": "TS 29.556",
-   "state": "not built",
-   "note": "no I-SMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "traffic to a server near the phone leaves at the I-SMF's UPF; the SMF of the data network gives the rules and charges it",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "offloading_wanted"
+    },
+    {
+     "in": "nfs/smf/src/offloading.cpp",
+     "pattern": "n4InfoExt1"
+    },
+    {
+     "in": "nfs/easdf/src/main.cpp",
+     "pattern": "dns-contexts"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "edge_discovery",
+     "served_tais"
+    ],
+    "easdf": [
+     "dns_servers",
+     "phone_networks",
+     "dns_address_for_phones"
+    ],
+    "provisioning": [
+     "network_profiles"
+    ]
+   }
   },
   {
    "id": "N89",

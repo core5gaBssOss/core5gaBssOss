@@ -465,7 +465,7 @@
     },
     "edge_discovery": {
       "type": "object",
-      "title": "Servers at the edge (N88)",
+      "title": "Servers at the edge (N88, N88a)",
       "additionalProperties": false,
       "required": [],
       "properties": {

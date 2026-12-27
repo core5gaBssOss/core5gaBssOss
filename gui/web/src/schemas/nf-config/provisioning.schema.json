@@ -139,6 +139,10 @@
           "policy_counter": {
             "type": "string",
             "title": "CHF policy counter that limits the speed (config chf policy_counters)"
+          },
+          "local_offloading": {
+            "type": "boolean",
+            "title": "Traffic may leave near the phone at an I-SMF's UPF (N88a)"
           }
         }
       },

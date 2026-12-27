@@ -29,12 +29,15 @@ public:
     // nullopt, with a line in the log: the session goes on without the EASDF.
     std::optional<Context> create(const nlohmann::json& data);
 
+    // ADR-0924: the patch, now. False, with a line in the log: the EASDF did not take it.
+    bool patch(const std::string& context_uri, const nlohmann::json& changes);
+
     // Both later, on a thread of their own: neither a phone nor the AMF waits for the EASDF.
     void let_through(const std::string& context_uri, const Site& site);
     void remove(const std::string& context_uri);
 
 private:
-    void send(const std::string& method,
+    bool send(const std::string& method,
               const std::string& uri,
               const std::string& body,
               const std::string& content_type);

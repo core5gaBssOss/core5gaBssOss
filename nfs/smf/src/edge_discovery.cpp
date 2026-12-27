@@ -251,6 +251,52 @@ std::vector<const Site*> sites_in(const Settings& settings, const json& notifica
     return out;
 }
 
+json offloading_allowed(const Settings& settings, const std::string& dnn) {
+    if (settings.sites.empty() || std::ranges::find(settings.dnns, dnn) == settings.dnns.end()) {
+        return nullptr;
+    }
+    json list = json::array();
+    for (const auto& site : settings.sites) {
+        json ranges = json::array();
+        for (const auto& prefix : site.servers) {
+            ranges.push_back({{"start", text_of(prefix.first)}, {"end", text_of(prefix.last)}});
+        }
+        list.push_back({{"ipv4AddressRanges", ranges}, {"fqdnPatterns", patterns(site)}});
+    }
+    json out{{"localOffloadingMgtAllowedInd", true}, {"localOffloadingInfoList", list}};
+    if (const auto it = settings.dns.find(dnn); it != settings.dns.end() && !it->second.empty()) {
+        out["dnsAddr"] = {{"ipv4Addr", text_of(it->second.front())}};
+    }
+    return out;
+}
+
+bool allows(const json& offloading, const Site& site) {
+    std::vector<std::pair<Ipv4, Ipv4>> ranges;
+    for (const auto& one : offloading.value("localOffloadingInfoList", json::array())) {
+        if (!one.is_object() || !one.value("allowedTraffic", true)) {
+            continue;
+        }
+        for (const auto& range : one.value("ipv4AddressRanges", json::array())) {
+            const auto first = UeIpPool::parse(range.value("start", std::string{}));
+            const auto last = UeIpPool::parse(range.value("end", std::string{}));
+            if (first.has_value() && last.has_value()) {
+                ranges.emplace_back(*first, *last);
+            }
+        }
+    }
+    return std::ranges::all_of(site.servers, [&](const Prefix& prefix) {
+        return std::ranges::any_of(ranges, [&](const auto& range) {
+            return range.first <= prefix.first && prefix.last <= range.second;
+        });
+    });
+}
+
+json complete(const json& dns_context) {
+    return json::array(
+        {json{{"op", "replace"}, {"path", "/ueIpv4Addr"}, {"value", dns_context.at("ueIpv4Addr")}},
+         json{{"op", "replace"}, {"path", "/dnsRules"}, {"value", dns_context.at("dnsRules")}}});
+}
+
 std::string rule_id(const Site& site) {
     return "edge-" + site.dnai;
 }

@@ -64,6 +64,14 @@ nlohmann::json let_through(const Site& site);
 // The sites whose servers are in the answers of a DnsContextNotification.
 std::vector<const Site*> sites_in(const Settings& settings, const nlohmann::json& notification);
 
+// ADR-0924. TS 29.502 LocalOffloadingMgtInfoToIsmf: what an I-SMF may let leave near the UE, or
+// null when this SMF has no sites for the DNN.
+nlohmann::json offloading_allowed(const Settings& settings, const std::string& dnn);
+// Whether that has all servers of the site.
+bool allows(const nlohmann::json& offloading, const Site& site);
+// The JSON Patch that completes a DNS context made for the address 0.0.0.0 (TS 29.556 5.2.2.3).
+nlohmann::json complete(const nlohmann::json& dns_context);
+
 // The part of an SmPolicyDecision with the one rule for the traffic to a site. `charged` is false
 // only when the operator switched charging off: an online flow without a grant stays closed
 // (ADR-0830).

@@ -2331,6 +2331,27 @@ TEST(AmfNgapTestGnb, APhoneRegistersOnlyOnSlicesOfItsSubscription) {
     EXPECT_TRUE(has_bytes(ue.answer, {0x15, 5, 4, 2, 0, 0, 1, 0x11, 5, 0x40, 1, 0, 0, 1, 0x31}));
 }
 
+// ADR-0924: what the UDM says about local offloading (TS 29.503 6.1.6.2.18), by slice and DNN.
+TEST(AmfSliceAdmission, LocalOffloadingIsAllowedByTheSubscription) {
+    const nlohmann::json data{
+        {"subscribedSnssaiInfos",
+         {{"1-00000A",
+           {{"dnnInfos",
+             {{{"dnn", "internet"}, {"localOffloadingMngtInd", true}}, {{"dnn", "ims"}}}}}},
+          {"2",
+           {{"dnnInfos",
+             {{{"dnn", "*"}, {"localOffloadingMngtInd", true}},
+              {{"dnn", "ims"}, {"localOffloadingMngtInd", false}}}}}}}}};
+    const nlohmann::json one{{"sst", 1}, {"sd", "00000a"}};
+    EXPECT_TRUE(amf::allows_local_offloading(data, one, "Internet"));
+    EXPECT_FALSE(amf::allows_local_offloading(data, one, "ims"));
+    EXPECT_FALSE(amf::allows_local_offloading(data, one, "other"));
+    EXPECT_FALSE(amf::allows_local_offloading(data, {{"sst", 1}}, "internet"));
+    EXPECT_TRUE(amf::allows_local_offloading(data, {{"sst", 2}}, "other"));
+    EXPECT_FALSE(amf::allows_local_offloading(data, {{"sst", 2}}, "ims")) << "its own says no";
+    EXPECT_FALSE(amf::allows_local_offloading(nlohmann::json::object(), one, "internet"));
+}
+
 TEST(AmfSliceAdmission, AllowedRejectedAndConfiguredSlices) {
     using Slices = amf::Nssai;
     const amf::ngap::SNssaiBytes one{1, std::array<std::uint8_t, 3>{0, 0, 1}};

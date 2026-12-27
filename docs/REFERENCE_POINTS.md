@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 77 |
+| ✅ Both sides built | 78 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 7 |
+| 🕒 Already in Pipeline | 6 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -89,7 +89,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N86 | AF ↔ TSCTSF | Ntsctsf_TimeSynchronization | TS 29.565 | ✅ Both sides built | QoS requests only, no time synchronization; the AF is outside the core |  |
 | N87 | TSCTSF ↔ UDM | Nudm_SDM · subscription data | TS 29.503 | ✅ Both sides built | identifier translation, and who may have the network time over the radio |  |
 | N88 | SMF ↔ EASDF | Neasdf_DNSContext | TS 29.556 | ✅ Both sides built | the SMF gives the EASDF its rules for a session; an answer with a server near the phone waits until the way there is open |  |
-| N88a | I-SMF ↔ EASDF | Neasdf_DNSContext | TS 29.556 | 🕒 Already in Pipeline | no I-SMF | 8 (the remaining reference points) |
+| N88a | I-SMF ↔ EASDF | Neasdf_DNSContext | TS 29.556 | ✅ Both sides built | traffic to a server near the phone leaves at the I-SMF's UPF; the SMF of the data network gives the rules and charges it |  |
 | N89 | TSCTSF ↔ AMF | Namf_EventExposure | TS 29.518 | ✅ Both sides built | who is in the area where an application wants the network time over the radio; the PCF turns it on at the AMF |  |
 | N91 | NEF ↔ HSS | Nhss_ImsEE · IMS events | TS 29.562 / 23.228 | ✅ Both sides built | data channels of named users, for an application function |  |
 | N92 | NEF ↔ IMS AS | Nimsas_ImsEE · IMS events | TS 29.175 / 23.228 | ✅ Both sides built | data channels of any user, at every IMS AS that detects them |  |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-77 of the 77 built points are ready.
+78 of the 78 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -177,6 +177,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N86 | TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N87 | TSCTSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N88 | SMF: `edge_discovery`, `dns`; EASDF: `dns_servers`, `phone_networks`, `dns_address_for_phones`, `smf_answer_time_ms` | ✅ Ready |  |
+| N88a | SMF: `edge_discovery`, `served_tais`; EASDF: `dns_servers`, `phone_networks`, `dns_address_for_phones`; PROVISIONING: `network_profiles` | ✅ Ready |  |
 | N89 | TSCTSF: `time_distribution`; AMF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N91 | NEF: `hss_base_url`; HSS: `store_max_entries` | ✅ Ready |  |
 | N92 | NEF: `store_sweep_interval_seconds`; IMSAS: `subscription_max_lifetime_seconds`, `store_max_entries`, `store_max_entries_per_consumer`, `max_calls` | ✅ Ready |  |

@@ -83,6 +83,12 @@ public:
     void set_session_report_handler(SessionReportHandler handler);
     void set_node_report_handler(NodeReportHandler handler);
 
+    // ADR-0924: requests to an IPv6 address are not for a UPF of this SMF, which are IPv4 here.
+    // `send` gets their PDU and gives the IEs of the answer, or none.
+    using Elsewhere = std::function<std::optional<std::vector<std::uint8_t>>(
+        const boost::asio::ip::address& target, const std::vector<std::uint8_t>& request_pdu)>;
+    void set_elsewhere(Elsewhere send);
+
     // What the answer to a UPF's Heartbeat Request says (TS 29.244 6.2.2): the same time as the
     // SMF's own requests. Until it is set, the time this peer was made.
     void set_recovery_time_stamp(std::time_t started_at) { started_at_ = started_at; }
@@ -130,6 +136,7 @@ private:
     std::mutex handler_mutex_;
     SessionReportHandler on_session_report_request_;
     NodeReportHandler on_node_report_request_;
+    Elsewhere elsewhere_;
     std::thread receive_thread_;
     std::atomic<bool> stop_{false};
     std::atomic<std::time_t> started_at_{std::time(nullptr)};

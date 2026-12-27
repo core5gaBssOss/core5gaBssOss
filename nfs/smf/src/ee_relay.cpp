@@ -43,6 +43,9 @@ SessionInfo session_info(const std::string& sm_context_ref, const json& ctx) {
     s.ue_ipv4 = ctx.value("ueIpv4", std::string{});
     s.ue_ipv6_prefix = ctx.value("ueIpv6Prefix", std::string{});
     s.upf_ip = ctx.value("upfIp", std::string{});
+    if (s.upf_ip.contains(':')) { // ADR-0924: the I-SMF's; this SMF has the anchor UPF
+        s.upf_ip = ctx.value("anchor", json::object()).value("upfIp", std::string{});
+    }
     return s;
 }
 

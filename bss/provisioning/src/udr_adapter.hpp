@@ -37,7 +37,9 @@ struct NetworkProfile {
     std::string ue_ambr_downlink; // BitRate
     bool mo_sms = true;           // may send SMS (ADR-0852)
     bool mt_sms = true;           // may receive SMS
-    std::string policy_counter;   // spending counter that limits the speed, "" = none (ADR-0855)
+    // Traffic may leave near the UE at the UPF of an I-SMF (ADR-0924, localOffloadingMngtInd).
+    bool local_offloading = false;
+    std::string policy_counter; // spending counter that limits the speed, "" = none (ADR-0855)
 };
 
 struct UdrAdapterConfig {

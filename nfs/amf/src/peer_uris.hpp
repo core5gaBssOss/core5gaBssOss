@@ -63,6 +63,11 @@ inline std::string udm_am_data(std::string_view udm_base, std::string_view supi)
            "/am-data";
 }
 
+inline std::string udm_smf_select_data(std::string_view udm_base, std::string_view supi) {
+    return std::string(udm_base) + "/nudm-sdm/v2/" + sbi_core::uri::encode_path_segment(supi) +
+           "/smf-select-data";
+}
+
 // Nudm_SDM id-translation (path `/{ueId}/id-translation-result`): the SUPI of a GPSI.
 inline std::string udm_id_translation(std::string_view udm_base, std::string_view gpsi) {
     return std::string(udm_base) + "/nudm-sdm/v2/" + sbi_core::uri::encode_path_segment(gpsi) +
