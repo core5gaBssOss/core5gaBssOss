@@ -368,6 +368,25 @@ private:
     std::unordered_set<ngap_core::SctpSocket*> live_associations_;
 };
 
+// Written by the UE's queue; the thread of the association reads it too, when the gNB goes.
+class Flag {
+public:
+    Flag() = default;
+    Flag(const Flag& other) : set_(other.set_.load()) {}
+    Flag& operator=(const Flag& other) {
+        set_ = other.set_.load();
+        return *this;
+    }
+    Flag& operator=(bool set) {
+        set_ = set;
+        return *this;
+    }
+    operator bool() const { return set_; }
+
+private:
+    std::atomic<bool> set_{false};
+};
+
 // Minimal per-association state carried from Stage 2's InitialUEMessage handler to Stage 3's
 // UplinkNASTransport handler -- both are separate, otherwise-stateless per-message handlers, but
 // Stage 3's AUSF confirmation call needs Stage 2's SUPI and the auth-context confirmation URL
@@ -488,9 +507,9 @@ struct UeAuthState {
     // failure, O&M intervention, ...), which must NOT remove the persisted security context: a UE
     // released for those reasons is still registered and a real ServiceRequest reconnect still
     // needs UeSecurityContextStore/AmfUeIdIndexStore to have it.
-    bool deregistered = false;
+    Flag deregistered;
     // ADR-0896: 5GMM-DEREGISTERED-INITIATED, a DEREGISTRATION REQUEST of the network is out.
-    bool deregistering = false;
+    Flag deregistering;
     // Which UplinkNASTransport this association is next expecting -- this lab's
     // single-registration-per-association scope (ADR-0031) makes a simple linear phase enum a
     // correct dispatch key; a real AMF would need a full per-UE 5GMM state machine.

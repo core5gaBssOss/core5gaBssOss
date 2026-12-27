@@ -249,6 +249,7 @@ not built. The results are added here and in the README when it ends.
 
 ### Fixed
 
+- AMF: two threads could use one flag at the same time, when the network ended a registration while the phone's gNB went away.
 - NWDAF: a stop ends a model training that is running. It waited for the training, for up to ten minutes.
 - Helm: the script for the lab certificates gives the UCMF and the CBCF their Valkey passwords, which it did not
   (ADR-0927).
