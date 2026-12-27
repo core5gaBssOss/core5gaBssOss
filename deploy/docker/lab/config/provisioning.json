@@ -2,7 +2,7 @@
   "port": 7802,
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9498",
-  "advertised_ipv4": "172.30.0.69",
+  "advertised_ipv4": "172.30.0.70",
   "orchestration_database_url": "postgresql://postgres@postgres-chf:5432/orchestration",
   "charging_database_url": "postgresql://postgres@postgres-chf:5432/charging",
   "db_pool_size": 8,
@@ -13,6 +13,12 @@
     "management_field": "8000",
     "initial_sqn": "000000000000",
     "nswo_allowed": false
+  },
+  "network_slices": {
+    "service_specification_id": "rfs-network-slice",
+    "mns_root": "https://nsms:7848",
+    "base_dn": "SubNetwork=operator",
+    "activation_seconds": 10
   },
   "network_profiles": {
     "default": {

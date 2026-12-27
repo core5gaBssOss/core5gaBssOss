@@ -22,7 +22,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nssms ddnmf ees mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nsms nssms ddnmf ees mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf"
 
   nrf:
     build:
@@ -847,6 +847,27 @@ services:
     ports:
       - "7847:7847"   # TS 28.531 / TS 28.532 provisioning MnS (TLS 1.3 + mTLS)
       - "9557:9557"   # Prometheus /metrics
+
+  # ADR-0936: network slices (TS 28.531), made of a slice subnet at nssms. provisioning orders them.
+  nsms:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/nsms.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_started
+      nssms:
+        condition: service_started
+    environment:
+      NSMS_REDIS_URL: tcp://valkey:6379
+    volumes:
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+    ports:
+      - "7848:7848"   # TS 28.531 / TS 28.532 provisioning MnS (TLS 1.3 + mTLS)
+      - "9558:9558"   # Prometheus /metrics
 
   # ADR-0911: GBA Bootstrapping Server Function (TS 33.220), N65 to N68. The phone uses 7838.
   gba-bsf:

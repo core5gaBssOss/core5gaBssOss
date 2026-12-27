@@ -1,7 +1,8 @@
 // ADR-0935: a slice subnet of the 5G core, from the order at nssms to a phone that uses it: real
 // NRF, NSSF, NSACF, UDR, UDM, AUSF, PCF, AMF and nssms. The test is the consumer, the gNB, the
 // phone and the one who gets the notifications. The seeded subscriber has slice 1 / 000001, which
-// no function has at first.
+// no function has at first. ADR-0936: the same from a TMF640 Service, through provisioning and
+// nsms.
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -163,7 +164,7 @@ protected:
                               "nssms-test-" + std::to_string(::getpid()) + "-" +
                                   ::testing::UnitTest::GetInstance()->current_test_info()->name()},
                              {"reapply_seconds", 1},
-                             {"manager_certificate_names", {"hello-nf"}}});
+                             {"manager_certificate_names", json::array({"hello-nf", "nsms"})}});
         nssms_.emplace(NSSMS_PATH);
     }
 
@@ -414,6 +415,134 @@ TEST_F(SliceManagementE2E, TheRulesOfTheProvisioningService) {
         ASSERT_TRUE(resp.has_value()) << resp.error();
         EXPECT_EQ(resp->status, 403) << address;
     }
+}
+
+// From the customer's order, a TMF640 Service.
+class NetworkSliceOrder : public SliceManagementE2E {
+protected:
+    void SetUp() override {
+        SliceManagementE2E::SetUp();
+        start_slice_manager();
+        {
+            const Config config("provisioning",
+                                "PROVISIONING_CONFIG_FILE",
+                                {{"network_slices", {{"activation_seconds", 5}}}});
+            provisioning_.emplace(PROVISIONING_PATH);
+        }
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7848));
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7802));
+        ASSERT_TRUE(gnb_.connect("127.0.0.5", 38412));
+        ASSERT_TRUE(gnb_.ng_setup(0x936));
+    }
+    void start_slice_manager() {
+        const Config config(
+            "nsms",
+            "NSMS_CONFIG_FILE",
+            {{"state_name",
+              "nsms-test-" + std::to_string(::getpid()) + "-" +
+                  ::testing::UnitTest::GetInstance()->current_test_info()->name()},
+             {"reapply_seconds", 1},
+             {"manager_certificate_names", json::array({"provisioning", "hello-nf"})}});
+        nsms_.emplace(NSMS_PATH);
+    }
+    static json characteristics(int ues) {
+        return json::array(
+            {{{"name", "plmnInfoList"}, {"value", slice_profile().at("plmnInfoList")}},
+             {{"name", "maxNumberofUEs"}, {"value", {{"3GPPNoOfUEs", ues}}}},
+             {{"name", "maxNumberofPDUSessions"}, {"value", {{"nOofPDUSessions", 20}}}}});
+    }
+    static json service(const char* state, int ues = 10) {
+        return {{"category", "RFS"},
+                {"state", state},
+                {"serviceSpecification", {{"id", "rfs-network-slice"}}},
+                {"serviceCharacteristic", characteristics(ues)}};
+    }
+    std::pair<long, json> patch(const std::string& href, const json& change) {
+        return call("PATCH", kBss + href, change, "application/merge-patch+json");
+    }
+    json at_slice_manager(const std::string& path) {
+        return call("GET", "https://127.0.0.1:7848" + std::string(mns::kProvRoot) + "/" + path)
+            .second;
+    }
+
+    const std::string kBss = "https://127.0.0.1:7802";
+    const std::string kServices = kBss + "/tmf-api/ServiceActivationAndConfiguration/v4/service";
+    std::optional<nf_test::SpawnedProcess> nsms_, provisioning_;
+};
+
+TEST_F(NetworkSliceOrder, ACustomersOrderBringsTheSliceAndItsEndTakesIt) {
+    EXPECT_EQ(register_phone(1), std::pair(0x44, 62));
+    const auto [status, made] = call("POST", kServices, service("active"));
+    ASSERT_EQ(status, 201) << made;
+    EXPECT_EQ(told_to_gnb(), (std::vector<std::uint8_t>{2, 1}));
+    EXPECT_EQ(register_phone(2).first, 0x42) << "expected a REGISTRATION ACCEPT";
+
+    // The Service names the slice, and the slice the core's slice subnet.
+    const auto href = made.at("href").get<std::string>();
+    EXPECT_EQ(call("GET", kBss + href).second, made);
+    auto slice = made.at("supportingResource").at(0).at("id").get<std::string>();
+    std::ranges::replace(slice, ',', '/');
+    const auto object = at_slice_manager(slice).at("attributes");
+    EXPECT_EQ(object.at("operationalState"), "ENABLED");
+    EXPECT_TRUE(object.at("networkSliceSubnetRef")
+                    .get<std::string>()
+                    .starts_with("SubNetwork=core,NetworkSliceSubnet="));
+
+    // Another start of the slice manager changes nothing.
+    nsms_.reset();
+    start_slice_manager();
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7848));
+
+    // Out of the network and in again; more phones; what the core cannot do.
+    EXPECT_EQ(patch(href, {{"state", "inactive"}}).second.value("state", ""), "inactive");
+    EXPECT_EQ(told_to_gnb(), std::vector<std::uint8_t>{2});
+    EXPECT_EQ(register_phone(3), std::pair(0x44, 62));
+    EXPECT_EQ(patch(href, {{"state", "active"}}).first, 200);
+    EXPECT_EQ(told_to_gnb(), (std::vector<std::uint8_t>{2, 1}));
+    EXPECT_EQ(patch(href, {{"serviceCharacteristic", characteristics(15)}}).first, 200);
+    const auto too_much = patch(href, {{"serviceCharacteristic", characteristics(200000)}});
+    EXPECT_EQ(too_much.first, 409) << too_much.second;
+    EXPECT_EQ(call("GET", kBss + href).second.at("serviceCharacteristic"), characteristics(15));
+    EXPECT_EQ(patch(href, {{"state", "designed"}}).first, 400) << "the slice exists";
+    EXPECT_EQ(register_phone(4).first, 0x42);
+
+    EXPECT_EQ(call("DELETE", kBss + href).first, 204);
+    EXPECT_EQ(told_to_gnb(), std::vector<std::uint8_t>{2});
+    EXPECT_EQ(register_phone(5), std::pair(0x44, 62));
+    EXPECT_EQ(call("GET", kBss + href).first, 404);
+    EXPECT_EQ(at_slice_manager(slice).at("reason"), "OBJECT_NOT_FOUND");
+}
+
+TEST_F(NetworkSliceOrder, WhatTheNetworkCannotDoIsNotStored) {
+    const auto count = [&] { return call("GET", kServices + "?limit=1000").second.size(); };
+    const auto before = count();
+    const auto checked = call("POST", kServices, service("feasibilityChecked"));
+    ASSERT_EQ(checked.first, 201) << checked.second;
+    EXPECT_EQ(call("POST", kServices, service("feasibilityChecked", 200000)).first, 409);
+    EXPECT_EQ(call("POST", kServices, service("active", 200000)).first, 409);
+    EXPECT_EQ(call("POST", kServices, service("reserved")).first, 400);
+
+    // The checked one is ordered; another one of the same S-NSSAI is not possible then.
+    const auto href = checked.second.at("href").get<std::string>();
+    EXPECT_EQ(patch(href, {{"state", "active"}}).first, 200);
+    EXPECT_EQ(call("POST", kServices, service("active")).first, 409);
+    EXPECT_EQ(call("DELETE", kBss + href).first, 204);
+
+    // A function does not answer: not in time, so the order is taken back.
+    nsacf_.reset();
+    EXPECT_EQ(call("POST", kServices, service("active")).first, 500);
+    EXPECT_EQ(count(), before);
+
+    // The direct way, TS 28.531 7.2 and 7.4.
+    const std::string profiles = "https://127.0.0.1:7848/NSProvMnS/v18/ServiceProfiles";
+    const auto ordered = call("POST",
+                              profiles,
+                              {{"plmnInfoList", slice_profile().at("plmnInfoList")},
+                               {"maxNumberofUEs", {{"3GPPNoOfUEs", 10}}},
+                               {"maxNumberofPDUSessions", {{"nOofPDUSessions", 20}}}});
+    ASSERT_EQ(ordered.first, 201) << ordered.second;
+    EXPECT_EQ(location_, profiles + "/" + ordered.second.get<std::string>());
+    EXPECT_EQ(call("DELETE", location_ + "?networkSliceDN=SubNetwork=operator").first, 404);
 }
 
 } // namespace

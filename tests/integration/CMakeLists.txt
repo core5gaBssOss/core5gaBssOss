@@ -1466,7 +1466,7 @@ target_include_directories(slice_management_integration_tests PRIVATE ${CMAKE_SO
 target_link_libraries(slice_management_integration_tests PRIVATE
     mns_core sbi_core sbi_generated nf_config ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
     GTest::gtest GTest::gtest_main)
-add_dependencies(slice_management_integration_tests nrf nssf nsacf udr udm ausf pcf amf nssms)
+add_dependencies(slice_management_integration_tests nrf nssf nsacf udr udm ausf pcf amf nssms nsms provisioning)
 target_compile_definitions(slice_management_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     NSSF_PATH="$<TARGET_FILE:nssf>"
@@ -1477,6 +1477,8 @@ target_compile_definitions(slice_management_integration_tests PRIVATE
     PCF_PATH="$<TARGET_FILE:pcf>"
     AMF_PATH="$<TARGET_FILE:amf>"
     NSSMS_PATH="$<TARGET_FILE:nssms>"
+    NSMS_PATH="$<TARGET_FILE:nsms>"
+    PROVISIONING_PATH="$<TARGET_FILE:provisioning>"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(slice_management_integration_tests PROPERTIES TIMEOUT 300)

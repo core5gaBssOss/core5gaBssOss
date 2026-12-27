@@ -183,9 +183,9 @@ add_executable(ucmf_tests test_ucmf.cpp)
 target_link_libraries(ucmf_tests PRIVATE ucmf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(ucmf_tests PROPERTIES TIMEOUT 60)
 
-# ADR-0935: slice subnets of the 5G core and the management services under them.
-add_executable(slice_management_tests test_slice_management.cpp)
-target_link_libraries(slice_management_tests PRIVATE nssms_core GTest::gtest GTest::gtest_main)
+# ADR-0935, ADR-0936: network slices, slice subnets of the 5G core and the management services under them.
+add_executable(slice_management_tests test_slice_management.cpp test_network_slices.cpp)
+target_link_libraries(slice_management_tests PRIVATE nssms_core nsms_core provisioning_store GTest::gtest GTest::gtest_main)
 gtest_discover_tests(slice_management_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0910: the CBCF's text coding and warnings, and the NGAP messages of both.

@@ -118,6 +118,7 @@ add_subdirectory(nfs/nssaaf)
 add_subdirectory(nfs/ucmf)
 add_subdirectory(nfs/ees)
 add_subdirectory(nfs/nssms) # ADR-0935: network slice subnet management
+add_subdirectory(nfs/nsms) # ADR-0936: network slice management
 add_subdirectory(nfs/ddnmf)
 add_subdirectory(nfs/cbcf)
 add_subdirectory(nfs/gba-bsf)

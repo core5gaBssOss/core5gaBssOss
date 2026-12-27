@@ -4,6 +4,7 @@
 // UDR subscription/auth/policy through the UDR's OAM provisioning API. Its own domain DB
 // (orchestration) + writes the consolidated charging DB. Fail-fast on any dependency.
 
+#include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
 #include "sbi_core/json_body.hpp"
@@ -17,9 +18,12 @@
 
 #include <algorithm>
 #include <nf_config/nf_config.hpp>
+#include <optional>
+#include <stdexcept>
 
 #include "order_api_errors.hpp"
 #include "provisioning_store.hpp"
+#include "slice_service.hpp"
 #include "tmf640_events.hpp"
 #include "tmf640_service.hpp"
 #include "tmf_core/error.hpp"
@@ -87,6 +91,24 @@ int main() {
     provisioning::ProvisioningStore store(orchestration_url, charging_url, db_pool_size, udr);
     // ADR-0569: TMF640 Services live in the same orchestration DB, on their own pool.
     provisioning::tmf640::ServiceStore service_store(orchestration_url, db_pool_size);
+    // ADR-0936: network slices are Services too; realised by the network slice manager.
+    sbi_core::http2::Client slice_manager({.cert_path = CERTS_DIR "/provisioning/cert.pem",
+                                           .key_path = CERTS_DIR "/provisioning/key.pem",
+                                           .ca_path = CERTS_DIR "/ca/ca.crt",
+                                           .verify = {}});
+    std::optional<provisioning::tmf640::SliceServices> slices;
+    try {
+        if (auto settings = provisioning::tmf640::parse_slice_settings(config)) {
+            if (udr.has_profile(settings->specification_id)) {
+                throw std::invalid_argument("network_slices.service_specification_id is in "
+                                            "network_profiles too");
+            }
+            slices.emplace(std::move(*settings),
+                           [&slice_manager](const auto& req) { return slice_manager.send(req); });
+        }
+    } catch (const std::exception& e) {
+        nf_config::fatal("provisioning: " + std::string(e.what()));
+    }
     spdlog::info("provisioning: connected to orchestration + charging PostgreSQL");
 
     auto meter = sbi_core::get_meter("provisioning");
@@ -243,27 +265,31 @@ int main() {
             return resp;
         });
 
-    server.add_route("POST",
-                     service_root,
-                     [&service_store, &udr, &service_create_counter, &event_hub, tmf_error](
-                         const sbi_core::http2::Request& req) {
-                         auto valid = provisioning::tmf640::validate_create(
-                             req.body,
-                             [&udr](const std::string& id) { return udr.has_profile(id); });
-                         if (!valid.has_value()) {
-                             return t640::error_response(valid.error());
-                         }
-                         const auto& v = *valid;
-                         auto created = provisioning::tmf640::create_service(service_store, udr, v);
-                         if (!created.has_value()) {
-                             return t640::error_response(created.error());
-                         }
-                         service_create_counter->Add(1);
-                         event_hub.publish(t640::make_event(t640::kServiceCreateEvent, *created));
-                         auto resp = sbi_core::http2::Response::json(201, created->dump());
-                         resp.headers.emplace("location", created->at("href").get<std::string>());
-                         return resp;
-                     });
+    server.add_route(
+        "POST",
+        service_root,
+        [&service_store, &udr, &slices, &service_create_counter, &event_hub](
+            const sbi_core::http2::Request& req) {
+            const auto answer = [&](const tl::expected<json, t640::ServiceError>& created) {
+                if (!created.has_value()) {
+                    return t640::error_response(created.error());
+                }
+                service_create_counter->Add(1);
+                event_hub.publish(t640::make_event(t640::kServiceCreateEvent, *created));
+                auto resp = sbi_core::http2::Response::json(201, created->dump());
+                resp.headers.emplace("location", created->at("href").get<std::string>());
+                return resp;
+            };
+            if (slices.has_value() && slices->is_slice(json::parse(req.body, nullptr, false))) {
+                return answer(slices->create(service_store, req.body));
+            }
+            auto valid = provisioning::tmf640::validate_create(
+                req.body, [&udr](const std::string& id) { return udr.has_profile(id); });
+            if (!valid.has_value()) {
+                return t640::error_response(valid.error());
+            }
+            return answer(t640::create_service(service_store, udr, *valid));
+        });
 
     server.add_route(
         "GET", service_root, [&service_store, tmf_error](const sbi_core::http2::Request& req) {
@@ -312,7 +338,7 @@ int main() {
     server.add_route(
         "PATCH",
         service_root + "/{id}",
-        [&service_store, &udr, &service_patch_counter, &event_hub, tmf_error](
+        [&service_store, &udr, &slices, &service_patch_counter, &event_hub, tmf_error](
             const sbi_core::http2::Request& req) {
             // TMF640 Service_Update is applied as RFC 7396 merge-patch (ADR-0576).
             const auto ct = req.headers.find("content-type");
@@ -323,8 +349,12 @@ int main() {
                                  "application/json");
             }
             std::string previous_state;
-            auto patched = provisioning::tmf640::patch_service(
-                service_store, udr, req.path_params.at("id"), req.body, &previous_state);
+            const auto id = req.path_params.at("id");
+            const auto stored = slices.has_value() ? service_store.get(id) : std::nullopt;
+            auto patched =
+                stored.has_value() && slices->is_slice(*stored)
+                    ? slices->patch(service_store, id, req.body, &previous_state)
+                    : t640::patch_service(service_store, udr, id, req.body, &previous_state);
             if (!patched.has_value()) {
                 return t640::error_response(patched.error());
             }
@@ -340,10 +370,14 @@ int main() {
     // the subscriber stays provisioned there (mapping row A5).
     server.add_route("DELETE",
                      service_root + "/{id}",
-                     [&service_store, &udr, &service_delete_counter, &event_hub, tmf_error](
+                     [&service_store, &udr, &slices, &service_delete_counter, &event_hub](
                          const sbi_core::http2::Request& req) {
-                         auto deleted = provisioning::tmf640::delete_service(
-                             service_store, udr, req.path_params.at("id"));
+                         const auto id = req.path_params.at("id");
+                         const auto stored =
+                             slices.has_value() ? service_store.get(id) : std::nullopt;
+                         auto deleted = stored.has_value() && slices->is_slice(*stored)
+                                            ? slices->remove(service_store, id)
+                                            : t640::delete_service(service_store, udr, id);
                          if (!deleted.has_value()) {
                              return t640::error_response(deleted.error());
                          }

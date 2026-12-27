@@ -63,6 +63,40 @@
         }
       }
     },
+    "network_slices": {
+      "type": "object",
+      "title": "Network slices as TMF640 services (without it: none)",
+      "additionalProperties": false,
+      "required": [
+        "service_specification_id",
+        "mns_root",
+        "base_dn"
+      ],
+      "properties": {
+        "service_specification_id": {
+          "type": "string",
+          "minLength": 1,
+          "title": "serviceSpecification.id of a network slice"
+        },
+        "mns_root": {
+          "type": "string",
+          "pattern": "^https://.+$",
+          "title": "Address of the network slice manager"
+        },
+        "base_dn": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9_]+=[A-Za-z0-9_.-]+,)*SubNetwork=[A-Za-z0-9_.-]+$",
+          "title": "Name of its network, as its own base_dn"
+        },
+        "activation_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "title": "Longest wait for the network (s)"
+        }
+      },
+      "x-parsed-by": "bss/provisioning/src/slice_service.cpp"
+    },
     "network_profiles": {
       "type": "object",
       "additionalProperties": {

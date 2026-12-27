@@ -3073,6 +3073,42 @@
      }
     }
    }
+  },
+  "network_slices": {
+   "source": "bss/provisioning/src/slice_service.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Network slices as TMF640 services (without it: none)",
+    "additionalProperties": false,
+    "required": [
+     "service_specification_id",
+     "mns_root",
+     "base_dn"
+    ],
+    "properties": {
+     "service_specification_id": {
+      "type": "string",
+      "minLength": 1,
+      "title": "serviceSpecification.id of a network slice"
+     },
+     "mns_root": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "Address of the network slice manager"
+     },
+     "base_dn": {
+      "type": "string",
+      "pattern": "^([A-Za-z0-9_]+=[A-Za-z0-9_.-]+,)*SubNetwork=[A-Za-z0-9_.-]+$",
+      "title": "Name of its network, as its own base_dn"
+     },
+     "activation_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60,
+      "title": "Longest wait for the network (s)"
+     }
+    }
+   }
   }
  },
  "nssf": {
@@ -5841,6 +5877,129 @@
     "minimum": 1,
     "maximum": 31536000,
     "title": "Longest reservation of a feasibility check (s)"
+   }
+  }
+ },
+ "nsms": {
+  "self_base_url": {
+   "source": "nfs/nsms/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address that consumers reach this manager at"
+   }
+  },
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the network slices"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"nsms\""
+   }
+  },
+  "base_dn": {
+   "source": "nfs/nsms/src/end_to_end_slices.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^([A-Za-z0-9_]+=[A-Za-z0-9_.-]+,)*SubNetwork=[A-Za-z0-9_.-]+$",
+    "title": "Name of the network that has the slices (DN of a SubNetwork)"
+   }
+  },
+  "plmn_id": {
+   "source": "nfs/nsms/src/end_to_end_slices.cpp",
+   "schema": {
+    "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
+   }
+  },
+  "manager_certificate_names": {
+   "source": "nfs/nsms/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Consumers that may order network slices, by the names in their certificates",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "reapply_seconds": {
+   "source": "nfs/nsms/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 3600,
+    "title": "Time between two looks at the slice subnets (s)"
+   }
+  },
+  "core_subnet_manager": {
+   "source": "nfs/nsms/src/end_to_end_slices.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Manager of the 5G core's slice subnets",
+    "additionalProperties": false,
+    "required": [
+     "mns_root",
+     "base_dn"
+    ],
+    "properties": {
+     "mns_root": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "Its address"
+     },
+     "base_dn": {
+      "type": "string",
+      "pattern": "^([A-Za-z0-9_]+=[A-Za-z0-9_.-]+,)*SubNetwork=[A-Za-z0-9_.-]+$",
+      "title": "Name of the managed core, as its own base_dn"
+     }
+    }
+   }
+  },
+  "radio_and_transport": {
+   "source": "nfs/nsms/src/end_to_end_slices.cpp",
+   "schema": {
+    "type": "object",
+    "title": "What radio and transport need of a slice's latency; without a value no order may ask for one",
+    "additionalProperties": false,
+    "properties": {
+     "dl_latency_ms": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Downlink (ms)"
+     },
+     "ul_latency_ms": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Uplink (ms)"
+     }
+    }
    }
   }
  }
