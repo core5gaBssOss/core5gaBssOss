@@ -236,6 +236,7 @@
 #include "TS29591_Nnef_UEId.hpp"
 #include "TS29591_Nnef_VFLInference.hpp"
 #include "TS29591_Nnef_VFLTraining.hpp"
+#include "analytics_exposure.hpp"
 #include "ims_events.hpp"
 #include "influence.hpp"
 #include "li_poi.hpp"
@@ -1067,6 +1068,39 @@ int main() {
                     notify_af(af_id, kAfImsEventApiRoot, url, body, "IMS event notification");
                 })) {
                 spdlog::warn("nef: IMS event notification for AF {} dropped: queue full", af_id);
+            }
+        });
+    // ADR-0937: analytics of the NWDAF.
+    const auto analytics_config = config.value("analytics_exposure", json::object());
+    sbi_core::http2::Client nwdaf_client(ims_tls);
+    sbi_core::BoundedWorker analytics_notifier(10'000);
+    nef::AnalyticsExposure analytics_exposure(
+        {.nwdaf_base =
+             nf_config::optional<std::string>(config, "nwdaf_base_url", "NEF_NWDAF_BASE_URL")
+                 .value_or(""),
+         .udm_base = udm_base_url,
+         .self_base = self_base_url,
+         .hide_dnn_and_slice = analytics_config.value("hide_dnn_and_slice", true),
+         .hide_network_area = analytics_config.value("hide_network_area", true)},
+        af_analytics,
+        [&nwdaf_client](const std::string& method,
+                        const std::string& url,
+                        const std::string& body) -> std::optional<sbi_core::http2::ClientResponse> {
+            sbi_core::http2::ClientRequest out;
+            out.method = method;
+            out.url = url;
+            if (!body.empty()) {
+                out.headers.emplace("content-type", "application/json");
+                out.body = body;
+            }
+            auto resp = nwdaf_client.send(out);
+            return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+        },
+        [&](const std::string& af_id, const std::string& url, const json& notification) {
+            if (!analytics_notifier.try_post([&notify_af, af_id, url, body = notification.dump()] {
+                    notify_af(af_id, kAfAnalyticsApiRoot, url, body, "analytics notification");
+                })) {
+                spdlog::warn("nef: analytics notification for AF {} dropped: queue full", af_id);
             }
         });
     // ADR-0921: network time over the radio, by the TSCTSF.
@@ -6145,19 +6179,14 @@ int main() {
     // The request is parsed against the real AnalyticsRequest. The response is 501: AnalyticsData
     // has to come from NWDAF, which is Phase 5 and not built. Synthesising a plausible-looking
     // analytics payload here would be the one failure mode this project cannot afford.
+    // ADR-0937: from the NWDAF.
     server.add_route("POST",
                      std::string(kAfAnalyticsApiRoot) + "/{afId}/fetch",
-                     [](const sbi_core::http2::Request& req) {
+                     [&analytics_exposure](const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
-                         if (!sbi_core::http2::parse_json_body<sbi_gen::AnalyticsRequest>(req, err)
-                                  .has_value()) {
-                             return err;
-                         }
-                         return sbi_core::http2::problem_response(
-                             501,
-                             "Not Implemented",
-                             "Analytics fetch requires NWDAF, which is not deployed in this core",
-                             std::nullopt);
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::AnalyticsRequest>(req, err);
+                         return body ? analytics_exposure.fetch(json(*body)) : err;
                      });
 
     server.add_route("GET",
@@ -6170,31 +6199,17 @@ int main() {
                          return sbi_core::http2::Response::json(200, out.dump());
                      });
 
-    server.add_route(
-        "POST",
-        std::string(kAfAnalyticsApiRoot) + "/{afId}/subscriptions",
-        [&af_analytics](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::AnalyticsExposureSubsc>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            const auto af_id = req.path_params.at("afId");
-            json j = *body;
-            const auto id_created = af_analytics.create(af_id, j, req.token_sub);
-            if (!id_created) {
-                return nef_store_refused(req, id_created.error());
-            }
-            const auto& id = *id_created;
-            sbi_core::http2::Response resp;
-            resp.status = 201;
-            resp.headers.emplace("content-type", "application/json");
-            resp.headers.emplace("location",
-                                 std::string(kAfAnalyticsApiRoot) + "/" + af_id +
-                                     "/subscriptions/" + id);
-            resp.body = j.dump();
-            return resp;
-        });
+    server.add_route("POST",
+                     std::string(kAfAnalyticsApiRoot) + "/{afId}/subscriptions",
+                     [&analytics_exposure](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::AnalyticsExposureSubsc>(req,
+                                                                                               err);
+                         return body ? analytics_exposure.create(
+                                           req.path_params.at("afId"), req.token_sub, json(*body))
+                                     : err;
+                     });
 
     server.add_route(
         "GET",
@@ -6214,38 +6229,38 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kAfAnalyticsApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_analytics](const sbi_core::http2::Request& req) {
+        [&analytics_exposure](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::AnalyticsExposureSubsc>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            json j = *body;
-            if (!af_analytics.put(
-                    req.path_params.at("afId"), req.path_params.at("subscriptionId"), j)) {
-                return sbi_core::http2::problem_response(404,
-                                                         "Not Found",
-                                                         "No such analytics exposure subscription",
-                                                         "SUBSCRIPTION_NOT_FOUND");
-            }
-            return sbi_core::http2::Response::json(200, j.dump());
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::AnalyticsExposureSubsc>(req, err);
+            return body ? analytics_exposure.replace(req.path_params.at("afId"),
+                                                     req.path_params.at("subscriptionId"),
+                                                     json(*body))
+                        : err;
         });
 
     server.add_route("DELETE",
                      std::string(kAfAnalyticsApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-                     [&af_analytics](const sbi_core::http2::Request& req) {
-                         if (!af_analytics.remove(req.path_params.at("afId"),
-                                                  req.path_params.at("subscriptionId"))) {
-                             return sbi_core::http2::problem_response(
-                                 404,
-                                 "Not Found",
-                                 "No such analytics exposure subscription",
-                                 "SUBSCRIPTION_NOT_FOUND");
-                         }
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
+                     [&analytics_exposure](const sbi_core::http2::Request& req) {
+                         return analytics_exposure.remove(req.path_params.at("afId"),
+                                                          req.path_params.at("subscriptionId"));
                      });
+
+    server.add_route(
+        "POST",
+        "/nnef-callback/v1/analytics-notify/{afId}/{subscriptionId}",
+        [&analytics_exposure](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::NnwdafEventsSubscriptionNotification>(
+                    req, err);
+            return body ? analytics_exposure.notified(req.path_params.at("afId"),
+                                                      req.path_params.at("subscriptionId"),
+                                                      json(*body))
+                        : err;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
 
     // Registered BEFORE the item routes below on purpose: sbi_core's matcher is
     // first-registered-wins with no preference for a literal segment over a parameter one

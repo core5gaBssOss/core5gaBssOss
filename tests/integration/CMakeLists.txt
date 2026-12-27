@@ -1224,6 +1224,24 @@ target_include_directories(nef_ims_events_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/
 target_link_libraries(nef_ims_events_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_ims_events_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0937
+add_executable(nef_analytics_exposure_tests test_nef_analytics_exposure.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/analytics_exposure.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/stores.cpp)
+target_include_directories(nef_analytics_exposure_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
+target_link_libraries(nef_analytics_exposure_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nef_analytics_exposure_tests PROPERTIES TIMEOUT 60)
+add_executable(nef_analytics_e2e_tests test_nef_analytics_e2e.cpp)
+target_link_libraries(nef_analytics_e2e_tests PRIVATE
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nef_analytics_e2e_tests nrf nef nwdaf)
+target_compile_definitions(nef_analytics_e2e_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nef_analytics_e2e_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0921: the network time over the radio (N89) with scripted peers.
 add_executable(time_distribution_tests test_time_distribution.cpp
     ${CMAKE_SOURCE_DIR}/nfs/tsctsf/src/asti.cpp ${CMAKE_SOURCE_DIR}/nfs/tsctsf/src/producer.cpp
