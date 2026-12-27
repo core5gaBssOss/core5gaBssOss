@@ -37,6 +37,18 @@
       ],
       "dir": "deploy/db/migrations/smsc"
     },
+    "mmsc": {
+      "database": "mmsc",
+      "url_env": "MIGRATE_URL_MMSC",
+      "initdb_through": "0001",
+      "files": [
+        {
+          "version": "0001",
+          "file": "nfs/mmsc/schema.sql"
+        }
+      ],
+      "dir": "deploy/db/migrations/mmsc"
+    },
     "charging": {
       "database": "charging",
       "url_env": "MIGRATE_URL_CHARGING",

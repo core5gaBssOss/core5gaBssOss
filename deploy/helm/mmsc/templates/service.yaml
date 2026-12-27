@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The NF's name: what every peer's config and the NF's certificate (DNS:mmsc) use.
+  name: {{ .Values.service.name | default "mmsc" }}
+  labels:
+    app.kubernetes.io/name: mmsc
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: mmsc
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: mm1
+      port: 7844
+      targetPort: mm1
+      protocol: TCP
+    - name: metrics
+      port: 9554
+      targetPort: metrics
+      protocol: TCP

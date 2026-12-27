@@ -56,4 +56,13 @@ event_service_units(const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usa
     return units;
 }
 
+std::optional<std::uint64_t>
+asked_service_units(const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage) {
+    if (!usage.requestedUnit.has_value() ||
+        usage.requestedUnit->serviceSpecificUnits.value_or(0) == 0) {
+        return std::nullopt;
+    }
+    return usage.requestedUnit->serviceSpecificUnits;
+}
+
 } // namespace chf

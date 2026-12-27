@@ -39,10 +39,11 @@ add_fuzz_target(fuzz_ss7_transport SOURCES fuzz_ss7_transport.cpp LIBS ss7_core)
 add_fuzz_target(fuzz_li_x2x3 SOURCES fuzz_li_x2x3.cpp LIBS li_core)
 
 # ADR-0761 (v0.4.0 track B9): the 5G user-plane codecs. PFCP (N4/Sx) header, IE region and IE value
-# decoders, and the UPF's N3 GTP-U parser, compiled from its own source (it depends only on its
-# header) so the harness needs no libbpf.
+# decoders, and the UPF's N3 GTP-U parser, compiled from its own source (it depends only on
+# pfcp_core) so the harness needs no libbpf.
 add_fuzz_target(fuzz_pfcp SOURCES fuzz_pfcp.cpp LIBS pfcp_core)
-add_fuzz_target(fuzz_gtpu SOURCES fuzz_gtpu.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp)
+add_fuzz_target(fuzz_gtpu SOURCES fuzz_gtpu.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
+    LIBS pfcp_core)
 target_include_directories(fuzz_gtpu PRIVATE ${CMAKE_SOURCE_DIR}/nfs/upf/src)
 
 # ADR-0887: IKEv2, EAP-5G and RADIUS at the N3IWF and the TNGF.

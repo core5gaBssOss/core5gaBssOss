@@ -1216,7 +1216,7 @@
     },
     {
      "in": "nfs/smsf/src",
-     "pattern": "/nchf-convergedcharging/"
+     "pattern": "sMSChargingInformation"
     }
    ],
    "settings": {
@@ -2238,9 +2238,24 @@
    "between": "MMS node ↔ CHF",
    "protocol": "Nchf · MMS charging",
    "spec": "TS 32.291 / 32.270",
-   "state": "not built",
-   "note": "the CHF accepts MMS charging; there is no MMS node",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the MMSC charges sending and fetching a multimedia message; phones are not notified of a waiting one",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "mMSChargingInformation"
+    },
+    {
+     "in": "nfs/mmsc/src",
+     "pattern": "mMSChargingInformation"
+    }
+   ],
+   "settings": {
+    "mmsc": [
+     "mms_charging",
+     "acknowledge_seconds"
+    ]
+   }
   }
  ]
 }

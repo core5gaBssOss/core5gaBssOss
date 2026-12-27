@@ -816,6 +816,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0923](decisions/ADR-0923-the-i-smf-changes-when-an-idle-phone-comes-back-in-another.md) The I-SMF changes when an idle phone comes back in another area, N38
 - [0924](decisions/ADR-0924-local-offloading-by-an-i-smf-n88a.md) Local offloading by an I-SMF (N88a)
 - [0925](decisions/ADR-0925-the-dcsf-decides-which-data-channels-a-call-may-have-from.md) The DCSF decides which data channels a call may have, from the user's data at the HSS, N72
+- [0926](decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md) The MMSC charges sending and fetching a multimedia message on N100
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

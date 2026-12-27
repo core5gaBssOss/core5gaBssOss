@@ -68,6 +68,10 @@ extra_sans() {
         # ADR-0906: NFType AF at the NRF, and the FQDN that the UE and the AAnF know it by.
         printf ',DNS:af,DNS:%s' "${LAB_AKMA_AF_FQDN:-self-care.operator.test}"
     fi
+    if [ "$1" = "mmsc" ]; then
+        # ADR-0926: TS 29.510 has no NFType for an MMS node; it registers as an AF.
+        printf ',DNS:af'
+    fi
     if [ "$1" = "nwdaf" ]; then
         # ADR-0517: the MTLF runs the NWDAF binary with this identity (CERTS_DIR/nwdaf/) behind the
         # name nwdaf-mtlf, which the AnLF's mtlf_base_url names and the SBI client verifies.

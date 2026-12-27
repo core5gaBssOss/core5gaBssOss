@@ -577,7 +577,7 @@ add_executable(sms_charging_integration_tests test_sms_charging.cpp
 target_include_directories(sms_charging_integration_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/nfs/smsf/src ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(sms_charging_integration_tests PRIVATE
-    sms_core sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+    event_charging sms_core sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 add_dependencies(sms_charging_integration_tests nrf smsf chf)
 target_compile_definitions(sms_charging_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -586,6 +586,20 @@ target_compile_definitions(sms_charging_integration_tests PRIVATE
     SMSF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsf.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sms_charging_integration_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0926: the MMSC and MMS charging on N100, through the real nrf, mmsc and chf; the MMSC's own
+# PostgreSQL (MMSC_DATABASE_URL) or the suite skips.
+add_executable(mmsc_tests test_mmsc.cpp)
+target_link_libraries(mmsc_tests PRIVATE mmsc_core GTest::gtest_main)
+add_dependencies(mmsc_tests nrf chf mmsc)
+target_compile_definitions(mmsc_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    MMSC_PATH="$<TARGET_FILE:mmsc>"
+    MMSC_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/mmsc.json"
+)
+gtest_discover_tests(mmsc_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0897: charging of API calls on N44 through the real nrf, nef and chf, with a scripted balance.
 add_executable(nef_charging_integration_tests test_nef_charging.cpp)

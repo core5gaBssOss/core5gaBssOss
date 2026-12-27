@@ -4705,5 +4705,158 @@
     }
    }
   }
+ },
+ "mmsc": {
+  "mm1_bind_address": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Address for phones (MM1)"
+   }
+  },
+  "mm1_port": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 65535,
+    "title": "Port for phones (MM1, HTTP)"
+   }
+  },
+  "mm1_threads": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 256,
+    "title": "Requests of phones answered at a time"
+   }
+  },
+  "mm1_max_connections": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most connections of phones"
+   }
+  },
+  "bsf_base_url": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "BSF that knows whose address a phone has"
+   }
+  },
+  "timeout_ms": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 100,
+    "maximum": 30000,
+    "title": "Longest wait for the BSF, the UDM and the CHF (ms)"
+   }
+  },
+  "dnn": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "Data network the phones use for MMS; empty: any"
+   }
+  },
+  "message_id_domain": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^[A-Za-z0-9.-]+$",
+    "title": "Domain in the Message-ID"
+   }
+  },
+  "max_recipients": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000,
+    "title": "Most recipients of a message"
+   }
+  },
+  "max_content_octets": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1024,
+    "maximum": 10485760,
+    "title": "Largest content of a message (octets)"
+   }
+  },
+  "default_validity_seconds": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Time a message is kept when the sender names none (s)"
+   }
+  },
+  "max_validity_seconds": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time a message is kept (s)"
+   }
+  },
+  "acknowledge_seconds": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Time for the phone to confirm a message; it is charged after that all the same (s)"
+   }
+  },
+  "mms_charging": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Charging at the CHF (N100)",
+    "properties": {
+     "chf_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "CHF"
+     },
+     "rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Rating group of a multimedia message"
+     },
+     "retrieval_mode": {
+      "type": "string",
+      "enum": [
+       "ECUR",
+       "IEC",
+       "PEC"
+      ],
+      "title": "How fetching is charged: ECUR (reserved, charged when it arrived), IEC (before), PEC (after)"
+     },
+     "continue_on_chf_failure": {
+      "type": "boolean",
+      "title": "Carry messages uncharged when the CHF does not answer"
+     },
+     "spool_dir": {
+      "type": "string",
+      "title": "Directory for charges the CHF has not taken yet; empty: in memory"
+     }
+    },
+    "required": [
+     "chf_base_url",
+     "rating_group",
+     "retrieval_mode",
+     "continue_on_chf_failure"
+    ],
+    "additionalProperties": false
+   }
+  }
  }
 }
