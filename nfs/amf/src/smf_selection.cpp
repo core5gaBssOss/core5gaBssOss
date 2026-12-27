@@ -98,7 +98,7 @@ SmfSelector::discover(const std::string& nrf_disc, const json& snssai, const std
                encode_query_value(json::array({snssai}).dump()) + query);
 }
 
-tl::expected<std::vector<std::string>, SmfSelector::Refusal>
+tl::expected<SmfSelector::Selected, SmfSelector::Refusal>
 SmfSelector::select(const json& snssai, const std::string& dnn, const json& tai) {
     const auto key = json::array({snssai, dnn, tai}).dump();
     const auto now = std::chrono::steady_clock::now();
@@ -137,17 +137,28 @@ SmfSelector::select(const json& snssai, const std::string& dnn, const json& tai)
     if (!answer.has_value()) {
         return tl::make_unexpected(Refusal::PayloadNotForwarded);
     }
-    auto smfs = smf_api_roots(*answer);
-    if (smfs.empty()) {
-        // An SMF that serves the slice without this DNN makes the DNN the reason.
+    Selected found{.smfs = smf_api_roots(*answer), .anchors = {}};
+    if (found.smfs.empty()) {
         const auto any_dnn = discover(nrf_disc, snssai, tai_query + nsi_query);
-        const bool slice_served = any_dnn.has_value() && !smf_api_roots(*any_dnn).empty();
-        spdlog::warn("amf: no SMF serves S-NSSAI {} with DNN {}{}",
-                     snssai.dump(),
-                     dnn,
-                     slice_served ? "; the slice has SMFs for other DNNs" : "");
-        return tl::make_unexpected(slice_served ? Refusal::DnnNotSupportedInSlice
-                                                : Refusal::PayloadNotForwarded);
+        if (any_dnn.has_value()) {
+            found.smfs = smf_api_roots(*any_dnn);
+        }
+        const bool slice_served = !found.smfs.empty();
+        if (slice_served && !tai.is_null()) { // TS 23.502 4.23.5.1
+            const auto anywhere = discover(nrf_disc, snssai, dnn_query + nsi_query);
+            if (anywhere.has_value()) {
+                found.anchors = smf_api_roots(*anywhere);
+            }
+        }
+        // An SMF that serves the slice without this DNN makes the DNN the reason.
+        if (found.anchors.empty()) {
+            spdlog::warn("amf: no SMF serves S-NSSAI {} with DNN {}{}",
+                         snssai.dump(),
+                         dnn,
+                         slice_served ? "; the slice has SMFs for other DNNs" : "");
+            return tl::make_unexpected(slice_served ? Refusal::DnnNotSupportedInSlice
+                                                    : Refusal::PayloadNotForwarded);
+        }
     }
 
     const std::chrono::seconds valid{
@@ -156,8 +167,8 @@ SmfSelector::select(const json& snssai, const std::string& dnn, const json& tai)
     if (cache_.size() >= kMaxCached) {
         cache_.clear();
     }
-    cache_[key] = Cached{smfs, now + valid};
-    return smfs;
+    cache_[key] = Cached{found, now + valid};
+    return found;
 }
 
 void SmfSelector::forget() {

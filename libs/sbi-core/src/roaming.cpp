@@ -72,7 +72,7 @@ const Partner* Settings::partner(const json& plmn_id) const {
     return found == partners.end() ? nullptr : &*found;
 }
 
-Settings parse_settings(const json& config, const std::string& api_root) {
+Settings parse_settings(const json& config, const std::string& api_root, bool root_needed) {
     Settings out;
     for (const auto& plmn : config.at("home_plmns")) {
         out.home_plmns.push_back(checked_plmn(plmn));
@@ -86,12 +86,15 @@ Settings parse_settings(const json& config, const std::string& api_root) {
     }
     for (const auto& one : config.value("partner_networks", json::array())) {
         Partner network{.plmn_id = checked_plmn(one.at("plmn")),
-                        .api_root = one.at(api_root).get<std::string>()};
+                        .api_root = root_needed || one.contains(api_root)
+                                        ? one.at(api_root).get<std::string>()
+                                        : std::string{}};
         if (out.is_home(network.plmn_id) || out.partner(network.plmn_id) != nullptr) {
             throw std::invalid_argument("partner_networks has " + network_id(network.plmn_id) +
                                         " twice, or it is a home network");
         }
-        if (!network.api_root.starts_with("https://")) {
+        if ((root_needed || !network.api_root.empty()) &&
+            !network.api_root.starts_with("https://")) {
             throw std::invalid_argument("the " + api_root + " of " + network_id(network.plmn_id) +
                                         " is no https URI");
         }
@@ -116,7 +119,9 @@ std::string Settings::sent_by_network(const http2::Request& request) const {
 }
 
 void Settings::through_sepp(http2::ClientRequest& request) const {
-    request.timeout = kTimeout;
+    if (!request.timeout.has_value()) {
+        request.timeout = kTimeout;
+    }
     request.headers.emplace(headers::kOriginatingNetworkId, network_id(home_plmns.front()));
     if (sepp_base_url.empty()) {
         return;

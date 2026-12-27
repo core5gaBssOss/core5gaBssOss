@@ -26,7 +26,8 @@ std::vector<UpfProfile> upfs_from(const nlohmann::json& search_result);
 
 // Whether a UpfInfo serves this session. A null one serves any; without a `tai` the area is not
 // looked at. A TacRange with a `pattern` is not interpreted and matches nothing. With a `dnai` it
-// has to be in the data network's dnaiList (ADR-0878).
+// has to be in the data network's dnaiList (ADR-0878). An empty `dnn` is not looked at: a UPF
+// that passes a session on has nothing to do with its data network (ADR-0922).
 bool upf_serves(const nlohmann::json& info,
                 const nlohmann::json& snssai,
                 const std::string& dnn,

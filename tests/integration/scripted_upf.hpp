@@ -26,6 +26,9 @@ namespace nf_test {
 
 inline constexpr std::uint32_t kUlTeid = 0x00001234;
 inline constexpr std::uint64_t kUpSeid = 0x5500000000000001ULL;
+// ADR-0922: the PDR for packets from an anchor UPF, and the TEID that this UPF gives it.
+inline constexpr std::uint16_t kFromAnchorPdr = 3;
+inline constexpr std::uint32_t kFromAnchorTeid = 0x00005678;
 // ADR-0882: the PDR of indirect forwarding and the TEID this UPF gives it.
 inline constexpr std::uint16_t kForwardingPdr = 6;
 inline constexpr std::uint32_t kForwardingTeid = 0x0000A6A6;
@@ -35,13 +38,16 @@ inline constexpr std::uint32_t kForwardingTeid = 0x0000A6A6;
 // Session Report Request.
 class ScriptedUpf {
 public:
-    // `smf`: where this UPF sends its own requests, the SMF's PFCP address and port.
+    // `smf`: where this UPF sends its own requests, the SMF's PFCP address and port. The TEIDs of a
+    // UPF on another port than 8805 are higher by the difference.
     explicit ScriptedUpf(
         boost::asio::ip::udp::endpoint smf = {boost::asio::ip::address_v4::loopback(),
-                                              pfcp_core::kSmfCpFunctionPfcpPort})
-        : smf_(std::move(smf)), socket_(ioc_,
-                                        boost::asio::ip::udp::endpoint(
-                                            boost::asio::ip::make_address("127.0.0.1"), 8805)) {
+                                              pfcp_core::kSmfCpFunctionPfcpPort},
+        std::uint16_t port = 8805)
+        : smf_(std::move(smf)),
+          socket_(ioc_,
+                  boost::asio::ip::udp::endpoint(boost::asio::ip::make_address("127.0.0.1"), port)),
+          teid_offset_(port - 8805U) {
         timeval timeout{.tv_sec = 0, .tv_usec = 200000};
         setsockopt(socket_.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
         thread_ = std::thread([this] { loop(); });
@@ -168,6 +174,13 @@ public:
         send_report(cp_seid, ies);
     }
 
+    // Whether a message has an IE of this type, for example a Create QER.
+    static bool creates(const std::vector<std::uint8_t>& ie_bytes, pfcp_core::IeType type) {
+        const auto ies = pfcp_core::decode_ies(ie_bytes);
+        return ies.has_value() &&
+               pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(type)) != nullptr;
+    }
+
 private:
     void send_report(std::uint64_t cp_seid, const std::vector<std::uint8_t>& ies) {
         pfcp_core::Header header;
@@ -195,18 +208,22 @@ private:
     }
 
     // ADR-0882: the SMF asks for the tunnel of indirect forwarding.
-    static bool creates_forwarding_pdr(const std::vector<std::uint8_t>& ie_bytes) {
+    static bool creates_pdr(const std::vector<std::uint8_t>& ie_bytes, std::uint16_t pdr_id) {
         const auto ies = pfcp_core::decode_ies(ie_bytes);
-        const auto* pdr =
-            ies.has_value()
-                ? pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::CreatePdr))
-                : nullptr;
-        const auto inner = pdr != nullptr ? pfcp_core::decode_ies(pdr->value) : std::nullopt;
-        const auto* id =
-            inner.has_value()
-                ? pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(pfcp_core::IeType::PdrId))
-                : nullptr;
-        return id != nullptr && id->value == pfcp_core::encode_pdr_id(kForwardingPdr);
+        for (const auto& ie : ies.value_or(std::vector<pfcp_core::Ie>{})) {
+            if (ie.type != static_cast<std::uint16_t>(pfcp_core::IeType::CreatePdr)) {
+                continue;
+            }
+            const auto inner = pfcp_core::decode_ies(ie.value);
+            const auto* id = inner.has_value()
+                                 ? pfcp_core::find_ie(
+                                       *inner, static_cast<std::uint16_t>(pfcp_core::IeType::PdrId))
+                                 : nullptr;
+            if (id != nullptr && id->value == pfcp_core::encode_pdr_id(pdr_id)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static std::optional<std::time_t> recovery_in(const std::vector<pfcp_core::Ie>& ies) {
@@ -302,17 +319,24 @@ private:
                     pfcp_core::encode_ie(ies,
                                          static_cast<std::uint16_t>(pfcp_core::IeType::FSeid),
                                          pfcp_core::encode_f_seid_ipv4({kUpSeid, {127, 0, 0, 1}}));
-                    std::vector<std::uint8_t> created_pdr;
-                    pfcp_core::encode_ie(created_pdr,
-                                         static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
-                                         pfcp_core::encode_pdr_id(1));
-                    pfcp_core::encode_ie(
-                        created_pdr,
-                        static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
-                        pfcp_core::encode_f_teid_allocated_ipv4(kUlTeid, {127, 0, 0, 1}));
-                    pfcp_core::encode_ie(ies,
-                                         static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr),
-                                         created_pdr);
+                    std::vector<std::pair<std::uint16_t, std::uint32_t>> created{{1, kUlTeid}};
+                    if (creates_pdr(ie_bytes, kFromAnchorPdr)) {
+                        created.emplace_back(kFromAnchorPdr, kFromAnchorTeid);
+                    }
+                    for (const auto& [pdr_id, teid] : created) {
+                        std::vector<std::uint8_t> created_pdr;
+                        pfcp_core::encode_ie(created_pdr,
+                                             static_cast<std::uint16_t>(pfcp_core::IeType::PdrId),
+                                             pfcp_core::encode_pdr_id(pdr_id));
+                        pfcp_core::encode_ie(created_pdr,
+                                             static_cast<std::uint16_t>(pfcp_core::IeType::FTeid),
+                                             pfcp_core::encode_f_teid_allocated_ipv4(
+                                                 teid + teid_offset_, {127, 0, 0, 1}));
+                        pfcp_core::encode_ie(
+                            ies,
+                            static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr),
+                            created_pdr);
+                    }
                     reply(sender,
                           *header,
                           pfcp_core::MessageType::SessionEstablishmentResponse,
@@ -327,7 +351,7 @@ private:
                         modifications_.push_back(ie_bytes);
                         cp_seid = cp_seid_.value_or(0);
                     }
-                    if (creates_forwarding_pdr(ie_bytes)) {
+                    if (creates_pdr(ie_bytes, kForwardingPdr)) {
                         auto ies = accepted;
                         std::vector<std::uint8_t> created;
                         pfcp_core::encode_ie(created,
@@ -418,6 +442,7 @@ private:
     std::atomic<bool> silent_ = false;
     boost::asio::ip::udp::endpoint smf_;
     boost::asio::ip::udp::socket socket_;
+    const std::uint32_t teid_offset_ = 0;
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::atomic<std::uint32_t> next_sequence_{1};

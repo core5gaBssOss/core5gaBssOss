@@ -1312,6 +1312,22 @@ target_link_libraries(uplink_classifier_tests PRIVATE
     GTest::gtest_main)
 gtest_discover_tests(uplink_classifier_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0922: N16 and N16a, the messages between two SMFs, and a session of an I-SMF and an SMF.
+add_executable(i_smf_tests test_n16.cpp test_i_smf.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/n16.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/nas_5gsm_codec.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/ue_ip_pool.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pdu_session_modification.cpp)
+target_include_directories(i_smf_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(i_smf_tests PRIVATE sbi_generated sbi_core pfcp_core ngap_core ngap_generated
+    GTest::gtest GTest::gtest_main)
+add_dependencies(i_smf_tests nrf smf)
+target_compile_definitions(i_smf_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(i_smf_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0856: the VoNR, VoLTE, 2G and 3G traffic generator, against the real nrf and chf.
 add_executable(service_traffic_tests test_service_traffic.cpp)
 target_link_libraries(service_traffic_tests PRIVATE service_traffic provisioning_store libpqxx::pqxx sbi_core GTest::gtest GTest::gtest_main)

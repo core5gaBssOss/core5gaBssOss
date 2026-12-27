@@ -22,6 +22,11 @@ ChargingRef charging_ref(const std::string& known_as) {
 }
 
 const sbi_core::roaming::Partner* HomeChfs::home_of(const std::string& supi) const {
+    const auto* partner = network_of(supi);
+    return partner != nullptr && partner->api_root.empty() ? nullptr : partner;
+}
+
+const sbi_core::roaming::Partner* HomeChfs::network_of(const std::string& supi) const {
     json all = networks.home_plmns;
     for (const auto& partner : networks.partners) {
         all.push_back(partner.plmn_id);
@@ -47,7 +52,7 @@ sbi_core::roaming::Settings partner_settings(const json& config) {
         throw std::invalid_argument("partner_networks needs this network's PLMN in home_plmns");
     }
     plmns = json::array({plmns.front()});
-    return sbi_core::roaming::parse_settings(own, "chf_api_root");
+    return sbi_core::roaming::parse_settings(own, "chf_api_root", /*root_needed=*/false);
 }
 
 sbi_gen::RoamingQBCInformation_Nchf_ConvergedCharging

@@ -10,7 +10,8 @@ json nf_profile(const std::string& nf_instance_id,
                 const std::string& ipv4,
                 std::uint16_t port,
                 int heartbeat_seconds,
-                const json& served_slices) {
+                const json& served_slices,
+                const json& served_tais) {
     // Every service this SMF has routes for: the NRF grants a token only for a service listed here.
     // apiFullVersion: info.version of TS29502_Nsmf_PDUSession.yaml, TS29508_Nsmf_EventExposure.yaml
     // and TS29542_Nsmf_NIDD.yaml.
@@ -39,6 +40,9 @@ json nf_profile(const std::string& nf_instance_id,
         }
         profile["sNssais"] = std::move(slices);
         profile["smfInfo"] = {{"sNssaiSmfInfoList", std::move(items)}};
+        if (!served_tais.empty()) {
+            profile["smfInfo"]["taiList"] = served_tais;
+        }
     }
     return profile;
 }

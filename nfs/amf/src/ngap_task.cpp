@@ -4381,15 +4381,6 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     n1_sm_msg_ref.contentId = "n1SmMsg";
     create_data.n1SmMsg = n1_sm_msg_ref;
 
-    sbi_core::multipart::Part json_part;
-    json_part.content_type = "application/json";
-    json_part.body = nlohmann::json(create_data).dump();
-    sbi_core::multipart::Part n1_sm_part;
-    n1_sm_part.content_type = "application/vnd.3gpp.5gnas";
-    n1_sm_part.content_id = "n1SmMsg";
-    n1_sm_part.body.assign(outcome->payload_container.begin(), outcome->payload_container.end());
-    const auto encoded = sbi_core::multipart::encode({json_part, n1_sm_part});
-
     // ADR-0877: the SMF asks the PCF, the CHF and the UPF, which can take long. The UE's other
     // messages do not wait for it, and what needs this session does.
     const long started = outcome->pdu_session_id;
@@ -4408,9 +4399,9 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
             dnn = *outcome->dnn,
             payload = outcome->payload_container,
             token = std::move(token),
-            encoded,
+            create_data = std::move(create_data),
             snssai,
-            tai] {
+            tai]() mutable {
         struct Ended {
             UeQueue& queue;
             long id;
@@ -4426,8 +4417,33 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                 send_back_to(selected.error());
                 return;
             }
-            smfs = std::move(*selected);
+            smfs = std::move(selected->smfs);
+            // ADR-0922, TS 23.502 4.23.5.1: `smfs` are I-SMFs, and this is where the DNN is.
+            const auto api = [](const std::string& root) { return root + "/nsmf-pdusession/v1"; };
+            const auto& anchors = selected->anchors;
+            if (!anchors.empty()) {
+                create_data.smfUri = api(anchors.front());
+                if (anchors.size() > 1) {
+                    std::vector<std::string> more;
+                    std::transform(
+                        anchors.begin() + 1, anchors.end(), std::back_inserter(more), api);
+                    create_data.additionalSmfUri = std::move(more);
+                }
+                spdlog::info("amf-ngap: PDU session {} of SUPI {} on DNN {} gets an I-SMF, its SMF "
+                             "does not serve the tracking area",
+                             pdu_session_id,
+                             supi,
+                             dnn);
+            }
         }
+        sbi_core::multipart::Part json_part;
+        json_part.content_type = "application/json";
+        json_part.body = nlohmann::json(create_data).dump();
+        sbi_core::multipart::Part n1_sm_part;
+        n1_sm_part.content_type = "application/vnd.3gpp.5gnas";
+        n1_sm_part.content_id = "n1SmMsg";
+        n1_sm_part.body.assign(payload.begin(), payload.end());
+        const auto encoded = sbi_core::multipart::encode({json_part, n1_sm_part});
 
         sbi_core::http2::ClientRequest http_req;
         http_req.method = "POST";

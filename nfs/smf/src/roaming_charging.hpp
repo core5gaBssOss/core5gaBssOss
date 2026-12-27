@@ -35,12 +35,15 @@ struct HomeChfs {
     sbi_core::roaming::PartnerClient client;
 
     // The partner whose subscriber this is; nullptr: none, or of this network.
+    const sbi_core::roaming::Partner* network_of(const std::string& supi) const;
+    // The same, when that network's CHF is to charge sessions here.
     const sbi_core::roaming::Partner* home_of(const std::string& supi) const;
     const sbi_core::roaming::Partner* at(const std::string& network) const;
 };
 
 // The partner networks of the SMF's configuration. Its `home_plmns` may name other networks too
-// (ADR-0851); the first one is its own. Throws std::invalid_argument for what cannot be used.
+// (ADR-0851); the first one is its own. A partner without `chf_api_root` has home-routed sessions
+// only (N16, ADR-0922). Throws std::invalid_argument for what cannot be used.
 sbi_core::roaming::Settings partner_settings(const nlohmann::json& config);
 
 // One MultipleQFIcontainer per QoS flow. What cannot be told apart by QoS flow, of a flow that

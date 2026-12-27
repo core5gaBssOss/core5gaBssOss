@@ -103,6 +103,7 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/bounded_worker.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -157,6 +158,7 @@
 #include "event_subscription_store.hpp"
 #include "handover.hpp"
 #include "li_poi.hpp"
+#include "n16.hpp"
 #include "n2_sm_info.hpp"
 #include "n4u.hpp"
 #include "nas_5gsm_codec.hpp"
@@ -173,6 +175,7 @@
 #include "pfcp_core/session_ies.hpp"
 #include "pfcp_peer.hpp"
 #include "qos_mon_producer.hpp"
+#include "relay_rules.hpp"
 #include "roaming_charging.hpp"
 #include "session_subscription.hpp"
 #include "sm_context_store.hpp"
@@ -298,6 +301,9 @@ constexpr const char* kNfType = "SMF";
 // simplification as PCF's own fixed-default policy (ADR-0028).
 constexpr std::int64_t kDefaultRatingGroup = 1;
 constexpr const char* kApiRoot = "/nsmf-pdusession/v1";
+// ADR-0922: the resources that this SMF as V-SMF or I-SMF gives to the anchor SMF for its
+// callbacks (vsmfPduSessionUri, ismfPduSessionUri: the serving SMF chooses their form).
+constexpr const char* kPassedSessions = "/nsmf-pdusession/v1/passed-pdu-sessions";
 constexpr const char* kSubscriptionChangeCallback = "/nsmf-callback/v1/sm-data-change"; // ADR-0876
 // TS29508_Nsmf_EventExposure.yaml / TS29542_Nsmf_NIDD.yaml own real api roots (ADR-0201),
 // confirmed via each YAML's own `servers:` block.
@@ -328,7 +334,8 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4,
                        std::uint16_t sbi_port,
-                       const json& served_slices) {
+                       const json& served_slices,
+                       const json& served_tais) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/smf/cert.pem",
         .key_path = CERTS_DIR "/smf/key.pem",
@@ -354,8 +361,8 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         http_client.tls(), nrf_base + "/oauth2/token", smf_instance_id);
 
     constexpr int kHeartbeatSeconds = 30;
-    const json profile =
-        smf::nf_profile(smf_instance_id, profile_ipv4, sbi_port, kHeartbeatSeconds, served_slices);
+    const json profile = smf::nf_profile(
+        smf_instance_id, profile_ipv4, sbi_port, kHeartbeatSeconds, served_slices, served_tais);
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -1306,7 +1313,30 @@ bool deactivate_user_plane(smf::PfcpPeer& pfcp_peer, json& ctx, const char* labe
     return true;
 }
 
+// ADR-0922, a PDU session of two SMFs (n16.hpp): the other SMF, {"uri", "anchor": whether it is the
+// anchor, "homeRouted", "network": its network ID when that is another one, "key"}. The context of
+// the serving SMF has also the QoS flows and the PDU session type that the anchor gave it.
+constexpr const char* kPeerSmfKey = "peerSmf";
+constexpr const char* kPassedFlowsKey = "passedQosFlows";
+constexpr const char* kPassedTypeKey = "passedPduSessionType";
+
+// This SMF is the V-SMF or I-SMF of the session.
+bool is_passed_on(const json& ctx) {
+    const auto peer = ctx.find(kPeerSmfKey);
+    return peer != ctx.end() && peer->at("anchor").get<bool>();
+}
+
+// This SMF is the H-SMF, or the SMF behind an I-SMF.
+bool is_anchored(const json& ctx) {
+    return ctx.contains(kPeerSmfKey) && !is_passed_on(ctx);
+}
+
 PDUSessionType_t ngap_pdu_session_type(const json& ctx) {
+    if (const auto type = ctx.find(kPassedTypeKey); type != ctx.end()) {
+        return *type == "IPV6"     ? PDUSessionType_ipv6
+               : *type == "IPV4V6" ? PDUSessionType_ipv4v6
+                                   : PDUSessionType_ipv4;
+    }
     const auto ue = ue_addresses_from(ctx);
     if (!ue.ipv6_prefix.has_value()) {
         return PDUSessionType_ipv4;
@@ -1343,7 +1373,29 @@ std::vector<std::uint8_t> setup_request_transfer_from(const json& ctx) {
             n2_in.extra_flows.push_back(f.qos);
         }
     }
+    if (const auto it = ctx.find(kPassedFlowsKey); it != ctx.end()) { // ADR-0922
+        const auto flows = smf::n16::flows_from_context(*it);
+        n2_in.extra_flows.insert(n2_in.extra_flows.end(), flows.begin(), flows.end());
+    }
     return smf::n2::encode_setup_request_transfer(n2_in);
+}
+
+// "qosFlow" of an SM context: the default QoS flow, and the Session-AMBR for the gNB.
+json qos_flow_record(const smf::n2::QosFlowSetup& flow,
+                     const std::string& ambr_uplink,
+                     const std::string& ambr_downlink) {
+    json out{{"qfi", flow.qfi},
+             {"fiveQi", flow.five_qi},
+             {"arpPriorityLevel", flow.arp_priority_level},
+             {"arpMayPreempt", flow.arp_may_trigger_pre_emption},
+             {"arpPreemptable", flow.arp_pre_emptable}};
+    const auto ul_kbps = smf::ambr_to_kbps(ambr_uplink);
+    const auto dl_kbps = smf::ambr_to_kbps(ambr_downlink);
+    if (ul_kbps.has_value() && dl_kbps.has_value()) {
+        out["ambrUlBps"] = *ul_kbps * 1000;
+        out["ambrDlBps"] = *dl_kbps * 1000;
+    }
+    return out;
 }
 
 // ADR-0660, TS 23.502 4.2.3.3 step 3a: Namf_Communication_N1N2MessageTransfer with the PDU
@@ -2675,6 +2727,53 @@ extract_establishment_request(const sbi_core::http2::Request& req) {
     return std::nullopt;
 }
 
+// SmContextCreateError with a PDU SESSION ESTABLISHMENT REJECT for the UE.
+sbi_core::http2::Response refuse_session(const std::string& supi,
+                                         std::uint8_t pdu_session_id,
+                                         std::uint8_t pti,
+                                         std::uint8_t sm_cause,
+                                         const std::string& title,
+                                         const std::string& detail) {
+    const auto reject = smf::nas5gsm::encode_establishment_reject(pdu_session_id, pti, sm_cause);
+    sbi_gen::ExtProblemDetails_Nsmf_PDUSession problem{};
+    problem.status = 403;
+    problem.title = title;
+    problem.detail = detail;
+    sbi_gen::SmContextCreateError error{};
+    error.error = problem;
+    sbi_gen::RefToBinaryData n1_ref{};
+    n1_ref.contentId = "n1SmMsg";
+    error.n1SmMsg = n1_ref;
+    sbi_core::multipart::Part json_part;
+    json_part.content_type = "application/problem+json";
+    json_part.body = json(error).dump();
+    sbi_core::multipart::Part n1_part;
+    n1_part.content_type = "application/vnd.3gpp.5gnas";
+    n1_part.content_id = "n1SmMsg";
+    n1_part.body = std::string(reject.begin(), reject.end());
+    const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
+    spdlog::warn("smf: PDU SESSION REFUSED for SUPI {} pduSessionId {} -- {} (5GSM cause #{})",
+                 supi,
+                 pdu_session_id,
+                 detail,
+                 static_cast<int>(sm_cause));
+    sbi_core::http2::Response resp;
+    resp.status = 403;
+    resp.headers.emplace("content-type", encoded.content_type_header);
+    resp.body = encoded.body;
+    return resp;
+}
+
+// ADR-0922: what the anchor's session set-up gets from the serving SMF's request, and what it
+// gives back for the answer.
+struct AnchorCall {
+    json peer; // kPeerSmfKey
+    smf::ulcl::Tunnel serving;
+    bool home_routed = false;
+    json created; // PduSessionCreatedData
+    smf::n16::Bytes n1_info;
+};
+
 std::optional<std::uint8_t> extract_request_pti(const sbi_core::http2::Request& req) {
     const auto content_type_it = req.headers.find("content-type");
     if (content_type_it == req.headers.end() ||
@@ -3142,6 +3241,154 @@ std::vector<std::uint64_t> cp_seids_of(const json& stored) {
 constexpr const char* kDnsContextKey = "dnsContext";
 constexpr const char* kSitesInWorkKey = "edgeSitesInWork";
 
+// ADR-0922: requests to the other SMF of a session, and what this one waits for on its behalf.
+class PeerSmfs {
+public:
+    // The anchor waits for the serving SMF, which waits for the gNB and the UE.
+    static constexpr std::chrono::seconds kAnswerWithin{10};
+    static constexpr std::chrono::seconds kServingTimeout{15};
+    // How often the anchor asks again for a modification that an idle UE did not get.
+    static constexpr std::chrono::seconds kAskAgain{30};
+
+    PeerSmfs(sbi_core::roaming::Settings networks,
+             sbi_core::roaming::PartnerClient::Service service,
+             sbi_core::http2::Client& client)
+        : networks_(std::move(networks)),
+          partners_(networks_,
+                    std::move(service),
+                    [&client](const auto& request) { return client.send(request); }),
+          client_(client) {}
+
+    // `body` with `n1_info` as the part "n1SmInfo...", which it names, to the peer's resource.
+    tl::expected<sbi_core::http2::ClientResponse, std::string>
+    send(const json& peer,
+         const std::string& operation, // "/modify", "/release", "" or, of an API URI, a path
+         const json& body,
+         const char* n1_id = "",
+         const smf::n16::Bytes& n1_info = {},
+         const char* callback = nullptr) {
+        sbi_core::http2::ClientRequest request;
+        request.method = "POST";
+        request.timeout = kServingTimeout;
+        if (callback != nullptr) {
+            request.headers.emplace(sbi_core::headers::kCallback, callback);
+        }
+        if (n1_info.empty()) {
+            request.headers.emplace("content-type", "application/json");
+            request.body = body.dump();
+        } else {
+            sbi_core::multipart::Part json_part;
+            json_part.content_type = "application/json";
+            json_part.body = body.dump();
+            sbi_core::multipart::Part n1_part;
+            n1_part.content_type = "application/vnd.3gpp.5gnas";
+            n1_part.content_id = n1_id;
+            n1_part.body.assign(n1_info.begin(), n1_info.end());
+            const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
+            request.headers.emplace("content-type", encoded.content_type_header);
+            request.body = encoded.body;
+        }
+        const auto url = peer.at("uri").get<std::string>() + operation;
+        const auto network = peer.value("network", std::string{});
+        if (network.empty()) {
+            request.url = url;
+            return client_.send(request);
+        }
+        const auto* known = partner(network);
+        const auto host = url.find("://");
+        if (known == nullptr || host == std::string::npos) {
+            return tl::make_unexpected("no partner network " + network + " for " + url);
+        }
+        const auto path = std::min(url.find('/', host + 3), url.size());
+        auto at = *known;
+        at.api_root = url.substr(0, path);
+        request.url = url.substr(path);
+        return partners_.send(at, std::move(request));
+    }
+
+    const sbi_core::roaming::Settings& networks() const { return networks_; }
+    const sbi_core::roaming::Partner* partner(const std::string& network) const {
+        const auto plmn = sbi_core::roaming::plmn_of_network_id(network);
+        return plmn.has_value() ? networks_.partner(*plmn) : nullptr;
+    }
+
+    // One session after the other, each on the same of a few threads.
+    bool post(const std::string& ref, std::function<void()> work) {
+        return workers_[std::hash<std::string>{}(ref) % workers_.size()].try_post(std::move(work));
+    }
+
+    smf::n16::Answers answers{std::max(1U, sbi_core::worker_thread_count() / 2)};
+    smf::n16::Sessions sessions;
+
+private:
+    static constexpr std::size_t kWaiting = 256; // per thread
+    sbi_core::roaming::Settings networks_;
+    sbi_core::roaming::PartnerClient partners_;
+    sbi_core::http2::Client& client_;
+    std::array<sbi_core::BoundedWorker, 4> workers_{sbi_core::BoundedWorker(kWaiting),
+                                                    sbi_core::BoundedWorker(kWaiting),
+                                                    sbi_core::BoundedWorker(kWaiting),
+                                                    sbi_core::BoundedWorker(kWaiting)};
+};
+
+// The JSON part of a message that may be multipart/related, and the N1 part that `ref_key` of it
+// refers to. nullopt: not readable.
+struct WithN1 {
+    json body;
+    smf::n16::Bytes n1;
+};
+std::optional<WithN1>
+read_with_n1(const std::string& content_type, const std::string& text, const char* ref_key) {
+    WithN1 out;
+    std::vector<sbi_core::multipart::Part> parts;
+    if (sbi_core::multipart::is_multipart_related(content_type)) {
+        auto parsed = sbi_core::multipart::parse(content_type, text);
+        if (!parsed.has_value() || parsed->empty()) {
+            return std::nullopt;
+        }
+        parts = std::move(*parsed);
+        out.body = json::parse(parts.front().body, nullptr, false);
+    } else {
+        out.body = json::parse(text, nullptr, false);
+    }
+    if (!out.body.is_object()) {
+        return std::nullopt;
+    }
+    const auto ref = out.body.find(ref_key);
+    if (ref != out.body.end() && ref->is_object()) {
+        const auto id = ref->value("contentId", std::string{});
+        for (const auto& part : parts) {
+            if (part.content_id == id) {
+                out.n1.assign(part.body.begin(), part.body.end());
+            }
+        }
+    }
+    return out;
+}
+
+// The same for a request, whose JSON has to be a T.
+template <typename T>
+std::optional<std::pair<T, smf::n16::Bytes>> read_request_with_n1(
+    const sbi_core::http2::Request& req, const char* ref_key, sbi_core::http2::Response& err) {
+    const auto type = req.headers.find("content-type");
+    auto read =
+        read_with_n1(type == req.headers.end() ? std::string{} : type->second, req.body, ref_key);
+    if (!read.has_value()) {
+        err = sbi_core::http2::problem_response(400,
+                                                "Malformed body",
+                                                "neither JSON nor multipart/related with JSON",
+                                                "INVALID_MSG_FORMAT");
+        return std::nullopt;
+    }
+    try {
+        return std::pair(read->body.get<T>(), std::move(read->n1));
+    } catch (const json::exception& e) {
+        err = sbi_core::http2::problem_response(
+            400, "Missing or invalid mandatory IE", e.what(), sbi_core::http2::dto_error_cause(e));
+        return std::nullopt;
+    }
+}
+
 struct ReleaseDeps {
     smf::SmContextStore& sm_contexts;
     smf::UeIpPool& ue_ip_pool;
@@ -3174,6 +3421,7 @@ struct ReleaseDeps {
     smf::SessionSubscriptions& subscriptions;       // ADR-0876
     smf::UpfPool& upf_pool;                         // ADR-0883
     smf::handover::Later* path_changes = nullptr;   // ADR-0883, set after this
+    PeerSmfs* peers = nullptr;                      // ADR-0922, set after this
     smf::edge::EdgeDns* edge = nullptr;             // ADR-0913, set after this
     bool charging_enabled = true;                   // set after this
 };
@@ -3429,6 +3677,13 @@ void delete_sm_policy(ReleaseDeps& d, const json& stored) {
 // (ADR-0464).
 void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& stored) {
     d.sm_contexts.remove(ref);
+    if (is_passed_on(stored)) { // ADR-0922: everything else is the anchor's
+        return;
+    }
+    if (is_anchored(stored)) {
+        d.peers->sessions.remove(
+            stored.value("supi", std::string{}), stored.value("pduSessionId", 0), ref);
+    }
     d.subscriptions.forget(ref);
     if (d.edge != nullptr && stored.contains(kDnsContextKey)) { // ADR-0913
         d.edge->remove(stored.at(kDnsContextKey).get<std::string>());
@@ -3457,7 +3712,31 @@ void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& store
 // Step 11: Nsmf_PDUSession_SMContextStatusNotify (TS 29.502 smContextStatusNotification callback,
 // '{smContextStatusUri}', SmContextStatusNotification with statusInfo.resourceStatus RELEASED).
 // Notifications carry no OAuth2 token (TS 33.501 13.4.1.0).
+// ADR-0922: the anchor tells the serving SMF instead (StatusNotify, 5.2.2.10).
+void notify_serving_released(ReleaseDeps& d,
+                             const std::string& ref,
+                             const json& stored,
+                             const std::string& cause = {}) {
+    sbi_gen::StatusNotification n{};
+    n.statusInfo.resourceStatus.value = sbi_gen::ResourceStatus::RELEASED;
+    json body = n;
+    if (!cause.empty()) {
+        body["statusInfo"]["cause"] = cause;
+    }
+    const auto resp =
+        d.peers->send(stored.at(kPeerSmfKey), "", body, "", {}, "Nsmf_PDUSession_StatusNotify");
+    if (!resp.has_value() || resp->status != 204) {
+        spdlog::warn("smf: StatusNotify for smContextRef {} to the other SMF failed ({})",
+                     ref,
+                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+    }
+}
+
 void notify_sm_context_released(ReleaseDeps& d, const std::string& ref, const json& stored) {
+    if (is_anchored(stored)) {
+        notify_serving_released(d, ref, stored);
+        return;
+    }
     const auto uri = stored.value("smContextStatusUri", std::string{});
     if (uri.empty()) {
         spdlog::warn("smf: no smContextStatusUri for smContextRef {}; AMF not told of the release",
@@ -3499,6 +3778,87 @@ std::vector<std::uint8_t> release_command_transfer() {
     cause.choice.nas = CauseNas_normal_release;
     transfer.cause = &cause;
     return ngap_per_encode(&asn_DEF_PDUSessionResourceReleaseCommandTransfer, &transfer);
+}
+
+// TS 23.502 4.3.2.2.1 step 11: Namf_Communication_N1N2MessageTransfer with the PDU SESSION
+// ESTABLISHMENT ACCEPT and (ADR-0642) the PDU Session Resource Setup Request Transfer, which needs
+// the UPF's F-TEID: without one the Accept goes alone. True when the AMF took it.
+bool send_accept_via_amf(ReleaseDeps& d,
+                         const json& stored,
+                         const std::vector<std::uint8_t>& accept) {
+    const auto supi = stored.value("supi", std::string{});
+    const auto pdu_session_id = stored.value("pduSessionId", 0);
+    auto token = d.amf_oauth.get_bearer_token();
+    if (!token.has_value()) {
+        spdlog::warn("smf: could not obtain AMF token, PDU Session Establishment Accept not "
+                     "delivered for SUPI {}: {}",
+                     supi,
+                     token.error());
+        return false;
+    }
+    sbi_gen::N1N2MessageTransferReqData req{};
+    sbi_gen::N1MessageContainer n1{};
+    n1.n1MessageClass.value = sbi_gen::N1MessageClass::SM;
+    sbi_gen::RefToBinaryData n1_ref{};
+    n1_ref.contentId = "n1Message";
+    n1.n1MessageContent = n1_ref;
+    req.n1MessageContainer = n1;
+    req.pduSessionId = pdu_session_id;
+    const auto n2_bytes = setup_request_transfer_from(stored);
+    if (!n2_bytes.empty()) {
+        sbi_gen::N2InfoContainer n2{};
+        n2.n2InformationClass.value = sbi_gen::N2InformationClass::SM;
+        sbi_gen::N2SmInformation sm_info{};
+        sm_info.pduSessionId = pdu_session_id;
+        sm_info.sNssai = stored.at("sNssai").get<sbi_gen::Snssai>();
+        sbi_gen::N2InfoContent content{};
+        content.ngapIeType = sbi_gen::NgapIeType_Namf_Communication{};
+        content.ngapIeType->value = sbi_gen::NgapIeType_Namf_Communication::PDU_RES_SETUP_REQ;
+        content.ngapData.contentId = "n2SmInfo";
+        sm_info.n2InfoContent = content;
+        n2.smInfo = sm_info;
+        req.n2InfoContainer = n2;
+    } else {
+        spdlog::warn("smf: SUPI {} pduSessionId {} -- no UPF N3 F-TEID on record, "
+                     "N1N2MessageTransfer carries the N1 SM container only (no N2 SM information)",
+                     supi,
+                     pdu_session_id);
+    }
+
+    sbi_core::multipart::Part json_part;
+    json_part.content_type = "application/json";
+    json_part.body = json(req).dump();
+    sbi_core::multipart::Part n1_part;
+    n1_part.content_type = "application/vnd.3gpp.5gnas";
+    n1_part.content_id = "n1Message";
+    n1_part.body.assign(accept.begin(), accept.end());
+    std::vector<sbi_core::multipart::Part> parts{json_part, n1_part};
+    if (!n2_bytes.empty()) {
+        parts.push_back(ngap_part("n2SmInfo", n2_bytes));
+    }
+    const auto encoded = sbi_core::multipart::encode(parts);
+
+    sbi_core::http2::ClientRequest r;
+    r.method = "POST";
+    // ADR-0604: the body's SUPI is one path segment, encoded, as in send_release_command_via_amf.
+    r.url = amf_of(stored, d.amf_base_url) + "/namf-comm/v1/ue-contexts/" +
+            sbi_core::uri::encode_path_segment(supi) + "/n1-n2-messages";
+    r.headers.emplace("content-type", encoded.content_type_header);
+    r.headers.emplace("authorization", "Bearer " + *token);
+    r.body = encoded.body;
+    const auto resp = d.amf_client.send(r);
+    if (!resp.has_value() || (resp->status != 200 && resp->status != 202)) {
+        spdlog::warn("smf: AMF N1N2MessageTransfer call failed for SUPI {} -- PDU Session "
+                     "Establishment Accept not delivered to the UE: {}",
+                     supi,
+                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+        return false;
+    }
+    spdlog::info("smf: PDU Session Establishment Accept delivered to AMF for SUPI {}, "
+                 "pduSessionId {}",
+                 supi,
+                 pdu_session_id);
+    return true;
 }
 
 // Step 3b: Namf_Communication_N1N2MessageTransfer with the PDU SESSION RELEASE COMMAND, the N2 SM
@@ -3577,6 +3937,40 @@ bool send_release_command_via_amf(ReleaseDeps& d,
     }
 }
 
+// ADR-0922, TS 29.502 5.2.2.9: the serving SMF ends the session at the anchor, which charges it.
+void release_at_anchor(ReleaseDeps& d, const std::string& ref, const json& stored) {
+    const auto resp =
+        d.peers->send(stored.at(kPeerSmfKey), "/release", json(sbi_gen::ReleaseData{}));
+    if (!resp.has_value() || (resp->status != 204 && resp->status != 200)) {
+        spdlog::warn("smf: the anchor SMF did not release the session of smContextRef {} ({})",
+                     ref,
+                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+    }
+}
+
+// 5.2.2.8.3 the other way: the serving SMF is to release the session at the UE and the AN.
+void release_at_serving(ReleaseDeps& d,
+                        const std::string& ref,
+                        const json& stored,
+                        std::uint8_t sm_cause,
+                        std::optional<std::uint8_t> asked_by_ue) {
+    sbi_gen::VsmfUpdateData update{};
+    update.requestIndication.value = asked_by_ue.has_value()
+                                         ? sbi_gen::RequestIndication::UE_REQ_PDU_SES_REL
+                                         : sbi_gen::RequestIndication::NW_REQ_PDU_SES_REL;
+    if (asked_by_ue.has_value()) {
+        update.pti = *asked_by_ue;
+    }
+    update.n1smCause = smf::n16::sm_cause_text(sm_cause);
+    const auto resp = d.peers->send(
+        stored.at(kPeerSmfKey), "/modify", json(update), "", {}, "Nsmf_PDUSession_Update");
+    if (!resp.has_value() || (resp->status != 204 && resp->status != 200)) {
+        spdlog::warn("smf: the serving SMF did not release smContextRef {} at the UE ({})",
+                     ref,
+                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+    }
+}
+
 smf::SubscribedSession subscribed_session_from(const json& stored) {
     return {.supi = stored.value("supi", std::string{}),
             .serving_plmn = stored.value("servingNetwork", json()),
@@ -3599,9 +3993,12 @@ public:
         lost_.push_back(upf_ip);
     }
 
-    void end(std::string ref, std::uint8_t sm_cause) {
+    // `asked_by_ue`: the PTI of the UE's request that a serving SMF passed on (ADR-0922).
+    void end(std::string ref,
+             std::uint8_t sm_cause,
+             std::optional<std::uint8_t> asked_by_ue = std::nullopt) {
         const std::lock_guard lock(mutex_);
-        ending_.emplace_back(std::move(ref), sm_cause);
+        ending_.push_back({std::move(ref), sm_cause, asked_by_ue});
     }
 
     // ADR-0873: a session that a restart found half set up or half released.
@@ -3613,7 +4010,11 @@ public:
 private:
     static constexpr std::chrono::seconds kAnswerWithin{40};
     static constexpr std::size_t kThreads = 8;
-    using Ending = std::pair<std::string, std::uint8_t>; // smContextRef, 5GSM cause
+    struct Ending {
+        std::string ref;
+        std::uint8_t sm_cause = 0; // 5GSM
+        std::optional<std::uint8_t> asked_by_ue;
+    };
 
     void run(const std::stop_token& stop) {
         std::deque<std::pair<std::string, std::chrono::steady_clock::time_point>> waiting;
@@ -3670,7 +4071,7 @@ private:
             if ((stored.value("upfIp", std::string{}) == upf_ip ||
                  anchor.value("upfIp", std::string{}) == upf_ip) &&
                 !stored.value("releasePending", false)) {
-                refs.emplace_back(ref, kSmCauseReactivationRequested);
+                refs.push_back({ref, kSmCauseReactivationRequested, std::nullopt});
             }
         }
         spdlog::warn("smf: releasing {} PDU session(s) of the lost UPF at {}", refs.size(), upf_ip);
@@ -3690,13 +4091,13 @@ private:
                 threads.emplace_back([&] {
                     for (auto i = next++; i < refs.size() && !stop.stop_requested(); i = next++) {
                         try {
-                            if (release_one(refs[i].first, refs[i].second, lost_upf)) {
+                            if (release_one(refs[i], lost_upf)) {
                                 const std::lock_guard lock(told_mutex);
-                                told.push_back(refs[i].first);
+                                told.push_back(refs[i].ref);
                             }
                         } catch (const std::exception& e) {
                             spdlog::error("smf: release of smContextRef {} failed: {}",
-                                          refs[i].first,
+                                          refs[i].ref,
                                           e.what());
                         }
                     }
@@ -3706,7 +4107,8 @@ private:
         return told;
     }
 
-    bool release_one(const std::string& ref, std::uint8_t sm_cause, const std::string& lost_upf) {
+    bool release_one(const Ending& ending, const std::string& lost_upf) {
+        const auto& ref = ending.ref;
         auto stored = deps_.sm_contexts.get(ref);
         if (!stored.has_value() || stored->value("releasePending", false)) {
             return false;
@@ -3719,12 +4121,22 @@ private:
             anchor != stored->end() && anchor->value("upfIp", std::string{}) == lost_upf) {
             anchor->erase("upSeid");
         }
+        if (is_passed_on(*stored)) {
+            release_at_anchor(deps_, ref, *stored);
+        }
         release_user_plane_and_charging(deps_, ref, *stored);
         const auto command = smf::nas5gsm::encode_release_command(
-            static_cast<std::uint8_t>(stored->value("pduSessionId", 0)), 0, sm_cause);
+            static_cast<std::uint8_t>(stored->value("pduSessionId", 0)), 0, ending.sm_cause);
         // Before the command goes out: the phone's answer may come at once.
         (*stored)["releasePending"] = true;
         deps_.sm_contexts.update(ref, *stored);
+        if (is_anchored(*stored)) { // its answer: the UE has replied, or will not in time
+            release_at_serving(deps_, ref, *stored, ending.sm_cause, ending.asked_by_ue);
+            if (deps_.sm_contexts.get(ref).has_value()) { // not released from there meanwhile
+                complete_release(deps_, ref, *stored);
+            }
+            return false;
+        }
         if (send_release_command_via_amf(deps_, *stored, command, /*page_idle_ue=*/true)) {
             deps_.release_command_counter.Add(1);
             return true;
@@ -3783,7 +4195,9 @@ bool send_modification_via_amf(ReleaseDeps& d,
     n2_content.ngapData.contentId = "n2SmInfo";
     sm_info.n2InfoContent = n2_content;
     n2_container.smInfo = sm_info;
-    req.n2InfoContainer = n2_container;
+    if (!plan.n2_transfer.empty()) { // ADR-0922: another anchor SMF may change the UE's rules only
+        req.n2InfoContainer = n2_container;
+    }
 
     sbi_core::multipart::Part json_part;
     json_part.content_type = "application/json";
@@ -3792,11 +4206,11 @@ bool send_modification_via_amf(ReleaseDeps& d,
     n1_part.content_type = "application/vnd.3gpp.5gnas";
     n1_part.content_id = "n1Message";
     n1_part.body.assign(plan.n1_command.begin(), plan.n1_command.end());
-    sbi_core::multipart::Part n2_part;
-    n2_part.content_type = "application/vnd.3gpp.ngap";
-    n2_part.content_id = "n2SmInfo";
-    n2_part.body.assign(plan.n2_transfer.begin(), plan.n2_transfer.end());
-    const auto encoded = sbi_core::multipart::encode({json_part, n1_part, n2_part});
+    std::vector<sbi_core::multipart::Part> parts{json_part, n1_part};
+    if (!plan.n2_transfer.empty()) {
+        parts.push_back(ngap_part("n2SmInfo", plan.n2_transfer));
+    }
+    const auto encoded = sbi_core::multipart::encode(parts);
 
     sbi_core::http2::ClientRequest r;
     r.method = "POST";
@@ -4092,7 +4506,9 @@ std::optional<smf::ulcl::Tunnel> uplink_tunnel_from(const json& n4) {
 // The gNB has the session, the UE is connected, and no handover or other change is going on.
 bool path_can_change(const json& stored) {
     const auto handover = stored.value(smf::handover::kStateKey, std::string{});
-    return !stored.contains(kPathChangeKey) && stored.contains(kGnbTunnelKey) &&
+    // ADR-0922: with an I-SMF the UPFs of the anchor stay as they were at the start.
+    return !is_anchored(stored) && !stored.contains(kPathChangeKey) &&
+           stored.contains(kGnbTunnelKey) &&
            stored.value(smf::handover::kDownlinkInstalledKey, false) &&
            stored.value(smf::dl_paging::kUpCnxStateKey,
                         std::string(sbi_gen::UpCnxState::ACTIVATED)) ==
@@ -4466,9 +4882,94 @@ void settle_edge_sites(ReleaseDeps& d, const std::string& ref) {
 // PCC rules that waited go on now. Not in the caller's thread: it may still owe the AMF an answer.
 void run_waiting(ReleaseDeps& d, const std::string& ref) {
     const auto ctx = d.sm_contexts.get(ref);
-    if (ctx.has_value() && ctx->contains(kWaitingDecisionKey) && path_can_change(*ctx)) {
+    if (ctx.has_value() && ctx->contains(kWaitingDecisionKey) &&
+        (is_anchored(*ctx) || path_can_change(*ctx))) {
         d.path_changes->run_after(std::chrono::milliseconds(20),
                                   [&d, ref] { start_pcc_modification(d, ref, json::object()); });
+    }
+}
+
+// ADR-0922: the serving SMF did not bring the modification to the UE and the AN. As without one:
+// the new rules wait, and what ended is told with them. The anchor does not hear when the UE is
+// connected again, so it asks again after a while.
+void modification_not_taken(ReleaseDeps& d,
+                            const std::string& ref,
+                            const smf::modification::Plan& plan,
+                            const json& rules) {
+    auto ctx = d.sm_contexts.get(ref);
+    if (!ctx.has_value() || ctx->value("releasePending", false)) {
+        return;
+    }
+    auto pending = stored_flows(*ctx, "pendingSdfFlows");
+    std::erase_if(pending, [&](const auto& flow) {
+        return std::ranges::any_of(
+            plan.added, [&](const auto& added) { return added.qos.qfi == flow.qos.qfi; });
+    });
+    (*ctx)["pendingSdfFlows"] = smf::pcc::to_json(pending);
+    auto unsynced = stored_flows(*ctx, "unsyncedReleases");
+    unsynced.insert(unsynced.end(), plan.released.begin(), plan.released.end());
+    (*ctx)["unsyncedReleases"] = smf::pcc::to_json(unsynced);
+    if (pending.empty()) {
+        ctx->erase("pendingSdfFlows");
+    }
+    if (unsynced.empty()) {
+        ctx->erase("unsyncedReleases");
+    }
+    if (!plan.added.empty()) {
+        (*ctx)[kWaitingDecisionKey] =
+            merged_rules(rules, ctx->value(kWaitingDecisionKey, json::object()));
+        d.path_changes->run_after(PeerSmfs::kAskAgain, [&d, ref] { run_waiting(d, ref); });
+    }
+    d.sm_contexts.update(ref, *ctx);
+}
+
+// TS 29.502 5.2.2.8.3 with NW_REQ_PDU_SES_MOD: steps 3b to 8 through the serving SMF.
+void modify_at_serving(ReleaseDeps& d,
+                       const std::string& ref,
+                       const smf::modification::Plan& plan,
+                       const std::vector<smf::pcc::SdfFlow>& new_rates,
+                       const json& rules) {
+    const auto ctx = d.sm_contexts.get(ref);
+    if (!ctx.has_value() || ctx->value("releasePending", false)) {
+        return;
+    }
+    const auto resp = d.peers->send(ctx->at(kPeerSmfKey),
+                                    "/modify",
+                                    smf::n16::modification(plan.added, new_rates, plan.released),
+                                    "",
+                                    {},
+                                    "Nsmf_PDUSession_Update");
+    if (!resp.has_value() || (resp->status != 200 && resp->status != 204)) {
+        spdlog::warn("smf: the serving SMF did not take the modification of smContextRef {} ({}); "
+                     "{} PCC rule(s) wait",
+                     ref,
+                     resp.has_value() ? std::to_string(resp->status) + " " + resp->body
+                                      : resp.error(),
+                     plan.added.size());
+        modification_not_taken(d, ref, plan, rules);
+        return;
+    }
+    std::vector<long> accepted;
+    std::vector<long> failed;
+    const auto body = json::parse(resp->body, nullptr, false);
+    const auto qfis = [&](const char* key, std::vector<long>& out) {
+        if (!body.is_object() || !body.contains(key)) {
+            return;
+        }
+        for (const auto& item : body.at(key)) {
+            out.push_back(item.is_object() ? item.value("qfi", -1L) : item.get<long>());
+        }
+    };
+    try {
+        qfis("qosFlowsAddModList", accepted);
+        qfis("qosFlowsFailedtoAddModList", failed);
+        qfis("qosFlowsVsmfRejectedAddModList", failed);
+    } catch (const json::exception& e) {
+        spdlog::warn("smf: VsmfUpdatedData for smContextRef {}: {}", ref, e.what());
+    }
+    if (const auto error =
+            finish_pcc_modification(d, ref, accepted, failed, std::nullopt, AnAnswer::Modified)) {
+        spdlog::warn("smf: new QoS flows of smContextRef {} not installed: {}", ref, *error);
     }
 }
 
@@ -4563,6 +5064,9 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
                 if (has_classifier && d.upf_pool.reaches(here, snssai, dnn, tai, dnai)) {
                     flow->local = stored->value(kTrafficEndpointKey, false);
                     break;
+                }
+                if (is_anchored(*stored)) {
+                    continue;
                 }
                 const auto at = d.upf_pool.select(snssai, dnn, tai, {}, dnai);
                 if (!at.has_value()) {
@@ -4680,6 +5184,15 @@ void start_pcc_modification(ReleaseDeps& d, const std::string& ref, const json& 
     set_flows(*stored, "pendingSdfFlows", all_pending);
     stored->erase("unsyncedReleases");
     d.sm_contexts.update(ref, *stored);
+    if (is_anchored(*stored)) {
+        const bool queued = d.peers->post(ref, [&d, ref, plan = *plan, new_rates, rules] {
+            modify_at_serving(d, ref, plan, new_rates, rules);
+        });
+        if (!queued) {
+            modification_not_taken(d, ref, *plan, rules);
+        }
+        return;
+    }
     if (!send_modification_via_amf(d, *stored, *plan)) {
         spdlog::warn("smf: the AMF did not take the PDU SESSION MODIFICATION COMMAND for "
                      "smContextRef {} -- {} PCC rule(s) wait until the UE is connected again, {} "
@@ -5106,6 +5619,19 @@ int main() {
              .scope = "nchf-convergedcharging"},
             [&partner_http](const auto& request) { return partner_http.send(request); })};
     g_home_chfs = &home_chfs;
+    // N16 and N16a (ADR-0922): the other SMFs. Those of another network reach this one by a name
+    // that their SEPP can send to this network's.
+    const std::string inter_plmn_api_root = [&] {
+        auto root = config.value("inter_plmn_api_root", std::string{});
+        return root.empty() ? std::string(self_base_url) : root;
+    }();
+    PeerSmfs peer_smfs(partner_networks,
+                       {.token_endpoint = nrf_base_url + "/oauth2/token",
+                        .nf_instance_id = smf_instance_id,
+                        .nf_type = "SMF",
+                        .target_nf_type = "SMF",
+                        .scope = "nsmf-pdusession"},
+                       partner_http);
     // ADR-0668: N40 work for usage reports, in order per ChargingDataRef, parallel across them.
     // Each worker waits for the CHF's answer before its next Update, so throughput is at most
     // workers / CHF latency: the 10M-CDR run measured ~6 Updates/s with 8 workers. Configuration
@@ -6134,9 +6660,6 @@ int main() {
          &pcf_base_url,
          &self_base_url,
          &pcf_sm_policy_create_counter,
-         &amf_client,
-         &amf_oauth,
-         &amf_base_url,
          &upf_pool,
          &release_deps_of_create,
          require_upf,
@@ -6158,7 +6681,7 @@ int main() {
          &nsacf_oauth,
          &nsacf_base_url,
          &charging_sessions,
-         &li_poi](const sbi_core::http2::Request& req) {
+         &li_poi](const sbi_core::http2::Request& req, AnchorCall* anchored) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_multipart_json_body<
                 sbi_gen::SmContextCreateData_Nsmf_PDUSession>(req, err);
@@ -6205,38 +6728,12 @@ int main() {
             // file header and ADR-0279 for why the exception is confined to here.
             const auto refuse =
                 [&](std::uint8_t sm_cause, const std::string& title, const std::string& detail) {
-                    const auto reject = smf::nas5gsm::encode_establishment_reject(
-                        static_cast<std::uint8_t>(*body->pduSessionId),
-                        extract_request_pti(req).value_or(0),
-                        sm_cause);
-                    sbi_gen::ExtProblemDetails_Nsmf_PDUSession problem{};
-                    problem.status = 403;
-                    problem.title = title;
-                    problem.detail = detail;
-                    sbi_gen::SmContextCreateError error{};
-                    error.error = problem;
-                    sbi_gen::RefToBinaryData n1_ref{};
-                    n1_ref.contentId = "n1SmMsg";
-                    error.n1SmMsg = n1_ref;
-                    sbi_core::multipart::Part json_part;
-                    json_part.content_type = "application/problem+json";
-                    json_part.body = json(error).dump();
-                    sbi_core::multipart::Part n1_part;
-                    n1_part.content_type = "application/vnd.3gpp.5gnas";
-                    n1_part.content_id = "n1SmMsg";
-                    n1_part.body = std::string(reject.begin(), reject.end());
-                    const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
-                    spdlog::warn("smf: PDU SESSION REFUSED for SUPI {} pduSessionId {} -- {} (5GSM "
-                                 "cause #{})",
-                                 *body->supi,
-                                 *body->pduSessionId,
-                                 detail,
-                                 static_cast<int>(sm_cause));
-                    sbi_core::http2::Response resp;
-                    resp.status = 403;
-                    resp.headers.emplace("content-type", encoded.content_type_header);
-                    resp.body = encoded.body;
-                    return resp;
+                    return refuse_session(*body->supi,
+                                          static_cast<std::uint8_t>(*body->pduSessionId),
+                                          extract_request_pti(req).value_or(0),
+                                          sm_cause,
+                                          title,
+                                          detail);
                 };
 
             const json snssai = json(*body->sNssai);
@@ -6505,6 +7002,9 @@ int main() {
                                     {"ueIpv6Prefix", ue_ipv6_prefix_text},
                                     {"smContextStatusUri", body->smContextStatusUri}};
             new_context.update(charging_context);
+            if (anchored != nullptr) {
+                new_context[kPeerSmfKey] = anchored->peer;
+            }
             sm_contexts.update(sm_context_ref, new_context);
             pcf_sm_policy_create_counter->Add(1);
 
@@ -6724,7 +7224,8 @@ int main() {
                     time_grants,
                     local_upf.has_value() ? std::nullopt : smf_n4u,
                     at.traffic_endpoints,
-                    !local_upf.has_value() && body->anType.value == "3GPP_ACCESS");
+                    !local_upf.has_value() && body->anType.value == "3GPP_ACCESS" &&
+                        anchored == nullptr);
             };
             std::optional<N4EstablishmentResult> n4_result;
             std::optional<N4EstablishmentResult> classifier; // ADR-0878, n4_result is the anchor
@@ -7060,139 +7561,63 @@ int main() {
                     }
                     smf::epco::append_servers(accept_bytes, pcscf_for_ue, dns_for_ue);
 
-                    auto amf_token = amf_oauth.get_bearer_token();
-                    if (!amf_token.has_value()) {
-                        spdlog::warn("smf: could not obtain AMF token, PDU Session Establishment "
-                                     "Accept not delivered for SUPI {}: {}",
-                                     *body->supi,
-                                     amf_token.error());
-                    } else {
-                        sbi_gen::N1N2MessageTransferReqData n1n2_req{};
-                        sbi_gen::N1MessageContainer n1_container{};
-                        n1_container.n1MessageClass.value = sbi_gen::N1MessageClass::SM;
-                        sbi_gen::RefToBinaryData n1_content_ref{};
-                        n1_content_ref.contentId = "n1Message";
-                        n1_container.n1MessageContent = n1_content_ref;
-                        n1n2_req.n1MessageContainer = n1_container;
-                        n1n2_req.pduSessionId = body->pduSessionId;
-
-                        // ADR-0642, TS 23.502 4.3.2.2.1 step 11: the N2 SM information (PDU
-                        // Session Resource Setup Request Transfer, TS 38.413 9.3.4.1) goes with
-                        // the N1 SM container, so the AMF can send the gNB PDU Session Resource
-                        // Setup Request. Its UL NG-U UP TNL Information is mandatory, so it is
-                        // sent only when N4 Session Establishment returned the UPF's F-TEID.
-                        std::vector<std::uint8_t> n2_bytes;
-                        std::optional<std::uint64_t> n2_in_ambr_ul_bps;
-                        std::optional<std::uint64_t> n2_in_ambr_dl_bps;
-                        if (const auto ul_kbps = smf::ambr_to_kbps(ambr_ul),
-                            dl_kbps = smf::ambr_to_kbps(ambr_dl);
-                            ul_kbps.has_value() && dl_kbps.has_value()) {
-                            n2_in_ambr_ul_bps = *ul_kbps * 1000;
-                            n2_in_ambr_dl_bps = *dl_kbps * 1000;
-                        }
-                        if (auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
-                            const auto ul_ipv4 =
-                                stored->value("ulIpv4", std::vector<std::uint8_t>{});
-                            if (stored->contains("ulTeid") && ul_ipv4.size() == 4) {
-                                smf::n2::SetupRequestTransferInput n2_in;
-                                n2_in.ul_teid = stored->at("ulTeid").get<std::uint32_t>();
-                                n2_in.pdu_session_type = ngap_pdu_session_type(*stored);
-                                std::copy(ul_ipv4.begin(), ul_ipv4.end(), n2_in.ul_ipv4.begin());
-                                n2_in.flow = flow;
-                                for (const auto& f : sdf_flows) { // ADR-0745
-                                    n2_in.extra_flows.push_back(f.qos);
+                    if (auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
+                        (*stored)["qosFlow"] = qos_flow_record(flow, ambr_ul, ambr_dl);
+                        sm_contexts.update(sm_context_ref, *stored);
+                        // ADR-0922: the serving SMF tells the UE and the gNB, and its UPF is where
+                        // the downlink goes.
+                        bool told = false;
+                        if (anchored != nullptr) {
+                            std::vector<smf::n2::QosFlowSetup> all_flows{flow};
+                            for (const auto& f : sdf_flows) {
+                                all_flows.push_back(f.qos);
+                            }
+                            const auto uplink = uplink_tunnel_from(*stored);
+                            const auto error =
+                                point_downlink_at(pfcp_peer,
+                                                  sm_contexts,
+                                                  sm_context_ref,
+                                                  {anchored->serving.teid, anchored->serving.ipv4},
+                                                  "Session Modification (N9 to the serving UPF)",
+                                                  /*end_marker=*/false);
+                            auto created =
+                                error.has_value() || !uplink.has_value()
+                                    ? std::nullopt
+                                    : smf::n16::created_data(accept_bytes,
+                                                             all_flows,
+                                                             ambr_ul,
+                                                             ambr_dl,
+                                                             ue_ipv6_prefix_text,
+                                                             {.nf_instance_id = smf_instance_id,
+                                                              .tunnel = *uplink,
+                                                              .home_routed = anchored->home_routed},
+                                                             anchored->n1_info);
+                            if (!created.has_value()) {
+                                if (stored->contains(kDnsContextKey)) {
+                                    edge_dns.remove(stored->at(kDnsContextKey).get<std::string>());
                                 }
-                                n2_in.ambr_ul_bps = n2_in_ambr_ul_bps;
-                                n2_in.ambr_dl_bps = n2_in_ambr_dl_bps;
-                                n2_bytes = smf::n2::encode_setup_request_transfer(n2_in);
+                                release_user_plane_and_charging(
+                                    *release_deps_of_create, sm_context_ref, *stored);
+                                delete_sm_policy(*release_deps_of_create, *stored);
+                                sm_contexts.remove(sm_context_ref);
+                                return refuse(38, // "network failure"
+                                              "No way to the UPF of the other SMF",
+                                              error.value_or("no F-TEID of the UPF here"));
                             }
-                            (*stored)["qosFlow"] =
-                                json{{"qfi", flow.qfi},
-                                     {"fiveQi", flow.five_qi},
-                                     {"arpPriorityLevel", flow.arp_priority_level},
-                                     {"arpMayPreempt", flow.arp_may_trigger_pre_emption},
-                                     {"arpPreemptable", flow.arp_pre_emptable}};
-                            if (n2_in_ambr_ul_bps.has_value() && n2_in_ambr_dl_bps.has_value()) {
-                                (*stored)["qosFlow"]["ambrUlBps"] = *n2_in_ambr_ul_bps;
-                                (*stored)["qosFlow"]["ambrDlBps"] = *n2_in_ambr_dl_bps;
-                            }
-                            sm_contexts.update(sm_context_ref, *stored);
-                        }
-                        if (!n2_bytes.empty()) {
-                            sbi_gen::N2InfoContainer n2_container{};
-                            n2_container.n2InformationClass.value = sbi_gen::N2InformationClass::SM;
-                            sbi_gen::N2SmInformation sm_info{};
-                            sm_info.pduSessionId = *body->pduSessionId;
-                            sm_info.sNssai = *body->sNssai;
-                            sbi_gen::N2InfoContent n2_content{};
-                            n2_content.ngapIeType = sbi_gen::NgapIeType_Namf_Communication{};
-                            n2_content.ngapIeType->value =
-                                sbi_gen::NgapIeType_Namf_Communication::PDU_RES_SETUP_REQ;
-                            n2_content.ngapData.contentId = "n2SmInfo";
-                            sm_info.n2InfoContent = n2_content;
-                            n2_container.smInfo = sm_info;
-                            n1n2_req.n2InfoContainer = n2_container;
-                        } else {
-                            spdlog::warn("smf: SUPI {} pduSessionId {} -- no UPF N3 F-TEID on "
-                                         "record, N1N2MessageTransfer carries the N1 SM "
-                                         "container only (no N2 SM information)",
-                                         *body->supi,
-                                         *body->pduSessionId);
-                        }
-
-                        sbi_core::multipart::Part n1n2_json_part;
-                        n1n2_json_part.content_type = "application/json";
-                        n1n2_json_part.body = json(n1n2_req).dump();
-                        sbi_core::multipart::Part n1n2_bin_part;
-                        n1n2_bin_part.content_type = "application/vnd.3gpp.5gnas";
-                        n1n2_bin_part.content_id = "n1Message";
-                        n1n2_bin_part.body.assign(accept_bytes.begin(), accept_bytes.end());
-                        std::vector<sbi_core::multipart::Part> n1n2_parts{n1n2_json_part,
-                                                                          n1n2_bin_part};
-                        if (!n2_bytes.empty()) {
-                            sbi_core::multipart::Part n2_part;
-                            n2_part.content_type = "application/vnd.3gpp.ngap";
-                            n2_part.content_id = "n2SmInfo";
-                            n2_part.body.assign(n2_bytes.begin(), n2_bytes.end());
-                            n1n2_parts.push_back(std::move(n2_part));
-                        }
-                        const auto n1n2_encoded = sbi_core::multipart::encode(n1n2_parts);
-
-                        sbi_core::http2::ClientRequest amf_http_req;
-                        amf_http_req.method = "POST";
-                        // ADR-0604: the body's SUPI is one path segment, encoded, as in
-                        // send_release_command_via_amf.
-                        amf_http_req.url = amf_base_url + "/namf-comm/v1/ue-contexts/" +
-                                           sbi_core::uri::encode_path_segment(*body->supi) +
-                                           "/n1-n2-messages";
-                        amf_http_req.headers.emplace("content-type",
-                                                     n1n2_encoded.content_type_header);
-                        amf_http_req.headers.emplace("authorization", "Bearer " + *amf_token);
-                        amf_http_req.body = n1n2_encoded.body;
-
-                        auto amf_resp = amf_client.send(amf_http_req);
-                        if (!amf_resp.has_value() ||
-                            (amf_resp->status != 200 && amf_resp->status != 202)) {
-                            spdlog::warn(
-                                "smf: AMF N1N2MessageTransfer call failed for SUPI {} -- PDU "
-                                "Session Establishment Accept not delivered to the UE: {}",
-                                *body->supi,
-                                amf_resp.has_value() ? std::to_string(amf_resp->status)
-                                                     : amf_resp.error());
-                        } else {
+                            anchored->created = std::move(*created);
+                            told = true;
+                        } else if (send_accept_via_amf(
+                                       *release_deps_of_create, *stored, accept_bytes)) {
                             n1n2_transfer_counter->Add(1);
-                            // ADR-0463: "the SMF sends PDU SESSION ESTABLISHMENT ACCEPT" (TS 33.128
-                            // 6.2.3.2.2) is the LI establishment trigger -- recorded here, read by
-                            // the route wrapper that owns the POI.
-                            if (auto accepted = sm_contexts.get(sm_context_ref);
-                                accepted.has_value()) {
-                                (*accepted)["acceptSent"] = true;
-                                sm_contexts.update(sm_context_ref, *accepted);
-                            }
-                            spdlog::info("smf: PDU Session Establishment Accept delivered to AMF "
-                                         "for SUPI {}, pduSessionId {}",
-                                         *body->supi,
-                                         *body->pduSessionId);
+                            told = true;
+                        }
+                        // ADR-0463: "the SMF sends PDU SESSION ESTABLISHMENT ACCEPT" (TS 33.128
+                        // 6.2.3.2.2) is the LI establishment trigger -- recorded here, read by the
+                        // route wrapper that owns the POI.
+                        if (auto accepted = sm_contexts.get(sm_context_ref);
+                            told && accepted.has_value()) {
+                            (*accepted)["acceptSent"] = true;
+                            sm_contexts.update(sm_context_ref, *accepted);
                         }
                     }
                 }
@@ -7246,6 +7671,7 @@ int main() {
     smf::handover::Later path_changes; // ends before what it uses
     release_deps.path_changes = &path_changes;
     release_deps.edge = &edge_dns;
+    release_deps.peers = &peer_smfs;
     release_deps.charging_enabled = charging_enabled;
     release_deps_of_create = &release_deps;
     NetworkReleases network_releases(release_deps);
@@ -7269,8 +7695,12 @@ int main() {
         }
         if (stored.value("releasePending", false) || (!at_upf && require_upf)) {
             network_releases.finish(ref);
-        } else {
+        } else if (!is_passed_on(stored)) {
             subscriptions.watch(ref, subscribed_session_from(stored)); // ADR-0876
+        }
+        if (is_anchored(stored)) {
+            peer_smfs.sessions.put(
+                stored.value("supi", std::string{}), stored.value("pduSessionId", 0), ref);
         }
     }
     const auto unfinished = charging_sessions.unfinished();
@@ -7297,163 +7727,839 @@ int main() {
     // in place, unchanged, as the "reached the point of allocating an SM context ref" counter it
     // actually is -- renaming or repurposing it would break existing dashboards -- and the
     // spec-named counter above is the one that means what 28.552 says.
-    server.add_route(
-        "POST",
-        std::string(kApiRoot) + "/sm-contexts",
-        [create_sm_context_inner,
-         &pdu_session_creation_req_counter,
-         &pdu_session_creation_succ_counter,
-         &pdu_session_creation_fail_counter,
-         &nsacf_client,
-         &nsacf_oauth,
-         &nsacf_base_url,
-         &li_poi,
-         &sm_contexts,
-         &ee_deps](const sbi_core::http2::Request& req) {
-            auto resp = create_sm_context_inner(req);
-            if (resp.status == 401) {
-                return resp;
-            }
+    const auto create_session = [create_sm_context_inner,
+                                 &pdu_session_creation_req_counter,
+                                 &pdu_session_creation_succ_counter,
+                                 &pdu_session_creation_fail_counter,
+                                 &nsacf_client,
+                                 &nsacf_oauth,
+                                 &nsacf_base_url,
+                                 &li_poi,
+                                 &sm_contexts,
+                                 &ee_deps](const sbi_core::http2::Request& req,
+                                           AnchorCall* anchored) {
+        auto resp = create_sm_context_inner(req, anchored);
+        if (resp.status == 401) {
+            return resp;
+        }
 
-            // Filter/subcounter values come from the request itself. `requestType` is OPTIONAL in
-            // SmContextCreateData (checked against the YAML, not assumed), so an absent one is
-            // reported as the literal "absent" rather than defaulted to a real RequestType value
-            // this project would then be inventing.
-            std::string plmn = "unknown";
-            std::string snssai = "unknown";
-            std::string supi_for_nsac;
-            std::int64_t pdu_session_id_for_nsac = 0;
-            std::int64_t sst_for_nsac = 0;
-            std::string an_type_for_nsac = "3GPP_ACCESS";
-            std::optional<std::string> sd_for_nsac;
-            std::string req_type = "absent";
-            std::optional<json> li_body; // the CreateSMContext JSON part, for the LI POI (ADR-0463)
-            const auto content_type_it = req.headers.find("content-type");
-            const auto parts =
-                content_type_it != req.headers.end() &&
-                        sbi_core::multipart::is_multipart_related(content_type_it->second)
-                    ? sbi_core::multipart::parse(content_type_it->second, req.body)
-                    : tl::expected<std::vector<sbi_core::multipart::Part>, std::string>(
-                          tl::unexpect, "not multipart");
-            if (parts.has_value() && !parts->empty()) {
-                try {
-                    const auto body = json::parse((*parts)[0].body);
-                    li_body = body;
-                    if (body.contains("servingNetwork")) {
-                        const auto& sn = body.at("servingNetwork");
-                        if (sn.contains("mcc") && sn.contains("mnc")) {
-                            plmn = sn.at("mcc").get<std::string>() + "-" +
-                                   sn.at("mnc").get<std::string>();
-                        }
+        // Filter/subcounter values come from the request itself. `requestType` is OPTIONAL in
+        // SmContextCreateData (checked against the YAML, not assumed), so an absent one is
+        // reported as the literal "absent" rather than defaulted to a real RequestType value
+        // this project would then be inventing.
+        std::string plmn = "unknown";
+        std::string snssai = "unknown";
+        std::string supi_for_nsac;
+        std::int64_t pdu_session_id_for_nsac = 0;
+        std::int64_t sst_for_nsac = 0;
+        std::string an_type_for_nsac = "3GPP_ACCESS";
+        std::optional<std::string> sd_for_nsac;
+        std::string req_type = "absent";
+        std::optional<json> li_body; // the CreateSMContext JSON part, for the LI POI (ADR-0463)
+        const auto content_type_it = req.headers.find("content-type");
+        const auto parts =
+            content_type_it != req.headers.end() &&
+                    sbi_core::multipart::is_multipart_related(content_type_it->second)
+                ? sbi_core::multipart::parse(content_type_it->second, req.body)
+                : tl::expected<std::vector<sbi_core::multipart::Part>, std::string>(
+                      tl::unexpect, "not multipart");
+        if (parts.has_value() && !parts->empty()) {
+            try {
+                const auto body = json::parse((*parts)[0].body);
+                li_body = body;
+                if (body.contains("servingNetwork")) {
+                    const auto& sn = body.at("servingNetwork");
+                    if (sn.contains("mcc") && sn.contains("mnc")) {
+                        plmn =
+                            sn.at("mcc").get<std::string>() + "-" + sn.at("mnc").get<std::string>();
                     }
-                    if (body.contains("sNssai")) {
-                        const auto& sn = body.at("sNssai");
-                        snssai = std::to_string(sn.value("sst", 0));
-                        if (sn.contains("sd")) {
-                            snssai += "-" + sn.at("sd").get<std::string>();
-                        }
-                    }
-                    if (body.contains("requestType")) {
-                        req_type = body.at("requestType").get<std::string>();
-                    }
-                    // ADR-0277: the same parsed body already gives NSAC everything it needs, so
-                    // no second parse is added for it.
-                    if (body.contains("supi")) {
-                        supi_for_nsac = body.at("supi").get<std::string>();
-                    }
-                    if (body.contains("pduSessionId")) {
-                        pdu_session_id_for_nsac = body.at("pduSessionId").get<std::int64_t>();
-                    }
-                    if (body.contains("sNssai")) {
-                        const auto& sn = body.at("sNssai");
-                        sst_for_nsac = sn.value("sst", 0);
-                        an_type_for_nsac = body.value("anType", an_type_for_nsac);
-                        if (sn.contains("sd")) {
-                            sd_for_nsac = sn.at("sd").get<std::string>();
-                        }
-                    }
-                } catch (const nlohmann::json::exception&) {
-                    // Leave the "unknown" defaults: an unparseable body is still a received
-                    // request per §5.3.1.3(c), and is counted as one below.
                 }
+                if (body.contains("sNssai")) {
+                    const auto& sn = body.at("sNssai");
+                    snssai = std::to_string(sn.value("sst", 0));
+                    if (sn.contains("sd")) {
+                        snssai += "-" + sn.at("sd").get<std::string>();
+                    }
+                }
+                if (body.contains("requestType")) {
+                    req_type = body.at("requestType").get<std::string>();
+                }
+                // ADR-0277: the same parsed body already gives NSAC everything it needs, so
+                // no second parse is added for it.
+                if (body.contains("supi")) {
+                    supi_for_nsac = body.at("supi").get<std::string>();
+                }
+                if (body.contains("pduSessionId")) {
+                    pdu_session_id_for_nsac = body.at("pduSessionId").get<std::int64_t>();
+                }
+                if (body.contains("sNssai")) {
+                    const auto& sn = body.at("sNssai");
+                    sst_for_nsac = sn.value("sst", 0);
+                    an_type_for_nsac = body.value("anType", an_type_for_nsac);
+                    if (sn.contains("sd")) {
+                        sd_for_nsac = sn.at("sd").get<std::string>();
+                    }
+                }
+            } catch (const nlohmann::json::exception&) {
+                // Leave the "unknown" defaults: an unparseable body is still a received
+                // request per §5.3.1.3(c), and is counted as one below.
             }
+        }
 
+        if (anchored == nullptr) { // 5.3.1.3 counts the AMF's requests
             pdu_session_creation_req_counter->Add(
                 1, {{"plmn", plmn}, {"snssai", snssai}, {"reqType", req_type}});
-            if (resp.status == 201) {
-                // ADR-0662: PDU_SES_EST and the UPF_EVENT relay for the new session.
-                if (const auto loc = resp.headers.find("location"); loc != resp.headers.end()) {
-                    const auto ref = loc->second.substr(loc->second.find_last_of('/') + 1);
-                    if (const auto stored = sm_contexts.get(ref); stored.has_value()) {
-                        on_session_established(ee_deps, smf::ee::session_info(ref, *stored));
-                    }
+        }
+        if (resp.status == 201) {
+            // ADR-0662: PDU_SES_EST and the UPF_EVENT relay for the new session.
+            if (const auto loc = resp.headers.find("location"); loc != resp.headers.end()) {
+                const auto ref = loc->second.substr(loc->second.find_last_of('/') + 1);
+                if (const auto stored = sm_contexts.get(ref); stored.has_value()) {
+                    on_session_established(ee_deps, smf::ee::session_info(ref, *stored));
                 }
+            }
+            if (anchored == nullptr) {
                 pdu_session_creation_succ_counter->Add(
                     1, {{"plmn", plmn}, {"snssai", snssai}, {"reqType", req_type}});
+            }
 
-                // ADR-0277: TS 23.501 §5.15.11 / TS 23.502 §4.3.2.2.1 -- a PDU session was just
-                // ESTABLISHED, which is what NSAC counts on the PDU-number side. Reported here,
-                // after the 201, and deliberately NOT used to refuse the session: refusing means
-                // failing the establishment back to the UE and unwinding the N4 session and the
-                // PCF association already created, a behaviour change to the procedure rather than
-                // a call. Same disclosed boundary as AMF's own UE-count report.
-                report_pdu_session_to_nsacf(nsacf_client,
-                                            nsacf_oauth,
-                                            nsacf_base_url,
-                                            supi_for_nsac,
-                                            pdu_session_id_for_nsac,
-                                            an_type_for_nsac,
-                                            sst_for_nsac,
-                                            sd_for_nsac,
-                                            /*increase=*/true);
+            // ADR-0277: TS 23.501 §5.15.11 / TS 23.502 §4.3.2.2.1 -- a PDU session was just
+            // ESTABLISHED, which is what NSAC counts on the PDU-number side. Reported here,
+            // after the 201, and deliberately NOT used to refuse the session: refusing means
+            // failing the establishment back to the UE and unwinding the N4 session and the
+            // PCF association already created, a behaviour change to the procedure rather than
+            // a call. Same disclosed boundary as AMF's own UE-count report.
+            report_pdu_session_to_nsacf(nsacf_client,
+                                        nsacf_oauth,
+                                        nsacf_base_url,
+                                        supi_for_nsac,
+                                        pdu_session_id_for_nsac,
+                                        an_type_for_nsac,
+                                        sst_for_nsac,
+                                        sd_for_nsac,
+                                        /*increase=*/true);
 
-                // ADR-0463: TS 33.128 6.2.3.2.2 -- the PDU session is active once the SMF has sent
-                // the Accept. The session's UPF tunnel is the one N4 establishment allocated (sm
-                // context).
-                if (li_poi && li_body.has_value()) {
-                    smf::LiSession li = smf::li_session_from_create(*li_body);
-                    std::string ref;
-                    if (const auto loc = resp.headers.find("location"); loc != resp.headers.end()) {
-                        ref = loc->second.substr(loc->second.find_last_of('/') + 1);
-                    }
-                    if (auto ctx = sm_contexts.get(ref); ctx.has_value()) {
-                        smf::li_set_tunnel(li, *ctx);
-                        (*ctx)["li"] = smf::li_context_record(li);
-                        const bool accept_sent = ctx->value("acceptSent", false);
-                        sm_contexts.update(ref, *ctx);
-                        if (accept_sent) {
-                            li_poi->report_establishment(li);
-                        }
+            // ADR-0463: TS 33.128 6.2.3.2.2 -- the PDU session is active once the SMF has sent
+            // the Accept. The session's UPF tunnel is the one N4 establishment allocated (sm
+            // context).
+            if (li_poi && li_body.has_value()) {
+                smf::LiSession li = smf::li_session_from_create(*li_body);
+                std::string ref;
+                if (const auto loc = resp.headers.find("location"); loc != resp.headers.end()) {
+                    ref = loc->second.substr(loc->second.find_last_of('/') + 1);
+                }
+                if (auto ctx = sm_contexts.get(ref); ctx.has_value()) {
+                    smf::li_set_tunnel(li, *ctx);
+                    (*ctx)["li"] = smf::li_context_record(li);
+                    const bool accept_sent = ctx->value("acceptSent", false);
+                    sm_contexts.update(ref, *ctx);
+                    if (accept_sent) {
+                        li_poi->report_establishment(li);
                     }
                 }
-            } else {
-                // ADR-0463: TS 33.128 6.2.3.2.6 -- a refused establishment for a target UE. #26 for
-                // an overload (503), #31 "request rejected, unspecified" otherwise: this SMF
-                // returns a ProblemDetails to the AMF and sends the UE no 5GSM cause of its own, so
-                // the cause is an implementation-defined mapping, not a value taken off the wire
-                // (disclosed).
-                if (li_poi && li_body.has_value()) {
-                    smf::LiUnsuccessful failure;
-                    failure.session = smf::li_session_from_create(*li_body);
-                    failure.has_pdu_session_id = failure.session.pdu_session_id != 0;
-                    failure.five_gsm_cause = resp.status == 503 ? 26 : 31;
-                    li_poi->report_unsuccessful(failure);
+            }
+        } else {
+            // ADR-0463: TS 33.128 6.2.3.2.6 -- a refused establishment for a target UE. #26 for
+            // an overload (503), #31 "request rejected, unspecified" otherwise: this SMF
+            // returns a ProblemDetails to the AMF and sends the UE no 5GSM cause of its own, so
+            // the cause is an implementation-defined mapping, not a value taken off the wire
+            // (disclosed).
+            if (li_poi && li_body.has_value()) {
+                smf::LiUnsuccessful failure;
+                failure.session = smf::li_session_from_create(*li_body);
+                failure.has_pdu_session_id = failure.session.pdu_session_id != 0;
+                failure.five_gsm_cause = resp.status == 503 ? 26 : 31;
+                li_poi->report_unsuccessful(failure);
+            }
+            // §5.3.1.5's subcounter is "per rejection cause". This build's rejection cause is
+            // the ProblemDetails `title` it already returns -- a real value carried on the
+            // wire, not a parallel taxonomy invented for metrics.
+            std::string cause = "status-" + std::to_string(resp.status);
+            try {
+                const auto problem = json::parse(resp.body);
+                if (problem.contains("title")) {
+                    cause = problem.at("title").get<std::string>();
                 }
-                // §5.3.1.5's subcounter is "per rejection cause". This build's rejection cause is
-                // the ProblemDetails `title` it already returns -- a real value carried on the
-                // wire, not a parallel taxonomy invented for metrics.
-                std::string cause = "status-" + std::to_string(resp.status);
-                try {
-                    const auto problem = json::parse(resp.body);
-                    if (problem.contains("title")) {
-                        cause = problem.at("title").get<std::string>();
-                    }
-                } catch (const nlohmann::json::exception&) {
-                }
+            } catch (const nlohmann::json::exception&) {
+            }
+            if (anchored == nullptr) {
                 pdu_session_creation_fail_counter->Add(1, {{"plmn", plmn}, {"cause", cause}});
             }
+        }
+        return resp;
+    };
+
+    // ADR-0922: the V-SMF or I-SMF of a session (TS 23.502 4.3.2.2.2, 4.23.5.1). It has a UPF that
+    // passes the packets on; the anchor SMF decides everything else.
+    const auto create_passed_on = [&](const sbi_core::http2::Request& req) {
+        sbi_core::http2::Response err;
+        auto read =
+            read_request_with_n1<sbi_gen::SmContextCreateData_Nsmf_PDUSession>(req, "n1SmMsg", err);
+        if (!read.has_value()) {
+            return err;
+        }
+        const auto& [asked, n1_message] = *read;
+        const auto request = smf::n16::read_request(n1_message);
+        if (!request.has_value() || !asked.supi.has_value() || !asked.pduSessionId.has_value() ||
+            !asked.dnn.has_value() || !asked.sNssai.has_value()) {
+            return sbi_core::http2::problem_response(
+                400,
+                "Missing mandatory IE",
+                "supi, pduSessionId, dnn, sNssai and a PDU SESSION ESTABLISHMENT REQUEST are "
+                "needed for a session with another SMF",
+                "MANDATORY_IE_MISSING");
+        }
+        const auto refuse =
+            [&](std::uint8_t sm_cause, const std::string& title, const std::string& detail) {
+                return refuse_session(*asked.supi,
+                                      static_cast<std::uint8_t>(*asked.pduSessionId),
+                                      request->pti,
+                                      sm_cause,
+                                      title,
+                                      detail);
+            };
+        constexpr std::uint8_t kInsufficientResources = 26;
+        constexpr std::uint8_t kNetworkFailure = 38;
+        const bool home_routed = asked.hSmfUri.has_value();
+        std::vector<std::string> anchors{home_routed ? *asked.hSmfUri : *asked.smfUri};
+        const auto& more = home_routed ? asked.additionalHsmfUri : asked.additionalSmfUri;
+        if (more.has_value()) {
+            anchors.insert(anchors.end(), more->begin(), more->end());
+        }
+        json peer{
+            {"anchor", true}, {"homeRouted", home_routed}, {"key", sbi_core::generate_uuid_v4()}};
+        if (home_routed) {
+            const auto* home = home_chfs.network_of(*asked.supi);
+            if (home == nullptr) {
+                return refuse(kNetworkFailure,
+                              "No agreement with the home network",
+                              "partner_networks does not have the network of " + *asked.supi);
+            }
+            peer["network"] = sbi_core::roaming::network_id(home->plmn_id);
+        }
+
+        const json snssai = json(*asked.sNssai);
+        json tai;
+        if (asked.ueLocation.has_value()) {
+            const json location = json(*asked.ueLocation);
+            for (const char* access : {"nrLocation", "eutraLocation"}) {
+                if (const auto it = location.find(access); it != location.end()) {
+                    tai = it->at("tai");
+                    break;
+                }
+            }
+        }
+        std::optional<N4EstablishmentResult> n4;
+        std::vector<std::string> failed_upfs;
+        auto upf = upf_pool.select(snssai, /*dnn=*/"", tai);
+        while (upf.has_value()) {
+            n4 = send_n4_session_establishment(pfcp_peer,
+                                               upf->ipv4,
+                                               static_cast<std::uint8_t>(*asked.pduSessionId),
+                                               smf::relay::establishment_rules(),
+                                               {},
+                                               {});
+            if (n4.has_value() && n4->tunnels.contains(smf::relay::kFromGnbPdrId) &&
+                n4->tunnels.contains(smf::ulcl::kFromAnchorPdrId)) {
+                break;
+            }
+            if (n4.has_value()) {
+                perform_n4_session_deletion(pfcp_peer, upf->ipv4, n4->up_seid);
+                n4.reset();
+            }
+            failed_upfs.push_back(upf->ipv4);
+            upf = upf_pool.select(snssai, "", tai, failed_upfs);
+        }
+        if (!n4.has_value()) {
+            return refuse(kInsufficientResources,
+                          "No UPF for this session",
+                          "No UPF takes S-NSSAI " + snssai.dump() +
+                              (tai.is_null() ? "" : " in " + tai.dump()));
+        }
+        const auto from_gnb = n4->tunnels.at(smf::relay::kFromGnbPdrId);
+        json context{
+            {"supi", *asked.supi},
+            {"pduSessionId", *asked.pduSessionId},
+            {"dnn", *asked.dnn},
+            {"sNssai", snssai},
+            {"anType", asked.anType.value},
+            {"servingNetwork",
+             json{{"mcc", asked.servingNetwork.mcc}, {"mnc", asked.servingNetwork.mnc}}},
+            {"smContextStatusUri", asked.smContextStatusUri},
+            {"upSeid", n4->up_seid},
+            {"cpSeid", n4->cp_seid},
+            {"cpAddress", smf_node_address()},
+            {"upfIp", upf->ipv4},
+            {"upfId", upf->id},
+            {"ulTeid", from_gnb.teid},
+            {"ulIpv4", std::vector<std::uint8_t>(from_gnb.ipv4.begin(), from_gnb.ipv4.end())},
+            // The downlink rule is there and has no QER: only its gNB tunnel changes.
+            {"qerInstalled", true},
+            {smf::handover::kDownlinkInstalledKey, true}};
+        if (!tai.is_null()) {
+            context[kTaiKey] = tai;
+        }
+        const auto ref = sm_contexts.create(context);
+        dl_refs.put(n4->cp_seid, ref);
+        const auto undo = [&] {
+            release_user_plane_and_charging(release_deps, ref, context);
+            sm_contexts.remove(ref);
+        };
+
+        const auto uri = (home_routed ? inter_plmn_api_root : self_base_url) + kPassedSessions +
+                         "/" + ref + "/" + peer.at("key").get<std::string>();
+        const auto data =
+            smf::n16::create_data(asked,
+                                  {.nf_instance_id = smf_instance_id,
+                                   .uri = uri,
+                                   .tunnel = n4->tunnels.at(smf::ulcl::kFromAnchorPdrId),
+                                   .home_routed = home_routed},
+                                  *request);
+        tl::expected<sbi_core::http2::ClientResponse, std::string> answer =
+            tl::make_unexpected("no SMF");
+        std::string anchor_root;
+        for (const auto& api : anchors) { // the next one only when one does not answer
+            peer["uri"] = api;
+            answer =
+                peer_smfs.send(peer, "/pdu-sessions", data, "n1SmInfoFromUe", request->n1_info);
+            if (answer.has_value()) {
+                anchor_root = api.substr(0, api.find('/', api.find("://") + 3));
+                break;
+            }
+            spdlog::warn("smf: the SMF at {} did not answer: {}", api, answer.error());
+        }
+        if (!answer.has_value()) {
+            undo();
+            return refuse(kNetworkFailure, "No answer from the other SMF", answer.error());
+        }
+        const auto header = [&](const char* name) {
+            const auto it = answer->headers.find(name);
+            return it == answer->headers.end() ? std::string{} : it->second;
+        };
+        const auto body = read_with_n1(header("content-type"), answer->body, "n1SmInfoToUe");
+        if (answer->status != 201) {
+            undo();
+            const auto cause =
+                body.has_value() && body->body.contains("n1smCause") &&
+                        body->body.at("n1smCause").is_string()
+                    ? smf::n16::sm_cause_from(body->body.at("n1smCause").get<std::string>())
+                    : std::nullopt;
+            return refuse(cause.value_or(kNetworkFailure),
+                          "Refused by the other SMF",
+                          "status " + std::to_string(answer->status) + " " + answer->body);
+        }
+        const auto location = header("location");
+        peer["uri"] = location.starts_with("/") ? anchor_root + location : location;
+        context[kPeerSmfKey] = peer;
+        const auto give_up = [&](const std::string& why) {
+            release_at_anchor(release_deps, ref, context);
+            undo();
+            return refuse(kNetworkFailure, "The answer of the other SMF cannot be used", why);
+        };
+        if (location.empty() || !body.has_value()) {
+            undo();
+            return refuse(kNetworkFailure,
+                          "The answer of the other SMF cannot be used",
+                          "no Location or no PduSessionCreatedData");
+        }
+        tl::expected<smf::n16::Created, std::string> created = tl::make_unexpected("");
+        try {
+            created = smf::n16::read_created(
+                body->body.get<sbi_gen::PduSessionCreatedData>(), body->n1, *request);
+        } catch (const json::exception& e) {
+            created = tl::make_unexpected(std::string(e.what()));
+        }
+        if (!created.has_value()) {
+            return give_up(created.error());
+        }
+        if (!send_n4_modification(pfcp_peer,
+                                  context,
+                                  smf::relay::uplink_to(created->anchor),
+                                  "Session Modification (N9 to the anchor UPF)")) {
+            return give_up("the UPF did not take the tunnel of the anchor UPF");
+        }
+        std::vector<smf::n2::QosFlowSetup> others;
+        for (std::size_t i = 1; i < created->flows.size(); ++i) {
+            others.push_back(created->flows[i].qos);
+        }
+        context[kPassedTypeKey] = created->pdu_session_type;
+        context["qosFlow"] = qos_flow_record(
+            created->flows.front().qos, created->ambr_uplink, created->ambr_downlink);
+        context[kPassedFlowsKey] = smf::n16::to_json(others);
+        sm_contexts.update(ref, context);
+        create_counter->Add(1);
+        if (send_accept_via_amf(release_deps, context, created->accept)) {
+            n1n2_transfer_counter->Add(1);
+        }
+        spdlog::info("smf: smContextRef {}: {} session of SUPI {}, its anchor is {}",
+                     ref,
+                     home_routed ? "home-routed" : "I-SMF",
+                     *asked.supi,
+                     peer.at("uri").get<std::string>());
+
+        sbi_gen::SmContextCreatedData_Nsmf_PDUSession out;
+        out.pduSessionId = asked.pduSessionId;
+        out.sNssai = asked.sNssai;
+        if (more.has_value()) {
+            const auto api = peer.at("uri").get<std::string>();
+            (home_routed ? out.hSmfUri : out.smfUri) = api.substr(0, api.rfind("/pdu-sessions/"));
+        }
+        auto resp = sbi_core::http2::Response::json(201, json(out).dump());
+        resp.headers.emplace("location", std::string(kApiRoot) + "/sm-contexts/" + ref);
+        return resp;
+    };
+
+    server.add_route(
+        "POST", std::string(kApiRoot) + "/sm-contexts", [&](const sbi_core::http2::Request& req) {
+            const auto type = req.headers.find("content-type");
+            const auto read = read_with_n1(
+                type == req.headers.end() ? std::string{} : type->second, req.body, "n1SmMsg");
+            if (read.has_value() &&
+                (read->body.contains("hSmfUri") || read->body.contains("smfUri"))) {
+                return create_passed_on(req);
+            }
+            return create_session(req, nullptr);
+        });
+
+    // TS 29.502 5.2.2.7: this SMF is the anchor (H-SMF, or SMF) of a session that another one
+    // serves. The session is set up as any other; the UE and the gNB are told by the other SMF.
+    server.add_route(
+        "POST", std::string(kApiRoot) + "/pdu-sessions", [&](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            auto read =
+                read_request_with_n1<sbi_gen::PduSessionCreateData>(req, "n1SmInfoFromUe", err);
+            if (!read.has_value()) {
+                return err;
+            }
+            const auto& [asked, n1_info] = *read;
+            const auto refuse = [&](int status,
+                                    const std::string& title,
+                                    const std::string& detail,
+                                    const std::string& cause,
+                                    std::optional<std::uint8_t> sm_cause = std::nullopt) {
+                json error{{"error", {{"status", status}, {"title", title}, {"detail", detail}}}};
+                if (!cause.empty()) {
+                    error["error"]["cause"] = cause;
+                }
+                if (sm_cause.has_value()) {
+                    error["n1smCause"] = smf::n16::sm_cause_text(*sm_cause);
+                }
+                return sbi_core::http2::Response::json(status, error.dump());
+            };
+            const bool home_routed = asked.vsmfPduSessionUri.has_value();
+            const auto& uri = home_routed ? asked.vsmfPduSessionUri : asked.ismfPduSessionUri;
+            const auto& instance = home_routed ? asked.vsmfId : asked.ismfId;
+            const auto tunnel =
+                smf::n16::tunnel_from(home_routed ? asked.vcnTunnelInfo : asked.icnTunnelInfo);
+            if (!uri.has_value() || !instance.has_value() || !tunnel.has_value() ||
+                !asked.pduSessionId.has_value() || !asked.supi.has_value() ||
+                !asked.sNssai.has_value()) {
+                return refuse(400,
+                              "Missing mandatory IE",
+                              "supi, pduSessionId, sNssai, the serving SMF's ID and resource URI "
+                              "and an IPv4 tunnel of its UPF are needed",
+                              "MANDATORY_IE_MISSING");
+            }
+            const json serving_plmn{{"mcc", asked.servingNetwork.mcc},
+                                    {"mnc", asked.servingNetwork.mnc}};
+            const auto sent_by = peer_smfs.networks().sent_by_network(req);
+            std::string network;
+            if (home_routed) {
+                network = sbi_core::roaming::network_id(serving_plmn);
+                if (peer_smfs.networks().partner(serving_plmn) == nullptr ||
+                    (!sent_by.empty() && sent_by != network)) {
+                    return refuse(403,
+                                  "No agreement with the serving network",
+                                  "partner_networks does not have " + network +
+                                      ", or another network asked",
+                                  "",
+                                  38);
+                }
+            } else if (!sent_by.empty()) {
+                return refuse(403, "Not for another network", "an I-SMF is of this network", "");
+            }
+
+            AnchorCall call{.peer = {{"uri", *uri},
+                                     {"anchor", false},
+                                     {"homeRouted", home_routed},
+                                     {"network", network}},
+                            .serving = *tunnel,
+                            .home_routed = home_routed,
+                            .created = {},
+                            .n1_info = {}};
+            // What the session set-up takes, SmContextCreateData. The members that both have mean
+            // the same.
+            const json from = asked;
+            json data{{"servingNfId", *instance},
+                      {"smContextStatusUri", *uri},
+                      {"n1SmMsg", {{"contentId", "n1SmMsg"}}}};
+            for (const char* key : {"supi",
+                                    "unauthenticatedSupi",
+                                    "pei",
+                                    "gpsi",
+                                    "pduSessionId",
+                                    "dnn",
+                                    "selectedDnn",
+                                    "sNssai",
+                                    "servingNetwork",
+                                    "requestType",
+                                    "anType",
+                                    "ratType",
+                                    "ueLocation",
+                                    "ueTimeZone",
+                                    "guami",
+                                    "pcfUeCallbackInfo"}) {
+                if (const auto it = from.find(key); it != from.end()) {
+                    data[key] = *it;
+                }
+            }
+            const auto message = smf::n16::establishment_request(
+                static_cast<std::uint8_t>(*asked.pduSessionId), n1_info);
+            sbi_core::multipart::Part json_part;
+            json_part.content_type = "application/json";
+            json_part.body = data.dump();
+            sbi_core::multipart::Part n1_part;
+            n1_part.content_type = "application/vnd.3gpp.5gnas";
+            n1_part.content_id = "n1SmMsg";
+            n1_part.body.assign(message.begin(), message.end());
+            const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
+            auto as_from_amf = req;
+            as_from_amf.headers.erase("content-type");
+            as_from_amf.headers.emplace("content-type", encoded.content_type_header);
+            as_from_amf.body = encoded.body;
+            const auto made = create_session(as_from_amf, &call);
+            if (made.status != 201) {
+                const auto type = made.headers.find("content-type");
+                const auto why =
+                    read_with_n1(type == made.headers.end() ? std::string{} : type->second,
+                                 made.body,
+                                 "n1SmMsg");
+                const json problem =
+                    why.has_value() ? why->body.value("error", why->body) : json::object();
+                // PDU SESSION ESTABLISHMENT REJECT: its 5GSM cause is the fifth octet.
+                return refuse(made.status,
+                              problem.value("title", std::string("No session")),
+                              problem.value("detail", std::string{}),
+                              problem.value("cause", std::string{}),
+                              why.has_value() && why->n1.size() >= 5 ? std::optional(why->n1[4])
+                                                                     : std::nullopt);
+            }
+            const auto where = made.headers.find("location")->second;
+            const auto ref = where.substr(where.find_last_of('/') + 1);
+            // 5.2.2.7.1: a session with the same ID that is still here is an old one.
+            if (const auto before = peer_smfs.sessions.put(*asked.supi, *asked.pduSessionId, ref)) {
+                if (auto stored = sm_contexts.get(*before); stored.has_value()) {
+                    release_user_plane_and_charging(release_deps, *before, *stored);
+                    if (stored->at(kPeerSmfKey).at("uri") != *uri) {
+                        notify_serving_released(
+                            release_deps,
+                            *before,
+                            *stored,
+                            sbi_gen::Cause_Nsmf_PDUSession::REL_DUE_TO_DUPLICATE_SESSION_ID);
+                    }
+                    delete_sm_policy(release_deps, *stored);
+                    remove_sm_context(release_deps, *before, *stored);
+                }
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 201;
+            resp.headers.emplace("location",
+                                 (home_routed ? inter_plmn_api_root : self_base_url) +
+                                     std::string(kApiRoot) + "/pdu-sessions/" + ref);
+            if (call.n1_info.empty()) {
+                resp.headers.emplace("content-type", "application/json");
+                resp.body = call.created.dump();
+                return resp;
+            }
+            json_part.body = call.created.dump();
+            n1_part.content_id = "n1SmInfoToUe";
+            n1_part.body.assign(call.n1_info.begin(), call.n1_info.end());
+            const auto answer = sbi_core::multipart::encode({json_part, n1_part});
+            resp.headers.emplace("content-type", answer.content_type_header);
+            resp.body = answer.body;
             return resp;
         });
+
+    // The session that a request of the serving SMF is about; not one of another network.
+    const auto anchored_session = [&](const sbi_core::http2::Request& req) -> std::optional<json> {
+        auto stored = sm_contexts.get(req.path_params.at("pduSessionRef"));
+        if (!stored.has_value() || !is_anchored(*stored)) {
+            return std::nullopt;
+        }
+        const auto sent_by = peer_smfs.networks().sent_by_network(req);
+        const auto network = stored->at(kPeerSmfKey).value("network", std::string{});
+        return sent_by.empty() || sent_by == network ? stored : std::nullopt;
+    };
+    const auto no_such_session = [] {
+        return sbi_core::http2::Response::json(
+            404,
+            json{{"error",
+                  {{"status", 404}, {"title", "Not Found"}, {"cause", "CONTEXT_NOT_FOUND"}}}}
+                .dump());
+    };
+
+    // 5.2.2.8.2: the serving SMF tells the anchor something.
+    server.add_route(
+        "POST",
+        std::string(kApiRoot) + "/pdu-sessions/{pduSessionRef}/modify",
+        [&](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto read =
+                read_request_with_n1<sbi_gen::HsmfUpdateData>(req, "n1SmInfoFromUe", err);
+            if (!read.has_value()) {
+                return err;
+            }
+            const auto& update = read->first;
+            const auto ref = req.path_params.at("pduSessionRef");
+            const auto stored = anchored_session(req);
+            if (!stored.has_value()) {
+                return no_such_session();
+            }
+            sbi_core::http2::Response done;
+            done.status = 204;
+            const auto& what = update.requestIndication.value;
+            using Indication = sbi_gen::RequestIndication;
+            if (what == Indication::UE_REQ_PDU_SES_REL) { // TS 23.502 4.3.4.3 steps 1a to 3a
+                constexpr std::uint8_t kRegularDeactivation = 36;
+                network_releases.end(
+                    ref, kRegularDeactivation, static_cast<std::uint8_t>(update.pti.value_or(0)));
+                return done;
+            }
+            if (what == Indication::UE_REQ_PDU_SES_MOD) {
+                constexpr std::uint8_t kServiceOptionNotSupported = 32;
+                json error{{"error",
+                            {{"status", 403},
+                             {"title", "No modification at the UE's request"},
+                             {"cause", "N1_SM_ERROR"}}},
+                           {"n1smCause", smf::n16::sm_cause_text(kServiceOptionNotSupported)}};
+                if (update.pti.has_value()) {
+                    error["pti"] = *update.pti;
+                }
+                return sbi_core::http2::Response::json(403, error.dump());
+            }
+            if (update.vcnTunnelInfo.has_value() || update.icnTunnelInfo.has_value()) {
+                const auto tunnel = smf::n16::tunnel_from(
+                    update.vcnTunnelInfo.has_value() ? update.vcnTunnelInfo : update.icnTunnelInfo);
+                const auto error =
+                    tunnel.has_value()
+                        ? point_downlink_at(pfcp_peer,
+                                            sm_contexts,
+                                            ref,
+                                            {tunnel->teid, tunnel->ipv4},
+                                            "Session Modification (another serving UPF)",
+                                            /*end_marker=*/true)
+                        : std::optional<std::string>("no IPv4 tunnel of the serving UPF");
+                if (error.has_value()) {
+                    return sbi_core::http2::Response::json(
+                        500,
+                        json{{"error",
+                              {{"status", 500}, {"title", *error}, {"cause", "SYSTEM_FAILURE"}}}}
+                            .dump());
+                }
+            }
+            return done;
+        });
+
+    // 5.2.2.9: the AMF ended the session at the serving SMF.
+    server.add_route(
+        "POST",
+        std::string(kApiRoot) + "/pdu-sessions/{pduSessionRef}/release",
+        [&](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            if (!req.body.empty() &&
+                !read_request_with_n1<sbi_gen::ReleaseData>(req, "", err).has_value()) {
+                return err;
+            }
+            const auto ref = req.path_params.at("pduSessionRef");
+            auto stored = anchored_session(req);
+            if (!stored.has_value()) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No PDU session " + ref, "CONTEXT_NOT_FOUND");
+            }
+            release_user_plane_and_charging(release_deps, ref, *stored);
+            delete_sm_policy(release_deps, *stored);
+            remove_sm_context(release_deps, ref, *stored);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+
+    // The callbacks of the anchor to this SMF as the serving one, at the URI that it gave. They are
+    // callbacks (TS 29.500 Annex B) and so carry no token (TS 33.501 13.4.1.0): the URI has a key
+    // that only the anchor knows.
+    const auto passed_session = [&](const sbi_core::http2::Request& req) -> std::optional<json> {
+        auto stored = sm_contexts.get(req.path_params.at("smContextRef"));
+        if (!stored.has_value() || !is_passed_on(*stored) ||
+            stored->at(kPeerSmfKey).at("key") != req.path_params.at("key")) {
+            return std::nullopt;
+        }
+        return stored;
+    };
+    const auto passed_uri = std::string(kPassedSessions) + "/{smContextRef}/{key}";
+
+    // 5.2.2.8.3: the anchor wants something from the UE and the gNB.
+    server.add_route(
+        "POST",
+        passed_uri + "/modify",
+        [&](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto read =
+                read_request_with_n1<sbi_gen::VsmfUpdateData>(req, "n1SmInfoToUe", err);
+            if (!read.has_value()) {
+                return err;
+            }
+            const auto& [update, n1_info] = *read;
+            const auto ref = req.path_params.at("smContextRef");
+            auto stored = passed_session(req);
+            if (!stored.has_value()) {
+                return no_such_session();
+            }
+            const auto fail = [](int status, const char* title, const char* cause) {
+                return sbi_core::http2::Response::json(
+                    status,
+                    json{{"error", {{"status", status}, {"title", title}, {"cause", cause}}}}
+                        .dump());
+            };
+            sbi_core::http2::Response done;
+            done.status = 204;
+            const auto pdu_session_id =
+                static_cast<std::uint8_t>(stored->at("pduSessionId").get<int>());
+            const auto& what = update.requestIndication.value;
+            using Indication = sbi_gen::RequestIndication;
+            auto& answers = peer_smfs.answers;
+
+            if (what == Indication::NW_REQ_PDU_SES_REL || what == Indication::UE_REQ_PDU_SES_REL) {
+                // TS 23.502 4.3.4.3 steps 4 to 10.
+                if (stored->value("releasePending", false)) {
+                    return done;
+                }
+                release_user_plane_and_charging(release_deps, ref, *stored);
+                (*stored)["releasePending"] = true;
+                sm_contexts.update(ref, *stored);
+                constexpr std::uint8_t kRegularDeactivation = 36;
+                const auto command = smf::nas5gsm::encode_release_command(
+                    pdu_session_id,
+                    static_cast<std::uint8_t>(update.pti.value_or(0)),
+                    smf::n16::sm_cause_from(update.n1smCause).value_or(kRegularDeactivation));
+                const bool waits = answers.expect(ref);
+                const bool sent = send_release_command_via_amf(
+                    release_deps, *stored, command, /*page_idle_ue=*/true);
+                if (sent) {
+                    release_deps.release_command_counter.Add(1);
+                } else {
+                    answers.arrived(ref, {}); // nobody will
+                }
+                if (waits) {
+                    answers.wait(ref, PeerSmfs::kAnswerWithin);
+                }
+                network_releases.finish(ref); // when the anchor's StatusNotify does not come
+                return done;
+            }
+            if (what != Indication::NW_REQ_PDU_SES_MOD) {
+                return done;
+            }
+            // 4.3.3.3 steps 4 to 12.
+            if (stored->value(smf::dl_paging::kUpCnxStateKey, std::string{}) ==
+                sbi_gen::UpCnxState::DEACTIVATED) {
+                return fail(409, "The UE is idle", "UE_IN_CM_IDLE_STATE");
+            }
+            const auto change = smf::n16::read_modification(update, n1_info, pdu_session_id);
+            if (!change.has_value()) {
+                return fail(400, "QoS flows that cannot be read", "MANDATORY_IE_INCORRECT");
+            }
+            smf::modification::Plan plan;
+            plan.n1_command = change->command;
+            plan.n2_transfer = smf::modification::encode_modify_request_transfer(
+                change->flows, change->released_qfis);
+            const bool for_gnb = !plan.n2_transfer.empty();
+            if (for_gnb && !answers.expect(ref)) {
+                return fail(503, "Another change is going on", "NF_CONGESTION");
+            }
+            const bool sent = send_modification_via_amf(release_deps, *stored, plan);
+            if (!sent && for_gnb) {
+                answers.arrived(ref, {});
+            }
+            const auto answer = for_gnb ? answers.wait(ref, PeerSmfs::kAnswerWithin)
+                                        : std::optional<smf::n16::Answers::Answer>(std::in_place);
+            if (!sent) {
+                return fail(409, "The AMF did not take the command", "UE_IN_CM_IDLE_STATE");
+            }
+            if (!answer.has_value()) {
+                return fail(504, "No answer from the gNB", "PEER_NOT_RESPONDING");
+            }
+            std::vector<smf::n2::QosFlowSetup> flows;
+            json accepted = json::array();
+            json failed = json::array();
+            json released = json::array();
+            for (const auto& flow : change->flows) {
+                const bool taken =
+                    !answer->refused && std::ranges::find(answer->accepted_qfis, flow.qfi) !=
+                                            answer->accepted_qfis.end();
+                (taken ? accepted : failed).push_back({{"qfi", flow.qfi}});
+                if (taken) {
+                    flows.push_back(flow);
+                }
+            }
+            for (const auto qfi : change->released_qfis) {
+                released.push_back({{"qfi", qfi}});
+            }
+            if (auto now = sm_contexts.get(ref); now.has_value()) {
+                auto kept =
+                    smf::n16::flows_from_context(now->value(kPassedFlowsKey, json::array()));
+                std::erase_if(kept, [&](const auto& old) {
+                    return std::ranges::find(change->released_qfis, old.qfi) !=
+                               change->released_qfis.end() ||
+                           std::ranges::any_of(flows,
+                                               [&](const auto& f) { return f.qfi == old.qfi; });
+                });
+                kept.insert(kept.end(), flows.begin(), flows.end());
+                (*now)[kPassedFlowsKey] = smf::n16::to_json(kept);
+                sm_contexts.update(ref, *now);
+            }
+            json out = json::object();
+            for (const auto& [key, list] : {std::pair{"qosFlowsAddModList", &accepted},
+                                            std::pair{"qosFlowsFailedtoAddModList", &failed},
+                                            std::pair{"qosFlowsRelList", &released}}) {
+                if (!list->empty()) {
+                    out[key] = std::move(*list);
+                }
+            }
+            return sbi_core::http2::Response::json(200, out.dump());
+        },
+        sbi_core::http2::RouteAuth::None);
+
+    // 5.2.2.10: the anchor has ended the session.
+    server.add_route(
+        "POST",
+        passed_uri,
+        [&](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::StatusNotification>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            const auto ref = req.path_params.at("smContextRef");
+            auto stored = passed_session(req);
+            if (!stored.has_value()) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No PDU session " + ref, "CONTEXT_NOT_FOUND");
+            }
+            if (body->statusInfo.resourceStatus.value == sbi_gen::ResourceStatus::RELEASED) {
+                release_user_plane_and_charging(release_deps, ref, *stored);
+                if (body->statusInfo.cause.has_value() &&
+                    body->statusInfo.cause->value ==
+                        sbi_gen::Cause_Nsmf_PDUSession::REL_DUE_TO_DUPLICATE_SESSION_ID) {
+                    remove_sm_context(release_deps, ref, *stored); // the AMF has the new one
+                } else {
+                    complete_release(release_deps, ref, *stored);
+                }
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
 
     // ADR-0286 (the user's standing N28/Sy directive, SMF half): the callback SMF has been
     // ADVERTISING to PCF since ADR-0038 and never implemented.
@@ -7873,6 +8979,26 @@ int main() {
                 if (sm.has_value() &&
                     sm->message_type == static_cast<std::uint8_t>(SmMessage::kReleaseRequest)) {
                     auto ctx = *stored_ctx;
+                    if (is_passed_on(ctx) && !ctx.value("releasePending", false)) {
+                        // ADR-0922, 4.3.4.3 step 1a: the anchor decides, and asks for it here. When
+                        // it does not answer, the session ends here.
+                        json update = sbi_gen::HsmfUpdateData{};
+                        update["requestIndication"] =
+                            sbi_gen::RequestIndication::UE_REQ_PDU_SES_REL;
+                        update["pti"] = sm->pti;
+                        const auto asked =
+                            release_deps.peers->send(ctx.at(kPeerSmfKey), "/modify", update);
+                        if (asked.has_value() && (asked->status == 204 || asked->status == 200)) {
+                            sbi_core::http2::Response resp;
+                            resp.status = 204;
+                            return resp;
+                        }
+                        spdlog::warn("smf: the anchor SMF of smContextRef {} did not take the UE's "
+                                     "release request ({})",
+                                     sm_context_ref,
+                                     asked.has_value() ? std::to_string(asked->status)
+                                                       : asked.error());
+                    }
                     if (!ctx.value("releasePending", false)) {
                         release_user_plane_and_charging(release_deps, sm_context_ref, ctx);
                         ctx["releasePending"] = true;
@@ -7915,7 +9041,9 @@ int main() {
                 }
                 if (sm.has_value() &&
                     sm->message_type == static_cast<std::uint8_t>(SmMessage::kReleaseComplete)) {
-                    if (stored_ctx->value("releasePending", false)) {
+                    if (release_deps.peers->answers.arrived(sm_context_ref, {})) {
+                        // ADR-0922: the anchor hears of it, and its StatusNotify ends the session.
+                    } else if (stored_ctx->value("releasePending", false)) {
                         complete_release(release_deps, sm_context_ref, *stored_ctx);
                     } else {
                         spdlog::warn("smf: PDU SESSION RELEASE COMPLETE for smContextRef {} with "
@@ -8373,7 +9501,10 @@ int main() {
 
                 // ADR-0745 phase 2, TS 23.502 4.3.3.2 steps 7-8: the SDF flows of a network-
                 // requested modification go to the UPF once the AN has accepted their QFIs.
-                if (is_mod_rsp) {
+                if (is_mod_rsp && is_passed_on(*stored_ctx)) { // ADR-0922
+                    release_deps.peers->answers.arrived(sm_context_ref,
+                                                        {mod_accepted_qfis, mod_failed_qfis});
+                } else if (is_mod_rsp) {
                     if (const auto error = finish_pcc_modification(release_deps,
                                                                    sm_context_ref,
                                                                    mod_accepted_qfis,
@@ -8604,6 +9735,7 @@ int main() {
                                  entry.transfer_name,
                                  sm_context_ref);
                     if (body->n2SmInfoType->value == sbi_gen::N2SmInfoType::PDU_RES_MOD_FAIL) {
+                        release_deps.peers->answers.arrived(sm_context_ref, {.refused = true});
                         finish_pcc_modification(
                             release_deps, sm_context_ref, {}, {}, std::nullopt, AnAnswer::Refused);
                     }
@@ -8844,6 +9976,9 @@ int main() {
                     return err;
                 }
             }
+            if (is_passed_on(*stored)) { // ADR-0922
+                release_at_anchor(release_deps, sm_context_ref, *stored);
+            }
             // TS 23.502 4.3.4.2 trigger 1c: step 2 (+2ch), then 3c (this response); steps 4-11 are
             // skipped. The SM policy is deleted here too (step 12 / TS 29.512 4.2.5) --
             // best-effort, see the file header for why it does not gate local release.
@@ -9055,7 +10190,8 @@ int main() {
                                nrf_base_url,
                                profile_ipv4,
                                port,
-                               config.value("served_slices", json::array()));
+                               config.value("served_slices", json::array()),
+                               config.value("served_tais", json::array()));
     // ADR-0394 (extended): NOT detached -- this thread holds references to upf_pool/
     // pfcp_peer, both main()-local and destructed on return. While UPF association hasn't yet
     // succeeded (its own retry loop, real in this project's own test logs: "smf: no UPF

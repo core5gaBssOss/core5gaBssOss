@@ -445,18 +445,49 @@
    "between": "SMF ↔ SMF",
    "protocol": "Nsmf_PDUSession",
    "spec": "TS 29.502",
-   "state": "not built",
-   "note": "home-routed roaming",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "home-routed sessions between the SMFs of two networks, over N32",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/n16.cpp",
+     "pattern": "vsmfPduSessionUri"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "home_plmns",
+     "sepp_base_url",
+     "inter_plmn_api_root",
+     "partner_networks"
+    ]
+   }
   },
   {
    "id": "N16a",
    "between": "I-SMF ↔ SMF",
    "protocol": "Nsmf_PDUSession",
    "spec": "TS 29.502",
-   "state": "not built",
-   "note": "no I-SMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "an I-SMF near the phone passes the session on to the SMF of the data network",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/n16.cpp",
+     "pattern": "icnTunnelInfo"
+    },
+    {
+     "in": "nfs/amf/src/ngap_task.cpp",
+     "pattern": "smfUri"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "served_tais",
+     "served_slices"
+    ],
+    "amf": [
+     "smf_selection"
+    ]
+   }
   },
   {
    "id": "N17",

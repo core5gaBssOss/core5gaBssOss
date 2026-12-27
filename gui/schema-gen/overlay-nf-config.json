@@ -1023,20 +1023,19 @@
    "schema": {
     "type": "string",
     "pattern": "^(https://.+)?$",
-    "title": "N47: this network's SEPP, for requests to other networks (empty: straight to the other CHF)"
+    "title": "N16 and N47: this network's SEPP, for requests to other networks (empty: straight to the other network)"
    }
   },
   "partner_networks": {
    "source": "libs/sbi-core/src/roaming.cpp",
    "schema": {
     "type": "array",
-    "title": "N47: networks whose subscribers are charged at their own CHF when they use a session here",
+    "title": "N16 and N47: networks with a roaming agreement",
     "items": {
      "type": "object",
      "additionalProperties": false,
      "required": [
-      "plmn",
-      "chf_api_root"
+      "plmn"
      ],
      "properties": {
       "plmn": {
@@ -1060,9 +1059,27 @@
       "chf_api_root": {
        "type": "string",
        "pattern": "^https://.+$",
-       "title": "Address of the CHF there"
+       "title": "Address of the CHF there: their subscribers' sessions that leave here are charged at it (none: only home-routed sessions)"
       }
      }
+    }
+   }
+  },
+  "inter_plmn_api_root": {
+   "source": "nfs/smf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "N16: this SMF's address for the SMFs of other networks, a name that their SEPP can send here (empty: self_base_url)"
+   }
+  },
+  "served_tais": {
+   "source": "nfs/smf/src/nf_profile.cpp",
+   "schema": {
+    "type": "array",
+    "title": "N16a: tracking areas this SMF serves (none: all; needs served_slices). Outside the area of the SMFs of a data network, an SMF that serves the area passes the session on to them",
+    "items": {
+     "$yaml": "TS29571_CommonData.yaml#/components/schemas/Tai"
     }
    }
   }
