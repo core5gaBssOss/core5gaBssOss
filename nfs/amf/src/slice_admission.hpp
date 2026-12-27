@@ -20,6 +20,9 @@ struct SubscribedNssai {
     Nssai others;
     // ADR-0907: those of both that need an authentication of their own (TS 23.501 5.15.10).
     Nssai needs_authentication;
+    // ADR-0934: the NSSRGs of the slices that have some, and suppressNssrgInd (TS 23.501 5.15.12).
+    std::vector<std::pair<ngap::SNssaiBytes, std::vector<std::string>>> groups = {};
+    bool all_despite_groups = false;
 };
 
 // The answer to a registration, TS 23.501 5.15.5.2.1 and TS 24.501 5.5.1.2.4 / 5.5.1.2.5.
@@ -32,6 +35,8 @@ struct SliceDecision {
     Nssai configured; // told to the UE when it asked for none, or for one it may not have
 };
 
+// Slices that share no NSSRG with the allowed ones are in none of the lists but `configured`, and
+// there only with `all_despite_groups`: the UE counts as one that does not know NSSRGs.
 SliceDecision decide_slices(const std::optional<Nssai>& requested,
                             const SubscribedNssai& subscribed,
                             const Nssai& supported,

@@ -77,6 +77,20 @@ TEST(AmfReallocation, TheNssfHearsBothTheRequestAndTheSubscription) {
                      json::array({{{"subscribedSnssai", {{"sst", 1}}}, {"defaultIndication", true}},
                                   {{"subscribedSnssai", {{"sst", 2}}}}})},
                     {"requestedNssai", json::array({{{"sst", 2}}})}}));
+
+    // ADR-0934: with the NSSRGs, so that the NSSF decides as this AMF does.
+    const auto grouped = amf::slice_info_for_registration(std::nullopt,
+                                                          {.defaults = {kTwo},
+                                                           .others = {},
+                                                           .needs_authentication = {},
+                                                           .groups = {{kTwo, {"0001"}}},
+                                                           .all_despite_groups = true});
+    EXPECT_EQ(grouped,
+              (json{{"subscribedNssai",
+                     json::array({{{"subscribedSnssai", {{"sst", 2}}},
+                                   {"defaultIndication", true},
+                                   {"subscribedNsSrgList", {"0001"}}}})},
+                    {"suppressNssrgInd", true}}));
 }
 
 TEST(AmfReallocation, OnlyAnAmfOfTheSetThatTakesN1MessagesIsAsked) {

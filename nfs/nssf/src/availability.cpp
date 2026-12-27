@@ -4,6 +4,8 @@
 #include <cctype>
 #include <regex>
 #include <set>
+#include <stdexcept>
+#include <utility>
 
 #include "selection.hpp"
 
@@ -153,7 +155,200 @@ bool covers(const json& entry, const json& tai) {
                                [&](const json& r) { return tai_in_range(tai, r); });
 }
 
-json authorize(const json& info, const std::vector<sbi_gen::Snssai>& catalog) {
+SliceRestrictions::SliceRestrictions(json setting, std::vector<json> partners)
+    : rules_(std::move(setting)), partners_(std::move(partners)) {
+    if (!rules_.is_array()) {
+        throw std::invalid_argument("must be a list");
+    }
+    for (auto& rule : rules_) {
+        for (const auto& [key, unused] : rule.items()) {
+            static const std::set<std::string> known{"homePlmnId",
+                                                     "homePlmnIdList",
+                                                     "roamingRestriction",
+                                                     "sNssaiList",
+                                                     "taiList",
+                                                     "taiRangeList"};
+            if (!known.contains(key)) {
+                throw std::invalid_argument("unknown \"" + key + "\"");
+            }
+        }
+        auto checked = rule;
+        const bool all = rule.value("roamingRestriction", false);
+        if (all) { // homePlmnId "shall be ignored" then, so the operator need not give one
+            checked["homePlmnId"] = {{"mcc", "000"}, {"mnc", "00"}};
+        }
+        (void)checked.get<sbi_gen::RestrictedSnssai>();
+        if (list(rule, "sNssaiList").empty()) {
+            throw std::invalid_argument("an empty sNssaiList");
+        }
+        for (const auto& tai : list(rule, "taiList")) {
+            (void)tai.get<sbi_gen::Tai_CommonData>();
+        }
+        for (const auto& range : list(rule, "taiRangeList")) {
+            (void)range.get<sbi_gen::TaiRange>();
+        }
+    }
+}
+
+namespace {
+
+bool in_whole_network(const json& rule) {
+    return list(rule, "taiList").empty() && list(rule, "taiRangeList").empty();
+}
+
+bool is_for(const json& rule, const json& plmn) {
+    const auto& more = list(rule, "homePlmnIdList");
+    return rule.value("roamingRestriction", false) || rule.value("homePlmnId", json()) == plmn ||
+           std::ranges::find(more, plmn) != more.end();
+}
+
+void add_new(json& to, const json& items) {
+    for (const auto& item : items) {
+        if (std::ranges::find(to, item) == to.end()) {
+            to.push_back(item);
+        }
+    }
+}
+
+} // namespace
+
+std::vector<json> SliceRestrictions::of(const json& home_plmn,
+                                        const std::optional<sbi_gen::Tai_CommonData>& tai) const {
+    std::vector<json> out;
+    for (const auto& rule : rules_) {
+        if (is_for(rule, home_plmn) &&
+            (in_whole_network(rule) || (tai.has_value() && covers(rule, json(*tai))))) {
+            const auto& slices = list(rule, "sNssaiList");
+            out.insert(out.end(), slices.begin(), slices.end());
+        }
+    }
+    return out;
+}
+
+std::vector<json> SliceRestrictions::state(const json& entry,
+                                           const std::vector<sbi_gen::Snssai>& catalog) const {
+    // A restriction says something here only about a slice that the area has.
+    const auto here = [&](const json& ext) {
+        return std::ranges::any_of(catalog, [&](const auto& s) {
+            const auto& supported = list(entry, "supportedSnssaiList");
+            return ext_snssai_matches(ext, s) && std::ranges::any_of(supported, [&](const json& e) {
+                       return ext_snssai_matches(e, s);
+                   });
+        });
+    };
+    // RestrictedSnssais, one for each network, of the rules that `applies` is true for.
+    const auto restricted = [&](const auto& applies) {
+        json out = json::array();
+        std::vector<json> networks = partners_;
+        for (const auto& rule : rules_) {
+            if (rule.contains("homePlmnId") && !rule.value("roamingRestriction", false)) {
+                networks.push_back(rule["homePlmnId"]);
+            }
+            const auto& more = list(rule, "homePlmnIdList");
+            networks.insert(networks.end(), more.begin(), more.end());
+        }
+        std::set<std::string> done;
+        for (const auto& plmn : networks) {
+            if (!done.insert(plmn.dump()).second) {
+                continue;
+            }
+            json slices = json::array();
+            for (const auto& rule : rules_) {
+                if (is_for(rule, plmn) && applies(rule)) {
+                    for (const auto& ext : list(rule, "sNssaiList")) {
+                        if (here(ext)) {
+                            add_new(slices, json::array({ext}));
+                        }
+                    }
+                }
+            }
+            if (!slices.empty()) {
+                out.push_back({{"homePlmnId", plmn}, {"sNssaiList", std::move(slices)}});
+            }
+        }
+        return out;
+    };
+
+    const auto& ranges = list(entry, "taiRangeList");
+    std::vector<std::pair<json, json>> groups; // the restrictions, and the TAIs that have them
+    bool first = true;
+    for (const auto& tai : single_tais(entry)) {
+        auto mine = restricted([&](const json& rule) {
+            return in_whole_network(rule) || covers(rule, tai) ||
+                   (first && std::ranges::any_of(ranges, [&](const json& range) {
+                        const auto& single = list(rule, "taiList");
+                        const auto& theirs = list(rule, "taiRangeList");
+                        return std::ranges::any_of(
+                                   single, [&](const json& t) { return tai_in_range(t, range); }) ||
+                               std::ranges::any_of(
+                                   theirs, [&](const json& r) { return ranges_meet(r, range); });
+                    }));
+        });
+        first = false;
+        const auto same = std::ranges::find(groups, mine, &std::pair<json, json>::first);
+        if (same != groups.end()) {
+            same->second.push_back(tai);
+        } else {
+            groups.emplace_back(std::move(mine), json::array({tai}));
+        }
+    }
+    std::vector<json> out;
+    for (auto& [slices, tais] : groups) {
+        json one = entry;
+        if (!out.empty()) {
+            one.erase("taiRangeList"); // with the first one
+        }
+        one.erase("taiList");
+        one["tai"] = tais[0];
+        tais.erase(0);
+        if (!tais.empty()) {
+            one["taiList"] = std::move(tais);
+        }
+        if (!slices.empty()) {
+            one["restrictedSnssaiList"] = std::move(slices);
+        }
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+namespace {
+
+// The NsagInfos that are about one of these S-NSSAIs, without the others.
+json nsags_of(const json& reported, const std::vector<sbi_gen::Snssai>& snssais) {
+    json out = json::array();
+    for (auto nsag : reported) {
+        json slices = json::array();
+        for (const auto& s : list(nsag, "snssaiList")) {
+            if (std::ranges::any_of(snssais,
+                                    [&](const auto& w) { return ext_snssai_matches(s, w); })) {
+                slices.push_back(s);
+            }
+        }
+        if (!slices.empty()) {
+            nsag["snssaiList"] = std::move(slices);
+            out.push_back(std::move(nsag));
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<sbi_gen::NsagInfo> nsag_infos(const std::vector<json>& availability_infos,
+                                          const std::vector<sbi_gen::Snssai>& snssais) {
+    json out = json::array();
+    for (const auto& info : availability_infos) {
+        for (const auto& entry : list(info, "supportedNssaiAvailabilityData")) {
+            add_new(out, nsags_of(list(entry, "nsagInfos"), snssais));
+        }
+    }
+    return out.get<std::vector<sbi_gen::NsagInfo>>();
+}
+
+json authorize(const json& info,
+               const std::vector<sbi_gen::Snssai>& catalog,
+               const SliceRestrictions& restrictions) {
     json out = json::array();
     for (const auto& entry : list(info, "supportedNssaiAvailabilityData")) {
         json slices = json::array();
@@ -168,7 +363,15 @@ json authorize(const json& info, const std::vector<sbi_gen::Snssai>& catalog) {
         }
         json data = entry;
         data["supportedSnssaiList"] = std::move(slices);
-        out.push_back(std::move(data));
+        data.erase("restrictedSnssaiList"); // only the NSSF states it
+        if (auto nsags = nsags_of(list(entry, "nsagInfos"), catalog); !nsags.empty()) {
+            data["nsagInfos"] = std::move(nsags);
+        } else {
+            data.erase("nsagInfos");
+        }
+        for (auto& one : restrictions.state(data, catalog)) {
+            out.push_back(std::move(one));
+        }
     }
     return out;
 }

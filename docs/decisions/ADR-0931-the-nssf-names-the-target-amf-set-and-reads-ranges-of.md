@@ -54,7 +54,7 @@ this change. The nine older integration tests of the NSSF and the one with two n
   (The report is done since, ADR-0932.)
 - The table allows `targetAmfSet` "if the NSSF received the Requested NSSAI and the subscribed S-NSSAI(s)"; step 2a asks for it always. We always give it.
 - A request with none of the five slice-info parameters is still answered with the catalogue: the specification names no error for it.
-- Slices mapped between two networks: `requestMapping` for a visitor gets 403. `restrictedSnssaiList`, NSSRG, NSAG, `targetNssai`, `targetAmfServiceSet` and
+- Done in ADR-0934 but for the last three: slices mapped between two networks: `requestMapping` for a visitor gets 403. `restrictedSnssaiList`, NSSRG, NSAG, `targetNssai`, `targetAmfServiceSet` and
   `nrfAmfSet` are not given.
 - A deleted report is not notified. Notifications are sent one after the other before the AMF gets its answer.
 - Records and subscriptions live in the memory of one NSSF.

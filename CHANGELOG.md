@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The NSSF maps slices for phones of partner networks, applies slice restrictions for them, and respects groups of slices that go together (NSSRG) and radio groups (NSAG). A requested slice is now compared with the subscription; before, only with the network's own slices ([ADR-0934](docs/decisions/ADR-0934-the-nssf-maps-slices-for-visitors-and-knows-restricted.md)).
 - A phone that asks for a slice its AMF does not serve goes on at an AMF that does, during its registration: the NSSF names the AMF set, the NRF its AMFs, and the security context goes along. New settings `nssf_slices.ask_at_registration` and `amf_name` ([ADR-0933](docs/decisions/ADR-0933-the-amf-hands-a-phone-to-the-amf-that-serves-its-slice.md)).
 - **The AMF tells the NSSF which slices are served in which tracking area** ([ADR-0932](docs/decisions/ADR-0932-the-amf-tells-the-nssf-its-slices-per-tracking-area.md)), from what the base stations announce. New setting `nssf_slices`. The NSSF then refuses a session for a slice that the area does not have.
 - **The NSSF answers a registration completely and reads ranges of tracking areas** ([ADR-0931](docs/decisions/ADR-0931-the-nssf-names-the-target-amf-set-and-reads-ranges-of.md)): after an outside review. A 200 names the target AMF set or the candidate AMFs, `taiRangeList` counts, and ten more faults of its two APIs are fixed. New setting `amf_sets` per slice.

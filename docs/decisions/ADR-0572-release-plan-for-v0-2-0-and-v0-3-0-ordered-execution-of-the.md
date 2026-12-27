@@ -582,3 +582,4 @@ Update 2026-12-27: the run on two hosts (ADR-0893) passed with Open5GS's UPF and
 Update 2026-12-27: ADR-0931 (the NSSF names the target AMF set and reads TAI ranges, after an outside review) goes into v0.4.0.
 Update 2026-12-27: ADR-0932 (the AMF tells the NSSF its slices per tracking area) goes into v0.4.0.
 Update 2026-12-27: ADR-0933 (registration with AMF re-allocation) goes into v0.4.0.
+Update 2026-12-27: ADR-0934 (slices for visitors, restricted slices, NSSRG and NSAG at the NSSF) goes into v0.4.0.

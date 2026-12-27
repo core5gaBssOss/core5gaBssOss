@@ -259,3 +259,85 @@ TEST(NssfSelection, EachProcedureGetsWhatItsTableRequires) {
     EXPECT_EQ(mapped->allowedNssaiList->front().allowedSnssaiList[0].mappedHomeSnssai->sst, 2);
     EXPECT_FALSE(nssf::map_slices(kCatalog, {slice(3)}).has_value());
 }
+
+// ADR-0934: slices that phones of a partner network may not use here (TS 29.531 6.2.6.2.4).
+TEST(NssfRestrictions, ARestrictedSliceIsStatedForItsAreasOnly) {
+    const json partner{{"mcc", "999"}, {"mnc", "71"}};
+    const nssf::SliceRestrictions rules(
+        json::array({{{"homePlmnId", partner},
+                      {"sNssaiList", json::array({{{"sst", 2}}, {{"sst", 9}}})},
+                      {"taiList", json::array({tai("000001"), tai("000003")})}}}),
+        {partner});
+    auto one = entry("000001", 1);
+    one["supportedSnssaiList"].push_back({{"sst", 2}});
+    one["taiList"] = json::array({tai("000002"), tai("000003")});
+    one["restrictedSnssaiList"] = json::array(); // not for an AMF to say
+    const auto authorized = nssf::authorize(record(one), kCatalog, rules);
+    ASSERT_EQ(authorized.size(), 2U) << authorized.dump();
+    EXPECT_EQ(authorized[0].at("tai"), tai("000001"));
+    EXPECT_EQ(authorized[0].at("taiList"), json::array({tai("000003")}));
+    EXPECT_EQ(authorized[0].at("restrictedSnssaiList"),
+              json::array({{{"homePlmnId", partner}, {"sNssaiList", json::array({{{"sst", 2}}})}}}))
+        << "slice 9 is not here at all";
+    EXPECT_EQ(authorized[1].at("tai"), tai("000002"));
+    EXPECT_FALSE(authorized[1].contains("restrictedSnssaiList"));
+
+    const auto in = [](const char* tac) { return tai(tac).get<sbi_gen::Tai_CommonData>(); };
+    EXPECT_EQ(rules.of(partner, in("000001")).size(), 2U);
+    EXPECT_TRUE(rules.of(partner, in("000002")).empty());
+    EXPECT_TRUE(rules.of({{"mcc", "999"}, {"mnc", "72"}}, in("000001")).empty());
+}
+
+TEST(NssfRestrictions, ARuleCanBeForEveryPartner) {
+    const nssf::SliceRestrictions rules(
+        json::array({{{"roamingRestriction", true}, {"sNssaiList", json::array({{{"sst", 2}}})}}}),
+        {{{"mcc", "999"}, {"mnc", "71"}}, {{"mcc", "999"}, {"mnc", "72"}}});
+    EXPECT_EQ(rules.of({{"mcc", "999"}, {"mnc", "72"}}, std::nullopt).size(), 1U);
+    const auto authorized = nssf::authorize(record(entry("000001", 2)), kCatalog, rules);
+    EXPECT_EQ(authorized.at(0).at("restrictedSnssaiList").size(), 2U);
+}
+
+TEST(NssfRestrictions, ARangeThatARuleMeetsIsRestricted) {
+    const json partner{{"mcc", "999"}, {"mnc", "71"}};
+    const nssf::SliceRestrictions rules(
+        json::array({{{"homePlmnId", partner},
+                      {"sNssaiList", json::array({{{"sst", 1}}})},
+                      {"taiRangeList", json::array({range(from_to("000005", "0000FF"))})}}}),
+        {});
+    const auto authorized = nssf::authorize(slice_1_in_ta_1_to_10(), kCatalog, rules);
+    ASSERT_EQ(authorized.size(), 1U);
+    EXPECT_TRUE(authorized[0].contains("restrictedSnssaiList"));
+    EXPECT_TRUE(authorized[0].contains("taiRangeList"));
+}
+
+TEST(NssfRestrictions, WrongSettingsAreRefused) {
+    for (const auto& wrong :
+         {json::object(),
+          json::array({{{"homePlmnId", {{"mcc", "999"}, {"mnc", "71"}}}}}),
+          json::array({{{"sNssaiList", json::array({{{"sst", 1}}})}}}),
+          json::array({{{"roamingRestriction", true}, {"sNssaiList", json::array()}}}),
+          json::array({{{"roamingRestriction", true},
+                        {"sNssaiList", json::array({{{"sst", 1}}})},
+                        {"tacs", json::array()}}})}) {
+        EXPECT_THROW(nssf::SliceRestrictions(wrong, {}), std::exception) << wrong.dump();
+    }
+}
+
+// TS 23.501 5.15.14: the NSAGs that AMFs reported, for the slices the phone can use.
+TEST(NssfNsag, OnlyTheGroupsOfTheAskedSlicesAreTold) {
+    auto one = entry("000001", 1);
+    one["nsagInfos"] =
+        json::array({{{"nsagIds", {7}},
+                      {"snssaiList", json::array({{{"sst", 1}}, {{"sst", 9}}})},
+                      {"taiList", json::array({tai("000001")})}},
+                     {{"nsagIds", {8}}, {"snssaiList", json::array({{{"sst", 2}}})}}});
+    const auto infos = nssf::nsag_infos({record(one), record(one)}, {slice(1)});
+    ASSERT_EQ(infos.size(), 1U) << "two AMFs say the same";
+    EXPECT_EQ(infos[0].nsagIds, std::vector<sbi_gen::NsagId>{7});
+    ASSERT_EQ(infos[0].snssaiList.size(), 1U);
+    EXPECT_EQ(infos[0].taiList.value().size(), 1U);
+
+    const auto authorized = nssf::authorize(record(one), {slice(1)});
+    EXPECT_EQ(authorized.at(0).at("nsagInfos").size(), 1U);
+    EXPECT_EQ(authorized.at(0).at("nsagInfos").at(0).at("snssaiList").size(), 1U);
+}

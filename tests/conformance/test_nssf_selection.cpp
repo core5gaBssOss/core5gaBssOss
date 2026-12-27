@@ -243,3 +243,148 @@ TEST(NssfSliceLoad, WrongSettingsAreRefused) {
     EXPECT_FALSE(nssf::parse_slice_load({{"poll_interval_seconds", 0}}).has_value());
     EXPECT_FALSE(nssf::parse_slice_load({{"enabled", "yes"}}).has_value());
 }
+
+// ADR-0934 ---------------------------------------------------------------------------------------
+
+namespace {
+
+std::vector<std::string> allowed_of(const sbi_gen::AuthorizedNetworkSliceInfo& info) {
+    std::vector<std::string> out;
+    for (const auto& a : info.allowedNssaiList->front().allowedSnssaiList) {
+        out.push_back(nssf::snssai_key(a.allowedSnssai) +
+                      (a.mappedHomeSnssai ? "=" + nssf::snssai_key(*a.mappedHomeSnssai) : ""));
+    }
+    return out;
+}
+
+std::vector<std::string> configured_of(const sbi_gen::AuthorizedNetworkSliceInfo& info) {
+    std::vector<std::string> out;
+    for (const auto& c : info.configuredNssai.value_or(std::vector<sbi_gen::ConfiguredSnssai>{})) {
+        out.push_back(nssf::snssai_key(c.configuredSnssai) +
+                      (c.mappedHomeSnssai ? "=" + nssf::snssai_key(*c.mappedHomeSnssai) : ""));
+    }
+    return out;
+}
+
+using Names = std::vector<std::string>;
+
+const std::vector<sbi_gen::Snssai> kWithGold{snssai(1), snssai(2), snssai(1, "00000a")};
+const nlohmann::json kPartner{{"mcc", "999"}, {"mnc", "71"}};
+
+// Home slice 1-0000ff is 1-00000a here.
+nssf::SliceMappings gold_for_partner() {
+    return {nlohmann::json::array(
+                {{{"homePlmnId", kPartner},
+                  {"mappingOfNssai",
+                   nlohmann::json::array({{{"servingSnssai", {{"sst", 1}, {"sd", "00000a"}}},
+                                           {"homeSnssai", {{"sst", 1}, {"sd", "0000ff"}}}}})}}}),
+            kWithGold};
+}
+
+sbi_gen::SubscribedSnssai grouped(sbi_gen::Snssai s, bool is_default, Names groups) {
+    return {.subscribedSnssai = std::move(s),
+            .defaultIndication = is_default,
+            .subscribedNsSrgList = std::move(groups)};
+}
+
+} // namespace
+
+// TS 23.501 5.15.5.2.1 (B): what the subscription does not have is refused, although the network
+// has it.
+TEST(NssfSelection, ASliceThatIsNotSubscribedIsRefused) {
+    nssf::SelectionRequest req{.procedure = nssf::SelectionProcedure::Registration,
+                               .requested = std::vector{snssai(1), snssai(2)},
+                               .subscribed = std::vector{subscribed(1, true)}};
+    const auto out = nssf::decide_slice_selection(kCatalog, req, {}, kNrfDisc);
+    ASSERT_TRUE(out.has_value());
+    EXPECT_EQ(allowed_of(*out), Names{"1"});
+    ASSERT_EQ(out->rejectedNssaiInPlmn.value().size(), 1U);
+    EXPECT_EQ(out->rejectedNssaiInPlmn->front().sst, 2);
+}
+
+TEST(NssfSelection, APhoneThatAsksForNothingGetsItsDefaultSlices) {
+    nssf::SelectionRequest req{.procedure = nssf::SelectionProcedure::Registration,
+                               .subscribed =
+                                   std::vector{subscribed(1, true), subscribed(2, false)}};
+    const auto out = nssf::decide_slice_selection(kCatalog, req, {}, kNrfDisc);
+    ASSERT_TRUE(out.has_value());
+    EXPECT_EQ(allowed_of(*out), Names{"1"});
+    EXPECT_EQ(configured_of(*out), (Names{"1", "2"}));
+}
+
+// TS 23.501 5.15.6: the NSSF of the visited network maps the subscribed S-NSSAIs to its own.
+TEST(NssfSelection, AVisitorGetsTheSlicesOfThisNetworkForItsOwn) {
+    nssf::SelectionRequest req{.procedure = nssf::SelectionProcedure::Registration,
+                               .requested = std::vector{snssai(1, "00000a"), snssai(2)},
+                               .subscribed = std::vector{subscribed(1, true)}};
+    req.subscribed->push_back({.subscribedSnssai = snssai(1, "0000ff")});
+    req.visitor = gold_for_partner().of(kPartner);
+    const auto out = nssf::decide_slice_selection(kWithGold, req, {}, kNrfDisc);
+    ASSERT_TRUE(out.has_value());
+    EXPECT_EQ(allowed_of(*out), Names{"1-00000a=1-0000ff"});
+    EXPECT_EQ(configured_of(*out), (Names{"1=1", "1-00000a=1-0000ff"}));
+    EXPECT_EQ(out->rejectedNssaiInPlmn.value().front().sst, 2) << "not subscribed at home";
+
+    // The phone's own mapping names another slice of its home network: it is out of date.
+    req.phone_mapping = {{.servingSnssai = snssai(1, "00000a"), .homeSnssai = snssai(1, "0000ee")}};
+    const auto old = nssf::decide_slice_selection(kWithGold, req, {}, kNrfDisc);
+    ASSERT_TRUE(old.has_value());
+    EXPECT_EQ(allowed_of(*old), Names{"1=1"}) << "the default one";
+}
+
+TEST(NssfSelection, AnotherNetworkWithoutAnAgreementHasTheStandardValuesOnly) {
+    const auto mapping = gold_for_partner().of({{"mcc", "999"}, {"mnc", "72"}});
+    ASSERT_EQ(mapping.size(), 2U);
+    EXPECT_FALSE(nssf::map_slices(kWithGold, {snssai(1, "0000ff")}, mapping).has_value());
+    const auto out = nssf::map_slices(kWithGold, {snssai(2), snssai(1, "0000ff")}, mapping);
+    ASSERT_TRUE(out.has_value());
+    EXPECT_EQ(allowed_of(*out), Names{"2=2"});
+    EXPECT_EQ(out->rejectedNssaiInPlmn.value().size(), 1U);
+}
+
+TEST(NssfSelection, APdnConnectionOfAVisitorGetsTheMapping) {
+    nssf::SelectionRequest req{.procedure = nssf::SelectionProcedure::PdnConnection};
+    req.subscribed.emplace().push_back({.subscribedSnssai = snssai(1, "0000ff")});
+    req.visitor = gold_for_partner().of(kPartner);
+    const auto out = nssf::decide_slice_selection(kWithGold, req, {}, kNrfDisc);
+    ASSERT_TRUE(out.has_value());
+    ASSERT_EQ(out->mappingOfNssai.value().size(), 1U);
+    EXPECT_EQ(nssf::snssai_key(out->mappingOfNssai->front().servingSnssai), "1-00000a");
+    EXPECT_EQ(nssf::snssai_key(out->mappingOfNssai->front().homeSnssai), "1-0000ff");
+}
+
+TEST(NssfSelection, AMappingToASliceThatIsNotHereIsNoSetting) {
+    EXPECT_THROW(
+        nssf::SliceMappings(
+            nlohmann::json::array({{{"homePlmnId", kPartner},
+                                    {"mappingOfNssai",
+                                     nlohmann::json::array({{{"servingSnssai", {{"sst", 9}}},
+                                                             {"homeSnssai", {{"sst", 1}}}}})}}}),
+            kCatalog),
+        std::invalid_argument);
+}
+
+// TS 23.501 5.15.12: the Allowed NSSAI is of one NSSRG. The others are not refused; the phone gets
+// a Configured NSSAI that fits.
+TEST(NssfSelection, TheAllowedSlicesShareAGroup) {
+    nssf::SelectionRequest req{.procedure = nssf::SelectionProcedure::Registration,
+                               .requested = std::vector{snssai(1), snssai(2), snssai(3)},
+                               .subscribed = std::vector{grouped(snssai(1), true, {"0001"}),
+                                                         grouped(snssai(2), false, {"0002"}),
+                                                         grouped(snssai(3), false, {"0001"})}};
+    const std::vector catalog{snssai(1), snssai(2), snssai(3)};
+    auto out = nssf::decide_slice_selection(catalog, req, {}, kNrfDisc);
+    ASSERT_TRUE(out.has_value());
+    EXPECT_EQ(allowed_of(*out), (Names{"1", "3"}));
+    EXPECT_FALSE(out->rejectedNssaiInPlmn.has_value());
+    EXPECT_FALSE(out->rejectedNssaiInTa.has_value());
+    EXPECT_EQ(configured_of(*out), (Names{"1", "3"}));
+
+    for (auto* told : {&req.phone_knows_nssrg, &req.all_despite_nssrg}) {
+        *told = true;
+        out = nssf::decide_slice_selection(catalog, req, {}, kNrfDisc);
+        EXPECT_EQ(configured_of(*out), (Names{"1", "2", "3"}));
+        EXPECT_EQ(allowed_of(*out), (Names{"1", "3"}));
+        *told = false;
+    }
+}

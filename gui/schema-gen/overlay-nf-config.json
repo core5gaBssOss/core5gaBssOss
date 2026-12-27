@@ -3030,6 +3030,99 @@
   }
  },
  "nssf": {
+  "slice_mappings": {
+   "source": "nfs/nssf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices for phones of partner networks (none: only the standard values, as they are)",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "homePlmnId",
+      "mappingOfNssai"
+     ],
+     "properties": {
+      "homePlmnId": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
+      },
+      "mappingOfNssai": {
+       "type": "array",
+       "title": "Slice here, slice of the home network",
+       "minItems": 1,
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "servingSnssai",
+         "homeSnssai"
+        ],
+        "properties": {
+         "servingSnssai": {
+          "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+         },
+         "homeSnssai": {
+          "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "slice_restrictions": {
+   "source": "nfs/nssf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices that phones of partner networks may not use",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sNssaiList"
+     ],
+     "properties": {
+      "homePlmnId": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
+      },
+      "homePlmnIdList": {
+       "type": "array",
+       "title": "More networks",
+       "items": {
+        "$yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
+       }
+      },
+      "roamingRestriction": {
+       "type": "boolean",
+       "title": "Every partner network"
+      },
+      "sNssaiList": {
+       "type": "array",
+       "title": "Slices",
+       "minItems": 1,
+       "items": {
+        "$yaml": "TS29571_CommonData.yaml#/components/schemas/ExtSnssai"
+       }
+      },
+      "taiList": {
+       "type": "array",
+       "title": "Only in these tracking areas (none: everywhere)",
+       "items": {
+        "$yaml": "TS29571_CommonData.yaml#/components/schemas/Tai"
+       }
+      },
+      "taiRangeList": {
+       "type": "array",
+       "title": "Only in these ranges of tracking areas",
+       "items": {
+        "$yaml": "TS29510_Nnrf_NFManagement.yaml#/components/schemas/TaiRange"
+       }
+      }
+     }
+    }
+   }
+  },
   "network_slices": {
    "source": "nfs/nssf/src/main.cpp",
    "schema": {

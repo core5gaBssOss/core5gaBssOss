@@ -54,12 +54,22 @@ bool needs_other_amf(const std::optional<Nssai>& requested,
 json slice_info_for_registration(const std::optional<Nssai>& requested,
                                  const SubscribedNssai& subscribed) {
     json info = json::object();
-    for (const auto& slice : subscribed.defaults) {
-        info["subscribedNssai"].push_back(
-            {{"subscribedSnssai", to_json(slice)}, {"defaultIndication", true}});
+    for (const auto* part : {&subscribed.defaults, &subscribed.others}) {
+        for (const auto& slice : *part) {
+            json one{{"subscribedSnssai", to_json(slice)}};
+            if (part == &subscribed.defaults) {
+                one["defaultIndication"] = true;
+            }
+            for (const auto& [grouped, groups] : subscribed.groups) {
+                if (grouped == slice) {
+                    one["subscribedNsSrgList"] = groups;
+                }
+            }
+            info["subscribedNssai"].push_back(std::move(one));
+        }
     }
-    for (const auto& slice : subscribed.others) {
-        info["subscribedNssai"].push_back({{"subscribedSnssai", to_json(slice)}});
+    if (subscribed.all_despite_groups) {
+        info["suppressNssrgInd"] = true;
     }
     for (const auto& slice : requested.value_or(Nssai{})) {
         info["requestedNssai"].push_back(to_json(slice));

@@ -169,6 +169,22 @@ TEST_F(NssfTargetAmfIntegration, AReportedRangeDecides) {
     EXPECT_EQ(send("PUT", kAvailability + kOtherAmf, foreign).status, 204);
 }
 
+// ADR-0934, TS 23.501 5.15.14.
+TEST_F(NssfTargetAmfIntegration, APhoneThatKnowsNsagsIsToldThem) {
+    auto with_nsag = report();
+    with_nsag["supportedNssaiAvailabilityData"][0]["nsagInfos"] =
+        json::array({{{"nsagIds", {7}}, {"snssaiList", json::array({{{"sst", 1}}})}}});
+    ASSERT_EQ(send("PUT", kAvailability + kAmf, with_nsag).status, 200);
+    json info{{"subscribedNssai",
+               json::array({{{"subscribedSnssai", {{"sst", 1}}}, {"defaultIndication", true}}})},
+              {"nsagSupported", true}};
+    const auto told = ask("registration", info, "000002");
+    ASSERT_EQ(told.status, 200) << told.body;
+    EXPECT_EQ(json::parse(told.body).at("nsagInfos").at(0).at("nsagIds"), json::array({7}));
+    info.erase("nsagSupported");
+    EXPECT_FALSE(json::parse(ask("registration", info, "000002").body).contains("nsagInfos"));
+}
+
 TEST_F(NssfTargetAmfIntegration, AnUnreadableParameterIsNotIgnored) {
     const auto resp = send("GET",
                            kNssf + "/nnssf-nsselection/v2/network-slice-information?nf-type=AMF" +

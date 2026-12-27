@@ -822,7 +822,8 @@
   "ADR-0930-the-amf-speaks-n26-a-phone-goes-between-5g-and-4g-in-idle.md",
   "ADR-0931-the-nssf-names-the-target-amf-set-and-reads-ranges-of.md",
   "ADR-0932-the-amf-tells-the-nssf-its-slices-per-tracking-area.md",
-  "ADR-0933-the-amf-hands-a-phone-to-the-amf-that-serves-its-slice.md"
+  "ADR-0933-the-amf-hands-a-phone-to-the-amf-that-serves-its-slice.md",
+  "ADR-0934-the-nssf-maps-slices-for-visitors-and-knows-restricted.md"
  ],
  "split_commit": "0530e4f"
 }

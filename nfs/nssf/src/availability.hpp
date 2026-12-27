@@ -30,9 +30,39 @@ bool tai_in_range(const nlohmann::json& tai, const nlohmann::json& tai_range);
 // by its `tai`, `taiList` or `taiRangeList`.
 bool covers(const nlohmann::json& entry, const nlohmann::json& tai);
 
+// ADR-0934: S-NSSAIs that phones of other networks may not use here, setting `slice_restrictions`.
+class SliceRestrictions {
+public:
+    SliceRestrictions() = default;
+    // `setting`: RestrictedSnssai members and, for a part of the network, `taiList` and
+    // `taiRangeList`. `partners`: the PLMNs that `roamingRestriction` stands for. Throws
+    // std::invalid_argument.
+    SliceRestrictions(nlohmann::json setting, std::vector<nlohmann::json> partners);
+
+    // The ExtSnssais that a phone of this network may not use in this tracking area.
+    std::vector<nlohmann::json> of(const nlohmann::json& home_plmn,
+                                   const std::optional<sbi_gen::Tai_CommonData>& tai) const;
+    // An AuthorizedNssaiAvailabilityData with its `restrictedSnssaiList`, one item for each
+    // network; more than one entry when its tracking areas differ in it. For a TAC range a rule
+    // counts as soon as it meets a part of the range.
+    std::vector<nlohmann::json> state(const nlohmann::json& entry,
+                                      const std::vector<sbi_gen::Snssai>& catalog) const;
+
+private:
+    nlohmann::json rules_ = nlohmann::json::array();
+    std::vector<nlohmann::json> partners_;
+};
+
 // The authorizedNssaiAvailabilityData for a NssaiAvailabilityInfo: the reported S-NSSAIs that the
 // network has. A tracking area without any is left out (5.3.2.2.1).
-nlohmann::json authorize(const nlohmann::json& info, const std::vector<sbi_gen::Snssai>& catalog);
+nlohmann::json authorize(const nlohmann::json& info,
+                         const std::vector<sbi_gen::Snssai>& catalog,
+                         const SliceRestrictions& restrictions = {});
+
+// ADR-0934, TS 23.501 5.15.14: the NSAGs of these S-NSSAIs that the AMFs reported, with the
+// tracking areas they are valid in (none: the whole network, table 6.1.6.2.14-1).
+std::vector<sbi_gen::NsagInfo> nsag_infos(const std::vector<nlohmann::json>& availability_infos,
+                                          const std::vector<sbi_gen::Snssai>& snssais);
 
 struct Update {
     std::string nf_id;         // the AMF that changed its record

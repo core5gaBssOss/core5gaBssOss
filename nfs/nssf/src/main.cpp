@@ -36,14 +36,16 @@
 //    SNSSAI_NOT_SUPPORTED (TS 29.531 5.2.2.2.x step 2b), not 200. PDU session answers
 //    `nsiInformation` (nrfId = this deployment's single NRF; no per-slice NRF or nsiId).
 //    Registration/UE configuration update answer `configuredNssai`. ADR-0931: a registration's 200
-//    names `targetAmfSet` or `candidateAmfList` (target_amf.cpp). Not modeled: slices mapped
-//    between two networks, `nsagInfos`, `targetNssai`, and NSSRG compatibility.
+//    names `targetAmfSet` or `candidateAmfList` (target_amf.cpp). ADR-0934: the requested
+//    S-NSSAIs are compared with the subscribed ones; phones of partner networks
+//    (`slice_mappings`), NSSRGs and `nsagInfos`. Not modeled: `targetNssai`,
+//    `targetAmfServiceSet`, `nrfAmfSet`, `allowedNssaiOtherAccess`.
 // 2. `AllowedNssai.accessType` is a REQUIRED field in the response schema, but NSSelectionGet's
 //    own real query parameters (confirmed by direct read of TS29531_Nnssf_NSSelection.yaml) never
 //    actually convey which access type the caller is asking about. This project always fills it
 //    with "3GPP_ACCESS" -- a real, disclosed default, not an invented field.
 // 3. NSSAIAvailabilityPut/Patch authorize the reported S-NSSAIs that this network has (ADR-0931).
-//    No `restrictedSnssaiList`: no setting restricts a slice per partner network yet.
+//    `restrictedSnssaiList` is from the setting `slice_restrictions` (ADR-0934).
 // 4. `nssaiAvailabilityNotification` delivery only fires from NSSAIAvailabilityPut/Patch (a real
 //    change to what's authorized). NSSAIAvailabilityDelete does NOT trigger it: the real
 //    `NssfEventNotification` schema has no clean field for "this AMF's whole per-TA availability
@@ -188,12 +190,13 @@ void deliver_nssai_availability_notification(sbi_core::http2::Client& notify_cli
 sbi_core::http2::Response availability_changed(sbi_core::http2::Client& notify_client,
                                                nssf::NssaiAvailabilitySubscriptionStore& subs,
                                                const std::vector<sbi_gen::Snssai>& catalog,
+                                               const nssf::SliceRestrictions& restrictions,
                                                const std::string& nf_id,
                                                const json& info,
                                                bool changed = true) {
     const nssf::Update update{.nf_id = nf_id,
                               .amf_set = info.value("amfSetId", ""),
-                              .authorized = nssf::authorize(info, catalog)};
+                              .authorized = nssf::authorize(info, catalog, restrictions)};
     if (changed) { // an AMF repeats its report (ADR-0932)
         deliver_nssai_availability_notification(notify_client, subs, update);
     }
@@ -371,6 +374,27 @@ int main() {
     if (nssai_catalog.empty()) {
         nssai_catalog = seed_catalog();
     }
+    // ADR-0934: the slices of partner networks here.
+    nssf::SliceMappings slice_mappings;
+    nssf::SliceRestrictions slice_restrictions;
+    const auto checked = [](const char* key, const auto& read) {
+        try {
+            read();
+        } catch (const std::exception& e) {
+            nf_config::fatal("nssf: " + std::string(key) + ": " + e.what());
+        }
+    };
+    checked("slice_mappings", [&] {
+        slice_mappings = {config.value("slice_mappings", json::array()), nssai_catalog};
+    });
+    checked("slice_restrictions", [&] {
+        std::vector<json> partners;
+        for (const auto& partner : networks.partners) {
+            partners.push_back(partner.plmn_id);
+        }
+        slice_restrictions = {config.value("slice_restrictions", json::array()),
+                              std::move(partners)};
+    });
     // ADR-0900: slice load from the NWDAF, N34.
     const auto slice_load_settings =
         nssf::parse_slice_load(config.value("slice_load", json::object()));
@@ -452,6 +476,8 @@ int main() {
          &partner_nrf,
          &configured_amfs,
          &amf_directory,
+         &slice_mappings,
+         &slice_restrictions,
          &nssf_instance_id](const sbi_core::http2::Request& req) {
             // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0629): invalidParams names each absent one of
             // the two required query parameters (TS29531_Nnssf_NSSelection.yaml), "query <name>".
@@ -472,7 +498,15 @@ int main() {
 
             nssf::SelectionRequest sel;
             bool mapping = false; // `requestMapping`
+            bool nsag = false;    // `nsagSupported`
             std::vector<sbi_gen::Snssai> for_mapping;
+            const auto read_common = [&](const auto& info) {
+                sel.phone_mapping =
+                    info.mappingOfNssai.value_or(std::vector<sbi_gen::MappingOfSnssai>{});
+                sel.phone_knows_nssrg = info.ueSupNssrgInd.value_or(false);
+                sel.all_despite_nssrg = info.suppressNssrgInd.value_or(false);
+                nsag = info.nsagSupported.value_or(false);
+            };
             if (auto reg = get_json_query_param<sbi_gen::SliceInfoForRegistration>(
                     req, "slice-info-request-for-registration");
                 reg.has_value()) {
@@ -482,6 +516,7 @@ int main() {
                 sel.default_configured = reg->defaultConfiguredSnssaiInd.value_or(false);
                 mapping = reg->requestMapping.value_or(false);
                 for_mapping = reg->sNssaiForMapping.value_or(std::vector<sbi_gen::Snssai>{});
+                read_common(*reg);
             } else if (auto pdu = get_json_query_param<sbi_gen::SliceInfoForPDUSession>(
                            req, "slice-info-request-for-pdu-session");
                        pdu.has_value()) {
@@ -494,6 +529,7 @@ int main() {
                 sel.requested = cu->requestedNssai;
                 sel.subscribed = cu->subscribedNssai;
                 sel.default_configured = cu->defaultConfiguredSnssaiInd.value_or(false);
+                read_common(*cu);
             } else if (auto pdn = get_json_query_param<std::vector<sbi_gen::Snssai>>(
                            req, "slice-info-request-for-pdn-connection");
                        pdn.has_value()) {
@@ -530,12 +566,25 @@ int main() {
             }
 
             // ADR-0640: the per-TA S-NSSAI support AMFs report through Nnssf_NSSAIAvailability.
-            // The slices of another network cannot be mapped: no setting says how (ADR-0931).
+            if (of_partner) { // ADR-0934
+                sel.restricted = slice_restrictions.of(*home_plmn, sel.tai);
+                if (sel.procedure != nssf::SelectionProcedure::PduSession &&
+                    sel.procedure != nssf::SelectionProcedure::OtherPurpose) {
+                    sel.visitor = slice_mappings.of(*home_plmn);
+                }
+                if (sel.procedure == nssf::SelectionProcedure::PdnConnection) {
+                    // The subscribed S-NSSAIs (5.2.2.2.5): the home network's.
+                    sel.subscribed.emplace();
+                    for (const auto& s : *sel.requested) {
+                        sel.subscribed->push_back({.subscribedSnssai = s});
+                    }
+                    sel.requested.reset();
+                }
+            }
             auto result =
                 !mapping ? nssf::decide_slice_selection(
                                nssai_catalog, sel, availability_store.list_all(), nrf_disc_api_uri)
-                : of_partner ? std::nullopt
-                             : nssf::map_slices(nssai_catalog, for_mapping);
+                         : nssf::map_slices(nssai_catalog, for_mapping, sel.visitor);
             if (!result.has_value()) {
                 // TS 29.531 5.2.2.2.2-5.2.2.2.5 step 2b, Table 6.1.7.3-1.
                 return sbi_core::http2::problem_response(
@@ -601,6 +650,13 @@ int main() {
                     if (!id.empty() && result->snssaiInfoRspData->contains(key)) {
                         (*result->snssaiInfoRspData)[key]["nsiIds"] = json::array({id});
                     }
+                }
+            }
+            if (nsag) {
+                auto infos = nssf::nsag_infos(availability_store.list_all(),
+                                              nssf::usable_slices(nssai_catalog, sel));
+                if (!infos.empty()) {
+                    result->nsagInfos = std::move(infos);
                 }
             }
             const auto features = req.query_params.find("supported-features");
@@ -708,6 +764,7 @@ int main() {
          &subscription_store,
          &notify_client,
          &nssai_catalog,
+         &slice_restrictions,
          &avail_put_counter](const sbi_core::http2::Request& req) {
             const auto nf_id = req.path_params.at("nfId");
             sbi_core::http2::Response err;
@@ -719,8 +776,13 @@ int main() {
             avail_put_counter->Add(1);
             const json info = *body;
             const bool changed = availability_store.put(nf_id, info);
-            return availability_changed(
-                notify_client, subscription_store, nssai_catalog, nf_id, info, changed);
+            return availability_changed(notify_client,
+                                        subscription_store,
+                                        nssai_catalog,
+                                        slice_restrictions,
+                                        nf_id,
+                                        info,
+                                        changed);
         });
 
     server.add_route(
@@ -730,6 +792,7 @@ int main() {
          &subscription_store,
          &notify_client,
          &nssai_catalog,
+         &slice_restrictions,
          &avail_patch_counter](const sbi_core::http2::Request& req) {
             const auto nf_id = req.path_params.at("nfId");
             json patch_ops;
@@ -759,8 +822,12 @@ int main() {
                                                          "RESOURCE_NOT_FOUND");
             }
             avail_patch_counter->Add(1);
-            return availability_changed(
-                notify_client, subscription_store, nssai_catalog, nf_id, *patched);
+            return availability_changed(notify_client,
+                                        subscription_store,
+                                        nssai_catalog,
+                                        slice_restrictions,
+                                        nf_id,
+                                        *patched);
         });
 
     server.add_route(

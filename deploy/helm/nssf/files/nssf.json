@@ -50,5 +50,7 @@
         "sd": "000001"
       }
     }
-  ]
+  ],
+  "slice_mappings": [],
+  "slice_restrictions": []
 }

@@ -824,6 +824,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0931](decisions/ADR-0931-the-nssf-names-the-target-amf-set-and-reads-ranges-of.md) The NSSF names the target AMF set and reads ranges of tracking areas
 - [0932](decisions/ADR-0932-the-amf-tells-the-nssf-its-slices-per-tracking-area.md) The AMF tells the NSSF its slices per tracking area
 - [0933](decisions/ADR-0933-the-amf-hands-a-phone-to-the-amf-that-serves-its-slice.md) The AMF hands a phone to the AMF that serves its slice
+- [0934](decisions/ADR-0934-the-nssf-maps-slices-for-visitors-and-knows-restricted.md) The NSSF maps slices for visitors and knows restricted slices and slice groups
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
