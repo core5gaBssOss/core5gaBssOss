@@ -601,6 +601,20 @@ target_compile_definitions(mmsc_tests PRIVATE
 )
 gtest_discover_tests(mmsc_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0927: the EES and its charging on N49, through the real nrf, ees and chf; its registrations
+# are in Valkey (EES_REDIS_URL) or the suite skips.
+add_executable(ees_tests test_ees.cpp)
+target_link_libraries(ees_tests PRIVATE ees_core GTest::gtest_main)
+add_dependencies(ees_tests nrf chf ees)
+target_compile_definitions(ees_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    EES_PATH="$<TARGET_FILE:ees>"
+    EES_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/ees.json"
+)
+gtest_discover_tests(ees_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0897: charging of API calls on N44 through the real nrf, nef and chf, with a scripted balance.
 add_executable(nef_charging_integration_tests test_nef_charging.cpp)
 target_link_libraries(nef_charging_integration_tests PRIVATE

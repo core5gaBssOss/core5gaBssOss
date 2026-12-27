@@ -173,6 +173,8 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29562_Nhss_gbaSDM.yaml
     TS29309_Nbsp_GBA.yaml
     TS29591_Nnef_ECSAddress.yaml
+    TS29558_Eees_EASRegistration.yaml
+    TS24558_Eees_EASDiscovery.yaml
     TS29522_ECSAddress.yaml
     TS29591_Nnef_EventExposure.yaml
     TS29517_Naf_EventExposure.yaml
@@ -381,6 +383,8 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_gbaSDM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29309_Nbsp_GBA.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_ECSAddress.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_EASRegistration.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eees_EASDiscovery.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29522_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_EventExposure.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29517_Naf_EventExposure.yaml

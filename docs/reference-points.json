@@ -1274,9 +1274,24 @@
    "between": "EES ↔ CHF",
    "protocol": "Nchf · edge charging",
    "spec": "TS 32.291 / 32.257",
-   "state": "not built",
-   "note": "no EES",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the EES charges the registration and the discovery of edge application servers to their provider; two of the 19 APIs of an EES",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "directEdgeEnablingServiceChargingInformation"
+    },
+    {
+     "in": "nfs/ees/src",
+     "pattern": "directEdgeEnablingServiceChargingInformation"
+    }
+   ],
+   "settings": {
+    "ees": [
+     "edge_charging",
+     "providers"
+    ]
+   }
   },
   {
    "id": "N50",

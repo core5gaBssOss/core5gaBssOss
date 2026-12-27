@@ -68,8 +68,8 @@ extra_sans() {
         # ADR-0906: NFType AF at the NRF, and the FQDN that the UE and the AAnF know it by.
         printf ',DNS:af,DNS:%s' "${LAB_AKMA_AF_FQDN:-self-care.operator.test}"
     fi
-    if [ "$1" = "mmsc" ]; then
-        # ADR-0926: TS 29.510 has no NFType for an MMS node; it registers as an AF.
+    if [ "$1" = "mmsc" ] || [ "$1" = "ees" ]; then
+        # ADR-0926, ADR-0927: TS 29.510 has no NFType for an MMS node or an EES: NFType AF.
         printf ',DNS:af'
     fi
     if [ "$1" = "nwdaf" ]; then
@@ -242,7 +242,7 @@ fi
 # users are confined to their own keys; every other user is kept to logical database 0 (no
 # SELECT, MOVE, COPY, SWAPDB) while the AAnF's contexts are in database 1 and the CCF's resources
 # in database 2 (ADR-0794), so no other NF can read them.
-VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf)
+VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees)
 # users.acl is rewritten whole, so it lists every Valkey NF named in this run AND every one that
 # already has a password from an earlier run: `gen-lab-pki.sh aanf` must not drop the AMF's user.
 valkey_users=()
@@ -265,7 +265,7 @@ if [ ${#valkey_users[@]} -gt 0 ]; then
             # Confined to its own keys (the CCF's in logical database 2, ADR-0794).
             rules="resetkeys ~${nf}:* resetchannels +@all -@admin -@dangerous"
         elif [ "${nf}" = "smf" ] || [ "${nf}" = "nrf" ] || [ "${nf}" = "ucmf" ] ||
-            [ "${nf}" = "cbcf" ]; then
+            [ "${nf}" = "cbcf" ] || [ "${nf}" = "ees" ]; then
             # ADR-0873: its own state, the keys "<state_name>:...".
             rules="resetkeys ~${nf}* resetchannels +@all -@admin -@dangerous -select -move -copy"
         else

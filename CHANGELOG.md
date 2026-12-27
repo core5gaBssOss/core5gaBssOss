@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- A new Edge Enabler Server, `nfs/ees`: application servers register near the phones, phones ask which one they can use, and the server's provider pays at the CHF (N49). A provider without credit can't register a server, and phones aren't sent to its servers. Two of the 19 APIs of an EES; off as shipped is the charging, setting `edge_charging` ([ADR-0927](docs/decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md)).
 - A new MMS centre, `nfs/mmsc`: phones send and fetch multimedia messages, and both are charged at the CHF (N100). A message can be fetched only once it is paid for, and nobody pays twice when an answer is lost. Phones are not told yet that a message waits. On the bill, API calls are now called "API calls" instead of "Data usage" ([ADR-0926](docs/decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md)).
 - A new Data Channel Signalling Function, `nfs/dcsf`, decides which data channels a call may have, by what the HSS keeps for the user (N72). Without its consent the call goes on without data channels ([ADR-0925](docs/decisions/ADR-0925-the-dcsf-decides-which-data-channels-a-call-may-have-from.md)).
 - Traffic to a server near the phone leaves at the UPF of the I-SMF (N88a). The SMF of the data network still decides, gives the quota and charges it ([ADR-0924](docs/decisions/ADR-0924-local-offloading-by-an-i-smf-n88a.md)).
@@ -245,6 +246,8 @@ not built. The results are added here and in the README when it ends.
 
 ### Fixed
 
+- Helm: the script for the lab certificates gives the UCMF and the CBCF their Valkey passwords, which it did not
+  (ADR-0927).
 - CHF: a session that asks for a number of units (one message, one call of an API) holds the price of that many. It held the price of the whole price unit, e.g. of 100
   messages ([ADR-0926](docs/decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md)).
 - The nightly fuzz test of the UPF's GTP-U parser builds again; it had been failing to build since 25 December.

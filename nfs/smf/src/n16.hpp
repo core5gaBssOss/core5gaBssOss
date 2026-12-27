@@ -42,7 +42,8 @@ std::optional<std::vector<Ie>> split_ies(const Bytes& ies);
 
 // TS 29.502 TunnelInfo: the address, and the TEID as eight hexadecimal digits.
 nlohmann::json tunnel_info(const smf::ulcl::Tunnel& tunnel);
-std::optional<smf::ulcl::Tunnel> tunnel_from(const std::optional<sbi_gen::TunnelInfo>& info);
+std::optional<smf::ulcl::Tunnel>
+tunnel_from(const std::optional<sbi_gen::TunnelInfo_Nsmf_PDUSession>& info);
 
 // What the PDU SESSION ESTABLISHMENT REQUEST (TS 24.501 8.3.1) of a UE says.
 struct UeRequest {

@@ -3,7 +3,7 @@
   "mm1_port": 7844,
   "mm1_threads": 8,
   "mm1_max_connections": 1000,
-  "advertised_ipv4": "172.30.0.44",
+  "advertised_ipv4": "172.30.0.45",
   "metrics_bind_address": "0.0.0.0:9554",
   "nrf_base_url": "https://nrf:7777",
   "bsf_base_url": "https://bsf:7789",

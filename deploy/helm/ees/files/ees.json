@@ -1,0 +1,30 @@
+{
+  "port": 7845,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9555",
+  "nrf_base_url": "https://nrf:7777",
+  "self_base_url": "https://ees:7845",
+  "oauth2_required": true,
+  "redis_url": "tcp://valkey:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 8,
+  "state_name": "ees",
+  "max_registrations": 10000,
+  "registration_max_lifetime_seconds": 86400,
+  "max_discovered": 10,
+  "providers": {},
+  "edge_charging": {
+    "enabled": false,
+    "chf_base_url": "https://chf:7784",
+    "mode": "PEC",
+    "registration_rating_group": 0,
+    "discovery_rating_group": 0,
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "workers": 2,
+    "max_queued": 10000
+  },
+  "redis_user": "ees",
+  "redis_password_file": "/build/certs/ees/valkey.password"
+}

@@ -288,7 +288,8 @@ json tunnel_info(const smf::ulcl::Tunnel& tunnel) {
     return {{"ipv4Addr", smf::UeIpPool::to_string(tunnel.ipv4)}, {"gtpTeid", teid.data()}};
 }
 
-std::optional<smf::ulcl::Tunnel> tunnel_from(const std::optional<sbi_gen::TunnelInfo>& info) {
+std::optional<smf::ulcl::Tunnel>
+tunnel_from(const std::optional<sbi_gen::TunnelInfo_Nsmf_PDUSession>& info) {
     if (!info.has_value() || !info->ipv4Addr.has_value() || info->gtpTeid.size() != 8 ||
         info->gtpTeid.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
         return std::nullopt;
@@ -662,8 +663,8 @@ tl::expected<TakenOver, std::string> read_sm_context(const json& sm_context) {
         return tl::make_unexpected("no pduSessionRef, or not an IP session");
     }
     try {
-        const auto anchor = tunnel_from(
-            sm_context.value("psaTunnelInfo", json::object()).get<sbi_gen::TunnelInfo>());
+        const auto anchor = tunnel_from(sm_context.value("psaTunnelInfo", json::object())
+                                            .get<sbi_gen::TunnelInfo_Nsmf_PDUSession>());
         if (!anchor.has_value()) {
             return tl::make_unexpected("no IPv4 psaTunnelInfo");
         }

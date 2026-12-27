@@ -18,6 +18,9 @@ ServiceName service_name(const std::string& node) {
     if (node == "MMS_Node") {
         return {"MMS", "Roaming MMS"};
     }
+    if (node == "EES") {
+        return {"Edge services", "Roaming edge services"};
+    }
     if (node == "NEF") {
         return {"API calls", "Roaming API calls"};
     }
