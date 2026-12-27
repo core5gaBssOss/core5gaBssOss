@@ -15,14 +15,14 @@ add_executable(amf src/main.cpp src/ue_context_store.cpp src/ue_security_context
                    src/radio_capability.cpp src/radio_capability_ngap.cpp
                    src/warning_relay.cpp
                    src/udm_registration.cpp src/ue_context_transfer.cpp
-                   src/ue_context_backup.cpp)
+                   src/ue_context_backup.cpp src/n26.cpp)
 # li_core: the AMF's IRI-POI (src/li_poi.cpp, ADR-0377). This is the first binary to host BOTH the
 # NGAP asn1c codec (ngap_generated) and li_core's TS33128Payloads codec, whose 83 shared type
 # names are contained by li_core being a shared object with hidden visibility -- exactly the link
 # shape tests/conformance/test_li_ngap_coexistence.cpp exists to prove. li_core carries its own
 # LI_ETSI_SCHEMA_DIR, so the X1 server's schema validation needs specs/etsi at runtime (see
 # deploy/docker/amf.Dockerfile).
-target_link_libraries(amf PRIVATE sbi_core sbi_generated ngap_core ngap_generated li_core li_poi aka_crypto tbcd_core nas_alg_provider redis++::redis++_static nf_config)
+target_link_libraries(amf PRIVATE sbi_core sbi_generated ngap_core ngap_generated gtpv2c_core li_core li_poi aka_crypto tbcd_core nas_alg_provider redis++::redis++_static nf_config)
 # See nfs/hello-nf/CMakeLists.txt for why this is a compile-time absolute path.
 # CONFIG_DIR: docs/DECISIONS.md ADR-0077 -- separate checked-in config/amf.json, not hardcoded
 # defaults inside main.cpp.

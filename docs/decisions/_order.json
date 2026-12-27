@@ -818,7 +818,8 @@
   "ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md",
   "ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md",
   "ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md",
-  "ADR-0929-5g-vn-groups-with-n19-between-the-upfs-of-a-group.md"
+  "ADR-0929-5g-vn-groups-with-n19-between-the-upfs-of-a-group.md",
+  "ADR-0930-the-amf-speaks-n26-a-phone-goes-between-5g-and-4g-in-idle.md"
  ],
  "split_commit": "0530e4f"
 }

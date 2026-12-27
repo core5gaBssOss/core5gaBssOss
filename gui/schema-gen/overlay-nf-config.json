@@ -1545,6 +1545,103 @@
      }
     }
    }
+  },
+  "n26": {
+   "source": "nfs/amf/src/n26.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Phones that go to 4G or come from there (N26)",
+    "properties": {
+     "bind_address": {
+      "type": "string",
+      "title": "Own IPv4 address for the MMEs (empty: N26 is off)"
+     },
+     "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "title": "UDP port"
+     },
+     "advertised_ipv4": {
+      "type": "string",
+      "title": "IPv4 address that the MMEs answer to"
+     },
+     "t3_response_ms": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 20000,
+      "title": "Wait for an answer (ms) before asking again"
+     },
+     "n3_requests": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "title": "Times a message is sent at most"
+     },
+     "mmes": {
+      "type": "array",
+      "title": "MMEs, by the identity in the phones' GUTIs",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "mme_group_id",
+        "mme_code",
+        "ipv4"
+       ],
+       "properties": {
+        "mme_group_id": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 65535,
+         "title": "MME Group ID"
+        },
+        "mme_code": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 255,
+         "title": "MME Code"
+        },
+        "ipv4": {
+         "type": "string",
+         "format": "ipv4",
+         "title": "IPv4 address"
+        },
+        "port": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 65535,
+         "title": "UDP port"
+        }
+       }
+      }
+     },
+     "ciphering_priority": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "enum": [
+        "128-EEA1",
+        "128-EEA2"
+       ]
+      },
+      "title": "Ciphering in 4G, best first"
+     },
+     "integrity_priority": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "enum": [
+        "128-EIA1",
+        "128-EIA2"
+       ]
+      },
+      "title": "Integrity protection in 4G, best first"
+     }
+    }
+   }
   }
  },
  "nsacf": {

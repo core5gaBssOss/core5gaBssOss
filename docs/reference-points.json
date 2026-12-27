@@ -722,9 +722,23 @@
    "between": "AMF ↔ MME",
    "protocol": "GTPv2-C · EPS interworking",
    "spec": "TS 29.274",
-   "state": "not built",
-   "note": "EPC interworking, ADR-0550",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "idle mode both ways, with the security context; no PDU sessions and no handover",
+   "evidence": [
+    {
+     "in": "nfs/amf/src",
+     "pattern": "derive_kasme_from_kamf_idle"
+    },
+    {
+     "in": "nfs/amf/src",
+     "pattern": "kInterfaceN26Amf"
+    }
+   ],
+   "settings": {
+    "amf": [
+     "n26"
+    ]
+   }
   },
   {
    "id": "N27",

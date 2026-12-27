@@ -233,6 +233,12 @@ Kgnb derive_kgnb(const Kamf& kamf, uint32_t uplink_nas_count, uint8_t access_typ
 // own header comment for this project's own disclosed real scope (chain position 0 only).
 NextHopKey derive_nh(const Kamf& kamf, const std::array<uint8_t, 32>& sync_input);
 
+// ADR-0930, TS 33.501 V19.7.0 A.14.1 and A.15.1: from 5G to 4G and back in idle mode, with the NAS
+// uplink COUNT of the TRACKING AREA UPDATE REQUEST.
+using Kasme = std::array<uint8_t, 32>;
+Kasme derive_kasme_from_kamf_idle(const Kamf& kamf, uint32_t uplink_nas_count);
+Kamf derive_kamf_from_kasme_idle(const Kasme& kasme, uint32_t uplink_nas_count);
+
 using CpPruk = std::array<uint8_t, 32>;
 using CpPrukIdStar = std::array<uint8_t, 32>;
 using KnrProse = std::array<uint8_t, 32>;

@@ -1420,3 +1420,23 @@ target_compile_definitions(seed_bundles_tests PRIVATE
     SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(seed_bundles_tests PROPERTIES TIMEOUT 180)
+
+# ADR-0930: N26 between the AMF and an MME, which is the test's own.
+add_executable(n26_tests test_n26.cpp ngap_test_gnb.cpp ue_nas_driver.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/n26.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/nas_codec.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/nas_algorithm_selection.cpp)
+target_include_directories(n26_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+target_link_libraries(n26_tests PRIVATE
+    gtpv2c_core sbi_core sbi_generated nf_config tbcd_core ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(n26_tests nrf udr udm ausf pcf amf)
+target_compile_definitions(n26_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(n26_tests PROPERTIES TIMEOUT 300)

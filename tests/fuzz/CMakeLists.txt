@@ -49,6 +49,9 @@ target_include_directories(fuzz_gtpu PRIVATE ${CMAKE_SOURCE_DIR}/nfs/upf/src)
 # ADR-0887: IKEv2, EAP-5G and RADIUS at the N3IWF and the TNGF.
 add_fuzz_target(fuzz_ike SOURCES fuzz_ike.cpp LIBS non3gpp_gateway)
 
+# ADR-0930: what an MME sends the AMF on N26.
+add_fuzz_target(fuzz_gtpv2c SOURCES fuzz_gtpv2c.cpp LIBS gtpv2c_core)
+
 # Not yet fuzzed, real disclosed deferred item: libs/ngap-generated (asn1c-generated Aligned PER,
 # Phase "AMF/NGAP") and the NAS codecs also decode untrusted wire bytes; the PFCP message-level
 # parsers inside nfs/smf and nfs/upf (beyond pfcp-core's decoders) are not reached either.

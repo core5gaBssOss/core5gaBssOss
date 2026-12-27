@@ -82,6 +82,10 @@ struct UeSecurityContext {
     bool sms_allowed = false;
     // ADR-0894: the phone's PEI, when the AMF asked for it at the initial registration.
     std::optional<std::string> pei;
+    // ADR-0930: the algorithms for 4G that the UE has been told, and its S1 UE network capability
+    // (TS 24.501 9.11.3.48) from octet 3 on. Without them it cannot go to an MME over N26.
+    std::optional<NasAlgorithms> eps_algorithms;
+    std::vector<std::uint8_t> s1_ue_network_capability;
     std::optional<AsKeys> as_keys; // ADR-0882: absent in a context stored before that
 };
 

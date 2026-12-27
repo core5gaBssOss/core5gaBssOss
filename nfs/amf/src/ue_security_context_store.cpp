@@ -47,26 +47,34 @@ std::vector<std::uint8_t> from_hex(const std::string& hex) {
 
 void UeSecurityContextStore::put(std::uint32_t tmsi, const UeSecurityContext& context) {
     const auto key = context_key(redis_, tmsi);
-    redis_.with_idempotent([&](auto& r) {
-        r.hset(key, "supi", context.supi);
-        r.hset(key, "kamf", to_hex({context.kamf.begin(), context.kamf.end()}));
-        r.hset(key, "ngksi", std::to_string(context.ngksi));
-        r.hset(key, "uplink_count", std::to_string(context.uplink_count));
-        r.hset(key, "downlink_count", std::to_string(context.downlink_count));
-        r.hset(key, "ue_sec_cap", to_hex(context.ue_security_capability));
-        r.hset(key, "nea", std::to_string(context.nas_algorithms.ciphering));
-        r.hset(key, "nia", std::to_string(context.nas_algorithms.integrity));
-        r.hset(key, "allowed_nssai", to_string(context.allowed_nssai));
-        r.hset(key, "pending_nssai", to_string(context.pending_nssai));
-        r.hset(key, "untold_nssai", to_string(context.untold_nssai));
-        r.hset(key, "access", std::to_string(static_cast<int>(context.access)));
-        r.hset(key, "sms_allowed", context.sms_allowed ? "1" : "0");
-        r.hset(key, "pei", context.pei.value_or(""));
-        if (context.as_keys.has_value()) {
-            r.hset(key, "as_nh", to_hex({context.as_keys->nh.begin(), context.as_keys->nh.end()}));
-            r.hset(key, "as_ncc", std::to_string(context.as_keys->ncc));
-        }
-    });
+    // In one command: a reader never finds half of it.
+    std::vector<std::pair<std::string, std::string>> fields;
+    fields.emplace_back("supi", context.supi);
+    fields.emplace_back("kamf", to_hex({context.kamf.begin(), context.kamf.end()}));
+    fields.emplace_back("ngksi", std::to_string(context.ngksi));
+    fields.emplace_back("uplink_count", std::to_string(context.uplink_count));
+    fields.emplace_back("downlink_count", std::to_string(context.downlink_count));
+    fields.emplace_back("ue_sec_cap", to_hex(context.ue_security_capability));
+    fields.emplace_back("nea", std::to_string(context.nas_algorithms.ciphering));
+    fields.emplace_back("nia", std::to_string(context.nas_algorithms.integrity));
+    fields.emplace_back("allowed_nssai", to_string(context.allowed_nssai));
+    fields.emplace_back("pending_nssai", to_string(context.pending_nssai));
+    fields.emplace_back("untold_nssai", to_string(context.untold_nssai));
+    fields.emplace_back("access", std::to_string(static_cast<int>(context.access)));
+    fields.emplace_back("sms_allowed", context.sms_allowed ? "1" : "0");
+    fields.emplace_back("pei", context.pei.value_or(""));
+    fields.emplace_back("s1_cap", to_hex(context.s1_ue_network_capability));
+    fields.emplace_back("eps_alg", // EEA, then EIA; empty: the UE has not been told any
+                        context.eps_algorithms.has_value()
+                            ? std::to_string(context.eps_algorithms->ciphering) +
+                                  std::to_string(context.eps_algorithms->integrity)
+                            : "");
+    if (context.as_keys.has_value()) {
+        fields.emplace_back("as_nh",
+                            to_hex({context.as_keys->nh.begin(), context.as_keys->nh.end()}));
+        fields.emplace_back("as_ncc", std::to_string(context.as_keys->ncc));
+    }
+    redis_.with_idempotent([&](auto& r) { r.hset(key, fields.begin(), fields.end()); });
 }
 
 std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi) {
@@ -90,7 +98,9 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
                  "sms_allowed",
                  "pei",
                  "pending_nssai",
-                 "untold_nssai"},
+                 "untold_nssai",
+                 "s1_cap",
+                 "eps_alg"},
                 std::back_inserter(values));
     });
     // sw::redis::Optional<T> is redis-plus-plus's own pre-C++17 Optional (`explicit operator
@@ -117,6 +127,15 @@ std::optional<UeSecurityContext> UeSecurityContextStore::get(std::uint32_t tmsi)
     context.sms_allowed = values[12] && *values[12] == "1";
     if (values[13] && !values[13]->empty()) {
         context.pei = *values[13];
+    }
+    context.s1_ue_network_capability =
+        values[16] ? from_hex(*values[16]) : std::vector<std::uint8_t>{};
+    if (values[17] && values[17]->size() == 2) {
+        const auto algorithm = [&](std::size_t at) {
+            return static_cast<std::uint8_t>((values[17]->at(at) - '0') & 7);
+        };
+        context.eps_algorithms =
+            NasAlgorithms{.ciphering = algorithm(0), .integrity = algorithm(1)};
     }
     const auto nea = values[6] ? std::stoul(*values[6]) : 2;
     const auto nia = values[7] ? std::stoul(*values[7]) : 2;

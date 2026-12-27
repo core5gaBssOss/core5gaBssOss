@@ -5,6 +5,7 @@
 #include <string>
 
 #include "equipment_check.hpp"
+#include "n26.hpp"
 #include "nas_algorithm_selection.hpp"
 #include "radio_capability.hpp"
 #include "registration_charging.hpp"
@@ -91,6 +92,9 @@ struct PeerEndpoints {
 
     // ADR-0903: null when `context_transfer` is off.
     std::shared_ptr<amf::OldAmf> old_amf;
+
+    // ADR-0930, N26: null when `n26` is off. main() owns it.
+    amf::N26* n26 = nullptr;
 
     // ADR-0905: null when `context_backup` is off. main() owns it.
     amf::UeContextBackup* context_backup = nullptr;

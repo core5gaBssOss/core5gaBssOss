@@ -93,11 +93,20 @@ json ue_context_for_transfer(const UeSecurityContext& security,
     for (const auto& slice : security.allowed_nssai) {
         mm["allowedNssai"].push_back(snssai_json(slice));
     }
-    json out{{"supi", security.supi},
-             {"seafData",
-              {{"ngKsi", {{"tsc", "NATIVE"}, {"ksi", security.ngksi}}},
-               {"keyAmf", {{"keyType", "KAMF"}, {"keyVal", aka_crypto::to_hex(security.kamf)}}}}},
-             {"mmContextList", json::array({std::move(mm)})}};
+    if (security.eps_algorithms.has_value()) { // ADR-0930, TS 33.501 6.7.2 NOTE 2a
+        mm["epsNasSecurityMode"] = {
+            {"integrityAlgorithm", fmt::format("EIA{}", security.eps_algorithms->integrity)},
+            {"cipheringAlgorithm", fmt::format("EEA{}", security.eps_algorithms->ciphering)}};
+        mm["s1UeNetworkCapability"] =
+            aka_crypto::eap::base64_encode(security.s1_ue_network_capability);
+    }
+    json out{
+        {"supi", security.supi},
+        {"seafData",
+         {{"ngKsi",
+           {{"tsc", (security.ngksi & 8) != 0 ? "MAPPED" : "NATIVE"}, {"ksi", security.ngksi & 7}}},
+          {"keyAmf", {{"keyType", "KAMF"}, {"keyVal", aka_crypto::to_hex(security.kamf)}}}}},
+        {"mmContextList", json::array({std::move(mm)})}};
     if (security.pei.has_value()) {
         out["pei"] = *security.pei;
     }
@@ -131,13 +140,15 @@ tl::expected<TransferredUe, std::string> read_transferred_ue(const json& ue_cont
         const auto& key = ue_context.at("seafData").at("keyAmf");
         const auto& ksi = ue_context.at("seafData").at("ngKsi");
         const auto kamf = aka_crypto::from_hex<32>(key.at("keyVal").get<std::string>());
-        if (key.at("keyType") != "KAMF" || ksi.at("tsc") != "NATIVE" || !kamf.has_value() ||
+        if (key.at("keyType") != "KAMF" ||
+            (ksi.at("tsc") != "NATIVE" && ksi.at("tsc") != "MAPPED") || !kamf.has_value() ||
             ue_context.at("seafData").value("keyAmfHDerivationInd", false) ||
             ue_context.at("seafData").value("keyAmfChangeInd", false)) {
-            return tl::make_unexpected("its KAMF is not the UE's current native one");
+            return tl::make_unexpected("its KAMF is not the UE's current one");
         }
         security.kamf = *kamf;
-        security.ngksi = ksi.at("ksi").get<std::uint8_t>();
+        security.ngksi = static_cast<std::uint8_t>((ksi.at("ksi").get<std::uint8_t>() & 7) |
+                                                   (ksi.at("tsc") == "MAPPED" ? 8 : 0));
         const auto& mm = ue_context.at("mmContextList").at(0);
         security.access = mm.at("accessType") == sbi_name(Access::NonThreeGpp) ? Access::NonThreeGpp
                                                                                : Access::ThreeGpp;
@@ -159,6 +170,19 @@ tl::expected<TransferredUe, std::string> read_transferred_ue(const json& ue_cont
             return tl::make_unexpected("an unreadable UE security capability");
         }
         security.ue_security_capability = *capability;
+        if (mm.contains("epsNasSecurityMode") && mm.contains("s1UeNetworkCapability")) {
+            const auto& eps = mm.at("epsNasSecurityMode");
+            const auto eia = algorithm(eps.at("integrityAlgorithm").get<std::string>(), "EIA");
+            const auto eea = algorithm(eps.at("cipheringAlgorithm").get<std::string>(), "EEA");
+            const auto s1 =
+                aka_crypto::eap::base64_decode(mm.at("s1UeNetworkCapability").get<std::string>());
+            if (eia.has_value() && eea.has_value() && s1.has_value()) {
+                security.eps_algorithms =
+                    NasAlgorithms{.ciphering = static_cast<std::uint8_t>(*eea),
+                                  .integrity = static_cast<std::uint8_t>(*eia)};
+                security.s1_ue_network_capability = *s1;
+            }
+        }
         for (const auto& slice : mm.value("allowedNssai", json::array())) {
             security.allowed_nssai.push_back(snssai_of(slice));
         }
