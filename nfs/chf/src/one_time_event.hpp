@@ -39,4 +39,9 @@ bool add_single_sms_usage(sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& r
 std::optional<std::uint64_t>
 event_service_units(const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage);
 
+// The service specific units a session asks for, e.g. one picture message (ADR-0926): that many are
+// reserved, not a whole price unit. Nothing when it names no number.
+std::optional<std::uint64_t>
+asked_service_units(const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage);
+
 } // namespace chf

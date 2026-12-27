@@ -8,6 +8,7 @@
 #   nrf-jwt-private.pem (nrf only) signs them            -> nrf-jwt/private.pem
 #   valkey.password     (Valkey NFs) its ACL password    -> <nf>/valkey.password  (ADR-0514)
 #   kakma.kek           (aanf only) seals KAKMA at rest  -> aanf/kakma.kek        (ADR-0514)
+#   entries.kek         (ddnmf only) seals its entries  -> ddnmf/entries.kek      (ADR-0928)
 #   radius-secret       (tngf) for the access points -> tngf/radius-secret            (ADR-0887)
 #   radius-secret       (nssaaf) for the AAA servers of slices -> nssaaf/radius-secret (ADR-0907)
 #   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
@@ -41,7 +42,7 @@ fi
 b64() { base64 -w0 <"$1"; }
 need() { [ -f "$1" ] || { echo "lab-pki-secrets.sh: missing $1" >&2; exit 1; }; }
 # The NFs on the lab Valkey; must match VALKEY_NFS in scripts/gen-lab-pki.sh.
-is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf | capif | smf | nrf) return 0 ;; esac; return 1; }
+is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf | capif | smf | nrf | ucmf | cbcf | ees | ddnmf) return 0 ;; esac; return 1; }
 
 for nf in "${NFS[@]}"; do
     cat <<EOF
@@ -77,6 +78,10 @@ EOF
     if [ "${nf}" = "aanf" ]; then
         need "${CERTS_DIR}/aanf/kakma.kek"
         echo "  kakma.kek: $(b64 "${CERTS_DIR}/aanf/kakma.kek")"
+    fi
+    if [ "${nf}" = "ddnmf" ]; then
+        need "${CERTS_DIR}/ddnmf/entries.kek"
+        echo "  entries.kek: $(b64 "${CERTS_DIR}/ddnmf/entries.kek")"
     fi
     if [ "${nf}" = "capif" ]; then
         for f in capif/trust-bundle.pem capif/regsec.kek capif-ca/ca.crt capif-ca/ca.key \

@@ -179,12 +179,14 @@ std::vector<UpfPool::Upf> UpfPool::with_association() {
 
 void UpfPool::associated(const std::string& ipv4,
                          std::optional<std::time_t> recovery,
-                         bool traffic_endpoints) {
+                         bool traffic_endpoints,
+                         bool vn_groups) {
     const std::lock_guard lock(mutex_);
     if (const auto it = upfs_.find(ipv4); it != upfs_.end()) {
         it->second.associated = true;
         it->second.recovery = recovery;
         it->second.traffic_endpoints = traffic_endpoints;
+        it->second.vn_groups = vn_groups;
     }
 }
 
@@ -233,14 +235,15 @@ std::optional<UpfPool::Upf> UpfPool::select(const json& snssai,
                                             const std::string& dnn,
                                             const json& tai,
                                             const std::vector<std::string>& not_these,
-                                            const std::string& dnai) {
+                                            const std::string& dnai,
+                                            bool vn_group) {
     const std::lock_guard lock(mutex_);
     Entry* best = nullptr;
     const auto rank = [](const Entry& e) {
         return std::tuple(e.profile.priority, e.profile.load, e.chosen);
     };
     for (auto& [ipv4, entry] : upfs_) {
-        if (!entry.associated || !entry.offered ||
+        if (!entry.associated || !entry.offered || (vn_group && !entry.vn_groups) ||
             std::find(not_these.begin(), not_these.end(), ipv4) != not_these.end() ||
             !upf_serves(entry.profile.info, snssai, dnn, tai, dnai)) {
             continue;
@@ -253,7 +256,7 @@ std::optional<UpfPool::Upf> UpfPool::select(const json& snssai,
         return std::nullopt;
     }
     ++best->chosen;
-    return Upf{best->profile.id, best->profile.ipv4, best->traffic_endpoints};
+    return Upf{best->profile.id, best->profile.ipv4, best->traffic_endpoints, best->vn_groups};
 }
 
 bool UpfPool::reaches(const std::string& ipv4,

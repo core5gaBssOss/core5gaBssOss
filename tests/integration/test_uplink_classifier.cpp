@@ -225,6 +225,26 @@ TEST(PassedOnSession, TheTunnelDecidesNotTheAddress) {
     EXPECT_EQ(rules.route(down, to), upf::downlink::Outcome::Forwarded);
 }
 
+// ADR-0923: a new I-SMF has the session, and no gNB has had a tunnel for it here.
+TEST(PassedOnSession, APacketWaitsForTheFirstTunnelToAGnb) {
+    upf::downlink::RuleTable rules;
+    rules.set_relay(kTeid, 3, 2);
+    rules.set_qfi(kTeid, 9);
+    ASSERT_TRUE(rules.set_action(kTeid, 2, upf::downlink::Action::Buffer, true));
+    const auto down = packet({198, 51, 100, 5}, kUe);
+    std::optional<upf::downlink::Forward> to;
+    ASSERT_EQ(rules.route_from_anchor(kTeid, down, to), upf::downlink::Outcome::Buffering);
+    EXPECT_EQ(to->session_teid, kTeid);
+    EXPECT_EQ(rules.buffer(kTeid, down, 0, /*anchor_qfi=*/6), 3) << "the SMF has to hear of it";
+    Bytes out;
+    upf::downlink::Forward released;
+    EXPECT_FALSE(rules.next_released(out, released, 1));
+    ASSERT_TRUE(rules.retarget(kTeid, 2, 0x77, {10, 0, 0, 9}, false));
+    ASSERT_TRUE(rules.set_action(kTeid, 2, upf::downlink::Action::Forward, false));
+    ASSERT_TRUE(rules.next_released(out, released, 1));
+    EXPECT_EQ(released.gtpu, upf::downlink::encapsulate(0x77, 6, down));
+}
+
 // An idle UE: a packet from the anchor waits with those from N6 and keeps the QFI it came with.
 TEST(UplinkClassifier, APacketFromTheAnchorWaitsForAnIdleUe) {
     upf::downlink::RuleTable rules;

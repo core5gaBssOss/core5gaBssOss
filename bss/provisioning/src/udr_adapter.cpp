@@ -45,6 +45,7 @@ UdrAdapterConfig parse_udr_adapter_config(const json& config) {
         np.dnn = p.at("dnn").get<std::string>();
         np.ue_ambr_uplink = p.at("ue_ambr").at("uplink").get<std::string>();
         np.ue_ambr_downlink = p.at("ue_ambr").at("downlink").get<std::string>();
+        np.local_offloading = p.value("local_offloading", false);
         np.policy_counter = p.value("policy_counter", std::string{});
         if (const auto sms = p.find("sms"); sms != p.end()) {
             np.mo_sms = sms->at("mo").get<bool>();
@@ -102,12 +103,23 @@ json network_documents(const UdrAdapterConfig& config,
         };
     }
 
+    // SmfSelectionSubscriptionData has no required members; it is empty as long as it would only
+    // repeat what is so without it.
+    json smf_selection = json::object();
+    if (p.local_offloading) {
+        for (const auto& s : p.snssais) {
+            // TS 29.571 5.4.4.2: the SST alone without an SD.
+            smf_selection["subscribedSnssaiInfos"][s.sd.empty() ? std::to_string(s.sst)
+                                                                : snssai_map_key(s)] = {
+                {"dnnInfos",
+                 json::array({json{{"dnn", p.dnn}, {"localOffloadingMngtInd", true}}})}};
+        }
+    }
+
     return json{
         {"servingPlmnId", config.serving_plmn_id},
         {"amData", am_data},
-        // SmfSelectionSubscriptionData has no required members; subscribedSnssaiInfos left unset,
-        // matching the seeded subscribers (disclosed).
-        {"smfSelectionData", json::object()},
+        {"smfSelectionData", smf_selection},
         {"smData", sm_data},
         // AmPolicyData has no required members; nothing product-derived to put in it yet.
         {"amPolicyData", json::object()},

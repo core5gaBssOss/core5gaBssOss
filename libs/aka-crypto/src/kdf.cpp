@@ -216,6 +216,14 @@ NextHopKey derive_nh(const Kamf& kamf, const std::array<uint8_t, 32>& sync_input
     return generic_kdf(to_bytes(kamf), 0x6F, {to_bytes(sync_input)});
 }
 
+Kasme derive_kasme_from_kamf_idle(const Kamf& kamf, uint32_t uplink_nas_count) {
+    return generic_kdf(to_bytes(kamf), 0x73, {be32(uplink_nas_count)});
+}
+
+Kamf derive_kamf_from_kasme_idle(const Kasme& kasme, uint32_t uplink_nas_count) {
+    return generic_kdf(to_bytes(kasme), 0x75, {be32(uplink_nas_count)});
+}
+
 namespace {
 
 // TS 33.503 Annex A.5's own explicit citation for RSC's KDF-parameter width ("i.e. 0x00 0x03") --

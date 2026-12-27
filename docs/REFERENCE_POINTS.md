@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 76 |
+| ✅ Both sides built | 84 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 8 |
+| 🕒 Already in Pipeline | 0 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -32,13 +32,13 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N16a | I-SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | ✅ Both sides built | an I-SMF near the phone passes the session on to the SMF of the data network |  |
 | N17 | AMF ↔ 5G-EIR | N5g-eir_EquipmentIdentityCheck | TS 29.511 | ✅ Both sides built | the AMF asks at the initial registration when equipment_check is on; not for an emergency registration |  |
 | N18 | Any NF ↔ UDSF | Nudsf_DataRepository | TS 29.598 | ✅ Both sides built | the AMF keeps an encrypted copy of each registered phone's context at the UDSF (`context_backup`, off as shipped); another AMF of the set takes the phone over from it | 8 (the remaining reference points) |
-| N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | 🕒 Already in Pipeline | 5G LAN | 8 (the remaining reference points) |
+| N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | ✅ Both sides built | 5G VN groups: phones of a group reach each other at one UPF or over N19; IPv4 unicast |  |
 | N20 | AMF ↔ SMSF | Nsmsf_SMService / Namf_MT | TS 29.540 / 29.518 | ✅ Both sides built |  |  |
 | N21 | SMSF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | no Nudm_SDM_Subscribe: the UDM sends no notification when subscription data changes |  |
 | N22 | AMF ↔ NSSF | Nnssf_NSSelection | TS 29.531 | ✅ Both sides built | the AMF asks for the NRF of a session's slice when smf_selection is nrf; not yet at registration |  |
 | N23 | PCF ↔ NWDAF | Nnwdaf_EventsSubscription · Nnwdaf_AnalyticsInfo | TS 29.520 | ✅ Both sides built | the PCF subscribes to ABNORMAL_BEHAVIOUR for any UE and may lower the session AMBR (ADR-0885); it uses no other analytics |  |
 | N24 | V-PCF ↔ H-PCF | Npcf_UEPolicyControl | TS 29.525 | ✅ Both sides built | the UE policies of a visitor come from its home network, over N32 |  |
-| N26 | AMF ↔ MME | GTPv2-C · EPS interworking | TS 29.274 | 🕒 Already in Pipeline | EPC interworking, ADR-0550 | 8 (the remaining reference points) |
+| N26 | AMF ↔ MME | GTPv2-C · EPS interworking | TS 29.274 | ✅ Both sides built | idle mode both ways, with the security context; no PDU sessions and no handover |  |
 | N27 | V-NRF ↔ H-NRF | Nnrf_NFDiscovery | TS 29.510 | ✅ Both sides built | discovery, tokens and subscriptions between the NRFs of two networks, over N32 |  |
 | N28 | PCF ↔ CHF | Nchf_SpendingLimitControl | TS 29.594 | ✅ Both sides built | the status follows the subscriber's spending (ADR-0833) |  |
 | N29 | NEF ↔ SMF | Nsmf_EventExposure / NIDD | TS 29.508 / 29.542 | ✅ Both sides built | an AF asks the NEF for the PDU session status of a UE; the UDM asks the SMFs, and they report to the NEF; NIDD: the SMF's side only | 8 (the remaining reference points) |
@@ -50,7 +50,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N35 | UDM ↔ UDR | Nudr_DataRepository · subscription | TS 29.504 / 29.505 | ✅ Both sides built |  |  |
 | N36 | PCF ↔ UDR | Nudr_DataRepository · policy | TS 29.504 / 29.519 | ✅ Both sides built |  |  |
 | N37 | NEF ↔ UDR | Nudr_DataRepository · application | TS 29.504 / 29.519 | ✅ Both sides built |  |  |
-| N38 | I/V-SMF ↔ I/V-SMF | Nsmf_PDUSession · peer relocation | TS 29.502 / 23.502 | 🕒 Already in Pipeline | no I-SMF or V-SMF | 8 (the remaining reference points) |
+| N38 | I/V-SMF ↔ I/V-SMF | Nsmf_PDUSession · peer relocation | TS 29.502 / 23.502 | ✅ Both sides built | a session goes to the I-SMF of the area where an idle phone comes back |  |
 | N40 | SMF ↔ CHF | Nchf_ConvergedCharging | TS 32.291 / 32.255 | ✅ Both sides built | usage in octets and, for per-minute voice, seconds (usedUnitContainer.time, ADR-0806) |  |
 | N41 | AMF ↔ H-CHF | Nchf · home charging | TS 32.291 / 32.256 | ✅ Both sides built | the AMF reports registrations, updates and deregistrations when registration_charging is on; post event charging only |  |
 | N42 | AMF ↔ V-CHF | Nchf · visited charging | TS 32.291 / 32.256 | ✅ Both sides built | as N41, for the phones of other networks; not tried with a roaming phone |  |
@@ -59,8 +59,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N45 | IMS node ↔ CHF | Nchf · IMS charging | TS 32.291 / 32.260 | ✅ Both sides built | the IMS charging gateway (IMS-GWF) charges calls over Nchf when `charging_interface` is `nchf`; as shipped it uses Diameter Ro | 1-3 (calls, voice QoS, voice charging) |
 | N46 | SMSF ↔ CHF | Nchf · SMS charging | TS 32.291 / 32.274 | ✅ Both sides built | the CHF is configured, not chosen by charging characteristics |  |
 | N47 | V-SMF ↔ H-CHF | Nchf · inter-PLMN charging | TS 32.291 / 32.255 | ✅ Both sides built | a visitor with local breakout is charged at its home CHF, over N32, and recorded here |  |
-| N48 | 5G DDNMF ↔ CHF | Nchf · ProSe charging | TS 32.291 / 32.277 | 🕒 Already in Pipeline | the CHF accepts ProSe charging; there is no 5G DDNMF | 8 (the remaining reference points) |
-| N49 | EES ↔ CHF | Nchf · edge charging | TS 32.291 / 32.257 | 🕒 Already in Pipeline | no EES | 8 (the remaining reference points) |
+| N48 | 5G DDNMF ↔ CHF | Nchf · ProSe charging | TS 32.291 / 32.277 | ✅ Both sides built | the 5G DDNMF charges announcing, listening and matches of open ProSe discovery (model A, own network) |  |
+| N49 | EES ↔ CHF | Nchf · edge charging | TS 32.291 / 32.257 | ✅ Both sides built | the EES charges the registration and the discovery of edge application servers to their provider; two of the 19 APIs of an EES |  |
 | N50 | CBCF ↔ AMF | Namf_Communication · PWS | TS 29.518 / 23.041 | ✅ Both sides built | the CBCF brings public warnings to the gNBs of an area through the AMFs and hears which cells broadcast them |  |
 | N51 | NEF ↔ AMF | Namf_EventExposure | TS 29.518 | ✅ Both sides built | an AF asks the NEF how many UEs are in an area; the NEF asks the AMFs and adds up | 8 (the remaining reference points) |
 | N52 | NEF ↔ UDM | Nudm_EventExposure / SDM | TS 29.503 | ✅ Both sides built |  |  |
@@ -79,7 +79,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N68 | GBA BSF ↔ UDM | Nudm_UEAuthentication · GetGbaAv | TS 29.503 / 33.220 | ✅ Both sides built | the GBA BSF gets the authentication vector of a phone whose subscriber is at the UDM |  |
 | N70 | I/S-CSCF ↔ HSS | Nhss · IMS registration | TS 29.562 / 23.228 | ✅ Both sides built | callers: S-CSCF and I-CSCF |  |
 | N71 | IMS AS ↔ HSS | Nhss · IMS subscriber data | TS 29.562 / 23.228 | ✅ Both sides built | the IMS AS registers for a user when the S-CSCF tells it of one; the HSS gives it the event subscriptions |  |
-| N72 | DCSF ↔ HSS | Nhss · IMS data channel | TS 29.562 / 23.228 | 🕒 Already in Pipeline | no DCSF | 8 (the remaining reference points) |
+| N72 | DCSF ↔ HSS | Nhss · IMS data channel | TS 29.562 / 23.228 | ✅ Both sides built | the DCSF reads what a user may have when a call offers data channels, and has the IMS AS remove the rest |  |
 | N80 | AMF ↔ NSACF | Nnsacf_NSAC · UE admission | TS 29.536 | ✅ Both sides built |  |  |
 | N81 | SMF ↔ NSACF | Nnsacf_NSAC · PDU sessions | TS 29.536 | ✅ Both sides built |  |  |
 | N82 | NEF ↔ NSACF | Nnsacf_SliceEventExposure | TS 29.536 | ✅ Both sides built | an AF asks the NEF how full a slice is; the NEF subscribes at the NSACF and passes its reports on | 8 (the remaining reference points) |
@@ -89,20 +89,20 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N86 | AF ↔ TSCTSF | Ntsctsf_TimeSynchronization | TS 29.565 | ✅ Both sides built | QoS requests only, no time synchronization; the AF is outside the core |  |
 | N87 | TSCTSF ↔ UDM | Nudm_SDM · subscription data | TS 29.503 | ✅ Both sides built | identifier translation, and who may have the network time over the radio |  |
 | N88 | SMF ↔ EASDF | Neasdf_DNSContext | TS 29.556 | ✅ Both sides built | the SMF gives the EASDF its rules for a session; an answer with a server near the phone waits until the way there is open |  |
-| N88a | I-SMF ↔ EASDF | Neasdf_DNSContext | TS 29.556 | 🕒 Already in Pipeline | no I-SMF | 8 (the remaining reference points) |
+| N88a | I-SMF ↔ EASDF | Neasdf_DNSContext | TS 29.556 | ✅ Both sides built | traffic to a server near the phone leaves at the I-SMF's UPF; the SMF of the data network gives the rules and charges it |  |
 | N89 | TSCTSF ↔ AMF | Namf_EventExposure | TS 29.518 | ✅ Both sides built | who is in the area where an application wants the network time over the radio; the PCF turns it on at the AMF |  |
 | N91 | NEF ↔ HSS | Nhss_ImsEE · IMS events | TS 29.562 / 23.228 | ✅ Both sides built | data channels of named users, for an application function |  |
 | N92 | NEF ↔ IMS AS | Nimsas_ImsEE · IMS events | TS 29.175 / 23.228 | ✅ Both sides built | data channels of any user, at every IMS AS that detects them |  |
 | N96 | TSCTSF ↔ NRF | Nnrf_NFDiscovery | TS 29.510 | ✅ Both sides built | the TSCTSF registers at the NRF, and finds its UDM and BSF there | 8 (the remaining reference points) |
 | N97 | NSACF ↔ NSACF | Nnsacf_NSAC · inter-PLMN | TS 29.536 / 23.501 | ✅ Both sides built | the home network's NSACF gives the limit for its roamers; our AMF and SMF do not send the details of a roamer yet |  |
 | N99 | NSACF ↔ NSACF | Nnsacf_NSAC · intra-PLMN | TS 29.536 / 23.501 | ✅ Both sides built | the primary NSACF gives each NSACF a share of the slice's maximum and takes unused parts back |  |
-| N100 | MMS node ↔ CHF | Nchf · MMS charging | TS 32.291 / 32.270 | 🕒 Already in Pipeline | the CHF accepts MMS charging; there is no MMS node | 8 (the remaining reference points) |
+| N100 | MMS node ↔ CHF | Nchf · MMS charging | TS 32.291 / 32.270 | ✅ Both sides built | the MMSC charges sending and fetching a multimedia message; phones are not notified of a waiting one |  |
 
 ## Settings on the operator screens
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-76 of the 76 built points are ready.
+84 of the 84 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -125,11 +125,13 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N16a | SMF: `served_tais`, `served_slices`; AMF: `smf_selection` | ✅ Ready |  |
 | N17 | AMF: `eir_base_url`, `equipment_check`; EIR: `equipment_lists`, `port`, `advertised_ipv4` | ✅ Ready |  |
 | N18 | AMF: `context_backup`; UDSF: `port`, `storages`, `max_record_ttl_seconds`, `expiry_sweep_interval_ms` | ✅ Ready |  |
+| N19 | SMF: `vn_groups`; UPF: `vn_max_remote_members` | ✅ Ready |  |
 | N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |
 | N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N22 | AMF: `nssf_base_url`, `smf_selection`; NSSF: `network_slices` | ✅ Ready |  |
 | N23 | PCF: `nwdaf_base_url`, `analytics_actions`, `analytics_resync_seconds`; NWDAF: `usage_model` | ✅ Ready |  |
 | N24 | PCF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks`, `inter_plmn_fqdn` | ✅ Ready |  |
+| N26 | AMF: `n26` | ✅ Ready |  |
 | N27 | NRF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks` | ✅ Ready |  |
 | N28 | CHF: `policy_counters`; PCF: `chf_base_url`, `policy_counter_actions` | ✅ Ready |  |
 | N29 | UDM: `smf_base_urls`; SMF: `port`, `advertised_ipv4` | ✅ Ready |  |
@@ -141,6 +143,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N35 | UDM: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N36 | PCF: `udr_base_url`, `traffic_influence_policies`, `traffic_influence_resync_seconds`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N37 | NEF: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
+| N38 | SMF: `served_tais`, `served_slices`; AMF: `smf_selection` | ✅ Ready |  |
 | N40 | SMF: `chf_base_url`, `charging_enabled`, `charging_update_retries`, `charging_retry_seconds`, `quota_threshold_percent`, `no_grant_report_octets`, `no_quota_retry_seconds`; CHF: `usage_settlement_mode`, `ai_quota_sizing_enabled`, `idempotency_key_ttl_seconds` | ✅ Ready |  |
 | N41 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N42 | AMF: `registration_charging`; CHF: `port`, `advertised_ipv4` | ✅ Ready |  |
@@ -149,6 +152,8 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N45 | IMSGWF: `charging_interface`, `chf_base_url`, `ro_answer_timeout_ms`, `rating_group`, `requested_seconds`, `reauthorise_before_seconds`, `charge_terminating`, `continue_uncharged`; CHF: `port` | ✅ Ready |  |
 | N46 | SMSF: `sms_charging`; CHF: `sms_rating_group`, `sms_session_timeout_seconds`, `settlement_retry_seconds` | ✅ Ready |  |
 | N47 | SMF: `home_plmns`, `sepp_base_url`, `partner_networks`; CHF: `home_plmns`, `visited_networks`, `sepp_certificate_names` | ✅ Ready |  |
+| N48 | DDNMF: `prose_charging`, `applications` | ✅ Ready |  |
+| N49 | EES: `edge_charging`, `providers` | ✅ Ready |  |
 | N50 | CBCF: `self_base_url`, `cbe_names`, `amf_refresh_seconds`, `amf_retry_seconds`, `max_warnings`; AMF: `advertised_ipv4`, `nrf_base_url` | ✅ Ready |  |
 | N51 | NEF: `amf_base_urls`; AMF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
@@ -167,6 +172,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N68 | GBA-BSF: `udm_base_url`, `mnc_digits`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N70 | ICSCF: `hss_base_url`, `scscfs`; SCSCF: `hss_base_url`, `server_name`; HSS: `ims_subscriptions`, `subscribers` | ✅ Ready |  |
 | N71 | IMSAS: `hss_base_url`, `sip_route_uri`; HSS: `ims_subscriptions`; SCSCF: `shared_ifc_sets` | ✅ Ready |  |
+| N72 | DCSF: `hss_base_url`, `service_indication`; HSS: `ims_subscriptions`, `repository_data_max_octets`; IMSAS: `data_channel_control`, `dcsf_notification_uri` | ✅ Ready |  |
 | N80 | AMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N81 | SMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N82 | NEF: `nsacf_base_url`, `af_services`; NSACF: `slices` | ✅ Ready |  |
@@ -176,12 +182,14 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N86 | TSCTSF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N87 | TSCTSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N88 | SMF: `edge_discovery`, `dns`; EASDF: `dns_servers`, `phone_networks`, `dns_address_for_phones`, `smf_answer_time_ms` | ✅ Ready |  |
+| N88a | SMF: `edge_discovery`, `served_tais`; EASDF: `dns_servers`, `phone_networks`, `dns_address_for_phones`; PROVISIONING: `network_profiles` | ✅ Ready |  |
 | N89 | TSCTSF: `time_distribution`; AMF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N91 | NEF: `hss_base_url`; HSS: `store_max_entries` | ✅ Ready |  |
 | N92 | NEF: `store_sweep_interval_seconds`; IMSAS: `subscription_max_lifetime_seconds`, `store_max_entries`, `store_max_entries_per_consumer`, `max_calls` | ✅ Ready |  |
 | N96 | TSCTSF: `nrf_base_url`, `udm_base_url`, `bsf_base_url` | ✅ Ready |  |
 | N97 | NSACF: `roaming_partners`, `home_plmns` | ✅ Ready |  |
 | N99 | NSACF: `primary`, `primary_nsacf_base_url`, `nsac_service_area`, `slices` | ✅ Ready |  |
+| N100 | MMSC: `mms_charging`, `acknowledge_seconds` | ✅ Ready |  |
 
 ## Numbers without a reference point
 

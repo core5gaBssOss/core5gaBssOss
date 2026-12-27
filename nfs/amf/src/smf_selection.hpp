@@ -46,6 +46,8 @@ public:
     tl::expected<Selected, Refusal>
     select(const nlohmann::json& snssai, const std::string& dnn, const nlohmann::json& tai);
 
+    const std::string& amf_instance_id() const { return settings_.amf_instance_id; }
+
     // An SMF of an answer did not respond: ask the NRF again next time.
     void forget();
 

@@ -811,7 +811,15 @@
   "ADR-0919-visitors-are-charged-by-their-home-network-n47.md",
   "ADR-0920-the-network-sees-the-data-channels-of-a-call-an-ims.md",
   "ADR-0921-applications-can-give-phones-the-network-time-over-the.md",
-  "ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md"
+  "ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md",
+  "ADR-0923-the-i-smf-changes-when-an-idle-phone-comes-back-in-another.md",
+  "ADR-0924-local-offloading-by-an-i-smf-n88a.md",
+  "ADR-0925-the-dcsf-decides-which-data-channels-a-call-may-have-from.md",
+  "ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md",
+  "ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md",
+  "ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md",
+  "ADR-0929-5g-vn-groups-with-n19-between-the-upfs-of-a-group.md",
+  "ADR-0930-the-amf-speaks-n26-a-phone-goes-between-5g-and-4g-in-idle.md"
  ],
  "split_commit": "0530e4f"
 }

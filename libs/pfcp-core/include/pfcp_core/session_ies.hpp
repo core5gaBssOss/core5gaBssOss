@@ -15,13 +15,17 @@
 
 namespace pfcp_core {
 
-// TS 29.244 §8.2.2/§8.2.24 -- Source Interface and Destination Interface share this exact value
-// table (confirmed against both real spec figures independently, not assumed identical).
+// TS 29.244 §8.2.2/§8.2.24 -- Source Interface and Destination Interface share this value
+// table (confirmed against both real spec figures independently, not assumed identical), but for
+// "5G VN Internal".
 enum class InterfaceValue : std::uint8_t {
     Access = 0,
     Core = 1,
     SgiLan = 2,
     CpFunction = 3, // Source Interface only
+    // ADR-0929, "5G VN Internal": the two tables differ here (Tables 8.2.2-1 and 8.2.24-1).
+    VnInternalSource = 4,
+    VnInternalDestination = 5,
 };
 
 // The values of the 3GPP Interface Type (8.2.118) that the SMF sends.

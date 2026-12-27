@@ -54,6 +54,11 @@ std::optional<ngap::SNssaiBytes> slice_from_json(const nlohmann::json& snssai);
 Nssai nssai_from_json(const nlohmann::json& list);
 std::string to_string(const Nssai& nssai);
 
+// localOffloadingMngtInd of a DNN in the SmfSelectionSubscriptionData of TS 29.503.
+bool allows_local_offloading(const nlohmann::json& smf_selection_data,
+                             const nlohmann::json& snssai,
+                             const std::string& dnn);
+
 // Nudm_SDM_Get of the Slice Selection Subscription Data (TS 29.503 5.2.2.2.2, N8).
 class SliceSubscriptions {
 public:
@@ -64,6 +69,12 @@ public:
 
     // An unknown subscription is empty; an error means the UDM gave no answer.
     tl::expected<SubscribedNssai, std::string> get(const std::string& supi);
+
+    // ADR-0924, TS 23.548 6.10.2.2 step 1: the SMF Selection Subscription Data allow local
+    // offloading management for this DNN and slice. An error of the UDM is a no.
+    bool local_offloading_allowed(const std::string& supi,
+                                  const nlohmann::json& snssai,
+                                  const std::string& dnn);
 
     // ADR-0907: a GPSI of the UE, for the AAA server of a slice; nullopt when it has none.
     tl::expected<std::optional<std::string>, std::string> gpsi(const std::string& supi);

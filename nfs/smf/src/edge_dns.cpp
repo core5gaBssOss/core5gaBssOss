@@ -70,14 +70,18 @@ void EdgeDns::remove(const std::string& context_uri) {
     }
 }
 
-void EdgeDns::send(const std::string& method,
+bool EdgeDns::patch(const std::string& context_uri, const json& changes) {
+    return send("PATCH", context_uri, changes.dump(), "application/json-patch+json");
+}
+
+bool EdgeDns::send(const std::string& method,
                    const std::string& uri,
                    const std::string& body,
                    const std::string& content_type) {
     const auto token = oauth_.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("smf: no token for the EASDF: {}", token.error());
-        return;
+        return false;
     }
     sbi_core::http2::ClientRequest req;
     req.method = method;
@@ -93,7 +97,9 @@ void EdgeDns::send(const std::string& method,
                      method,
                      uri,
                      resp.has_value() ? "HTTP " + std::to_string(resp->status) : resp.error());
+        return false;
     }
+    return true;
 }
 
 } // namespace smf::edge

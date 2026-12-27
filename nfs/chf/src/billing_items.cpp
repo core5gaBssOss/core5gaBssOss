@@ -3,6 +3,38 @@
 #include "sbi_core/datetime.hpp"
 
 namespace chf {
+namespace {
+
+// What the customer reads on the bill, by the NF that asked for the charge.
+struct ServiceName {
+    const char* at_home;
+    const char* roaming;
+};
+
+ServiceName service_name(const std::string& node) {
+    if (node == "SMSF") {
+        return {"SMS", "Roaming SMS"};
+    }
+    if (node == "MMS_Node") {
+        return {"MMS", "Roaming MMS"};
+    }
+    if (node == "5G_DDNMF") {
+        return {"Nearby discovery", "Roaming nearby discovery"};
+    }
+    if (node == "EES") {
+        return {"Edge services", "Roaming edge services"};
+    }
+    if (node == "NEF") {
+        return {"API calls", "Roaming API calls"};
+    }
+    // Ro charges IMS sessions, CAP 2G/3G calls.
+    if (node == "Diameter-Ro" || node == "CAP-gsmSSF") {
+        return {"Voice call", "Roaming voice call"};
+    }
+    return {"Data usage", "Roaming data usage"};
+}
+
+} // namespace
 
 std::vector<bss_sid::AppliedCustomerBillingRate>
 cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
@@ -17,10 +49,8 @@ cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
 
         bss_sid::AppliedCustomerBillingRate item{};
         item.id = cdr.charging_data_ref + "-" + std::to_string(cdr.invocation_sequence_number);
-        // Ro charges IMS sessions, CAP 2G/3G calls.
-        const auto& node = cdr.nf_consumer_node_functionality;
-        const bool voice = node == "Diameter-Ro" || node == "CAP-gsmSSF";
-        item.name = node == "SMSF" ? "SMS" : voice ? "Voice call" : "Data usage";
+        const auto name = service_name(cdr.nf_consumer_node_functionality);
+        item.name = name.at_home;
         item.type = "appliedBillingCharge";
         item.isBilled = false;
         item.date = sbi_core::format_rfc3339(
@@ -74,9 +104,7 @@ cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
                 plmn_char.value = cdr.serving_plmn;
                 item.characteristic.push_back(plmn_char);
             }
-            item.name = node == "SMSF" ? "Roaming SMS"
-                        : voice        ? "Roaming voice call"
-                                       : "Roaming data usage";
+            item.name = name.roaming;
         }
 
         items.push_back(std::move(item));

@@ -29,12 +29,14 @@
 #include "downlink_rule.hpp"
 #include "handover.hpp"
 #include "pfcp_core/common_ies.hpp"
+#include "pfcp_core/gtpu.hpp"
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/session_ies.hpp"
 #include "relay_rules.hpp"
 #include "spawn_guard.hpp"
 #include "uplink_classifier.hpp"
+#include "vn_groups.hpp"
 
 #include <gtest/gtest.h>
 
@@ -592,4 +594,165 @@ TEST_F(UpfIdleDatapath, VisitorsWithOneAddressEachReachTheirOwnNetwork) {
     first_gnb.send(kUpf, 2152, g_pdu(visitors[0].n3, kUl, 5, up));
     EXPECT_EQ(homes[0].receive(1500ms), g_pdu(0xa0, kUl, 5, up));
     EXPECT_EQ(left_here(), before);
+}
+
+// ADR-0929, TS 23.501 5.8.2.13: a 5G VN group with two members at this UPF and one at another,
+// which is the test's third address here.
+TEST_F(UpfIdleDatapath, MembersOfA5gVnGroupReachEachOtherHereAndOverN19AndNobodyElse) {
+    constexpr Ipv4 kAnna{10, 45, 0, 21};
+    constexpr Ipv4 kBen{10, 45, 0, 22};
+    constexpr Ipv4 kCleo{10, 45, 0, 23};
+    const Udp other_upf({127, 0, 0, 5}, 2152);
+    const smf::vn::Group group{"plant-1", "plant", {{"sst", 1}}, /*n6=*/false};
+
+    const auto tunnel_in = [](const std::vector<pfcp_core::Ie>& answer) -> std::uint32_t {
+        const auto* created =
+            pfcp_core::find_ie(answer, static_cast<std::uint16_t>(IeType::CreatedPdr));
+        const auto inner =
+            created != nullptr ? pfcp_core::decode_ies(created->value) : std::nullopt;
+        const auto* f_teid =
+            inner.has_value()
+                ? pfcp_core::find_ie(*inner, static_cast<std::uint16_t>(IeType::FTeid))
+                : nullptr;
+        const auto tunnel = f_teid != nullptr
+                                ? pfcp_core::decode_f_teid_allocated_ipv4(f_teid->value)
+                                : std::nullopt;
+        return tunnel.has_value() ? tunnel->teid : 0;
+    };
+    struct Phone {
+        std::uint64_t seid = 0;
+        std::uint32_t uplink_teid = 0;
+    };
+    const auto phone = [&](const Ipv4& ue, std::uint32_t gnb_teid, const Ipv4& gnb) {
+        Bytes pdi;
+        add(pdi,
+            IeType::SourceInterface,
+            pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Access));
+        add(pdi, IeType::FTeid, pfcp_core::encode_f_teid_choose_ipv4());
+        add(pdi, IeType::UeIpAddress, pfcp_core::encode_ue_ip_address_ipv4(ue, false));
+        Bytes pdr;
+        add(pdr, IeType::PdrId, pfcp_core::encode_pdr_id(1));
+        add(pdr, IeType::Precedence, pfcp_core::encode_precedence(100));
+        add(pdr, IeType::Pdi, pdi);
+        add(pdr, IeType::FarId, pfcp_core::encode_far_id(1));
+        add(pdr, IeType::UrrId, pfcp_core::encode_urr_id(1));
+        Bytes to_group;
+        add(to_group,
+            IeType::DestinationInterface,
+            pfcp_core::encode_destination_interface(
+                pfcp_core::InterfaceValue::VnInternalDestination));
+        add(to_group, IeType::NetworkInstance, Bytes(group.instance.begin(), group.instance.end()));
+        Bytes far;
+        add(far, IeType::FarId, pfcp_core::encode_far_id(1));
+        add(far, IeType::ApplyAction, pfcp_core::encode_apply_action_forward());
+        add(far, IeType::ForwardingParameters, to_group);
+        Bytes urr;
+        add(urr, IeType::UrrId, pfcp_core::encode_urr_id(1));
+        add(urr, IeType::MeasurementMethod, pfcp_core::encode_measurement_method_volume());
+        add(urr, IeType::ReportingTriggers, pfcp_core::encode_reporting_triggers_volume());
+        add(urr, IeType::VolumeThreshold, pfcp_core::encode_volume_total(1'000'000));
+        add(urr, IeType::VolumeQuota, pfcp_core::encode_volume_total(2'000'000));
+        Bytes rules;
+        add(rules, IeType::CreatePdr, pdr);
+        add(rules, IeType::CreateFar, far);
+        add(rules, IeType::CreateUrr, urr);
+        const auto answer = establish_with(rules);
+        EXPECT_TRUE(answer.has_value());
+        Phone made{up_seid, answer.has_value() ? tunnel_in(*answer) : 0};
+        EXPECT_NE(made.uplink_teid, 0u);
+        EXPECT_TRUE(modify(smf::build_downlink_rule_ies(gnb_teid,
+                                                        gnb,
+                                                        pfcp_core::UeAddresses(ue, std::nullopt),
+                                                        9,
+                                                        1,
+                                                        true,
+                                                        1,
+                                                        smf::VnMember{group.instance, group.n6})));
+        return made;
+    };
+    const auto anna = phone(kAnna, 0xA1, kFirstGnb);
+    const auto ben = phone(kBen, 0xB1, kSecondGnb);
+
+    const auto session = establish_with(smf::vn::group_rules(group));
+    ASSERT_TRUE(session.has_value());
+    const auto group_seid = up_seid;
+    const auto n19_teid = tunnel_in(*session);
+    ASSERT_NE(n19_teid, 0u);
+    ASSERT_TRUE(modify(smf::vn::change_rules(group,
+                                             {.remove_pdrs = {},
+                                              .remove_fars = {},
+                                              .peers = {{10, {0xC19, {127, 0, 0, 5}}}},
+                                              .members = {{10, kCleo, 10}}})));
+
+    // An IPv4 packet with UDP, without checksums: nobody but this test reads it.
+    const auto packet = [](const Ipv4& from, const Ipv4& to, const std::string& text) {
+        const auto length = static_cast<std::uint8_t>(28 + text.size());
+        Bytes p{0x45, 0, 0, length, 0, 0, 0, 0, 64, 17, 0, 0};
+        p.insert(p.end(), from.begin(), from.end());
+        p.insert(p.end(), to.begin(), to.end());
+        p.insert(p.end(), {0x27, 0x0F, 0x27, 0x0F, 0, static_cast<std::uint8_t>(8 + text.size())});
+        p.insert(p.end(), {0, 0});
+        p.insert(p.end(), text.begin(), text.end());
+        return p;
+    };
+    const auto send_up = [&](const Udp& gnb, std::uint32_t teid, const Bytes& p) {
+        gnb.send(kUpf, 2152, pfcp_core::gtpu::g_pdu(teid, p));
+    };
+
+    // At one UPF.
+    send_up(first_gnb, anna.uplink_teid, packet(kAnna, kBen, "to Ben"));
+    EXPECT_EQ(at(second_gnb, 0xB1), "to Ben");
+    // To the other UPF, without a PDU Session Container, and from there.
+    const auto to_cleo = packet(kAnna, kCleo, "to Cleo");
+    send_up(first_gnb, anna.uplink_teid, to_cleo);
+    EXPECT_EQ(other_upf.receive(1500ms), pfcp_core::gtpu::g_pdu(0xC19, to_cleo));
+    other_upf.send(kUpf, 2152, pfcp_core::gtpu::g_pdu(n19_teid, packet(kCleo, kAnna, "from Cleo")));
+    EXPECT_EQ(at(first_gnb, 0xA1), "from Cleo");
+    // What comes over N19 does not go back there.
+    other_upf.send(kUpf, 2152, pfcp_core::gtpu::g_pdu(n19_teid, to_cleo));
+    EXPECT_FALSE(other_upf.receive(300ms).has_value()) << "a loop between UPFs";
+    // Nobody else: neither out to N6, nor in from there.
+    send_up(first_gnb, anna.uplink_teid, packet(kAnna, {198, 51, 100, 7}, "to a stranger"));
+    dn.send(kAnna, 9999, Bytes{'x'});
+    EXPECT_EQ(at(first_gnb, 0xA1, 300ms), "") << "from N6 into a group without N6";
+
+    // Ben is idle: the packet waits, the SMF is told, and it comes when Ben is back.
+    up_seid = ben.seid;
+    ASSERT_TRUE(modify(smf::dl_paging::build_buffering_on_ies()));
+    send_up(first_gnb, anna.uplink_teid, packet(kAnna, kBen, "wake up"));
+    EXPECT_EQ(reports_after(700ms), 1u);
+    EXPECT_EQ(at(second_gnb, 0xB1, 100ms), "");
+    ASSERT_TRUE(modify(smf::handover::build_switch_ies({0xB2, kSecondGnb}, false)));
+    EXPECT_EQ(at(second_gnb, 0xB2), "wake up");
+
+    const auto usage_of = [&](const Phone& p) -> Bytes {
+        const auto deleted =
+            request(pfcp_core::MessageType::SessionDeletionRequest, p.seid, Bytes{});
+        EXPECT_TRUE(accepted(deleted));
+        const auto ies = deleted.value_or(std::vector<pfcp_core::Ie>{});
+        const auto* report =
+            pfcp_core::find_ie(ies, static_cast<std::uint16_t>(IeType::UsageReportSessionDeletion));
+        const auto fields = report != nullptr ? pfcp_core::decode_ies(report->value) : std::nullopt;
+        const auto* volume =
+            fields.has_value()
+                ? pfcp_core::find_ie(*fields, static_cast<std::uint16_t>(IeType::VolumeMeasurement))
+                : nullptr;
+        return volume != nullptr ? volume->value : Bytes{};
+    };
+    // Each phone's own packets are on its own bill. The one that was discarded is on none.
+    const std::uint64_t anna_up = 3 * 28 + 6 + 7 + 7;
+    const std::uint64_t anna_down = 28 + 9;
+    const std::uint64_t ben_down = 2 * 28 + 6 + 7;
+    EXPECT_EQ(usage_of(ben), pfcp_core::encode_volume_measurement(ben_down, 0, ben_down));
+    // Ben is gone, the group is still there.
+    send_up(first_gnb, anna.uplink_teid, packet(kAnna, kBen, "to Ben"));
+    EXPECT_FALSE(second_gnb.receive(300ms).has_value());
+    EXPECT_EQ(usage_of(anna),
+              pfcp_core::encode_volume_measurement(anna_up + anna_down, anna_up, anna_down));
+
+    // Without its group-level session the UPF has no N19 tunnel any more.
+    EXPECT_TRUE(
+        accepted(request(pfcp_core::MessageType::SessionDeletionRequest, group_seid, Bytes{})));
+    EXPECT_FALSE(
+        accepted(request(pfcp_core::MessageType::SessionDeletionRequest, group_seid, Bytes{})));
 }

@@ -696,6 +696,76 @@ int main() {
             }
         });
     }
+    // ADR-0930, N26.
+    const auto n26_settings = amf::parse_n26(config.value("n26", json::object()));
+    if (!n26_settings.has_value()) {
+        spdlog::critical("amf: n26: {}", n26_settings.error());
+        return 1;
+    }
+    std::optional<amf::N26> n26; // ends before the stores it reads
+    if (n26_settings->enabled()) {
+        const auto own = amf::mme_id_of(amf_region_id, amf_set_id, amf_pointer);
+        const auto plmn = amf::plmn_octets(amf::ngap::kOwnMcc, amf::ngap::kOwnMnc);
+        // The UE's current registration, by the GUTI that is mapped from its 5G-GUTI.
+        const auto of_guti =
+            [&ue_security_contexts, &ue_contexts, own, plmn](const gtpv2c::Guti& guti)
+            -> std::optional<std::pair<amf::UeSecurityContext, json>> {
+            if (guti.plmn != plmn || amf::MmeId{guti.mme_group_id, guti.mme_code} != own) {
+                return std::nullopt;
+            }
+            auto security = ue_security_contexts.get(guti.m_tmsi);
+            const auto known = security ? ue_contexts.get(security->supi) : std::nullopt;
+            const auto registration =
+                known ? known->value("registration", json::object()) : json::object();
+            if (registration.value("tmsi", std::uint32_t{0}) != guti.m_tmsi ||
+                !registration.contains("id") || security->access != amf::Access::ThreeGpp) {
+                return std::nullopt;
+            }
+            return std::pair(std::move(*security), registration);
+        };
+        const auto give = [&ue_security_contexts, &ue_ngap_registry, of_guti](
+                              const gtpv2c::Guti& guti, const gtpv2c::CompleteRequest& request)
+            -> tl::expected<amf::N26::Phone, gtpv2c::Cause> {
+            auto ue = of_guti(guti);
+            if (!ue.has_value() || !ue->first.supi.starts_with("imsi-")) {
+                return tl::make_unexpected(gtpv2c::Cause::ImsiNotKnown);
+            }
+            auto& security = ue->first;
+            const auto count = amf::nas::verify_eps_request(
+                amf::nas_int_key(security.kamf, security.nas_algorithms, security.access),
+                security.uplink_count,
+                security.ngksi,
+                request.attach,
+                request.nas);
+            if (!count.has_value()) {
+                return tl::make_unexpected(gtpv2c::Cause::UserAuthenticationFailed);
+            }
+            if (!security.eps_algorithms.has_value()) {
+                return tl::make_unexpected(gtpv2c::Cause::RequestRejected); // it has no way to 4G
+            }
+            ue_security_contexts.advance_uplink_count(guti.m_tmsi, *count + 1);
+            security.downlink_count =
+                std::max(security.downlink_count,
+                         ue_ngap_registry.next_downlink_count(security.supi).value_or(0));
+            return amf::N26::Phone{security.supi.substr(5),
+                                   amf::mapped_eps_context(security, *count)};
+        };
+        const auto moved = [of_guti](const gtpv2c::Guti& guti) {
+            if (const auto ue = of_guti(guti)) {
+                spdlog::info("amf: SUPI {} is in 4G now", ue->first.supi);
+                amf::ngap::registration_moved(ue->first.supi,
+                                              ue->second.at("id").get<std::string>());
+            }
+        };
+        try {
+            n26.emplace(*n26_settings, plmn, amf::N26::Callbacks{give, moved});
+        } catch (const std::exception& e) {
+            spdlog::critical("amf: {}", e.what());
+            return 1;
+        }
+        peers.n26 = &*n26;
+        spdlog::info("amf: N26 on UDP port {}, {} MME(s)", n26->port(), n26_settings->mmes.size());
+    }
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100, ADR-0090): real cross-association
     // amf_ue_ngap_id -> tmsi index -- see amf_ue_id_index_store.hpp's own header for why
     // PathSwitchRequest needs it. Shares the same Redis connection(s) as ue_security_contexts

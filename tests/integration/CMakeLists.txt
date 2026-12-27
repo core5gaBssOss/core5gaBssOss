@@ -577,7 +577,7 @@ add_executable(sms_charging_integration_tests test_sms_charging.cpp
 target_include_directories(sms_charging_integration_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/nfs/smsf/src ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(sms_charging_integration_tests PRIVATE
-    sms_core sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+    event_charging sms_core sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 add_dependencies(sms_charging_integration_tests nrf smsf chf)
 target_compile_definitions(sms_charging_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -586,6 +586,51 @@ target_compile_definitions(sms_charging_integration_tests PRIVATE
     SMSF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsf.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(sms_charging_integration_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0926: the MMSC and MMS charging on N100, through the real nrf, mmsc and chf; the MMSC's own
+# PostgreSQL (MMSC_DATABASE_URL) or the suite skips.
+add_executable(mmsc_tests test_mmsc.cpp)
+target_link_libraries(mmsc_tests PRIVATE mmsc_core GTest::gtest_main)
+add_dependencies(mmsc_tests nrf chf mmsc)
+target_compile_definitions(mmsc_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    MMSC_PATH="$<TARGET_FILE:mmsc>"
+    MMSC_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/mmsc.json"
+)
+gtest_discover_tests(mmsc_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0927: the EES and its charging on N49, through the real nrf, ees and chf; its registrations
+# are in Valkey (EES_REDIS_URL) or the suite skips.
+add_executable(ees_tests test_ees.cpp)
+target_link_libraries(ees_tests PRIVATE ees_core GTest::gtest_main)
+add_dependencies(ees_tests nrf chf ees)
+target_compile_definitions(ees_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    EES_PATH="$<TARGET_FILE:ees>"
+    EES_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/ees.json"
+)
+gtest_discover_tests(ees_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0928: the 5G DDNMF, PC3a and its charging on N48, through the real nrf, udr, udm, aanf, chf
+# and ddnmf; its entries are in Valkey (DDNMF_REDIS_URL) or the last tests skip.
+add_executable(ddnmf_tests test_ddnmf.cpp)
+target_link_libraries(ddnmf_tests PRIVATE ddnmf_core GTest::gtest_main)
+add_dependencies(ddnmf_tests nrf udr udm aanf chf ddnmf)
+target_compile_definitions(ddnmf_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AANF_PATH="$<TARGET_FILE:aanf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    DDNMF_PATH="$<TARGET_FILE:ddnmf>"
+    DDNMF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/ddnmf.json"
+)
+gtest_discover_tests(ddnmf_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0897: charging of API calls on N44 through the real nrf, nef and chf, with a scripted balance.
 add_executable(nef_charging_integration_tests test_nef_charging.cpp)
@@ -796,8 +841,10 @@ add_executable(upf_idle_datapath_tests test_upf_idle_datapath.cpp ${CMAKE_SOURCE
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/dl_data_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/relay_rules.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp)
-target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/vn_groups.cpp)
+target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src
+    ${CMAKE_SOURCE_DIR}/libs/nf-config/include)
 target_link_libraries(upf_idle_datapath_tests PRIVATE sbi_generated ngap_core ngap_generated pfcp_core sbi_core cap GTest::gtest GTest::gtest_main)
 add_dependencies(upf_idle_datapath_tests upf)
 target_compile_definitions(upf_idle_datapath_tests PRIVATE UPF_PATH="$<TARGET_FILE:upf>"
@@ -1009,7 +1056,7 @@ add_executable(upf_datapath_internal_tests test_upf_datapath_internal.cpp test_u
     test_upf_usage_exposure.cpp test_upf_rate_limiter.cpp test_upf_n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/vn.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_exposure.cpp)
@@ -1222,8 +1269,9 @@ target_link_libraries(imsgwf_tests PRIVATE imsgwf_core GTest::gtest GTest::gtest
 gtest_discover_tests(imsgwf_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0920: the IMS AS: data channels, event subscriptions and calls (no processes).
+# ADR-0925: the DCSF's consent, and the DCSF's decision.
 add_executable(imsas_tests test_imsas.cpp)
-target_link_libraries(imsas_tests PRIVATE imsas_core GTest::gtest GTest::gtest_main)
+target_link_libraries(imsas_tests PRIVATE imsas_core dcsf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(imsas_tests PROPERTIES TIMEOUT 60)
 
 add_executable(scscf_integration_tests test_scscf.cpp)
@@ -1267,7 +1315,7 @@ gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
 
 add_executable(pcscf_integration_tests test_pcscf.cpp)
 target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core sbi_core GTest::gtest GTest::gtest_main)
-add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef dcsf)
 target_compile_definitions(pcscf_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     HSS_PATH="$<TARGET_FILE:hss>"
@@ -1277,6 +1325,7 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     BSF_PATH="$<TARGET_FILE:bsf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
     IMSAS_PATH="$<TARGET_FILE:imsas>"
+    DCSF_PATH="$<TARGET_FILE:dcsf>"
     NEF_PATH="$<TARGET_FILE:nef>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
@@ -1312,8 +1361,21 @@ target_link_libraries(uplink_classifier_tests PRIVATE
     GTest::gtest_main)
 gtest_discover_tests(uplink_classifier_tests PROPERTIES TIMEOUT 60)
 
+# ADR-0929: 5G VN groups and N19; the SMF's rules for them, applied by the UPF's own code.
+add_executable(vn_group_tests test_vn_groups.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/vn_groups.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/vn.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/sdf_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/usage_meter.cpp)
+target_include_directories(vn_group_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src ${CMAKE_SOURCE_DIR}/libs/nf-config/include)
+target_link_libraries(vn_group_tests PRIVATE
+    sbi_generated pfcp_core spdlog::spdlog nlohmann_json::nlohmann_json GTest::gtest
+    GTest::gtest_main)
+gtest_discover_tests(vn_group_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0922: N16 and N16a, the messages between two SMFs, and a session of an I-SMF and an SMF.
-add_executable(i_smf_tests test_n16.cpp test_i_smf.cpp
+add_executable(i_smf_tests test_n16.cpp test_i_smf.cpp test_offloading.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/offloading.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/n16.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/nas_5gsm_codec.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/ue_ip_pool.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pdu_session_modification.cpp)
@@ -1358,3 +1420,23 @@ target_compile_definitions(seed_bundles_tests PRIVATE
     SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(seed_bundles_tests PROPERTIES TIMEOUT 180)
+
+# ADR-0930: N26 between the AMF and an MME, which is the test's own.
+add_executable(n26_tests test_n26.cpp ngap_test_gnb.cpp ue_nas_driver.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/n26.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/nas_codec.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/nas_algorithm_selection.cpp)
+target_include_directories(n26_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+target_link_libraries(n26_tests PRIVATE
+    gtpv2c_core sbi_core sbi_generated nf_config tbcd_core ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(n26_tests nrf udr udm ausf pcf amf)
+target_compile_definitions(n26_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(n26_tests PROPERTIES TIMEOUT 300)

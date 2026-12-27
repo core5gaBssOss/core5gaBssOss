@@ -118,6 +118,22 @@
     ],
     "alg_providers": []
   },
+  "n26": {
+    "bind_address": "",
+    "port": 2123,
+    "advertised_ipv4": "",
+    "t3_response_ms": 1000,
+    "n3_requests": 3,
+    "mmes": [],
+    "ciphering_priority": [
+      "128-EEA2",
+      "128-EEA1"
+    ],
+    "integrity_priority": [
+      "128-EIA2",
+      "128-EIA1"
+    ]
+  },
   "oauth2_required": true,
   "redis_user": "amf",
   "redis_password_file": "/build/certs/amf/valkey.password"

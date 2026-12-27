@@ -51,7 +51,7 @@ We could lead a flow out at a near UPF (ADR-0883) only when an application funct
 - One replica: contexts are in memory. After a restart names still resolve, but without the sites until the session is new.
 - Two sessions with one address in different data networks: the newer context counts.
 - The SMF does not use the baseline patterns. N6 routing information of a site is not used.
-- N88a needs an I-SMF, which we do not have.
+- N88a needs an I-SMF, which we do not have. Built since: [ADR-0924](ADR-0924-local-offloading-by-an-i-smf-n88a.md).
 - Not run in Compose or in Helm.
 
 **Rejected alternatives.** The SMF resolves names itself: the standard has the EASDF for it, and DNS traffic would load the SMF. The answer

@@ -3308,11 +3308,12 @@ int main() {
     spdlog::info("nwdaf: Prometheus metrics at http://{}/metrics", metrics_bind_address);
     sbi_core::run_multi_threaded(ioc);
     running = false;
+    nwdaf::stop_training();
     notifier.join();
     usage_thread.join();
     ml_thread.join(); // unsubscribes at the MTLF when this replica holds the subscription
     accuracy_thread.join();
-    mtlf_thread.join(); // a training in flight finishes or times out before the stores go
+    mtlf_thread.join(); // before the stores go
     for (auto& c : collectors) {
         c.join(); // each releases its collection at the DCCF before the stores go away
     }

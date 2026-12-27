@@ -18,15 +18,15 @@
   <a href="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/fuzz-nightly.yml"><img src="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/fuzz-nightly.yml/badge.svg" alt="Fuzz nightly"></a>
   <a href="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/docs-lint.yml"><img src="https://github.com/core5gaBssOss/core5gaBssOss/actions/workflows/docs-lint.yml/badge.svg" alt="Docs lint"></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/sanitizers-ASan%20%7C%20UBSan%20%7C%20TSan-2ea44f.svg" alt="Sanitizers in CI: ASan, UBSan, TSan"></a>
-  <a href="tests"><img src="https://img.shields.io/badge/test%20cases-2%2C600%2B-2ea44f.svg" alt="Test cases: 2,600+"></a>
+  <a href="tests"><img src="https://img.shields.io/badge/test%20cases-2%2C700%2B-2ea44f.svg" alt="Test cases: 2,700+"></a>
 </td>
 </tr>
 <tr>
 <td align="right"><b>Standards</b></td>
 <td>
-  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-198%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 198 of 472"></a>
-  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-76%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 76 built, 0 one side, of 84"></a>
-  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-46-FF6B00.svg" alt="Network functions: 46"></a>
+  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-202%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 202 of 472"></a>
+  <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-84%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 84 built, 0 one side, of 84"></a>
+  <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-50-FF6B00.svg" alt="Network functions: 50"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
 </td>
 </tr>
@@ -40,7 +40,7 @@
 <tr>
 <td align="right"><b>Engineering</b></td>
 <td>
-  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-790%2B%20ADRs-00599C.svg" alt="Decisions: 790 ADRs or more"></a>
+  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-800%2B%20ADRs-00599C.svg" alt="Decisions: 800 ADRs or more"></a>
   <a href="deploy/docker"><img src="https://img.shields.io/badge/Docker-Compose%20lab-064F8C.svg" alt="Docker Compose lab"></a>
   <a href="deploy/helm"><img src="https://img.shields.io/badge/Kubernetes-Helm%20charts-064F8C.svg" alt="Kubernetes Helm charts"></a>
 </td>
@@ -287,7 +287,7 @@ and a simulated phone or peer behind it, on one machine; its ADR says what is mi
 | A second CHF takes over | killed under load: nothing charged twice; Valkey and PostgreSQL are still single | [ADR-0888](docs/decisions/ADR-0888-a-second-instance-takes-over-and-nothing-is-charged-twice.md) |
 | Paid calls and SMS with other vendors' phone software | Asterisk phones talk and libosmocore phones text over the simulated radio; sound, records, balances and bills agree; no commercial phone yet | [ADR-0890](docs/decisions/ADR-0890-paid-voice-and-sms-between-phones-of-other-vendors-and-each.md) |
 | No data beyond the granted amount | the UPF stops at the last granted octet or second; without an answer from a CHF there is no new quota and no new session | [ADR-0891](docs/decisions/ADR-0891-no-data-beyond-the-granted-amount.md) |
-| Another vendor's UPF | Open5GS 2.7.7 with our SMF: traffic both ways, charged as the phone counts it; tried on one host, two hosts still to come | [ADR-0893](docs/decisions/ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md) |
+| Another vendor's UPF | Open5GS 2.7.7 with our SMF: traffic both ways, charged as the phone counts it; tried on one host, and on 2026-12-26 with the UPF on a second machine | [ADR-0893](docs/decisions/ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md) |
 | Charging records | one for each service of a request; loaded in bulk, about 7,700 instead of 850 a second with one connection on a busy laptop | [ADR-0892](docs/decisions/ADR-0892-the-cdr-table-keeps-one-record-for-each-service-and-takes.md) |
 | Against free5GC v4.3.0 | 100 phones register at once in about 0.23 s, at free5GC in 0.60 to 0.66 s; ours needs more memory; sessions and data speed not compared yet | [ADR-0889](docs/decisions/ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md) |
 | IPv6 | one session carries IPv4 and IPv6, with one limit and one bill | [ADR-0881](docs/decisions/ADR-0881-ipv6-and-ipv4v6-sessions-the-smf-announces-the-prefix-the.md) |
@@ -311,9 +311,9 @@ sides built" means that both ends have code, not that every procedure is covered
 <!-- reference-points:begin -->
 | State | Count | Reference points |
 |---|---|---|
-| ✅ Both sides built | 76 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N14, N15, N16, N16a, N17, N18, N20, N21, N22, N23, N24, N27, N28, N29, N30, N31, N32, N33, N34, N35, N36, N37, N40, N41, N42, N43, N44, N45, N46, N47, N50, N51, N52, N55, N56, N57, N58, N59, N60, N61, N62, N63, N65, N66, N67, N68, N70, N71, N80, N81, N82, N83, N84, N85, N86, N87, N88, N89, N91, N92, N96, N97, N99 |
+| ✅ Both sides built | 84 of 84 | N1, N2, N3, N4, N5, N6, N7, N8, N9, N10, N11, N12, N13, N14, N15, N16, N16a, N17, N18, N19, N20, N21, N22, N23, N24, N26, N27, N28, N29, N30, N31, N32, N33, N34, N35, N36, N37, N38, N40, N41, N42, N43, N44, N45, N46, N47, N48, N49, N50, N51, N52, N55, N56, N57, N58, N59, N60, N61, N62, N63, N65, N66, N67, N68, N70, N71, N72, N80, N81, N82, N83, N84, N85, N86, N87, N88, N88a, N89, N91, N92, N96, N97, N99, N100 |
 | ⚠️ One side only | 0 of 84 |  |
-| 🕒 Already in Pipeline | 8 of 84 | N19, N26, N38, N48, N49, N72, N88a, N100 |
+| 🕒 Already in Pipeline | 0 of 84 |  |
 <!-- reference-points:end -->
 
 By phase:
@@ -604,7 +604,7 @@ clause citations and code evidence: [`docs/SECURITY_COMPLIANCE.md`](docs/SECURIT
 | 33.122 | CAPIF security | In scope (Tier 3) | **Partial** — CAPIF core function (`nfs/capif`, ADR-0794) built in part: API invoker onboarding with an OAuth 2.0 onboarding credential over server-certificate TLS, CCF-issued client certificates (CN = API invoker ID / API provider function ID) and mutual TLS for every other CAPIF API (6.1); offboarding without the event to the AEF (6.8 step 7), AEF authentication and authorization (CAPIF-2e, AEF_Security) not built yet |
 | 33.203 | IMS access security | In scope (IMS AS, Tier 3) | Not built yet |
 | 33.220 / 33.223 / 33.224 | GBA / GBA Push | In scope (`nfs/gba-bsf`; `nfs/bsf` is the 5G BSF of TS 29.521, not GBA's) | **Partial** — bootstrapping with the SIM, keys for applications, GBA Push up to the push information (N65–N68, ADR-0911); no GBA_Digest, no 2G GBA, no generic push layer (33.224) |
-| 33.102 / 33.401 | 3G / EPS security | Out of scope (no EPC; 4G charging *interfaces* only) | — |
+| 33.102 / 33.401 | 3G / EPS security | Out of scope (no EPC; 4G charging *interfaces* only; the keys that a phone takes to or from 4G over N26 are built, ADR-0930) | — |
 | 33.106 / 33.107 / 33.108 | 3G/EPS LI | Superseded by 33.126/127/128 per their own Scope | — |
 | 33.246 / 33.511 / 33.256 / 33.536 | MBMS, gNB SCAS, UAS, V2X | Out of scope | — |
 | 33.258 | *(requested)* | **Not a published 3GPP TS** — the archive has 33.250/256/259 only | — |
@@ -631,6 +631,10 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    nssaaf (authentication for a slice by its owner's AAA server),
                    easdf (DNS for phones, so that they find the nearest edge server),
                    imsas (tells applications when a data channel opens or closes in a call),
+                   dcsf (decides which data channels a call may have, by the user's data at the HSS),
+                   mmsc (multimedia messages between phones, charged on N100),
+                   ees (application servers near the phones, charged on N49),
+                   ddnmf (phones find each other nearby with ProSe, charged on N48),
                    ucmf (short IDs for the radio capabilities of phones),
                    cbcf (public warnings to the phones of an area),
                    gba-bsf (keys from the SIM for applications, GBA; not bsf, the Binding Support Function),

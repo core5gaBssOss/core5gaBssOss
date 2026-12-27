@@ -6,6 +6,7 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/oauth2_client.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -14,17 +15,25 @@
 #include <string>
 #include <tl/expected.hpp>
 
-namespace akma_af {
+namespace app_keys {
 
-struct AkmaContext {
-    std::string password; // the KAF, or the Ks_NAF of GBA, in Base64
+struct PhoneContext {
+    std::array<std::uint8_t, 32> key{}; // the KAF, or the Ks_NAF of GBA
     std::string supi;
     std::chrono::system_clock::time_point until;
 };
 
-// The AF_ID of TS 33.535 A.4: the FQDN and the Ua* protocol identifier of TS 33.220 H.3 for HTTP
-// Digest in TLS, (0x01, 0x00, 0x01, yy, zz) with the connection's cipher suite.
-std::string af_id(const std::string& fqdn, std::uint16_t cipher_suite);
+// The key as the password of HTTP Digest, in Base64 (TS 33.222 5.3, TS 33.535 B.1.2.2).
+std::string password_of(const PhoneContext& context);
+
+// Ua* protocol identifiers of TS 33.220 H.3, in hexadecimal. HTTP Digest in TLS: (0x01, 0x00, 0x01,
+// yy, zz) with the connection's cipher suite.
+std::string digest_protocol(std::uint16_t cipher_suite);
+// TLS 1.3 with the key as its external PSK, "( 0x01,0x00,0x00,0x00,0x07 )".
+inline constexpr const char* kTls13PskProtocol = "0100000007";
+
+// The AF_ID of TS 33.535 A.4: the FQDN and the protocol identifier.
+std::string af_id(const std::string& fqdn, const std::string& protocol);
 
 class KeySource {
 public:
@@ -43,7 +52,7 @@ public:
               sbi_core::http2::TlsConfig tls);
 
     // From the context kept for this A-KID, else from the AAnF.
-    tl::expected<AkmaContext, NoKey> get(const std::string& a_kid, std::uint16_t cipher_suite);
+    tl::expected<PhoneContext, NoKey> get(const std::string& a_kid, const std::string& protocol);
 
 private:
     const std::string aanf_base_;
@@ -53,7 +62,7 @@ private:
     sbi_core::http2::Client token_client_;
     sbi_core::OAuth2Client token_;
     std::mutex mutex_;
-    std::map<std::string, AkmaContext> contexts_; // by A-KID and AF_ID
+    std::map<std::string, PhoneContext> contexts_; // by A-KID and AF_ID
 };
 
 // ADR-0911, N66: this AF as a NAF of GBA. The key Ks_NAF of a UE from the GBA BSF,
@@ -80,13 +89,13 @@ public:
                                                 std::chrono::seconds lifetime);
 
     // From the context kept for this B-TID or P-TID, else from the BSF.
-    tl::expected<AkmaContext, KeySource::NoKey> get(const std::string& b_tid,
-                                                    std::uint16_t cipher_suite);
+    tl::expected<PhoneContext, KeySource::NoKey> get(const std::string& b_tid,
+                                                     const std::string& protocol);
 
 private:
     tl::expected<std::string, KeySource::NoKey> ask(const std::string& operation,
                                                     const std::string& body);
-    void keep(const std::string& name, const AkmaContext& context);
+    void keep(const std::string& name, const PhoneContext& context);
 
     const std::string bsf_base_;
     const std::string fqdn_;
@@ -95,7 +104,7 @@ private:
     sbi_core::http2::Client token_client_;
     sbi_core::OAuth2Client token_;
     std::mutex mutex_;
-    std::map<std::string, AkmaContext> contexts_; // by B-TID or P-TID, and cipher suite
+    std::map<std::string, PhoneContext> contexts_; // by B-TID or P-TID, and protocol
 };
 
-} // namespace akma_af
+} // namespace app_keys

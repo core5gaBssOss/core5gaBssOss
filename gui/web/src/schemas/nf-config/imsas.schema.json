@@ -86,6 +86,24 @@
       "title": "SIP requests under way at one time",
       "x-parsed-by": "nfs/imsas/src/main.cpp"
     },
+    "data_channel_control": {
+      "type": "boolean",
+      "title": "A call needs the DCSF's consent for data channels (N72); off: calls have them unasked",
+      "x-parsed-by": "nfs/imsas/src/main.cpp"
+    },
+    "dcsf_notification_uri": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "Where the DCSF takes session events; empty: from the NRF",
+      "x-parsed-by": "nfs/imsas/src/main.cpp"
+    },
+    "dcsf_answer_time_ms": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 30000,
+      "title": "Longest wait for the DCSF (ms); then the call goes on without data channels",
+      "x-parsed-by": "nfs/imsas/src/main.cpp"
+    },
     "max_calls": {
       "type": "integer",
       "minimum": 1,
@@ -113,6 +131,9 @@
   },
   "required": [
     "advertised_ipv4",
+    "data_channel_control",
+    "dcsf_answer_time_ms",
+    "dcsf_notification_uri",
     "hss_base_url",
     "max_calls",
     "metrics_bind_address",

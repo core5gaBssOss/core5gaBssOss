@@ -556,9 +556,26 @@
    "between": "PSA UPF ↔ PSA UPF",
    "protocol": "GTP-U · 5G LAN",
    "spec": "TS 29.281 / 23.501",
-   "state": "not built",
-   "note": "5G LAN",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "5G VN groups: phones of a group reach each other at one UPF or over N19; IPv4 unicast",
+   "evidence": [
+    {
+     "in": "nfs/smf/src",
+     "pattern": "kN19PdrId"
+    },
+    {
+     "in": "nfs/upf/src",
+     "pattern": "instance_of_tunnel"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "vn_groups"
+    ],
+    "upf": [
+     "vn_max_remote_members"
+    ]
+   }
   },
   {
    "id": "N20",
@@ -705,9 +722,23 @@
    "between": "AMF ↔ MME",
    "protocol": "GTPv2-C · EPS interworking",
    "spec": "TS 29.274",
-   "state": "not built",
-   "note": "EPC interworking, ADR-0550",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "idle mode both ways, with the security context; no PDU sessions and no handover",
+   "evidence": [
+    {
+     "in": "nfs/amf/src",
+     "pattern": "derive_kasme_from_kamf_idle"
+    },
+    {
+     "in": "nfs/amf/src",
+     "pattern": "kInterfaceN26Amf"
+    }
+   ],
+   "settings": {
+    "amf": [
+     "n26"
+    ]
+   }
   },
   {
    "id": "N27",
@@ -1000,9 +1031,27 @@
    "between": "I/V-SMF ↔ I/V-SMF",
    "protocol": "Nsmf_PDUSession · peer relocation",
    "spec": "TS 29.502 / 23.502",
-   "state": "not built",
-   "note": "no I-SMF or V-SMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "a session goes to the I-SMF of the area where an idle phone comes back",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "take_over"
+    },
+    {
+     "in": "nfs/amf/src/ngap_task.cpp",
+     "pattern": "move_sessions_to_area"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "served_tais",
+     "served_slices"
+    ],
+    "amf": [
+     "smf_selection"
+    ]
+   }
   },
   {
    "id": "N40",
@@ -1198,7 +1247,7 @@
     },
     {
      "in": "nfs/smsf/src",
-     "pattern": "/nchf-convergedcharging/"
+     "pattern": "sMSChargingInformation"
     }
    ],
    "settings": {
@@ -1247,18 +1296,48 @@
    "between": "5G DDNMF ↔ CHF",
    "protocol": "Nchf · ProSe charging",
    "spec": "TS 32.291 / 32.277",
-   "state": "not built",
-   "note": "the CHF accepts ProSe charging; there is no 5G DDNMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the 5G DDNMF charges announcing, listening and matches of open ProSe discovery (model A, own network)",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "proSeChargingInformation"
+    },
+    {
+     "in": "nfs/ddnmf/src",
+     "pattern": "proSeChargingInformation"
+    }
+   ],
+   "settings": {
+    "ddnmf": [
+     "prose_charging",
+     "applications"
+    ]
+   }
   },
   {
    "id": "N49",
    "between": "EES ↔ CHF",
    "protocol": "Nchf · edge charging",
    "spec": "TS 32.291 / 32.257",
-   "state": "not built",
-   "note": "no EES",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the EES charges the registration and the discovery of edge application servers to their provider; two of the 19 APIs of an EES",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "directEdgeEnablingServiceChargingInformation"
+    },
+    {
+     "in": "nfs/ees/src",
+     "pattern": "directEdgeEnablingServiceChargingInformation"
+    }
+   ],
+   "settings": {
+    "ees": [
+     "edge_charging",
+     "providers"
+    ]
+   }
   },
   {
    "id": "N50",
@@ -1545,7 +1624,7 @@
      "pattern": "/naanf-akma/v1"
     },
     {
-     "in": "nfs/akma-af/src/key_source.cpp",
+     "in": "libs/app-keys/src/key_source.cpp",
      "pattern": "/naanf-akma/v1/retrieve-applicationkey"
     }
    ],
@@ -1627,7 +1706,7 @@
      "pattern": "bootstrapping-info-retrieval"
     },
     {
-     "in": "nfs/akma-af/src/key_source.cpp",
+     "in": "libs/app-keys/src/key_source.cpp",
      "pattern": "bootstrapping-info-retrieval"
     }
    ],
@@ -1656,7 +1735,7 @@
      "pattern": "push-info-retrieval"
     },
     {
-     "in": "nfs/akma-af/src/key_source.cpp",
+     "in": "libs/app-keys/src/key_source.cpp",
      "pattern": "push-info-retrieval"
     }
    ],
@@ -1768,9 +1847,32 @@
    "between": "DCSF ↔ HSS",
    "protocol": "Nhss · IMS data channel",
    "spec": "TS 29.562 / 23.228",
-   "state": "not built",
-   "note": "no DCSF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the DCSF reads what a user may have when a call offers data channels, and has the IMS AS remove the rest",
+   "evidence": [
+    {
+     "in": "nfs/dcsf/src/main.cpp",
+     "pattern": "repository-data"
+    },
+    {
+     "in": "nfs/hss/src/ims_repository.cpp",
+     "pattern": "repository-data"
+    }
+   ],
+   "settings": {
+    "dcsf": [
+     "hss_base_url",
+     "service_indication"
+    ],
+    "hss": [
+     "ims_subscriptions",
+     "repository_data_max_octets"
+    ],
+    "imsas": [
+     "data_channel_control",
+     "dcsf_notification_uri"
+    ]
+   }
   },
   {
    "id": "N80",
@@ -2007,9 +2109,36 @@
    "between": "I-SMF ↔ EASDF",
    "protocol": "Neasdf_DNSContext",
    "spec": "TS 29.556",
-   "state": "not built",
-   "note": "no I-SMF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "traffic to a server near the phone leaves at the I-SMF's UPF; the SMF of the data network gives the rules and charges it",
+   "evidence": [
+    {
+     "in": "nfs/smf/src/main.cpp",
+     "pattern": "offloading_wanted"
+    },
+    {
+     "in": "nfs/smf/src/offloading.cpp",
+     "pattern": "n4InfoExt1"
+    },
+    {
+     "in": "nfs/easdf/src/main.cpp",
+     "pattern": "dns-contexts"
+    }
+   ],
+   "settings": {
+    "smf": [
+     "edge_discovery",
+     "served_tais"
+    ],
+    "easdf": [
+     "dns_servers",
+     "phone_networks",
+     "dns_address_for_phones"
+    ],
+    "provisioning": [
+     "network_profiles"
+    ]
+   }
   },
   {
    "id": "N89",
@@ -2170,9 +2299,24 @@
    "between": "MMS node ↔ CHF",
    "protocol": "Nchf · MMS charging",
    "spec": "TS 32.291 / 32.270",
-   "state": "not built",
-   "note": "the CHF accepts MMS charging; there is no MMS node",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the MMSC charges sending and fetching a multimedia message; phones are not notified of a waiting one",
+   "evidence": [
+    {
+     "in": "nfs/chf/src",
+     "pattern": "mMSChargingInformation"
+    },
+    {
+     "in": "nfs/mmsc/src",
+     "pattern": "mMSChargingInformation"
+    }
+   ],
+   "settings": {
+    "mmsc": [
+     "mms_charging",
+     "acknowledge_seconds"
+    ]
+   }
   }
  ]
 }

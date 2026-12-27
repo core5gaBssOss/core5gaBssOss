@@ -1,0 +1,9 @@
+apiVersion: v2
+name: dcsf
+description: >
+  DCSF -- decides which IMS data channels a call may have, by the user's data at the HSS, N72
+  (TS 23.228 Annex AC, TS 29.175, ADR-0925). Lab-grade Helm chart, config and certificates as
+  deploy/helm/ausf/Chart.yaml (ADR-0513).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

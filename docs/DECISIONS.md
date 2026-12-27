@@ -813,6 +813,14 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0920](decisions/ADR-0920-the-network-sees-the-data-channels-of-a-call-an-ims.md) The network sees the data channels of a call: an IMS application server, N71, N91 and N92
 - [0921](decisions/ADR-0921-applications-can-give-phones-the-network-time-over-the.md) Applications can give phones the network time over the radio, N89
 - [0922](decisions/ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md) A session can go through two SMFs, at home and near the phone, N16 and N16a
+- [0923](decisions/ADR-0923-the-i-smf-changes-when-an-idle-phone-comes-back-in-another.md) The I-SMF changes when an idle phone comes back in another area, N38
+- [0924](decisions/ADR-0924-local-offloading-by-an-i-smf-n88a.md) Local offloading by an I-SMF (N88a)
+- [0925](decisions/ADR-0925-the-dcsf-decides-which-data-channels-a-call-may-have-from.md) The DCSF decides which data channels a call may have, from the user's data at the HSS, N72
+- [0926](decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md) The MMSC charges sending and fetching a multimedia message on N100
+- [0927](decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md) The EES registers edge application servers and is charged for it on N49
+- [0928](decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md) A 5G DDNMF lets phones find each other nearby and charges it on N48
+- [0929](decisions/ADR-0929-5g-vn-groups-with-n19-between-the-upfs-of-a-group.md) 5G VN groups, with N19 between the UPFs of a group
+- [0930](decisions/ADR-0930-the-amf-speaks-n26-a-phone-goes-between-5g-and-4g-in-idle.md) The AMF speaks N26: a phone goes between 5G and 4G in idle mode
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

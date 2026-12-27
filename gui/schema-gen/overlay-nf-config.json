@@ -929,7 +929,7 @@
    "source": "nfs/smf/src/edge_discovery.cpp",
    "schema": {
     "type": "object",
-    "title": "Servers at the edge (N88)",
+    "title": "Servers at the edge (N88, N88a)",
     "additionalProperties": false,
     "required": [],
     "properties": {
@@ -1080,6 +1080,43 @@
     "title": "N16a: tracking areas this SMF serves (none: all; needs served_slices). Outside the area of the SMFs of a data network, an SMF that serves the area passes the session on to them",
     "items": {
      "$yaml": "TS29571_CommonData.yaml#/components/schemas/Tai"
+    }
+   }
+  },
+  "vn_groups": {
+   "source": "nfs/smf/src/vn_groups.cpp",
+   "schema": {
+    "type": "array",
+    "title": "5G VN groups (N19): data networks whose phones reach each other, at one UPF or several",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "network_instance",
+      "dnn",
+      "snssai",
+      "n6"
+     ],
+     "properties": {
+      "network_instance": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 100,
+       "title": "Name of the group on N4 (Network Instance)"
+      },
+      "dnn": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Data network (DNN), only for this group"
+      },
+      "snssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "n6": {
+       "type": "boolean",
+       "title": "Devices on N6 belong to it too (no: closed to everybody else)"
+      }
+     }
     }
    }
   }
@@ -1505,6 +1542,103 @@
       "type": "integer",
       "minimum": 1,
       "title": "IDs kept in this AMF"
+     }
+    }
+   }
+  },
+  "n26": {
+   "source": "nfs/amf/src/n26.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Phones that go to 4G or come from there (N26)",
+    "properties": {
+     "bind_address": {
+      "type": "string",
+      "title": "Own IPv4 address for the MMEs (empty: N26 is off)"
+     },
+     "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "title": "UDP port"
+     },
+     "advertised_ipv4": {
+      "type": "string",
+      "title": "IPv4 address that the MMEs answer to"
+     },
+     "t3_response_ms": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 20000,
+      "title": "Wait for an answer (ms) before asking again"
+     },
+     "n3_requests": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "title": "Times a message is sent at most"
+     },
+     "mmes": {
+      "type": "array",
+      "title": "MMEs, by the identity in the phones' GUTIs",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "mme_group_id",
+        "mme_code",
+        "ipv4"
+       ],
+       "properties": {
+        "mme_group_id": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 65535,
+         "title": "MME Group ID"
+        },
+        "mme_code": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 255,
+         "title": "MME Code"
+        },
+        "ipv4": {
+         "type": "string",
+         "format": "ipv4",
+         "title": "IPv4 address"
+        },
+        "port": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 65535,
+         "title": "UDP port"
+        }
+       }
+      }
+     },
+     "ciphering_priority": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "enum": [
+        "128-EEA1",
+        "128-EEA2"
+       ]
+      },
+      "title": "Ciphering in 4G, best first"
+     },
+     "integrity_priority": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "enum": [
+        "128-EIA1",
+        "128-EIA2"
+       ]
+      },
+      "title": "Integrity protection in 4G, best first"
      }
     }
    }
@@ -2548,6 +2682,48 @@
             },
             "barred": {
              "type": "boolean"
+            },
+            "repositoryData": {
+             "type": "array",
+             "x-unique": "serviceIndication",
+             "title": "What application servers and the DCSF keep for this identity (N71, N72)",
+             "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+               "serviceIndication",
+               "data"
+              ],
+              "properties": {
+               "serviceIndication": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Whose data: the DCSF's service_indication, or an application server's"
+               },
+               "data": {
+                "type": "object",
+                "title": "For the DCSF: which data channels the user may have",
+                "properties": {
+                 "bootstrap": {
+                  "type": "boolean",
+                  "title": "Channels by which the phone loads its applications"
+                 },
+                 "allApplications": {
+                  "type": "boolean",
+                  "title": "Every application data channel"
+                 },
+                 "applications": {
+                  "type": "array",
+                  "items": {
+                   "type": "string",
+                   "minLength": 1
+                  },
+                  "title": "Applications by their ID, if not every one"
+                 }
+                }
+               }
+              }
+             }
             }
            }
           }
@@ -2578,6 +2754,14 @@
       }
      }
     }
+   }
+  },
+  "repository_data_max_octets": {
+   "source": "nfs/hss/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest repository data of one service (octets, base64)"
    }
   }
  },
@@ -2730,6 +2914,15 @@
     "minimum": 0,
     "title": "N4: how often a usage report is sent again"
    }
+  },
+  "vn_max_remote_members": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 1000000,
+    "title": "N19: most members of 5G VN groups at other UPFs (0: this UPF serves no groups)"
+   }
   }
  },
  "provisioning": {
@@ -2792,6 +2985,10 @@
       "policy_counter": {
        "type": "string",
        "title": "CHF policy counter that limits the speed (config chf policy_counters)"
+      },
+      "local_offloading": {
+       "type": "boolean",
+       "title": "Traffic may leave near the phone at an I-SMF's UPF (N88a)"
       }
      }
     }
@@ -4406,6 +4603,68 @@
     "minimum": 1,
     "title": "SIP requests under way at one time"
    }
+  },
+  "data_channel_control": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "A call needs the DCSF's consent for data channels (N72); off: calls have them unasked"
+   }
+  },
+  "dcsf_notification_uri": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "Where the DCSF takes session events; empty: from the NRF"
+   }
+  },
+  "dcsf_answer_time_ms": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 100,
+    "maximum": 30000,
+    "title": "Longest wait for the DCSF (ms); then the call goes on without data channels"
+   }
+  }
+ },
+ "dcsf": {
+  "hss_base_url": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "HSS that keeps the users' data (N72)"
+   }
+  },
+  "service_indication": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Service indication of this DCSF's data at the HSS (N72)"
+   }
+  },
+  "ims_domain_names": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    },
+    "title": "IMS domains it serves, for the NRF; empty: every one"
+   }
+  },
+  "answer_time_ms": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 100,
+    "maximum": 30000,
+    "title": "Longest wait for the HSS and the IMS AS (ms)"
+   }
   }
  },
  "scscf": {
@@ -4587,6 +4846,591 @@
       }
      }
     }
+   }
+  }
+ },
+ "mmsc": {
+  "mm1_bind_address": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Address for phones (MM1)"
+   }
+  },
+  "mm1_port": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 65535,
+    "title": "Port for phones (MM1, HTTP)"
+   }
+  },
+  "mm1_threads": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 256,
+    "title": "Requests of phones answered at a time"
+   }
+  },
+  "mm1_max_connections": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most connections of phones"
+   }
+  },
+  "bsf_base_url": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "BSF that knows whose address a phone has"
+   }
+  },
+  "timeout_ms": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 100,
+    "maximum": 30000,
+    "title": "Longest wait for the BSF, the UDM and the CHF (ms)"
+   }
+  },
+  "dnn": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "Data network the phones use for MMS; empty: any"
+   }
+  },
+  "message_id_domain": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^[A-Za-z0-9.-]+$",
+    "title": "Domain in the Message-ID"
+   }
+  },
+  "max_recipients": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000,
+    "title": "Most recipients of a message"
+   }
+  },
+  "max_content_octets": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1024,
+    "maximum": 10485760,
+    "title": "Largest content of a message (octets)"
+   }
+  },
+  "default_validity_seconds": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Time a message is kept when the sender names none (s)"
+   }
+  },
+  "max_validity_seconds": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time a message is kept (s)"
+   }
+  },
+  "acknowledge_seconds": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Time for the phone to confirm a message; it is charged after that all the same (s)"
+   }
+  },
+  "mms_charging": {
+   "source": "nfs/mmsc/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Charging at the CHF (N100)",
+    "properties": {
+     "chf_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "CHF"
+     },
+     "rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Rating group of a multimedia message"
+     },
+     "retrieval_mode": {
+      "type": "string",
+      "enum": [
+       "ECUR",
+       "IEC",
+       "PEC"
+      ],
+      "title": "How fetching is charged: ECUR (reserved, charged when it arrived), IEC (before), PEC (after)"
+     },
+     "continue_on_chf_failure": {
+      "type": "boolean",
+      "title": "Carry messages uncharged when the CHF does not answer"
+     },
+     "spool_dir": {
+      "type": "string",
+      "title": "Directory for charges the CHF has not taken yet; empty: in memory"
+     }
+    },
+    "required": [
+     "chf_base_url",
+     "rating_group",
+     "retrieval_mode",
+     "continue_on_chf_failure"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ "ees": {
+  "self_base_url": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address that application servers and phones reach this EES at"
+   }
+  },
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the registrations"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"ees\""
+   }
+  },
+  "max_registrations": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most application servers that are registered"
+   }
+  },
+  "registration_max_lifetime_seconds": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "Longest time of a registration (s); 0: no limit"
+   }
+  },
+  "max_discovered": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most servers in one answer to a phone"
+   }
+  },
+  "providers": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Which API callers may register the servers of a provider; empty: not checked",
+    "additionalProperties": {
+     "type": "array",
+     "uniqueItems": true,
+     "title": "NF instance IDs",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "edge_charging": {
+   "source": "nfs/ees/src/charging.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Charge edge services at the CHF (N49); the provider of the server pays",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Charge registrations and discoveries"
+     },
+     "chf_base_url": {
+      "type": "string",
+      "title": "CHF",
+      "pattern": "^https?://"
+     },
+     "mode": {
+      "type": "string",
+      "title": "PEC: serve, then report. IEC: serve only what the CHF grants",
+      "enum": [
+       "PEC",
+       "IEC"
+      ]
+     },
+     "registration_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of one registration; 0: recorded without a price"
+     },
+     "discovery_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of one discovered server; 0: recorded without a price"
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "title": "Wait for the CHF's answer, ms",
+      "minimum": 1
+     },
+     "retry_interval_ms": {
+      "type": "integer",
+      "title": "First wait before trying again, ms, doubled each time",
+      "minimum": 1
+     },
+     "workers": {
+      "type": "integer",
+      "title": "Events sent at the same time",
+      "minimum": 1
+     },
+     "max_queued": {
+      "type": "integer",
+      "title": "Most events that wait for the CHF",
+      "minimum": 1
+     }
+    }
+   }
+  }
+ },
+ "ddnmf": {
+  "pc3a_bind_address": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Address for phones (PC3a)"
+   }
+  },
+  "pc3a_port": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 65535,
+    "title": "Port for phones (PC3a, TLS 1.3 with a key of the SIM)"
+   }
+  },
+  "pc3a_threads": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1024,
+    "title": "Requests of phones answered at a time"
+   }
+  },
+  "pc3a_max_connections": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000000,
+    "title": "Most connections of phones"
+   }
+  },
+  "aanf_base_url": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "AAnF that has the keys of phones with AKMA"
+   }
+  },
+  "gba_bsf_base_url": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "GBA BSF that has the keys of phones with GBA"
+   }
+  },
+  "timeout_ms": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 60000,
+    "title": "Longest wait for the AAnF, the BSF, the UDM and the CHF (ms)"
+   }
+  },
+  "context_seconds": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 86400,
+    "title": "Time a key and a permission of a phone are kept (s)"
+   }
+  },
+  "fqdn": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^[A-Za-z0-9.-]+$",
+    "title": "Name that phones reach this 5G DDNMF by; the certificate and the BSF need it too"
+   }
+  },
+  "redis_url": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the discovery entries"
+   }
+  },
+  "redis_mode": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"ddnmf\""
+   }
+  },
+  "max_entries_per_ue": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 65535,
+    "title": "Most announcements and filters of one phone"
+   }
+  },
+  "applications": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Apps that may discover, and what",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "os_id",
+      "os_app_id",
+      "prose_application_ids",
+      "announce",
+      "monitor"
+     ],
+     "properties": {
+      "os_id": {
+       "type": "string",
+       "pattern": "^[0-9A-Fa-f]{32}$",
+       "title": "OS Id (32 hexadecimal digits)"
+      },
+      "os_app_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "OS App Id"
+      },
+      "prose_application_ids": {
+       "type": "array",
+       "uniqueItems": true,
+       "title": "ProSe application IDs",
+       "items": {
+        "type": "string",
+        "pattern": "^mcc[0-9]{3}\\.mnc[0-9]{3}\\.ProSeApp\\..+$"
+       }
+      },
+      "announce": {
+       "type": "boolean",
+       "title": "May announce"
+      },
+      "monitor": {
+       "type": "boolean",
+       "title": "May look for others"
+      }
+     }
+    }
+   }
+  },
+  "announce_minutes": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 525600,
+    "title": "Time a phone may announce a code (min, T5060)"
+   }
+  },
+  "monitor_minutes": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 525600,
+    "title": "Time a phone may look for a code (min, T5064)"
+   }
+  },
+  "match_minutes": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 525600,
+    "title": "Time a phone may take a match for true (min, T5072)"
+   }
+  },
+  "match_refresh_minutes": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 525600,
+    "title": "Time after which a phone reports a match again (min, T5074)"
+   }
+  },
+  "max_offset_seconds": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 32,
+    "title": "Largest difference of a phone's clock (s, Max Offset)"
+   }
+  },
+  "match_report_max_age_seconds": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 86400,
+    "title": "Oldest match a phone may report (s)"
+   }
+  },
+  "prose_charging": {
+   "source": "nfs/ddnmf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Charging at the CHF (N48)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Charge discovery"
+     },
+     "chf_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "CHF"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "ECUR",
+       "IEC",
+       "PEC"
+      ],
+      "title": "ECUR (reserved, charged when given), IEC (before), PEC (after)"
+     },
+     "announcing_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of announcing; 0: recorded without a price"
+     },
+     "monitoring_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of looking for others; 0: recorded without a price"
+     },
+     "match_report_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of a match; 0: recorded without a price"
+     },
+     "continue_on_chf_failure": {
+      "type": "boolean",
+      "title": "Serve phones uncharged when the CHF does not answer"
+     },
+     "spool_dir": {
+      "type": "string",
+      "title": "Directory for charges the CHF has not taken yet; empty: in memory"
+     }
+    },
+    "required": [
+     "enabled",
+     "chf_base_url",
+     "mode",
+     "announcing_rating_group",
+     "monitoring_rating_group",
+     "match_report_rating_group",
+     "continue_on_chf_failure"
+    ],
+    "additionalProperties": false
    }
   }
  }

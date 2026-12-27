@@ -4,6 +4,7 @@
 #include "sbi_core/problem_details.hpp"
 
 #include "TS29175_Nimsas_ImsEE.hpp"
+#include "TS29175_Nimsas_ImsSessionManagement_grp.hpp" // MediaInstructionData (TS29175_Nimsas_MediaControl.yaml)
 
 namespace imsas {
 namespace {
@@ -16,12 +17,17 @@ http2::Response refused(const Refusal& r) {
     static const std::map<int, std::string> kTitles{{400, "Bad Request"},
                                                     {403, "Forbidden"},
                                                     {404, "Not Found"},
-                                                    {500, "Internal Server Error"}};
+                                                    {500, "Internal Server Error"},
+                                                    {501, "Not Implemented"}};
     std::vector<sbi_core::InvalidParam> params;
     if (!r.pointer.empty()) {
         params.push_back(sbi_core::invalid_body_ie(json::json_pointer(r.pointer), r.detail));
     }
-    return http2::problem_response(r.status, kTitles.at(r.status), r.detail, r.cause, params);
+    return http2::problem_response(r.status,
+                                   kTitles.at(r.status),
+                                   r.detail,
+                                   r.cause.empty() ? std::nullopt : std::optional(r.cause),
+                                   params);
 }
 
 http2::Response not_found() {
@@ -105,6 +111,28 @@ void add_event_routes(http2::Server& server, Events& events, const std::string& 
         r.status = 204;
         return r;
     });
+}
+
+// TS 29.175 5.3.2.2.2. Nothing goes back in the answer, so it is a 204.
+void add_control_routes(http2::Server& server, Control& control) {
+    server.add_route("POST",
+                     "/nimsas-mc/v1/call-sessions/{sessionId}/media-instruction",
+                     [&control](const http2::Request& req) {
+                         http2::Response err;
+                         const auto body =
+                             http2::parse_json_body<sbi_gen::MediaInstructionData>(req, err);
+                         if (!body) {
+                             return err;
+                         }
+                         const auto no =
+                             control.instruct(req.path_params.at("sessionId"), json(*body));
+                         if (no) {
+                             return refused(*no);
+                         }
+                         http2::Response r;
+                         r.status = 204;
+                         return r;
+                     });
 }
 
 } // namespace imsas

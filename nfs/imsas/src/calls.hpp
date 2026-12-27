@@ -35,8 +35,15 @@ public:
     virtual void cancel(const resip::Data& branch, const resip::Tokens* reasons) = 0;
 };
 
+// The session description of a message, and another one in its place.
+std::optional<std::string> sdp_of(const resip::SipMessage& m);
+void set_sdp(resip::SipMessage& m, const std::string& sdp);
+
 struct CallsConfig {
     std::string route_uri; // where this AS receives SIP
+    // ADR-0925: data channels need the DCSF's consent (control.hpp). It is asked about the offers
+    // in requests, so an offer in a response loses its data channels here.
+    bool controlled = false;
     std::size_t max_calls = 100'000;
     std::size_t max_transactions = 100'000;
 };
@@ -51,28 +58,41 @@ public:
           Report report,
           ims_sip::Relay::Now now = ims_sip::Relay::Clock::now);
 
-    void request(Message message);                    // from the S-CSCF, but no REGISTER
+    // From the S-CSCF, but no REGISTER. `session`: the ID for a call that it starts, empty for a
+    // new one.
+    void request(Message message, const std::string& session = {});
     bool response(const resip::SipMessage& response); // false: not to a request sent here
     void tick();
     std::size_t size() const;
+
+    struct Known {
+        Happening about; // all but the event and the applications
+        bool originating = true;
+        std::set<Channel> open;
+    };
+    // The call a request within a dialog belongs to, by our entry on its Route.
+    std::optional<Known> call_of(const resip::SipMessage& request) const;
     // The channels that are open, as ..._ESTABLISHMENT: of one user, or of all.
     std::vector<Happening> open(const std::optional<std::string>& user) const;
 
 private:
     struct Call {
         Happening about; // all but the event and the applications
+        bool originating = true;
         std::set<Channel> agreed;
         std::set<Channel> open;
         bool answered = false;
     };
     using Way = ims_sip::Relay::Way;
 
-    void initial_invite(Message message);
+    void initial_invite(Message message, const std::string& session);
     void in_dialog(Message message, const std::string& token);
     void forward(Message message, Way way);
     Way plain_way();
+    Way way_for(const resip::SipMessage& request);
+    void check_offer(bool offered, resip::SipMessage& response) const;
     void respond(const resip::SipMessage& request, int code);
-    std::optional<std::string> take_own_route(resip::SipMessage& m) const;
+    std::optional<std::string> own_token(const resip::SipMessage& m) const;
     resip::NameAddr own_route(const std::string& token) const;
     void answer(const std::string& token, bool offered, resip::SipMessage& response);
     void apply(Call& call, std::set<Channel> channels);

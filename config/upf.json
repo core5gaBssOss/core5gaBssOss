@@ -28,6 +28,7 @@
     "max_age_seconds": 30,
     "report_again_seconds": 10
   },
+  "vn_max_remote_members": 10000,
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

@@ -1529,8 +1529,9 @@ int main() {
                         // slice, a UPF, a DNN or a visited PLMN can be matched or skipped.
                         chf::collect_charging_attributes(*body, usage),
                         &catalog_snapshot,
-                        one_time ? chf::event_service_units(usage)
-                                 : (single_sms ? std::optional<std::uint64_t>(1) : std::nullopt));
+                        one_time     ? chf::event_service_units(usage)
+                        : single_sms ? std::optional<std::uint64_t>(1)
+                                     : chf::asked_service_units(usage));
                     refused = refused || charged.balance_refused;
                     service_denied = service_denied || charged.service_denied;
                     reserve_failed =
@@ -1741,7 +1742,8 @@ int main() {
                         // ADR-0303: the request's own attributes, so an offering scoped to a
                         // slice, a UPF, a DNN or a visited PLMN can be matched or skipped.
                         chf::collect_charging_attributes(*body, usage),
-                        &catalog_snapshot);
+                        &catalog_snapshot,
+                        chf::asked_service_units(usage));
                     if (charged.reserved && charged.rating.grant.has_value()) {
                         info.grantedUnit = charged.rating.grant;
                         // ADR-0072 (gap-closure: real N40 product-configurability): real

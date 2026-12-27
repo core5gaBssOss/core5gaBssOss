@@ -42,7 +42,8 @@ std::optional<std::vector<Ie>> split_ies(const Bytes& ies);
 
 // TS 29.502 TunnelInfo: the address, and the TEID as eight hexadecimal digits.
 nlohmann::json tunnel_info(const smf::ulcl::Tunnel& tunnel);
-std::optional<smf::ulcl::Tunnel> tunnel_from(const std::optional<sbi_gen::TunnelInfo>& info);
+std::optional<smf::ulcl::Tunnel>
+tunnel_from(const std::optional<sbi_gen::TunnelInfo_Nsmf_PDUSession>& info);
 
 // What the PDU SESSION ESTABLISHMENT REQUEST (TS 24.501 8.3.1) of a UE says.
 struct UeRequest {
@@ -107,6 +108,26 @@ struct Created {
 tl::expected<Created, std::string> read_created(const sbi_gen::PduSessionCreatedData& created,
                                                 const Bytes& n1_info,
                                                 const UeRequest& request);
+
+// SmContext, what another serving SMF needs to take the session over (N38): `api` is the resource
+// of the session at the anchor.
+nlohmann::json sm_context(const sbi_gen::SmContextCreateData_Nsmf_PDUSession& asked,
+                          const Created& created,
+                          const sbi_gen::PduSessionCreatedData& from_anchor,
+                          const std::string& resource,
+                          bool home_routed);
+struct TakenOver {
+    smf::ulcl::Tunnel anchor;
+    std::string resource; // at the anchor
+    bool home_routed = false;
+    std::vector<Flow> flows; // the one with the default rule first
+};
+tl::expected<TakenOver, std::string> read_sm_context(const nlohmann::json& sm_context);
+// A modification of the anchor in the qosFlowsList of an SmContext. `taken` are the QFIs that the
+// AN took.
+void update_flows(nlohmann::json& sm_context,
+                  const sbi_gen::VsmfUpdateData& update,
+                  const std::vector<std::uint8_t>& taken);
 
 // VsmfUpdateData of a network-requested modification, and the same as the messages for the UE and
 // the AN.

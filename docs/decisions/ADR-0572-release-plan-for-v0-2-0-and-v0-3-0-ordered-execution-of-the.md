@@ -570,3 +570,12 @@ Update 2026-12-26: ADR-0919 (visitors are charged by their home network, N47) go
 Update 2026-12-26: ADR-0920 (data channel events, N71, N91 and N92) goes into v0.4.0.
 Update 2026-12-26: ADR-0921 (network time over the radio, N89) goes into v0.4.0.
 Update 2026-12-27: ADR-0922 (sessions between two SMFs, N16 and N16a) goes into v0.4.0.
+Update 2026-12-27: ADR-0923 (the I-SMF changes with the phone's area, N38) goes into v0.4.0.
+Update 2026-12-27: ADR-0924 (local offloading by an I-SMF, N88a) goes into v0.4.0.
+Update 2026-12-27: ADR-0925 (the DCSF and the users' data channel rights at the HSS, N72) goes into v0.4.0.
+Update 2026-12-27: ADR-0926 (the MMSC and MMS charging, N100) goes into v0.4.0.
+Update 2026-12-27: ADR-0927 (the EES and its charging, N49) goes into v0.4.0.
+Update 2026-12-27: ADR-0928 (the 5G DDNMF and its charging, N48) goes into v0.4.0.
+Update 2026-12-27: ADR-0929 (5G VN groups with N19) goes into v0.4.0.
+Update 2026-12-27: ADR-0930 (N26 between the AMF and an MME) goes into v0.4.0.
+Update 2026-12-27: the run on two hosts (ADR-0893) passed with Open5GS's UPF and with ours; NET-01 and NET-02 are closed. PERF-01 is the last open gap.

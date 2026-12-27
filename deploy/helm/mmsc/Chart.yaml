@@ -1,0 +1,10 @@
+apiVersion: v2
+name: mmsc
+description: >
+  MMSC, the MMS Node of TS 32.270 (N100, ADR-0926). Lab-grade Helm chart, config and certificates as
+  deploy/helm/ausf/Chart.yaml (ADR-0513). It needs its own PostgreSQL (the messages): set
+  configOverrides.database_url. Phones reach MM1 by the Service; their addresses have to arrive
+  unchanged.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

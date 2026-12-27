@@ -2,7 +2,7 @@
   "port": 7802,
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9498",
-  "advertised_ipv4": "172.30.0.63",
+  "advertised_ipv4": "172.30.0.68",
   "orchestration_database_url": "postgresql://postgres@postgres-chf:5432/orchestration",
   "charging_database_url": "postgresql://postgres@postgres-chf:5432/charging",
   "db_pool_size": 8,
@@ -30,7 +30,8 @@
       "sms": {
         "mo": true,
         "mt": true
-      }
+      },
+      "local_offloading": false
     },
     "rfs-5g-data": {
       "snssais": [
@@ -47,7 +48,8 @@
       "sms": {
         "mo": true,
         "mt": true
-      }
+      },
+      "local_offloading": false
     },
     "rfs-5g-data-speed-limit": {
       "snssais": [
@@ -65,7 +67,8 @@
         "mo": true,
         "mt": true
       },
-      "policy_counter": "speed-limit"
+      "policy_counter": "speed-limit",
+      "local_offloading": false
     }
   }
 }

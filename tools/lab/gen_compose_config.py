@@ -40,6 +40,7 @@ INFRA = {
     5438: ('postgres-adrf', 5432),
     5439: ('postgres-li', 5432),
     5440: ('postgres-smsc', 5432),
+    5441: ('postgres-mmsc', 5432),
     9092: ('kafka-1', 9092),
     9030: ('doris', 9030),
 }

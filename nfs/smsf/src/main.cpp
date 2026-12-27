@@ -379,33 +379,36 @@ int main() {
         const auto& ch = config.at("sms_charging");
         smsf::ChargingPolicy policy;
         const auto mode = ch.at("mode").get<std::string>();
-        const auto parsed = smsf::parse_charging_mode(mode);
+        const auto parsed = event_charging::parse_mode(mode);
         if (!parsed) {
             nf_config::fatal("smsf: sms_charging.mode must be ECUR, IEC or PEC, not \"" + mode +
                              "\"");
         }
         policy.mode = *parsed;
-        policy.chf_base_url = ch.at("chf_base_url").get<std::string>();
+        policy.client.log_name = "smsf";
+        policy.client.what = "SMS";
+        policy.client.chf_base_url = ch.at("chf_base_url").get<std::string>();
         policy.charge_mo = ch.value("charge_mo", policy.charge_mo);
         policy.charge_mt = ch.value("charge_mt", policy.charge_mt);
-        policy.continue_on_chf_failure =
-            ch.value("continue_on_chf_failure", policy.continue_on_chf_failure);
+        policy.client.continue_on_chf_failure =
+            ch.value("continue_on_chf_failure", policy.client.continue_on_chf_failure);
         policy.refused_rp_cause = ch.value("refused_rp_cause", policy.refused_rp_cause);
         policy.chf_failure_rp_cause = ch.value("chf_failure_rp_cause", policy.chf_failure_rp_cause);
-        policy.timeout = std::chrono::milliseconds(ch.value("timeout_ms", 3000));
-        policy.report_attempts = ch.value("report_attempts", policy.report_attempts);
-        policy.retry_interval = std::chrono::milliseconds(ch.value("retry_interval_ms", 2000));
-        policy.retry_later = std::chrono::milliseconds(ch.value("retry_later_ms", 30000));
-        policy.spool_dir =
+        policy.client.timeout = std::chrono::milliseconds(ch.value("timeout_ms", 3000));
+        policy.client.report_attempts = ch.value("report_attempts", policy.client.report_attempts);
+        policy.client.retry_interval =
+            std::chrono::milliseconds(ch.value("retry_interval_ms", 2000));
+        policy.client.retry_later = std::chrono::milliseconds(ch.value("retry_later_ms", 30000));
+        policy.client.spool_dir =
             nf_config::optional<std::string>(ch, "spool_dir", "SMSF_SMS_CHARGING_SPOOL_DIR")
                 .value_or("");
-        if (policy.spool_dir.empty()) {
+        if (policy.client.spool_dir.empty()) {
             spdlog::warn(
                 "smsf: no sms_charging.spool_dir -- SMS outcomes the CHF has not taken are "
                 "lost at a restart");
         }
-        policy.workers = ch.value("workers", policy.workers);
-        policy.max_queued = ch.value("max_queued", policy.max_queued);
+        policy.client.workers = ch.value("workers", policy.client.workers);
+        policy.client.max_queued = ch.value("max_queued", policy.client.max_queued);
         sms_charging =
             std::make_unique<smsf::SmsCharging>(std::move(policy),
                                                 smsf_instance_id,
@@ -943,7 +946,7 @@ int main() {
             }
             const auto report_charging = [&](std::optional<std::uint8_t> failure) {
                 if (sms_charging) {
-                    sms_charging->report(std::move(charging), failure);
+                    sms_charging->report(charging, failure);
                 }
             };
 

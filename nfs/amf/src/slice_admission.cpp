@@ -1,8 +1,11 @@
 #include "slice_admission.hpp"
 
+#include <spdlog/spdlog.h>
+
 #include <algorithm>
 #include <cctype>
 #include <fmt/format.h>
+#include <string_view>
 
 #include "pdu_session_resource_setup.hpp"
 #include "peer_uris.hpp"
@@ -19,6 +22,12 @@ void add(Nssai& nssai, const ngap::SNssaiBytes& slice, std::size_t limit) {
     if (nssai.size() < limit && !contains(nssai, slice)) {
         nssai.push_back(slice);
     }
+}
+
+// An SD in hexadecimal digits and a DNN do not depend on the case.
+bool same_text(std::string_view a, std::string_view b) {
+    return std::ranges::equal(
+        a, b, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
 }
 
 } // namespace
@@ -201,6 +210,46 @@ tl::expected<SubscribedNssai, std::string> SliceSubscriptions::get(const std::st
         }
     }
     return out;
+}
+
+bool SliceSubscriptions::local_offloading_allowed(const std::string& supi,
+                                                  const nlohmann::json& snssai,
+                                                  const std::string& dnn) {
+    const auto body = ask(peer_uris::udm_smf_select_data(udm_base_, supi));
+    if (!body.has_value()) {
+        spdlog::warn("amf: no SMF selection data of SUPI {}: {}", supi, body.error());
+        return false;
+    }
+    return body->has_value() && allows_local_offloading(**body, snssai, dnn);
+}
+
+bool allows_local_offloading(const nlohmann::json& smf_selection_data,
+                             const nlohmann::json& snssai,
+                             const std::string& dnn) {
+    auto slice = std::to_string(snssai.value("sst", 0));
+    if (snssai.contains("sd")) {
+        slice += "-" + snssai.at("sd").get<std::string>();
+    }
+    const auto infos = smf_selection_data.find("subscribedSnssaiInfos");
+    if (infos == smf_selection_data.end() || !infos->is_object()) {
+        return false;
+    }
+    for (const auto& [key, info] : infos->items()) {
+        if (!same_text(slice, key) || !info.is_object()) {
+            continue;
+        }
+        // The DNN by its name first, then "*" (TS 29.503 6.1.6.2.18).
+        for (const auto* name : {dnn.c_str(), "*"}) {
+            for (const auto& one : info.value("dnnInfos", nlohmann::json::array())) {
+                const auto its = one.is_object() ? one.find("dnn") : one.end();
+                if (its != one.end() && its->is_string() &&
+                    same_text(its->get<std::string>(), name)) {
+                    return one.value("localOffloadingMngtInd", false);
+                }
+            }
+        }
+    }
+    return false;
 }
 
 tl::expected<std::optional<std::string>, std::string>

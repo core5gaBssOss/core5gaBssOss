@@ -8,6 +8,7 @@
 
 #include <string>
 
+#include "control.hpp"
 #include "events.hpp"
 
 namespace imsas {
@@ -16,5 +17,8 @@ namespace imsas {
 void add_event_routes(sbi_core::http2::Server& server,
                       Events& events,
                       const std::string& self_base);
+
+// Nimsas_MediaControl (ADR-0925), for the DCSF. `control` must outlive the server.
+void add_control_routes(sbi_core::http2::Server& server, Control& control);
 
 } // namespace imsas

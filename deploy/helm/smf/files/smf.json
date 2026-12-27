@@ -53,6 +53,7 @@
     "ims": "10.46.0.0/16"
   },
   "ue_ipv6_prefix_pools": {},
+  "vn_groups": [],
   "handover": {
     "indirect_forwarding": true,
     "forwarding_release_milliseconds": 2000

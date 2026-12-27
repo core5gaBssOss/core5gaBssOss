@@ -260,6 +260,10 @@ struct RegistrationRequestOptionalIes {
     bool racs = false;                                              // the same
     bool radio_update_needed = false;                               // IEI 0x53, octet 3 bit 2
     std::string radio_capability_id;                                // IEI 0x67, 9.11.3.68
+    bool s1_mode = false;                                           // IEI 0x10, 9.11.3.1
+    std::vector<std::uint8_t> s1_ue_network_capability;             // IEI 0x17
+    std::vector<std::uint8_t> eps_nas;                              // IEI 0x70
+    bool registered_in_eps = false;                                 // IEI 0x2B, 9.11.3.56
 };
 
 // NSSAI (9.11.3.37): S-NSSAIs coded as in 9.11.2.8 from its length octet on. The length says what
@@ -353,6 +357,9 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
     constexpr std::uint8_t kIeiNasMessageContainer = 0x71;
     constexpr std::uint8_t kIeiRequestedNssai = 0x2F;
     constexpr std::uint8_t kIei5gmmCapability = 0x10;
+    constexpr std::uint8_t kIeiS1UeNetworkCapability = 0x17;
+    constexpr std::uint8_t kIeiUeStatus = 0x2B;
+    constexpr std::uint8_t kIeiEpsNasMessageContainer = 0x70;
     RegistrationRequestOptionalIes out;
     while (scan < p.size()) {
         const std::uint8_t iei = p[scan];
@@ -395,9 +402,16 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
             out.nas_message_container = std::vector<std::uint8_t>(value, value + len);
         } else if (iei == kIeiRequestedNssai) {
             out.requested_nssai = parse_nssai(value, len);
-        } else if (iei == kIei5gmmCapability && len >= 2) {
-            out.slice_authentication = (value[1] & 0x40) != 0; // octet 4 bit 7, NSSAA
-            out.racs = (value[1] & 0x80) != 0;                 // octet 4 bit 8, RACS
+        } else if (iei == kIei5gmmCapability && len >= 1) {
+            out.s1_mode = (value[0] & 0x01) != 0;                          // octet 3 bit 1
+            out.slice_authentication = len >= 2 && (value[1] & 0x40) != 0; // octet 4 bit 7, NSSAA
+            out.racs = len >= 2 && (value[1] & 0x80) != 0;                 // octet 4 bit 8, RACS
+        } else if (iei == kIeiS1UeNetworkCapability && len >= 2 && len <= 13) {
+            out.s1_ue_network_capability.assign(value, value + len);
+        } else if (iei == kIeiEpsNasMessageContainer) {
+            out.eps_nas.assign(value, value + len);
+        } else if (iei == kIeiUeStatus && len >= 1) {
+            out.registered_in_eps = (value[0] & 0x01) != 0;
         } else if (iei == radio_id::kIei) {
             out.radio_capability_id = radio_id::unpack({value, value + len}).value_or("");
         }
@@ -657,6 +671,49 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
     return out;
 }
 
+std::optional<FromEpsRequest> read_registration_from_eps(const std::vector<std::uint8_t>& p) {
+    if (p.size() < 7 || p[0] != kEpdMobilityManagement ||
+        (p[1] != kSecurityHeaderNotProtected && p[1] != kShtIntegrityProtected)) {
+        return std::nullopt;
+    }
+    const auto start = p[1] == kShtIntegrityProtected ? 7 : 0;
+    const std::vector<std::uint8_t> plain(p.begin() + start, p.end());
+    std::size_t after = 0;
+    const auto cleartext = parse_guti_registration_inner(plain, after);
+    if (!cleartext.has_value()) {
+        return std::nullopt;
+    }
+    auto ies = walk_registration_request_optional_ies(plain, after);
+    if (!ies.registered_in_eps) {
+        return std::nullopt;
+    }
+    return FromEpsRequest{
+        *cleartext, std::move(ies.eps_nas), std::move(ies.ue_security_capability)};
+}
+
+std::optional<std::uint32_t> verify_eps_request(const aka_crypto::NasIntKey& knas_int,
+                                                std::uint32_t next_uplink_count,
+                                                std::uint8_t ngksi,
+                                                bool attach,
+                                                const std::vector<std::uint8_t>& p) {
+    // TS 24.301 9.1 to 9.8: security header type 1 and protocol discriminator 7, the MAC, the
+    // sequence number; then the plain message, its type and one octet with the eKSI on top.
+    constexpr std::uint8_t kIntegrityProtectedEmm = 0x17, kPlainEmm = 0x07;
+    constexpr std::uint8_t kAttachRequest = 0x41, kTrackingAreaUpdateRequest = 0x48;
+    if (p.size() < 9 || p[0] != kIntegrityProtectedEmm || p[6] != kPlainEmm ||
+        p[7] != (attach ? kAttachRequest : kTrackingAreaUpdateRequest) ||
+        (p[8] >> 4 & 7) != (ngksi & 7)) {
+        return std::nullopt;
+    }
+    const std::uint32_t received =
+        static_cast<std::uint32_t>(p[1]) << 24 | static_cast<std::uint32_t>(p[2]) << 16 |
+        static_cast<std::uint32_t>(p[3]) << 8 | static_cast<std::uint32_t>(p[4]);
+    const auto count = estimate_uplink_count(next_uplink_count, p[5]);
+    const auto expected = aka_crypto::nas_mac(
+        knas_int, count, knas_int.nas_connection, kDirectionUplink, {p.begin() + 5, p.end()});
+    return expected == received ? std::optional(count) : std::nullopt;
+}
+
 std::vector<std::uint8_t> encode_registration_reject_plain(std::uint8_t mm_cause) {
     // Plain 5GS NAS message (TS 24.501 9.1.1, security header type 0) with the one mandatory IE,
     // the 5GMM cause (8.2.8), as encode_service_reject_plain does for SERVICE REJECT.
@@ -830,13 +887,13 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
                              const std::vector<std::uint8_t>& ue_security_capability,
                              std::uint32_t downlink_count,
                              bool request_imeisv,
-                             const std::vector<std::uint8_t>& eap_success) {
+                             const std::vector<std::uint8_t>& eap_success,
+                             const SecurityModeExtras& extras) {
     // Inner plaintext message (TS 24.501 §8.2.25): own header (EPD + SHT=NOT_PROTECTED) then
     // mandatory selectedNasSecurityAlgorithms (Type-3, 1 octet: ciphering high nibble | integrity
     // low nibble, confirmed against
     // simulators/ransim/vendor/UERANSIM/src/lib/nas/ie3.cpp's IENasSecurityAlgorithms::Encode),
-    // mandatoryIE1 ngKSI (1 octet, spare high nibble | TSC+KSI low nibble -- fixed to
-    // native/ksi=0, this project's only security context, see ADR-0031), mandatory Type-4
+    // mandatoryIE1 ngKSI (1 octet, spare high nibble | TSC+KSI low nibble), mandatory Type-4
     // replayedUeSecurityCapabilities (length + the bytes RegistrationRequestInfo captured
     // verbatim, no IEI -- mandatory-position Type-4 IEs never carry one).
     std::vector<std::uint8_t> inner;
@@ -844,16 +901,33 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
     inner.push_back(kSecurityHeaderNotProtected);
     inner.push_back(kMessageTypeSecurityModeCommand);
     inner.push_back(static_cast<std::uint8_t>((knas_enc.algorithm << 4) | knas_int.algorithm));
-    inner.push_back(0x00); // ngKSI: TSC=native(0), KSI=0
+    inner.push_back(extras.ngksi & 0x0F);
     inner.push_back(static_cast<std::uint8_t>(ue_security_capability.size()));
     inner.insert(inner.end(), ue_security_capability.begin(), ue_security_capability.end());
 
     if (request_imeisv) {
         inner.push_back(0xE1); // IMEISV request (TV, half octet): IMEISV requested
     }
+    if (extras.eps_algorithms.has_value()) {
+        inner.insert(inner.end(), {0x57, *extras.eps_algorithms});
+    }
+    if (extras.whole_request) {
+        inner.insert(inner.end(), {0x36, 0x01, 0x02}); // RINMR, 9.11.3.12
+    }
     if (!eap_success.empty()) {
         append_eap(inner, eap_success);
         inner.insert(inner.end(), {0x38, 0x02, 0x00, 0x00}); // ABBA 0x0000 (9.11.3.10)
+    }
+    if (const auto& s1 = extras.s1_ue_network_capability;
+        extras.eps_algorithms.has_value() && s1.size() >= 2) {
+        // TS 24.301 9.9.3.36 from 9.9.3.34: EEA and EIA, and UEA and UIA when the UE has any.
+        const std::uint8_t uea = s1.size() >= 4 ? s1[2] : 0;
+        const std::uint8_t uia = s1.size() >= 4 ? s1[3] & 0x7F : 0;
+        const bool iu_mode = uea != 0 || uia != 0;
+        inner.insert(inner.end(), {0x19, static_cast<std::uint8_t>(iu_mode ? 4 : 2), s1[0], s1[1]});
+        if (iu_mode) {
+            inner.insert(inner.end(), {uea, uia});
+        }
     }
 
     // SecurityModeCommand is integrity-protected only, never ciphered (see this function's own
@@ -914,6 +988,9 @@ decode_security_mode_complete(const aka_crypto::NasIntKey& knas_int,
                     (static_cast<std::size_t>(request[4]) << 8) | request[5];
                 const auto ies = walk_registration_request_optional_ies(request, 6 + identity);
                 out.requested_nssai = ies.requested_nssai;
+                if (ies.s1_mode) {
+                    out.s1_ue_network_capability = ies.s1_ue_network_capability;
+                }
                 out.sms_requested = ies.sms_requested;
                 out.slice_authentication = ies.slice_authentication;
                 out.racs = ies.racs;

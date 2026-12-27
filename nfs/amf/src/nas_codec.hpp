@@ -131,6 +131,26 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
                                  std::uint32_t uplink_count,
                                  const std::vector<std::uint8_t>& nas_pdu);
 
+// ADR-0930, TS 24.501 5.5.1.3.2 and 4.4.6: the REGISTRATION REQUEST of a UE that comes from 4G. Its
+// 5G-GUTI is one mapped from the GUTI that the MME gave it. It is plain, or protected with a 5G
+// security context of before; the MME is who can verify the TRACKING AREA UPDATE REQUEST inside.
+struct FromEpsRequest {
+    GutiRegistrationPeek cleartext;
+    std::vector<std::uint8_t> eps_nas; // 9.11.3.24
+    std::vector<std::uint8_t> ue_security_capability;
+};
+// nullopt unless its UE status (9.11.3.56) says that it is registered in 4G.
+std::optional<FromEpsRequest> read_registration_from_eps(const std::vector<std::uint8_t>& nas_pdu);
+
+// TS 33.501 8.5.2 step 4: a TRACKING AREA UPDATE REQUEST or ATTACH REQUEST
+// (TS 24.301 8.2.29, 8.2.4) of a UE that has gone to 4G, protected with its 5G security context.
+// Its uplink NAS COUNT, when the MAC and the key set identifier are right.
+std::optional<std::uint32_t> verify_eps_request(const aka_crypto::NasIntKey& knas_int,
+                                                std::uint32_t next_uplink_count,
+                                                std::uint8_t ngksi,
+                                                bool attach,
+                                                const std::vector<std::uint8_t>& nas_pdu);
+
 // A tracking area identity as NGAP and NAS carry it: PLMN identity (3 octets, TS 24.008
 // 10.5.1.13 BCD) and TAC (3 octets).
 struct TrackingAreaIdentity {
@@ -233,6 +253,15 @@ decode_authentication_outcome(const std::vector<std::uint8_t>& nas_pdu);
 // single-registration-per-association scope (ADR-0031) means this is always the first secured
 // downlink message, so callers always pass 0 -- kept as an explicit parameter (not hardcoded)
 // so a future multi-message-per-association stage doesn't need a signature change.
+// ADR-0930: what the SECURITY MODE COMMAND has beside the algorithms (8.2.25).
+struct SecurityModeExtras {
+    std::uint8_t ngksi = 0;
+    // Selected EPS NAS security algorithms (8.2.25.4): EEA in bits 5 to 7, EIA in bits 1 to 3; and
+    // the S1 UE network capability its replayed S1 UE security capabilities are from (8.2.25.8).
+    std::optional<std::uint8_t> eps_algorithms;
+    std::vector<std::uint8_t> s1_ue_network_capability;
+    bool whole_request = false; // "Retransmission of the initial NAS message requested" (8.2.25.5)
+};
 std::vector<std::uint8_t>
 encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
                              const aka_crypto::NasEncKey& knas_enc,
@@ -240,7 +269,8 @@ encode_security_mode_command(const aka_crypto::NasIntKey& knas_int,
                              std::uint32_t downlink_count,
                              bool request_imeisv = false, // ADR-0894, 8.2.25.2
                              // ADR-0908: the EAP success; the ABBA goes with it (8.2.25.7, .8).
-                             const std::vector<std::uint8_t>& eap_success = {});
+                             const std::vector<std::uint8_t>& eap_success = {},
+                             const SecurityModeExtras& extras = {});
 
 struct SecurityModeCompleteOutcome {
     // False means the MAC genuinely didn't verify (wrong keys, a tampered/replayed message, or a
@@ -260,6 +290,9 @@ struct SecurityModeCompleteOutcome {
     // ADR-0894: the IMEISV IE as a Pei of TS 29.571, "imeisv-" and 16 digits. Absent when the UE
     // sent none, or one that is no IMEISV.
     std::optional<std::string> pei;
+    // ADR-0930: the S1 UE network capability of a UE whose 5GMM capability says "S1 mode
+    // supported".
+    std::vector<std::uint8_t> s1_ue_network_capability;
     bool slice_authentication = false; // ADR-0907: 5GMM capability (9.11.3.1), "NSSAA"
     bool racs = false;                 // ADR-0909: 5GMM capability, "RACS"
     // ADR-0909: 5GS update type, "UE radio capability update needed", and the UE Radio Capability

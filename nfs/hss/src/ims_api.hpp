@@ -18,12 +18,12 @@
 // plus the callbacks it sends: DeregistrationNotification (5.2.2.3) and the SDM data change
 // notification for the registration status and the server name.
 //
-// DISCLOSED: the other imsSDM resources (repository data, MSISDN, IMEI(SV), access data, SRVCC,
-// PSI, DSAI, SMS registration, shared data) are not served; ims_events.hpp has the application
-// servers and their events. SIP Digest, NBA and GIBA authentication are refused 501; only IMS AKA
-// is built. Profiles are configuration, so no profile change is ever notified, and no
-// PERMANENT_TERMINATION, SERVER_CHANGE or REMOVE_S-CSCF deregistration is sent: nothing can end a
-// subscription at run time.
+// DISCLOSED: the other imsSDM resources (MSISDN, IMEI(SV), access data, SRVCC,
+// PSI, DSAI, SMS registration, shared data) are not served; ims_repository.hpp has the repository
+// data, ims_events.hpp the application servers and their events. SIP Digest, NBA and GIBA
+// authentication are refused 501; only IMS AKA is built. Profiles are configuration, so no profile
+// change is ever notified, and no PERMANENT_TERMINATION, SERVER_CHANGE or REMOVE_S-CSCF
+// deregistration is sent: nothing can end a subscription at run time.
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"

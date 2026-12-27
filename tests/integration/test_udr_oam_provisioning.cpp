@@ -191,6 +191,7 @@ TEST(UdrOamProvisioningContract, AProfileDecidesOnSmsAndTheSpeedLimitCounter) {
     auto& profile = config.network_profiles.at("default");
     profile.mo_sms = false;
     profile.policy_counter = "speed-limit";
+    profile.local_offloading = true;
     const auto body = provisioning::UdrAdapter(config,
                                                sbi_core::http2::TlsConfig{
                                                    .cert_path = CERTS_DIR "/provisioning/cert.pem",
@@ -201,6 +202,10 @@ TEST(UdrOamProvisioningContract, AProfileDecidesOnSmsAndTheSpeedLimitCounter) {
     ASSERT_TRUE(body.has_value()) << body.error();
     EXPECT_EQ(body->at("smsMngData"),
               (json{{"moSmsSubscribed", false}, {"mtSmsSubscribed", true}}));
+    // ADR-0924: what the AMF reads for a session with an I-SMF.
+    EXPECT_EQ(
+        body->at("smfSelectionData").at("subscribedSnssaiInfos").at("1-000001").at("dnnInfos")[0],
+        (json{{"dnn", "internet"}, {"localOffloadingMngtInd", true}}));
     // ADR-0855: what the PCF reads (fetch_sm_policy_dnn_data) to ask the CHF about the counter.
     const auto& dnn = body->at("smPolicyData")
                           .at("smPolicySnssaiData")
