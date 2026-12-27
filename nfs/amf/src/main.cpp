@@ -2053,43 +2053,46 @@ int main() {
 
     // ---- TS29518_Namf_EventExposure.yaml (ADR-0199) ----
 
-    server.add_route("POST",
-                     std::string(kEventExposureApiRoot) + "/subscriptions",
-                     [&amf_event_subs, &ue_locations, &area_presence, &event_subscribe_counter](
-                         const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         bool done = false;
-                         const auto id = amf_event_subs.create(body->subscription);
-                         auto reports = amf::immediate_reports(body->subscription,
-                                                               ue_locations,
-                                                               std::chrono::system_clock::now(),
-                                                               done,
-                                                               &area_presence,
-                                                               id);
-                         if (done) {
-                             amf_event_subs.remove(id); // the answer holds its only report
-                         }
-                         event_subscribe_counter->Add(1);
-                         sbi_gen::AmfCreatedEventSubscription resp_data;
-                         if (!reports.empty()) {
-                             resp_data.reportList = std::move(reports);
-                         }
-                         resp_data.subscription = body->subscription;
-                         resp_data.subscriptionId = id;
-                         json j = resp_data;
-                         sbi_core::http2::Response resp;
-                         resp.status = 201;
-                         resp.headers.emplace("content-type", "application/json");
-                         resp.headers.emplace("location",
-                                              std::string(kEventExposureApiRoot) +
-                                                  "/subscriptions/" + id);
-                         resp.body = j.dump();
-                         return resp;
-                     });
+    server.add_route(
+        "POST",
+        std::string(kEventExposureApiRoot) + "/subscriptions",
+        [&amf_event_subs, &ue_locations, &area_presence, &event_subscribe_counter](
+            const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            if (const auto why = amf::signalling_error(body->subscription)) {
+                return problem_response(400, "Bad Request", *why, "OPTIONAL_IE_INCORRECT");
+            }
+            bool done = false;
+            const auto id = amf_event_subs.create(body->subscription);
+            auto reports = amf::immediate_reports(body->subscription,
+                                                  ue_locations,
+                                                  std::chrono::system_clock::now(),
+                                                  done,
+                                                  &area_presence,
+                                                  id);
+            if (done) {
+                amf_event_subs.remove(id); // the answer holds its only report
+            }
+            event_subscribe_counter->Add(1);
+            sbi_gen::AmfCreatedEventSubscription resp_data;
+            if (!reports.empty()) {
+                resp_data.reportList = std::move(reports);
+            }
+            resp_data.subscription = body->subscription;
+            resp_data.subscriptionId = id;
+            json j = resp_data;
+            sbi_core::http2::Response resp;
+            resp.status = 201;
+            resp.headers.emplace("content-type", "application/json");
+            resp.headers.emplace("location",
+                                 std::string(kEventExposureApiRoot) + "/subscriptions/" + id);
+            resp.body = j.dump();
+            return resp;
+        });
 
     server.add_route(
         "PATCH",
@@ -2161,6 +2164,9 @@ int main() {
             auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
             if (!body.has_value()) {
                 return err;
+            }
+            if (const auto why = amf::signalling_error(body->subscription)) {
+                return problem_response(400, "Bad Request", *why, "OPTIONAL_IE_INCORRECT");
             }
             const auto id = amf_set_event_subs.create(body->subscription);
             set_event_subscribe_counter->Add(1);

@@ -593,3 +593,4 @@ Update 2026-12-27: ADR-0941 (NWDAF DISPERSION (data volume)) is for the version 
 Update 2026-12-27: ADR-0942 (NWDAF PDU_SESSION_TRAFFIC, UPF usage reports per flow) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
 Update 2026-12-27: ADR-0943 (NWDAF NSI_LOAD_LEVEL) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
 Update 2026-12-27: ADR-0944 (NWDAF MOVEMENT_BEHAVIOUR) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0945 (AMF signalling measurement per UE) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).

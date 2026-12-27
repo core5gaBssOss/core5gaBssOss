@@ -833,7 +833,8 @@
   "ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md",
   "ADR-0942-nwdaf-pdu-session-traffic-from-volumes-per-flow-and-calls.md",
   "ADR-0943-nwdaf-nsi-load-level-the-load-of-a-slice-and-its-instance.md",
-  "ADR-0944-nwdaf-movement-behaviour-how-many-phones-are-in-an-area-and.md"
+  "ADR-0944-nwdaf-movement-behaviour-how-many-phones-are-in-an-area-and.md",
+  "ADR-0945-amf-counts-the-requests-of-each-phone-and-reports-them.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <iterator>
 #include <utility>
 
 namespace amf {
@@ -422,6 +423,128 @@ build_notification(const sbi_gen::AmfEventSubscription& sub,
     return notification;
 }
 
+namespace {
+
+const sbi_gen::AmfEvent* signalling_event(const sbi_gen::AmfEventSubscription& sub) {
+    const auto found = std::ranges::find_if(sub.eventList, [](const auto& event) {
+        return event.type.value == sbi_gen::AmfEventType::SIGNALLING_MEASUREMENT_UE_RELATED_REPORT;
+    });
+    return found == sub.eventList.end() ? nullptr : &*found;
+}
+
+} // namespace
+
+std::optional<std::string> signalling_error(const sbi_gen::AmfEventSubscription& sub) {
+    const auto* event = signalling_event(sub);
+    if (event == nullptr) {
+        return std::nullopt;
+    }
+    if (!sub.options.has_value() ||
+        sub.options->trigger.value != sbi_gen::AmfEventTrigger::PERIODIC ||
+        sub.options->repPeriod.value_or(0) < 1) {
+        return "SIGNALLING_MEASUREMENT_UE_RELATED_REPORT needs the trigger PERIODIC and a "
+               "repPeriod";
+    }
+    if (event->twList.has_value()) {
+        return "twList is not served, each report is about the repPeriod before it";
+    }
+    return std::nullopt;
+}
+
+void SignallingCounts::note(const std::string& supi, const std::string& type, bool rejected) {
+    if (!any_ || supi.empty()) {
+        return;
+    }
+    const std::lock_guard lock(mutex_);
+    for (auto& [id, open] : open_) {
+        if (covers_ue(open.sub, supi)) {
+            auto& count = open.ues[supi][type];
+            ++(rejected ? count.rejected : count.requests);
+        }
+    }
+}
+
+std::vector<SignallingCounts::Notice> SignallingCounts::due(
+    const std::vector<std::pair<std::string, sbi_gen::AmfEventSubscription>>& subscriptions,
+    const std::string& amf_instance_id,
+    std::chrono::system_clock::time_point now) {
+    std::vector<Notice> out;
+    const std::lock_guard lock(mutex_);
+    std::unordered_map<std::string, Open> kept;
+    for (const auto& [id, sub] : subscriptions) {
+        const auto* event = signalling_event(sub);
+        if (event == nullptr || signalling_error(sub).has_value()) {
+            continue;
+        }
+        if (sub.options->expiry.has_value()) {
+            const auto expiry = sbi_core::parse_rfc3339(*sub.options->expiry);
+            if (!expiry.has_value() || now > *expiry) {
+                out.push_back({.id = id, .notifications = {}, .last = true});
+                continue;
+            }
+        }
+        const auto known = open_.find(id);
+        auto open = known == open_.end() ? Open{.sub = {}, .since = now, .ues = {}}
+                                         : std::move(known->second);
+        open.sub = sub;
+        if (now < open.since + std::chrono::seconds(*sub.options->repPeriod)) {
+            kept.emplace(id, std::move(open));
+            continue;
+        }
+
+        const auto max_reports =
+            sub.options->maxReports.has_value() ? sub.options->maxReports : event->maxReports;
+        ++open.reports;
+        Notice notice{.id = id, .notifications = {}, .last = false};
+        std::optional<std::int64_t> remain;
+        if (max_reports.has_value()) {
+            remain = std::max<std::int64_t>(0, *max_reports - open.reports);
+            notice.last = *remain == 0;
+        }
+        auto ue = open.ues.begin();
+        do { // also without any: that there were none is the report
+            sbi_gen::SignallingMeasurementUeRelatedInfo info;
+            for (std::size_t n = 0; n < kUes && ue != open.ues.end(); ++n, ++ue) {
+                sbi_gen::UeRelatedInfo one;
+                one.supi = ue->first;
+                one.ueSignallingInfoList.emplace();
+                for (const auto& [type, count] : ue->second) {
+                    auto& entry = one.ueSignallingInfoList->emplace_back();
+                    entry.ueSignallingType = sbi_gen::UeSignallingType{type};
+                    entry.numOfReq = count.requests;
+                    entry.numOfReqReject = count.rejected;
+                }
+                if (!info.ueRelatedInfoList.has_value()) {
+                    info.ueRelatedInfoList.emplace();
+                }
+                info.ueRelatedInfoList->push_back(std::move(one));
+            }
+            sbi_gen::AmfEventReport report;
+            report.type = event->type;
+            report.timeStamp = sbi_core::format_rfc3339(now);
+            report.state.active = !notice.last;
+            report.state.remainReports = remain;
+            if (sub.anyUE.value_or(false)) {
+                report.anyUe = true;
+            }
+            report.signallingMeasurementUeRelatedInfo = std::move(info);
+            auto& notification = notice.notifications.emplace_back();
+            notification.notifyCorrelationId = sub.notifyCorrelationId;
+            notification.reportList = std::vector<sbi_gen::AmfEventReport>{std::move(report)};
+            notification.amfId = amf_instance_id;
+        } while (ue != open.ues.end());
+        open.ues.clear();
+        open.since = now;
+        if (!notice.last) {
+            kept.emplace(id, std::move(open));
+        }
+        out.push_back(std::move(notice));
+    }
+    open_ = std::move(kept);
+    any_ = !open_.empty();
+    return out;
+}
+
 EventExposureNotifier::EventExposureNotifier(AmfEventSubscriptionStore& subscriptions,
                                              AmfEventSubscriptionStore& set_subscriptions,
                                              UeLocations& locations,
@@ -452,23 +575,90 @@ void EventExposureNotifier::on_event(UeEvent event) {
 }
 
 void EventExposureNotifier::run(std::stop_token st) {
+    constexpr std::chrono::seconds kSignallingCheck{1};
+    auto next_check = std::chrono::steady_clock::now();
     for (;;) {
-        UeEvent event;
+        std::optional<UeEvent> event;
         {
             std::unique_lock lock(mutex_);
-            if (!cv_.wait(lock, st, [this] { return !queue_.empty(); })) {
-                return; // stop requested; queued events are dropped
+            cv_.wait_until(lock, st, next_check, [this] { return !queue_.empty(); });
+            if (st.stop_requested()) {
+                return; // queued events are dropped
             }
-            event = std::move(queue_.front());
-            queue_.pop_front();
+            if (!queue_.empty()) {
+                event = std::move(queue_.front());
+                queue_.pop_front();
+            }
         }
-        deliver(event);
+        if (event.has_value()) {
+            deliver(*event);
+        }
+        if (const auto now = std::chrono::steady_clock::now(); now >= next_check) {
+            next_check = now + kSignallingCheck;
+            deliver_signalling();
+        }
     }
 }
 
 void EventExposureNotifier::deliver(const UeEvent& event) {
     deliver_from(subscriptions_, event);
     deliver_from(set_subscriptions_, event);
+}
+
+bool EventExposureNotifier::send(const std::string& id,
+                                 const sbi_gen::AmfEventSubscription& sub,
+                                 const sbi_gen::AmfEventNotification& notification,
+                                 const std::string& about) {
+    sbi_core::http2::ClientRequest req;
+    req.method = "POST";
+    req.url = sub.eventNotifyUri;
+    req.headers.emplace(sbi_core::headers::kCallback, "Namf_EventExposure_Notify");
+    req.headers.emplace("content-type", "application/json");
+    req.body = nlohmann::json(notification).dump();
+    const auto resp = client_.send(req);
+    if (!resp.has_value()) {
+        spdlog::warn("amf-ee: notify {} for subscription {} failed: {}",
+                     sub.eventNotifyUri,
+                     id,
+                     resp.error());
+        return false;
+    }
+    if (resp->status == 204) {
+        spdlog::info("amf-ee: notified subscription {} ({} report(s), {})",
+                     id,
+                     notification.reportList->size(),
+                     about);
+        return false;
+    }
+    spdlog::warn(
+        "amf-ee: notify {} for subscription {} answered {}", sub.eventNotifyUri, id, resp->status);
+    // TS 29.518 5.3.2.4.1: 404, or 400 with RESOURCE_CONTEXT_NOT_FOUND, ends the subscription.
+    if (resp->status != 400) {
+        return resp->status == 404;
+    }
+    const auto body = nlohmann::json::parse(resp->body, nullptr, false);
+    return body.is_object() && body.value("cause", std::string{}) == "RESOURCE_CONTEXT_NOT_FOUND";
+}
+
+void EventExposureNotifier::deliver_signalling() {
+    auto all = subscriptions_.snapshot();
+    std::ranges::move(set_subscriptions_.snapshot(), std::back_inserter(all));
+    for (const auto& notice :
+         signalling_.due(all, amf_instance_id_, std::chrono::system_clock::now())) {
+        const auto sub = std::ranges::find(all, notice.id, [](const auto& s) { return s.first; });
+        bool ended = notice.last;
+        for (const auto& notification : notice.notifications) {
+            if (send(notice.id, sub->second, notification, "signalling per UE")) {
+                ended = true;
+                break;
+            }
+        }
+        if (ended) {
+            subscriptions_.remove(notice.id);
+            set_subscriptions_.remove(notice.id);
+            spdlog::info("amf-ee: subscription {} ended, removed", notice.id);
+        }
+    }
 }
 
 void EventExposureNotifier::deliver_from(AmfEventSubscriptionStore& store, const UeEvent& event) {
@@ -488,39 +678,7 @@ void EventExposureNotifier::deliver_from(AmfEventSubscriptionStore& store, const
             }
             continue;
         }
-        sbi_core::http2::ClientRequest req;
-        req.method = "POST";
-        req.url = sub.eventNotifyUri;
-        req.headers.emplace(sbi_core::headers::kCallback, "Namf_EventExposure_Notify");
-        req.headers.emplace("content-type", "application/json");
-        req.body = nlohmann::json(*notification).dump();
-        const auto resp = client_.send(req);
-        bool terminate = last;
-        if (!resp.has_value()) {
-            spdlog::warn("amf-ee: notify {} for subscription {} failed: {}",
-                         sub.eventNotifyUri,
-                         id,
-                         resp.error());
-        } else if (resp->status == 204) {
-            spdlog::info("amf-ee: notified subscription {} ({} report(s), SUPI {})",
-                         id,
-                         notification->reportList->size(),
-                         event.supi);
-        } else {
-            spdlog::warn("amf-ee: notify {} for subscription {} answered {}",
-                         sub.eventNotifyUri,
-                         id,
-                         resp->status);
-            // TS 29.518 5.3.2.4.1: 404, or 400 with RESOURCE_CONTEXT_NOT_FOUND, ends the
-            // subscription.
-            if (resp->status == 404) {
-                terminate = true;
-            } else if (resp->status == 400) {
-                const auto body = nlohmann::json::parse(resp->body, nullptr, false);
-                terminate = terminate || (body.is_object() && body.value("cause", std::string{}) ==
-                                                                  "RESOURCE_CONTEXT_NOT_FOUND");
-            }
-        }
+        const bool terminate = send(id, sub, *notification, "SUPI " + event.supi) || last;
         ++reports_sent_[id];
         if (terminate) {
             store.remove(id);

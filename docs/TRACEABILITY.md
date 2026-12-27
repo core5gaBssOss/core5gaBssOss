@@ -5832,3 +5832,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0942 | TS 23.288 6.20; TS29564_Nupf_EventExposure.yaml `PER_FLOW`; TS29520_Nnwdaf_EventsSubscription.yaml `PduSesTrafficInfo` | PDU_SESSION_TRAFFIC; usage reports per flow | NwdafPduSessionTraffic.*, UpfIdleDatapath.TheUsageReportHasTheSessionAndItsFlows |
 | ADR-0943 | TS 23.288 6.3.3A; TS29520_Nnwdaf_EventsSubscription.yaml `NsiLoadLevelInfo` | NSI_LOAD_LEVEL statistics | NwdafNsiLoad.*, NwdafNsiLoadE2e.* |
 | ADR-0944 | TS 23.288 6.21; TS29520_Nnwdaf_EventsSubscription.yaml `MovBehavInfo` | MOVEMENT_BEHAVIOUR statistics | NwdafMovementBehaviour.*, NwdafUeMobility.* |
+| ADR-0945 | TS 29.518 6.2.6.2.42, 6.2.6.2.43; TS29518_Namf_EventExposure.yaml `SignallingMeasurementUeRelatedInfo` | AMF signalling measurement per UE | AmfEventExposure.Signalling*, AmfNgapTestGnb.RegistrationIsNotifiedToNamfEventExposureSubscribers |

@@ -293,6 +293,13 @@ void notify_ue_event(UeEvent::Kind kind,
     g_event_notifier->on_event(std::move(event));
 }
 
+// ADR-0945: a request of this UE, or with `rejected` the AMF's refusal of it.
+void note_signalling(const std::string& supi, const std::string& type, bool rejected = false) {
+    if (g_event_notifier != nullptr) {
+        g_event_notifier->signalling().note(supi, type, rejected);
+    }
+}
+
 // ADR-0394: real, coordinated shutdown for the NGAP task's own detached-thread-per-association
 // model (ADR-0030/ADR-0095). Found while testing ADR-0393: this AMF's per-association threads had
 // no way to be told to stop, so a real SIGTERM could race main()'s own subsequent teardown of the
@@ -1939,7 +1946,10 @@ void handle_service_request(const PeerEndpoints& peers,
         reject_service("the integrity check failed"); // TS 24.501 4.4.4.3; the context stays
         return;
     }
+    const auto& service_request = sbi_gen::UeSignallingType::SERVICE_REQUEST;
+    note_signalling(ctx->supi, service_request);
     if (ctx->access != auth_state.access) {
+        note_signalling(ctx->supi, service_request, /*rejected=*/true);
         reject_service("the UE is registered over the other access");
         return;
     }
@@ -1949,6 +1959,7 @@ void handle_service_request(const PeerEndpoints& peers,
                      ctx->supi,
                      info->ngksi,
                      ctx->ngksi);
+        note_signalling(ctx->supi, service_request, /*rejected=*/true);
         reject_service("its ngKSI is not that of the stored security context");
         return;
     }
@@ -2386,7 +2397,12 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         reject_and_forget("the integrity check failed");
         return;
     }
+    const auto& update = peek.registration_type == amf::nas::kRegistrationTypeMobilityUpdating
+                             ? sbi_gen::UeSignallingType::MOBILITY_REGISTRATION
+                             : sbi_gen::UeSignallingType::PERIODIC_REGISTRATION;
+    note_signalling(ctx->supi, update);
     if (info->cleartext.ngksi != ctx->ngksi) {
+        note_signalling(ctx->supi, update, /*rejected=*/true);
         reject_and_forget("its ngKSI does not match the stored security context");
         return;
     }
@@ -2411,6 +2427,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                                             auth_state,
                                                             *ctx)) {
         ue_security_contexts.remove(known_tmsi);
+        note_signalling(ctx->supi, update, /*rejected=*/true);
         reject("this AMF cannot take it over");
         return;
     }
@@ -3747,7 +3764,12 @@ void finish_registration(const PeerEndpoints& peers,
     //
     // ADR-0871: first which slices the UE may have, then a place in each of them. One without a
     // place is told to the UE as rejected; the registration fails only when none is left.
+    const auto& registration = auth_state.from_eps
+                                   ? sbi_gen::UeSignallingType::MOBILITY_REGISTRATION
+                                   : sbi_gen::UeSignallingType::INITIAL_REGISTRATION;
+    note_signalling(auth_state.supi, registration);
     const auto reject = [&](std::uint8_t cause, const Nssai& rejected) {
+        note_signalling(auth_state.supi, registration, /*rejected=*/true);
         send_downlink_nas_transport(
             assoc,
             auth_state.amf_ue_id,
@@ -4491,6 +4513,7 @@ bool try_relay_uplink_sms(const PeerEndpoints& peers,
         return false;
     }
     auth_state.next_uplink_count = ul->uplink_count + 1; // ADR-0749: the estimated COUNT
+    note_signalling(auth_state.supi, sbi_gen::UeSignallingType::UL_NAS_TRANSPORT);
     if (!auth_state.sms_allowed || peers.smsf_base.empty()) {
         spdlog::warn("amf-ngap: UL NAS TRANSPORT (SMS) from SUPI {} but SMS over NAS was not "
                      "allowed at registration -- dropped",
@@ -4571,6 +4594,7 @@ bool try_relay_uplink_sm(const PeerEndpoints& peers,
         return false;
     }
     auth_state.next_uplink_count = ul->uplink_count + 1; // ADR-0749: the estimated COUNT
+    note_signalling(auth_state.supi, sbi_gen::UeSignallingType::UL_NAS_TRANSPORT);
     const auto sm_context_ref = ctx->at("smContextRefs").at(psi).get<std::string>();
 
     const auto token = smf_oauth.get_bearer_token();
@@ -4778,6 +4802,7 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     // ADR-0393: this UlNasTransport just consumed its uplink COUNT, so this association's next
     // secured uplink message (a Deregistration or, ADR-0486, an SMS) verifies against the next one.
     auth_state.next_uplink_count = outcome->uplink_count + 1; // ADR-0749: the estimated COUNT
+    note_signalling(auth_state.supi, sbi_gen::UeSignallingType::UL_NAS_TRANSPORT);
 
     if (!outcome->dnn.has_value()) {
         // TS 23.501 5.6.1: the default DNN of the subscription, which this AMF does not read, or a
@@ -4800,6 +4825,8 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
     // TS 24.501 5.4.5.2.4 and 5.4.5.3.1 case e: a request that reaches no SMF goes back to the UE
     // with the reason, so that the UE does not wait for an answer that never comes (ADR-0870).
     const auto send_back = [&](amf::SmfSelector::Refusal why) {
+        note_signalling(
+            auth_state.supi, sbi_gen::UeSignallingType::UL_NAS_TRANSPORT, /*rejected=*/true);
         send_back_unserved(ue_ngap_registry,
                            auth_state.supi,
                            outcome->pdu_session_id,
