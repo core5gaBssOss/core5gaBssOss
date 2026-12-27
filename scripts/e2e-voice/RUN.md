@@ -120,11 +120,12 @@ The charging records of the run go through the whole pipeline of ADR-0885 ([how 
 CHF, Doris, usage per window, a trained model, the NWDAF's judgement, the PCF. It has run with one phone and with 3 million records
 ([script](../test/analytics-in-containers.sh)), never with 30 million or for days.
 
-**Set up in step 1.** Two NWDAFs (`role` anlf on 7798, `role` mtlf on 7797 with its own metrics port), the ADRF with its PostgreSQL
-(port 5438) and its Doris schema, and the trainer's Python packages (`nfs/nwdaf/training/requirements.txt`, set in `training.python`).
+**Set up in step 1.** Two NWDAFs, `role` anlf and `role` mtlf, on ports of their own (7797 is the NSACF's, metrics 9486 the NSSF's), the ADRF
+with its PostgreSQL (port 5438) and its Doris schema, and the trainer's Python packages (`nfs/nwdaf/training/requirements.txt`, set in `training.python`).
+That file names no versions: keep the output of `pip freeze` with the evidence.
 In both NWDAF files:
 
-- `usage_model.usage_reporting_mode` is that of the SMF. If they differ, every amount is wrong.
+- `usage_model.usage_reporting_mode` is that of the SMF and the UPF, `cumulative` as shipped. If they differ, every amount is wrong.
 - `data_collection.via_dccf` is false: this part needs no DCCF.
 - `history_days` covers the whole run.
 
