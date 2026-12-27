@@ -121,7 +121,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N13 | AUSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N14 | AMF: `context_transfer`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `advertised_ipv4` | ✅ Ready |  |
 | N15 | AMF: `pcf_base_url`; PCF: `ue_policy_plmn` | ✅ Ready |  |
-| N16 | SMF: `home_plmns`, `sepp_base_url`, `inter_plmn_api_root`, `partner_networks` | ✅ Ready |  |
+| N16 | SMF: `home_plmns`, `sepp_base_url`, `inter_plmn_api_root`, `partner_networks`; SEPP: `local_nf_routes` | ✅ Ready |  |
 | N16a | SMF: `served_tais`, `served_slices`; AMF: `smf_selection` | ✅ Ready |  |
 | N17 | AMF: `eir_base_url`, `equipment_check`; EIR: `equipment_lists`, `port`, `advertised_ipv4` | ✅ Ready |  |
 | N18 | AMF: `context_backup`; UDSF: `port`, `storages`, `max_record_ttl_seconds`, `expiry_sweep_interval_ms` | ✅ Ready |  |

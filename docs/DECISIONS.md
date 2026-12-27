@@ -812,6 +812,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0919](decisions/ADR-0919-visitors-are-charged-by-their-home-network-n47.md) Visitors are charged by their home network: N47
 - [0920](decisions/ADR-0920-the-network-sees-the-data-channels-of-a-call-an-ims.md) The network sees the data channels of a call: an IMS application server, N71, N91 and N92
 - [0921](decisions/ADR-0921-applications-can-give-phones-the-network-time-over-the.md) Applications can give phones the network time over the radio, N89
+- [0922](decisions/ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md) A session can go through two SMFs, at home and near the phone, N16 and N16a
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

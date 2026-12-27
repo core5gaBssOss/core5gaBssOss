@@ -78,7 +78,8 @@ TEST(VisitedCharging, AVisitorIsKnownByTheLongestNetworkCode) {
         {{"home_plmns", {plmn("001", "01"), plmn("001", "02")}}, // the second for its prices only
          {"partner_networks",
           json::array({{{"plmn", plmn("001", "02")}, {"chf_api_root", "https://a"}},
-                       {{"plmn", plmn("001", "013")}, {"chf_api_root", "https://b"}}})}});
+                       {{"plmn", plmn("001", "013")}, {"chf_api_root", "https://b"}},
+                       {{"plmn", plmn("001", "04")}}})}});
     const smf::roaming::HomeChfs chfs{
         .networks = networks,
         .client = sbi_core::roaming::PartnerClient(networks, {}, [](const auto&) {
@@ -89,6 +90,9 @@ TEST(VisitedCharging, AVisitorIsKnownByTheLongestNetworkCode) {
     EXPECT_EQ(chfs.home_of("imsi-001013000000001")->api_root, "https://b");
     EXPECT_EQ(chfs.home_of("imsi-001010000000001"), nullptr) << "a subscriber of this network";
     EXPECT_EQ(chfs.home_of("imsi-262010000000001"), nullptr) << "no agreement";
+    EXPECT_EQ(chfs.network_of("imsi-262010000000001"), nullptr);
+    EXPECT_EQ(chfs.home_of("imsi-001040000000001"), nullptr) << "home-routed sessions only";
+    EXPECT_NE(chfs.network_of("imsi-001040000000001"), nullptr);
     EXPECT_THROW(
         smf::roaming::partner_settings(
             {{"partner_networks",

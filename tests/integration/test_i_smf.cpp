@@ -67,7 +67,7 @@ Bytes modify_response(long qfi) {
     item.qosFlowIdentifier = qfi;
     ASN_SEQUENCE_ADD(&list.list, &item);
     transfer.qosFlowAddOrModifyResponseList = &list;
-    auto out = ngap_per_encode(&asn_DEF_PDUSessionResourceModifyResponseTransfer, &transfer);
+    auto out = ngap::encode_value(&asn_DEF_PDUSessionResourceModifyResponseTransfer, &transfer);
     std::free(static_cast<void*>(list.list.array));
     return out;
 }

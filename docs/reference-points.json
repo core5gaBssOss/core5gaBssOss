@@ -459,6 +459,9 @@
      "sepp_base_url",
      "inter_plmn_api_root",
      "partner_networks"
+    ],
+    "sepp": [
+     "local_nf_routes"
     ]
    }
   },

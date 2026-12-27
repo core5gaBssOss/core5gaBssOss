@@ -569,3 +569,4 @@ Update 2026-12-26: ADR-0918 (N24, the PCFs of two networks) goes into v0.4.0.
 Update 2026-12-26: ADR-0919 (visitors are charged by their home network, N47) goes into v0.4.0.
 Update 2026-12-26: ADR-0920 (data channel events, N71, N91 and N92) goes into v0.4.0.
 Update 2026-12-26: ADR-0921 (network time over the radio, N89) goes into v0.4.0.
+Update 2026-12-27: ADR-0922 (sessions between two SMFs, N16 and N16a) goes into v0.4.0.

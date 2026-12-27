@@ -39,7 +39,7 @@ smf::pcc::SdfFlow voice() {
                                              .gfbr_dl_bps = 64'000,
                                              .gfbr_ul_bps = 48'000};
     out.uplink_pdr_id = 10;
-    out.downlink_pdr_id = 30;
+    out.downlink_pdr_id = 20;
     out.qer_id = 10;
     out.urr_id = 10;
     return out;

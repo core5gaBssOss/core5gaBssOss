@@ -6762,8 +6762,10 @@ int main() {
 
             // ADR-0872, TS 23.501 6.3.3: the UPF first. Without one there is no session.
             constexpr std::uint8_t kSmCauseInsufficientResources = 26;
-            json tai; // where the UE is, when the AMF says so
-            if (body->ueLocation.has_value()) {
+            // Where the UE is, when the AMF says so. Behind a serving SMF it is outside the area of
+            // this one's UPFs (ADR-0922).
+            json tai;
+            if (anchored == nullptr && body->ueLocation.has_value()) {
                 const json location = json(*body->ueLocation);
                 for (const char* access : {"nrLocation", "eutraLocation"}) {
                     if (const auto it = location.find(access); it != location.end()) {
