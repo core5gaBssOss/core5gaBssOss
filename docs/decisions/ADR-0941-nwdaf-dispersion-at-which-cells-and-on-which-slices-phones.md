@@ -32,7 +32,7 @@ messages. The NWDAF has the UPF's usage reports and the AMF's location reports a
 - Locations need the collection of the AMF's reports through the DCCF (ADR-0652), and are of NR cells only. Data sent at an unknown place is in the
   whole, so the shares of the places can add up to less than 100 percent.
 - The UPF's report per session (ADR-0661) lacks the flows with a URR of their own, such as calls, found on 2026-12-27. They are missing here as in
-  UE_COMMUNICATION and DN_PERFORMANCE until the UPF reports them.
+  UE_COMMUNICATION and DN_PERFORMANCE until the UPF reports them (it does since ADR-0942).
 - One time slot, that of the reports found. Per cell not tried with real NFs, nor with a simulated phone.
 
 **Rejected alternatives.** To count the notifications of AMF and SMF as transactions: they are a part of the messages, and the share would be wrong
