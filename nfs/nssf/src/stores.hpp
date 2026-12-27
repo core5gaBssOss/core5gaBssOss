@@ -35,7 +35,8 @@ enum class PatchFailure {
 // apply_patch), DELETE removes it.
 class NssaiAvailabilityStore {
 public:
-    void put(const std::string& nf_id, nlohmann::json info);
+    // False when the same was there already.
+    bool put(const std::string& nf_id, nlohmann::json info);
     std::optional<nlohmann::json> get(const std::string& nf_id);
     // Returns the patched value, or why it could not be patched. An unappliable patch, or one whose
     // result `check` refuses by an exception, leaves the stored value unchanged (ADR-0931).

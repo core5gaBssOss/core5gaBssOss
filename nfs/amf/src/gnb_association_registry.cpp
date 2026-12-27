@@ -122,6 +122,15 @@ bool GnbAssociationRegistry::send(const std::vector<std::uint8_t>& gnb_id,
     return assoc != nullptr && send_on(*assoc, pdu_bytes);
 }
 
+std::vector<nlohmann::json> GnbAssociationRegistry::areas() {
+    const std::lock_guard lock(registry_mutex_);
+    std::vector<nlohmann::json> out;
+    for (const auto& [id, assoc] : associations_) {
+        out.insert(out.end(), assoc->node.areas.begin(), assoc->node.areas.end());
+    }
+    return out;
+}
+
 std::size_t GnbAssociationRegistry::send_to_all(const std::vector<std::uint8_t>& pdu_bytes) {
     return send_to([](const RanNodeInfo&) { return true; }, pdu_bytes);
 }

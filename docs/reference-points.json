@@ -641,7 +641,7 @@
    "protocol": "Nnssf_NSSelection, Nnssf_NSSAIAvailability",
    "spec": "TS 29.531",
    "state": "built",
-   "note": "the AMF asks for the NRF of a session's slice when smf_selection is nrf; the NSSF serves registrations and availability reports completely (ADR-0931), our AMF does not use these two yet",
+   "note": "the AMF reports its slices per tracking area (ADR-0932) and asks for the NRF of a session's slice when smf_selection is nrf; the NSSF serves registrations too (ADR-0931), our AMF does not ask it then yet",
    "evidence": [
     {
      "in": "nfs/nssf/src",
@@ -654,12 +654,17 @@
     {
      "in": "nfs/nssf/src",
      "pattern": "taiRangeList"
+    },
+    {
+     "in": "nfs/amf/src",
+     "pattern": "/nnssf-nssaiavailability/v1"
     }
    ],
    "settings": {
     "amf": [
      "nssf_base_url",
-     "smf_selection"
+     "smf_selection",
+     "nssf_slices"
     ],
     "nssf": [
      "network_slices"

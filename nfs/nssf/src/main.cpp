@@ -189,11 +189,14 @@ sbi_core::http2::Response availability_changed(sbi_core::http2::Client& notify_c
                                                nssf::NssaiAvailabilitySubscriptionStore& subs,
                                                const std::vector<sbi_gen::Snssai>& catalog,
                                                const std::string& nf_id,
-                                               const json& info) {
+                                               const json& info,
+                                               bool changed = true) {
     const nssf::Update update{.nf_id = nf_id,
                               .amf_set = info.value("amfSetId", ""),
                               .authorized = nssf::authorize(info, catalog)};
-    deliver_nssai_availability_notification(notify_client, subs, update);
+    if (changed) { // an AMF repeats its report (ADR-0932)
+        deliver_nssai_availability_notification(notify_client, subs, update);
+    }
     if (update.authorized.empty()) {
         sbi_core::http2::Response resp;
         resp.status = 204;
@@ -715,9 +718,9 @@ int main() {
 
             avail_put_counter->Add(1);
             const json info = *body;
-            availability_store.put(nf_id, info);
+            const bool changed = availability_store.put(nf_id, info);
             return availability_changed(
-                notify_client, subscription_store, nssai_catalog, nf_id, info);
+                notify_client, subscription_store, nssai_catalog, nf_id, info, changed);
         });
 
     server.add_route(

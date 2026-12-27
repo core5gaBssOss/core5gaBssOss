@@ -1181,6 +1181,27 @@
     }
    }
   },
+  "nssf_slices": {
+   "source": "nfs/amf/src/slice_availability.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "report_availability": {
+      "type": "boolean",
+      "title": "Tell the NSSF which slices are served in which tracking area"
+     },
+     "refresh_seconds": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 86400,
+      "title": "How often an unchanged report is sent again, in seconds"
+     }
+    },
+    "title": "Slices and the NSSF (N22)"
+   }
+  },
   "smf_selection": {
    "source": "nfs/amf/src/main.cpp",
    "schema": {

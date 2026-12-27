@@ -32,8 +32,9 @@
 // lab's PLMN/slice identity, not a deployment endpoint, and the TU split that forces the
 // duplication exists for a real CI compiler-memory reason (see ngap_handover.hpp's own header).
 namespace amf {
+class SliceAvailability;
 class WarningRelay;
-}
+} // namespace amf
 
 namespace amf::ngap {
 
@@ -80,6 +81,8 @@ struct PeerEndpoints {
     // ADR-0909: set when `radio_capability_ids` is on; null, there are no UE Radio Capability IDs.
     std::shared_ptr<amf::RadioCapabilities> radio_capabilities;
     amf::WarningRelay* warnings = nullptr; // ADR-0910, N50
+    // ADR-0932: null when `nssf_slices.report_availability` is off. main() owns it.
+    amf::SliceAvailability* slice_availability = nullptr;
 
     // ADR-0894: set when `equipment_check` is on; null, no phone is asked for its IMEISV.
     std::shared_ptr<amf::EquipmentCheck> equipment_check;

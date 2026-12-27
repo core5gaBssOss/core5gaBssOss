@@ -51,6 +51,7 @@ this change. The nine older integration tests of the NSSF and the one with two n
 
 - **Our AMF does not report its slices per tracking area (Nnssf_NSSAIAvailability) and does not ask the NSSF at a registration.** It decides by its own
   settings and the subscription (ADR-0871). So within this project the reports come from tests only. This is the next step.
+  (The report is done since, ADR-0932.)
 - The table allows `targetAmfSet` "if the NSSF received the Requested NSSAI and the subscribed S-NSSAI(s)"; step 2a asks for it always. We always give it.
 - A request with none of the five slice-info parameters is still answered with the catalogue: the specification names no error for it.
 - Slices mapped between two networks: `requestMapping` for a visitor gets 403. `restrictedSnssaiList`, NSSRG, NSAG, `targetNssai`, `targetAmfServiceSet` and

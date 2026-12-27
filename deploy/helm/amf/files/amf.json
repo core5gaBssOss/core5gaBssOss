@@ -10,6 +10,10 @@
   "smf_base_url": "https://smf:7779",
   "smf_selection": "configured",
   "nssf_base_url": "https://nssf:7801",
+  "nssf_slices": {
+    "report_availability": true,
+    "refresh_seconds": 60
+  },
   "udm_base_url": "https://udm:7780",
   "slice_admission": "subscription",
   "default_dnn": "internet",

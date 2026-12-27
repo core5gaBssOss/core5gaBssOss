@@ -93,6 +93,25 @@
       "x-env-override": "AMF_NSSF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "nssf_slices": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "report_availability": {
+          "type": "boolean",
+          "title": "Tell the NSSF which slices are served in which tracking area"
+        },
+        "refresh_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 86400,
+          "title": "How often an unchanged report is sent again, in seconds"
+        }
+      },
+      "title": "Slices and the NSSF (N22)",
+      "x-parsed-by": "nfs/amf/src/slice_availability.cpp"
+    },
     "udm_base_url": {
       "type": "string",
       "x-env-override": "AMF_UDM_BASE_URL",
@@ -699,6 +718,7 @@
     "nrf_base_url",
     "nsacf_base_url",
     "nssaaf_base_url",
+    "nssf_base_url",
     "pcf_base_url",
     "port",
     "redis_url",

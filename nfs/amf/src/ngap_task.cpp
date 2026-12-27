@@ -53,6 +53,7 @@
 #include "peer_uris.hpp"
 #include "radio_capability.hpp"
 #include "radio_capability_ngap.hpp"
+#include "slice_availability.hpp"
 #include "tbcd_core/radio_capability_id.hpp"
 #include "ue_queues.hpp"
 #include "warning_relay.hpp"
@@ -727,6 +728,7 @@ struct RanNode {
     std::string rat_type;
     nlohmann::json global_id;         // ADR-0895: TS 29.571 GlobalRanNodeId; null when not known
     std::vector<nlohmann::json> tais; // ADR-0910, of a gNB: TS 29.571 Tai
+    std::vector<nlohmann::json> areas; // ADR-0932: RanNodeInfo
 };
 
 std::string hex_of(const BIT_STRING_t& bits) {
@@ -778,8 +780,24 @@ bool is_warning_from_gnb(const NGAP_PDU_t& pdu) {
     return false;
 }
 
-// ADR-0910: a Tai for each tracking area and PLMN of the Supported TA List.
-std::vector<nlohmann::json> supported_tais(const InitiatingMessage_t& msg) {
+// TS 29.571 Snssai of an S-NSSAI IE; null when it is none.
+nlohmann::json snssai_json(const S_NSSAI_t* slice) {
+    if (slice == nullptr || slice->sST.size != 1) {
+        return nullptr;
+    }
+    nlohmann::json out{{"sst", slice->sST.buf[0]}};
+    if (slice->sD != nullptr) {
+        out["sd"] = "";
+        for (std::size_t octet = 0; octet < slice->sD->size; ++octet) {
+            out["sd"].get_ref<std::string&>() += fmt::format("{:02x}", slice->sD->buf[octet]);
+        }
+    }
+    return out;
+}
+
+// ADR-0910, ADR-0932: {"tai": Tai, "slices": [Snssai]} for each tracking area and PLMN of the
+// Supported TA List.
+std::vector<nlohmann::json> supported_areas(const InitiatingMessage_t& msg) {
     std::vector<nlohmann::json> out;
     const auto* ie = ::ngap::find_ie(msg.value.choice.NGSetupRequest.protocolIEs, 102);
     const std::shared_ptr<SupportedTAList_t> list(
@@ -799,9 +817,18 @@ std::vector<nlohmann::json> supported_tais(const InitiatingMessage_t& msg) {
         }
         for (int k = 0; area.broadcastPLMNList != nullptr && k < area.broadcastPLMNList->list.count;
              ++k) {
-            out.push_back(
-                {{"plmnId", plmn_json(area.broadcastPLMNList->list.array[k]->pLMNIdentity)},
-                 {"tac", tac}});
+            const auto& network = *area.broadcastPLMNList->list.array[k];
+            auto slices = nlohmann::json::array();
+            for (int n = 0; network.tAISliceSupportList != nullptr &&
+                            n < network.tAISliceSupportList->list.count;
+                 ++n) {
+                if (auto slice = snssai_json(network.tAISliceSupportList->list.array[n]->s_NSSAI);
+                    !slice.is_null()) {
+                    slices.push_back(std::move(slice));
+                }
+            }
+            out.push_back({{"tai", {{"plmnId", plmn_json(network.pLMNIdentity)}, {"tac", tac}}},
+                           {"slices", std::move(slices)}});
         }
     }
     return out;
@@ -834,7 +861,10 @@ std::optional<RanNode> ran_node_of(const InitiatingMessage_t& msg) {
             return std::nullopt;
         }
         node.global_id = gnb_global_id(*id->choice.globalGNB_ID);
-        node.tais = supported_tais(msg);
+        node.areas = supported_areas(msg);
+        for (const auto& area : node.areas) {
+            node.tais.push_back(area.at("tai"));
+        }
         return node;
     }
     if (id->present == GlobalRANNodeID_PR_globalN3IWF_ID &&
@@ -5929,6 +5959,9 @@ void handle_association(const PeerEndpoints& peers,
             }
             if (this_gnb_id.has_value()) {
                 gnb_associations.unregister_gnb(*this_gnb_id, &assoc);
+                if (peers.slice_availability != nullptr) {
+                    peers.slice_availability->changed();
+                }
             }
             return;
         }
@@ -6021,7 +6054,10 @@ void handle_association(const PeerEndpoints& peers,
                 this_global_id = node.has_value() ? node->global_id : nlohmann::json();
                 if (this_gnb_id.has_value()) {
                     gnb_associations.register_gnb(
-                        *this_gnb_id, &assoc, {node->global_id, node->tais});
+                        *this_gnb_id, &assoc, {node->global_id, node->tais, node->areas});
+                    if (peers.slice_availability != nullptr) { // ADR-0932
+                        peers.slice_availability->changed();
+                    }
                 }
                 continue;
             }

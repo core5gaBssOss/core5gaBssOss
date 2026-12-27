@@ -1440,3 +1440,21 @@ target_compile_definitions(n26_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(n26_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0932: the AMF tells the NSSF its slices per tracking area (N22), with the real nrf, nssf and amf.
+add_executable(amf_slice_availability_tests test_amf_slice_availability.cpp ngap_test_gnb.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_availability.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)
+target_include_directories(amf_slice_availability_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+target_link_libraries(amf_slice_availability_tests PRIVATE
+    sbi_core sbi_generated nf_config ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(amf_slice_availability_tests nrf nssf amf)
+target_compile_definitions(amf_slice_availability_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSSF_PATH="$<TARGET_FILE:nssf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(amf_slice_availability_tests PROPERTIES TIMEOUT 300)

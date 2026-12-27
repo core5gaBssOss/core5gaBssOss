@@ -2,9 +2,14 @@
 
 namespace nssf {
 
-void NssaiAvailabilityStore::put(const std::string& nf_id, nlohmann::json info) {
+bool NssaiAvailabilityStore::put(const std::string& nf_id, nlohmann::json info) {
     std::lock_guard<std::mutex> lock(mutex_);
-    data_[nf_id] = std::move(info);
+    auto& known = data_[nf_id];
+    if (known == info) {
+        return false;
+    }
+    known = std::move(info);
+    return true;
 }
 
 std::vector<nlohmann::json> NssaiAvailabilityStore::list_all() {

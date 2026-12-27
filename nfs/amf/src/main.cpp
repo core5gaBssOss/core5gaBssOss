@@ -131,6 +131,7 @@
 #include "ngap_task.hpp"
 #include "paging.hpp"
 #include "pdu_session_resource_setup.hpp"
+#include "slice_availability.hpp"
 #include "subscriptions.hpp"
 #include "ue_context_store.hpp"
 #include "ue_context_transfer.hpp"
@@ -848,6 +849,32 @@ int main() {
                                 .ca_path = CERTS_DIR "/ca/ca.crt",
                                 .verify = {}});
     peers.warnings = &warnings;
+    // ADR-0932: the slices of the tracking areas, for the NSSF (N22).
+    const auto nssf_slices = amf::parse_nssf_slices(config.value("nssf_slices", json::object()));
+    if (!nssf_slices.has_value()) {
+        spdlog::critical("amf: nssf_slices: {}", nssf_slices.error());
+        return 1;
+    }
+    std::optional<amf::SliceAvailability> slice_availability;
+    if (nssf_slices->report_availability) {
+        const auto nssf_base =
+            nf_config::require<std::string>(config, "nssf_base_url", "AMF_NSSF_BASE_URL");
+        slice_availability.emplace(
+            nssf_base,
+            amf_instance_id,
+            nssf_slices->refresh,
+            [&gnb_associations,
+             supported = peers.supported_slices,
+             set = amf::amf_set_name(
+                 amf::ngap::kOwnMcc, amf::ngap::kOwnMnc, amf_region_id, amf_set_id)] {
+                return amf::availability_info(gnb_associations.areas(), supported, set);
+            },
+            sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/amf/cert.pem",
+                                       .key_path = CERTS_DIR "/amf/key.pem",
+                                       .ca_path = CERTS_DIR "/ca/ca.crt",
+                                       .verify = {}});
+        peers.slice_availability = &*slice_availability;
+    }
     amf::AmfStatusSubscriptionStore amf_status_subs(
         "amfstatussub-", state.map("status-subscriptions"), state.first_id());
     // ADR-0199: Namf_EventExposure's two real, separate resource families -- see subscriptions.hpp.

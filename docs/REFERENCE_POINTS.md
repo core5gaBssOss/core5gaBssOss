@@ -35,7 +35,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | ✅ Both sides built | 5G VN groups: phones of a group reach each other at one UPF or over N19; IPv4 unicast |  |
 | N20 | AMF ↔ SMSF | Nsmsf_SMService / Namf_MT | TS 29.540 / 29.518 | ✅ Both sides built |  |  |
 | N21 | SMSF ↔ UDM | Nudm_UECM / SDM | TS 29.503 | ✅ Both sides built | no Nudm_SDM_Subscribe: the UDM sends no notification when subscription data changes |  |
-| N22 | AMF ↔ NSSF | Nnssf_NSSelection, Nnssf_NSSAIAvailability | TS 29.531 | ✅ Both sides built | the AMF asks for the NRF of a session's slice when smf_selection is nrf; the NSSF serves registrations and availability reports completely (ADR-0931), our AMF does not use these two yet |  |
+| N22 | AMF ↔ NSSF | Nnssf_NSSelection, Nnssf_NSSAIAvailability | TS 29.531 | ✅ Both sides built | the AMF reports its slices per tracking area (ADR-0932) and asks for the NRF of a session's slice when smf_selection is nrf; the NSSF serves registrations too (ADR-0931), our AMF does not ask it then yet |  |
 | N23 | PCF ↔ NWDAF | Nnwdaf_EventsSubscription · Nnwdaf_AnalyticsInfo | TS 29.520 | ✅ Both sides built | the PCF subscribes to ABNORMAL_BEHAVIOUR for any UE and may lower the session AMBR (ADR-0885); it uses no other analytics |  |
 | N24 | V-PCF ↔ H-PCF | Npcf_UEPolicyControl | TS 29.525 | ✅ Both sides built | the UE policies of a visitor come from its home network, over N32 |  |
 | N26 | AMF ↔ MME | GTPv2-C · EPS interworking | TS 29.274 | ✅ Both sides built | idle mode both ways, with the security context; no PDU sessions and no handover |  |
@@ -128,7 +128,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N19 | SMF: `vn_groups`; UPF: `vn_max_remote_members` | ✅ Ready |  |
 | N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |
 | N21 | SMSF: `udm_base_url`, `plmn_id`, `udm_registration_enabled`, `allow_without_sms_subscription_data`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
-| N22 | AMF: `nssf_base_url`, `smf_selection`; NSSF: `network_slices` | ✅ Ready |  |
+| N22 | AMF: `nssf_base_url`, `smf_selection`, `nssf_slices`; NSSF: `network_slices` | ✅ Ready |  |
 | N23 | PCF: `nwdaf_base_url`, `analytics_actions`, `analytics_resync_seconds`; NWDAF: `usage_model` | ✅ Ready |  |
 | N24 | PCF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks`, `inter_plmn_fqdn` | ✅ Ready |  |
 | N26 | AMF: `n26` | ✅ Ready |  |
