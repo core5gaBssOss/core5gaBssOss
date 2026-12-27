@@ -1135,6 +1135,7 @@ add_executable(nwdaf_ue_communication_tests test_nwdaf_ue_communication.cpp
     test_nwdaf_sm_congestion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/sm_congestion.cpp
     test_nwdaf_dispersion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dispersion.cpp
     test_nwdaf_nsi_load.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/nsi_load.cpp
+    test_nwdaf_movement_behaviour.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/movement_behaviour.cpp
     test_nwdaf_pdu_session_traffic.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/pdu_session_traffic.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/analytics.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/ue_communication.cpp)

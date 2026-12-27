@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Movement in an area:** the NWDAF tells how many phones were in an area and which share of them moved (`MOVEMENT_BEHAVIOUR`), without speed and direction, which nothing here measures ([ADR-0944](docs/decisions/ADR-0944-nwdaf-movement-behaviour-how-many-phones-are-in-an-area-and.md)).
 - **Load per slice instance:** the NWDAF tells the load of a slice and its instance with the numbers of phones and sessions (`NSI_LOAD_LEVEL`). The slices and their maximums are on its operator screen ([ADR-0943](docs/decisions/ADR-0943-nwdaf-nsi-load-level-the-load-of-a-slice-and-its-instance.md)).
 - **Expected traffic:** the NWDAF tells how much of a phone's traffic is in the flows that the policy expects in a session (`PDU_SESSION_TRAFFIC`). The UPF's usage reports now have the volume per flow, and calls are in the volume of the session, where they were missing ([ADR-0942](docs/decisions/ADR-0942-nwdaf-pdu-session-traffic-from-volumes-per-flow-and-calls.md)).
 - **Where data is used:** the NWDAF tells at which cells and on which slices phones use their data (`DISPERSION`, data volume) ([ADR-0941](docs/decisions/ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md)).

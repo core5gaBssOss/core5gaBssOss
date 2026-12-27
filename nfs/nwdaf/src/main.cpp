@@ -128,6 +128,7 @@
 #include "ml_consumer.hpp"
 #include "ml_store.hpp"
 #include "model_runtime.hpp"
+#include "movement_behaviour.hpp"
 #include "mtlf.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/redis.hpp"
@@ -732,6 +733,24 @@ compute(const std::string& event_id,
             nwdaf::ue_mobility(notifications, target->supis->front(), p.from, p.to, p.max_objects);
         if (!slots.empty()) {
             data.ueMobs = std::move(slots);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR) {
+        // TS 23.288 6.21 (ADR-0944): the AMF's location reports.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::movement_request_error(asked, target)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> locations;
+        for (const auto& e : collected.events(kAmfSource, p.window_start, p.now)) {
+            locations.push_back(e.event);
+        }
+        if (auto infos = nwdaf::movement_behaviour(locations, asked, target, p.from, p.to);
+            !infos.empty()) {
+            data.movBehavInfos = std::move(infos);
         }
         return data;
     }
@@ -1774,6 +1793,25 @@ int main() {
                             bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
                 }
             }
+            if (ev->second == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR) { // ADR-0944
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of MOVEMENT_BEHAVIOUR are not built",
+                        "OPTIONAL_QUERY_PARAM_INCORRECT");
+                }
+                if (const auto bad = nwdaf::movement_request_error(
+                        filter ? json(*filter) : json::object(), target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
+                }
+            }
             if (ev->second == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL) { // ADR-0943
                 if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
                     return sbi_core::http2::problem_response(
@@ -1866,7 +1904,7 @@ int main() {
                         : "analytics ID '" + ev->second +
                               "' is not computed by this NWDAF (NF_LOAD, "
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
-                              "NSI_LOAD_LEVEL, "
+                              "NSI_LOAD_LEVEL, MOVEMENT_BEHAVIOUR, "
                               "UE_MOBILITY, NETWORK_PERFORMANCE, USER_DATA_CONGESTION when "
                               "OAM collection is configured, UE_COMMUNICATION, "
                               "DN_PERFORMANCE, SM_CONGESTION, DISPERSION and PDU_SESSION_TRAFFIC "
@@ -1982,6 +2020,27 @@ int main() {
                         "PREDICTION_NOT_ALLOWED");
                 }
                 if (const auto bad = nwdaf::pdu_session_traffic_request_error(json(es), es.tgtUe)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR) { // ADR-0944
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of MOVEMENT_BEHAVIOUR are not built",
+                        "OPTIONAL_IE_INCORRECT");
+                }
+                if (const auto bad = nwdaf::movement_request_error(json(es), es.tgtUe)) {
                     return sbi_core::http2::problem_response(
                         400,
                         "Bad Request",
@@ -3291,6 +3350,8 @@ int main() {
                                  !data->ueComms) ||
                                 (es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE &&
                                  !data->dnPerfInfos) ||
+                                (es.event.value == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR &&
+                                 !data->movBehavInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL &&
                                  !data->nsiLoadLevelInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::SM_CONGESTION &&
@@ -3311,6 +3372,7 @@ int main() {
                         en.dnPerfInfos = data->dnPerfInfos;
                         en.smccExps = data->smccExps;
                         en.nsiLoadLevelInfos = data->nsiLoadLevelInfos;
+                        en.movBehavInfos = data->movBehavInfos;
                         en.pduSesTrafInfos = data->pduSesTrafInfos;
                         en.disperInfos = data->disperInfos;
                         en.nwPerfs = data->nwPerfs;
@@ -3464,6 +3526,7 @@ int main() {
                                               sbi_gen::NwdafEvent::SERVICE_EXPERIENCE,
                                               sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL,
                                               sbi_gen::NwdafEvent::NSI_LOAD_LEVEL,
+                                              sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR,
                                               sbi_gen::NwdafEvent::UE_MOBILITY,
                                               sbi_gen::NwdafEvent::NETWORK_PERFORMANCE});
         if (oam_collector) { // ADR-0742: served from the OAM data, so only when it is collected
