@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 78 |
+| ✅ Both sides built | 79 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 6 |
+| 🕒 Already in Pipeline | 5 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -79,7 +79,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N68 | GBA BSF ↔ UDM | Nudm_UEAuthentication · GetGbaAv | TS 29.503 / 33.220 | ✅ Both sides built | the GBA BSF gets the authentication vector of a phone whose subscriber is at the UDM |  |
 | N70 | I/S-CSCF ↔ HSS | Nhss · IMS registration | TS 29.562 / 23.228 | ✅ Both sides built | callers: S-CSCF and I-CSCF |  |
 | N71 | IMS AS ↔ HSS | Nhss · IMS subscriber data | TS 29.562 / 23.228 | ✅ Both sides built | the IMS AS registers for a user when the S-CSCF tells it of one; the HSS gives it the event subscriptions |  |
-| N72 | DCSF ↔ HSS | Nhss · IMS data channel | TS 29.562 / 23.228 | 🕒 Already in Pipeline | no DCSF | 8 (the remaining reference points) |
+| N72 | DCSF ↔ HSS | Nhss · IMS data channel | TS 29.562 / 23.228 | ✅ Both sides built | the DCSF reads what a user may have when a call offers data channels, and has the IMS AS remove the rest |  |
 | N80 | AMF ↔ NSACF | Nnsacf_NSAC · UE admission | TS 29.536 | ✅ Both sides built |  |  |
 | N81 | SMF ↔ NSACF | Nnsacf_NSAC · PDU sessions | TS 29.536 | ✅ Both sides built |  |  |
 | N82 | NEF ↔ NSACF | Nnsacf_SliceEventExposure | TS 29.536 | ✅ Both sides built | an AF asks the NEF how full a slice is; the NEF subscribes at the NSACF and passes its reports on | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-78 of the 78 built points are ready.
+79 of the 79 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -168,6 +168,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N68 | GBA-BSF: `udm_base_url`, `mnc_digits`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N70 | ICSCF: `hss_base_url`, `scscfs`; SCSCF: `hss_base_url`, `server_name`; HSS: `ims_subscriptions`, `subscribers` | ✅ Ready |  |
 | N71 | IMSAS: `hss_base_url`, `sip_route_uri`; HSS: `ims_subscriptions`; SCSCF: `shared_ifc_sets` | ✅ Ready |  |
+| N72 | DCSF: `hss_base_url`, `service_indication`; HSS: `ims_subscriptions`, `repository_data_max_octets`; IMSAS: `data_channel_control`, `dcsf_notification_uri` | ✅ Ready |  |
 | N80 | AMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N81 | SMF: `nsacf_base_url`; NSACF: `slices`, `eac_activation_percent` | ✅ Ready |  |
 | N82 | NEF: `nsacf_base_url`, `af_services`; NSACF: `slices` | ✅ Ready |  |

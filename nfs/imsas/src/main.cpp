@@ -1,18 +1,20 @@
 // nfs/imsas: an IMS application server that watches the data channels of calls and tells who asked
 // (ADR-0920): N71 with the HSS, N92 with the NEF.
 //
-// Stage 2: TS 23.228 V19.8.0 Annex AD. Stage 3: TS 29.175 V19.7.0 5.5 and 6.4, Nimsas_ImsEE,
-// TS29175_Nimsas_ImsEE.yaml; as a consumer TS 29.562 V19.6.0 Nhss_imsUECM,
+// It also asks the DCSF whether a call may have them (ADR-0925, control.hpp).
+//
+// Stage 2: TS 23.228 V19.8.0 Annexes AC and AD. Stage 3: TS 29.175 V19.7.0, Nimsas_ImsEE,
+// Nimsas_SessionEventControl and Nimsas_MediaControl, TS29175_Nimsas_{ImsEE,SessionEventControl,
+// MediaControl}.yaml; as a consumer TS 29.562 V19.6.0 Nhss_imsUECM,
 // TS29562_Nhss_imsUECM.yaml (specs/5G_APIs-REL-19, forge.3gpp.org REL-19, commit bca84b6);
 // TS 24.229 V19.7.0 5.7 on ISC. It registers with the NRF as NFType IMS_AS
 // (TS29510_Nnrf_NFManagement.yaml) with the events it detects (ImsasInfo).
 //
 // Listening points: SIP over UDP and TCP (ISC, from the S-CSCF); an SBI server.
 //
-// DISCLOSED, not hidden (channels.hpp, events.hpp and calls.hpp have their own lists):
-//   * It only watches data channels. The services that start and change them (Nimsas_
-//     SessionEventControl, _MediaControl, _ImsSessionManagement) and a media function are not
-//     built.
+// DISCLOSED, not hidden (events.hpp, calls.hpp and control.hpp have their own lists):
+//   * Data channels go between the two phones. Nimsas_ImsSessionManagement, by which an
+//     application starts them, and a media function are not built.
 //   * ISC runs without TLS or IPsec of its own, like Mw: requests from outside
 //     `sip_trusted_networks` are refused with 403.
 //   * A notification that does not arrive is sent once more, then dropped.
@@ -27,6 +29,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -44,6 +47,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <latch>
 #include <memory>
 #include <mutex>
@@ -55,6 +59,8 @@
 #include "TS29562_Nhss_imsUECM.hpp"
 #include "api.hpp"
 #include "calls.hpp"
+#include "control.hpp"
+#include "dcsf_client.hpp"
 #include "events.hpp"
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
@@ -220,6 +226,8 @@ int main() {
     const imsas::CallsConfig calls_config{
         .route_uri =
             nf_config::require<std::string>(config, "sip_route_uri", "IMSAS_SIP_ROUTE_URI"),
+        .controlled =
+            nf_config::require<bool>(config, "data_channel_control", "IMSAS_DATA_CHANNEL_CONTROL"),
         .max_calls = nf_config::require<std::size_t>(config, "max_calls"),
         .max_transactions = nf_config::require<std::size_t>(config, "sip_max_transactions")};
     if (!ims_sip::valid_sip_uri(calls_config.route_uri)) {
@@ -242,6 +250,8 @@ int main() {
         meter->CreateUInt64Counter("imsas_notifications_total", "Event notifications, by result");
     auto registers = meter->CreateUInt64Counter("imsas_register_total",
                                                 "Third-party REGISTER requests, by HSS result");
+    auto decisions = meter->CreateUInt64Counter(
+        "imsas_data_channel_offers_total", "Offers with data channels the DCSF saw, by result");
     auto shed = meter->CreateUInt64Counter(
         "imsas_sip_overload_total", "SIP requests answered 503: too many waiting for a worker");
 
@@ -303,6 +313,39 @@ int main() {
         instance_id,
         self_base + kDeregistrationPath);
 
+    imsas::DcsfClient dcsf(imsas_tls(),
+                           {.nrf_base = nrf_base,
+                            .instance = instance_id,
+                            .notification_uri = nf_config::require<std::string>(
+                                config, "dcsf_notification_uri", "IMSAS_DCSF_NOTIFICATION_URI"),
+                            .answer_time = std::chrono::milliseconds(
+                                nf_config::require<std::uint32_t>(config, "dcsf_answer_time_ms"))});
+    // A REGISTER waits for the HSS and an offer for the DCSF, so requests leave the endpoint's
+    // thread.
+    boost::asio::thread_pool pool(workers);
+    std::atomic<std::size_t> waiting{0};
+    const auto on_a_worker = [&](std::function<void()> job) {
+        if (waiting.fetch_add(1) >= max_pending) {
+            waiting.fetch_sub(1);
+            shed->Add(1);
+            return false;
+        }
+        boost::asio::post(pool, [&, job = std::move(job)] {
+            job();
+            waiting.fetch_sub(1);
+        });
+        return true;
+    };
+    imsas::Control control(
+        calls,
+        sender,
+        [&](const std::string& user, const json& notification) {
+            const bool taken = dcsf.notify(user, notification);
+            decisions->Add(1, {{"result", taken ? "decided" : "refused"}});
+            return taken;
+        },
+        on_a_worker);
+
     boost::asio::io_context ioc;
     http2::Server server(ioc, bind, port, imsas_tls());
     server.set_authorizer(std::make_shared<const http2::Authorizer>(
@@ -316,6 +359,7 @@ int main() {
         std::make_shared<sbi_core::jwt::Verifier>(CERTS_DIR "/nrf-jwt/public.pem",
                                                   kNrfInstanceId)));
     imsas::add_event_routes(server, events, self_base);
+    imsas::add_control_routes(server, control);
     // Nhss_imsUECM ImsasDeregistrationNotification (5.2.2.3.3): another IMS AS serves the user now.
     // Its calls here go on. A notification has no token (TS 33.501 13.4.1.0); mutual TLS
     // authenticates the HSS.
@@ -334,9 +378,6 @@ int main() {
         },
         http2::RouteAuth::None);
 
-    // A REGISTER waits for the HSS, so requests leave the endpoint's thread.
-    boost::asio::thread_pool pool(workers);
-    std::atomic<std::size_t> waiting{0};
     const auto third_party_register = [&](const resip::SipMessage& m) {
         const auto impu = ims_sip::public_identity(m.header(resip::h_To).uri());
         const bool leaves = m.exists(resip::h_Expires) && m.header(resip::h_Expires).value() == 0;
@@ -361,23 +402,21 @@ int main() {
             return;
         }
         if (message->method() != resip::REGISTER) {
-            return calls.request(std::move(message)); // it waits for nobody
+            return calls_config.controlled ? control.request(std::move(message))
+                                           : calls.request(std::move(message));
         }
-        if (waiting.fetch_add(1) >= max_pending) {
-            waiting.fetch_sub(1);
-            shed->Add(1);
-            sip->send(ims_sip::make_answer(*message, 503));
-            return;
-        }
-        boost::asio::post(pool, [&, request = std::shared_ptr(std::move(message))] {
+        const auto request = std::shared_ptr(std::move(message));
+        const bool room = on_a_worker([&, request] {
             try {
                 third_party_register(*request);
             } catch (const std::exception& error) {
                 spdlog::warn("imsas: REGISTER not understood: {}", error.what());
                 sip->send(ims_sip::make_answer(*request, 400));
             }
-            waiting.fetch_sub(1);
         });
+        if (!room) {
+            sip->send(ims_sip::make_answer(*request, 503));
+        }
     };
     endpoint = std::make_unique<ims_sip::Endpoint>(
         ims_sip::EndpointConfig{
@@ -410,13 +449,8 @@ int main() {
         {"imsasInfo", {{"imsEventList", imsas::supported_events()}}},
         {"nfServices",
          json::array(
-             {{{"serviceInstanceId", "nimsas-ee"},
-               {"serviceName", "nimsas-ee"},
-               {"versions",
-                json::array({{{"apiVersionInUri", "v1"}, {"apiFullVersion", "1.0.1"}}})},
-               {"scheme", "https"},
-               {"nfServiceStatus", "REGISTERED"},
-               {"ipEndPoints", json::array({{{"ipv4Address", profile_ipv4}, {"port", port}}})}}})}};
+             {sbi_core::nrf::service_entry("nimsas-ee", "v1", "1.0.1", profile_ipv4, port),
+              sbi_core::nrf::service_entry("nimsas-mc", "v1", "1.1.2", profile_ipv4, port)})}};
     std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
     server.start();
     spdlog::info("imsas: SIP ready on {}, listening on https://{}:{} (TLS 1.3 + mTLS)",

@@ -5,6 +5,7 @@
 #include <spdlog/spdlog.h>
 
 #include <resip/stack/Contents.hxx>
+#include <resip/stack/GenericContents.hxx>
 #include <rutil/BaseException.hxx>
 #include <utility>
 
@@ -16,14 +17,6 @@ namespace {
 
 std::string text(const resip::Data& data) {
     return {data.data(), data.size()};
-}
-
-std::optional<std::string> sdp_of(const resip::SipMessage& m) {
-    const auto* body = m.getContents();
-    if (body == nullptr || !isEqualNoCase(body->getType().subType(), "sdp")) {
-        return std::nullopt;
-    }
-    return text(body->getBodyData());
 }
 
 bool refreshes_target(const resip::SipMessage& m) {
@@ -60,6 +53,19 @@ std::set<Channel> missing_in(const std::set<Channel>& from, const std::set<Chann
 }
 
 } // namespace
+
+std::optional<std::string> sdp_of(const resip::SipMessage& m) {
+    const auto* body = m.getContents();
+    if (body == nullptr || !isEqualNoCase(body->getType().subType(), "sdp")) {
+        return std::nullopt;
+    }
+    return text(body->getBodyData());
+}
+
+void set_sdp(resip::SipMessage& m, const std::string& sdp) {
+    m.setContents(std::make_unique<resip::GenericContents>(resip::Data(sdp),
+                                                           resip::Mime("application", "sdp")));
+}
 
 Calls::Calls(CallsConfig config, Sip& sip, Report report, ims_sip::Relay::Now now)
     : config_(std::move(config)), sip_(sip), report_(std::move(report)),
@@ -125,6 +131,32 @@ Calls::Way Calls::plain_way() {
     return way;
 }
 
+// A way that keeps nothing of the call.
+Calls::Way Calls::way_for(const resip::SipMessage& request) {
+    auto way = plain_way();
+    if (config_.controlled) {
+        way.edit = [this, offered = sdp_of(request).has_value()](resip::SipMessage& response) {
+            check_offer(offered, response);
+        };
+    }
+    return way;
+}
+
+// An offer in a response goes on without data channels: nobody was asked about them.
+void Calls::check_offer(bool offered, resip::SipMessage& response) const {
+    const auto sdp = config_.controlled && !offered ? sdp_of(response) : std::nullopt;
+    if (!sdp) {
+        return;
+    }
+    std::set<std::size_t> refused;
+    for (const auto& media : data_media(*sdp)) {
+        refused.insert(media.index);
+    }
+    if (!refused.empty()) {
+        set_sdp(response, without_media(*sdp, refused));
+    }
+}
+
 void Calls::forward(Message message, Way way) {
     if (message->method() == resip::ACK) {
         return ims_sip::Relay::forward_ack(std::move(message), way);
@@ -135,7 +167,7 @@ void Calls::forward(Message message, Way way) {
     }
 }
 
-void Calls::request(Message message) {
+void Calls::request(Message message, const std::string& session) {
     std::unique_lock lock(mutex_);
     try {
         auto& m = *message;
@@ -147,13 +179,17 @@ void Calls::request(Message message) {
             respond(m, refusal);
             return finish(lock);
         }
-        const auto token = take_own_route(m);
+        const auto token = own_token(m);
+        if (token) {
+            m.header(resip::h_Routes).pop_front();
+        }
         if (m.header(resip::h_To).exists(resip::p_tag)) {
             in_dialog(std::move(message), token.value_or(""));
         } else if (m.method() == resip::INVITE && calls_.size() < config_.max_calls) {
-            initial_invite(std::move(message));
+            initial_invite(std::move(message), session);
         } else {
-            forward(std::move(message), plain_way());
+            auto way = way_for(m);
+            forward(std::move(message), std::move(way));
         }
     } catch (const resip::BaseException& error) {
         spdlog::warn("imsas: SIP request not understood: {}", error.getMessage().c_str());
@@ -196,14 +232,16 @@ void Calls::answer(const std::string& token, bool offered, resip::SipMessage& re
     }
 }
 
-void Calls::initial_invite(Message message) {
+void Calls::initial_invite(Message message, const std::string& session) {
     auto& m = *message;
     const auto served = ims_sip::served_user(m);
     if (!served || served->user.empty()) {
-        return forward(std::move(message), plain_way());
+        auto way = way_for(m);
+        return forward(std::move(message), std::move(way));
     }
-    const auto token = sbi_core::generate_uuid_v4();
+    const auto token = session.empty() ? sbi_core::generate_uuid_v4() : session;
     Call call;
+    call.originating = served->originating;
     call.about.user = served->user;
     call.about.session = token;
     if (m.exists(resip::h_PAssertedIdentities) && !m.header(resip::h_PAssertedIdentities).empty()) {
@@ -220,6 +258,7 @@ void Calls::initial_invite(Message message) {
                 offered = sdp_of(m).has_value(),
                 routes = m.header(resip::h_RecordRoutes).size()](resip::SipMessage& response) {
         ims_sip::set_own_route(response, routes, own_route(token));
+        check_offer(offered, response);
         answer(token, offered, response);
     };
     way.answered = [this, token](int code) {
@@ -239,11 +278,12 @@ void Calls::in_dialog(Message message, const std::string& token) {
     const auto found = calls_.find(token);
     if (found == calls_.end()) {
         if (m.exists(resip::h_Routes) && !m.header(resip::h_Routes).empty()) {
-            return forward(std::move(message), plain_way()); // a call this AS does not follow
+            auto way = way_for(m);
+            return forward(std::move(message), std::move(way)); // a call this AS does not follow
         }
         return respond(m, 481);
     }
-    auto way = plain_way();
+    auto way = way_for(m);
     const auto sdp = sdp_of(m);
     if (refreshes_target(m)) {
         m.header(resip::h_RecordRoutes).push_front(own_route(token));
@@ -252,6 +292,7 @@ void Calls::in_dialog(Message message, const std::string& token) {
                     offered = sdp.has_value(),
                     routes = m.header(resip::h_RecordRoutes).size()](resip::SipMessage& response) {
             ims_sip::set_own_route(response, routes, own_route(token));
+            check_offer(offered, response);
             answer(token, offered, response);
         };
     } else if (m.method() == resip::ACK && sdp) {
@@ -270,7 +311,7 @@ void Calls::tick() {
     finish(lock);
 }
 
-std::optional<std::string> Calls::take_own_route(resip::SipMessage& m) const {
+std::optional<std::string> Calls::own_token(const resip::SipMessage& m) const {
     if (!m.exists(resip::h_Routes) || m.header(resip::h_Routes).empty()) {
         return std::nullopt;
     }
@@ -279,9 +320,17 @@ std::optional<std::string> Calls::take_own_route(resip::SipMessage& m) const {
     if (!isEqualNoCase(own_.host(), top.host()) || port(own_) != port(top)) {
         return std::nullopt;
     }
-    auto user = text(top.user());
-    m.header(resip::h_Routes).pop_front();
-    return user;
+    return text(top.user());
+}
+
+std::optional<Calls::Known> Calls::call_of(const resip::SipMessage& request) const {
+    const std::scoped_lock lock(mutex_);
+    const auto found = calls_.find(own_token(request).value_or(""));
+    if (found == calls_.end()) {
+        return std::nullopt;
+    }
+    const auto& call = found->second;
+    return Known{.about = call.about, .originating = call.originating, .open = call.open};
 }
 
 resip::NameAddr Calls::own_route(const std::string& token) const {

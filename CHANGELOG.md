@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- A new Data Channel Signalling Function, `nfs/dcsf`, decides which data channels a call may have, by what the HSS keeps for the user (N72). Without its consent the call goes on without data channels ([ADR-0925](docs/decisions/ADR-0925-the-dcsf-decides-which-data-channels-a-call-may-have-from.md)).
 - Traffic to a server near the phone leaves at the UPF of the I-SMF (N88a). The SMF of the data network still decides, gives the quota and charges it ([ADR-0924](docs/decisions/ADR-0924-local-offloading-by-an-i-smf-n88a.md)).
 - A session goes to the I-SMF of the area where an idle phone comes back (N38). The address, the policy and the charging stay the same ([ADR-0923](docs/decisions/ADR-0923-the-i-smf-changes-when-an-idle-phone-comes-back-in-another.md)).
 - Sessions through two SMFs (N16, N16a): a visitor's data can leave in the home network, and a phone outside the area of its data network's SMF is served through an SMF and UPF near it ([ADR-0922](docs/decisions/ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md)).

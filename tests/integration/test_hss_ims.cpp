@@ -389,4 +389,60 @@ TEST_F(HssIms, RestorationInformation) {
     EXPECT_EQ(send("DELETE", path).status, 404);
 }
 
+// N72, TS 29.562 5.3.2.2.8, 5.3.2.7.2, 5.3.2.7.3 (ADR-0925), sequence numbers as TS 29.328 6.1.2.1.
+TEST_F(HssIms, RepositoryData) {
+    const auto list = kSdm + "/repository-data";
+    const auto one = list + "/other%20service";
+    // From the configuration, for the DCSF: base64 of the JSON there.
+    auto r = send("GET", list + "/data-channel");
+    ASSERT_EQ(r.status, 200) << r.body;
+    EXPECT_EQ(body_of(r).at("sequenceNumber"), 0);
+    const auto configured = body_of(r);
+
+    r = send("GET", one);
+    EXPECT_EQ(r.status, 404);
+    EXPECT_EQ(cause_of(r), "DATA_NOT_FOUND");
+    r = send("PUT", one, {{"sequenceNumber", 0}, {"serviceData", "AAEC"}});
+    ASSERT_EQ(r.status, 201) << r.body;
+    const auto location = r.headers.find("location");
+    ASSERT_NE(location, r.headers.end());
+    EXPECT_TRUE(location->second.starts_with(kHss)) << location->second;
+    EXPECT_TRUE(location->second.ends_with("/repository-data/other%20service"));
+
+    r = send("PUT", one, {{"sequenceNumber", 0}, {"serviceData", "AwQF"}});
+    EXPECT_EQ(r.status, 409) << "a second creation";
+    EXPECT_EQ(cause_of(r), "OUT_OF_SYNC");
+    EXPECT_EQ(send("PUT", one, {{"sequenceNumber", 2}, {"serviceData", "AwQF"}}).status, 409);
+    const json changed{{"sequenceNumber", 1}, {"serviceData", "AwQF"}};
+    EXPECT_EQ(send("PUT", one, changed).status, 200);
+    EXPECT_EQ(body_of(send("GET", one)), changed);
+
+    r = send("PUT", one, {{"sequenceNumber", 2}, {"serviceData", "*"}});
+    EXPECT_EQ(r.status, 400) << "not base64";
+    EXPECT_EQ(cause_of(r), "MANDATORY_IE_INCORRECT");
+    r = send("PUT", one, {{"sequenceNumber", 2}, {"serviceData", std::string(65540, 'A')}});
+    EXPECT_EQ(r.status, 413);
+    EXPECT_EQ(cause_of(r), "TOO_MUCH_DATA");
+
+    r = send("GET", list + "?service-indications=data-channel,other%20service,none");
+    ASSERT_EQ(r.status, 200) << r.body;
+    EXPECT_EQ(
+        body_of(r),
+        (json{{"repositoryDataMap", {{"data-channel", configured}, {"other service", changed}}}}));
+    EXPECT_EQ(send("GET", list + "?service-indications=none").status, 404);
+    r = send("GET", list);
+    EXPECT_EQ(r.status, 400);
+    EXPECT_EQ(cause_of(r), "MANDATORY_QUERY_PARAM_MISSING");
+
+    EXPECT_EQ(send("DELETE", one).status, 204);
+    r = send("DELETE", one);
+    EXPECT_EQ(r.status, 404);
+    EXPECT_EQ(cause_of(r), "DATA_NOT_FOUND");
+    for (const std::string who : {"impu-sip:nobody@" + kDomain, "impi-" + kImpi}) {
+        r = send("GET", "/nhss-ims-sdm/v1/" + who + "/repository-data/data-channel");
+        EXPECT_EQ(r.status, 404) << who;
+        EXPECT_EQ(cause_of(r), "USER_NOT_FOUND") << who;
+    }
+}
+
 } // namespace

@@ -1786,9 +1786,32 @@
    "between": "DCSF ↔ HSS",
    "protocol": "Nhss · IMS data channel",
    "spec": "TS 29.562 / 23.228",
-   "state": "not built",
-   "note": "no DCSF",
-   "planned_step": "8 (the remaining reference points)"
+   "state": "built",
+   "note": "the DCSF reads what a user may have when a call offers data channels, and has the IMS AS remove the rest",
+   "evidence": [
+    {
+     "in": "nfs/dcsf/src/main.cpp",
+     "pattern": "repository-data"
+    },
+    {
+     "in": "nfs/hss/src/ims_repository.cpp",
+     "pattern": "repository-data"
+    }
+   ],
+   "settings": {
+    "dcsf": [
+     "hss_base_url",
+     "service_indication"
+    ],
+    "hss": [
+     "ims_subscriptions",
+     "repository_data_max_octets"
+    ],
+    "imsas": [
+     "data_channel_control",
+     "dcsf_notification_uri"
+    ]
+   }
   },
   {
    "id": "N80",

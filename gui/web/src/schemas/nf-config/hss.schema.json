@@ -49,6 +49,12 @@
       "x-env-override": "HSS_STORE_MAX_ENTRIES_PER_CONSUMER",
       "x-cpp-type": "std::size_t"
     },
+    "repository_data_max_octets": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Longest repository data of one service (octets, base64)",
+      "x-parsed-by": "nfs/hss/src/main.cpp"
+    },
     "hss_group_id": {
       "type": "string"
     },
@@ -621,6 +627,48 @@
                       },
                       "barred": {
                         "type": "boolean"
+                      },
+                      "repositoryData": {
+                        "type": "array",
+                        "x-unique": "serviceIndication",
+                        "title": "What application servers and the DCSF keep for this identity (N71, N72)",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "serviceIndication",
+                            "data"
+                          ],
+                          "properties": {
+                            "serviceIndication": {
+                              "type": "string",
+                              "minLength": 1,
+                              "title": "Whose data: the DCSF's service_indication, or an application server's"
+                            },
+                            "data": {
+                              "type": "object",
+                              "title": "For the DCSF: which data channels the user may have",
+                              "properties": {
+                                "bootstrap": {
+                                  "type": "boolean",
+                                  "title": "Channels by which the phone loads its applications"
+                                },
+                                "allApplications": {
+                                  "type": "boolean",
+                                  "title": "Every application data channel"
+                                },
+                                "applications": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "title": "Applications by their ID, if not every one"
+                                }
+                              }
+                            }
+                          }
+                        }
                       }
                     }
                   }
@@ -1089,6 +1137,7 @@
     "metrics_bind_address",
     "nrf_base_url",
     "port",
+    "repository_data_max_octets",
     "sbi_bind_address",
     "self_base_url",
     "store_max_entries",

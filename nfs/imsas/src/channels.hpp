@@ -6,9 +6,13 @@
 // channel, one from 1000 an application data channel, whose application "a=3gpp-req-app" names.
 
 #include <compare>
+#include <cstddef>
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace imsas {
 
@@ -23,5 +27,25 @@ struct Channel {
 
 // The channels an SDP answer accepts. A media description with port 0 is refused.
 std::set<Channel> channels_of(const std::string& sdp);
+
+// One media description for data channels (ADR-0925): any with SCTP in its protocol, whatever its
+// format, so that none is overlooked.
+struct DataMedia {
+    std::size_t index = 0; // which "m=" line of the SDP, from 0
+    std::set<Channel> channels;
+    // Every stream is an IMS data channel, and there is one. If not, nobody can judge it.
+    bool understood = false;
+    std::optional<std::uint32_t> sctp_port;
+    std::vector<std::string> fingerprints; // "SHA-256 AB:CD...", the session's if it has none
+    std::string tls_id;
+    std::string setup; // "active", "passive", "actpass"
+};
+
+// Those that are not refused (port 0).
+std::vector<DataMedia> data_media(const std::string& sdp);
+
+// The SDP with these media descriptions refused: port 0, by which RFC 3264 8.2 removes a stream,
+// so the answer still has one description for each.
+std::string without_media(const std::string& sdp, const std::set<std::size_t>& indexes);
 
 } // namespace imsas

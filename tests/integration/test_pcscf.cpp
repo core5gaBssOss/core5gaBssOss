@@ -49,7 +49,8 @@ constexpr std::uint16_t kGmPort = 5060;
 
 class Network { // the IMS core, unless it runs elsewhere
 public:
-    // `qos`: with a BSF and a PCF. `data_channels`: with an IMS AS on ISC and a NEF.
+    // `qos`: with a BSF and a PCF. `data_channels`: with an IMS AS on ISC, a DCSF and a
+    // NEF.
     explicit Network(bool qos = false, bool data_channels = false) {
         if (kRemote) {
             return;
@@ -80,8 +81,8 @@ public:
             ports.insert(ports.end(), {7789, 7783});
         }
         if (data_channels) {
-            programs.insert(programs.end(), {IMSAS_PATH, NEF_PATH});
-            ports.insert(ports.end(), {7842, 7790});
+            programs.insert(programs.end(), {IMSAS_PATH, NEF_PATH, DCSF_PATH});
+            ports.insert(ports.end(), {7842, 7790, 7843});
         }
         for (const auto* program : programs) {
             processes_.push_back(std::make_unique<nf_test::SpawnedProcess>(program));
@@ -99,10 +100,28 @@ public:
         if (data_channels) {
             EXPECT_TRUE(nf_test::wait_registered("IMS_AS", "nimsas-ee"));
             EXPECT_TRUE(nf_test::wait_registered("HSS", "nhss-ims-ee"));
+            EXPECT_TRUE(nf_test::wait_until_ready([] { return dcsf_is_known(); }, 15s))
+                << "the DCSF never registered";
         }
     }
 
 private:
+    // It offers no service, so the NRF has no token to give for it.
+    static bool dcsf_is_known() {
+        sbi_core::http2::Client client(
+            sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/af/cert.pem",
+                                       .key_path = CERTS_DIR "/af/key.pem",
+                                       .ca_path = CERTS_DIR "/ca/ca.crt"});
+        nf_test::attach_test_tokens(client);
+        sbi_core::http2::ClientRequest req;
+        req.method = "GET";
+        req.url = std::string(nf_test::kTestNrfBase) +
+                  "/nnrf-disc/v1/nf-instances?target-nf-type=DCSF&requester-nf-type=AF";
+        const auto resp = client.send(req);
+        return resp && resp->status == 200 &&
+               resp->body.find("DC_SESSION_EVENT_NOTIFICATION") != std::string::npos;
+    }
+
     std::vector<std::unique_ptr<nf_test::SpawnedProcess>> processes_;
 };
 
@@ -763,6 +782,77 @@ TEST(PcscfCall, AnAfIsToldOfADataChannelInACall) {
     EXPECT_EQ(af.told("all"), both_up) << "that subscription was deleted before the call ended";
     EXPECT_EQ(send("DELETE", of_alice, nullptr).status, 204);
     EXPECT_EQ(send("GET", of_alice, nullptr).status, 404);
+}
+
+// ADR-0925: TS 23.228 AC.7.1 over real processes: each side's IMS AS asks the DCSF, which reads the
+// user's data at the HSS (N72) and has the media that they do not cover removed (DC1).
+TEST(PcscfCall, TheDcsfDecidesByTheUsersDataWhichDataChannelsACallMayHave) {
+    if (kRemote) {
+        GTEST_SKIP() << "the IMS core runs elsewhere";
+    }
+    const Network network(false, true);
+    sbi_core::http2::Client client(sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/af/cert.pem",
+                                                              .key_path = CERTS_DIR "/af/key.pem",
+                                                              .ca_path = CERTS_DIR "/ca/ca.crt"});
+    nf_test::attach_test_tokens(client);
+    const Algorithms gcm{.integrity = "null", .encryption = "aes-gcm-us"};
+    Phone alice(false, gcm);
+    Phone bob(false, gcm, 7300, "999700000000102");
+    ASSERT_NO_FATAL_FAILURE(alice.enroll());
+    ASSERT_NO_FATAL_FAILURE(bob.enroll());
+
+    const auto sdp = [](const std::string& game, const std::string& chat) {
+        const auto channel = [](const std::string& port, const std::string& application) {
+            return "m=application " + port +
+                   " UDP/DTLS/SCTP webrtc-datachannel\r\na=sctp-port:5001\r\n"
+                   "a=dcmap:1000 subprotocol=\"x\"\r\na=3gpp-req-app:\"" +
+                   application + "\"\r\n";
+        };
+        return audio(kUe, 50000) + channel(game, "game-1") + channel(chat, "chat-1");
+    };
+    // The offer that reaches Bob when Alice makes this one.
+    const auto offered = [&](const std::string& offer) {
+        const auto invite = alice.request(resip::INVITE, bob.user());
+        invite->setContents(std::make_unique<resip::GenericContents>(
+            resip::Data(offer), resip::Mime("application", "sdp")));
+        alice.send(*invite);
+        const auto ringing = bob.wait_for(resip::INVITE);
+        if (!ringing) {
+            return std::string("nothing came");
+        }
+        bob.reply(*ringing, 486);
+        EXPECT_TRUE(alice.wait_for(resip::INVITE, 486));
+        const auto body = ringing->getContents()->getBodyData();
+        return std::string(body.data(), body.size());
+    };
+    const auto data_of = [&](const Phone& phone, const std::string& method, const json& body) {
+        sbi_core::http2::ClientRequest req;
+        req.method = method;
+        req.url = "https://127.0.0.1:7828/nhss-ims-sdm/v1/impu-" + phone.user() +
+                  "/repository-data/data-channel";
+        if (!body.is_null()) {
+            req.headers.emplace("content-type", "application/json");
+            req.body = body.dump();
+        }
+        const auto r = client.send(req);
+        return r ? r->status : 0;
+    };
+
+    // The DCSF gets its first token a moment after its registration.
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] { return offered(sdp("5004", "5006")) == sdp("5004", "0"); }, 15s))
+        << "Alice may have game-1 only";
+
+    // The operator changes her data: every application (base64 of {"allApplications":true}).
+    ASSERT_EQ(data_of(alice,
+                      "PUT",
+                      {{"sequenceNumber", 1}, {"serviceData", "eyJhbGxBcHBsaWNhdGlvbnMiOnRydWV9"}}),
+              200);
+    EXPECT_EQ(offered(sdp("5004", "5006")), sdp("5004", "5006"));
+
+    // The called user counts as well.
+    ASSERT_EQ(data_of(bob, "DELETE", nullptr), 204);
+    EXPECT_EQ(offered(sdp("5004", "5006")), sdp("0", "0")) << "the call itself goes on";
 }
 
 // TS 33.203 7.1, TCP case: requests to a phone whose contact says TCP come on a connection from the

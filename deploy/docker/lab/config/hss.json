@@ -1,13 +1,14 @@
 {
   "port": 7828,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.28",
+  "advertised_ipv4": "172.30.0.29",
   "metrics_bind_address": "0.0.0.0:9500",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://hss:7828",
   "oauth2_required": true,
   "store_max_entries": 10000,
   "store_max_entries_per_consumer": 1000,
+  "repository_data_max_octets": 65536,
   "hss_group_id": "hss-group-1",
   "imsi_ranges": [
     {
@@ -99,10 +100,34 @@
         {
           "publicIdentities": [
             {
-              "impu": "sip:999700000000101@ims.mnc070.mcc999.3gppnetwork.org"
+              "impu": "sip:999700000000101@ims.mnc070.mcc999.3gppnetwork.org",
+              "repositoryData": [
+                {
+                  "serviceIndication": "data-channel",
+                  "data": {
+                    "bootstrap": true,
+                    "allApplications": false,
+                    "applications": [
+                      "game-1"
+                    ]
+                  }
+                }
+              ]
             },
             {
-              "impu": "tel:+999700000000101"
+              "impu": "tel:+999700000000101",
+              "repositoryData": [
+                {
+                  "serviceIndication": "data-channel",
+                  "data": {
+                    "bootstrap": true,
+                    "allApplications": false,
+                    "applications": [
+                      "game-1"
+                    ]
+                  }
+                }
+              ]
             }
           ],
           "profile": {
@@ -161,10 +186,30 @@
         {
           "publicIdentities": [
             {
-              "impu": "sip:999700000000102@ims.mnc070.mcc999.3gppnetwork.org"
+              "impu": "sip:999700000000102@ims.mnc070.mcc999.3gppnetwork.org",
+              "repositoryData": [
+                {
+                  "serviceIndication": "data-channel",
+                  "data": {
+                    "bootstrap": true,
+                    "allApplications": true,
+                    "applications": []
+                  }
+                }
+              ]
             },
             {
-              "impu": "tel:+999700000000102"
+              "impu": "tel:+999700000000102",
+              "repositoryData": [
+                {
+                  "serviceIndication": "data-channel",
+                  "data": {
+                    "bootstrap": true,
+                    "allApplications": true,
+                    "applications": []
+                  }
+                }
+              ]
             }
           ],
           "profile": {

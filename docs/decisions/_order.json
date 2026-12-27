@@ -813,7 +813,8 @@
   "ADR-0921-applications-can-give-phones-the-network-time-over-the.md",
   "ADR-0922-a-session-can-go-through-two-smfs-at-home-and-near-the.md",
   "ADR-0923-the-i-smf-changes-when-an-idle-phone-comes-back-in-another.md",
-  "ADR-0924-local-offloading-by-an-i-smf-n88a.md"
+  "ADR-0924-local-offloading-by-an-i-smf-n88a.md",
+  "ADR-0925-the-dcsf-decides-which-data-channels-a-call-may-have-from.md"
  ],
  "split_commit": "0530e4f"
 }

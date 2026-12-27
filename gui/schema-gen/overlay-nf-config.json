@@ -2548,6 +2548,48 @@
             },
             "barred": {
              "type": "boolean"
+            },
+            "repositoryData": {
+             "type": "array",
+             "x-unique": "serviceIndication",
+             "title": "What application servers and the DCSF keep for this identity (N71, N72)",
+             "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+               "serviceIndication",
+               "data"
+              ],
+              "properties": {
+               "serviceIndication": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Whose data: the DCSF's service_indication, or an application server's"
+               },
+               "data": {
+                "type": "object",
+                "title": "For the DCSF: which data channels the user may have",
+                "properties": {
+                 "bootstrap": {
+                  "type": "boolean",
+                  "title": "Channels by which the phone loads its applications"
+                 },
+                 "allApplications": {
+                  "type": "boolean",
+                  "title": "Every application data channel"
+                 },
+                 "applications": {
+                  "type": "array",
+                  "items": {
+                   "type": "string",
+                   "minLength": 1
+                  },
+                  "title": "Applications by their ID, if not every one"
+                 }
+                }
+               }
+              }
+             }
             }
            }
           }
@@ -2578,6 +2620,14 @@
       }
      }
     }
+   }
+  },
+  "repository_data_max_octets": {
+   "source": "nfs/hss/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest repository data of one service (octets, base64)"
    }
   }
  },
@@ -4409,6 +4459,68 @@
     "type": "integer",
     "minimum": 1,
     "title": "SIP requests under way at one time"
+   }
+  },
+  "data_channel_control": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "A call needs the DCSF's consent for data channels (N72); off: calls have them unasked"
+   }
+  },
+  "dcsf_notification_uri": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "Where the DCSF takes session events; empty: from the NRF"
+   }
+  },
+  "dcsf_answer_time_ms": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 100,
+    "maximum": 30000,
+    "title": "Longest wait for the DCSF (ms); then the call goes on without data channels"
+   }
+  }
+ },
+ "dcsf": {
+  "hss_base_url": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "HSS that keeps the users' data (N72)"
+   }
+  },
+  "service_indication": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Service indication of this DCSF's data at the HSS (N72)"
+   }
+  },
+  "ims_domain_names": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    },
+    "title": "IMS domains it serves, for the NRF; empty: every one"
+   }
+  },
+  "answer_time_ms": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 100,
+    "maximum": 30000,
+    "title": "Longest wait for the HSS and the IMS AS (ms)"
    }
   }
  },

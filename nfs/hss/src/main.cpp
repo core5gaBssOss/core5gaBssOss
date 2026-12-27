@@ -86,6 +86,7 @@
 #include "hss_store.hpp"
 #include "ims_api.hpp"
 #include "ims_events.hpp"
+#include "ims_repository.hpp"
 #include "ims_store.hpp"
 #include "nf_config/nf_config.hpp"
 
@@ -310,6 +311,8 @@ int main() {
             hss_info[field] = ranges;
         }
     }
+    hss::ImsRepository ims_repository(
+        store_limits, nf_config::require<std::size_t>(config, "repository_data_max_octets"));
     std::vector<hss::ImsSubscription> ims_subscriptions;
     for (const auto& s : config.value("ims_subscriptions", json::array())) {
         auto parsed = hss::parse_ims_subscription(s);
@@ -332,6 +335,9 @@ int main() {
                 nf_config::fatal("hss: config ims_subscriptions: profile of " +
                                  set.impus.front().impu + ": " + e.what());
             }
+        }
+        if (const auto wrong = hss::add_configured(ims_repository, s)) {
+            nf_config::fatal("hss: config ims_subscriptions: " + *wrong);
         }
         ims_subscriptions.push_back(std::move(*parsed));
     }
@@ -850,6 +856,7 @@ int main() {
         });
 
     hss::add_ims_routes(server, ims_api);
+    hss::add_ims_repository_routes(server, *ims_store, ims_repository, self_base);
     hss::add_ims_event_routes(server, ims_events, ims_events_worker, self_base);
     hss::add_gba_routes(server, gba_api);
 

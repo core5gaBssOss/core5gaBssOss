@@ -1,7 +1,7 @@
 {
   "port": 7842,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.30",
+  "advertised_ipv4": "172.30.0.31",
   "metrics_bind_address": "0.0.0.0:9552",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://imsas:7842",
@@ -16,6 +16,9 @@
   "sip_worker_threads": 16,
   "sip_max_pending_requests": 10000,
   "sip_max_transactions": 100000,
+  "data_channel_control": true,
+  "dcsf_notification_uri": "",
+  "dcsf_answer_time_ms": 3000,
   "max_calls": 100000,
   "store_max_entries": 100000,
   "store_max_entries_per_consumer": 100000,

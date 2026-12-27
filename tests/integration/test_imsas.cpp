@@ -1,14 +1,22 @@
 // ADR-0920: the IMS AS without sockets: the data channels of a session description (TS 26.114
-// 6.2.10.1), the subscriptions of Nimsas_ImsEE (TS 29.175 5.5) and a call through it.
+// 6.2.10.1), the subscriptions of Nimsas_ImsEE (TS 29.175 5.5) and a call through it. ADR-0925: the
+// DCSF's consent (TS 23.228 AC.7.1, TS 29.175 5.2 and 5.3) and what the DCSF makes of a user's
+// data.
 
 #include <deque>
+#include <functional>
+#include <map>
 #include <resip/stack/ExtensionHeader.hxx>
 #include <resip/stack/GenericContents.hxx>
 #include <resip/stack/Helper.hxx>
 
+#include "aka_crypto/eap_aka_prime.hpp"
 #include "calls.hpp"
 #include "channels.hpp"
+#include "control.hpp"
+#include "dcsf_client.hpp"
 #include "events.hpp"
+#include "rights.hpp"
 
 #include <gtest/gtest.h>
 
@@ -54,6 +62,39 @@ TEST(ImsChannels, GarbageIsNoChannel) {
     EXPECT_TRUE(imsas::channels_of("m=application 5 UDP/DTLS/SCTP webrtc-datachannel\r\n"
                                    "a=dcmap:x subprotocol=\"http\"\r\na=dcmap:\r\n")
                     .empty());
+}
+
+TEST(ImsChannels, ARefusedMediaDescriptionStaysInItsPlaceWithPort0) {
+    const auto sdp = kVoice + kBootstrap + kGame;
+    const auto media = imsas::data_media(sdp);
+    ASSERT_EQ(media.size(), 2U);
+    EXPECT_EQ(media[0].index, 1U);
+    EXPECT_EQ(media[1].index, 2U);
+    EXPECT_TRUE(media[0].understood && media[1].understood);
+    EXPECT_EQ(media[1].sctp_port, 5001U);
+    auto expected = sdp;
+    expected.replace(expected.find("m=application 5004"), 18, "m=application 0");
+    EXPECT_EQ(imsas::without_media(sdp, {2}), expected);
+    EXPECT_EQ(imsas::data_media(expected).size(), 1U);
+    EXPECT_EQ(imsas::without_media(sdp, {}), sdp);
+    // Without a line end at the end, and with too many spaces.
+    EXPECT_EQ(imsas::without_media("m=application  5004 X/SCTP y", {0}),
+              "m=application  0 X/SCTP y");
+}
+
+TEST(ImsChannels, WhatIsNoImsDataChannelIsSeenButNotUnderstood) {
+    const std::string line = "m=application 5004 UDP/DTLS/SCTP webrtc-datachannel\r\n";
+    for (const std::string sdp : {line, // no stream is named
+                                  line + "a=dcmap:7 subprotocol=\"chat\"\r\n",
+                                  line + "a=dcmap:x subprotocol=\"http\"\r\n",
+                                  kGame + "a=dcmap:7 subprotocol=\"chat\"\r\n",
+                                  std::string("m=application 5004 tcp/dtls/sctp other\r\n"),
+                                  std::string("m=application x UDP/DTLS/SCTP "
+                                              "webrtc-datachannel\r\n")}) {
+        const auto media = imsas::data_media(kVoice + sdp);
+        ASSERT_EQ(media.size(), 1U) << sdp;
+        EXPECT_FALSE(media[0].understood) << sdp;
+    }
 }
 
 class ImsEvents : public ::testing::Test {
@@ -207,10 +248,8 @@ int code(const resip::SipMessage& m) {
     return m.isResponse() ? m.header(resip::h_StatusLine).statusCode() : 0;
 }
 
-void set_sdp(resip::SipMessage& m, const std::string& sdp) {
-    m.setContents(std::make_unique<resip::GenericContents>(resip::Data(sdp),
-                                                           resip::Mime("application", "sdp")));
-}
+using imsas::sdp_of;
+using imsas::set_sdp;
 
 class ImsCalls : public ::testing::Test, public imsas::Sip {
 protected:
@@ -372,6 +411,302 @@ TEST_F(ImsCalls, ACallBeyondTheLimitGoesOnUnobserved) {
         EXPECT_EQ(out->exists(resip::h_RecordRoutes), std::string(id) != "c");
     }
     EXPECT_EQ(calls.size(), 2U);
+}
+
+// The IMS AS with a DCSF: `dcsf` decides, jobs wait until run().
+class ImsControl : public ImsCalls {
+protected:
+    imsas::Calls controlled{{.route_uri = "sip:127.0.0.1:6071", .controlled = true},
+                            *this,
+                            [this](const imsas::Happening& what) { happened.push_back(what); },
+                            [this] { return now; }};
+    std::vector<json> asked;
+    std::vector<std::string> users;
+    std::function<bool(const json&)> dcsf = [](const json&) { return true; };
+    std::deque<std::function<void()>> jobs;
+    bool room = true;
+    imsas::Control control{controlled,
+                           *this,
+                           [this](const std::string& user, const json& notification) {
+                               users.push_back(user);
+                               asked.push_back(notification);
+                               return dcsf(notification);
+                           },
+                           [this](std::function<void()> job) {
+                               if (room) {
+                                   jobs.push_back(std::move(job));
+                               }
+                               return room;
+                           }};
+
+    void run() {
+        while (!jobs.empty()) {
+            const auto job = std::move(jobs.front());
+            jobs.pop_front();
+            job();
+        }
+    }
+    std::optional<imsas::Refusal> reject(const json& notification,
+                                         const std::string& media,
+                                         const std::string& what = "REJECT_MEDIA") {
+        const auto session = notification.at("sessionId").get<std::string>();
+        return control.instruct(
+            session,
+            {{"sessionId", session},
+             {"mediaInstructionSet",
+              {{media,
+                {{"mediaId", media}, {"mediaResourceType", "DC"}, {"mediaInstruction", what}}}}}});
+    }
+    std::vector<int> codes() {
+        std::vector<int> out;
+        for (const auto& m : std::exchange(sent, {})) {
+            out.push_back(code(*m));
+        }
+        return out;
+    }
+    void answer_on(const resip::SipMessage& to, int status, const std::string& sdp = {}) {
+        const std::unique_ptr<resip::SipMessage> m(resip::Helper::makeResponse(to, status));
+        m->header(resip::h_To).param(resip::p_tag) = "callee";
+        if (!sdp.empty()) {
+            set_sdp(*m, sdp);
+        }
+        EXPECT_TRUE(controlled.response(*parse(*m)));
+    }
+    static std::string refused(std::string sdp, const std::string& media) {
+        const auto at = sdp.find(media);
+        return sdp.replace(at, media.size(), "m=application 0");
+    }
+};
+
+TEST_F(ImsControl, AnOfferWaitsForTheDcsfWhichIsToldWhoOffersWhat) {
+    control.request(parse(*invite(kVoice + kBootstrap + kGame)));
+    EXPECT_EQ(codes(), std::vector<int>{100}) << "nothing goes on before the DCSF has answered";
+    run();
+    ASSERT_EQ(asked.size(), 1U);
+    EXPECT_EQ(users, std::vector<std::string>{kAlice});
+    const auto& event = asked[0];
+    EXPECT_EQ(event["notificationEvent"]["eventType"], "SESSION_ESTABLISHMENT_REQUEST");
+    EXPECT_EQ(event["sessionInfo"],
+              (json{{"callingIdentity", kAlice},
+                    {"calledIdentity", kBob},
+                    {"sessionCase", "ORIGINATING_IMS_SESSION"}}));
+    ASSERT_EQ(event["mediaInfoList"].size(), 2U);
+    const auto& game = event["mediaInfoList"]["2"];
+    EXPECT_EQ(game["mediaId"], "2");
+    EXPECT_EQ(game["mediaType"], "DC");
+    EXPECT_EQ(game["dcMediaSpec"],
+              (json{{"streams", {{"1000", json::object()}}},
+                    {"receivedDcEndpoint", {{"sctpPort", 5001}}},
+                    {"appBindingInfo",
+                     {{"applicationId", "game-1"},
+                      {"appDcInfoList", json::array({{{"streamId", 1000}}})}}}}));
+    auto out = on();
+    EXPECT_EQ(sdp_of(*out), kVoice + kBootstrap + kGame);
+
+    answer_on(*out, 200, kVoice + kBootstrap + kGame);
+    ASSERT_EQ(happened.size(), 2U);
+    EXPECT_EQ(happened[0].session, event["sessionId"].get<std::string>())
+        << "one session ID for both services";
+}
+
+TEST_F(ImsControl, ARejectedMediaDescriptionGoesOnWithPort0AndTheRestOfTheCallWithIt) {
+    dcsf = [this](const json& event) { return !reject(event, "2").has_value(); };
+    control.request(parse(*invite(kVoice + kBootstrap + kGame)));
+    run();
+    EXPECT_EQ(sdp_of(*on()), refused(kVoice + kBootstrap + kGame, "m=application 5004"));
+}
+
+TEST_F(ImsControl, WithoutTheDcsfsYesTheCallGoesOnWithoutDataChannels) {
+    const auto voice_only =
+        refused(refused(kVoice + kBootstrap + kGame, "m=application 5002"), "m=application 5004");
+    dcsf = [](const json&) { return false; };
+    control.request(parse(*invite(kVoice + kBootstrap + kGame, "a")));
+    run();
+    EXPECT_EQ(sdp_of(*on()), voice_only);
+
+    dcsf = [](const json&) -> bool { throw std::runtime_error("no"); };
+    control.request(parse(*invite(kVoice + kBootstrap + kGame, "b")));
+    run();
+    EXPECT_EQ(sdp_of(*on()), voice_only);
+
+    room = false; // too much work: the DCSF is not asked
+    control.request(parse(*invite(kVoice + kBootstrap + kGame, "c")));
+    EXPECT_EQ(sdp_of(*on()), voice_only);
+    EXPECT_EQ(asked.size(), 2U);
+}
+
+TEST_F(ImsControl, ACallWithoutDataChannelsDoesNotWait) {
+    control.request(parse(*invite(kVoice)));
+    EXPECT_EQ(sdp_of(*on()), kVoice);
+    EXPECT_TRUE(asked.empty());
+}
+
+TEST_F(ImsControl, WhatNobodyCanJudgeIsRefusedWithoutAsking) {
+    const std::string strange = "m=application 5006 UDP/DTLS/SCTP webrtc-datachannel\r\n";
+    control.request(parse(*invite(kVoice + strange)));
+    EXPECT_EQ(sdp_of(*on()), refused(kVoice + strange, "m=application 5006"));
+    EXPECT_TRUE(asked.empty());
+
+    // Hidden in a multipart body.
+    auto m = invite("");
+    resip::Mime mixed("multipart", "mixed");
+    mixed.param(resip::p_boundary) = "x";
+    m->setContents(std::make_unique<resip::GenericContents>(
+        resip::Data("--x\r\nContent-Type: application/sdp\r\n\r\n" + kVoice + kGame + "--x--"),
+        mixed));
+    control.request(parse(*m));
+    EXPECT_EQ(codes(), std::vector<int>{415});
+}
+
+TEST_F(ImsControl, ACancelledOfferIsNeverSentOn) {
+    const auto offer = invite(kVoice + kGame);
+    control.request(parse(*offer));
+    codes();
+    auto cancel = request(resip::CANCEL, 1);
+    cancel->header(resip::h_Vias) = offer->header(resip::h_Vias);
+    control.request(parse(*cancel));
+    EXPECT_EQ(codes(), (std::vector<int>{200, 487}));
+    run();
+    EXPECT_TRUE(sent.empty());
+    EXPECT_EQ(controlled.size(), 0U);
+}
+
+TEST_F(ImsControl, AChangeIsAskedAboutButNotWhatIsOpenAlready) {
+    control.request(parse(*invite(kVoice + kBootstrap)));
+    run();
+    auto first = on();
+    answer_on(*first, 200, kVoice + kBootstrap);
+    const auto route = first->header(resip::h_RecordRoutes).front();
+
+    control.request(parse(*in_dialog(resip::INVITE, 2, route, kVoice + kBootstrap)));
+    auto again = on();
+    EXPECT_EQ(asked.size(), 1U) << "a session refresh";
+    answer_on(*again, 200, kVoice + kBootstrap);
+
+    control.request(parse(*in_dialog(resip::INVITE, 3, route, kVoice + kBootstrap + kGame)));
+    // Before the DCSF has answered, a second offer.
+    codes();
+    control.request(parse(*in_dialog(resip::UPDATE, 4, route, kVoice + kBootstrap + kGame)));
+    EXPECT_EQ(codes(), std::vector<int>{491});
+    run();
+    ASSERT_EQ(asked.size(), 2U);
+    EXPECT_EQ(asked[1]["notificationEvent"]["eventType"], "MEDIA_CHANGE_REQUEST");
+    EXPECT_EQ(asked[1]["sessionId"], asked[0]["sessionId"]);
+    EXPECT_EQ(asked[1]["mediaInfoList"].size(), 1U);
+    EXPECT_TRUE(asked[1]["mediaInfoList"].contains("2"));
+}
+
+TEST_F(ImsControl, TheCalleesOfferLosesItsDataChannels) {
+    control.request(parse(*invite("")));
+    auto first = on();
+    answer_on(*first, 200, kVoice + kGame);
+    ASSERT_EQ(sent.size(), 1U);
+    EXPECT_EQ(sdp_of(*sent.front()), refused(kVoice + kGame, "m=application 5004"));
+}
+
+TEST_F(ImsControl, OnlyAnInstructionForAWaitingOfferIsTaken) {
+    std::vector<int> answers;
+    dcsf = [&](const json& event) {
+        const auto status = [](const std::optional<imsas::Refusal>& r) {
+            return r ? r->status : 204;
+        };
+        answers = {status(reject(event, "1", "TERMINATE_MEDIA")), status(reject(event, "7"))};
+        auto other = event;
+        other["sessionId"] = "another";
+        answers.push_back(status(reject(other, "1")));
+        answers.push_back(status(reject(event, "1")));
+        return true;
+    };
+    control.request(parse(*invite(kVoice + kGame)));
+    run();
+    EXPECT_EQ(answers, (std::vector<int>{501, 400, 404, 204}));
+    EXPECT_EQ(reject(asked[0], "1")->status, 404) << "it does not wait any more";
+}
+
+json found(const std::string& uri, const json& domains) {
+    json out{{"defaultNotificationSubscriptions",
+              json::array({json{{"notificationType", "DC_SESSION_EVENT_NOTIFICATION"},
+                                {"callbackUri", uri}}})}};
+    if (!domains.is_null()) {
+        out["dcsfInfo"] = {{"imsDomainNameList", domains}};
+    }
+    return out;
+}
+
+TEST(ImsDcsf, TheOneOfTheUsersDomainIsTaken) {
+    using imsas::DcsfClient;
+    const auto all = DcsfClient::read(
+        {{"nfInstances",
+          json::array({found("https://other", {"other.test"}),
+                       json{{"nfInstanceId", "one without a notification address"}},
+                       found("https://any", nullptr),
+                       found("https://ims", {"ims.test"})})}});
+    ASSERT_EQ(all.size(), 3U);
+    EXPECT_EQ(DcsfClient::pick(all, kAlice), "https://ims");
+    EXPECT_EQ(DcsfClient::pick(all, "sip:x@third.test"), "https://any");
+    EXPECT_EQ(DcsfClient::pick(all, kBob), "https://other") << "a number has no domain";
+    EXPECT_EQ(DcsfClient::pick({all[0]}, kAlice), std::nullopt);
+    EXPECT_TRUE(DcsfClient::read(nullptr).empty());
+}
+
+std::optional<dcsf::Rights> rights_of(const std::string& text) {
+    return dcsf::parse_rights(aka_crypto::eap::base64_encode({text.begin(), text.end()}));
+}
+
+json media(const std::string& id, const std::map<int, std::string>& streams) {
+    json spec{{"streams", json::object()}, {"receivedDcEndpoint", json::object()}};
+    for (const auto& [stream, application] : streams) {
+        spec["streams"][std::to_string(stream)] = json::object();
+        if (!application.empty()) {
+            spec["multiAppBindingInfo"].push_back(
+                {{"applicationId", application},
+                 {"appDcInfoList", json::array({{{"streamId", stream}}})}});
+        }
+    }
+    return {{"mediaId", id}, {"mediaType", "DC"}, {"dcMediaSpec", spec}};
+}
+
+TEST(DcsfRights, EveryStreamOfAMediaDescriptionMustBeAllowed) {
+    const json offer{{"1", media("1", {{0, ""}, {100, ""}})},
+                     {"2", media("2", {{1000, "game-1"}})},
+                     {"3", media("3", {{1000, "game-1"}, {1001, "game-2"}})},
+                     {"4", media("4", {{1000, ""}})},
+                     {"5", media("5", {})},
+                     {"6", {{"mediaId", "6"}, {"mediaType", "AUDIO"}}}};
+    using Ids = std::set<std::string>;
+    const auto refused = [&](const std::string& data) {
+        return dcsf::refused_media(rights_of(data).value(), offer);
+    };
+    EXPECT_EQ(refused("{}"), (Ids{"1", "2", "3", "4", "5"}));
+    EXPECT_EQ(refused(R"({"bootstrap":true,"applications":["game-1"]})"), (Ids{"3", "4", "5"}));
+    EXPECT_EQ(refused(R"({"applications":["game-1","game-2"]})"), (Ids{"1", "4", "5"}));
+    EXPECT_EQ(refused(R"({"allApplications":true})"), (Ids{"1", "5"}));
+}
+
+TEST(DcsfRights, DataItCannotReadAreNoRights) {
+    EXPECT_FALSE(rights_of("[]"));
+    EXPECT_FALSE(rights_of("yes"));
+    EXPECT_FALSE(rights_of(R"({"bootstrap":"yes"})"));
+    EXPECT_FALSE(dcsf::parse_rights("***"));
+}
+
+TEST(DcsfRights, TheServedUserFollowsTheSessionCase) {
+    json event{{"sessionInfo",
+                {{"callingIdentity", kAlice},
+                 {"calledIdentity", kBob},
+                 {"sessionCase", "ORIGINATING_IMS_SESSION"}}}};
+    EXPECT_EQ(dcsf::served_user(event), kAlice);
+    event["sessionInfo"]["sessionCase"] = "TERMINATING_IMS_SESSION";
+    EXPECT_EQ(dcsf::served_user(event), kBob);
+    EXPECT_EQ(dcsf::served_user(json::object()), "");
+}
+
+TEST(DcsfRights, TheImsAsNamesItselfInItsUserAgent) {
+    const std::string id = "5ba9a927-1d31-4c8e-8a10-0000000000aa";
+    EXPECT_EQ(dcsf::ims_as_instance("IMS_AS-" + id), id);
+    EXPECT_EQ(dcsf::ims_as_instance("IMS_AS-" + id + " x/1"), id);
+    EXPECT_EQ(dcsf::ims_as_instance("AMF-" + id), "");
+    EXPECT_EQ(dcsf::ims_as_instance("IMS_AS-" + id + "&x=1"), "");
 }
 
 } // namespace

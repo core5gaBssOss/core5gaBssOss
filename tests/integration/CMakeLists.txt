@@ -1222,8 +1222,9 @@ target_link_libraries(imsgwf_tests PRIVATE imsgwf_core GTest::gtest GTest::gtest
 gtest_discover_tests(imsgwf_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0920: the IMS AS: data channels, event subscriptions and calls (no processes).
+# ADR-0925: the DCSF's consent, and the DCSF's decision.
 add_executable(imsas_tests test_imsas.cpp)
-target_link_libraries(imsas_tests PRIVATE imsas_core GTest::gtest GTest::gtest_main)
+target_link_libraries(imsas_tests PRIVATE imsas_core dcsf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(imsas_tests PROPERTIES TIMEOUT 60)
 
 add_executable(scscf_integration_tests test_scscf.cpp)
@@ -1267,7 +1268,7 @@ gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
 
 add_executable(pcscf_integration_tests test_pcscf.cpp)
 target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core sbi_core GTest::gtest GTest::gtest_main)
-add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef dcsf)
 target_compile_definitions(pcscf_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     HSS_PATH="$<TARGET_FILE:hss>"
@@ -1277,6 +1278,7 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     BSF_PATH="$<TARGET_FILE:bsf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
     IMSAS_PATH="$<TARGET_FILE:imsas>"
+    DCSF_PATH="$<TARGET_FILE:dcsf>"
     NEF_PATH="$<TARGET_FILE:nef>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
