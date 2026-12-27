@@ -1,6 +1,7 @@
 ## ADR-0893: The SMF works with another vendor's UPF, and the core and the UPF run on two machines
 
-**Date:** 2026-12-25. **Status:** Accepted, for gaps NET-01 and NET-02 of ADR-0860. The run on two hosts is still open.
+**Date:** 2026-12-25. **Status:** Accepted, for gaps NET-01 and NET-02 of ADR-0860. Run on two hosts on
+2026-12-26 and 2026-12-27.
 Changes the N4 rules of ADR-0092 and ADR-0642 and the N3 sockets of ADR-0645 and ADR-0647.
 
 **Context.** Our SMF had only met our own UPF, on one host. With the UPF of Open5GS 2.7.7 as the peer (an independent
@@ -40,6 +41,17 @@ in the session's counter, so bills with our own UPF were right.
 | Open5GS 2.7.7 | 50 of 50 | -7368 octets | 6, uplink, five of 1400 octets and one of 368: the same number |
 | ours | 50 of 50 | +32200 octets | 23 of 1400 octets, downlink: the same number |
 
+**Run on two hosts**: the core, the gNB and the phone on one machine, the UPF and the data network on another, joined by Wi-Fi. Both pass.
+
+| UPF | Date | ICMP both ways | TCP up / down | UDP lost up / down | Phone | Charging records | Difference, and what the lost packets explain |
+|---|---|---|---|---|---|---|---|
+| Open5GS 2.7.7 | 2026-12-26 | 50 of 50 | 11272192 / 10485760 | 5 of 3126 / 0 of 3130 | 30901153 | 30972013 | 70860; -33140 to 109500 |
+| ours | 2026-12-27 | 50 of 50 | 11272192 / 10485760 | 0 of 3126 / 93 of 3199 | 30882533 | 31063933 | 181400; -13500 to 198204 |
+
+The records count at the UPF, so a packet lost on the Wi-Fi after it is in them and not at the phone. In the second run our UPF was
+built from `f9bf4d86` and the core from `37f26680`. No speed is given: it would be that of the Wi-Fi.
+Its final usage report, in the log on the other machine, has the same 31063933 octets as the charging records.
+
 **Verified** on 2026-12-25: `SmfN4Identity` fails with the SMF before this change; 1010 conformance tests and the 219 integration
 tests of the SMF, the UPF and the user plane that can run here pass; 17 phone tests and a paid call between two phones of
 another vendor pass. The analytics test first failed because it judged its phone by the traffic of the tests before it; it
@@ -47,7 +59,7 @@ starts with a clean history now.
 
 **Not done (disclosed).**
 
-- Two real hosts: the scripts are ready, the run is open. Until then NET-01 and NET-02 stay open.
+- The two hosts were joined by Wi-Fi. A run over a cable, with a measured speed, is still to come.
 - No Network Instance is sent, so a UPF that picks its network by it needs a configuration without names, as here.
 - IPv4 only. No local breakout, handover, quota that runs out or buffering for an idle phone was tried with Open5GS.
 - An association that the UPF asks for (6.2.6) and a Node Report are dropped, not answered.

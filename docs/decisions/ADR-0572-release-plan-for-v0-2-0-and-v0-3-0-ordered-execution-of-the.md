@@ -578,3 +578,4 @@ Update 2026-12-27: ADR-0927 (the EES and its charging, N49) goes into v0.4.0.
 Update 2026-12-27: ADR-0928 (the 5G DDNMF and its charging, N48) goes into v0.4.0.
 Update 2026-12-27: ADR-0929 (5G VN groups with N19) goes into v0.4.0.
 Update 2026-12-27: ADR-0930 (N26 between the AMF and an MME) goes into v0.4.0.
+Update 2026-12-27: the run on two hosts (ADR-0893) passed with Open5GS's UPF and with ours; NET-01 and NET-02 are closed. PERF-01 is the last open gap.
