@@ -585,3 +585,7 @@ Update 2026-12-27: ADR-0933 (registration with AMF re-allocation) goes into v0.4
 Update 2026-12-27: ADR-0934 (slices for visitors, restricted slices, NSSRG and NSAG at the NSSF) goes into v0.4.0.
 Update 2026-12-27: ADR-0935 (slice subnets of the core over a management interface) goes into v0.4.0.
 Update 2026-12-27: ADR-0936 (network slices ordered as a TMF640 service) goes into v0.4.0.
+Update 2026-12-27 (user): the 30 million CDR run comes first, on the commit of main that becomes v0.4.0; the tag and the release after it.
+Update 2026-12-27 (user): the run of v0.4.0 includes the analytics pipeline of ADR-0885 (`scripts/e2e-voice/RUN.md`).
+Update 2026-12-27 (user): v0.5.0: the missing NWDAF analytics, and an end-to-end run with 1,000,000 customers, 50,000,000 CDRs and the NWDAF
+pipeline. The machine and the rate for it are not decided: at 97 to 167 CDRs a second it takes 3.5 to 6 days.

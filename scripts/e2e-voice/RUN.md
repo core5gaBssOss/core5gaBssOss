@@ -1,7 +1,8 @@
 # The v0.4.0 load run on TESTMASTER
 
 100,000 customers, 30 million CDRs, consumer and enterprise, every service and bundle of the README (ADR-0744, ADR-0857).
-The core is the v0.4.0 tag, unchanged. The tools here come from the branch that has this file.
+The core is the commit of main that becomes v0.4.0: the run comes first, the tag after it. A fix made after the run is named in the
+release notes, with what was tested again. The tools here come from the branch that has this file.
 
 ## Customers
 
@@ -48,7 +49,7 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    - The Compose lab and the run use the same ports, so stop the lab's containers and keep its volumes. If the lab is there to try the
      upgrade and rollback, do that first, and delete the previous run's data after it.
    - The lab's images do not contain the programs of the run: they are a second build.
-   - Build the tag, with smsf, smsc and `service-traffic-gen`. Delete `vendor/UERANSIM` and run
+   - Build that commit, with smsf, smsc, nwdaf, adrf and `service-traffic-gen`. Delete `vendor/UERANSIM` and run
      `simulators/ransim/fetch-and-build.sh` again: the phones of v0.4.0 need the newer simulator.
    - Settings: v0.4.0 has many new ones. Take this version's, with the machine's own changes carried over, into a new folder
      that is the machine's settings folder from then on. It names what a person has to look at:
@@ -113,6 +114,33 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
 python3 scripts/e2e-voice/check_charges.py $ARGS --cdrs $RUN/cdrs.tsv --balances $RUN/balances.tsv
 ```
 
+## Analytics pipeline
+
+The charging records of the run go through the whole pipeline of ADR-0885 ([how it works](../../docs/operations/usage-analytics.md)):
+CHF, Doris, usage per window, a trained model, the NWDAF's judgement, the PCF. It has run with one phone and with 3 million records
+([script](../test/analytics-in-containers.sh)), never with 30 million or for days.
+
+**Set up in step 1.** Two NWDAFs (`role` anlf on 7798, `role` mtlf on 7797 with its own metrics port), the ADRF with its PostgreSQL
+(port 5438) and its Doris schema, and the trainer's Python packages (`nfs/nwdaf/training/requirements.txt`, set in `training.python`).
+In both NWDAF files:
+
+- `usage_model.usage_reporting_mode` is that of the SMF. If they differ, every amount is wrong.
+- `data_collection.via_dccf` is false: this part needs no DCCF.
+- `history_days` covers the whole run.
+
+| When | What |
+|---|---|
+| Pilot (step 4) | The NWDAFs run. One record's usage is followed by hand from the CHF to `chf_features.subscriber_usage` |
+| Rate (step 5) | Each rate with the NWDAFs running. If the highest one fails, repeat it without them: the difference is their cost |
+| Main run (step 6) | The PCF only logs reports (its default, no `maxSessionAmbr`), so no customer is slowed and the charges stay comparable. Every hour: time of a refresh, model number and accuracy, reports |
+| After the charges are checked (step 7) | One phone, `maxSessionAmbr` 5 Mbps: more than 1 GB within 5 minutes, then the NWDAFs are stopped. Its speed is measured before, during and after |
+
+If the NWDAFs disturb charging in the main run, stop them, note the time and go on: charging comes first. The pipeline then has not passed
+the main run. It is tried again on the stored records after it, and reported as that.
+
+**What it does not show.** Usage comes from 250 phones with steady traffic: calls and SMS have no octets. The accuracy of the model says
+nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
+
 ## Pass
 
 | Check | Limit |
@@ -128,6 +156,11 @@ python3 scripts/e2e-voice/check_charges.py $ARGS --cdrs $RUN/cdrs.tsv --balances
 | NF restarts | 0 |
 | Data beyond the granted amount (UPF usage above the grants of a session) | 0 octets |
 | Speed at each step | not above 100, 10 and 1 Mbps |
+| Analytics: usage of the 250 phones in `subscriber_usage` against the CDRs, sessions ended and `lookback_seconds` over | equal to the octet |
+| Analytics: a refresh | shorter than `refresh_seconds`, up to the last record |
+| Analytics: a model | trained from the run's records, stored in the ADRF, used by the NWDAF; its accuracy is reported |
+| Analytics: reports in the main run | each one explained from the CDRs |
+| Analytics: the burst | reported; the phone is held to 5 Mbps; it gets its speed back though the NWDAFs are stopped |
 
 ## Not in this run
 
