@@ -17,6 +17,7 @@
 #include "pcc_flows.hpp"
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/session_ies.hpp"
+#include "relay_rules.hpp"
 #include "sdf_classifier.hpp"
 #include "traffic_endpoint.hpp"
 #include "uplink.hpp"
@@ -152,6 +153,76 @@ TEST(UplinkClassifier, TheQfiGoesAlongOnN9) {
               upf::uplink::Parse::Ok);
     EXPECT_EQ(msg.dl_qfi, 6);
     EXPECT_FALSE(msg.qfi.has_value());
+}
+
+// ADR-0922: a UPF that only passes a session on. Both tunnels exist before either end is known.
+TEST(PassedOnSession, TheUpfReadsTheRulesAndWhereTheyGoLater) {
+    const auto rules = smf::relay::establishment_rules();
+    const auto n9 = upf::n9::request_from(rules, smf::pcc::kUplinkFarId);
+    EXPECT_FALSE(n9.anchor.has_value());
+    EXPECT_EQ(n9.tunnel_pdr_id, smf::ulcl::kFromAnchorPdrId);
+    EXPECT_EQ(n9.relay_far_id, smf::relay::kToGnbFarId);
+    const auto ies = pfcp_core::decode_ies(rules).value();
+    EXPECT_TRUE(upf::sdf::find_all(ies, IeType::CreateQer).empty()) << "its QFI would be forced";
+    EXPECT_TRUE(upf::sdf::find_all(ies, IeType::CreateUrr).empty()) << "the anchor counts";
+    // A session of our own network with an uplink classifier stays what it was.
+    EXPECT_FALSE(
+        upf::n9::request_from(smf::ulcl::establishment_rules(session()), smf::pcc::kUplinkFarId)
+            .relay_far_id.has_value());
+
+    const auto tunnel_in = [](const Bytes& update) {
+        const auto far = pfcp_core::decode_ies(update).value();
+        const auto parts = pfcp_core::decode_ies(far.at(0).value).value();
+        const auto* parameters = pfcp_core::find_ie(
+            parts, static_cast<std::uint16_t>(IeType::UpdateForwardingParameters));
+        return upf::n9::new_tunnel_from(parameters->value);
+    };
+    const auto up = tunnel_in(smf::relay::uplink_to({0xabcd, kAnchor}));
+    ASSERT_TRUE(up.has_value());
+    EXPECT_TRUE(up->to_anchor);
+    EXPECT_EQ(up->teid, 0xabcdu);
+    EXPECT_EQ(up->ipv4, kAnchor);
+    const auto down = tunnel_in(smf::relay::downlink_to({0x77, {10, 0, 0, 9}}));
+    ASSERT_TRUE(down.has_value());
+    EXPECT_FALSE(down->to_anchor);
+    EXPECT_EQ(down->teid, 0x77u);
+}
+
+TEST(PassedOnSession, OnlyItsOwnFarMovesTheAnchor) {
+    upf::n9::Table table;
+    EXPECT_FALSE(table.move_anchor(kTeid, {0xabcd, kAnchor, 1})) << "no such session";
+    table.set_anchor(kTeid, {.far_id = 1});
+    EXPECT_FALSE(table.anchor(kTeid)->known());
+    EXPECT_FALSE(table.move_anchor(kTeid, {0xabcd, kAnchor, 2}));
+    ASSERT_TRUE(table.move_anchor(kTeid, {0xabcd, kAnchor, 1}));
+    EXPECT_TRUE(table.anchor(kTeid)->known());
+}
+
+// The home networks give addresses that ours, or another one, gives too.
+TEST(PassedOnSession, TheTunnelDecidesNotTheAddress) {
+    constexpr std::uint32_t kOther = 0x21;
+    constexpr std::uint32_t kOwn = 0x31;
+    upf::downlink::RuleTable rules;
+    rules.set_relay(kTeid, 3, 2);
+    rules.set_relay(kOther, 3, 2);
+    rules.set_target(kOwn, kUe, 0x99, {10, 0, 0, 9});
+    const auto down = packet({198, 51, 100, 5}, kUe);
+    std::optional<upf::downlink::Forward> to;
+    EXPECT_EQ(rules.route_from_anchor(kTeid, down, to), upf::downlink::Outcome::NoTarget);
+    ASSERT_TRUE(rules.retarget(kTeid, 2, 0x77, {10, 0, 0, 9}, false));
+    EXPECT_EQ(rules.route_from_anchor(kTeid, down, to), upf::downlink::Outcome::Discarded)
+        << "the FAR still says so";
+    ASSERT_TRUE(rules.set_action(kTeid, 2, upf::downlink::Action::Forward, false));
+    ASSERT_EQ(rules.route_from_anchor(kTeid, down, to), upf::downlink::Outcome::Forwarded);
+    EXPECT_EQ(to->gnb_teid, 0x77u);
+    EXPECT_EQ(rules.route_from_anchor(kOther, down, to), upf::downlink::Outcome::NoTarget);
+    ASSERT_EQ(rules.route(down, to), upf::downlink::Outcome::Forwarded);
+    EXPECT_EQ(to->gnb_teid, 0x99u) << "from N6 only our own UE gets it";
+    EXPECT_EQ(rules.route_from_anchor(kOwn, packet(kAnchor, {10, 45, 0, 8}), to),
+              upf::downlink::Outcome::NoRule)
+        << "a session with an address takes only packets for it";
+    rules.remove(kTeid);
+    EXPECT_EQ(rules.route(down, to), upf::downlink::Outcome::Forwarded);
 }
 
 // An idle UE: a packet from the anchor waits with those from N6 and keeps the QFI it came with.

@@ -32,6 +32,7 @@
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/session_ies.hpp"
+#include "relay_rules.hpp"
 #include "spawn_guard.hpp"
 #include "uplink_classifier.hpp"
 
@@ -496,4 +497,99 @@ TEST_F(UpfIdleDatapath, NoPacketForTheAnchorLeavesHereWhenTheSessionEnds) {
     phone.join();
     EXPECT_GT(reached, sessions) << "the test sent too little";
     EXPECT_EQ(left_here() - before, 0u) << "of " << reached << " for the anchor";
+}
+
+// ADR-0922 (TS 23.502 4.3.2.2.2): this UPF passes the sessions of two visitors on. Their home
+// networks gave both the same address, which a phone of this network has too.
+TEST_F(UpfIdleDatapath, VisitorsWithOneAddressEachReachTheirOwnNetwork) {
+    const auto left_here = [] {
+        std::uint64_t packets = 0;
+        std::ifstream("/sys/class/net/upf-tun0/statistics/rx_packets") >> packets;
+        return packets;
+    };
+    ASSERT_TRUE(active_at(kFirstGnb, 0x11)); // our own phone, kUe
+    const std::array<Udp, 2> homes{Udp{{127, 0, 0, 5}, 2152}, Udp{{127, 0, 0, 6}, 2152}};
+    const std::array<Ipv4, 2> home_ip{Ipv4{127, 0, 0, 5}, Ipv4{127, 0, 0, 6}};
+    const Bytes up{0x45, 0, 0,   28, 0,   0, 0,    0, 64,   17, 0, 0, 10, 45,
+                   0,    2, 198, 51, 100, 5, 0x10, 0, 0x20, 0,  0, 8, 0,  0};
+    const Bytes down{0x45, 0, 0,  28, 0, 0, 0,    0, 64,   17, 0, 0, 198, 51,
+                     100,  5, 10, 45, 0, 2, 0x20, 0, 0x10, 0,  0, 8, 0,   0};
+    const auto g_pdu =
+        [](std::uint32_t teid, std::uint8_t type, std::uint8_t qfi, const Bytes& ip) {
+            Bytes g{0x34, 255, 0, 36, 0, 0, 0, 0, 0, 0, 0, 0x85, 1, type, qfi, 0};
+            g.insert(g.end(), ip.begin(), ip.end());
+            return with_teid(g, teid);
+        };
+    constexpr std::uint8_t kUl = 0x10;
+    constexpr std::uint8_t kDl = 0x00;
+    struct Visitor {
+        std::uint64_t seid = 0;
+        std::uint32_t n3 = 0;
+        std::uint32_t n9 = 0;
+    };
+    std::array<Visitor, 2> visitors;
+    for (auto& v : visitors) {
+        const auto answer = establish_with(smf::relay::establishment_rules());
+        ASSERT_TRUE(answer.has_value());
+        v.seid = up_seid;
+        for (const auto& ie : *answer) {
+            if (ie.type != static_cast<std::uint16_t>(IeType::CreatedPdr)) {
+                continue;
+            }
+            const auto parts = pfcp_core::decode_ies(ie.value).value();
+            const auto id = pfcp_core::decode_pdr_id(
+                pfcp_core::find_ie(parts, static_cast<std::uint16_t>(IeType::PdrId))->value);
+            const auto tunnel = pfcp_core::decode_f_teid_allocated_ipv4(
+                pfcp_core::find_ie(parts, static_cast<std::uint16_t>(IeType::FTeid))->value);
+            (id == smf::relay::kFromGnbPdrId ? v.n3 : v.n9) = tunnel->teid;
+        }
+        ASSERT_NE(v.n3, 0u);
+        ASSERT_NE(v.n9, 0u);
+    }
+    // Before the home network is known, the packets go nowhere.
+    const auto before = left_here();
+    first_gnb.send(kUpf, 2152, g_pdu(visitors[0].n3, kUl, 5, up));
+    for (const auto& home : homes) {
+        EXPECT_FALSE(home.receive(200ms).has_value());
+    }
+    EXPECT_EQ(left_here(), before) << "a visitor's packet left in the visited network";
+
+    for (std::size_t i = 0; i < 2; ++i) {
+        up_seid = visitors[i].seid;
+        const auto n = static_cast<std::uint32_t>(i);
+        ASSERT_TRUE(modify(smf::relay::uplink_to({0xa0 + n, home_ip[i]})));
+        ASSERT_TRUE(modify(smf::relay::downlink_to({0x70 + n, kFirstGnb})));
+    }
+    // Two QoS flows of each, both ways, unchanged.
+    for (std::size_t i = 0; i < 2; ++i) {
+        const auto n = static_cast<std::uint32_t>(i);
+        for (const std::uint8_t qfi : {std::uint8_t{5}, std::uint8_t{9}}) {
+            first_gnb.send(kUpf, 2152, g_pdu(visitors[i].n3, kUl, qfi, up));
+            EXPECT_EQ(homes[i].receive(1500ms), g_pdu(0xa0 + n, kUl, qfi, up));
+            EXPECT_FALSE(homes[1 - i].receive(50ms).has_value()) << "at the other network";
+            homes[i].send(kUpf, 2152, g_pdu(visitors[i].n9, kDl, qfi, down));
+            EXPECT_EQ(first_gnb.receive(1500ms), g_pdu(0x70 + n, kDl, qfi, down));
+        }
+    }
+    EXPECT_EQ(left_here(), before);
+    to_phone("own"); // what comes from N6 is for our own phone
+    EXPECT_EQ(at(first_gnb, 0x11), "own");
+
+    // An idle visitor is paged like any other phone.
+    ASSERT_TRUE(modify(smf::dl_paging::build_buffering_on_ies()));
+    homes[1].send(kUpf, 2152, g_pdu(visitors[1].n9, kDl, 5, down));
+    EXPECT_EQ(reports_after(500ms), 1u);
+    ASSERT_FALSE(reports.empty());
+    EXPECT_EQ(reports[0], std::vector<std::uint16_t>{smf::ulcl::kFromAnchorPdrId});
+    ASSERT_TRUE(modify(smf::relay::downlink_to({0x80, kSecondGnb})));
+    EXPECT_EQ(second_gnb.receive(1500ms), g_pdu(0x80, kDl, 5, down));
+
+    // The end of one is not the end of the other.
+    ASSERT_TRUE(
+        accepted(request(pfcp_core::MessageType::SessionDeletionRequest, up_seid, Bytes{})));
+    first_gnb.send(kUpf, 2152, g_pdu(visitors[1].n3, kUl, 5, up));
+    EXPECT_FALSE(homes[1].receive(200ms).has_value());
+    first_gnb.send(kUpf, 2152, g_pdu(visitors[0].n3, kUl, 5, up));
+    EXPECT_EQ(homes[0].receive(1500ms), g_pdu(0xa0, kUl, 5, up));
+    EXPECT_EQ(left_here(), before);
 }

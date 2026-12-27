@@ -15,6 +15,7 @@
   "metrics_bind_address": "0.0.0.0:9466",
   "partner_networks": [],
   "sepp_base_url": "",
+  "inter_plmn_api_root": "",
   "nrf_base_url": "https://127.0.0.1:7777",
   "scp_base_url": "",
   "sbi_alternatives": [],
@@ -46,6 +47,7 @@
     }
   ],
   "served_slices": [],
+  "served_tais": [],
   "ue_ipv4_pools": { "internet": "10.45.0.0/16", "ims": "10.46.0.0/16" },
   "ue_ipv6_prefix_pools": {},
   "handover": { "indirect_forwarding": true, "forwarding_release_milliseconds": 2000 },

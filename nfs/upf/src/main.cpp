@@ -1397,10 +1397,15 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& receiv
             // ADR-0878: the session's way to its anchor UPF.
             const auto* far_id_ie =
                 pfcp_core::find_ie(*pdr_ies, static_cast<std::uint16_t>(pfcp_core::IeType::FarId));
-            const auto n9 = upf::n9::request_from(
-                request_ies,
-                far_id_ie != nullptr ? pfcp_core::decode_far_id(far_id_ie->value) : std::nullopt);
-            if (n9.anchor.has_value() && n9.tunnel_pdr_id.has_value()) {
+            const auto uplink_far_id =
+                far_id_ie != nullptr ? pfcp_core::decode_far_id(far_id_ie->value) : std::nullopt;
+            const auto n9 = upf::n9::request_from(request_ies, uplink_far_id);
+            // ADR-0922: a session that is only passed on needs no anchor UPF yet.
+            const auto anchor =
+                n9.anchor.has_value() || !n9.relay_far_id.has_value()
+                    ? n9.anchor
+                    : std::optional(upf::n9::Anchor{.far_id = uplink_far_id.value_or(0)});
+            if (anchor.has_value() && n9.tunnel_pdr_id.has_value()) {
                 const std::uint32_t n9_teid = next_teid++;
                 std::vector<std::uint8_t> created;
                 pfcp_core::encode_ie(created,
@@ -1411,18 +1416,23 @@ build_session_establishment_response_ies(const std::vector<std::uint8_t>& receiv
                                      pfcp_core::encode_f_teid_allocated_ipv4(n9_teid, node_ipv4));
                 pfcp_core::encode_ie(
                     ies_out, static_cast<std::uint16_t>(pfcp_core::IeType::CreatedPdr), created);
-                if (datapath != nullptr) {
-                    datapath->set_anchor(allocated_teid, *n9.anchor, n9_teid);
+                if (datapath != nullptr && n9.relay_far_id.has_value()) {
+                    datapath->set_relay(
+                        allocated_teid, *anchor, n9_teid, *n9.tunnel_pdr_id, *n9.relay_far_id);
+                } else if (datapath != nullptr) {
+                    datapath->set_anchor(allocated_teid, *anchor, n9_teid);
                 }
-                spdlog::info("upf: uplink classifier for TEID {:#x}: anchor UPF {}.{}.{}.{} TEID "
-                             "{:#x}, from it on TEID {:#x}",
-                             allocated_teid,
-                             n9.anchor->ipv4[0],
-                             n9.anchor->ipv4[1],
-                             n9.anchor->ipv4[2],
-                             n9.anchor->ipv4[3],
-                             n9.anchor->teid,
-                             n9_teid);
+                spdlog::info(
+                    "upf: {} for TEID {:#x}: anchor UPF {}.{}.{}.{} TEID {:#x}, from it on "
+                    "TEID {:#x}",
+                    n9.relay_far_id.has_value() ? "passing on" : "uplink classifier",
+                    allocated_teid,
+                    anchor->ipv4[0],
+                    anchor->ipv4[1],
+                    anchor->ipv4[2],
+                    anchor->ipv4[3],
+                    anchor->teid,
+                    n9_teid);
             }
             const auto session_pdr = upf::sdf::parse_create_pdr(create_pdr_ie->value);
             if (datapath != nullptr && session_pdr.has_value() && session_pdr->ue_ip.has_value()) {
@@ -1573,6 +1583,28 @@ build_session_modification_response_ies(const std::vector<std::uint8_t>& request
                          "nothing is buffered",
                          *far_id,
                          *teid);
+            continue;
+        }
+        if (new_tunnel.has_value() && new_tunnel->to_anchor) { // ADR-0922, the uplink FAR
+            // Its Apply Action can only be to forward: the session has no other use for the FAR.
+            if (new_tunnel->send_end_marker || new_tunnel->teid == 0 ||
+                (action.has_value() && !action->forw) ||
+                !datapath->move_anchor(*teid, {new_tunnel->teid, new_tunnel->ipv4, *far_id})) {
+                spdlog::warn("upf: Update FAR {} for TEID {:#x}: not a way to an anchor UPF, or "
+                             "more than a new tunnel",
+                             *far_id,
+                             *teid);
+                failed = true;
+                continue;
+            }
+            spdlog::info("upf: uplink FAR {} for TEID {:#x}: now to TEID {:#x} at {}.{}.{}.{}",
+                         *far_id,
+                         *teid,
+                         new_tunnel->teid,
+                         new_tunnel->ipv4[0],
+                         new_tunnel->ipv4[1],
+                         new_tunnel->ipv4[2],
+                         new_tunnel->ipv4[3]);
             continue;
         }
         if (new_tunnel.has_value()) { // first, so that what was buffered goes to the new gNB

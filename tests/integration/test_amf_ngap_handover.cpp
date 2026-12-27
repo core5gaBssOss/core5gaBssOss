@@ -1883,7 +1883,10 @@ namespace {
 // context it is asked for, and keeps what it was sent.
 class RecordingSmf {
 public:
-    RecordingSmf(std::string name, std::string instance_id, const nlohmann::json& served_slices)
+    RecordingSmf(std::string name,
+                 std::string instance_id,
+                 const nlohmann::json& served_slices,
+                 const nlohmann::json& served_tais = nlohmann::json::array())
         : name_(std::move(name)), instance_id_(std::move(instance_id)),
           server_(ioc_,
                   "127.0.0.1",
@@ -1916,7 +1919,8 @@ public:
         put.url = "https://127.0.0.1:7777/nnrf-nfm/v1/nf-instances/" + instance_id_;
         put.headers.emplace("content-type", "application/json");
         put.body =
-            smf::nf_profile(instance_id_, "127.0.0.1", server_.local_port(), 3600, served_slices)
+            smf::nf_profile(
+                instance_id_, "127.0.0.1", server_.local_port(), 3600, served_slices, served_tais)
                 .dump();
         const auto resp = make_client().send(put);
         registered_ = resp.has_value() && resp->status == 201;
@@ -1928,6 +1932,9 @@ public:
     RecordingSmf& operator=(const RecordingSmf&) = delete;
 
     bool registered() const { return registered_; }
+    std::string address() const {
+        return "https://127.0.0.1:" + std::to_string(server_.local_port());
+    }
 
     std::vector<std::string> created() {
         const std::lock_guard lock(mutex_);
@@ -2107,8 +2114,15 @@ TEST(AmfNgapTestGnb, EachSliceReachesItsSmfAndAnUnservedOneIsRefused) {
     RecordingSmf factory("factory",
                          "4947a69a-f61b-4bc1-b9da-47c9c5d14b02",
                          {{{"sNssai", {{"sst", 2}, {"sd", "000001"}}}, {"dnns", {"machines"}}}});
+    // ADR-0922: the DNN "remote" has an SMF in another tracking area only.
+    RecordingSmf far(
+        "far",
+        "4947a69a-f61b-4bc1-b9da-47c9c5d14b03",
+        {{{"sNssai", {{"sst", 2}, {"sd", "000001"}}}, {"dnns", {"remote"}}}},
+        nlohmann::json::array({{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", "0000ff"}}}));
     ASSERT_TRUE(office.registered());
     ASSERT_TRUE(factory.registered());
+    ASSERT_TRUE(far.registered());
 
     NgapTestGnb gnb;
     ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
@@ -2166,15 +2180,25 @@ TEST(AmfNgapTestGnb, EachSliceReachesItsSmfAndAnUnservedOneIsRefused) {
     EXPECT_EQ(office.created().size(), 1u);
     EXPECT_EQ(factory.created().size(), 1u);
 
+    // TS 23.502 4.23.5.1: an SMF that serves this area gets the session, and is told where it goes.
+    ask(7, 10, 2, "remote");
+    ASSERT_TRUE(wait_for([&] { return factory.created().size() == 2; }));
+    EXPECT_NE(factory.created()[1].find("\"dnn\":\"remote\""), std::string::npos);
+    EXPECT_NE(factory.created()[1].find("\"smfUri\":\"" + far.address() + "/nsmf-pdusession/v1\""),
+              std::string::npos)
+        << factory.created()[1];
+    EXPECT_EQ(factory.created()[0].find("smfUri"), std::string::npos);
+    EXPECT_TRUE(far.created().empty());
+
     // The radio is released: each session's user plane is deactivated at its own SMF.
     gnb.send_raw(NgapTestGnb::build_ue_context_release_request(
         ue.amf_ue_id, kUeRanId, NgapTestGnb::kCauseRadioConnectionWithUeLost));
     ASSERT_FALSE(gnb.receive_raw().empty());
     gnb.send_raw(gnb.build_ue_context_release_complete(ue.amf_ue_id, kUeRanId));
     EXPECT_TRUE(
-        wait_for([&] { return office.modified().size() == 1 && factory.modified().size() == 1; }));
+        wait_for([&] { return office.modified().size() == 1 && factory.modified().size() == 2; }));
     EXPECT_EQ(office.modified(), std::vector<std::string>{"office"});
-    EXPECT_EQ(factory.modified(), std::vector<std::string>{"factory"});
+    EXPECT_EQ(factory.modified(), (std::vector<std::string>{"factory", "factory"}));
 }
 
 TEST(AmfSmfSelection, TheOrderAndTheAddressOfTheSmfsFound) {

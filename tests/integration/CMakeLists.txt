@@ -794,6 +794,7 @@ gtest_discover_tests(upf_advertised_address_tests)
 # ADR-0863: the real upf with its datapath; skipped without the capabilities (see the file).
 add_executable(upf_idle_datapath_tests test_upf_idle_datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/handover.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/dl_data_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/relay_rules.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp)
 target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
@@ -1298,6 +1299,7 @@ gtest_discover_tests(state_recovery_tests PROPERTIES TIMEOUT 60)
 # code.
 add_executable(uplink_classifier_tests test_uplink_classifier.cpp test_ipv6_session.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/neighbor_discovery.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n4u.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/relay_rules.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/uplink_classifier.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/downlink_rule.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
@@ -1309,6 +1311,22 @@ target_link_libraries(uplink_classifier_tests PRIVATE
     sbi_generated pfcp_core spdlog::spdlog nlohmann_json::nlohmann_json GTest::gtest
     GTest::gtest_main)
 gtest_discover_tests(uplink_classifier_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0922: N16 and N16a, the messages between two SMFs, and a session of an I-SMF and an SMF.
+add_executable(i_smf_tests test_n16.cpp test_i_smf.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/n16.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/nas_5gsm_codec.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/ue_ip_pool.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pcc_flows.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/pdu_session_modification.cpp)
+target_include_directories(i_smf_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(i_smf_tests PRIVATE sbi_generated sbi_core pfcp_core ngap_core ngap_generated
+    GTest::gtest GTest::gtest_main)
+add_dependencies(i_smf_tests nrf smf)
+target_compile_definitions(i_smf_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(i_smf_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0856: the VoNR, VoLTE, 2G and 3G traffic generator, against the real nrf and chf.
 add_executable(service_traffic_tests test_service_traffic.cpp)

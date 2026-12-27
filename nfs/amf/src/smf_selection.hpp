@@ -35,8 +35,15 @@ public:
     SmfSelector(Settings settings, sbi_core::http2::TlsConfig tls)
         : settings_(std::move(settings)), client_(std::move(tls)) {}
 
-    // The apiRoots of the SMFs, the one to use first in front. `tai` is a Tai or null.
-    tl::expected<std::vector<std::string>, Refusal>
+    // The apiRoots of the SMFs, the one to use first in front.
+    struct Selected {
+        std::vector<std::string> smfs;
+        // Not empty (ADR-0922, TS 23.501 5.34.3): no SMF of the DNN serves the UE's tracking area.
+        // `smfs` are then the I-SMFs, which serve it, and these the SMFs of the DNN behind them.
+        std::vector<std::string> anchors;
+    };
+    // `tai` is a Tai or null.
+    tl::expected<Selected, Refusal>
     select(const nlohmann::json& snssai, const std::string& dnn, const nlohmann::json& tai);
 
     // An SMF of an answer did not respond: ask the NRF again next time.
@@ -44,7 +51,7 @@ public:
 
 private:
     struct Cached {
-        std::vector<std::string> smfs;
+        Selected smfs;
         std::chrono::steady_clock::time_point until;
     };
 

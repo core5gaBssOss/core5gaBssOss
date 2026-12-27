@@ -40,13 +40,16 @@ struct Settings {
     // The network ID in a request that the SEPP brings; empty: from an NF of this network. The
     // SEPP has checked it against its N32 context. Only the SEPP is believed.
     std::string sent_by_network(const http2::Request& request) const;
-    // Sends a request for a URI of another network through this network's SEPP.
+    // Sends a request for a URI of another network through this network's SEPP. A request without
+    // a timeout of its own gets one of 5 s.
     void through_sepp(http2::ClientRequest& request) const;
 };
 
 // `home_plmns`, `sepp_base_url`, `sepp_certificate_names` and `partner_networks`, where `api_root`
-// names the member with the address. Throws std::invalid_argument for what cannot be used.
-Settings parse_settings(const nlohmann::json& config, const std::string& api_root);
+// names the member with the address; `root_needed`: every partner must have it. Throws
+// std::invalid_argument for what cannot be used.
+Settings
+parse_settings(const nlohmann::json& config, const std::string& api_root, bool root_needed = true);
 
 using Send =
     std::function<tl::expected<http2::ClientResponse, std::string>(const http2::ClientRequest&)>;

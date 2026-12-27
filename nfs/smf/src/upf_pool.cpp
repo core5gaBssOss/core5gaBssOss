@@ -115,6 +115,9 @@ bool upf_serves(const json& info,
         if (!slice_matches(item.at("sNssai"), snssai)) {
             continue;
         }
+        if (dnn.empty()) {
+            return true;
+        }
         for (const auto& served : item.value("dnnUpfInfoList", json::array())) {
             const auto name = served.value("dnn", std::string{});
             const auto dnais = served.value("dnaiList", std::vector<std::string>{});

@@ -131,8 +131,14 @@ bool RuleTable::retarget(std::uint32_t session_teid,
                          bool end_marker) {
     std::lock_guard lock(mutex_);
     const auto it = sessions_.find(session_teid);
-    if (it == sessions_.end() || it->second.far_id != far_id || !it->second.target.has_value()) {
+    if (it == sessions_.end() || it->second.far_id != far_id) {
         return false;
+    }
+    if (!it->second.target.has_value()) {
+        if (it->second.relay) {
+            it->second.target = Target{{}, gnb_teid, gnb_ipv4};
+        }
+        return it->second.relay;
     }
     auto& target = *it->second.target;
     if (end_marker && (target.gnb_teid != gnb_teid || target.gnb_ipv4 != gnb_ipv4)) {
@@ -141,6 +147,15 @@ bool RuleTable::retarget(std::uint32_t session_teid,
     target.gnb_teid = gnb_teid;
     target.gnb_ipv4 = gnb_ipv4;
     return true;
+}
+
+void RuleTable::set_relay(std::uint32_t session_teid, std::uint16_t pdr_id, std::uint32_t far_id) {
+    std::lock_guard lock(mutex_);
+    auto& s = sessions_[session_teid];
+    s.relay = true;
+    s.pdr_id = pdr_id;
+    s.far_id = far_id;
+    s.action = Action::Drop;
 }
 
 std::optional<RuleTable::Tunnel> RuleTable::next_end_marker() {
@@ -328,6 +343,23 @@ Outcome RuleTable::route_session(std::uint32_t session_teid,
     out.reset();
     std::lock_guard lock(mutex_);
     return route_locked(session_teid, packet, out);
+}
+
+Outcome RuleTable::route_from_anchor(std::uint32_t session_teid,
+                                     std::span<const std::uint8_t> packet,
+                                     std::optional<Forward>& out) const {
+    out.reset();
+    const auto dst = destination_of(packet);
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(session_teid);
+    if (s != sessions_.end() && s->second.relay) {
+        return route_locked(session_teid, packet, out);
+    }
+    if (!dst.has_value()) {
+        return Outcome::NotIp;
+    }
+    return session_by_address_.find(*dst) == session_teid ? route_locked(session_teid, packet, out)
+                                                          : Outcome::NoRule;
 }
 
 Outcome RuleTable::route_locked(std::uint32_t session_teid,

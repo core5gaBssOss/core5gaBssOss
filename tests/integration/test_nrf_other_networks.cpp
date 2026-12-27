@@ -1,6 +1,6 @@
 // ADR-0915: N27, the NRFs of two networks, 001/01 and 001/02, and N31 (ADR-0916), their NSSFs,
-// and N24 (ADR-0918), their PCFs, and N47 (ADR-0919), an SMF and the CHF of the other network.
-// Real: two NRFs and two SEPPs (and two NSSFs or PCFs), so that
+// and N24 (ADR-0918), their PCFs, and N47 (ADR-0919), an SMF and the CHF of the other network, and
+// N16 (ADR-0922), the SMFs of both. Real: two NRFs and two SEPPs (and two NSSFs or PCFs), so that
 // every request between the networks goes over N32. The test is the AMF of network 01 and registers
 // a UDM in network 02.
 
@@ -132,7 +132,10 @@ protected:
             {"nrf.5gc.mnc002.mcc001.3gppnetwork.org:7777", kNrf02},
             {"nssf.5gc.mnc002.mcc001.3gppnetwork.org:7801", "https://127.0.0.1:7901"},
             {"pcf.5gc.mnc002.mcc001.3gppnetwork.org:7883", "https://127.0.0.1:7883"},
-            {"chf.5gc.mnc002.mcc001.3gppnetwork.org:7884", "https://127.0.0.1:7884"}};
+            {"chf.5gc.mnc002.mcc001.3gppnetwork.org:7884", "https://127.0.0.1:7884"},
+            {"smf.5gc.mnc002.mcc001.3gppnetwork.org:7879", "https://127.0.0.1:7879"}};
+        sepp01["local_nf_routes"]["smf.5gc.mnc001.mcc001.3gppnetwork.org:7779"] =
+            "https://127.0.0.1:7779";
         sepp01["local_nf_routes"]["pcf.5gc.mnc001.mcc001.3gppnetwork.org:7783"] =
             "https://127.0.0.1:7783";
         sepp01_.emplace(start(SEPP_PATH, "SEPP_CONFIG_FILE", "sepp01", sepp01));
@@ -909,6 +912,199 @@ TEST_F(NrfOtherNetworks, AVisitorIsChargedAtItsHomeNetworkAndRecordedHere) {
     }
     visited_smf.reset(); // it still talks to the peers
     upf.reset();
+    ioc.stop();
+    serving.join();
+}
+
+// N16 (ADR-0922), TS 23.502 4.3.2.2.2 and 4.3.4.3: a subscriber of network 02 is in network 01, and
+// its session leaves at home. The test is the AMF of network 01, the PCF of network 02 and both
+// UPFs.
+TEST_F(NrfOtherNetworks, AHomeRoutedSessionLeavesInTheHomeNetwork) {
+    using Bytes = std::vector<std::uint8_t>;
+    std::mutex mutex;
+    std::vector<Bytes> to_ue; // N1
+    std::vector<json> policies;
+    int ended = 0;
+    int policies_ended = 0;
+    boost::asio::io_context ioc;
+    http2::Server peers(ioc, "127.0.0.1", 0, tls("amf"));
+    const auto done = [] {
+        http2::Response resp;
+        resp.status = 204;
+        return resp;
+    };
+    peers.add_route(
+        "POST", "/namf-comm/v1/ue-contexts/{id}/n1-n2-messages", [&](const http2::Request& req) {
+            const auto parts =
+                sbi_core::multipart::parse(req.headers.find("content-type")->second, req.body);
+            const std::lock_guard lock(mutex);
+            for (const auto& part : *parts) {
+                if (part.content_id == "n1Message") {
+                    to_ue.emplace_back(part.body.begin(), part.body.end());
+                }
+            }
+            return http2::Response::json(200, R"({"cause":"N1_N2_TRANSFER_INITIATED"})");
+        });
+    peers.add_route("POST", "/ended", [&](const http2::Request&) {
+        const std::lock_guard lock(mutex);
+        ++ended;
+        return done();
+    });
+    peers.add_route("POST", "/npcf-smpolicycontrol/v1/sm-policies", [&](const http2::Request& req) {
+        const std::lock_guard lock(mutex);
+        policies.push_back(json::parse(req.body));
+        auto resp = http2::Response::json(201, "{}");
+        resp.headers.emplace("location", "/npcf-smpolicycontrol/v1/sm-policies/1");
+        return resp;
+    });
+    peers.add_route(
+        "POST", "/npcf-smpolicycontrol/v1/sm-policies/{id}/delete", [&](const http2::Request&) {
+            const std::lock_guard lock(mutex);
+            ++policies_ended;
+            return done();
+        });
+    peers.start();
+    std::thread serving([&ioc] { ioc.run(); });
+    const std::string peer = "https://127.0.0.1:" + std::to_string(peers.local_port());
+
+    const auto registered_nf = [](const char* id, const char* type) {
+        return json{{"nfInstanceId", id},
+                    {"nfType", type},
+                    {"nfStatus", "REGISTERED"},
+                    {"ipv4Addresses", {"127.0.0.1"}}};
+    };
+    ASSERT_EQ(put(kNrf01, registered_nf("00000000-0000-4000-8000-000000092211", "UPF")), 201);
+    ASSERT_EQ(put(kNrf02, registered_nf("00000000-0000-4000-8000-000000092212", "UPF")), 201);
+    ASSERT_EQ(put(kNrf02, registered_nf("00000000-0000-4000-8000-000000092213", "PCF")), 201);
+    std::optional<nf_test::ScriptedUpf> visited_upf(std::in_place);
+    std::optional<nf_test::ScriptedUpf> home_upf(
+        std::in_place,
+        boost::asio::ip::udp::endpoint{boost::asio::ip::address_v4::loopback(), 8816},
+        std::uint16_t{8815});
+
+    const std::string home_api = "https://smf.5gc.mnc002.mcc001.3gppnetwork.org:7879";
+    auto smf = read("smf.json");
+    for (const char* key : {"pcf_base_url", "amf_base_url"}) {
+        smf[key] = peer;
+    }
+    smf["charging_enabled"] = false;
+    auto visited = smf;
+    visited["nrf_base_url"] = kNrf01;
+    visited["home_plmns"] = json::array({plmn("01")});
+    visited["sepp_base_url"] = kSepp01;
+    visited["inter_plmn_api_root"] = "https://smf.5gc.mnc001.mcc001.3gppnetwork.org:7779";
+    visited["partner_networks"] = json::array({{{"plmn", plmn("02")}}});
+    visited["n4u"] = {{"bind_address", "127.0.0.1"}, {"advertised_ipv4", "127.0.0.1"}};
+    auto home = smf;
+    home.update({{"port", 7879},
+                 {"state_name", "home-smf"},
+                 {"self_base_url", "https://127.0.0.1:7879"},
+                 {"inter_plmn_api_root", home_api},
+                 {"metrics_bind_address", "127.0.0.1:9879"},
+                 {"pfcp_bind_port", 8816},
+                 {"upf_pfcp_port", 8815},
+                 {"nrf_base_url", kNrf02},
+                 {"home_plmns", json::array({plmn("02")})},
+                 {"sepp_base_url", "https://127.0.0.1:7822"},
+                 {"sepp_certificate_names", {"sepp-b"}},
+                 {"partner_networks", json::array({{{"plmn", plmn("01")}}})},
+                 {"n4u", {{"bind_address", "127.0.0.2"}, {"advertised_ipv4", "127.0.0.2"}}}});
+    std::optional visited_smf = start(SMF_PATH, "SMF_CONFIG_FILE", "smf01", visited);
+    std::optional home_smf = start(SMF_PATH, "SMF_CONFIG_FILE", "smf02", home);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7779));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7879));
+    const auto registered = [this](const std::string& nrf) {
+        const auto found = send(
+            "GET", nrf + "/nnrf-disc/v1/nf-instances?target-nf-type=SMF&requester-nf-type=AMF");
+        return found.status == 200 && !json::parse(found.body).at("nfInstances").empty();
+    };
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            return registered(kNrf01) && registered(kNrf02) &&
+                   visited_upf->association_node_id().has_value() &&
+                   home_upf->association_node_id().has_value();
+        },
+        20s));
+    std::this_thread::sleep_for(300ms); // the SMFs have the answers to their association requests
+    token_ = json::parse(token({{"targetNfType", "SMF"}, {"scope", "nsmf-pdusession"}}).body)
+                 .at("access_token")
+                 .get<std::string>();
+
+    const std::string sessions = "https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts";
+    const auto open = [&](const std::string& supi) {
+        const auto body = sbi_core::multipart::encode(
+            {{.content_type = "application/json",
+              .content_id = std::nullopt,
+              .body = json{{"servingNfId", kAmf},
+                           {"servingNetwork", plmn("01")},
+                           {"anType", "3GPP_ACCESS"},
+                           {"smContextStatusUri", peer + "/ended"},
+                           {"supi", supi},
+                           {"pduSessionId", 5},
+                           {"dnn", "internet"},
+                           {"sNssai", {{"sst", 1}}},
+                           {"hplmnSnssai", {{"sst", 1}, {"sd", "0000AA"}}},
+                           {"hSmfUri", home_api + "/nsmf-pdusession/v1"},
+                           {"n1SmMsg", {{"contentId", "n1"}}}}
+                          .dump()},
+             {.content_type = "application/vnd.3gpp.5gnas",
+              .content_id = "n1",
+              .body = "\x2E\x05\x01\xC1\xFF\xFF\x91"}});
+        return send("POST", sessions, body.body, body.content_type_header);
+    };
+    const auto opened = open("imsi-001020000000922");
+    ASSERT_EQ(opened.status, 201) << opened.body;
+    const auto at = opened.headers.find("location")->second;
+    const auto context = sessions + at.substr(at.rfind('/'));
+    {
+        const std::lock_guard lock(mutex);
+        ASSERT_EQ(to_ue.size(), 1U);
+        EXPECT_EQ(Bytes(to_ue[0].begin(), to_ue[0].begin() + 4), (Bytes{0x2E, 5, 1, 0xC2}));
+        ASSERT_EQ(policies.size(), 1U) << "the home network's PCF only";
+        EXPECT_EQ(policies[0].at("sliceInfo"), (json{{"sst", 1}, {"sd", "0000AA"}}));
+    }
+    EXPECT_FALSE(home_upf->modifications().empty());
+    EXPECT_FALSE(visited_upf->modifications().empty());
+
+    // The UE ends it: the request goes home, and the home network ends it here.
+    const auto from_ue = [&](const std::string& n1) {
+        const auto body = sbi_core::multipart::encode(
+            {{.content_type = "application/json",
+              .content_id = std::nullopt,
+              .body = R"({"n1SmMsg":{"contentId":"n1"}})"},
+             {.content_type = "application/vnd.3gpp.5gnas", .content_id = "n1", .body = n1}});
+        return send("POST", context + "/modify", body.body, body.content_type_header).status;
+    };
+    EXPECT_EQ(from_ue("\x2E\x05\x02\xD1"), 204);
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const std::lock_guard lock(mutex);
+            return to_ue.size() == 2;
+        },
+        10s))
+        << "no release command";
+    {
+        const std::lock_guard lock(mutex);
+        EXPECT_EQ(to_ue[1], (Bytes{0x2E, 5, 2, 0xD3, 36}));
+    }
+    EXPECT_EQ(from_ue("\x2E\x05\x02\xD4"), 204);
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const std::lock_guard lock(mutex);
+            return ended == 1 && policies_ended == 1;
+        },
+        10s));
+    EXPECT_EQ(home_upf->deletions(), 1U);
+    EXPECT_EQ(visited_upf->deletions(), 1U);
+
+    // A network without an agreement, in both directions.
+    EXPECT_EQ(open("imsi-001030000000922").status, 403);
+    EXPECT_EQ(visited_upf->establishments(), 1U);
+
+    visited_smf.reset(); // they still talk to the peers
+    home_smf.reset();
+    visited_upf.reset();
+    home_upf.reset();
     ioc.stop();
     serving.join();
 }

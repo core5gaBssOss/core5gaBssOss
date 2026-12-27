@@ -6,9 +6,9 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 | State | Reference points |
 |---|---|
-| ✅ Both sides built | 74 |
+| ✅ Both sides built | 76 |
 | ⚠️ One side only | 0 |
-| 🕒 Already in Pipeline | 10 |
+| 🕒 Already in Pipeline | 8 |
 | Total | 84 |
 
 | Point | Between | Protocol or service | Specification | State | Note | Planned step |
@@ -28,8 +28,8 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N13 | AUSF ↔ UDM | Nudm_UEAuthentication | TS 29.503 | ✅ Both sides built |  |  |
 | N14 | AMF ↔ AMF | Namf_Communication | TS 29.518 | ✅ Both sides built | a phone that comes from another AMF is taken over with its registration and its PDU sessions | 8 (the remaining reference points) |
 | N15 | AMF ↔ PCF | Npcf_AMPolicyControl / UEPolicyControl | TS 29.507 / 29.525 | ✅ Both sides built | AM policy; the AMF does not use UE policy control |  |
-| N16 | SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | 🕒 Already in Pipeline | home-routed roaming | 8 (the remaining reference points) |
-| N16a | I-SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | 🕒 Already in Pipeline | no I-SMF | 8 (the remaining reference points) |
+| N16 | SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | ✅ Both sides built | home-routed sessions between the SMFs of two networks, over N32 |  |
+| N16a | I-SMF ↔ SMF | Nsmf_PDUSession | TS 29.502 | ✅ Both sides built | an I-SMF near the phone passes the session on to the SMF of the data network |  |
 | N17 | AMF ↔ 5G-EIR | N5g-eir_EquipmentIdentityCheck | TS 29.511 | ✅ Both sides built | the AMF asks at the initial registration when equipment_check is on; not for an emergency registration |  |
 | N18 | Any NF ↔ UDSF | Nudsf_DataRepository | TS 29.598 | ✅ Both sides built | the AMF keeps an encrypted copy of each registered phone's context at the UDSF (`context_backup`, off as shipped); another AMF of the set takes the phone over from it | 8 (the remaining reference points) |
 | N19 | PSA UPF ↔ PSA UPF | GTP-U · 5G LAN | TS 29.281 / 23.501 | 🕒 Already in Pipeline | 5G LAN | 8 (the remaining reference points) |
@@ -102,7 +102,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 
 Which settings of each node belong to the point (GUI, *Network function configuration*). *Ready*: every one has a full data model and can be changed there, with a second person's approval and a restart of the node. A point that is not built on both sides has no row yet.
 
-74 of the 74 built points are ready.
+76 of the 76 built points are ready.
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
@@ -121,6 +121,8 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N13 | AUSF: `udm_base_url`; UDM: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N14 | AMF: `context_transfer`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `advertised_ipv4` | ✅ Ready |  |
 | N15 | AMF: `pcf_base_url`; PCF: `ue_policy_plmn` | ✅ Ready |  |
+| N16 | SMF: `home_plmns`, `sepp_base_url`, `inter_plmn_api_root`, `partner_networks`; SEPP: `local_nf_routes` | ✅ Ready |  |
+| N16a | SMF: `served_tais`, `served_slices`; AMF: `smf_selection` | ✅ Ready |  |
 | N17 | AMF: `eir_base_url`, `equipment_check`; EIR: `equipment_lists`, `port`, `advertised_ipv4` | ✅ Ready |  |
 | N18 | AMF: `context_backup`; UDSF: `port`, `storages`, `max_record_ttl_seconds`, `expiry_sweep_interval_ms` | ✅ Ready |  |
 | N20 | AMF: `smsf_base_url`; SMSF: `amf_base_url`, `mo_sms`, `mt_sms` | ✅ Ready |  |

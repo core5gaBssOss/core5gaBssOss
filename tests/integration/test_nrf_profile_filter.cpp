@@ -293,6 +293,20 @@ TEST(NrfDiscoveryFilter, TheProfileAnSmfRegistersIsFoundByItsSlices) {
     EXPECT_TRUE(condition_matches({{"serviceName", "nsmf-pdusession"}}, profile));
     EXPECT_EQ(profile["nfServices"][0]["ipEndPoints"][0]["port"], 7779);
 
+    // ADR-0922: an SMF for one tracking area.
+    const auto tai = [](const char* tac) {
+        return json{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", tac}};
+    };
+    const auto near =
+        smf::nf_profile("id", "10.0.0.7", 7779, 30, served, json::array({tai("000001")}));
+    const auto serves = [&](const char* tac) {
+        return nrf::profile_serving(
+                   near, {.snssais = json::array({slice2}), .tai = tai(tac), .dnn = "factory"})
+            .has_value();
+    };
+    EXPECT_TRUE(serves("000001"));
+    EXPECT_FALSE(serves("000002"));
+
     const auto any = smf::nf_profile("id", "10.0.0.7", 7779, 30, json::array());
     EXPECT_FALSE(any.contains("sNssais"));
     EXPECT_FALSE(any.contains("smfInfo"));
