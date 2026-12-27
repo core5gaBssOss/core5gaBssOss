@@ -821,6 +821,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0928](decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md) A 5G DDNMF lets phones find each other nearby and charges it on N48
 - [0929](decisions/ADR-0929-5g-vn-groups-with-n19-between-the-upfs-of-a-group.md) 5G VN groups, with N19 between the UPFs of a group
 - [0930](decisions/ADR-0930-the-amf-speaks-n26-a-phone-goes-between-5g-and-4g-in-idle.md) The AMF speaks N26: a phone goes between 5G and 4G in idle mode
+- [0931](decisions/ADR-0931-the-nssf-names-the-target-amf-set-and-reads-ranges-of.md) The NSSF names the target AMF set and reads ranges of tracking areas
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

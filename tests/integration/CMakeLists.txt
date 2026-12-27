@@ -646,7 +646,7 @@ target_compile_definitions(nef_charging_integration_tests PRIVATE
 gtest_discover_tests(nef_charging_integration_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0900: the NSSF asks the NWDAF for the load of its slices, N34.
-add_executable(nssf_slice_load_integration_tests test_nssf_slice_load.cpp)
+add_executable(nssf_slice_load_integration_tests test_nssf_slice_load.cpp test_nssf_target_amf.cpp)
 target_link_libraries(nssf_slice_load_integration_tests PRIVATE
     sbi_core GTest::gtest GTest::gtest_main)
 add_dependencies(nssf_slice_load_integration_tests nrf nssf)

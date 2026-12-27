@@ -17,6 +17,11 @@ std::vector<nlohmann::json> NssaiAvailabilityStore::list_all() {
     return out;
 }
 
+std::vector<std::pair<std::string, nlohmann::json>> NssaiAvailabilityStore::records() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {data_.begin(), data_.end()};
+}
+
 std::optional<nlohmann::json> NssaiAvailabilityStore::get(const std::string& nf_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = data_.find(nf_id);
@@ -27,14 +32,18 @@ std::optional<nlohmann::json> NssaiAvailabilityStore::get(const std::string& nf_
 }
 
 std::expected<nlohmann::json, PatchFailure>
-NssaiAvailabilityStore::patch(const std::string& nf_id, const nlohmann::json& patch_ops) {
+NssaiAvailabilityStore::patch(const std::string& nf_id,
+                              const nlohmann::json& patch_ops,
+                              const std::function<void(const nlohmann::json&)>& check) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = data_.find(nf_id);
     if (it == data_.end()) {
         return std::unexpected(PatchFailure::NotFound);
     }
     try {
-        it->second = it->second.patch(patch_ops);
+        auto patched = it->second.patch(patch_ops);
+        check(patched);
+        it->second = std::move(patched);
     } catch (const nlohmann::json::exception&) {
         return std::unexpected(PatchFailure::Unappliable);
     }
@@ -63,20 +72,23 @@ NssaiAvailabilitySubscriptionStore::get(const std::string& subscription_id) {
     return std::make_optional(it->second);
 }
 
-std::optional<nlohmann::json>
+std::expected<nlohmann::json, PatchFailure>
 NssaiAvailabilitySubscriptionStore::patch(const std::string& subscription_id,
-                                          const nlohmann::json& patch_ops) {
+                                          const nlohmann::json& patch_ops,
+                                          const std::function<void(const nlohmann::json&)>& check) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = subscriptions_.find(subscription_id);
     if (it == subscriptions_.end()) {
-        return std::nullopt;
+        return std::unexpected(PatchFailure::NotFound);
     }
     try {
-        it->second = it->second.patch(patch_ops);
+        auto patched = it->second.patch(patch_ops);
+        check(patched);
+        it->second = std::move(patched);
     } catch (const nlohmann::json::exception&) {
-        return std::nullopt;
+        return std::unexpected(PatchFailure::Unappliable);
     }
-    return std::make_optional(it->second);
+    return it->second;
 }
 
 bool NssaiAvailabilitySubscriptionStore::remove(const std::string& subscription_id) {

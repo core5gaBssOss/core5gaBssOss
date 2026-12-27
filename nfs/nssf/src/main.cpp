@@ -30,24 +30,20 @@
 //    startup seed, same precedent as nfs/udr's seed()-only stores) and splits whatever S-NSSAI
 //    list the caller asks about into allowed/rejected by catalog membership.
 //    ADR-0640 (selection.cpp): when the request carries `tai` and an AMF's NSSAIAvailability
-//    record covers that TA (`tai` or `taiList`), an S-NSSAI must also be in that TA's
-//    `supportedSnssaiList` or it goes to `rejectedNssaiInTa`. With no record for the TA, the
-//    catalog decides alone. `taiRangeList` is not evaluated. No slice found -> 403
+//    record covers that TA (`tai`, `taiList` or `taiRangeList`), an S-NSSAI must also be in that
+//    TA's `supportedSnssaiList` or it goes to `rejectedNssaiInTa`. With no record for the TA, the
+//    catalog decides alone. ADR-0931: `taiRangeList` too. No slice found -> 403
 //    SNSSAI_NOT_SUPPORTED (TS 29.531 5.2.2.2.x step 2b), not 200. PDU session answers
 //    `nsiInformation` (nrfId = this deployment's single NRF; no per-slice NRF or nsiId).
-//    Registration/UE configuration update answer `configuredNssai`. Not modeled: `targetAmfSet`/
-//    `candidateAmfList` (no AMF-set data source; TS 29.531 5.2.2.2.2 step 2a requires one of them
-//    on a registration 200, so that answer stays non-conformant), `mappingOfNssai` (RSIPCE/
-//    roaming), `nsagInfos`, `targetNssai`, NSSRG compatibility, and `nsiId` for other-purpose.
+//    Registration/UE configuration update answer `configuredNssai`. ADR-0931: a registration's 200
+//    names `targetAmfSet` or `candidateAmfList` (target_amf.cpp). Not modeled: slices mapped
+//    between two networks, `nsagInfos`, `targetNssai`, and NSSRG compatibility.
 // 2. `AllowedNssai.accessType` is a REQUIRED field in the response schema, but NSSelectionGet's
 //    own real query parameters (confirmed by direct read of TS29531_Nnssf_NSSelection.yaml) never
 //    actually convey which access type the caller is asking about. This project always fills it
 //    with "3GPP_ACCESS" -- a real, disclosed default, not an invented field.
-// 3. NSSAIAvailabilityPut/Patch's own real "authorization" of submitted per-TA S-NSSAI data
-//    (`authorize_availability` below) echoes every submitted `SupportedNssaiAvailabilityData` back
-//    as authorized unchanged -- no real restriction/rejection logic (e.g. `restrictedSnssaiList`)
-//    is modeled, since this project has no roaming-partner/PLMN-restriction data source to check
-//    against yet.
+// 3. NSSAIAvailabilityPut/Patch authorize the reported S-NSSAIs that this network has (ADR-0931).
+//    No `restrictedSnssaiList`: no setting restricts a slice per partner network yet.
 // 4. `nssaiAvailabilityNotification` delivery only fires from NSSAIAvailabilityPut/Patch (a real
 //    change to what's authorized). NSSAIAvailabilityDelete does NOT trigger it: the real
 //    `NssfEventNotification` schema has no clean field for "this AMF's whole per-TA availability
@@ -60,6 +56,7 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -91,11 +88,13 @@
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
+#include "availability.hpp"
 #include "home_nssf.hpp"
 #include "nf_config/nf_config.hpp"
 #include "selection.hpp"
 #include "slice_load.hpp"
 #include "stores.hpp"
+#include "target_amf.hpp"
 
 namespace {
 
@@ -111,6 +110,8 @@ using nlohmann::json;
 constexpr const char* kNfType = "NSSF";
 constexpr const char* kNsSelectionApiRoot = "/nnssf-nsselection/v2";
 constexpr const char* kNssaiAvailApiRoot = "/nnssf-nssaiavailability/v1";
+constexpr char kAvailabilityFeatures = '3'; // ONSSAI, SUMOD (table 6.2.8-1)
+constexpr char kSelectionFeatures = 'c';    // RSIPCE, SIOP (table 6.1.8-1)
 
 // Must match nfs/nrf/src/main.cpp's kNrfInstanceId exactly -- see docs/DECISIONS.md ADR-0018.
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
@@ -126,6 +127,12 @@ std::vector<sbi_gen::Snssai> seed_catalog() {
     return {embb, urllc};
 }
 
+// The value of a JSON query parameter that is present but cannot be read (TS 29.500 table
+// 5.2.7.2-1). Before ADR-0931 it was taken as absent, and the answer was about something else.
+struct BadQueryParam {
+    std::string name;
+};
+
 // A query parameter declared `content: application/json` in the YAML (rather than a plain
 // `schema:`) carries a JSON-encoded value in the query string -- `req.query_params` is already
 // percent-decoded (libs/sbi-core/src/http2_server.cpp's parse_query_string), so this just needs
@@ -140,82 +147,34 @@ std::optional<T> get_json_query_param(const sbi_core::http2::Request& req,
     try {
         return nlohmann::json::parse(it->second).get<T>();
     } catch (const nlohmann::json::exception&) {
-        return std::nullopt;
+        throw BadQueryParam{name};
     }
 }
 
-bool tai_equal(const sbi_gen::Tai_CommonData& a, const sbi_gen::Tai_CommonData& b) {
-    return a.plmnId.mcc == b.plmnId.mcc && a.plmnId.mnc == b.plmnId.mnc && a.tac == b.tac;
-}
-
-// See this file's own top comment, simplification 3.
-sbi_gen::AuthorizedNssaiAvailabilityInfo
-authorize_availability(const sbi_gen::NssaiAvailabilityInfo& info) {
-    sbi_gen::AuthorizedNssaiAvailabilityInfo out;
-    out.authorizedNssaiAvailabilityData.reserve(info.supportedNssaiAvailabilityData.size());
-    for (const auto& supported : info.supportedNssaiAvailabilityData) {
-        sbi_gen::AuthorizedNssaiAvailabilityData a;
-        a.tai = supported.tai;
-        a.supportedSnssaiList = supported.supportedSnssaiList;
-        a.taiList = supported.taiList;
-        a.taiRangeList = supported.taiRangeList;
-        a.nsagInfos = supported.nsagInfos;
-        out.authorizedNssaiAvailabilityData.push_back(std::move(a));
-    }
-    return out;
-}
-
-// Real `nssaiAvailabilityNotification` delivery (the callback declared in
-// TS29531_Nnssf_NSSAIAvailability.yaml's own POST /nssai-availability/subscriptions operation:
-// `{$request.body#/nfNssaiAvailabilityUri}`). See this file's own top comment, simplification 4,
-// for scope (PUT/PATCH only) and the synchronous/best-effort delivery precedent this reuses from
-// nfs/udr's onDataChange (ADR-0171). Matching: a subscription with no taiList, or an empty one, is
-// real per the schema (`taiList` is genuinely optional) and is treated as "subscribed to every
-// TA"; otherwise only subscriptions whose own taiList contains at least one of the TAs this update
-// touched are notified.
-void deliver_nssai_availability_notification(
-    sbi_core::http2::Client& notify_client,
-    nssf::NssaiAvailabilitySubscriptionStore& subs,
-    const sbi_gen::AuthorizedNssaiAvailabilityInfo& authorized) {
-    std::vector<sbi_gen::Tai_CommonData> touched_tais;
-    touched_tais.reserve(authorized.authorizedNssaiAvailabilityData.size());
-    for (const auto& data : authorized.authorizedNssaiAvailabilityData) {
-        touched_tais.push_back(data.tai);
-    }
-
-    for (const auto& [sub_id, sub_json] : subs.list_all()) {
-        sbi_gen::NssfEventSubscriptionCreateData sub;
-        try {
-            sub = sub_json.get<sbi_gen::NssfEventSubscriptionCreateData>();
-        } catch (const nlohmann::json::exception&) {
-            continue;
-        }
-
-        bool matched = !sub.taiList.has_value() || sub.taiList->empty();
-        if (!matched) {
-            for (const auto& sub_tai : *sub.taiList) {
-                if (std::any_of(touched_tais.begin(), touched_tais.end(), [&](const auto& t) {
-                        return tai_equal(t, sub_tai);
-                    })) {
-                    matched = true;
-                    break;
-                }
+// nssaiAvailabilityNotification to `{$request.body#/nfNssaiAvailabilityUri}`. Synchronous and best
+// effort, as the UDR's onDataChange (ADR-0171). What each subscriber is told: notification_data().
+void deliver_nssai_availability_notification(sbi_core::http2::Client& notify_client,
+                                             nssf::NssaiAvailabilitySubscriptionStore& subs,
+                                             const nssf::Update& update) {
+    for (const auto& [sub_id, sub] : subs.list_all()) {
+        if (const auto expiry = sub.find("expiry"); expiry != sub.end() && expiry->is_string()) {
+            const auto until = sbi_core::parse_rfc3339(expiry->get<std::string>());
+            if (until.has_value() && *until <= std::chrono::system_clock::now()) {
+                subs.remove(sub_id); // table 6.2.6.2.9-1
+                continue;
             }
         }
-        if (!matched) {
+        const auto data = nssf::notification_data(sub, update);
+        if (data.empty()) {
             continue;
         }
-
-        sbi_gen::NssfEventNotification notif;
-        notif.subscriptionId = sub_id;
-        notif.authorizedNssaiAvailabilityData = authorized.authorizedNssaiAvailabilityData;
-
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
-        req.url = sub.nfNssaiAvailabilityUri;
+        req.url = sub.at("nfNssaiAvailabilityUri").get<std::string>();
         req.headers.emplace(sbi_core::headers::kCallback, "Nnssf_NSSAIAvailability_Notification");
         req.headers.emplace("content-type", "application/json");
-        req.body = json(notif).dump();
+        req.body =
+            json{{"subscriptionId", sub_id}, {"authorizedNssaiAvailabilityData", data}}.dump();
         if (auto resp = notify_client.send(req); !resp.has_value() || resp->status != 204) {
             spdlog::warn("nssf: nssaiAvailabilityNotification delivery to {} failed or non-204 "
                          "(subscriptionId={})",
@@ -223,6 +182,31 @@ void deliver_nssai_availability_notification(
                          sub_id);
         }
     }
+}
+
+// Tells the subscribers and answers the AMF, for a record that was put or patched (5.3.2.2.1).
+sbi_core::http2::Response availability_changed(sbi_core::http2::Client& notify_client,
+                                               nssf::NssaiAvailabilitySubscriptionStore& subs,
+                                               const std::vector<sbi_gen::Snssai>& catalog,
+                                               const std::string& nf_id,
+                                               const json& info) {
+    const nssf::Update update{.nf_id = nf_id,
+                              .amf_set = info.value("amfSetId", ""),
+                              .authorized = nssf::authorize(info, catalog)};
+    deliver_nssai_availability_notification(notify_client, subs, update);
+    if (update.authorized.empty()) {
+        sbi_core::http2::Response resp;
+        resp.status = 204;
+        return resp;
+    }
+    const auto theirs = info.contains("supportedFeatures")
+                            ? std::optional(info["supportedFeatures"].get<std::string>())
+                            : std::nullopt;
+    return sbi_core::http2::Response::json(
+        200,
+        json{{"authorizedNssaiAvailabilityData", update.authorized},
+             {"supportedFeatures", nssf::common_features(theirs, kAvailabilityFeatures)}}
+            .dump());
 }
 
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as
@@ -394,6 +378,18 @@ int main() {
     // NsiInformation.nrfId: the API URI of the NRF NFDiscovery service (TS 29.531 Table
     // 6.1.6.2.7-1; TS29510_Nnrf_NFDiscovery.yaml server '{apiRoot}/nnrf-disc/v1'). ADR-0640.
     const std::string nrf_disc_api_uri = nrf_base + "/nnrf-disc/v1";
+    // ADR-0931: who can serve a phone that registers.
+    std::vector<nssf::ServingAmf> configured_amfs;
+    try {
+        configured_amfs = nssf::configured_amfs(network_slices);
+    } catch (const std::exception& e) {
+        nf_config::fatal("nssf: network_slices: amf_sets: " + std::string(e.what()));
+    }
+    nssf::AmfDirectory amf_directory(
+        nrf_disc_api_uri, nssf_instance_id, [&notify_client](const auto& request) {
+            return notify_client.send(request);
+        });
+    const auto self_base = config.value("self_base_url", std::string{});
 
     auto meter = sbi_core::get_meter("nssf");
     auto ns_selection_counter =
@@ -451,6 +447,8 @@ int main() {
          &networks,
          &home_nssfs,
          &partner_nrf,
+         &configured_amfs,
+         &amf_directory,
          &nssf_instance_id](const sbi_core::http2::Request& req) {
             // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0629): invalidParams names each absent one of
             // the two required query parameters (TS29531_Nnssf_NSSelection.yaml), "query <name>".
@@ -470,12 +468,17 @@ int main() {
             ns_selection_counter->Add(1);
 
             nssf::SelectionRequest sel;
+            bool mapping = false; // `requestMapping`
+            std::vector<sbi_gen::Snssai> for_mapping;
             if (auto reg = get_json_query_param<sbi_gen::SliceInfoForRegistration>(
                     req, "slice-info-request-for-registration");
                 reg.has_value()) {
                 sel.procedure = nssf::SelectionProcedure::Registration;
                 sel.requested = reg->requestedNssai;
                 sel.subscribed = reg->subscribedNssai;
+                sel.default_configured = reg->defaultConfiguredSnssaiInd.value_or(false);
+                mapping = reg->requestMapping.value_or(false);
+                for_mapping = reg->sNssaiForMapping.value_or(std::vector<sbi_gen::Snssai>{});
             } else if (auto pdu = get_json_query_param<sbi_gen::SliceInfoForPDUSession>(
                            req, "slice-info-request-for-pdu-session");
                        pdu.has_value()) {
@@ -487,6 +490,7 @@ int main() {
                 sel.procedure = nssf::SelectionProcedure::UeConfigurationUpdate;
                 sel.requested = cu->requestedNssai;
                 sel.subscribed = cu->subscribedNssai;
+                sel.default_configured = cu->defaultConfiguredSnssaiInd.value_or(false);
             } else if (auto pdn = get_json_query_param<std::vector<sbi_gen::Snssai>>(
                            req, "slice-info-request-for-pdn-connection");
                        pdn.has_value()) {
@@ -516,9 +520,19 @@ int main() {
 
             sel.overloaded = slice_load.overloaded(std::chrono::steady_clock::now());
 
+            const auto home_plmn = get_json_query_param<json>(req, "home-plmn-id");
+            const bool of_partner = home_plmn.has_value() && !networks.is_home(*home_plmn);
+            if (mapping && for_mapping.empty()) { // table 6.1.6.2.10-1
+                throw BadQueryParam{"slice-info-request-for-registration"};
+            }
+
             // ADR-0640: the per-TA S-NSSAI support AMFs report through Nnssf_NSSAIAvailability.
-            auto result = nssf::decide_slice_selection(
-                nssai_catalog, sel, availability_store.list_all(), nrf_disc_api_uri);
+            // The slices of another network cannot be mapped: no setting says how (ADR-0931).
+            auto result =
+                !mapping ? nssf::decide_slice_selection(
+                               nssai_catalog, sel, availability_store.list_all(), nrf_disc_api_uri)
+                : of_partner ? std::nullopt
+                             : nssf::map_slices(nssai_catalog, for_mapping);
             if (!result.has_value()) {
                 // TS 29.531 5.2.2.2.2-5.2.2.2.5 step 2b, Table 6.1.7.3-1.
                 return sbi_core::http2::problem_response(
@@ -527,9 +541,33 @@ int main() {
                     "no network slice can be found for the requested slice selection information",
                     "SNSSAI_NOT_SUPPORTED");
             }
-            const auto home_plmn = get_json_query_param<json>(req, "home-plmn-id");
-            if (home_routed && !for_partner && home_plmn.has_value() &&
-                !networks.is_home(*home_plmn)) {
+            if (sel.procedure == nssf::SelectionProcedure::Registration && !mapping) {
+                // 5.2.2.2.2 step 2a: the 200 names the target AMF set or the candidate AMFs. By
+                // configuration, else from what the AMFs reported, else from the NRF.
+                const auto& amf = req.query_params.find("nf-id")->second;
+                if (!nssf::name_target_amf(*result, configured_amfs, amf) &&
+                    !nssf::name_target_amf(
+                        *result,
+                        nssf::reporting_amfs(availability_store.records(), sel.tai),
+                        amf)) {
+                    const auto known = amf_directory.find(sel.tai);
+                    if (!known.has_value()) {
+                        return sbi_core::http2::problem_response(
+                            500,
+                            "No AMF known",
+                            "the NRF cannot be asked which AMFs serve the allowed slices",
+                            "SYSTEM_FAILURE");
+                    }
+                    if (!nssf::name_target_amf(*result, *known, amf)) {
+                        return sbi_core::http2::problem_response(
+                            403,
+                            "S-NSSAI not supported",
+                            "no AMF serves an allowed slice in this tracking area",
+                            "SNSSAI_NOT_SUPPORTED");
+                    }
+                }
+            }
+            if (home_routed && !for_partner && of_partner) {
                 return nssf::ask_home_nssf(
                     networks, home_nssfs, *home_plmn, *session, nssf_instance_id);
             }
@@ -553,6 +591,20 @@ int main() {
             if (for_partner) {
                 result->nsiInformation->nrfId = partner_nrf + "/nnrf-disc/v1";
             }
+            if (result->snssaiInfoRspData.has_value()) {
+                for (std::size_t i = 0; i < network_slices.size(); ++i) {
+                    const auto id = network_slices[i].value("nsi_id", "");
+                    const auto key = nssf::snssai_key(nssai_catalog[i]);
+                    if (!id.empty() && result->snssaiInfoRspData->contains(key)) {
+                        (*result->snssaiInfoRspData)[key]["nsiIds"] = json::array({id});
+                    }
+                }
+            }
+            const auto features = req.query_params.find("supported-features");
+            result->supportedFeatures = nssf::common_features(
+                features == req.query_params.end() ? std::nullopt
+                                                   : std::optional<std::string>(features->second),
+                kSelectionFeatures);
             return sbi_core::http2::Response::json(200, json(*result).dump());
         });
 
@@ -564,7 +616,8 @@ int main() {
     server.add_route(
         "POST",
         std::string(kNssaiAvailApiRoot) + "/nssai-availability/subscriptions",
-        [&subscription_store, &sub_create_counter](const sbi_core::http2::Request& req) {
+        [&subscription_store, &sub_create_counter, &self_base](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::NssfEventSubscriptionCreateData>(
                 req, err);
@@ -578,12 +631,14 @@ int main() {
             sbi_gen::NssfEventSubscriptionCreatedData created;
             created.subscriptionId = id;
             created.expiry = body->expiry;
+            created.supportedFeatures =
+                nssf::common_features(body->supportedFeatures, kAvailabilityFeatures);
 
             sbi_core::http2::Response resp;
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
             resp.headers.emplace("location",
-                                 std::string(kNssaiAvailApiRoot) +
+                                 self_base + kNssaiAvailApiRoot +
                                      "/nssai-availability/subscriptions/" + id);
             resp.body = json(created).dump();
             return resp;
@@ -616,7 +671,16 @@ int main() {
                 return sbi_core::http2::problem_response(
                     400, "Malformed JSON", e.what(), "INVALID_MSG_FORMAT");
             }
-            auto patched = subscription_store.patch(id, patch_ops);
+            auto patched = subscription_store.patch(id, patch_ops, [](const json& j) {
+                (void)j.get<sbi_gen::NssfEventSubscriptionCreateData>();
+            });
+            if (!patched.has_value() && patched.error() == nssf::PatchFailure::Unappliable) {
+                return sbi_core::http2::problem_response(
+                    400,
+                    "Bad Request",
+                    "the JSON Patch cannot be applied to subscription " + id,
+                    "INVALID_MSG_FORMAT");
+            }
             if (!patched.has_value()) {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "No subscription " + id, "SUBSCRIPTION_NOT_FOUND");
@@ -625,14 +689,10 @@ int main() {
 
             sbi_gen::NssfEventSubscriptionCreatedData created;
             created.subscriptionId = id;
-            try {
-                created.expiry = patched->get<sbi_gen::NssfEventSubscriptionCreateData>().expiry;
-            } catch (const json::exception&) {
-                // Real, disclosed: a patch that produces a document no longer matching
-                // NssfEventSubscriptionCreateData's own shape still succeeded as a raw RFC 6902
-                // patch (same precedent as nfs/nrf's NfRegistry::apply_patch) -- the response is
-                // just missing the optional expiry echo in that case, not an error.
-            }
+            const auto now = patched->get<sbi_gen::NssfEventSubscriptionCreateData>();
+            created.expiry = now.expiry;
+            created.supportedFeatures =
+                nssf::common_features(now.supportedFeatures, kAvailabilityFeatures);
             return sbi_core::http2::Response::json(200, json(created).dump());
         });
 
@@ -641,8 +701,11 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kNssaiAvailApiRoot) + "/nssai-availability/{nfId}",
-        [&availability_store, &subscription_store, &notify_client, &avail_put_counter](
-            const sbi_core::http2::Request& req) {
+        [&availability_store,
+         &subscription_store,
+         &notify_client,
+         &nssai_catalog,
+         &avail_put_counter](const sbi_core::http2::Request& req) {
             const auto nf_id = req.path_params.at("nfId");
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::NssaiAvailabilityInfo>(req, err);
@@ -651,18 +714,20 @@ int main() {
             }
 
             avail_put_counter->Add(1);
-            availability_store.put(nf_id, json(*body));
-
-            auto authorized = authorize_availability(*body);
-            deliver_nssai_availability_notification(notify_client, subscription_store, authorized);
-            return sbi_core::http2::Response::json(200, json(authorized).dump());
+            const json info = *body;
+            availability_store.put(nf_id, info);
+            return availability_changed(
+                notify_client, subscription_store, nssai_catalog, nf_id, info);
         });
 
     server.add_route(
         "PATCH",
         std::string(kNssaiAvailApiRoot) + "/nssai-availability/{nfId}",
-        [&availability_store, &subscription_store, &notify_client, &avail_patch_counter](
-            const sbi_core::http2::Request& req) {
+        [&availability_store,
+         &subscription_store,
+         &notify_client,
+         &nssai_catalog,
+         &avail_patch_counter](const sbi_core::http2::Request& req) {
             const auto nf_id = req.path_params.at("nfId");
             json patch_ops;
             try {
@@ -671,7 +736,9 @@ int main() {
                 return sbi_core::http2::problem_response(
                     400, "Malformed JSON", e.what(), "INVALID_MSG_FORMAT");
             }
-            auto patched = availability_store.patch(nf_id, patch_ops);
+            auto patched = availability_store.patch(nf_id, patch_ops, [](const json& j) {
+                (void)j.get<sbi_gen::NssaiAvailabilityInfo>();
+            });
             if (!patched.has_value()) {
                 if (patched.error() == nssf::PatchFailure::Unappliable) {
                     // ADR-0802: the resource exists; the JSON Patch cannot be applied to it.
@@ -689,20 +756,8 @@ int main() {
                                                          "RESOURCE_NOT_FOUND");
             }
             avail_patch_counter->Add(1);
-
-            sbi_gen::NssaiAvailabilityInfo info;
-            try {
-                info = patched->get<sbi_gen::NssaiAvailabilityInfo>();
-            } catch (const json::exception& e) {
-                return sbi_core::http2::problem_response(
-                    400,
-                    "Patch produced an invalid NssaiAvailabilityInfo",
-                    e.what(),
-                    sbi_core::http2::dto_error_cause(e));
-            }
-            auto authorized = authorize_availability(info);
-            deliver_nssai_availability_notification(notify_client, subscription_store, authorized);
-            return sbi_core::http2::Response::json(200, json(authorized).dump());
+            return availability_changed(
+                notify_client, subscription_store, nssai_catalog, nf_id, *patched);
         });
 
     server.add_route(
@@ -750,9 +805,20 @@ int main() {
     }
 
     server.set_interceptor([&networks](const auto& req, const auto& route, const auto& next) {
+        const auto handle = [&] {
+            try {
+                return next(req);
+            } catch (const BadQueryParam& bad) {
+                return sbi_core::http2::problem_response(400,
+                                                         "Query parameter cannot be read",
+                                                         bad.name + " is not what the API defines",
+                                                         "OPTIONAL_QUERY_PARAM_INCORRECT",
+                                                         {sbi_core::invalid_query_param(bad.name)});
+            }
+        };
         const auto network = networks.sent_by_network(req);
         if (network.empty()) {
-            return next(req);
+            return handle();
         }
         const auto plmn_id = sbi_core::roaming::plmn_of_network_id(network);
         if (!plmn_id.has_value() || networks.partner(*plmn_id) == nullptr ||
@@ -760,7 +826,7 @@ int main() {
             return sbi_core::http2::problem_response(
                 403, "Forbidden", "not for network " + network, std::nullopt);
         }
-        return next(req);
+        return handle();
     });
     server.start();
     spdlog::info("nssf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

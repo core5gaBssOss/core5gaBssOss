@@ -3019,6 +3019,14 @@
        "type": "string",
        "format": "uri",
        "title": "Discovery API of the slice's NRF (empty: this network's NRF)"
+      },
+      "amf_sets": {
+       "type": "array",
+       "title": "AMF sets that serve the slice, <MCC>-<MNC>-<region>-<set> (none: from the AMFs' reports and the NRF)",
+       "items": {
+        "type": "string",
+        "pattern": "^[0-9]{3}-[0-9]{2,3}-[A-Fa-f0-9]{2}-[0-3][A-Fa-f0-9]{2}$"
+       }
       }
      }
     }

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -36,14 +37,18 @@ class NssaiAvailabilityStore {
 public:
     void put(const std::string& nf_id, nlohmann::json info);
     std::optional<nlohmann::json> get(const std::string& nf_id);
-    // Returns the patched value, or why it could not be patched. An unappliable patch leaves the
-    // stored value unchanged.
-    std::expected<nlohmann::json, PatchFailure> patch(const std::string& nf_id,
-                                                      const nlohmann::json& patch_ops);
+    // Returns the patched value, or why it could not be patched. An unappliable patch, or one whose
+    // result `check` refuses by an exception, leaves the stored value unchanged (ADR-0931).
+    std::expected<nlohmann::json, PatchFailure>
+    patch(const std::string& nf_id,
+          const nlohmann::json& patch_ops,
+          const std::function<void(const nlohmann::json&)>& check);
     bool remove(const std::string& nf_id);
     // Every stored NssaiAvailabilityInfo: NSSelectionGet checks the per-TA S-NSSAI support in
     // them (ADR-0640).
     std::vector<nlohmann::json> list_all();
+    // The same with the nfId of each.
+    std::vector<std::pair<std::string, nlohmann::json>> records();
 
 private:
     std::mutex mutex_;
@@ -58,8 +63,10 @@ class NssaiAvailabilitySubscriptionStore {
 public:
     std::string create(nlohmann::json subscription);
     std::optional<nlohmann::json> get(const std::string& subscription_id);
-    std::optional<nlohmann::json> patch(const std::string& subscription_id,
-                                        const nlohmann::json& patch_ops);
+    std::expected<nlohmann::json, PatchFailure>
+    patch(const std::string& subscription_id,
+          const nlohmann::json& patch_ops,
+          const std::function<void(const nlohmann::json&)>& check);
     bool remove(const std::string& subscription_id);
     // Real `nssaiAvailabilityNotification` delivery (see main.cpp's deliver_nssai_availability_
     // notification) needs the full {subscriptionId, subscription} set to match each one's own

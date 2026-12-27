@@ -72,6 +72,7 @@ TEST(NssfSliceLoadIntegration, ARegistrationAvoidsTheFullSlice) {
 
     nf_test::SpawnedProcess nrf(NRF_PATH);
     nf_test::register_test_nf("00000000-0000-4000-8000-000000000900", "NWDAF");
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000000ab", "AMF");
     ::setenv("NSSF_CONFIG_FILE", file.c_str(), 1);
     nf_test::SpawnedProcess nssf(NSSF_PATH);
     ::unsetenv("NSSF_CONFIG_FILE");

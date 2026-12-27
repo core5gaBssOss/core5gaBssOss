@@ -638,10 +638,10 @@
   {
    "id": "N22",
    "between": "AMF ↔ NSSF",
-   "protocol": "Nnssf_NSSelection",
+   "protocol": "Nnssf_NSSelection, Nnssf_NSSAIAvailability",
    "spec": "TS 29.531",
    "state": "built",
-   "note": "the AMF asks for the NRF of a session's slice when smf_selection is nrf; not yet at registration",
+   "note": "the AMF asks for the NRF of a session's slice when smf_selection is nrf; the NSSF serves registrations and availability reports completely (ADR-0931), our AMF does not use these two yet",
    "evidence": [
     {
      "in": "nfs/nssf/src",
@@ -650,6 +650,10 @@
     {
      "in": "nfs/amf/src",
      "pattern": "/nnssf-nsselection/v2"
+    },
+    {
+     "in": "nfs/nssf/src",
+     "pattern": "taiRangeList"
     }
    ],
    "settings": {

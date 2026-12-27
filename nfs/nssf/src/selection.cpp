@@ -4,6 +4,8 @@
 #include <cctype>
 #include <cstdint>
 
+#include "availability.hpp"
+
 namespace nssf {
 
 namespace {
@@ -17,16 +19,6 @@ std::string lower(std::string s) {
 
 bool snssai_equal(const sbi_gen::Snssai& a, const sbi_gen::Snssai& b) {
     return a.sst == b.sst && lower(a.sd.value_or("")) == lower(b.sd.value_or(""));
-}
-
-bool tai_equal_json(const nlohmann::json& j, const sbi_gen::Tai_CommonData& tai) {
-    try {
-        const auto other = j.get<sbi_gen::Tai_CommonData>();
-        return other.plmnId.mcc == tai.plmnId.mcc && other.plmnId.mnc == tai.plmnId.mnc &&
-               lower(other.tac) == lower(tai.tac);
-    } catch (const nlohmann::json::exception&) {
-        return false;
-    }
 }
 
 bool in_list(const std::vector<sbi_gen::Snssai>& list, const sbi_gen::Snssai& s) {
@@ -76,23 +68,14 @@ std::optional<std::vector<nlohmann::json>>
 ta_supported_snssais(const std::vector<nlohmann::json>& availability_infos,
                      const sbi_gen::Tai_CommonData& tai) {
     std::optional<std::vector<nlohmann::json>> out;
+    const nlohmann::json wanted = tai;
     for (const auto& info : availability_infos) {
         auto data = info.find("supportedNssaiAvailabilityData");
         if (data == info.end() || !data->is_array()) {
             continue;
         }
         for (const auto& entry : *data) {
-            if (!entry.is_object()) {
-                continue;
-            }
-            bool covers = entry.contains("tai") && tai_equal_json(entry["tai"], tai);
-            if (!covers && entry.contains("taiList") && entry["taiList"].is_array()) {
-                covers =
-                    std::any_of(entry["taiList"].begin(),
-                                entry["taiList"].end(),
-                                [&](const nlohmann::json& t) { return tai_equal_json(t, tai); });
-            }
-            if (!covers) {
+            if (!covers(entry, wanted)) {
                 continue;
             }
             if (!out.has_value()) {
@@ -104,6 +87,31 @@ ta_supported_snssais(const std::vector<nlohmann::json>& availability_infos,
             }
         }
     }
+    return out;
+}
+
+std::string snssai_key(const sbi_gen::Snssai& s) {
+    return std::to_string(s.sst) + (s.sd.has_value() ? "-" + *s.sd : "");
+}
+
+std::optional<sbi_gen::AuthorizedNetworkSliceInfo>
+map_slices(const std::vector<sbi_gen::Snssai>& catalog,
+           const std::vector<sbi_gen::Snssai>& home_slices) {
+    sbi_gen::AllowedNssai mapped;
+    for (const auto& s : home_slices) {
+        if (in_list(catalog, s)) {
+            sbi_gen::AllowedSnssai one;
+            one.allowedSnssai = s;
+            one.mappedHomeSnssai = s;
+            mapped.allowedSnssaiList.push_back(std::move(one));
+        }
+    }
+    if (mapped.allowedSnssaiList.empty()) {
+        return std::nullopt;
+    }
+    mapped.accessType.value = sbi_gen::AccessType_CommonData::V3GPP_ACCESS;
+    sbi_gen::AuthorizedNetworkSliceInfo out;
+    out.allowedNssaiList = std::vector<sbi_gen::AllowedNssai>{std::move(mapped)};
     return out;
 }
 
@@ -176,13 +184,35 @@ decide_slice_selection(const std::vector<sbi_gen::Snssai>& catalog,
         return result;
     }
 
+    // Table 6.1.6.2.2-1: what these two procedures are answered with, and nothing else (NOTE 5 and
+    // 6).
+    if (request.procedure == SelectionProcedure::PdnConnection ||
+        request.procedure == SelectionProcedure::OtherPurpose) {
+        if (allowed.empty()) {
+            return std::nullopt;
+        }
+        if (request.procedure == SelectionProcedure::PdnConnection) {
+            result.mappingOfNssai.emplace();
+            for (const auto& s : allowed) { // this network is the home network
+                result.mappingOfNssai->push_back({.servingSnssai = s, .homeSnssai = s});
+            }
+        } else {
+            result.snssaiInfoRspData.emplace(nlohmann::json::object());
+            for (const auto& s : allowed) {
+                (*result.snssaiInfoRspData)[snssai_key(s)] = nlohmann::json::object();
+            }
+        }
+        return result;
+    }
+
     // configuredNssai (Table 6.1.6.2.2-1): registration without Requested NSSAI, or with one that
     // has an S-NSSAI not valid in the serving PLMN, or defaultConfiguredSnssaiInd; and always for
     // UE configuration update. The authorized configured S-NSSAIs: the subscribed ones the PLMN
     // supports, or the whole catalog when no subscription was given.
     const bool want_configured = request.procedure == SelectionProcedure::UeConfigurationUpdate ||
                                  (request.procedure == SelectionProcedure::Registration &&
-                                  (!request.requested.has_value() || !rejected_plmn.empty()));
+                                  (!request.requested.has_value() || !rejected_plmn.empty())) ||
+                                 request.default_configured;
     std::vector<sbi_gen::ConfiguredSnssai> configured;
     if (want_configured) {
         const auto& base = request.subscribed.has_value() ? subscribed : catalog;
@@ -195,7 +225,9 @@ decide_slice_selection(const std::vector<sbi_gen::Snssai>& catalog,
         }
     }
 
-    if (allowed.empty() && configured.empty()) {
+    // A registration's 200 has at least the Allowed NSSAI (5.2.2.2.2 step 2a).
+    if (allowed.empty() &&
+        (configured.empty() || request.procedure == SelectionProcedure::Registration)) {
         return std::nullopt;
     }
 
