@@ -80,6 +80,8 @@
 
 #include "TS29536_Nnsacf_NSAC.hpp"
 #include "hierarchy.hpp"
+#include "managed_slices.hpp"
+#include "mns_core/managed_function.hpp"
 #include "nf_config/nf_config.hpp"
 #include "peers.hpp"
 #include "stores.hpp"
@@ -1062,6 +1064,31 @@ int main() {
                                           std::ref(slices),
                                           std::ref(periodic_reporting_stop));
 
+    // ADR-0935: a slice manager reads and changes the slices of this NSACF (TS 28.541 5.3.96).
+    mns::ManagementSettings management;
+    try {
+        management =
+            mns::parse_management(config.value("management", json::object()), "NsacfFunction");
+    } catch (const std::exception& e) {
+        nf_config::fatal("nsacf: " + std::string(e.what()));
+    }
+    nsacf::ManagedSlices managed_slices(
+        slices,
+        config.value("home_plmns", json::array({json{{"mcc", "999"}, {"mnc", "70"}}})).at(0),
+        !hierarchy.primary_base_url.empty());
+    mns::ManagedFunction managed(
+        management.dn,
+        "nsacfInfoSnssai",
+        [&managed_slices] { return json{{"nsacfInfoSnssai", managed_slices.list()}}; },
+        [&managed_slices](const json& attributes) {
+            return managed_slices.set(attributes.at("nsacfInfoSnssai"));
+        });
+    if (!management.managers.empty()) {
+        mns::add_prov_routes(server,
+                             managed,
+                             management.managers,
+                             "https://" + profile_ipv4 + ":" + std::to_string(port));
+    }
     server.start();
     spdlog::info("nsacf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nsacf: Prometheus metrics at http://{}/metrics", metrics_bind_address);

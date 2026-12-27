@@ -92,6 +92,8 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "availability.hpp"
 #include "home_nssf.hpp"
+#include "mns_core/live.hpp"
+#include "mns_core/managed_function.hpp"
 #include "nf_config/nf_config.hpp"
 #include "selection.hpp"
 #include "slice_load.hpp"
@@ -128,6 +130,26 @@ std::vector<sbi_gen::Snssai> seed_catalog() {
     urllc.sst = 2;
     return {embb, urllc};
 }
+
+// `network_slices` and the S-NSSAI of each entry.
+struct SliceTable {
+    json entries = json::array();
+    std::vector<sbi_gen::Snssai> snssais;
+
+    static SliceTable of(json entries) {
+        SliceTable table;
+        if (entries.empty()) {
+            for (const auto& snssai : seed_catalog()) {
+                entries.push_back({{"sNssai", snssai}});
+            }
+        }
+        for (const auto& entry : entries) {
+            table.snssais.push_back(entry.at("sNssai").get<sbi_gen::Snssai>());
+        }
+        table.entries = std::move(entries);
+        return table;
+    }
+};
 
 // The value of a JSON query parameter that is present but cannot be read (TS 29.500 table
 // 5.2.7.2-1). Before ADR-0931 it was taken as absent, and the answer was about something else.
@@ -365,15 +387,10 @@ int main() {
 
     nssf::NssaiAvailabilityStore availability_store;
     nssf::NssaiAvailabilitySubscriptionStore subscription_store;
-    // ADR-0870: the slices of this network and, for each, the NRF and the NSI ID that serve it.
-    const auto network_slices = config.value("network_slices", json::array());
-    std::vector<sbi_gen::Snssai> nssai_catalog;
-    for (const auto& slice : network_slices) {
-        nssai_catalog.push_back(slice.at("sNssai").get<sbi_gen::Snssai>());
-    }
-    if (nssai_catalog.empty()) {
-        nssai_catalog = seed_catalog();
-    }
+    // ADR-0870: the slices of this network and, for each, the NRF and the NSI ID that serve it. A
+    // manager can change them (ADR-0935).
+    mns::Live<SliceTable> slice_table(
+        SliceTable::of(config.value("network_slices", json::array())));
     // ADR-0934: the slices of partner networks here.
     nssf::SliceMappings slice_mappings;
     nssf::SliceRestrictions slice_restrictions;
@@ -385,7 +402,8 @@ int main() {
         }
     };
     checked("slice_mappings", [&] {
-        slice_mappings = {config.value("slice_mappings", json::array()), nssai_catalog};
+        slice_mappings = {config.value("slice_mappings", json::array()),
+                          slice_table.now()->snssais};
     });
     checked("slice_restrictions", [&] {
         std::vector<json> partners;
@@ -408,7 +426,7 @@ int main() {
     // ADR-0931: who can serve a phone that registers.
     std::vector<nssf::ServingAmf> configured_amfs;
     try {
-        configured_amfs = nssf::configured_amfs(network_slices);
+        configured_amfs = nssf::configured_amfs(slice_table.now()->entries);
     } catch (const std::exception& e) {
         nf_config::fatal("nssf: network_slices: amf_sets: " + std::string(e.what()));
     }
@@ -465,8 +483,7 @@ int main() {
     server.add_route(
         "GET",
         std::string(kNsSelectionApiRoot) + "/network-slice-information",
-        [&nssai_catalog,
-         &network_slices,
+        [&slice_table,
          &slice_load,
          &ns_selection_counter,
          &availability_store,
@@ -565,6 +582,9 @@ int main() {
                 throw BadQueryParam{"slice-info-request-for-registration"};
             }
 
+            const auto table = slice_table.now();
+            const auto& network_slices = table->entries;
+            const auto& nssai_catalog = table->snssais;
             // ADR-0640: the per-TA S-NSSAI support AMFs report through Nnssf_NSSAIAvailability.
             if (of_partner) { // ADR-0934
                 sel.restricted = slice_restrictions.of(*home_plmn, sel.tai);
@@ -763,7 +783,7 @@ int main() {
         [&availability_store,
          &subscription_store,
          &notify_client,
-         &nssai_catalog,
+         &slice_table,
          &slice_restrictions,
          &avail_put_counter](const sbi_core::http2::Request& req) {
             const auto nf_id = req.path_params.at("nfId");
@@ -778,7 +798,7 @@ int main() {
             const bool changed = availability_store.put(nf_id, info);
             return availability_changed(notify_client,
                                         subscription_store,
-                                        nssai_catalog,
+                                        slice_table.now()->snssais,
                                         slice_restrictions,
                                         nf_id,
                                         info,
@@ -791,7 +811,7 @@ int main() {
         [&availability_store,
          &subscription_store,
          &notify_client,
-         &nssai_catalog,
+         &slice_table,
          &slice_restrictions,
          &avail_patch_counter](const sbi_core::http2::Request& req) {
             const auto nf_id = req.path_params.at("nfId");
@@ -824,7 +844,7 @@ int main() {
             avail_patch_counter->Add(1);
             return availability_changed(notify_client,
                                         subscription_store,
-                                        nssai_catalog,
+                                        slice_table.now()->snssais,
                                         slice_restrictions,
                                         nf_id,
                                         *patched);
@@ -870,7 +890,8 @@ int main() {
     std::jthread load_poller;
     if (slice_load_settings->enabled) {
         load_poller = std::jthread([&](const std::stop_token& stop) {
-            slice_load.run(stop, notify_client, nssai_catalog);
+            slice_load.run(
+                stop, notify_client, [&slice_table] { return slice_table.now()->snssais; });
         });
     }
 
@@ -898,6 +919,49 @@ int main() {
         }
         return handle();
     });
+    // ADR-0935: a slice manager reads and changes the slices of this NSSF (TS 28.541 5.3.11).
+    mns::ManagementSettings management;
+    checked("management", [&] {
+        management =
+            mns::parse_management(config.value("management", json::object()), "NssfFunction");
+        if (networks.home_plmns.empty()) {
+            throw std::invalid_argument("home_plmns is empty");
+        }
+    });
+    const auto own_plmn = networks.home_plmns.front();
+    mns::ManagedFunction managed(
+        management.dn,
+        "pLMNInfoList",
+        [&slice_table, &own_plmn] {
+            return json{
+                {"pLMNInfoList", mns::plmn_info_list(own_plmn, json(slice_table.now()->snssais))}};
+        },
+        [&slice_table, &own_plmn](const json& attributes) -> mns::Result<void> {
+            const auto list =
+                mns::snssais_of(attributes.at("pLMNInfoList"), own_plmn, "pLMNInfoList");
+            if (!list.has_value()) {
+                return tl::make_unexpected(list.error());
+            }
+            const auto before = slice_table.now();
+            json entries = json::array(); // a slice that stays keeps its NSI ID and NRF
+            for (const auto& snssai : *list) {
+                const auto known = std::ranges::find_if(before->entries, [&](const json& entry) {
+                    return nssf::snssai_key(entry.at("sNssai").get<sbi_gen::Snssai>()) ==
+                           nssf::snssai_key(snssai.get<sbi_gen::Snssai>());
+                });
+                entries.push_back(known != before->entries.end() ? *known
+                                                                 : json{{"sNssai", snssai}});
+            }
+            slice_table.set(SliceTable::of(std::move(entries)));
+            spdlog::info("nssf: a manager set the slices to {}", json(*list).dump());
+            return {};
+        });
+    if (!management.managers.empty()) {
+        mns::add_prov_routes(server,
+                             managed,
+                             management.managers,
+                             "https://" + profile_ipv4 + ":" + std::to_string(port));
+    }
     server.start();
     spdlog::info("nssf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nssf: Prometheus metrics at http://{}/metrics", metrics_bind_address);

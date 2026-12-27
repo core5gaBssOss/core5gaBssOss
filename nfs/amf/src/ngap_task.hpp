@@ -251,6 +251,10 @@ enum class DeregistrationNoticeAnswer { Accepted, UnknownRegistration, NotRunnin
 DeregistrationNoticeAnswer deregister_on_notice(const std::string& supi,
                                                 const std::string& registration_id,
                                                 const std::string& reason);
+// ADR-0935: AMF CONFIGURATION UPDATE (TS 38.413 8.7.3, 9.2.6.4) with the PLMN Support List, for a
+// gNB that is set up already.
+std::vector<std::uint8_t> build_amf_configuration_update(const Nssai& supported_slices);
+
 // ADR-0907: the owner of a slice wants the UE authenticated again for it, or takes the slice from
 // it. The work goes on after this has returned. False: no such UE is registered here.
 bool slice_notice(const std::string& supi, const SNssaiBytes& slice, bool revoked);

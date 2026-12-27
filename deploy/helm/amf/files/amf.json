@@ -140,6 +140,12 @@
     ]
   },
   "oauth2_required": true,
+  "management": {
+    "function_dn": "SubNetwork=core,ManagedElement=1,AmfFunction=1",
+    "manager_certificate_names": [
+      "nssms"
+    ]
+  },
   "redis_user": "amf",
   "redis_password_file": "/build/certs/amf/valkey.password"
 }

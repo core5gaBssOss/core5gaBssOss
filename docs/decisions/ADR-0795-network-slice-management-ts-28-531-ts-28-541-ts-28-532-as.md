@@ -53,3 +53,5 @@ cover the 5GC subnet; that limit will be stated in step 1. The stage-2 specs are
 - *Call the new components NSMF/NSSMF in code.* Rejected: the R19 text names service producers;
   NSSMF appears only as an example. The common names stay in the README for readability.
 - *Hand-writing DTOs or paths ahead of the YAML.* Rejected: CLAUDE.md source-of-truth rule.
+
+**Update 2026-12-27.** Steps 1, 3 and 4 are built for the slice subnets of the 5G core (ADR-0935): `nfs/nssms`.

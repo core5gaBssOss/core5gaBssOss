@@ -69,16 +69,16 @@ std::vector<sbi_gen::Snssai> SliceLoad::overloaded(Clock::time_point now) const 
 
 void SliceLoad::run(const std::stop_token& stop,
                     sbi_core::http2::Client& client,
-                    const std::vector<sbi_gen::Snssai>& slices) {
+                    const std::function<std::vector<sbi_gen::Snssai>()>& slices) {
     sbi_core::http2::ClientRequest req;
     req.method = "GET";
-    req.url = settings_.nwdaf_base_url +
-              "/nnwdaf-analyticsinfo/v1/analytics?event-id=SLICE_LOAD_LEVEL&event-filter=" +
-              sbi_core::uri::encode_query_value(json{{"snssais", slices}}.dump());
     std::mutex mutex;
     std::condition_variable_any wake;
     std::unique_lock lock(mutex);
     do {
+        req.url = settings_.nwdaf_base_url +
+                  "/nnwdaf-analyticsinfo/v1/analytics?event-id=SLICE_LOAD_LEVEL&event-filter=" +
+                  sbi_core::uri::encode_query_value(json{{"snssais", slices()}}.dump());
         const auto resp = client.send(req);
         try {
             if (resp.has_value() && resp->status == 200) {

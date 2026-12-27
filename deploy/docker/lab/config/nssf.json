@@ -52,5 +52,11 @@
     }
   ],
   "slice_mappings": [],
-  "slice_restrictions": []
+  "slice_restrictions": [],
+  "management": {
+    "function_dn": "SubNetwork=core,ManagedElement=1,NssfFunction=1",
+    "manager_certificate_names": [
+      "nssms"
+    ]
+  }
 }

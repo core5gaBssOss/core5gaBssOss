@@ -122,6 +122,7 @@
 #include "amf_reallocation.hpp"
 #include "event_exposure.hpp"
 #include "li_poi.hpp"
+#include "mns_core/managed_function.hpp"
 #include "nas_alg_provider/loader.hpp"
 #include "nas_codec.hpp"
 #include "nas_keys.hpp"
@@ -420,8 +421,8 @@ int main() {
     }
 
     // ADR-0871: the slices this AMF serves, and who may use them (TS 23.501 5.15.5.2.1).
-    peers.supported_slices = amf::nssai_from_json(
-        config.value("supported_slices", json::array({json{{"sst", 1}, {"sd", "000001"}}})));
+    peers.supported_slices = std::make_shared<mns::Live<amf::Nssai>>(amf::nssai_from_json(
+        config.value("supported_slices", json::array({json{{"sst", 1}, {"sd", "000001"}}}))));
     // ADR-0877: a resource limit, not a 3GPP value.
     peers.ngap_workers =
         static_cast<std::size_t>(std::clamp(config.value("ngap_workers", 64), 1, 1024));
@@ -435,7 +436,7 @@ int main() {
     peers.handover_source_release = std::chrono::milliseconds(source_release);
     peers.default_dnn =
         nf_config::optional<std::string>(config, "default_dnn", "AMF_DEFAULT_DNN").value_or("");
-    if (peers.supported_slices.empty()) {
+    if (peers.supported_slices->now()->empty()) {
         spdlog::critical("amf: supported_slices names no valid S-NSSAI");
         return 1;
     }
@@ -865,7 +866,7 @@ int main() {
              supported = peers.supported_slices,
              set = amf::amf_set_name(
                  amf::ngap::kOwnMcc, amf::ngap::kOwnMnc, amf_region_id, amf_set_id)] {
-                return amf::availability_info(gnb_associations.areas(), supported, set);
+                return amf::availability_info(gnb_associations.areas(), *supported->now(), set);
             },
             sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/amf/cert.pem",
                                        .key_path = CERTS_DIR "/amf/key.pem",
@@ -962,6 +963,49 @@ int main() {
     // ADR-0499 phase 4: every route needs an access token for this NF (aud) and its service (the
     // namf-* apiName of the route) unless `oauth2_required` is false -- the AMF serves no
     // notification route.
+    // ADR-0935: a slice manager reads and changes the slices of this AMF (TS 28.541 5.3.1).
+    mns::ManagementSettings management;
+    try {
+        management =
+            mns::parse_management(config.value("management", json::object()), "AmfFunction");
+    } catch (const std::exception& e) {
+        nf_config::fatal("amf: " + std::string(e.what()));
+    }
+    const json own_plmn{{"mcc", amf::ngap::kOwnMcc}, {"mnc", amf::ngap::kOwnMnc}};
+    mns::ManagedFunction managed(
+        management.dn,
+        "pLMNInfoList",
+        [&peers, &own_plmn] {
+            json slices = json::array();
+            for (const auto& slice : *peers.supported_slices->now()) {
+                slices.push_back(amf::to_json(slice));
+            }
+            return json{{"pLMNInfoList", mns::plmn_info_list(own_plmn, slices)}};
+        },
+        [&peers, &own_plmn, &gnb_associations](const json& attributes) -> mns::Result<void> {
+            const auto list =
+                mns::snssais_of(attributes.at("pLMNInfoList"), own_plmn, "pLMNInfoList");
+            if (!list.has_value()) {
+                return tl::make_unexpected(list.error());
+            }
+            auto slices = amf::nssai_from_json(json(*list));
+            if (slices.size() != list->size() || slices.size() > 1024) { // maxnoofSliceItems
+                return tl::make_unexpected(
+                    mns::invalid_value("pLMNInfoList", "at most 1024 valid S-NSSAIs"));
+            }
+            spdlog::info("amf: a manager set the slices to {}", amf::to_string(slices));
+            const auto update = amf::ngap::build_amf_configuration_update(slices);
+            peers.supported_slices->set(std::move(slices));
+            const auto told = gnb_associations.send_to_all(update);
+            spdlog::info("amf: AMF CONFIGURATION UPDATE sent to {} gNB(s)", told);
+            if (peers.slice_availability != nullptr) {
+                peers.slice_availability->changed();
+            }
+            return {};
+        });
+    if (!management.managers.empty()) {
+        mns::add_prov_routes(server, managed, management.managers, peers.self_base);
+    }
     server.set_authorizer(std::make_shared<const sbi_core::http2::Authorizer>(
         sbi_core::http2::AuthorizerConfig{
             .required = nf_config::optional<bool>(config, "oauth2_required", "AMF_OAUTH2_REQUIRED")

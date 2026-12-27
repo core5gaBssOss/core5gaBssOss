@@ -648,6 +648,29 @@ BIT_STRING_t make_zero_bit_string(std::size_t bits) {
     return s;
 }
 
+template <typename Container>
+void add_plmn_support_list(Container& ies, const Nssai& supported_slices) {
+    // id-PLMNSupportList -- this lab's fixed PLMN and the slices of `supported_slices`.
+    std::uint8_t plmn_bytes[3];
+    encode_plmn_identity(kMcc, kMnc, plmn_bytes);
+    PLMNSupportList_t plmn_support{};
+    auto* plmn_item = static_cast<PLMNSupportItem_t*>(std::calloc(1, sizeof(PLMNSupportItem_t)));
+    plmn_item->pLMNIdentity = make_octet_string(plmn_bytes, 3);
+    for (const auto& slice : supported_slices) {
+        auto* slice_item =
+            static_cast<SliceSupportItem_t*>(std::calloc(1, sizeof(SliceSupportItem_t)));
+        set_s_nssai(::ngap::ensure(slice_item->s_NSSAI), slice);
+        ASN_SEQUENCE_ADD(&::ngap::ensure(plmn_item->sliceSupportList).list, slice_item);
+    }
+    ASN_SEQUENCE_ADD(&plmn_support.list, plmn_item);
+    ::ngap::add_ie(ies,
+                   ::ngap::make_ie(80 /* id-PLMNSupportList */,
+                                   Criticality_reject,
+                                   &asn_DEF_PLMNSupportList,
+                                   &plmn_support));
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PLMNSupportList, &plmn_support);
+}
+
 NGSetupResponse_t build_ng_setup_response(const Nssai& supported_slices, const std::string& name) {
     NGSetupResponse_t resp{};
 
@@ -686,23 +709,7 @@ NGSetupResponse_t build_ng_setup_response(const Nssai& supported_slices, const s
                                    &asn_DEF_RelativeAMFCapacity,
                                    &capacity));
 
-    // id-PLMNSupportList (mandatory) -- this lab's fixed PLMN and the slices of `supported_slices`.
-    PLMNSupportList_t plmn_support{};
-    auto* plmn_item = static_cast<PLMNSupportItem_t*>(std::calloc(1, sizeof(PLMNSupportItem_t)));
-    plmn_item->pLMNIdentity = make_octet_string(plmn_bytes, 3);
-    for (const auto& slice : supported_slices) {
-        auto* slice_item =
-            static_cast<SliceSupportItem_t*>(std::calloc(1, sizeof(SliceSupportItem_t)));
-        set_s_nssai(::ngap::ensure(slice_item->s_NSSAI), slice);
-        ASN_SEQUENCE_ADD(&::ngap::ensure(plmn_item->sliceSupportList).list, slice_item);
-    }
-    ASN_SEQUENCE_ADD(&plmn_support.list, plmn_item);
-    ::ngap::add_ie(resp.protocolIEs,
-                   ::ngap::make_ie(80 /* id-PLMNSupportList */,
-                                   Criticality_reject,
-                                   &asn_DEF_PLMNSupportList,
-                                   &plmn_support));
-    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PLMNSupportList, &plmn_support);
+    add_plmn_support_list(resp.protocolIEs, supported_slices);
 
     return resp;
 }
@@ -1022,7 +1029,7 @@ std::optional<SubscribedNssai> subscribed_slices(const PeerEndpoints& peers,
                                                  const std::string& supi) {
     if (peers.slice_subscriptions == nullptr) {
         return SubscribedNssai{
-            .defaults = peers.supported_slices, .others = {}, .needs_authentication = {}};
+            .defaults = *peers.supported_slices->now(), .others = {}, .needs_authentication = {}};
     }
     auto answer = peers.slice_subscriptions->get(supi);
     if (!answer.has_value()) {
@@ -1046,7 +1053,7 @@ std::optional<SliceDecision> decide_slices_for(const PeerEndpoints& peers,
     }
     auto decision = decide_slices(requested,
                                   *subscribed,
-                                  peers.supported_slices,
+                                  *peers.supported_slices->now(),
                                   ue_can_authenticate && peers.slice_authentication != nullptr);
     spdlog::info("amf-ngap: SUPI {} asks for slices {}, allowed {}, pending {}, rejected {}",
                  supi,
@@ -1375,7 +1382,8 @@ UserPlaneActivation activate_user_planes(const PeerEndpoints& peers,
         }
         amf::ngap::InitialContextSetupInput::PduSession session;
         session.pdu_session_id = psi;
-        session.s_nssai = recorded_session_slice(ctx, psi_key, peers.supported_slices.front());
+        session.s_nssai =
+            recorded_session_slice(ctx, psi_key, peers.supported_slices->now()->front());
         session.setup_request_transfer = std::move(transfer);
         out.sessions.push_back(std::move(session));
         spdlog::info("amf-ngap: SMF returned the N2 SM information to re-activate PDU session {} "
@@ -1953,7 +1961,7 @@ void handle_service_request(const PeerEndpoints& peers,
     auth_state.amf_ue_id = fresh_amf_ue_id;
     auth_state.ran_ue_id = ran_ue_id;
     auth_state.supi = ctx->supi;
-    auth_state.allowed_nssai = allowed_nssai_of(*ctx, peers.supported_slices);
+    auth_state.allowed_nssai = allowed_nssai_of(*ctx, *peers.supported_slices->now());
     auth_state.pending_nssai = ctx->pending_nssai;
     auth_state.untold_nssai = ctx->untold_nssai;
     auth_state.kgnb_count = info->uplink_count;
@@ -2172,8 +2180,9 @@ bool take_over_from_old_amf(const PeerEndpoints& peers,
                             const UeAuthState& connection,
                             amf::UeSecurityContext& context) {
     const auto& supi = context.supi;
+    const auto supported = peers.supported_slices->now();
     std::erase_if(context.allowed_nssai, [&](const SNssaiBytes& slice) {
-        return std::ranges::find(peers.supported_slices, slice) == peers.supported_slices.end() ||
+        return std::ranges::find(*supported, slice) == supported->end() ||
                !services.admit(supi, context.access, slice);
     });
     if (context.allowed_nssai.empty()) {
@@ -2421,7 +2430,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     // ADR-0871: the slices the UE has stay allowed, so no session of it loses its slice; those it
     // now asks for are added when it may have them.
     auto& allowed = new_ctx.allowed_nssai;
-    allowed = allowed_nssai_of(*ctx, peers.supported_slices);
+    allowed = allowed_nssai_of(*ctx, *peers.supported_slices->now());
     auto& pending = new_ctx.pending_nssai;
     const auto has = [](const Nssai& slices, const SNssaiBytes& slice) {
         return std::find(slices.begin(), slices.end(), slice) != slices.end();
@@ -4073,7 +4082,8 @@ bool other_amf_takes(const PeerEndpoints& peers,
                      UeAuthState& ue) {
     if (peers.reallocation == nullptr || ue.access != amf::Access::ThreeGpp || ue.from_eps ||
         ue.ran_node_id.is_null() ||
-        !amf::needs_other_amf(outcome.requested_nssai, subscribed, peers.supported_slices)) {
+        !amf::needs_other_amf(
+            outcome.requested_nssai, subscribed, *peers.supported_slices->now())) {
         return false;
     }
     const auto at = user_location_from_ies(message);
@@ -6269,8 +6279,9 @@ void handle_association(const PeerEndpoints& peers,
         try {
             if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
                 pdu->choice.initiatingMessage->procedureCode == 21 /* id-NGSetup */) {
+                const auto told = peers.supported_slices->now();
                 const auto node = handle_ng_setup_request(
-                    assoc, peers.supported_slices, peers.amf_name, *pdu->choice.initiatingMessage);
+                    assoc, *told, peers.amf_name, *pdu->choice.initiatingMessage);
                 this_gnb_id = node.has_value() ? node->gnb_id : std::nullopt;
                 this_access = node.has_value() ? node->access : amf::Access::ThreeGpp;
                 this_n3iwf_id = node.has_value() ? node->n3iwf_id : "";
@@ -6279,6 +6290,10 @@ void handle_association(const PeerEndpoints& peers,
                 if (this_gnb_id.has_value()) {
                     gnb_associations.register_gnb(
                         *this_gnb_id, &assoc, {node->global_id, node->tais, node->areas});
+                    if (const auto now = peers.supported_slices->now(); now != told) {
+                        // They changed before this gNB was among those that are told (ADR-0935).
+                        gnb_associations.send(*this_gnb_id, build_amf_configuration_update(*now));
+                    }
                     if (peers.arrivals != nullptr && this_access == amf::Access::ThreeGpp &&
                         !this_global_id.is_null()) { // ADR-0933
                         peers.arrivals->open(
@@ -6291,6 +6306,19 @@ void handle_association(const PeerEndpoints& peers,
                     if (peers.slice_availability != nullptr) { // ADR-0932
                         peers.slice_availability->changed();
                     }
+                }
+                continue;
+            }
+            if ((pdu->present == NGAP_PDU_PR_successfulOutcome &&
+                 pdu->choice.successfulOutcome->procedureCode ==
+                     0 /* id-AMFConfigurationUpdate */) ||
+                (pdu->present == NGAP_PDU_PR_unsuccessfulOutcome &&
+                 pdu->choice.unsuccessfulOutcome->procedureCode ==
+                     0 /* id-AMFConfigurationUpdate */)) {
+                if (pdu->present == NGAP_PDU_PR_successfulOutcome) {
+                    spdlog::info("amf-ngap: a gNB took the AMF CONFIGURATION UPDATE");
+                } else { // it goes on with the old slices (TS 38.413 8.7.3.3)
+                    spdlog::error("amf-ngap: a gNB refused the AMF CONFIGURATION UPDATE");
                 }
                 continue;
             }
@@ -7557,8 +7585,8 @@ private:
             return;
         }
         for (const auto& [psi, ref] : ue_context->at("smContextRefs").items()) {
-            if (recorded_session_slice(ue_context, psi, n_.peers.supported_slices.front()) !=
-                slice) {
+            if (recorded_session_slice(
+                    ue_context, psi, n_.peers.supported_slices->now()->front()) != slice) {
                 continue;
             }
             sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
@@ -7634,7 +7662,7 @@ private:
         ue.supi = supi;
         ue.tmsi = tmsi;
         ue.access = context->access;
-        ue.allowed_nssai = allowed_nssai_of(*context, n_.peers.supported_slices);
+        ue.allowed_nssai = allowed_nssai_of(*context, *n_.peers.supported_slices->now());
         ue.pending_nssai = context->pending_nssai;
         ue.untold_nssai = context->untold_nssai;
         const bool allowed = has(ue.allowed_nssai, slice);
@@ -7847,6 +7875,23 @@ void run_ngap_lifecycle(const std::string& bind_address,
     shutdown_coordinator.wait_for_associations(std::chrono::seconds(5));
     associations.clear();
     spdlog::info("amf-ngap: shutdown complete");
+}
+
+std::vector<std::uint8_t> build_amf_configuration_update(const Nssai& supported_slices) {
+    AMFConfigurationUpdate_t message{};
+    add_plmn_support_list(message.protocolIEs, supported_slices);
+    NGAP_PDU_t pdu{};
+    pdu.present = NGAP_PDU_PR_initiatingMessage;
+    pdu.choice.initiatingMessage =
+        static_cast<InitiatingMessage_t*>(std::calloc(1, sizeof(InitiatingMessage_t)));
+    pdu.choice.initiatingMessage->procedureCode = 0 /* id-AMFConfigurationUpdate */;
+    pdu.choice.initiatingMessage->criticality = Criticality_reject;
+    pdu.choice.initiatingMessage->value.present =
+        InitiatingMessage__value_PR_AMFConfigurationUpdate;
+    pdu.choice.initiatingMessage->value.choice.AMFConfigurationUpdate = message;
+    auto bytes = ::ngap::encode_pdu(pdu);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
+    return bytes;
 }
 
 } // namespace amf::ngap

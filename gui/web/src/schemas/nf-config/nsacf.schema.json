@@ -255,6 +255,27 @@
       "type": "boolean",
       "x-env-override": "NSACF_OAUTH2_REQUIRED",
       "x-cpp-type": "bool"
+    },
+    "management": {
+      "type": "object",
+      "title": "Who may change the slices while this function runs (TS 28.541)",
+      "additionalProperties": false,
+      "properties": {
+        "function_dn": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9_]+=[A-Za-z0-9_.-]+,)*NsacfFunction=[A-Za-z0-9_.-]+$",
+          "title": "Name of this function as a managed object (DN of a NsacfFunction)"
+        },
+        "manager_certificate_names": {
+          "type": "array",
+          "title": "Managers, by the names in their certificates (none: nobody manages it)",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "x-parsed-by": "libs/mns-core/src/managed_function.cpp"
     }
   },
   "required": [

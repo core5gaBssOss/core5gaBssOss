@@ -1459,6 +1459,28 @@ target_compile_definitions(amf_slice_availability_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(amf_slice_availability_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0935: a slice subnet from its order to a phone that uses it, with the real NFs.
+add_executable(slice_management_integration_tests test_slice_management_e2e.cpp ngap_test_gnb.cpp ue_nas_driver.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)
+target_include_directories(slice_management_integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+target_link_libraries(slice_management_integration_tests PRIVATE
+    mns_core sbi_core sbi_generated nf_config ngap_core ngap_generated aka_crypto OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(slice_management_integration_tests nrf nssf nsacf udr udm ausf pcf amf nssms)
+target_compile_definitions(slice_management_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NSSF_PATH="$<TARGET_FILE:nssf>"
+    NSACF_PATH="$<TARGET_FILE:nsacf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    NSSMS_PATH="$<TARGET_FILE:nssms>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(slice_management_integration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0933: an AMF hands a UE to one that serves its slice (TS 23.502 4.2.2.2.3), with two real AMFs.
 add_executable(amf_reallocation_tests test_amf_reallocation.cpp ngap_test_gnb.cpp ue_nas_driver.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/udm_registration.cpp

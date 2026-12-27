@@ -202,6 +202,12 @@ public:
     };
     static bool extract_downlink_nas(const std::vector<std::uint8_t>& pdu_bytes, DownlinkNas& out);
 
+    // ADR-0935: the SSTs in the PLMN Support List of an AMF CONFIGURATION UPDATE (9.2.6.4); nullopt
+    // for another message. And its acknowledge (9.2.6.5).
+    static std::optional<std::vector<std::uint8_t>>
+    ssts_of_amf_configuration_update(const std::vector<std::uint8_t>& pdu_bytes);
+    static std::vector<std::uint8_t> build_amf_configuration_update_acknowledge();
+
     // ADR-0665: INITIAL CONTEXT SETUP REQUEST (TS 38.413 9.2.2.1). Returns false if the PDU is
     // not one, or misses a mandatory IE (AMF/RAN UE NGAP IDs, GUAMI, Allowed NSSAI, UE Security
     // Capabilities, Security Key). Decoded here independently of the AMF's encoder.

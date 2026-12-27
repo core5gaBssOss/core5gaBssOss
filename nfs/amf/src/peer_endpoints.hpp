@@ -5,6 +5,7 @@
 #include <string>
 
 #include "equipment_check.hpp"
+#include "mns_core/live.hpp"
 #include "n26.hpp"
 #include "nas_algorithm_selection.hpp"
 #include "radio_capability.hpp"
@@ -71,8 +72,8 @@ struct PeerEndpoints {
     std::shared_ptr<amf::SmfSelector> smf_selector;
 
     // ADR-0871: the slices of this network that this AMF serves, told to every gNB at NG Setup.
-    // Never empty.
-    amf::Nssai supported_slices;
+    // Never empty. A manager can change them while the AMF runs (ADR-0935).
+    std::shared_ptr<mns::Live<amf::Nssai>> supported_slices;
     std::string default_dnn; // for a PDU session request without one (ADR-0873); may be empty
     // Set when `slice_admission` is "subscription"; null, every UE may use supported_slices.
     std::shared_ptr<amf::SliceSubscriptions> slice_subscriptions;

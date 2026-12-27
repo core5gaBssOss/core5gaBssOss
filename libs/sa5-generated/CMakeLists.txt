@@ -1,5 +1,6 @@
 # ADR-0740: generates C++ DTOs + JSON serializers from the 3GPP SA5 management OpenAPI YAML
-# (TS 28.550 PerfMeasJobCtrlMnS, TS 28.532 FileDataReportingMnS, TS 28.623 ComDefs) with the same
+# (TS 28.550 PerfMeasJobCtrlMnS, TS 28.532 FileDataReportingMnS, TS 28.623 ComDefs; since ADR-0935
+# also the provisioning of slices: TS 28.531, 28.532 ProvMnS and the NRMs of TS 28.541) with the same
 # tools/sbi-codegen generator, into their own namespace `sa5_gen` -- kept apart from sbi_gen so no
 # SBI type is renamed by name disambiguation. Same staging + sync pattern as
 # libs/sbi-generated/CMakeLists.txt (ADR-0360); see that file for why. First consumer: the
@@ -15,6 +16,12 @@ set(SA5_CODEGEN_FILES
     TS28550_PerfMeasJobCtrlMnS.yaml
     TS28532_FileDataReportingMnS.yaml
     TS28623_ComDefs.yaml
+    TS28531_NSProvMnS.yaml
+    TS28531_NSSProvMnS.yaml
+    TS28532_ProvMnS.yaml
+    TS28541_SliceNrm.yaml
+    TS28541_5GcNrm.yaml
+    TS28623_SubscriptionControlNrm.yaml
 )
 set(SA5_CODEGEN_ARGS
     ${SA5_CODEGEN_FILES}

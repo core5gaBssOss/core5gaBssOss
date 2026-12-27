@@ -75,6 +75,8 @@ extern "C" {
 #include <PDUSessionResourceToBeSwitchedDLItem.h>
 #include <PDUSessionResourceToBeSwitchedDLList.h>
 #include <PLMNIdentity.h>
+#include <PLMNSupportItem.h>
+#include <PLMNSupportList.h>
 #include <PathSwitchRequest.h>
 #include <PathSwitchRequestAcknowledgeTransfer.h>
 #include <PathSwitchRequestTransfer.h>
@@ -1817,6 +1819,53 @@ NgapTestGnb::parse_path_switch_acknowledge(const std::vector<std::uint8_t>& pdu_
     }
     ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
     return out;
+}
+
+std::optional<std::vector<std::uint8_t>>
+NgapTestGnb::ssts_of_amf_configuration_update(const std::vector<std::uint8_t>& pdu_bytes) {
+    NGAP_PDU_t* pdu = ::ngap::decode_pdu(pdu_bytes);
+    if (pdu == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<std::vector<std::uint8_t>> out;
+    if (pdu->present == NGAP_PDU_PR_initiatingMessage &&
+        pdu->choice.initiatingMessage->procedureCode == 0 /* id-AMFConfigurationUpdate */) {
+        const auto& message = pdu->choice.initiatingMessage->value.choice.AMFConfigurationUpdate;
+        const auto* ie = ::ngap::find_ie(message.protocolIEs, 80 /* id-PLMNSupportList */);
+        auto* list = ie == nullptr ? nullptr
+                                   : static_cast<PLMNSupportList_t*>(
+                                         ::ngap::decode_ie_value(&asn_DEF_PLMNSupportList, *ie));
+        if (list != nullptr) {
+            out.emplace();
+            for (int i = 0; i < list->list.count; ++i) {
+                const auto* slices = list->list.array[i]->sliceSupportList;
+                for (int k = 0; slices != nullptr && k < slices->list.count; ++k) {
+                    out->push_back(slices->list.array[k]->s_NSSAI->sST.buf[0]);
+                }
+            }
+            ASN_STRUCT_FREE(asn_DEF_PLMNSupportList, list);
+        }
+    }
+    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+    return out;
+}
+
+std::vector<std::uint8_t> NgapTestGnb::build_amf_configuration_update_acknowledge() {
+    NGAP_PDU_t pdu{};
+    pdu.present = NGAP_PDU_PR_successfulOutcome;
+    pdu.choice.successfulOutcome =
+        static_cast<SuccessfulOutcome_t*>(std::calloc(1, sizeof(SuccessfulOutcome_t)));
+    pdu.choice.successfulOutcome->procedureCode = 0; // id-AMFConfigurationUpdate
+    pdu.choice.successfulOutcome->criticality = Criticality_reject;
+    pdu.choice.successfulOutcome->value.present =
+        SuccessfulOutcome__value_PR_AMFConfigurationUpdateAcknowledge;
+    // Without any IE; the container itself is there.
+    pdu.choice.successfulOutcome->value.choice.AMFConfigurationUpdateAcknowledge.protocolIEs =
+        static_cast<ConcreteProtocolIE_Container*>(
+            std::calloc(1, sizeof(ConcreteProtocolIE_Container)));
+    auto bytes = ::ngap::encode_pdu(pdu);
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_NGAP_PDU, &pdu);
+    return bytes;
 }
 
 } // namespace nf_test

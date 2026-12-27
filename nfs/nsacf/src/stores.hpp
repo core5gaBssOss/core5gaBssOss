@@ -43,6 +43,8 @@ public:
     // (AcuFailureReason::SLICE_NOT_FOUND), which is different from a slice whose quota is zero.
     void configure(const std::string& slice, std::int64_t max_ues, std::int64_t max_pdus);
     void set_maximum(Kind kind, const std::string& slice, std::int64_t maximum);
+    // With what was admitted to it: afterwards the slice is unknown.
+    void remove(const std::string& slice);
 
     std::optional<std::pair<std::int64_t, std::int64_t>> quotas(const std::string& slice);
     std::optional<std::int64_t> maximum(Kind kind, const std::string& slice);

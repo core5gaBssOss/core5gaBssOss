@@ -105,5 +105,9 @@
     "ciphering_priority": ["128-EEA2", "128-EEA1"],
     "integrity_priority": ["128-EIA2", "128-EIA1"]
   },
-  "oauth2_required": true
+  "oauth2_required": true,
+  "management": {
+    "function_dn": "SubNetwork=core,ManagedElement=1,AmfFunction=1",
+    "manager_certificate_names": ["nssms"]
+  }
 }

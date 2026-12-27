@@ -547,6 +547,27 @@
         }
       },
       "x-parsed-by": "nfs/nssf/src/main.cpp"
+    },
+    "management": {
+      "type": "object",
+      "title": "Who may change the slices while this function runs (TS 28.541)",
+      "additionalProperties": false,
+      "properties": {
+        "function_dn": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9_]+=[A-Za-z0-9_.-]+,)*NssfFunction=[A-Za-z0-9_.-]+$",
+          "title": "Name of this function as a managed object (DN of a NssfFunction)"
+        },
+        "manager_certificate_names": {
+          "type": "array",
+          "title": "Managers, by the names in their certificates (none: nobody manages it)",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "x-parsed-by": "libs/mns-core/src/managed_function.cpp"
     }
   },
   "required": [

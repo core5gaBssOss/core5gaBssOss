@@ -36,5 +36,11 @@
     "rebalance_seconds": 10
   },
   "roaming_partners": [],
-  "oauth2_required": true
+  "oauth2_required": true,
+  "management": {
+    "function_dn": "SubNetwork=core,ManagedElement=1,NsacfFunction=1",
+    "manager_certificate_names": [
+      "nssms"
+    ]
+  }
 }
